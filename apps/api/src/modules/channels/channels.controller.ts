@@ -26,6 +26,19 @@ export class ChannelsController {
     return this.channelsService.listChannelsForUser(req.user.id);
   }
 
+  @Get('dm-contacts')
+  @UseGuards(AuthGuard)
+  listDmContacts(
+    @Req() req: AuthenticatedRequest,
+    @Query('orgId') orgId: string,
+    @Query('profileId') profileId: string,
+  ) {
+    return this.channelsService.getDirectMessageContacts(
+      extractBearerToken(req.headers.authorization),
+      { orgId, profileId },
+    );
+  }
+
   @Get('dms')
   @UseGuards(AuthGuard)
   listDms(

@@ -1,3 +1,14 @@
+import type { DirectMessageContact } from '@iconicedu/shared-types';
+import {
+  fetchDirectMessageContacts,
+  ensureDirectMessageChannelForProfiles,
+} from '@/lib/api/channel/queries';
+import { queryKeys } from '@/lib/api/query-keys';
+import {
+  compareConversations,
+  filterEligibleDirectMessages,
+  matchesConversationSearch,
+} from '@/lib/messages/conversation-order';
 import React, { useState, useMemo, useCallback, useRef } from 'react';
 import {
   View,
@@ -9,6 +20,7 @@ import {
   Pressable,
   RefreshControl,
   Alert,
+  TextInput,
 } from 'react-native';
 import ReanimatedSwipeable, {
   type SwipeableMethods,
@@ -72,7 +84,8 @@ type ClassroomStudentTab = 'all' | string;
 
 type SectionHeaderItem = { _type: 'section-header'; title: string; id: string };
 type HiddenSectionToggle = { _type: 'hidden-section-toggle'; count: number; id: string };
-type ListRow = ChannelListItem | SectionHeaderItem | HiddenSectionToggle;
+type ContactRow = { _type: 'contact'; id: string; contact: DirectMessageContact };
+type ListRow = ChannelListItem | SectionHeaderItem | HiddenSectionToggle | ContactRow;
 
 const CLASS_REQUEST_CHANNEL_PURPOSE = 'chass-requests';
 
@@ -1228,10 +1241,26 @@ export default function MessagesScreen() {
     refetch: refetchSupervised,
   } = useSupervisedDirectMessages(orgId, guardianAccountId, guardianProfileId);
 
+  const [dmSearch, setDmSearch] = useState('');
+  const [openingContact, setOpeningContact] = useState(false);
+  const {
+    data: contactData,
+    isError: contactsError,
+    isPending: contactsLoading,
+    refetch: refetchContacts,
+  } = useQuery({
+    queryKey: queryKeys.directMessageContacts(orgId, myProfileId),
+    queryFn: () => fetchDirectMessageContacts(orgId, myProfileId),
+    enabled: !!orgId && !!myProfileId,
+    refetchInterval: isFocused ? 30_000 : false,
+  });
+  const contacts = useMemo(() => contactData ?? [], [contactData]);
+  const contactsReady = contactData !== undefined;
   const [refreshing, setRefreshing] = useState(false);
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await Promise.all([
+      refetchContacts(),
       refetchDms(),
       refetchChannels(),
       refetchListedChannels(),
@@ -1240,6 +1269,7 @@ export default function MessagesScreen() {
     ]);
     setRefreshing(false);
   }, [
+    refetchContacts,
     refetchDms,
     refetchChannels,
     refetchListedChannels,
@@ -1247,7 +1277,52 @@ export default function MessagesScreen() {
     refreshDrafts,
   ]);
 
-  const allDms = useMemo(() => dms ?? [], [dms]);
+  React.useEffect(() => {
+    if (isFocused && orgId && myProfileId) void refetchContacts();
+  }, [isFocused, orgId, myProfileId, refetchContacts]);
+  const openContact = useCallback(
+    async (contact: DirectMessageContact) => {
+      if (openingContact) return;
+      setOpeningContact(true);
+      try {
+        const result = await ensureDirectMessageChannelForProfiles(
+          orgId,
+          myProfileId,
+          contact.id,
+        );
+        if (!result) {
+          void refetchContacts();
+          Alert.alert(
+            'Contact unavailable',
+            'This contact is no longer available for messaging.',
+          );
+          return;
+        }
+        void refetchDms();
+        router.push({
+          pathname: '/(app)/dm/[channelId]',
+          params: {
+            ...result,
+            presenceProfileId: contact.id,
+            messageUiThemeKey: 'classic',
+            subtitle: 'Direct Message',
+          },
+        } as never);
+      } catch {
+        Alert.alert('Unable to open conversation', 'Please try again.');
+      } finally {
+        setOpeningContact(false);
+      }
+    },
+    [openingContact, orgId, myProfileId, refetchContacts, refetchDms, router],
+  );
+  const allDms = useMemo(
+    () =>
+      [
+        ...filterEligibleDirectMessages(dms ?? [], contacts, profileKind, contactsReady),
+      ].sort(compareConversations),
+    [dms, contacts, contactsReady, profileKind],
+  );
   const allChannels = useMemo(() => channels ?? [], [channels]);
   const classRequestChannels = useMemo(() => {
     const existingChannelIds = new Set(allChannels.map((channel) => channel.id));
@@ -1311,18 +1386,31 @@ export default function MessagesScreen() {
 
   const allItems = useMemo(
     () =>
-      [...allDms, ...allSupervisedDms, ...allMessageChannels].sort((a, b) => {
-        const ta = a.last_message_at ?? a.updated_at ?? '';
-        const tb = b.last_message_at ?? b.updated_at ?? '';
-        return tb.localeCompare(ta);
-      }),
+      [...allDms, ...allSupervisedDms, ...allMessageChannels].sort(compareConversations),
     [allDms, allSupervisedDms, allMessageChannels],
   );
 
   // DMs tab: regular DMs followed by a "Supervised Inboxes" section when applicable
   const dmsData = useMemo(
     (): ListRow[] => [
-      ...allDms,
+      ...allDms.filter((channel) => matchesConversationSearch(channel, dmSearch)),
+      ...contacts
+        .filter(
+          (contact) =>
+            !allDms.some((channel) =>
+              channel.participants?.some((p) => p.id === contact.id),
+            ) &&
+            contact.name
+              .toLocaleLowerCase()
+              .includes(dmSearch.trim().toLocaleLowerCase()),
+        )
+        .map(
+          (contact): ContactRow => ({
+            _type: 'contact',
+            id: `contact:${contact.id}`,
+            contact,
+          }),
+        ),
       ...(allSupervisedDms.length > 0
         ? [
             {
@@ -1330,11 +1418,13 @@ export default function MessagesScreen() {
               title: 'Supervised Inboxes',
               id: '__supervised-header__',
             },
-            ...allSupervisedDms,
+            ...[...allSupervisedDms]
+              .sort(compareConversations)
+              .filter((channel) => matchesConversationSearch(channel, dmSearch)),
           ]
         : []),
     ],
-    [allDms, allSupervisedDms],
+    [allDms, allSupervisedDms, contacts, dmSearch],
   );
   const filteredClassroomChannels = useMemo(
     () =>
@@ -1420,7 +1510,8 @@ export default function MessagesScreen() {
       dmsLoading ||
       channelsLoading ||
       listedChannelsLoading ||
-      supervisedLoading);
+      supervisedLoading ||
+      (activeTab === 'dms' && contactsLoading));
   const [markingAllRead, setMarkingAllRead] = useState(false);
   const visibleUnreadChannelIds = useMemo(
     () =>
@@ -1492,8 +1583,10 @@ export default function MessagesScreen() {
     },
     dms: {
       icon: MessageSquare,
-      title: 'No direct messages',
-      desc: 'Start a conversation with a tutor or educator',
+      title: dmSearch.trim()
+        ? 'No matching contacts or conversations'
+        : 'No direct messages',
+      desc: 'Eligible contacts appear here while you share an active class. Staff can contact all parents and tutors.',
     },
     channels: {
       icon: BookOpenCheck,
@@ -1503,11 +1596,51 @@ export default function MessagesScreen() {
   }[activeTab];
 
   const isEmpty =
-    visibleData.length === 0 || (visibleData.length === 1 && '_type' in visibleData[0]!);
+    visibleData.length === 0 ||
+    visibleData.every((row) => '_type' in row && row._type === 'section-header');
   const isStaffOrAdmin = profileKind === 'staff';
 
   const renderItem = useCallback(
     ({ item }: { item: ListRow }) => {
+      if ('_type' in item && item._type === 'contact') {
+        return (
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={`Message ${item.contact.name}`}
+            disabled={openingContact}
+            onPress={() => void openContact(item.contact)}
+            style={{
+              padding: 16,
+              minHeight: 62,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 12,
+            }}
+          >
+            <View
+              style={{
+                width: 44,
+                height: 44,
+                borderRadius: 22,
+                backgroundColor: colors.inputBg,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <User size={22} color={colors.textMuted} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.text, fontWeight: '600' }}>
+                {item.contact.name}
+              </Text>
+              <Text style={{ color: colors.textMuted }}>
+                {item.contact.kind === 'guardian' ? 'Parent' : 'Tutor'} · Start
+                conversation
+              </Text>
+            </View>
+          </TouchableOpacity>
+        );
+      }
       if ('_type' in item && item._type === 'section-header') {
         return <SectionHeader title={item.title} s={s} />;
       }
@@ -1655,6 +1788,8 @@ export default function MessagesScreen() {
     [
       s,
       colors,
+      openingContact,
+      openContact,
       router,
       presenceByProfileId,
       currentProfileName,
@@ -1720,6 +1855,32 @@ export default function MessagesScreen() {
         })}
       </View>
 
+      {activeTab === 'dms' ? (
+        <View style={{ padding: 12 }}>
+          <TextInput
+            value={dmSearch}
+            onChangeText={setDmSearch}
+            placeholder="Search parents, tutors and conversations"
+            accessibilityLabel="Search direct messages"
+            placeholderTextColor={colors.textMuted}
+            autoCorrect={false}
+            style={{
+              color: colors.text,
+              backgroundColor: colors.inputBg,
+              padding: 12,
+              borderRadius: 10,
+            }}
+          />
+          {contactsError ? (
+            <TouchableOpacity onPress={() => void refetchContacts()}>
+              <Text style={{ color: colors.textMuted, padding: 8 }}>
+                Contacts unavailable. Tap to retry.
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      ) : null}
+
       {activeTab === 'channels' && isParentView && hasClassroomStudentTabs ? (
         <ScrollView
           horizontal
@@ -1781,6 +1942,8 @@ export default function MessagesScreen() {
           keyExtractor={(item) => ('_type' in item ? item.id : item.id)}
           contentContainerStyle={s.listContent}
           onScrollBeginDrag={closeOpenSwipe}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           refreshControl={
             <RefreshControl
               refreshing={refreshing}

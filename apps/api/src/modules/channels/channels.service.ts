@@ -1,3 +1,4 @@
+import type { DirectMessageContact } from '@iconicedu/shared-types';
 import { randomUUID } from 'crypto';
 import {
   BadRequestException,
@@ -429,6 +430,101 @@ export class ChannelsService {
         // relies on RLS in Supabase if used directly there; here it's simple prisma query
       },
     });
+  }
+
+  async getDirectMessageContacts(
+    accessToken: string,
+    input: { orgId: string; profileId: string },
+  ): Promise<DirectMessageContact[]> {
+    if (!isUUID(input.orgId) || !isUUID(input.profileId)) {
+      throw new BadRequestException('Valid orgId and profileId are required');
+    }
+    const service = createSupabaseServiceClient();
+    const { data: actor, error } = await service
+      .from('profiles')
+      .select('id, org_id, account_id, kind')
+      .eq('id', input.profileId)
+      .eq('org_id', input.orgId)
+      .is('deleted_at', null)
+      .maybeSingle<ProfileActorRow & { kind: string }>();
+    if (error) throw new InternalServerErrorException(error.message);
+    if (
+      !actor ||
+      !(await canAccessProfileAsActor({
+        sessionSupabase: createSupabaseSessionClient(accessToken),
+        serviceSupabase: service,
+        orgId: input.orgId,
+        profile: actor,
+      }))
+    )
+      throw new ForbiddenException('Profile access denied');
+    const staff = await hasRosterReadRole({ supabase: service, ...input });
+    const kinds = staff
+      ? ['guardian', 'educator']
+      : actor.kind === 'guardian'
+        ? ['educator']
+        : actor.kind === 'educator'
+          ? ['guardian']
+          : [];
+    if (!kinds.length) return [];
+    const contacts: DirectMessageContact[] = [];
+    // Page through the directory rather than silently truncating at PostgREST's limit.
+    for (let offset = 0; ; offset += 200) {
+      const { data: candidates, error: candidateError } = await service
+        .from('profiles')
+        .select('id, kind, display_name, first_name, last_name')
+        .eq('org_id', input.orgId)
+        .in('kind', kinds)
+        .neq('id', input.profileId)
+        .is('deleted_at', null)
+        .order('id')
+        .range(offset, offset + 199);
+      if (candidateError) throw new InternalServerErrorException(candidateError.message);
+      // Bound concurrent policy checks to avoid one network round-trip per contact in series.
+      for (let start = 0; start < (candidates?.length ?? 0); start += 10) {
+        const eligible = await Promise.all(
+          (candidates ?? [])
+            .slice(start, start + 10)
+            .map(async (candidate): Promise<DirectMessageContact | null> => {
+              if (!staff) {
+                const pair = resolveTutorContactPair(actor, candidate);
+                if (!pair) return null;
+                const { data: connected, error: connectionError } = await service.rpc(
+                  'tutor_contact_has_active_class',
+                  {
+                    p_org_id: input.orgId,
+                    p_educator_profile_id: pair.educatorProfileId,
+                    p_contact_profile_id: pair.contactProfileId,
+                  },
+                );
+                if (connectionError)
+                  throw new InternalServerErrorException(connectionError.message);
+                if (connected !== true) return null;
+              }
+              return {
+                id: candidate.id,
+                kind: candidate.kind as DirectMessageContact['kind'],
+                name:
+                  candidate.display_name?.trim() ||
+                  [candidate.first_name, candidate.last_name]
+                    .filter(Boolean)
+                    .join(' ')
+                    .trim() ||
+                  'Unnamed contact',
+              };
+            }),
+        );
+        contacts.push(
+          ...eligible.filter(
+            (contact): contact is DirectMessageContact => contact !== null,
+          ),
+        );
+      }
+      if (!candidates || candidates.length < 200) break;
+    }
+    return contacts.sort(
+      (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
+    );
   }
 
   async getDirectMessages(
