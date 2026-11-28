@@ -235,3 +235,12 @@ seconds while focused. Opening a contact uses `ensure-dm`, which rechecks class
 eligibility and reuses the existing conversation. Removing a class relationship
 removes its contact from the active directory without deleting message history;
 the class archive lifecycle continues to govern archived, read-only DMs.
+
+Staff, admins, and owners see all active and paused classrooms in their organization
+in the mobile Messages Classrooms tab, even without classroom participation.
+`GET /spaces/channels` resolves staff access from the authenticated account's
+primary role, active role assignments, or staff profile; client-supplied profile
+and account IDs cannot grant this access. Non-staff lists remain scoped to the
+selected profile's participation. Archived/deleted classrooms and inactive/deleted
+classroom channels are excluded. Staff directory queries page through all classroom
+links and use the authenticated account for unread state; session RLS still applies.
