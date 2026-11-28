@@ -40,6 +40,7 @@
     "test:staged": "node scripts/test-staged.mjs",
     "test:watch": "turbo run test:watch",
     "----------- CI / CD -----------": "",
+    "test:db:session-confirmation": "node scripts/test-session-completion-schema.mjs",
     "test:deployment:live-sessions": "node --test scripts/live-session-deployment.test.mjs scripts/mobile-production-urls.test.mjs",
     "ci": "pnpm test:deployment:live-sessions && pnpm format:check && pnpm test:commitlint && pnpm test:guard:supabase-access-control && pnpm test:guard:auth-signout-scopes && pnpm guard:activity-feed-writes && pnpm guard:feature-flags && pnpm guard:supabase-access-control && pnpm guard:auth-signout-scopes && pnpm exec turbo run lint typecheck test build",
     "ci:affected": "pnpm test:commitlint && pnpm test:guard:supabase-access-control && pnpm test:guard:auth-signout-scopes && pnpm guard:activity-feed-writes && pnpm guard:feature-flags && pnpm guard:supabase-access-control && pnpm guard:auth-signout-scopes && pnpm exec turbo run lint typecheck test build --affected",

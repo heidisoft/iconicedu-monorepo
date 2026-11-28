@@ -449,3 +449,27 @@ A new env var has more consumers than it looks like it does — missing one sile
 6. Confirm required vs. optional deliberately — `"optional": true` in the manifest and an `if length > 0` guard in the CI payload mean CI won't fail without it, but say plainly in this table what silently doesn't work when it's missing.
 
 Local edits only reach your own machine; step 1 alone is not enough for anyone else, preview, or production to have the variable.
+
+### Recovering session confirmation schema drift
+
+A confirmation error mentioning a missing `class_session_completions.confirmed_by`
+column means PostgREST's schema does not match the deployed API. Both participant
+confirmation and staff confirmation write this audit field. Do not remove it from
+writes or silently retry without attribution.
+
+Apply outstanding Supabase forward migrations, including
+`20261127120000_session_completion_reports.sql` and the idempotent repair
+`20261128220000_repair_session_completion_confirmation_schema.sql`. The repair
+retains existing confirmation/report data and notifies PostgREST to reload its
+schema. Verify `confirmed_by`, `reported_at`, `report_category`, and `report_reason`
+exist, then test tutor self-confirmation and staff confirmation of an occurrence.
+
+Production CI applies migrations before resolving Railway configuration: Railway
+credential failures must not block database schema delivery. The production
+GitHub Environment approval still applies. A Railway `Not Authorized` failure
+requires correcting the account/workspace token's project access separately.
+
+Run `pnpm test:db:session-confirmation` against the local Supabase database to
+reproduce the missing-column failure and verify the forward repair, tutor/staff
+writes, audit attribution, report preservation, and constraints. All fixtures and
+schema changes roll back; this command does not reset the local database.
