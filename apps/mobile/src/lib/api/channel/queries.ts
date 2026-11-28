@@ -1,3 +1,4 @@
+import type { DirectMessageContact } from '@iconicedu/shared-types';
 import { apiGet, apiPost, apiPatch } from '@/lib/api/http-client';
 import type { NotificationConversationMode } from '@iconicedu/shared-types';
 import { supabase } from '@/lib/supabase/client';
@@ -217,4 +218,8 @@ export async function archiveChannel(input: {
   return apiPatch<{ archived: boolean }>(`/channels/${input.channelId}/archive`, {
     orgId: input.orgId,
   });
+}
+
+export function fetchDirectMessageContacts(orgId: string, profileId: string) {
+  return apiGet<DirectMessageContact[]>('/channels/dm-contacts', { orgId, profileId });
 }

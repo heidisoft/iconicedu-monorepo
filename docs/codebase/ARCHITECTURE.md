@@ -213,3 +213,25 @@ and operating-system audio interruptions do not guarantee continued background m
 Classroom whiteboards under 600 pixels wide hide the Saved/participants bar to prioritize drawing space. The horizontal scrolling toolbar moves to the top, with quick styles below it. Wider boards retain board details and participant controls.
 
 Meeting quality-event reads go through the authenticated API, which requires an owner, admin, or staff account in the session organization. Audit writes require verified meeting-host authorization and attribute the action to that caller. Guest passcode and link throttles count failed verification attempts; successful classroom joins do not consume the shared-IP allowance.
+
+### Mobile direct-message directory
+
+The mobile Direct Messages tab reads eligible contacts from the authenticated
+`GET /channels/dm-contacts` API. The API verifies profile ownership (including the
+existing family-view authorization), tenant scope, and staff permissions before
+reading the directory. Staff can discover non-deleted parent and tutor profiles;
+tutors and parents discover each other only while the existing
+`tutor_contact_has_active_class` policy connects them. This policy includes all
+linked children and keeps a contact eligible while any shared class remains active.
+
+All three mobile Messages tabs offer search and retain their own search text.
+Search matches conversation/classroom titles, descriptions, student and participant
+names; Direct Messages also searches eligible contacts. The DM tab keeps existing
+conversations above contacts without a conversation, and orders conversations by
+unread state followed by latest message time. Thread unread counts and manual
+unread marks also affect priority. Contacts already in a conversation are not
+repeated. Contact eligibility refreshes on focus, pull-to-refresh, and every 30
+seconds while focused. Opening a contact uses `ensure-dm`, which rechecks class
+eligibility and reuses the existing conversation. Removing a class relationship
+removes its contact from the active directory without deleting message history;
+the class archive lifecycle continues to govern archived, read-only DMs.

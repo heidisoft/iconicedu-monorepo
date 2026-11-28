@@ -61,3 +61,5 @@ export * from './payloads/family-invites';
 
 export { PROFILE_COUNTRIES } from './shared/profile-countries';
 export * from './payloads/parent-referrals';
+
+export type { DirectMessageContact } from './vm/direct-message-contact';
