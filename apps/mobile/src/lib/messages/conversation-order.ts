@@ -24,6 +24,9 @@ export function matchesConversationSearch(
     !term ||
     [
       item.topic,
+      item.description,
+      ...(item.student_profiles ?? []).map((student) => student.name),
+      ...(item.participant_profiles ?? []).map((participant) => participant.name),
       ...(item.participants ?? []).map(
         (p) => p.display_name || [p.first_name, p.last_name].filter(Boolean).join(' '),
       ),

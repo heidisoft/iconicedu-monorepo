@@ -224,7 +224,9 @@ tutors and parents discover each other only while the existing
 `tutor_contact_has_active_class` policy connects them. This policy includes all
 linked children and keeps a contact eligible while any shared class remains active.
 
-The tab searches names across conversations and contacts, keeps existing
+All three mobile Messages tabs offer search and retain their own search text.
+Search matches conversation/classroom titles, descriptions, student and participant
+names; Direct Messages also searches eligible contacts. The DM tab keeps existing
 conversations above contacts without a conversation, and orders conversations by
 unread state followed by latest message time. Thread unread counts and manual
 unread marks also affect priority. Contacts already in a conversation are not

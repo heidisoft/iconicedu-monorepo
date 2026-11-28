@@ -1241,7 +1241,12 @@ export default function MessagesScreen() {
     refetch: refetchSupervised,
   } = useSupervisedDirectMessages(orgId, guardianAccountId, guardianProfileId);
 
-  const [dmSearch, setDmSearch] = useState('');
+  const [searchByTab, setSearchByTab] = useState<Record<Tab, string>>({
+    all: '',
+    dms: '',
+    channels: '',
+  });
+  const searchQuery = searchByTab[activeTab];
   const [openingContact, setOpeningContact] = useState(false);
   const {
     data: contactData,
@@ -1393,7 +1398,7 @@ export default function MessagesScreen() {
   // DMs tab: regular DMs followed by a "Supervised Inboxes" section when applicable
   const dmsData = useMemo(
     (): ListRow[] => [
-      ...allDms.filter((channel) => matchesConversationSearch(channel, dmSearch)),
+      ...allDms.filter((channel) => matchesConversationSearch(channel, searchQuery)),
       ...contacts
         .filter(
           (contact) =>
@@ -1402,7 +1407,7 @@ export default function MessagesScreen() {
             ) &&
             contact.name
               .toLocaleLowerCase()
-              .includes(dmSearch.trim().toLocaleLowerCase()),
+              .includes(searchQuery.trim().toLocaleLowerCase()),
         )
         .map(
           (contact): ContactRow => ({
@@ -1420,11 +1425,11 @@ export default function MessagesScreen() {
             },
             ...[...allSupervisedDms]
               .sort(compareConversations)
-              .filter((channel) => matchesConversationSearch(channel, dmSearch)),
+              .filter((channel) => matchesConversationSearch(channel, searchQuery)),
           ]
         : []),
     ],
-    [allDms, allSupervisedDms, contacts, dmSearch],
+    [allDms, allSupervisedDms, contacts, searchQuery],
   );
   const filteredClassroomChannels = useMemo(
     () =>
@@ -1440,10 +1445,12 @@ export default function MessagesScreen() {
 
   const rawData: ListRow[] =
     activeTab === 'all'
-      ? allItems
+      ? allItems.filter((channel) => matchesConversationSearch(channel, searchQuery))
       : activeTab === 'dms'
         ? dmsData
-        : filteredClassroomChannels;
+        : filteredClassroomChannels.filter((channel) =>
+            matchesConversationSearch(channel, searchQuery),
+          );
 
   const { visibleData, hiddenItems } = useMemo(() => {
     const visible: ListRow[] = [];
@@ -1578,19 +1585,19 @@ export default function MessagesScreen() {
   const emptyConfig = {
     all: {
       icon: MessageSquare,
-      title: 'No messages yet',
+      title: searchQuery.trim() ? 'No matching conversations' : 'No messages yet',
       desc: 'Your conversations will appear here',
     },
     dms: {
       icon: MessageSquare,
-      title: dmSearch.trim()
+      title: searchQuery.trim()
         ? 'No matching contacts or conversations'
         : 'No direct messages',
       desc: 'Eligible contacts appear here while you share an active class. Staff can contact all parents and tutors.',
     },
     channels: {
       icon: BookOpenCheck,
-      title: 'No classes',
+      title: searchQuery.trim() ? 'No matching classrooms' : 'No classes',
       desc: 'Channels you join will appear here',
     },
   }[activeTab];
@@ -1855,31 +1862,43 @@ export default function MessagesScreen() {
         })}
       </View>
 
-      {activeTab === 'dms' ? (
-        <View style={{ padding: 12 }}>
-          <TextInput
-            value={dmSearch}
-            onChangeText={setDmSearch}
-            placeholder="Search parents, tutors and conversations"
-            accessibilityLabel="Search direct messages"
-            placeholderTextColor={colors.textMuted}
-            autoCorrect={false}
-            style={{
-              color: colors.text,
-              backgroundColor: colors.inputBg,
-              padding: 12,
-              borderRadius: 10,
-            }}
-          />
-          {contactsError ? (
-            <TouchableOpacity onPress={() => void refetchContacts()}>
-              <Text style={{ color: colors.textMuted, padding: 8 }}>
-                Contacts unavailable. Tap to retry.
-              </Text>
-            </TouchableOpacity>
-          ) : null}
-        </View>
-      ) : null}
+      <View style={{ padding: 12 }}>
+        <TextInput
+          value={searchQuery}
+          onChangeText={(value) =>
+            setSearchByTab((previous) => ({ ...previous, [activeTab]: value }))
+          }
+          placeholder={
+            activeTab === 'dms'
+              ? 'Search parents, tutors and conversations'
+              : activeTab === 'channels'
+                ? 'Search classrooms and participants'
+                : 'Search conversations and participants'
+          }
+          accessibilityLabel={
+            activeTab === 'dms'
+              ? 'Search direct messages'
+              : activeTab === 'channels'
+                ? 'Search classrooms'
+                : 'Search all conversations'
+          }
+          placeholderTextColor={colors.textMuted}
+          autoCorrect={false}
+          style={{
+            color: colors.text,
+            backgroundColor: colors.inputBg,
+            padding: 12,
+            borderRadius: 10,
+          }}
+        />
+        {activeTab === 'dms' && contactsError ? (
+          <TouchableOpacity onPress={() => void refetchContacts()}>
+            <Text style={{ color: colors.textMuted, padding: 8 }}>
+              Contacts unavailable. Tap to retry.
+            </Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
 
       {activeTab === 'channels' && isParentView && hasClassroomStudentTabs ? (
         <ScrollView

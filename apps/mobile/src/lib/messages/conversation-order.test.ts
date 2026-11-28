@@ -78,3 +78,29 @@ it('removes former parents from the tutor list after the directory refreshes', (
   });
   expect(filterEligibleDirectMessages([conversation], [], 'educator', true)).toEqual([]);
 });
+
+it('searches classroom titles, descriptions, students and participants', () => {
+  const classroom = channel('class', {
+    kind: 'group',
+    topic: 'Mathematics',
+    description: 'Year seven algebra',
+    student_profiles: [{ name: 'Alex Student' }],
+    participant_profiles: [{ name: 'Taylor Tutor', kind: 'educator' }],
+  });
+  for (const query of ['MATH', 'algebra', 'alex', 'taylor', '  ']) {
+    expect(matchesConversationSearch(classroom, query)).toBe(true);
+  }
+  expect(matchesConversationSearch(classroom, 'history')).toBe(false);
+});
+it('filters a mixed All list while retaining conversation order', () => {
+  const mixed = [
+    channel('unread', { topic: 'Alex tutor', unread_count: 1 }),
+    channel('class', { topic: 'Alex mathematics', is_learning_space: true }),
+    channel('other'),
+  ];
+  expect(
+    mixed
+      .filter((item) => matchesConversationSearch(item, 'alex'))
+      .map((item) => item.id),
+  ).toEqual(['unread', 'class']);
+});
