@@ -1,4 +1,8 @@
-import { Injectable, InternalServerErrorException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  InternalServerErrorException,
+} from '@nestjs/common';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 
 function resolveMessageUiThemeKey(uiDefaults: unknown): 'classic' | 'feed' | null {
@@ -29,6 +33,50 @@ export class SpacesService {
     return data ?? [];
   }
 
+  private async classroomViewer(
+    supabase: ReturnType<typeof createSupabaseSessionClient>,
+    orgId: string,
+  ): Promise<{ accountId: string; staff: boolean }> {
+    const auth = await supabase.auth.getUser();
+    if (auth.error || !auth.data.user)
+      throw new ForbiddenException('Authentication required');
+    const account = await supabase
+      .from('accounts')
+      .select('id, primary_role')
+      .eq('auth_user_id', auth.data.user.id)
+      .eq('org_id', orgId)
+      .is('deleted_at', null)
+      .maybeSingle<{ id: string; primary_role: string | null }>();
+    if (account.error) throw new InternalServerErrorException(account.error.message);
+    if (!account.data) throw new ForbiddenException('Organization access denied');
+    if (['owner', 'admin', 'staff'].includes(account.data.primary_role ?? '')) {
+      return { accountId: account.data.id, staff: true };
+    }
+    const [role, profile] = await Promise.all([
+      supabase
+        .from('user_roles')
+        .select('id')
+        .eq('org_id', orgId)
+        .eq('account_id', account.data.id)
+        .in('role_key', ['owner', 'admin', 'staff'])
+        .is('deleted_at', null)
+        .limit(1)
+        .maybeSingle(),
+      supabase
+        .from('profiles')
+        .select('id')
+        .eq('org_id', orgId)
+        .eq('account_id', account.data.id)
+        .eq('kind', 'staff')
+        .is('deleted_at', null)
+        .limit(1)
+        .maybeSingle(),
+    ]);
+    if (role.error) throw new InternalServerErrorException(role.error.message);
+    if (profile.error) throw new InternalServerErrorException(profile.error.message);
+    return { accountId: account.data.id, staff: Boolean(role.data || profile.data) };
+  }
+
   async channels(
     accessToken: string,
     orgId: string,
@@ -36,30 +84,43 @@ export class SpacesService {
     accountId: string,
   ) {
     const supabase = createSupabaseSessionClient(accessToken);
-    const { data: mySpaces, error: spError } = await supabase
-      .from('learning_space_participants')
-      .select('learning_space_id')
-      .eq('profile_id', profileId)
-      .eq('org_id', orgId)
-      .is('deleted_at', null);
-    if (spError) throw new InternalServerErrorException(spError.message);
-    if (!mySpaces?.length) return [];
-
-    const userSpaceIds = mySpaces.map((space) => space.learning_space_id);
-    const { data, error } = await supabase
+    const viewer = await this.classroomViewer(supabase, orgId);
+    let userSpaceIds: string[] = [];
+    if (!viewer.staff) {
+      const { data: mySpaces, error: spError } = await supabase
+        .from('learning_space_participants')
+        .select('learning_space_id')
+        .eq('profile_id', profileId)
+        .eq('org_id', orgId)
+        .is('deleted_at', null);
+      if (spError) throw new InternalServerErrorException(spError.message);
+      if (!mySpaces?.length) return [];
+      userSpaceIds = mySpaces.map((space) => space.learning_space_id);
+    }
+    // Staff read state belongs to the authenticated account, never a query-supplied account.
+    const readAccountId = viewer.staff ? viewer.accountId : accountId;
+    let query = supabase
       .from('learning_space_channels')
       .select(
         `
         channel_id,
         space:learning_spaces!learning_space_id(id, title, icon_key, subject, status, archived_at, deleted_at),
-        channel:channels!channel_id(id, org_id, ui_theme_key, ui_defaults, updated_at)
+        channel:channels!channel_id(id, org_id, ui_theme_key, ui_defaults, updated_at, status, deleted_at)
         `,
       )
       .eq('org_id', orgId)
       .eq('is_primary', true)
-      .in('learning_space_id', userSpaceIds)
-      .is('deleted_at', null);
-    if (error) throw new InternalServerErrorException(error.message);
+      .is('deleted_at', null)
+      .order('channel_id');
+    if (!viewer.staff) query = query.in('learning_space_id', userSpaceIds);
+    // Staff directories can exceed PostgREST's row limit.
+    const data: NonNullable<Awaited<typeof query>['data']> = [];
+    for (let offset = 0; ; offset += 500) {
+      const page = await query.range(offset, offset + 499);
+      if (page.error) throw new InternalServerErrorException(page.error.message);
+      data.push(...(page.data ?? []));
+      if (!page.data || page.data.length < 500) break;
+    }
 
     const learningSpaceIds = (data ?? [])
       .map((row) => (row.space as { id?: string | null } | null)?.id ?? null)
@@ -91,14 +152,14 @@ export class SpacesService {
           supabase
             .from('channel_read_state')
             .select('channel_id, unread_count, manually_marked_unread')
-            .eq('account_id', accountId)
+            .eq('account_id', readAccountId)
             .in('channel_id', channelIds)
             .is('thread_id', null)
             .is('deleted_at', null),
           supabase
             .from('channel_read_state')
             .select('channel_id, unread_count')
-            .eq('account_id', accountId)
+            .eq('account_id', readAccountId)
             .in('channel_id', channelIds)
             .not('thread_id', 'is', null)
             .is('deleted_at', null),
@@ -198,7 +259,14 @@ export class SpacesService {
           archived_at?: string | null;
           deleted_at?: string | null;
         } | null;
+        const channel = row.channel as {
+          status?: string;
+          deleted_at?: string | null;
+        } | null;
         return (
+          channel &&
+          channel.status === 'active' &&
+          !channel.deleted_at &&
           space &&
           !space.deleted_at &&
           !space.archived_at &&
@@ -225,6 +293,7 @@ export class SpacesService {
           topic: space.title ?? null,
           description: space.subject ?? null,
           kind: 'channel',
+          is_learning_space: true,
           updated_at: channel.updated_at,
           unread_count: Math.max(0, readStateByChannelId.get(channel.id) ?? 0),
           thread_unread_count: Math.max(0, threadUnreadByChannelId.get(channel.id) ?? 0),
