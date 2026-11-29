@@ -715,41 +715,10 @@ jobs:
             "https://api.supabase.com/v1/projects/${BRANCH_REF}/config/database/pgbouncer" \
             || echo '{}')
 
-          DATABASE_URL=$(echo "$POOLER_CONFIG" | jq -r '
-            if type == "array" then
-              map(select((.pool_mode // "") == "transaction" or (.db_port // 0) == 6543))[0].connectionString
-              // map(select((.pool_mode // "") == "transaction" or (.db_port // 0) == 6543))[0].connection_string
-              // .[0].connectionString
-              // .[0].connection_string
-              // empty
-            elif type == "object" then
-              .connectionString // .connection_string // empty
-            else
-              empty
-            end')
-          if [[ -z "$DATABASE_URL" || "$DATABASE_URL" == "null" ]]; then
-            DATABASE_URL=$(echo "$PGBOUNCER_CONFIG" | jq -r '.connectionString // .connection_string // empty')
-          fi
-          # Use session mode for administrative psql commands in CI. Direct branch
-          # hosts are often IPv6-only, while GitHub runners reliably reach the IPv4
-          # pooler endpoint on port 5432.
-          ADMIN_DATABASE_URL=$(echo "$POOLER_CONFIG" | jq -r '
-            if type == "array" then
-              map(select((.pool_mode // "") == "session" or (.db_port // 0) == 5432))[0].connectionString
-              // map(select((.pool_mode // "") == "session" or (.db_port // 0) == 5432))[0].connection_string
-              // map(select((.pool_mode // "") == "transaction" or (.db_port // 0) == 6543))[0].connectionString
-              // map(select((.pool_mode // "") == "transaction" or (.db_port // 0) == 6543))[0].connection_string
-              // .[0].connectionString
-              // .[0].connection_string
-              // empty
-            elif type == "object" then
-              .connectionString // .connection_string // empty
-            else
-              empty
-            end')
-          if [[ -z "$ADMIN_DATABASE_URL" || "$ADMIN_DATABASE_URL" == "null" ]]; then
-            ADMIN_DATABASE_URL=$(echo "$PGBOUNCER_CONFIG" | jq -r '.connectionString // .connection_string // empty')
-          fi
+          POOLER_URLS=$(POOLER_CONFIG="$POOLER_CONFIG" PGBOUNCER_CONFIG="$PGBOUNCER_CONFIG" \
+            node scripts/supabase-pooler-urls.mjs)
+          DATABASE_URL=$(echo "$POOLER_URLS" | jq -r '.databaseUrl')
+          ADMIN_DATABASE_URL=$(echo "$POOLER_URLS" | jq -r '.adminUrl')
 
           # Branches use branch-specific DB passwords and a branch-qualified user
           # when connecting through Supavisor / poolers.
@@ -759,6 +728,9 @@ jobs:
           if [[ -n "$ADMIN_DATABASE_URL" && "$ADMIN_DATABASE_URL" != "null" ]]; then
             ADMIN_DATABASE_URL="postgresql://${POOLER_DB_USER}:${DB_PASS_ENCODED}@${ADMIN_DATABASE_URL#*@}"
           fi
+
+          # Direct hosts are primary-only; prefer a primary session pooler for IPv4 runners.
+          if [[ -z "$ADMIN_DATABASE_URL" ]]; then ADMIN_DATABASE_URL="$DIRECT_URL"; fi
 
           if [[ -z "$DATABASE_URL" || "$DATABASE_URL" == "null" || -z "$DIRECT_URL" || "$DIRECT_URL" == "null" || -z "$ADMIN_DATABASE_URL" || "$ADMIN_DATABASE_URL" == "null" ]]; then
             echo "::warning::Supabase pooler config payload: $(echo "$POOLER_CONFIG" | jq -c 'if type == "array" then map({pool_mode,db_host,db_port,has_connection:(has("connectionString") or has("connection_string"))}) else {type:(type),keys:(keys // [])} end' 2>/dev/null || echo unavailable)"
@@ -1253,9 +1225,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          PGSSLMODE=require psql "${ADMIN_DATABASE_URL}" \
-            -v ON_ERROR_STOP=1 \
-            -c "select public.configure_edge_function_cron('${BRANCH_API_URL}');"
+          node scripts/configure-supabase-cron.mjs "$BRANCH_API_URL"
 
           PGSSLMODE=require psql "${ADMIN_DATABASE_URL}" \
             -v ON_ERROR_STOP=1 \
@@ -1615,39 +1585,13 @@ jobs:
             "https://api.supabase.com/v1/projects/${SUPABASE_PROJECT_ID}/config/database/pgbouncer" \
             || echo '{}')
 
-          DATABASE_URL=$(echo "$POOLER_CONFIG" | jq -r '
-            if type == "array" then
-              map(select((.pool_mode // "") == "transaction" or (.db_port // 0) == 6543))[0].connectionString
-              // map(select((.pool_mode // "") == "transaction" or (.db_port // 0) == 6543))[0].connection_string
-              // .[0].connectionString
-              // .[0].connection_string
-              // empty
-            elif type == "object" then
-              .connectionString // .connection_string // empty
-            else
-              empty
-            end')
-          if [[ -z "$DATABASE_URL" || "$DATABASE_URL" == "null" ]]; then
-            DATABASE_URL=$(echo "$PGBOUNCER_CONFIG" | jq -r '.connectionString // .connection_string // empty')
-          fi
+          POOLER_URLS=$(POOLER_CONFIG="$POOLER_CONFIG" PGBOUNCER_CONFIG="$PGBOUNCER_CONFIG" \
+            node scripts/supabase-pooler-urls.mjs)
+          DATABASE_URL=$(echo "$POOLER_URLS" | jq -r '.databaseUrl')
+          ADMIN_DATABASE_URL=$(echo "$POOLER_URLS" | jq -r '.adminUrl')
 
-          ADMIN_DATABASE_URL=$(echo "$POOLER_CONFIG" | jq -r '
-            if type == "array" then
-              map(select((.pool_mode // "") == "session" or (.db_port // 0) == 5432))[0].connectionString
-              // map(select((.pool_mode // "") == "session" or (.db_port // 0) == 5432))[0].connection_string
-              // map(select((.pool_mode // "") == "transaction" or (.db_port // 0) == 6543))[0].connectionString
-              // map(select((.pool_mode // "") == "transaction" or (.db_port // 0) == 6543))[0].connection_string
-              // .[0].connectionString
-              // .[0].connection_string
-              // empty
-            elif type == "object" then
-              .connectionString // .connection_string // empty
-            else
-              empty
-            end')
-          if [[ -z "$ADMIN_DATABASE_URL" || "$ADMIN_DATABASE_URL" == "null" ]]; then
-            ADMIN_DATABASE_URL=$(echo "$PGBOUNCER_CONFIG" | jq -r '.connectionString // .connection_string // empty')
-          fi
+          DIRECT_URL="postgresql://postgres:${DB_PASS_ENCODED}@db.${SUPABASE_PROJECT_ID}.supabase.co:5432/postgres"
+          if [[ -z "$ADMIN_DATABASE_URL" ]]; then ADMIN_DATABASE_URL="$DIRECT_URL"; fi
 
           if [[ -z "$DATABASE_URL" || "$DATABASE_URL" == "null" || -z "$ADMIN_DATABASE_URL" || "$ADMIN_DATABASE_URL" == "null" ]]; then
             echo "::warning::Supabase pooler config payload: $(echo "$POOLER_CONFIG" | jq -c 'if type == "array" then map({pool_mode,db_host,db_port,has_connection:(has("connectionString") or has("connection_string"))}) else {type:(type),keys:(keys // [])} end' 2>/dev/null || echo unavailable)"
@@ -1992,9 +1936,7 @@ jobs:
               --yes || true
           done
 
-          PGSSLMODE=require psql "$ADMIN_URL" \
-            -v ON_ERROR_STOP=1 \
-            -c "select public.configure_edge_function_cron('${SUPABASE_URL}');"
+          ADMIN_DATABASE_URL="$ADMIN_URL" node scripts/configure-supabase-cron.mjs "$SUPABASE_URL"
 
           PGSSLMODE=require psql "$ADMIN_URL" \
             -v ON_ERROR_STOP=1 \

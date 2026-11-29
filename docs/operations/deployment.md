@@ -265,6 +265,23 @@ for the GitHub `production` Environment approval, then uses
 `ops/env/production.env.json` and GitHub Actions secrets to configure Railway,
 Vercel, Supabase Edge Function secrets, Edge Functions, migrations, remote
 function cleanup, and cron.
+
+Both preview and production credential discovery exclude poolers labelled as read
+replicas. Application connections prefer primary transaction poolers; cron setup
+uses a primary session pooler, falling back to the direct primary host when no
+session pooler is advertised. Explicit `pool_mode` wins over `db_port` metadata.
+Legacy pooler responses without replica metadata remain compatible, but runtime
+writability verification is mandatory.
+
+Cron configuration uses `scripts/configure-supabase-cron.mjs`: libpq must accept a
+read-write session, then the same transaction checks recovery/read-only state
+before calling `configure_edge_function_cron`. Recovery/read-only errors retry
+up to five times at five-second intervals. Authentication, permissions, and
+SQL errors fail immediately. Credentials stay in the child process environment;
+raw database errors are not echoed. Existing cron verification still runs after
+configuration. Run `pnpm test:deployment:live-sessions` for the connection-routing,
+recovery, failure, and workflow integration regressions.
+
 Configure required reviewers on the GitHub `production` Environment; otherwise
 GitHub will not pause the job for approval.
 
