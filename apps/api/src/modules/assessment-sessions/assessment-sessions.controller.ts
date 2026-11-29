@@ -3,7 +3,6 @@ import { AssessmentSessionsService } from './assessment-sessions.service';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
 import { AuthService } from '@iconicedu/api/modules/auth/auth.service';
-import type { JwtPayload } from 'jsonwebtoken';
 
 type OptionalAuthRequest = Request & {
   headers: { authorization?: string };
@@ -18,7 +17,7 @@ export class AssessmentSessionsController {
   ) {}
 
   @Post()
-  startSession(
+  async startSession(
     @Req() req: OptionalAuthRequest,
     @Body()
     body: {
@@ -31,7 +30,7 @@ export class AssessmentSessionsController {
   ) {
     return this.service.startSession({
       ...body,
-      actorAccountId: this.getOptionalAuthUserId(req),
+      actorAccountId: await this.getOptionalAuthUserId(req),
     });
   }
 
@@ -65,15 +64,16 @@ export class AssessmentSessionsController {
     return this.service.submitSession(sessionId);
   }
 
-  private getOptionalAuthUserId(req: OptionalAuthRequest): string | undefined {
+  /** Signed-in users are optional here, but a claimed identity must be verified. */
+  private async getOptionalAuthUserId(
+    req: OptionalAuthRequest,
+  ): Promise<string | undefined> {
     const authHeader = req.headers.authorization?.trim();
     if (!authHeader?.toLowerCase().startsWith('bearer ')) {
       return undefined;
     }
 
-    const decoded = this.authService.decodeToken(authHeader.slice('Bearer '.length));
-    return decoded && typeof decoded === 'object'
-      ? ((decoded as JwtPayload).sub as string | undefined)
-      : undefined;
+    const user = await this.authService.verifyToken(authHeader.slice('Bearer '.length));
+    return user?.id;
   }
 }

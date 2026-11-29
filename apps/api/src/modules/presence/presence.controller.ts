@@ -1,6 +1,9 @@
 import { Body, Controller, Get, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
-import { PresenceService } from '@iconicedu/api/modules/presence/presence.service';
+import {
+  PresenceService,
+  type PresenceUpdateInput,
+} from '@iconicedu/api/modules/presence/presence.service';
 import {
   extractBearerToken,
   type AuthenticatedRequest,
@@ -28,7 +31,10 @@ export class PresenceController {
 
   @Post()
   @UseGuards(AuthGuard)
-  update(@Body() body: { orgId: string; profileId: string; status: string }) {
-    return this.presenceService.update(body);
+  update(@Req() req: AuthenticatedRequest, @Body() body: PresenceUpdateInput) {
+    return this.presenceService.update(
+      extractBearerToken(req.headers.authorization),
+      body,
+    );
   }
 }
