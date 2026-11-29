@@ -33,6 +33,10 @@ import { CountryPickerSheet } from '@iconicedu/ui-native/components/country-pick
 import { LocationAddressFields } from '@/components/auth/location-address-fields';
 import { LocationCountryField } from '@/components/auth/location-country-field';
 import { TimezoneStep } from '@/components/auth/timezone-step';
+import {
+  CurrentLocationButton,
+  type DetectedAddress,
+} from '@/components/auth/current-location-button';
 import { useOnboardingLocation } from '@/hooks/use-onboarding-location';
 import { useSignupName } from '@/hooks/use-signup-name';
 import { useAuth } from '@/providers/auth-provider';
@@ -1043,6 +1047,7 @@ function LocationStep({
   s,
   colors,
   enableAddressSearch,
+  onUseCurrentLocation,
 }: {
   city: string;
   setCity: (v: string) => void;
@@ -1055,6 +1060,7 @@ function LocationStep({
   s: S;
   colors: AppColors;
   enableAddressSearch: boolean;
+  onUseCurrentLocation: (address: DetectedAddress) => void;
 }) {
   const [addressQuery, setAddressQuery] = useState('');
   const [suggestions, setSuggestions] = useState<NominatimResult[]>([]);
@@ -1115,6 +1121,7 @@ function LocationStep({
 
   return (
     <>
+      <CurrentLocationButton onDetected={onUseCurrentLocation} colors={colors} />
       <LocationCountryField
         countries={COUNTRIES}
         countryCode={countryCode}
@@ -2372,7 +2379,6 @@ export default function ProfileSetupScreen() {
               <TimezoneStep
                 timezone={timezone}
                 setTimezone={setTimezone}
-                onLocationDetected={handleDeviceLocation}
                 onTimezoneSelected={handleTimezoneLocation}
                 colors={colors}
               />
@@ -2390,6 +2396,7 @@ export default function ProfileSetupScreen() {
                 s={s}
                 colors={colors}
                 enableAddressSearch={enableAddressSearch}
+                onUseCurrentLocation={handleDeviceLocation}
               />
             )}
             {currentStep === 'student-profile' && (
