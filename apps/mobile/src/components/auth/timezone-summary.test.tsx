@@ -57,9 +57,11 @@ it('shows the class-time zone with its offset and local time without asking for 
 });
 
 it('opens the picker with the phone time zone suggested first and keeps the value on close', () => {
-  render(<Example initial="UTC" countryCode="" />);
+  render(<Example initial="America/New_York" countryCode="" />);
 
   fireEvent.press(screen.getByLabelText('Change time zone'));
+  // UTC counts as "no time zone" for the API, so it is never offered.
+  expect(screen.queryByRole('button', { name: /^UTC,/ })).toBeNull();
 
   const rows = screen.getAllByRole('button', { name: /, UTC[+-]/ });
   expect(rows[0].props.accessibilityLabel).toMatch(/^Colombo, Suggested · Asia/);

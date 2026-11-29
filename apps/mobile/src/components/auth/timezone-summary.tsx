@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Clock } from 'lucide-react-native';
-import { isTimezoneInCountry } from '@iconicedu/utils';
+import { isTimezoneInCountry, normalizeTimezone } from '@iconicedu/utils';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SearchableSelectionSheet } from '@iconicedu/ui-native/components/searchable-selection-sheet';
 import type { AppColors } from '@/lib/theme';
@@ -41,11 +41,13 @@ export function TimezoneSummary({ timezone, onChange, countryCode, colors }: Pro
   const insets = useSafeAreaInsets();
   const now = useMinuteClock();
   const [showPicker, setShowPicker] = useState(false);
-  const suggested = useMemo(() => deviceTimezone(), []);
+  // "UTC" is not offered: the API treats it as no time zone, so saving it
+  // would send the parent back to this step.
+  const suggested = useMemo(() => normalizeTimezone(deviceTimezone()), []);
 
   const options = useMemo(() => {
-    const ids = new Set(timezoneIds());
-    if (timezone) ids.add(timezone);
+    const ids = new Set(timezoneIds().filter((id) => normalizeTimezone(id)));
+    if (normalizeTimezone(timezone)) ids.add(timezone);
     if (suggested) ids.add(suggested);
     return [...ids]
       .map((id) => {

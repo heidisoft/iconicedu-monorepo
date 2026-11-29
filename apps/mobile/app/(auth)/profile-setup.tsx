@@ -48,6 +48,7 @@ import { queryKeys } from '@/lib/api/query-keys';
 import {
   AnalyticsEvent,
   getTimezoneLocationHint,
+  normalizeTimezone,
   timezoneForCountry,
 } from '@iconicedu/utils';
 import {
@@ -1217,13 +1218,15 @@ function LocationStep({
         setPostalCode={setPostalCode}
         s={s}
       />
-      <Text
-        style={s.inputHint}
-        accessibilityRole="link"
-        onPress={() => void Linking.openURL('https://www.openstreetmap.org/copyright')}
-      >
-        Location suggestions © OpenStreetMap contributors
-      </Text>
+      {enableAddressSearch && (
+        <Text
+          style={s.inputHint}
+          accessibilityRole="link"
+          onPress={() => void Linking.openURL('https://www.openstreetmap.org/copyright')}
+        >
+          Location suggestions © OpenStreetMap contributors
+        </Text>
+      )}
       <TimezoneSummary
         timezone={timezone}
         onChange={onTimezoneChange}
@@ -1596,13 +1599,10 @@ export default function ProfileSetupScreen() {
     useSignupName();
   const [phone, setPhone] = useState('');
   const [phoneCountryCode, setPhoneCountryCode] = useState('US');
-  const [timezone, setTimezone] = useState(() => {
-    try {
-      return Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC';
-    } catch {
-      return 'UTC';
-    }
-  });
+  // Start from the phone's zone. "UTC" counts as not set (some emulators and
+  // phones with automatic time zone off report it, and the API treats it as
+  // unset), so the parent is asked to choose instead of saving it.
+  const [timezone, setTimezone] = useState(() => normalizeTimezone(deviceTimezone()));
   const {
     city,
     setCity,
@@ -1613,6 +1613,7 @@ export default function ProfileSetupScreen() {
     countryCode,
     setCountryCode,
     prefillLocation,
+    applyDetectedLocation,
     restoreLocation,
   } = useOnboardingLocation();
   const countryGradeOptions = useMemo(
@@ -1784,14 +1785,15 @@ export default function ProfileSetupScreen() {
   // multi-zone country with no match keeps the current choice and its warning.
   const handleDeviceLocation = useCallback(
     ({ timezone: detectedTimezone, ...location }: DetectedAddress) => {
-      prefillLocation(location);
-      const next = timezoneForCountry(location.countryCode, [
-        detectedTimezone,
-        deviceTimezone(),
-      ]);
+      // A territory the country picker does not list keeps the current country.
+      const countryCode = COUNTRIES.some((c) => c.code === location.countryCode)
+        ? location.countryCode
+        : '';
+      applyDetectedLocation({ ...location, countryCode });
+      const next = timezoneForCountry(countryCode, [detectedTimezone, deviceTimezone()]);
       if (next) setTimezone(next);
     },
-    [prefillLocation],
+    [applyDetectedLocation],
   );
   // The time zone only suggests the country. City, state and postal code are
   // left for the parent to type, or to fill with "Use my current location".
