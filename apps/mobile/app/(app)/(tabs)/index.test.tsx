@@ -3,6 +3,7 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 
 let mockReferralEnabled = true;
 let mockCompletedSessionsListEnabled = false;
+let mockCompletionSummary = { completed: 7, pending: 2 };
 jest.mock('@/hooks/use-mobile-feature-flag', () => ({
   useMobileFeatureFlag: (key: string) =>
     key === 'enable-mobile-completed-sessions-list'
@@ -223,7 +224,7 @@ jest.mock('@/hooks/use-upcoming-sessions', () => ({
 jest.mock('@/hooks/use-completed-sessions', () => ({
   useCompletedSessions: () => ({
     sessions: [{ id: 'completion-1' }],
-    summary: { completed: 7, pending: 2 },
+    summary: mockCompletionSummary,
     isOrgAdminView: false,
     isPending: false,
     refetch: mockRefetchCompletedSessions,
@@ -324,6 +325,7 @@ describe('HomeScreen', () => {
     mockProfileKind = 'guardian';
     mockReferralEnabled = true;
     mockCompletedSessionsListEnabled = false;
+    mockCompletionSummary = { completed: 7, pending: 2 };
     mockSupportChannel = null;
     mockUpcomingSessions = [];
   });
@@ -377,6 +379,20 @@ describe('HomeScreen', () => {
     ).toBeTruthy();
     expect(screen.getByText('completed-carousel:1')).toBeTruthy();
     expect(screen.queryByText('Completed Classes')).toBeNull();
+  });
+
+  it.each([
+    [7, ['home-sessions-completed-tile', 'home-upcoming-sessions-tile']],
+    [1, ['home-upcoming-sessions-tile', 'home-sessions-completed-tile']],
+    [0, ['home-upcoming-sessions-tile', 'home-sessions-completed-tile']],
+  ])('with %i completed sessions, orders the overview tiles %j', (completed, order) => {
+    mockCompletionSummary = { completed, pending: 0 };
+    const screen = render(<HomeScreen />);
+
+    const tiles = screen.getAllByTestId(
+      /^home-(upcoming-sessions|sessions-completed)-tile$/,
+    );
+    expect(tiles.map((tile) => tile.props.testID)).toEqual(order);
   });
 
   it('keeps the Sessions completed tile inert while the list flag is off', () => {
