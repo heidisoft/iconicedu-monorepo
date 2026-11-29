@@ -15,6 +15,12 @@ import {
 import { AppModule } from '@iconicedu/api/app.module';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 
+// Only routing metadata is inspected. Loading AppModule would otherwise import
+// the generated Prisma client, which CI's test job does not generate.
+jest.mock('@iconicedu/api/prisma/prisma.service', () => ({
+  PrismaService: class PrismaService {},
+}));
+
 type Ctor = { name: string; prototype: Record<string, unknown> } & object;
 
 function collectControllers(root: unknown) {
