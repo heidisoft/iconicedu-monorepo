@@ -1221,7 +1221,9 @@ export default function HomeScreen() {
 
         <View style={{ gap: 10 }}>
           <View style={s.activityHeader}>
-            <Text style={s.sectionLabel}>Next week</Text>
+            <Text style={s.sectionLabel}>
+              {nextWeekSessions.length > 0 ? 'Next week' : 'Next up'}
+            </Text>
           </View>
           {sessionsLoading || refreshing ? (
             <View style={s.sessionList}>

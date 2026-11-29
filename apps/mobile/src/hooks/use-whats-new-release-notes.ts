@@ -21,6 +21,15 @@ export function useWhatsNewReleaseNotes(
     async function loadLastSeenRelease() {
       try {
         const lastSeenReleaseId = await SecureStore.getItemAsync(WHATS_NEW_LAST_SEEN_KEY);
+        if (lastSeenReleaseId === null) {
+          // Nothing stored means a fresh install: the app is already on this
+          // release, so there is nothing "new" to announce. Record it as seen so
+          // only later releases are announced to this user.
+          SecureStore.setItemAsync(WHATS_NEW_LAST_SEEN_KEY, releaseNotes.id).catch(
+            () => {},
+          );
+          return;
+        }
         if (isMounted) {
           setShouldShow(lastSeenReleaseId !== releaseNotes.id);
         }
