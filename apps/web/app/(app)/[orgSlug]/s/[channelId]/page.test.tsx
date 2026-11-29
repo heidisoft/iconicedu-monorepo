@@ -5,6 +5,7 @@ import { render, waitFor } from '@testing-library/react';
 import Page from '@iconicedu/web/app/(app)/[orgSlug]/s/[channelId]/page';
 
 const learningSpaceShellMock = vi.fn(() => null);
+const enableThreadReplyFocusRunMock = vi.fn(async () => false);
 const buildChannelByIdMock = vi.fn();
 const enableMessageTypeComposerRunMock = vi.fn(async () => true);
 const enableP1MessagingFlagRunMock = vi.fn(async () => false);
@@ -49,6 +50,9 @@ vi.mock('@iconicedu/web/lib/spaces/builders/learning-space.builder', () => ({
 }));
 
 vi.mock('@iconicedu/web/flags', () => ({
+  enableThreadReplyFocus: {
+    run: (...args: unknown[]) => enableThreadReplyFocusRunMock(...args),
+  },
   enableMessageTypeComposer: {
     run: (...args: unknown[]) => enableMessageTypeComposerRunMock(...args),
   },

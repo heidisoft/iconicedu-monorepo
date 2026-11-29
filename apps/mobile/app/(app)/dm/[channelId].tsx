@@ -53,6 +53,7 @@ import type { PendingUpload } from '@/components/messages/pending-message-row';
 import { useMarkRead } from '@/hooks/use-mark-read';
 import { applyOptimisticChannelManualUnread } from '@/lib/messages/apply-optimistic-channel-read-state';
 import type { ChannelListItem, DmParticipant } from '@/lib/api/types';
+import { useThreadReplyFocus } from '@/hooks/use-thread-reply-focus';
 import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
 import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import { buildLocalTimeContext, formatLocalTimeText } from '@/lib/local-time-context';
@@ -104,6 +105,7 @@ export default function DmConversationScreen() {
   const enableMessageReplyReference = useMobileFeatureFlag(
     mobileFeatureFlagKeys.enableMessageReplyReference,
   );
+  const threadReplyFocus = useThreadReplyFocus();
   const enableMessageMarkUnread = useMobileFeatureFlag(
     mobileFeatureFlagKeys.enableMessageMarkUnread,
   );
@@ -973,6 +975,9 @@ export default function DmConversationScreen() {
             pinnedMessageIds={p2.pinnedMessageIds}
             highlightMessageId={p2.highlightMessageId}
             onScrollToMessageResult={p2.handleScrollToMessageResult}
+            enableThreadReplyFocus={threadReplyFocus.enableThreadReplyFocus}
+            focusThreadId={threadReplyFocus.focusThreadId}
+            focusReplyId={threadReplyFocus.focusReplyId}
           />
         )}
         <TypingIndicator typingUsers={typingUsers} />

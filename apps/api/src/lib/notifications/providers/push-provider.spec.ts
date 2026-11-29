@@ -92,6 +92,40 @@ describe('sendPushNotification', () => {
     },
   );
 
+  it('includes the thread and reply message so the app can highlight the reply', async () => {
+    mockSupabaseWithActiveToken();
+
+    await sendPushNotification({
+      orgId: 'org-1',
+      recipientProfileId: 'profile-1',
+      prefKey: 'message.thread_reply.posted',
+      title: 'Ms. Chen replied in a thread',
+      metadata: {
+        channelId: 'channel-1',
+        rawEventPayload: { threadId: 'thread-1', messageId: 'reply-1' },
+      },
+    });
+
+    expect(sentMessages()[0]?.data).toMatchObject({
+      channelId: 'channel-1',
+      threadId: 'thread-1',
+      messageId: 'reply-1',
+    });
+  });
+
+  it('sends a null message id when the notification is not about a message', async () => {
+    mockSupabaseWithActiveToken();
+
+    await sendPushNotification({
+      orgId: 'org-1',
+      recipientProfileId: 'profile-1',
+      prefKey: 'session.reminder.sent',
+      title: 'Algebra starts soon',
+    });
+
+    expect(sentMessages()[0]?.data).toMatchObject({ messageId: null });
+  });
+
   it('collapses a reminder push onto its reminder dedupe key', async () => {
     const reminderDedupeKey =
       'session.reminder:org-1:space-1:channel-1:2030-03-06T10:00:00.000Z:30';

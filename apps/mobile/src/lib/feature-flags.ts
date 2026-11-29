@@ -103,5 +103,9 @@ export function getLocalMobileFeatureFlagFallback(key: MobileFeatureFlagKey): bo
     );
   }
 
+  if (key === mobileFeatureFlagKeys.enableThreadReplyFocus) {
+    return parseBooleanFeatureFlag(process.env.EXPO_PUBLIC_ENABLE_THREAD_REPLY_FOCUS);
+  }
+
   return false;
 }

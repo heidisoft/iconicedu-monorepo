@@ -2,6 +2,10 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 import { MessageItem } from '@/components/messages/message-item';
+import {
+  collectNewReplyIds,
+  resolveThreadAutoExpandKey,
+} from '@/components/messages/thread-reply-focus';
 import type { MessageVM } from '@iconicedu/shared-types';
 import { lightColors as LIGHT } from '@/lib/theme';
 
@@ -664,5 +668,188 @@ describe('MessageItem', () => {
       expect(screen.getByTestId('message-text-content')).toBeTruthy();
       expect(screen.queryByText('•')).toBeNull();
     });
+  });
+});
+
+function reply(id: string, senderId = 'teacher-2', text = `Reply ${id}`): MessageVM {
+  return {
+    ...baseMessage,
+    ids: { id, orgId: 'org-1' },
+    core: {
+      ...baseMessage.core,
+      sender: { ...sender, ids: { ...sender.ids, id: senderId } },
+      createdAt: '2025-01-15T11:00:00Z',
+    },
+    content: { text },
+  } as unknown as MessageVM;
+}
+
+function threadMessage(unreadCount: number, lastReadMessageId?: string): MessageVM {
+  return {
+    ...threadedUnreadMessage,
+    social: {
+      ...threadedUnreadMessage.social,
+      thread: {
+        ...threadedUnreadMessage.social.thread!,
+        readState: { threadId: 'thread-1', unreadCount, lastReadMessageId },
+      },
+    },
+  } as unknown as MessageVM;
+}
+
+describe('MessageItem thread reply focus (enableThreadReplyFocus)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useRealTimers();
+    mockMarkThreadReadState.mockResolvedValue(0);
+    mockFetchThreadMessages.mockResolvedValue([
+      reply('reply-a'),
+      reply('reply-b'),
+      reply('reply-c'),
+    ]);
+  });
+
+  const viewer = { currentProfileId: 'viewer-1', currentAccountId: 'acc-1' };
+
+  it('opens a thread with unread replies on its own and tags only the new replies', async () => {
+    render(
+      <MessageItem
+        message={threadMessage(2, 'reply-a')}
+        channelId="channel-1"
+        isOwn={false}
+        isGroupStart
+        colors={colors}
+        enableThreadReplyFocus
+        {...viewer}
+      />,
+    );
+
+    expect(await screen.findByText('Reply reply-c')).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getAllByTestId('inline-reply-new-badge')).toHaveLength(2),
+    );
+    // Opening the thread reads it, but the tags stay while it is open.
+    await waitFor(() =>
+      expect(mockMarkThreadReadState).toHaveBeenCalledWith(
+        expect.objectContaining({ threadId: 'thread-1', lastReadMessageId: 'reply-c' }),
+      ),
+    );
+    expect(screen.getAllByTestId('inline-reply-new-badge')).toHaveLength(2);
+    expect(screen.queryByText(/^New messages/)).toBeNull();
+  });
+
+  it('never tags the reader’s own replies as new', async () => {
+    mockFetchThreadMessages.mockResolvedValue([
+      reply('reply-a'),
+      reply('reply-b', 'viewer-1'),
+      reply('reply-c'),
+    ]);
+    render(
+      <MessageItem
+        message={threadMessage(2, 'reply-a')}
+        channelId="channel-1"
+        isOwn={false}
+        isGroupStart
+        colors={colors}
+        enableThreadReplyFocus
+        {...viewer}
+      />,
+    );
+
+    await screen.findByText('Reply reply-c');
+    await waitFor(() =>
+      expect(screen.getAllByTestId('inline-reply-new-badge')).toHaveLength(1),
+    );
+  });
+
+  it('keeps threads closed when the flag is off', () => {
+    render(
+      <MessageItem
+        message={threadMessage(2)}
+        channelId="channel-1"
+        isOwn={false}
+        isGroupStart
+        colors={colors}
+        {...viewer}
+      />,
+    );
+
+    expect(mockFetchThreadMessages).not.toHaveBeenCalled();
+    expect(screen.getByTestId('thread-unread-new-badge')).toBeTruthy();
+  });
+
+  it('opens a fully read thread from a notification and highlights the reply', async () => {
+    render(
+      <MessageItem
+        message={threadMessage(0, 'reply-c')}
+        channelId="channel-1"
+        isOwn={false}
+        isGroupStart
+        colors={colors}
+        enableThreadReplyFocus
+        isFocusedThread
+        focusReplyId="reply-b"
+        {...viewer}
+      />,
+    );
+
+    const highlighted = await screen.findByTestId('inline-reply-highlighted');
+    expect(highlighted).toHaveTextContent(/Reply reply-b/);
+    expect(screen.queryByTestId('inline-reply-new-badge')).toBeNull();
+  });
+
+  it('stays closed after the parent collapses it until something new happens', async () => {
+    render(
+      <MessageItem
+        message={threadMessage(2, 'reply-a')}
+        channelId="channel-1"
+        isOwn={false}
+        isGroupStart
+        colors={colors}
+        enableThreadReplyFocus
+        {...viewer}
+      />,
+    );
+    await screen.findByText('Reply reply-c');
+
+    fireEvent.press(screen.getByText('3 replies'));
+
+    await waitFor(() => expect(screen.queryByText('Reply reply-c')).toBeNull());
+  });
+});
+
+describe('resolveThreadAutoExpandKey', () => {
+  const base = { enabled: true, hasThread: true, unreadCount: 0, isFocusedThread: false };
+
+  it('opens for unread replies or a notification focus only when enabled', () => {
+    expect(resolveThreadAutoExpandKey({ ...base, unreadCount: 1 })).toBe('unread');
+    expect(
+      resolveThreadAutoExpandKey({ ...base, isFocusedThread: true, focusReplyId: 'r-1' }),
+    ).toBe('focus:r-1');
+    expect(resolveThreadAutoExpandKey(base)).toBeNull();
+    expect(
+      resolveThreadAutoExpandKey({ ...base, unreadCount: 1, enabled: false }),
+    ).toBeNull();
+    expect(
+      resolveThreadAutoExpandKey({ ...base, unreadCount: 1, hasThread: false }),
+    ).toBeNull();
+  });
+});
+
+describe('collectNewReplyIds', () => {
+  it('returns unread replies from others after the last read one', () => {
+    const replies = [reply('a'), reply('b', 'me'), reply('c')];
+    expect(
+      collectNewReplyIds({
+        replies,
+        lastReadMessageId: 'a',
+        unreadCount: 2,
+        currentUserId: 'me',
+      }),
+    ).toEqual(['c']);
+    expect(collectNewReplyIds({ replies, unreadCount: 0, currentUserId: 'me' })).toEqual(
+      [],
+    );
+    expect(collectNewReplyIds({ replies: [], unreadCount: 3 })).toEqual([]);
   });
 });

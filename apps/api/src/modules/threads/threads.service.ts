@@ -1,9 +1,14 @@
-import { Injectable, InternalServerErrorException } from '@nestjs/common';
+import { Injectable, InternalServerErrorException, Logger } from '@nestjs/common';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 
+/** Activity verbs that point at a reply inside a thread. */
+const THREAD_REPLY_ACTIVITY_VERBS = ['message.thread_reply.posted'];
+
 @Injectable()
 export class ThreadsService {
+  private readonly logger = new Logger(ThreadsService.name);
+
   async get(
     accessToken: string,
     input: { orgId: string; channelId: string; threadId: string; accountId?: string },
@@ -93,16 +98,17 @@ export class ThreadsService {
       return { unreadCount: 0 };
     }
 
+    let readThrough = new Date().toISOString();
     if (input.lastReadMessageId) {
       const messageLookup = await serviceSupabase
         .from('messages')
-        .select('id')
+        .select('id, created_at')
         .eq('org_id', input.orgId)
         .eq('channel_id', input.channelId)
         .eq('thread_id', input.threadId)
         .eq('id', input.lastReadMessageId)
         .is('deleted_at', null)
-        .maybeSingle<{ id: string }>();
+        .maybeSingle<{ id: string; created_at: string | null }>();
 
       if (messageLookup.error) {
         throw new InternalServerErrorException(messageLookup.error.message);
@@ -110,6 +116,7 @@ export class ThreadsService {
       if (!messageLookup.data) {
         return { unreadCount: 0 };
       }
+      readThrough = messageLookup.data.created_at ?? readThrough;
     }
 
     const { data, error } = await serviceSupabase.rpc(
@@ -125,6 +132,51 @@ export class ThreadsService {
       },
     );
     if (error) throw new InternalServerErrorException(error.message);
+
+    await this.markThreadReplyActivityRead(accessToken, {
+      orgId: input.orgId,
+      profileId: input.profileId,
+      threadId: input.threadId,
+      readThrough,
+    });
+
     return { unreadCount: typeof data === 'number' ? data : 0 };
+  }
+
+  /**
+   * Reading a thread also reads its reply notifications, so the inbox on every
+   * device stops showing replies the person has already seen. Only replies up
+   * to the last read message are cleared. Best-effort: a failure is logged and
+   * never fails the thread read itself.
+   */
+  private async markThreadReplyActivityRead(
+    accessToken: string,
+    input: { orgId: string; profileId: string; threadId: string; readThrough: string },
+  ) {
+    try {
+      const now = new Date().toISOString();
+      const { error } = await createSupabaseSessionClient(accessToken)
+        .from('activity_feed_items')
+        .update({
+          is_read: true,
+          read_at: now,
+          updated_at: now,
+          updated_by: input.profileId,
+        })
+        .eq('org_id', input.orgId)
+        .eq('recipient_profile_id', input.profileId)
+        .not('is_read', 'is', true)
+        .is('deleted_at', null)
+        .in('verb', THREAD_REPLY_ACTIVITY_VERBS)
+        .eq('metadata->>threadId', input.threadId)
+        .lte('occurred_at', input.readThrough);
+      if (error) throw new Error(error.message);
+    } catch (err) {
+      this.logger.warn(
+        `failed to mark thread reply activity read for threadId=${input.threadId}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
   }
 }

@@ -29,6 +29,9 @@ export function LearningSpaceShell({
   enableMessageReplyReference = false,
   enableNotificationConversationControls = false,
   enableMessageListFormatting = false,
+  enableThreadReplyFocus = false,
+  focusThreadId = null,
+  focusReplyId = null,
   enableMessageSendReliability = false,
   enableMessageAudience = false,
   enableStaffMessageReview = false,
@@ -55,6 +58,9 @@ export function LearningSpaceShell({
   enableMessageReplyReference?: boolean;
   enableNotificationConversationControls?: boolean;
   enableMessageListFormatting?: boolean;
+  enableThreadReplyFocus?: boolean;
+  focusThreadId?: string | null;
+  focusReplyId?: string | null;
   enableMessageSendReliability?: boolean;
   enableMessageAudience?: boolean;
   enableStaffMessageReview?: boolean;
@@ -100,6 +106,9 @@ export function LearningSpaceShell({
       enableMessageReplyReference={enableMessageReplyReference}
       enableNotificationConversationControls={enableNotificationConversationControls}
       enableMessageListFormatting={enableMessageListFormatting}
+      enableThreadReplyFocus={enableThreadReplyFocus}
+      focusThreadId={focusThreadId}
+      focusReplyId={focusReplyId}
       enableMessageSendReliability={enableMessageSendReliability}
       enableMessageAudience={enableMessageAudience}
       enableStaffMessageReview={enableStaffMessageReview}

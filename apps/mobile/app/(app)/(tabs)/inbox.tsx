@@ -28,6 +28,9 @@ import {
   NOTIFICATION_REGISTRY,
 } from '@/lib/notifications/notification-config';
 import { usePushNudge } from '@/hooks/use-push-nudge';
+import { useInboxAutoRead } from '@/hooks/use-inbox-auto-read';
+import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
+import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import { PushNudgeSheet } from '@/components/notifications/push-nudge-sheet';
 
 // ---------------------------------------------------------------------------
@@ -155,6 +158,11 @@ export default function InboxScreen() {
     refetch: refetchFeed,
   } = useActivityFeed();
   const { mutate: markRead } = useMarkActivityFeedRead();
+  // Gated by `enableThreadReplyFocus`: items are marked read once seen, as on web.
+  const enableAutoRead = useMobileFeatureFlag(
+    mobileFeatureFlagKeys.enableThreadReplyFocus,
+  );
+  const autoRead = useInboxAutoRead({ enabled: enableAutoRead, markRead });
 
   const [activeTab, setActiveTab] = useState<InboxTabKeyVM>('all');
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
@@ -322,6 +330,11 @@ export default function InboxScreen() {
           channelId,
           threadId,
           channelRouteKind,
+          messageId:
+            typeof metadata.messageId === 'string' && metadata.messageId.length > 0
+              ? metadata.messageId
+              : null,
+          threadReply: metadata.threadReply === true,
         }) ?? DEFAULT_NOTIFICATION_ROUTE;
 
       router.push(route as Parameters<typeof router.push>[0]);
@@ -434,6 +447,8 @@ export default function InboxScreen() {
           sections={filteredSections}
           keyExtractor={(item, index) => item?.ids?.id ?? String(index)}
           stickySectionHeadersEnabled={false}
+          viewabilityConfig={autoRead.viewabilityConfig}
+          onViewableItemsChanged={autoRead.onViewableItemsChanged}
           contentContainerStyle={{ paddingTop: 8, paddingBottom: 24 }}
           refreshControl={
             <RefreshControl

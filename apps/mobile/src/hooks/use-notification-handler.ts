@@ -22,6 +22,7 @@ type NotificationData = {
   scopeId?: string;
   channelId?: string;
   threadId?: string | null;
+  messageId?: string | null;
   channelRouteKind?: 'space' | 'dm' | 'channel';
   orgId?: string;
 };
@@ -90,6 +91,8 @@ export function useNotificationHandler() {
               threadId: data.threadId,
               channelRouteKind: data.channelRouteKind,
               activityFeedItemId: data.activityFeedItemId,
+              messageId: data.messageId,
+              threadReply: data.prefKey === 'message.thread_reply.posted',
             })
           : DEFAULT_NOTIFICATION_ROUTE;
         router.push(route as Parameters<typeof router.push>[0]);

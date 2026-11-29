@@ -47,6 +47,10 @@ import {
   parseMessageLines,
   messageTextHasListLines,
 } from '@/lib/messages/list-formatting';
+import {
+  findInlineUnreadStartIndex,
+  useThreadReplyFocusState,
+} from '@/components/messages/thread-reply-focus';
 import { fetchThreadMessages } from '@/lib/api/queries';
 import { useMarkRead } from '@/hooks/use-mark-read';
 import { EmojiPicker } from './emoji-picker';
@@ -881,38 +885,7 @@ function ThreadPill({
   );
 }
 
-export function findInlineUnreadStartIndex(input: {
-  replies: MessageVM[];
-  lastReadMessageId?: string;
-  unreadCount?: number;
-  currentUserId?: string;
-}): number {
-  const { replies, lastReadMessageId, unreadCount, currentUserId } = input;
-  const normalizedUnreadCount = Math.max(0, unreadCount ?? 0);
-  if (replies.length === 0) return -1;
-
-  const findIncomingIndex = (startIndex: number): number => {
-    for (let index = startIndex; index < replies.length; index += 1) {
-      const reply = replies[index];
-      if (!currentUserId || reply.core.sender.ids.id !== currentUserId) {
-        return index;
-      }
-    }
-    return -1;
-  };
-
-  if (lastReadMessageId) {
-    const lastReadIndex = replies.findIndex(
-      (reply) => reply.ids.id === lastReadMessageId,
-    );
-    if (lastReadIndex >= 0) {
-      return findIncomingIndex(lastReadIndex + 1);
-    }
-  }
-
-  if (normalizedUnreadCount <= 0) return -1;
-  return findIncomingIndex(Math.max(0, replies.length - normalizedUnreadCount));
-}
+export { findInlineUnreadStartIndex };
 
 function InlineUnreadDivider({ count, colors }: { count?: number; colors: AppColors }) {
   const label = count && count > 0 ? `New messages (${count})` : 'New messages';
@@ -1085,10 +1058,16 @@ function InlineReply({
   message,
   colors,
   currentProfileId,
+  isNew = false,
+  isHighlighted = false,
 }: {
   message: MessageVM;
   colors: AppColors;
   currentProfileId?: string;
+  /** Tags a reply the reader had not seen when the thread opened. */
+  isNew?: boolean;
+  /** Tints the reply a notification pointed at. */
+  isHighlighted?: boolean;
 }) {
   const senderName = message.core.sender.profile.displayName;
   const isOwn = !!currentProfileId && message.core.sender.ids.id === currentProfileId;
@@ -1103,7 +1082,19 @@ function InlineReply({
     ?.mentions;
 
   return (
-    <View style={{ flexDirection: 'row', gap: 8, paddingVertical: 4 }}>
+    <View
+      testID={isHighlighted ? 'inline-reply-highlighted' : undefined}
+      accessibilityHint={isNew ? 'New reply' : undefined}
+      style={[
+        { flexDirection: 'row', gap: 8, paddingVertical: 4 },
+        isHighlighted && {
+          backgroundColor: colors.tealBg,
+          borderRadius: 10,
+          marginHorizontal: -6,
+          paddingHorizontal: 6,
+        },
+      ]}
+    >
       <MessageAvatar
         name={senderName}
         src={src}
@@ -1133,6 +1124,30 @@ function InlineReply({
             }}
           />
           <Text style={{ fontSize: 12, color: colors.textFaint }}>{time}</Text>
+          {isNew && (
+            <View
+              testID="inline-reply-new-badge"
+              style={{
+                alignSelf: 'center',
+                borderRadius: 999,
+                paddingHorizontal: 6,
+                paddingVertical: 1,
+                backgroundColor: colors.tealBg,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 10,
+                  lineHeight: 13,
+                  fontWeight: '700',
+                  color: colors.teal,
+                  textTransform: 'uppercase',
+                }}
+              >
+                New
+              </Text>
+            </View>
+          )}
         </View>
         <FormattedText
           text={text}
@@ -2256,6 +2271,15 @@ export type MessageItemProps = {
   onReplyReferencePress?: (messageId: string) => void;
   /** True while this message is the active search-result navigation target — briefly tints the row, and also briefly highlights this message's bubble after scrolling to it via a reply tap. */
   isHighlighted?: boolean;
+  /**
+   * Gated by `enableThreadReplyFocus`: open this message's thread on its own
+   * when it has unread replies, and tag the replies that were new "New".
+   */
+  enableThreadReplyFocus?: boolean;
+  /** Gated by `enableThreadReplyFocus`: a notification targeted this thread, so open it. */
+  isFocusedThread?: boolean;
+  /** The reply a notification pointed at, highlighted briefly once the thread opens. */
+  focusReplyId?: string | null;
 };
 
 export const MessageItem: React.FC<MessageItemProps> = ({
@@ -2279,6 +2303,9 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   isPinned = false,
   onReplyReferencePress,
   isHighlighted = false,
+  enableThreadReplyFocus = false,
+  isFocusedThread = false,
+  focusReplyId = null,
 }) => {
   const { markThreadRead } = useMarkRead({
     orgId: message.ids.orgId,
@@ -2287,7 +2314,18 @@ export const MessageItem: React.FC<MessageItemProps> = ({
     channelId: channelId ?? '',
   });
   const s = useMemo(() => makeStyles(colors), [colors]);
-  const [threadExpanded, setThreadExpanded] = useState(false);
+  const {
+    threadExpanded,
+    setThreadExpanded,
+    newReplyIds,
+    highlightedReplyId,
+    rememberNewReplies,
+  } = useThreadReplyFocusState({
+    enabled: enableThreadReplyFocus,
+    thread: message.social?.thread,
+    isFocusedThread,
+    focusReplyId,
+  });
   const [threadReplies, setThreadReplies] = useState<MessageVM[]>([]);
   const [threadLoading, setThreadLoading] = useState(false);
   const [threadLoadFailed, setThreadLoadFailed] = useState(false);
@@ -2430,6 +2468,13 @@ export const MessageItem: React.FC<MessageItemProps> = ({
         );
         if (cancelled) return;
         setThreadReplies(replies);
+        // Before marking the thread read, so the "New" tags stay while it is open.
+        rememberNewReplies({
+          replies,
+          lastReadMessageId: thread.readState?.lastReadMessageId,
+          unreadCount: thread.readState?.unreadCount,
+          currentUserId: currentProfileId,
+        });
         const lastReplyId = replies[replies.length - 1]?.ids.id ?? null;
         const lastReadMessageId = thread.readState?.lastReadMessageId ?? null;
         if (resolvedChannelId && currentProfileId && currentAccountId) {
@@ -2479,6 +2524,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
     message.ids.orgId,
     currentProfileId,
     currentAccountId,
+    rememberNewReplies,
   ]);
 
   const handleAudioPress = useCallback(
@@ -2589,7 +2635,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
     }
     const next = !threadExpanded;
     setThreadExpanded(next);
-  }, [thread, threadExpanded, message, onThreadOpen]);
+  }, [thread, threadExpanded, setThreadExpanded, message, onThreadOpen]);
 
   const handleThreadReplyPress = useCallback(() => {
     onThreadOpen?.(message);
@@ -3193,16 +3239,19 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                     ) : null}
                     {threadReplies.map((reply, replyIndex) => (
                       <React.Fragment key={reply.ids.id}>
-                        {inlineUnreadStartIndex === replyIndex && (
-                          <InlineUnreadDivider
-                            count={threadUnreadCount}
-                            colors={colors}
-                          />
-                        )}
+                        {!enableThreadReplyFocus &&
+                          inlineUnreadStartIndex === replyIndex && (
+                            <InlineUnreadDivider
+                              count={threadUnreadCount}
+                              colors={colors}
+                            />
+                          )}
                         <InlineReply
                           message={reply}
                           colors={colors}
                           currentProfileId={currentProfileId}
+                          isNew={newReplyIds.has(reply.ids.id)}
+                          isHighlighted={highlightedReplyId === reply.ids.id}
                         />
                       </React.Fragment>
                     ))}
@@ -3352,16 +3401,19 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                     ) : null}
                     {threadReplies.map((reply, replyIndex) => (
                       <React.Fragment key={reply.ids.id}>
-                        {inlineUnreadStartIndex === replyIndex && (
-                          <InlineUnreadDivider
-                            count={threadUnreadCount}
-                            colors={colors}
-                          />
-                        )}
+                        {!enableThreadReplyFocus &&
+                          inlineUnreadStartIndex === replyIndex && (
+                            <InlineUnreadDivider
+                              count={threadUnreadCount}
+                              colors={colors}
+                            />
+                          )}
                         <InlineReply
                           message={reply}
                           colors={colors}
                           currentProfileId={currentProfileId}
+                          isNew={newReplyIds.has(reply.ids.id)}
+                          isHighlighted={highlightedReplyId === reply.ids.id}
                         />
                       </React.Fragment>
                     ))}

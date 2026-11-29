@@ -250,6 +250,20 @@ function getLearningSpaceId(event: ActivityEventRow, payload: Record<string, unk
   );
 }
 
+/**
+ * Thread replies link to the conversation with `thread` and `message` query
+ * parameters, so the client can expand that thread and highlight the reply.
+ */
+export function buildThreadFocusQuery(payload: Record<string, unknown>) {
+  if (payload.threadReply !== true) return '';
+  const threadId = asOptionalString(payload.threadId);
+  if (!threadId) return '';
+  const params = new URLSearchParams({ thread: threadId });
+  const messageId = asOptionalString(payload.messageId);
+  if (messageId) params.set('message', messageId);
+  return `?${params.toString()}`;
+}
+
 function buildInboxSourceHref(event: ActivityEventRow, payload: Record<string, unknown>) {
   const explicitHref = asOptionalString(payload.href);
   if (explicitHref) {
@@ -263,19 +277,20 @@ function buildInboxSourceHref(event: ActivityEventRow, payload: Record<string, u
 
   const orgSlug = asOptionalString(payload.orgSlug);
   const basePath = orgSlug ? `/${orgSlug}` : '..';
+  const focus = buildThreadFocusQuery(payload);
   const routeKind = payload.channelRouteKind;
   if (routeKind === 'dm') {
-    return `${basePath}/dm/${channelId}`;
+    return `${basePath}/dm/${channelId}${focus}`;
   }
   if (routeKind === 'channel') {
-    return `${basePath}/c/${channelId}`;
+    return `${basePath}/c/${channelId}${focus}`;
   }
 
   if (routeKind === 'space' || getLearningSpaceId(event, payload)) {
-    return `${basePath}/s/${channelId}`;
+    return `${basePath}/s/${channelId}${focus}`;
   }
 
-  return `${basePath}/c/${channelId}`;
+  return `${basePath}/c/${channelId}${focus}`;
 }
 
 function sourceAction(

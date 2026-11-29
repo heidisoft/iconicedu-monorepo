@@ -134,6 +134,15 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 - [ ] Delete option removes the message (shows placeholder)
 - [ ] Reply/thread option opens thread view (if implemented)
 
+### 5.4.1 Thread Replies (`enable-thread-reply-focus` on)
+
+- [ ] A thread with unread replies opens by itself in DMs, channels and class spaces (classic and feed themes); its new replies show a **New** tag, your own replies never do
+- [ ] The tags stay while the thread is open, even after it is marked read; collapsing it keeps it closed until another reply arrives
+- [ ] Tapping a thread-reply push opens the conversation, scrolls to the thread, opens it and highlights the reply for a few seconds — from a cold start and from the background
+- [ ] Tapping a thread-reply item in the Inbox does the same
+- [ ] After reading the thread on mobile, the matching item is read in the web inbox (and the reverse)
+- [ ] With the flag off, threads stay closed and the old "New messages" divider shows
+
 ### 5.5 DM-Specific
 
 - [ ] Participant online status is shown in the conversation header
@@ -184,6 +193,7 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 - [ ] Activity items show correct metadata (sender, content preview, timestamp)
 - [ ] Tapping an activity item navigates to the relevant screen
 - [ ] Pull-to-refresh loads new activities
+- [ ] With `enable-thread-reply-focus` on: items are marked read after about a second on screen; items scrolled past quickly stay unread; nothing is marked read while another tab is in front or the app is in the background; returning to the Inbox reads the items already on screen
 
 ---
 
