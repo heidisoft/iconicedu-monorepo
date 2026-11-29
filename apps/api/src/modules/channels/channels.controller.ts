@@ -20,12 +20,6 @@ import {
 export class ChannelsController {
   constructor(private readonly channelsService: ChannelsService) {}
 
-  @Get()
-  @UseGuards(AuthGuard)
-  listLegacy(@Req() req: AuthenticatedRequest) {
-    return this.channelsService.listChannelsForUser(req.user.id);
-  }
-
   @Get('dm-contacts')
   @UseGuards(AuthGuard)
   listDmContacts(

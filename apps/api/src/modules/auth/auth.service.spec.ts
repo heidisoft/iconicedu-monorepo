@@ -216,3 +216,29 @@ describe('Supabase Auth fallback caching', () => {
     });
   });
 });
+
+describe('verifyAuthorizationHeader', () => {
+  beforeEach(() => {
+    process.env.SUPABASE_JWT_SECRET = SECRET;
+  });
+
+  it('verifies a bearer header (any case) and ignores other schemes', async () => {
+    const service = new AuthService();
+    const token = hs256({ sub: 'user-1' });
+    await expect(
+      service.verifyAuthorizationHeader(`Bearer ${token}`),
+    ).resolves.toMatchObject({
+      id: 'user-1',
+    });
+    await expect(
+      service.verifyAuthorizationHeader(`bearer ${token}`),
+    ).resolves.toMatchObject({
+      id: 'user-1',
+    });
+    await expect(service.verifyAuthorizationHeader(`Basic ${token}`)).resolves.toBeNull();
+    await expect(service.verifyAuthorizationHeader(undefined)).resolves.toBeNull();
+    await expect(
+      service.verifyAuthorizationHeader(`Bearer ${hs256({ sub: 'x' }, 'attacker')}`),
+    ).resolves.toBeNull();
+  });
+});

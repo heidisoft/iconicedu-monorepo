@@ -71,10 +71,6 @@ jest.mock('@iconicedu/api/lib/auth/require-admin-account', () => ({
   requireAdminAccount: (...args: unknown[]) => mockRequireAdminAccount(...args),
 }));
 const mockLifecycleRun = jest.fn();
-// PrismaService is injected but not used by markRead.
-jest.mock('@iconicedu/api/prisma/prisma.service', () => ({
-  PrismaService: jest.fn(),
-}));
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -86,8 +82,7 @@ const BASE_INPUT = {
 };
 
 function makeService() {
-  // PrismaService is unused in these read-state tests.
-  return new ChannelsService({} as never, new ThreadsService(), {
+  return new ChannelsService(new ThreadsService(), {
     run: mockLifecycleRun,
   } as never);
 }

@@ -8,7 +8,6 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { isUUID } from 'class-validator';
-import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { requireAdminAccount } from '@iconicedu/api/lib/auth/require-admin-account';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
@@ -347,7 +346,6 @@ function buildDirectMessageChannelResult(
 @Injectable()
 export class ChannelsService {
   constructor(
-    private readonly prisma: PrismaService,
     private readonly threadsService: ThreadsService,
     private readonly learningSpaceLifecycle: LearningSpaceLifecycleService,
   ) {}
@@ -422,14 +420,6 @@ export class ChannelsService {
     }
 
     return result;
-  }
-
-  listChannelsForUser(_userId: string) {
-    return this.prisma.channel.findMany({
-      where: {
-        // relies on RLS in Supabase if used directly there; here it's simple prisma query
-      },
-    });
   }
 
   async getDirectMessageContacts(

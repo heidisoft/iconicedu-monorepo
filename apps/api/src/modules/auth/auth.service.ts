@@ -45,6 +45,18 @@ export class AuthService {
     { user: VerifiedAuthUser; expiresAt: number }
   >();
 
+  /**
+   * For endpoints where signing in is optional: the verified user behind an
+   * `Authorization: Bearer …` header, or null when absent or unverifiable.
+   */
+  async verifyAuthorizationHeader(
+    authorization: string | null | undefined,
+  ): Promise<VerifiedAuthUser | null> {
+    const header = authorization?.trim() ?? '';
+    if (!/^bearer /i.test(header)) return null;
+    return this.verifyToken(header.slice('Bearer '.length));
+  }
+
   async verifyToken(token: string | null | undefined): Promise<VerifiedAuthUser | null> {
     const raw = token?.trim();
     if (!raw) return null;

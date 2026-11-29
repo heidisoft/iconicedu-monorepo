@@ -28,51 +28,69 @@ function requireOrgId(orgId: string | undefined | null): string {
   return orgId;
 }
 
+/**
+ * The caller's account in `orgId`. Callers pass the *verified* auth user id
+ * (`req.user.id`); accounts carry their own primary key, so they are matched on
+ * `auth_user_id`, never on `id`.
+ */
+async function findCallerAccount(
+  supabase: ReturnType<typeof createSupabaseServiceClient>,
+  authUserId: string,
+  orgId: string,
+): Promise<AccountRow | null> {
+  if (!authUserId) return null;
+  const { data, error } = await supabase
+    .from('accounts')
+    .select('id, org_id, primary_role, active_profile_id')
+    .eq('auth_user_id', authUserId)
+    .eq('org_id', orgId)
+    .is('deleted_at', null)
+    .maybeSingle<AccountRow>();
+  if (error) throw new BadRequestException(error.message);
+  return data ?? null;
+}
+
+async function findManagerRole(
+  supabase: ReturnType<typeof createSupabaseServiceClient>,
+  account: AccountRow,
+  orgId: string,
+): Promise<string | null> {
+  if (account.primary_role && MANAGER_ROLES.has(account.primary_role)) {
+    return account.primary_role;
+  }
+  const { data: roles, error } = await supabase
+    .from('user_roles')
+    .select('role_key')
+    .eq('account_id', account.id)
+    .eq('org_id', orgId)
+    .is('deleted_at', null)
+    .in('role_key', Array.from(MANAGER_ROLES))
+    .returns<Array<{ role_key: string | null }>>();
+  if (error) throw new BadRequestException(error.message);
+  return (roles ?? []).find((role) => role.role_key)?.role_key ?? null;
+}
+
 export async function requireAssessmentOrgManager(
-  accountId: string,
+  authUserId: string,
   orgIdInput: string | undefined | null,
 ): Promise<AssessmentActor> {
   const orgId = requireOrgId(orgIdInput);
   const supabase = createSupabaseServiceClient();
 
-  const { data: account, error: accountError } = await supabase
-    .from('accounts')
-    .select('id, org_id, primary_role, active_profile_id')
-    .eq('id', accountId)
-    .eq('org_id', orgId)
-    .maybeSingle<AccountRow>();
-
-  if (accountError) throw new BadRequestException(accountError.message);
+  const account = await findCallerAccount(supabase, authUserId, orgId);
   if (!account)
     throw new ForbiddenException('You do not have access to this organization');
 
-  if (account.primary_role && MANAGER_ROLES.has(account.primary_role)) {
-    return {
-      accountId,
-      orgId,
-      profileId: account.active_profile_id,
-      role: account.primary_role,
-    };
-  }
-
-  const { data: role, error: roleError } = await supabase
-    .from('user_roles')
-    .select('role_key')
-    .eq('account_id', accountId)
-    .eq('org_id', orgId)
-    .in('role_key', Array.from(MANAGER_ROLES))
-    .maybeSingle<{ role_key: string | null }>();
-
-  if (roleError) throw new BadRequestException(roleError.message);
-  if (!role?.role_key) {
+  const role = await findManagerRole(supabase, account, orgId);
+  if (!role) {
     throw new ForbiddenException('Assessment management requires an org staff role');
   }
 
   return {
-    accountId,
+    accountId: account.id,
     orgId,
     profileId: account.active_profile_id,
-    role: role.role_key,
+    role,
   };
 }
 
@@ -100,15 +118,15 @@ async function resolveTestOrgId(testId: string): Promise<string> {
 }
 
 export async function requireAssessmentTestManager(
-  accountId: string,
+  authUserId: string,
   testId: string,
 ): Promise<AssessmentActor> {
   const orgId = await resolveTestOrgId(testId);
-  return requireAssessmentOrgManager(accountId, orgId);
+  return requireAssessmentOrgManager(authUserId, orgId);
 }
 
 export async function requireAssessmentSectionManager(
-  accountId: string,
+  authUserId: string,
   sectionId: string,
 ): Promise<AssessmentActor> {
   if (!sectionId) throw new BadRequestException('Missing section id');
@@ -123,11 +141,11 @@ export async function requireAssessmentSectionManager(
   if (!data?.test_id) throw new NotFoundException('Test section not found');
 
   const orgId = await resolveTestOrgId(data.test_id);
-  return requireAssessmentOrgManager(accountId, orgId);
+  return requireAssessmentOrgManager(authUserId, orgId);
 }
 
 export async function requireAssessmentSkillPoolManager(
-  accountId: string,
+  authUserId: string,
   poolId: string,
 ): Promise<AssessmentActor> {
   if (!poolId) throw new BadRequestException('Missing skill pool id');
@@ -142,11 +160,11 @@ export async function requireAssessmentSkillPoolManager(
   if (!data?.test_id) throw new NotFoundException('Skill pool not found');
 
   const orgId = await resolveTestOrgId(data.test_id);
-  return requireAssessmentOrgManager(accountId, orgId);
+  return requireAssessmentOrgManager(authUserId, orgId);
 }
 
 export async function requireAssessmentDeliveryManager(
-  accountId: string,
+  authUserId: string,
   deliveryId: string,
 ): Promise<AssessmentActor> {
   const orgId = await resolveOrgIdFromTable(
@@ -154,25 +172,19 @@ export async function requireAssessmentDeliveryManager(
     deliveryId,
     'Delivery not found',
   );
-  return requireAssessmentOrgManager(accountId, orgId);
+  return requireAssessmentOrgManager(authUserId, orgId);
 }
 
 export async function resolveAssessmentActorProfile(
-  accountId: string,
+  authUserId: string,
   orgIdInput: string | undefined | null,
 ): Promise<AssessmentActor> {
   const orgId = requireOrgId(orgIdInput);
   const supabase = createSupabaseServiceClient();
 
-  const { data: account, error: accountError } = await supabase
-    .from('accounts')
-    .select('id, org_id, primary_role, active_profile_id')
-    .eq('id', accountId)
-    .eq('org_id', orgId)
-    .maybeSingle<AccountRow>();
-
-  if (accountError) throw new BadRequestException(accountError.message);
+  const account = await findCallerAccount(supabase, authUserId, orgId);
   if (!account) throw new ForbiddenException('You do not have access to this delivery');
+  const accountId = account.id;
 
   if (account.active_profile_id) {
     const { data: activeProfile, error: activeProfileError } = await supabase
@@ -212,4 +224,102 @@ export async function resolveAssessmentActorProfile(
     profileId: profile.id,
     role: account.primary_role,
   };
+}
+
+type SessionAccessRow = {
+  id: string;
+  profile_id: string | null;
+  assessment_deliveries: { org_id: string | null } | { org_id: string | null }[] | null;
+};
+
+export type AssessmentSessionAccess = {
+  sessionId: string;
+  orgId: string;
+  /** True for sessions started from a public link without a profile. */
+  anonymous: boolean;
+};
+
+async function loadSessionForAccess(
+  supabase: ReturnType<typeof createSupabaseServiceClient>,
+  sessionId: string,
+): Promise<{ profileId: string | null; orgId: string }> {
+  if (!sessionId) throw new BadRequestException('Missing session id');
+  const { data, error } = await supabase
+    .from('assessment_sessions')
+    .select('id, profile_id, assessment_deliveries!inner(org_id)')
+    .eq('id', sessionId)
+    .maybeSingle<SessionAccessRow>();
+  if (error) throw new BadRequestException(error.message);
+  const delivery = Array.isArray(data?.assessment_deliveries)
+    ? data?.assessment_deliveries[0]
+    : data?.assessment_deliveries;
+  if (!data || !delivery?.org_id) throw new NotFoundException('Session not found');
+  return { profileId: data.profile_id, orgId: delivery.org_id };
+}
+
+/**
+ * Who may read or act on an assessment session (and its results):
+ * - a session tied to a profile: that profile's account, a guardian linked to
+ *   it, or an assessment manager of the delivery's org — always with a
+ *   verified caller;
+ * - an anonymous public-link session: whoever holds the session id (unchanged;
+ *   binding these to a per-session secret is a separate follow-up).
+ */
+export async function requireAssessmentSessionAccess(
+  authUserId: string | null | undefined,
+  sessionId: string,
+): Promise<AssessmentSessionAccess> {
+  const supabase = createSupabaseServiceClient();
+  const session = await loadSessionForAccess(supabase, sessionId);
+  if (!session.profileId) {
+    return { sessionId, orgId: session.orgId, anonymous: true };
+  }
+
+  const denied = () => new ForbiddenException('You do not have access to this session');
+  if (!authUserId) throw denied();
+
+  const account = await findCallerAccount(supabase, authUserId, session.orgId);
+  if (!account) throw denied();
+
+  const { data: learner, error: learnerError } = await supabase
+    .from('profiles')
+    .select('account_id')
+    .eq('id', session.profileId)
+    .eq('org_id', session.orgId)
+    .maybeSingle<{ account_id: string | null }>();
+  if (learnerError) throw new BadRequestException(learnerError.message);
+
+  const learnerAccountId = learner?.account_id ?? null;
+  if (learnerAccountId && learnerAccountId === account.id) {
+    return { sessionId, orgId: session.orgId, anonymous: false };
+  }
+
+  if (learnerAccountId) {
+    const { data: link, error: linkError } = await supabase
+      .from('family_links')
+      .select('id')
+      .eq('org_id', session.orgId)
+      .eq('guardian_account_id', account.id)
+      .eq('child_account_id', learnerAccountId)
+      .is('deleted_at', null)
+      .maybeSingle<{ id: string }>();
+    if (linkError) throw new BadRequestException(linkError.message);
+    if (link) return { sessionId, orgId: session.orgId, anonymous: false };
+  }
+
+  if (await findManagerRole(supabase, account, session.orgId)) {
+    return { sessionId, orgId: session.orgId, anonymous: false };
+  }
+
+  throw denied();
+}
+
+/** Grading and other staff-only actions on a session. */
+export async function requireAssessmentSessionManager(
+  authUserId: string,
+  sessionId: string,
+): Promise<AssessmentActor> {
+  const supabase = createSupabaseServiceClient();
+  const session = await loadSessionForAccess(supabase, sessionId);
+  return requireAssessmentOrgManager(authUserId, session.orgId);
 }

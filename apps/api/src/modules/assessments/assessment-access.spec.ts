@@ -1,0 +1,209 @@
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  requireAssessmentOrgManager,
+  requireAssessmentSessionAccess,
+  requireAssessmentSessionManager,
+  resolveAssessmentActorProfile,
+} from './assessment-access';
+import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
+
+jest.mock('@iconicedu/api/lib/supabase/service', () => ({
+  createSupabaseServiceClient: jest.fn(),
+}));
+
+type Row = Record<string, unknown>;
+type Filters = Record<string, unknown>;
+
+/** Rows per table; a query returns the rows whose fields match its eq() filters. */
+let tables: Record<string, Row[]>;
+const queries: Array<{ table: string; filters: Filters }> = [];
+
+function chain(table: string) {
+  const filters: Filters = {};
+  const match = () =>
+    (tables[table] ?? []).filter((row) =>
+      Object.entries(filters).every(([key, value]) =>
+        Array.isArray(value) ? value.includes(row[key]) : row[key] === value,
+      ),
+    );
+  const api = {
+    select: () => api,
+    eq: (key: string, value: unknown) => ((filters[key] = value), api),
+    in: (key: string, values: unknown[]) => ((filters[key] = values), api),
+    is: (key: string, value: unknown) => ((filters[key] = value ?? undefined), api),
+    order: () => api,
+    limit: () => api,
+    maybeSingle: async () => {
+      queries.push({ table, filters: { ...filters } });
+      return { data: match()[0] ?? null, error: null };
+    },
+    returns: async () => {
+      queries.push({ table, filters: { ...filters } });
+      return { data: match(), error: null };
+    },
+  };
+  return api;
+}
+
+const ORG = 'org-1';
+const account = (id: string, authUserId: string, extra: Row = {}) => ({
+  id,
+  auth_user_id: authUserId,
+  org_id: ORG,
+  primary_role: null,
+  active_profile_id: null,
+  deleted_at: undefined,
+  ...extra,
+});
+
+beforeEach(() => {
+  queries.length = 0;
+  tables = {
+    accounts: [
+      account('acc-learner', 'auth-learner'),
+      account('acc-guardian', 'auth-guardian'),
+      account('acc-staff', 'auth-staff'),
+      account('acc-owner', 'auth-owner', { primary_role: 'owner' }),
+      account('acc-stranger', 'auth-stranger'),
+    ],
+    user_roles: [
+      { account_id: 'acc-staff', org_id: ORG, role_key: 'staff', deleted_at: undefined },
+    ],
+    profiles: [
+      { id: 'prof-learner', account_id: 'acc-learner', org_id: ORG, created_at: 1 },
+    ],
+    family_links: [
+      {
+        id: 'link-1',
+        org_id: ORG,
+        guardian_account_id: 'acc-guardian',
+        child_account_id: 'acc-learner',
+        deleted_at: undefined,
+      },
+    ],
+    assessment_sessions: [
+      {
+        id: 'sess-profile',
+        profile_id: 'prof-learner',
+        assessment_deliveries: { org_id: ORG },
+      },
+      { id: 'sess-anon', profile_id: null, assessment_deliveries: { org_id: ORG } },
+    ],
+  };
+  jest.mocked(createSupabaseServiceClient).mockReturnValue({
+    from: (table: string) => chain(table),
+  } as unknown as ReturnType<typeof createSupabaseServiceClient>);
+});
+
+describe('requireAssessmentOrgManager', () => {
+  it('matches the caller by auth_user_id and returns the real account id', async () => {
+    await expect(requireAssessmentOrgManager('auth-staff', ORG)).resolves.toMatchObject({
+      accountId: 'acc-staff',
+      role: 'staff',
+    });
+    expect(queries[0]).toMatchObject({
+      table: 'accounts',
+      filters: { auth_user_id: 'auth-staff', org_id: ORG },
+    });
+  });
+
+  it('accepts a manager primary role', async () => {
+    await expect(requireAssessmentOrgManager('auth-owner', ORG)).resolves.toMatchObject({
+      accountId: 'acc-owner',
+      role: 'owner',
+    });
+  });
+
+  it('rejects members without a manager role and non-members', async () => {
+    await expect(requireAssessmentOrgManager('auth-learner', ORG)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    await expect(requireAssessmentOrgManager('auth-unknown', ORG)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+  });
+
+  it('no longer accepts an account id in place of the auth user id', async () => {
+    // A caller presenting an admin's *account id* as their identity must fail.
+    await expect(requireAssessmentOrgManager('acc-owner', ORG)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+  });
+
+  it('ignores soft-deleted roles', async () => {
+    tables.user_roles[0]!.deleted_at = '2026-01-01T00:00:00.000Z';
+    await expect(requireAssessmentOrgManager('auth-staff', ORG)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+  });
+});
+
+describe('resolveAssessmentActorProfile', () => {
+  it('resolves the learner profile from the verified auth user', async () => {
+    await expect(
+      resolveAssessmentActorProfile('auth-learner', ORG),
+    ).resolves.toMatchObject({
+      accountId: 'acc-learner',
+      profileId: 'prof-learner',
+    });
+  });
+
+  it('rejects callers without an account in the org', async () => {
+    await expect(
+      resolveAssessmentActorProfile('auth-unknown', ORG),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+});
+
+describe('requireAssessmentSessionAccess', () => {
+  it('keeps anonymous public-link sessions reachable by id', async () => {
+    await expect(requireAssessmentSessionAccess(undefined, 'sess-anon')).resolves.toEqual(
+      {
+        sessionId: 'sess-anon',
+        orgId: ORG,
+        anonymous: true,
+      },
+    );
+  });
+
+  it.each([
+    ['the learner', 'auth-learner'],
+    ['a linked guardian', 'auth-guardian'],
+    ['an assessment manager', 'auth-staff'],
+    ['an owner', 'auth-owner'],
+  ])('allows %s on a profile-bound session', async (_who, authUserId) => {
+    await expect(
+      requireAssessmentSessionAccess(authUserId, 'sess-profile'),
+    ).resolves.toMatchObject({ anonymous: false });
+  });
+
+  it.each([
+    ['signed-out callers', undefined],
+    ['unrelated org members', 'auth-stranger'],
+    ['users outside the org', 'auth-unknown'],
+  ])('rejects %s on a profile-bound session', async (_who, authUserId) => {
+    await expect(
+      requireAssessmentSessionAccess(authUserId, 'sess-profile'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('404s for unknown sessions', async () => {
+    await expect(
+      requireAssessmentSessionAccess('auth-learner', 'missing'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('requireAssessmentSessionManager', () => {
+  it('requires an assessment manager of the session org', async () => {
+    await expect(
+      requireAssessmentSessionManager('auth-staff', 'sess-profile'),
+    ).resolves.toMatchObject({ accountId: 'acc-staff' });
+    await expect(
+      requireAssessmentSessionManager('auth-learner', 'sess-profile'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      requireAssessmentSessionManager('auth-guardian', 'sess-anon'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+});
