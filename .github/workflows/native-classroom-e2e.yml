@@ -3,16 +3,50 @@ on:
   workflow_dispatch:
   pull_request:
     branches: [main]
+    # Classroom code, test fixtures, and shared runtime/build dependencies only.
     paths:
-      - apps/mobile/**
-      - packages/shared-types/**
-      - packages/ui-native/**
-      - packages/utils/**
-      - pnpm-lock.yaml
-      - scripts/apply-vendor-fixes.mjs
-      - scripts/vendor-fixes/**
-      - .github/actions/setup-native-classroom-test/**
-      - .github/workflows/native-classroom-e2e.yml
+      - 'apps/mobile/src/components/classroom/**'
+      - 'apps/mobile/src/lib/classroom/**'
+      - 'apps/mobile/src/providers/**'
+      - 'apps/mobile/src/lib/supabase/**'
+      - 'apps/mobile/src/lib/api/http-client.ts'
+      - 'apps/mobile/app/classroom*/**'
+      - 'apps/mobile/app/classroom*.tsx'
+      - 'apps/mobile/app/_layout.tsx'
+      - 'apps/mobile/app/+native-intent.tsx'
+      - 'apps/mobile/plugins/**'
+      - 'apps/mobile/scripts/*classroom*'
+      - 'apps/mobile/.maestro/*classroom*.yaml'
+      - 'apps/mobile/.maestro/annotation-sync-*.yaml'
+      - 'apps/mobile/.maestro/whiteboard-sync-*.yaml'
+      - 'apps/mobile/.maestro/bootstrap.yaml'
+      - 'apps/mobile/.maestro/development-launch.yaml'
+      - 'apps/mobile/android/**'
+      - 'apps/mobile/ios/**'
+      - 'apps/mobile/app.config.js'
+      - 'apps/mobile/app.json'
+      - 'apps/mobile/package.json'
+      - 'apps/mobile/metro.config.js'
+      - 'apps/mobile/babel.config.js'
+      - 'apps/mobile/tailwind.config.js'
+      - 'apps/mobile/tsconfig.json'
+      - 'apps/mobile/global.css'
+      - 'apps/mobile/assets/**'
+      - 'packages/shared-types/**'
+      - 'packages/ui-native/**'
+      - 'packages/utils/**'
+      - 'packages/live-sessions-core/**'
+      - 'scripts/apply-vendor-fixes.mjs'
+      - 'scripts/vendor-fixes/**'
+      - '.github/actions/setup-native-classroom-test/**'
+      - '.github/workflows/native-classroom-e2e.yml'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'turbo.json'
+      - '.npmrc'
+      - '.nvmrc'
+      - 'tsconfig.base.json'
 permissions:
   contents: read
 concurrency:

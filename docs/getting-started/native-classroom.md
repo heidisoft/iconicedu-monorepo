@@ -487,3 +487,7 @@ while the recipient is already in another call. Messaging remains available afte
 the scheduled class ends while the participant retains authorized classroom access.
 No call action starts camera/microphone or sends an automatic message. Validate
 missed-call push delivery and background/cold-launch actions on physical devices.
+
+### Pull request workflow selection
+
+**Web Classroom E2E** runs for changes to classroom, meeting, annotation and whiteboard code, browser fixtures/tests, and their shared UI/runtime dependencies. **Native Classroom E2E** runs for native classroom code, fixtures/Maestro flows, app bootstrap/providers, native projects/plugins, and their shared UI/runtime dependencies. Both include package/toolchain configuration and retain manual dispatch. Unrelated web pages, API modules, mobile feature screens, and documentation do not trigger these suites. Maintain the path lists in `.github/workflows/classroom-web-e2e.yml` and `.github/workflows/native-classroom-e2e.yml` when moving code or adding dependencies.
