@@ -210,9 +210,10 @@ jest.mock('@/hooks/use-profile', () => ({
   }),
 }));
 
+let mockUpcomingSessions: unknown[] = [];
 jest.mock('@/hooks/use-upcoming-sessions', () => ({
   useUpcomingSessions: () => ({
-    sessions: [],
+    sessions: mockUpcomingSessions,
     isPending: false,
     isError: false,
     refetch: mockRefetchSessions,
@@ -324,6 +325,30 @@ describe('HomeScreen', () => {
     mockReferralEnabled = true;
     mockCompletedSessionsListEnabled = false;
     mockSupportChannel = null;
+    mockUpcomingSessions = [];
+  });
+
+  it('labels the upcoming section "Next up" when no sessions are scheduled next week', () => {
+    const screen = render(<HomeScreen />);
+
+    expect(screen.getByText('Next up')).toBeTruthy();
+    // Only the Upcoming Sessions overview tile caption still reads "Next week".
+    expect(screen.getAllByText('Next week')).toHaveLength(1);
+  });
+
+  it('labels the upcoming section "Next week" when sessions are scheduled next week', () => {
+    mockUpcomingSessions = [
+      {
+        id: 'next-week-session',
+        startAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+        status: 'scheduled',
+      },
+    ];
+    const screen = render(<HomeScreen />);
+
+    // Section label plus the Upcoming Sessions overview tile caption.
+    expect(screen.getAllByText('Next week')).toHaveLength(2);
+    expect(screen.queryByText('Next up')).toBeNull();
   });
 
   it('refreshes home data when the tab receives focus', async () => {
