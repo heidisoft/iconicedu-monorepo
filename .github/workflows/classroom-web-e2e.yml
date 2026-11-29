@@ -3,17 +3,45 @@ on:
   workflow_dispatch:
   pull_request:
     branches: [main]
+    # Classroom code, test fixtures, and shared runtime/build dependencies only.
     paths:
-      - apps/web/**
-      - packages/ui-web/**
-      - packages/shared-types/**
-      - packages/live-sessions-core/**
-      - packages/utils/**
-      - scripts/classroom-e2e*
-      - ops/classroom-e2e.example.json
-      - package.json
-      - pnpm-lock.yaml
-      - .github/workflows/classroom-web-e2e.yml
+      - 'apps/web/components/live-sessions/**'
+      - 'apps/web/components/screen-annotations/**'
+      - 'apps/web/components/whiteboard/**'
+      - 'apps/web/lib/live-sessions/**'
+      - 'apps/web/lib/whiteboard/**'
+      - 'apps/web/app/(public)/visual-test/**'
+      - 'apps/web/app/layout.tsx'
+      - 'apps/web/app/globals.css'
+      - 'apps/web/e2e/*meeting*.spec.ts'
+      - 'apps/web/e2e/*classroom*.spec.ts'
+      - 'apps/web/e2e/*annotation*.spec.ts'
+      - 'apps/web/e2e/*whiteboard*.spec.ts'
+      - 'apps/web/e2e/zoom-media-stability.spec.ts'
+      - 'apps/web/e2e/recording-share-compositor.spec.ts'
+      - 'apps/web/e2e/focused-fullscreen.spec.ts'
+      - 'apps/web/e2e/live-session-setup.spec.ts'
+      - 'apps/web/e2e/helpers/**'
+      - 'apps/web/playwright*.config.*'
+      - 'apps/web/next.config.*'
+      - 'apps/web/tsconfig.json'
+      - 'apps/web/package.json'
+      - 'apps/web/lib/supabase/**'
+      - 'apps/web/lib/config/**'
+      - 'packages/ui-web/**'
+      - 'packages/shared-types/**'
+      - 'packages/live-sessions-core/**'
+      - 'packages/utils/**'
+      - 'scripts/classroom-e2e*'
+      - 'ops/classroom-e2e.example.json'
+      - '.github/workflows/classroom-web-e2e.yml'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'turbo.json'
+      - '.npmrc'
+      - '.nvmrc'
+      - 'tsconfig.base.json'
 permissions:
   contents: read
 concurrency:
