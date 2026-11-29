@@ -171,3 +171,28 @@ test('preview rebuilds protect the parent and retain normal pushes without schem
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('production and preview cron writes use the same guarded transactional runner', () => {
+  const preview = steps.find(
+    (step) => step.name === 'Configure Supabase preview cron jobs',
+  );
+  const production = steps.find(
+    (step) => step.name === 'Configure Supabase production Edge Functions and cron',
+  );
+  for (const step of [preview, production]) {
+    assert.match(step.run, /node scripts\/configure-supabase-cron.mjs/);
+    assert.doesNotMatch(step.run, /-c "select public.configure_edge_function_cron/);
+  }
+  assert.match(production.run, /ADMIN_DATABASE_URL="\$ADMIN_URL" node/);
+});
+test('both credential resolvers select primary poolers through the shared selector', () => {
+  const preview = steps.find((step) => step.name === 'Fetch branch credentials');
+  const production = steps.find(
+    (step) => step.name === 'Resolve production platform values',
+  );
+  for (const step of [preview, production]) {
+    assert.match(step.run, /node scripts\/supabase-pooler-urls.mjs/);
+    assert.match(step.run, /ADMIN_DATABASE_URL="\$DIRECT_URL"/);
+    assert.doesNotMatch(step.run, /map\(select\(\(\.pool_mode/);
+  }
+});
