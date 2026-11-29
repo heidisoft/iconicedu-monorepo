@@ -5,7 +5,6 @@ import {
 } from '@/lib/referrals/pending-referral';
 import { BirthYearSelect } from '@/components/auth/birth-year-select';
 import { GradeLevelSelect, type GradeOption } from '@/components/auth/grade-level-select';
-import { fetchTimezoneLocationHint } from '@/lib/api/onboarding/queries';
 import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { isValidPhoneNumber, type CountryCode } from 'libphonenumber-js';
 import {
@@ -1213,12 +1212,6 @@ function LocationStep({
         setPostalCode={setPostalCode}
         s={s}
       />
-      <TimezoneSummary
-        timezone={timezone}
-        onChange={onTimezoneChange}
-        countryCode={countryCode}
-        colors={colors}
-      />
       <Text
         style={s.inputHint}
         accessibilityRole="link"
@@ -1226,6 +1219,12 @@ function LocationStep({
       >
         Location suggestions © OpenStreetMap contributors
       </Text>
+      <TimezoneSummary
+        timezone={timezone}
+        onChange={onTimezoneChange}
+        countryCode={countryCode}
+        colors={colors}
+      />
     </>
   );
 }
@@ -1774,32 +1773,21 @@ export default function ProfileSetupScreen() {
       ),
     [onboarding?.profileKind, onboarding?.primaryRole, consentShown],
   );
-  const locationLookupGeneration = useRef(0);
   const handleDeviceLocation = useCallback(
     (location: {
       city: string;
       region: string;
       postalCode: string;
       countryCode: string;
-    }) => {
-      locationLookupGeneration.current += 1;
-      prefillLocation(location);
-    },
+    }) => prefillLocation(location),
     [prefillLocation],
   );
+  // The time zone only suggests the country. City, state and postal code are
+  // left for the parent to type, or to fill with "Use my current location".
   const handleTimezoneLocation = useCallback(
     (value: string) => {
-      const generation = ++locationLookupGeneration.current;
-      const hint = getTimezoneLocationHint(value);
-      if (hint) prefillLocation(hint);
-      void fetchTimezoneLocationHint(value)
-        .then((location) => {
-          if (location && generation === locationLookupGeneration.current)
-            prefillLocation(location);
-        })
-        .catch(() => {
-          /* Keep the offline hint; the address remains editable. */
-        });
+      const countryCode = getTimezoneLocationHint(value)?.countryCode;
+      if (countryCode) prefillLocation({ countryCode });
     },
     [prefillLocation],
   );
@@ -2388,8 +2376,8 @@ export default function ProfileSetupScreen() {
                 colors={colors}
                 enableAddressSearch={enableAddressSearch}
                 onUseCurrentLocation={handleDeviceLocation}
-                // Changing the time zone only re-fills an empty address (see the
-                // location prefill effect), so it never overwrites typed details.
+                // Changing the time zone only suggests the country while the
+                // address is empty, so it never overwrites typed details.
                 timezone={timezone}
                 onTimezoneChange={setTimezone}
               />
