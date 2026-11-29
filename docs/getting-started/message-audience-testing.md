@@ -69,7 +69,7 @@ supabase test db
 
 Runtime unit tests also verify that presence updates and participant reordering do not repeatedly unsubscribe/rejoin live channels; membership, identity, and channel changes still clean up and reconnect.
 
-The GitHub **Message Audience E2E** workflow runs these cases against disposable local Supabase on pull requests and manual dispatch. It also runs API, mobile, and shared web audience unit tests. Local artifacts are private temporary files; do not commit or publish raw logs, traces, or sessions. Live push/email-provider delivery and native multi-device UI remain outside this browser/API suite.
+The GitHub **Message Audience E2E** workflow runs these cases against disposable local Supabase on pull requests targeting `main` that change messaging code or its auth, database, shared-package, or runtime dependencies, and on manual dispatch. Unrelated API modules, mobile screens, web pages, and documentation do not start this suite. The path list lives in `.github/workflows/message-audience-e2e.yml`; update it when moving messaging code or adding dependencies. It also runs API, mobile, and shared web audience unit tests. Local artifacts are private temporary files; do not commit or publish raw logs, traces, or sessions. Live push/email-provider delivery and native multi-device UI remain outside this browser/API suite.
 
 ## Existing externally configured web smoke suite
 
