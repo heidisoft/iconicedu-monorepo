@@ -841,6 +841,67 @@ export default function HomeScreen() {
     );
   }
 
+  const upcomingTile = (
+    <TouchableOpacity
+      key="upcoming"
+      testID="home-upcoming-sessions-tile"
+      style={[
+        s.metricCard,
+        { width: metricCardWidth, backgroundColor: colors.periwinkle },
+      ]}
+      onPress={handleUpcomingSessionsPress}
+      activeOpacity={0.85}
+      disabled={sessionsLoading || refreshing}
+    >
+      <View style={s.metricHeader}>
+        <Text style={s.metricTitle}>Upcoming Sessions</Text>
+        <View style={s.metricIconWrap}>
+          <CalendarClock size={18} color={colors.periwinkleFg} />
+        </View>
+      </View>
+      <View style={s.metricBody}>
+        <Text style={s.metricValue}>{upcomingSessionsMetric.value}</Text>
+        <Text style={[s.metricLabel, { color: colors.periwinkleFg }]}>
+          {upcomingSessionsMetric.label}
+        </Text>
+      </View>
+    </TouchableOpacity>
+  );
+  const completedTile = (
+    <TouchableOpacity
+      key="completed"
+      testID="home-sessions-completed-tile"
+      accessibilityLabel={`Session completion summary. ${sessionCompletionSummary.completed} sessions completed, ${sessionCompletionSummary.pending} awaiting confirmation.`}
+      accessibilityRole={enableCompletedSessionsList ? 'button' : undefined}
+      accessibilityHint={
+        enableCompletedSessionsList ? 'Opens the completed sessions list' : undefined
+      }
+      style={[
+        s.metricCard,
+        { width: metricCardWidth, backgroundColor: colors.primarySubtle },
+      ]}
+      onPress={handleSessionsCompletedPress}
+      activeOpacity={0.85}
+      disabled={!enableCompletedSessionsList}
+    >
+      <View style={s.metricHeader}>
+        <Text style={s.metricTitle}>Sessions completed</Text>
+        <View style={s.metricIconWrap}>
+          <CalendarCheck size={18} color={colors.primary} />
+        </View>
+      </View>
+      <View style={s.metricBody}>
+        <Text style={s.metricValue}>{sessionCompletionSummary.completed}</Text>
+        <View style={s.metricPendingRow}>
+          <Text style={s.metricLabel}>
+            <Text style={s.metricPendingCount}>{sessionCompletionSummary.pending}</Text>{' '}
+            awaiting confirmation
+          </Text>
+        </View>
+      </View>
+    </TouchableOpacity>
+  );
+
   return (
     <SafeAreaView testID="auth-home-screen" style={s.safe} edges={['top']}>
       <ScrollView
@@ -1024,64 +1085,10 @@ export default function HomeScreen() {
                     }
                   />
                 )}
-              <TouchableOpacity
-                style={[
-                  s.metricCard,
-                  { width: metricCardWidth, backgroundColor: colors.periwinkle },
-                ]}
-                onPress={handleUpcomingSessionsPress}
-                activeOpacity={0.85}
-                disabled={sessionsLoading || refreshing}
-              >
-                <View style={s.metricHeader}>
-                  <Text style={s.metricTitle}>Upcoming Sessions</Text>
-                  <View style={s.metricIconWrap}>
-                    <CalendarClock size={18} color={colors.periwinkleFg} />
-                  </View>
-                </View>
-                <View style={s.metricBody}>
-                  <Text style={s.metricValue}>{upcomingSessionsMetric.value}</Text>
-                  <Text style={[s.metricLabel, { color: colors.periwinkleFg }]}>
-                    {upcomingSessionsMetric.label}
-                  </Text>
-                </View>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                testID="home-sessions-completed-tile"
-                accessibilityLabel={`Session completion summary. ${sessionCompletionSummary.completed} sessions completed, ${sessionCompletionSummary.pending} awaiting confirmation.`}
-                accessibilityRole={enableCompletedSessionsList ? 'button' : undefined}
-                accessibilityHint={
-                  enableCompletedSessionsList
-                    ? 'Opens the completed sessions list'
-                    : undefined
-                }
-                style={[
-                  s.metricCard,
-                  { width: metricCardWidth, backgroundColor: colors.primarySubtle },
-                ]}
-                onPress={handleSessionsCompletedPress}
-                activeOpacity={0.85}
-                disabled={!enableCompletedSessionsList}
-              >
-                <View style={s.metricHeader}>
-                  <Text style={s.metricTitle}>Sessions completed</Text>
-                  <View style={s.metricIconWrap}>
-                    <CalendarCheck size={18} color={colors.primary} />
-                  </View>
-                </View>
-                <View style={s.metricBody}>
-                  <Text style={s.metricValue}>{sessionCompletionSummary.completed}</Text>
-                  <View style={s.metricPendingRow}>
-                    <Text style={s.metricLabel}>
-                      <Text style={s.metricPendingCount}>
-                        {sessionCompletionSummary.pending}
-                      </Text>{' '}
-                      awaiting confirmation
-                    </Text>
-                  </View>
-                </View>
-              </TouchableOpacity>
+              {/* Once more than one session is completed, lead with that progress. */}
+              {sessionCompletionSummary.completed > 1
+                ? [completedTile, upcomingTile]
+                : [upcomingTile, completedTile]}
 
               <View
                 style={[
@@ -1221,7 +1228,9 @@ export default function HomeScreen() {
 
         <View style={{ gap: 10 }}>
           <View style={s.activityHeader}>
-            <Text style={s.sectionLabel}>Next week</Text>
+            <Text style={s.sectionLabel}>
+              {nextWeekSessions.length > 0 ? 'Next week' : 'Next up'}
+            </Text>
           </View>
           {sessionsLoading || refreshing ? (
             <View style={s.sessionList}>

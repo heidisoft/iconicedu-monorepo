@@ -651,3 +651,76 @@ describe('FeedMessageList', () => {
     expect(commentCard.getByText('1')).toBeTruthy();
   });
 });
+
+describe('FeedMessageList thread reply focus (enableThreadReplyFocus)', () => {
+  const unreadThread = {
+    ids: { id: 'thread-1', orgId: 'org-1' },
+    parent: { messageId: 'msg-1' },
+    stats: { messageCount: 2, lastReplyAt: '2025-01-15T10:35:00Z' },
+    participants: [],
+    readState: { threadId: 'thread-1', unreadCount: 1, lastReadMessageId: 'reply-1' },
+  } as unknown as ThreadVM;
+
+  beforeEach(() => {
+    mockFetchThreadMessages.mockReset();
+    mockMarkThreadRead.mockReset();
+    mockUseOnlineProfileIds.mockReturnValue(new Map());
+    mockFetchThreadMessages.mockResolvedValue([
+      makeTextMessage('reply-1', 'Seen before.', { senderId: 'profile-2' }),
+      makeTextMessage('reply-2', 'Brand new.', { senderId: 'profile-2' }),
+    ]);
+  });
+
+  it('opens threads with unread replies and tags the new reply', async () => {
+    render(
+      <FeedMessageList
+        messages={[makeTextMessage('msg-1', 'Update', { thread: unreadThread })]}
+        channelId="channel-1"
+        currentProfileId="profile-current"
+        currentAccountId="account-1"
+        enableThreadReplyFocus
+      />,
+    );
+
+    expect(await screen.findByText('Brand new.')).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getAllByTestId('feed-comment-new-badge')).toHaveLength(1),
+    );
+    expect(screen.queryByTestId('feed-thread-unread-dot')).toBeNull();
+  });
+
+  it('opens the thread a notification points at and highlights the reply', async () => {
+    const readThread = {
+      ...unreadThread,
+      readState: { threadId: 'thread-1', unreadCount: 0, lastReadMessageId: 'reply-2' },
+    } as unknown as ThreadVM;
+    render(
+      <FeedMessageList
+        messages={[makeTextMessage('msg-1', 'Update', { thread: readThread })]}
+        channelId="channel-1"
+        currentProfileId="profile-current"
+        currentAccountId="account-1"
+        enableThreadReplyFocus
+        focusThreadId="thread-1"
+        focusReplyId="reply-2"
+      />,
+    );
+
+    const highlighted = await screen.findByTestId('feed-comment-highlighted');
+    expect(within(highlighted).getByText('Brand new.')).toBeTruthy();
+  });
+
+  it('leaves threads closed when the flag is off', () => {
+    render(
+      <FeedMessageList
+        messages={[makeTextMessage('msg-1', 'Update', { thread: unreadThread })]}
+        channelId="channel-1"
+        currentProfileId="profile-current"
+        currentAccountId="account-1"
+        focusThreadId="thread-1"
+      />,
+    );
+
+    expect(mockFetchThreadMessages).not.toHaveBeenCalled();
+  });
+});

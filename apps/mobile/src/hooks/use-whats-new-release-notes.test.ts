@@ -50,15 +50,29 @@ describe('useWhatsNewReleaseNotes', () => {
     expect(result.current.shouldShow).toBe(false);
   });
 
-  it('shows when no stored release id exists', async () => {
+  it('does not show on a fresh install and records the current release as seen', async () => {
     mockGetItemAsync.mockResolvedValue(null);
+
+    const { result } = renderHook(() => useWhatsNewReleaseNotes(releaseNotes));
+
+    await waitFor(() => {
+      expect(mockSetItemAsync).toHaveBeenCalledWith(
+        WHATS_NEW_LAST_SEEN_KEY,
+        releaseNotes.id,
+      );
+    });
+    expect(mockGetItemAsync).toHaveBeenCalledWith(WHATS_NEW_LAST_SEEN_KEY);
+    expect(result.current.shouldShow).toBe(false);
+  });
+
+  it('still shows after an update from an earlier release', async () => {
+    mockGetItemAsync.mockResolvedValue('release-0');
 
     const { result } = renderHook(() => useWhatsNewReleaseNotes(releaseNotes));
 
     await waitFor(() => {
       expect(result.current.shouldShow).toBe(true);
     });
-    expect(mockGetItemAsync).toHaveBeenCalledWith(WHATS_NEW_LAST_SEEN_KEY);
   });
 
   it('does not show when the stored release id matches the current release', async () => {
@@ -73,7 +87,7 @@ describe('useWhatsNewReleaseNotes', () => {
   });
 
   it('stores the release id on dismiss', async () => {
-    mockGetItemAsync.mockResolvedValue(null);
+    mockGetItemAsync.mockResolvedValue('release-0');
 
     const { result } = renderHook(() => useWhatsNewReleaseNotes(releaseNotes));
 
@@ -103,7 +117,7 @@ describe('useWhatsNewReleaseNotes', () => {
   });
 
   it('tolerates SecureStore write errors without throwing', async () => {
-    mockGetItemAsync.mockResolvedValue(null);
+    mockGetItemAsync.mockResolvedValue('release-0');
     mockSetItemAsync.mockRejectedValue(new Error('write failed'));
 
     const { result } = renderHook(() => useWhatsNewReleaseNotes(releaseNotes));

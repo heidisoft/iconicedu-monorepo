@@ -191,6 +191,23 @@ export const enableMessageReplyReference = flag<boolean, { profileId?: string | 
   },
 });
 
+export const enableThreadReplyFocus = flag<boolean, { profileId?: string | null }>({
+  key: platformFeatureFlagKeys.enableThreadReplyFocus,
+  description:
+    'Opens threads with new replies, tags the new replies, and focuses the reply a notification links to.',
+  options: [
+    { label: 'Off', value: false },
+    { label: 'On', value: true },
+  ],
+  defaultValue: false,
+  async decide({ entities }) {
+    return evaluateWebBooleanFlag({
+      flagKey: platformFeatureFlagKeys.enableThreadReplyFocus,
+      profileId: entities?.profileId,
+    });
+  },
+});
+
 export const enableScheduledSend = flag<boolean, { profileId?: string | null }>({
   key: platformFeatureFlagKeys.enableScheduledSend,
   description: 'Allows composing messages to send at a future scheduled time.',
@@ -356,6 +373,7 @@ export const webFlags = {
   enableMobileMessageComposerParity,
   enableMessageSendReliability,
   enableSessionCompletionReports,
+  enableThreadReplyFocus,
 } as const;
 
 export type WebFlagKey = keyof typeof webFlags;

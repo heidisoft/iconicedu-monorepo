@@ -5,6 +5,7 @@ import { render, waitFor } from '@testing-library/react';
 import Page from '@iconicedu/web/app/(app)/[orgSlug]/dm/[channelId]/page';
 
 const messagesShellMock = vi.fn(() => null);
+const enableThreadReplyFocusRunMock = vi.fn(async () => false);
 const redirectMock = vi.fn();
 const notFoundMock = vi.fn();
 const ensureDmMock = vi.fn();
@@ -75,6 +76,9 @@ vi.mock('@iconicedu/web/lib/org/resolve-dashboard-path', () => ({
 }));
 
 vi.mock('@iconicedu/web/flags', () => ({
+  enableThreadReplyFocus: {
+    run: (...args: unknown[]) => enableThreadReplyFocusRunMock(...args),
+  },
   enableMessageTypeComposer: {
     run: (...args: unknown[]) => enableMessageTypeComposerRunMock(...args),
   },

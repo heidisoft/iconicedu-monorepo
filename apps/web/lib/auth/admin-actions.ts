@@ -1,4 +1,8 @@
-'use server';
+// Service-role Supabase Auth admin operations. These are deliberately *not*
+// Next.js server actions ('use server' would make every export a public,
+// directly callable endpoint with no admin check). Call them only from server
+// code that has already authorized the caller (e.g. requireAdminOrgContext).
+import 'server-only';
 
 import { revalidatePath } from 'next/cache';
 

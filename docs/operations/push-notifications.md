@@ -174,7 +174,7 @@ The API now treats the following event types as the canonical push template surf
 | --------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------ | ---------------------------------------------------------------------- |
 | `message.posted`                                    | channel-message and DM variants                                        | message preview                      | `/(app)/dm/:channelId`, `/(app)/channel/:id`, or `/(app)/spaces/:id`   |
 | `message.mentioned`                                 | mention variants                                                       | message preview                      | `/(app)/channel/:id` or `/(app)/spaces/:id`                            |
-| `message.thread_reply.posted`                       | thread-reply variants                                                  | message preview                      | `/(app)/channel/:id` or `/(app)/spaces/:id`, preserves `threadId`      |
+| `message.thread_reply.posted`                       | thread-reply variants                                                  | message preview                      | conversation route with `focusThreadId` and `focusMessageId`           |
 | `reaction.added`                                    | `{sender} reacted {emoji} to your message` with optional context title | mirrors title                        | channel, class, or DM route from scope and `channelRouteKind` metadata |
 | `file.uploaded`, `image.uploaded`, `audio.uploaded` | shared file / image / audio variants                                   | content preview or file name         | channel or space route from scope metadata                             |
 | `class.session.scheduled`                           | `{classTitle} session scheduled`                                       | payload summary or schedule fallback | class space when `channelId` exists, else Schedule tab                 |
@@ -190,6 +190,18 @@ Notes:
 - Push body text is capped by Expo payload constraints; previews are truncated before send.
 - For conversational pushes, `activityFeedItemId` is included so the notification can be marked read on tap.
 - `threadId` is preserved for thread reply notifications so mobile opens the correct thread context.
+- Push data also carries `messageId` (the reply, for thread replies; `null` for non-message pushes).
+
+### Thread reply focus (`enable-thread-reply-focus`)
+
+Behind the `enable-thread-reply-focus` flag (default off), on web and mobile:
+
+- **Opening from a notification.** A thread-reply push opens the conversation at `?focusThreadId=…&focusMessageId=…` (mobile). A thread-reply inbox link on web is `…/c|dm|s/:channelId?thread=…&message=…`. The conversation opens that thread, scrolls to it and highlights the reply for a few seconds. When the reply ID is missing the thread still opens. When the thread's parent message is not in the loaded page, the conversation opens normally.
+- **New replies.** A thread with unread replies opens on its own, and the replies that were new are tagged **New** while it stays open (the reader's own replies are never tagged). Opening the thread marks it read, as a manual expand already did. Collapsing it keeps it closed until another reply or notification arrives.
+- **Read state.** Reading a thread (`POST /channels/:channelId/read-state` with a `threadId`) also marks the reader's unread `message.thread_reply.posted` inbox items for that thread read, up to the last read reply, so every device's inbox catches up. This is best-effort and never fails the thread read.
+- **Inbox auto-read.** The mobile inbox marks items read once they have been at least 60% on screen for a second while the inbox is focused and the app is in the foreground, matching the web inbox (which already did this without the flag).
+
+The API changes (inbox link parameters, push `messageId`, read-state sync) are not flag-gated; clients ignore the new parameters while the flag is off.
 
 ---
 

@@ -53,6 +53,7 @@ import type { MessageMentionVM, MessageVM, UserProfileVM } from '@iconicedu/shar
 import { useMarkRead } from '@/hooks/use-mark-read';
 import { useJoinLiveSession } from '@/hooks/use-join-live-session';
 import { applyOptimisticChannelManualUnread } from '@/lib/messages/apply-optimistic-channel-read-state';
+import { useThreadReplyFocus } from '@/hooks/use-thread-reply-focus';
 import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
 import { usePushNudge } from '@/hooks/use-push-nudge';
 import { PushNudgeSheet } from '@/components/notifications/push-nudge-sheet';
@@ -97,6 +98,7 @@ export default function SpaceDetailScreen() {
   const enableMessageReplyReference = useMobileFeatureFlag(
     mobileFeatureFlagKeys.enableMessageReplyReference,
   );
+  const threadReplyFocus = useThreadReplyFocus();
   const enableMessageMarkUnread = useMobileFeatureFlag(
     mobileFeatureFlagKeys.enableMessageMarkUnread,
   );
@@ -875,6 +877,9 @@ export default function SpaceDetailScreen() {
             pinnedMessageIds={p2.pinnedMessageIds}
             highlightMessageId={p2.highlightMessageId}
             onScrollToMessageResult={p2.handleScrollToMessageResult}
+            enableThreadReplyFocus={threadReplyFocus.enableThreadReplyFocus}
+            focusThreadId={threadReplyFocus.focusThreadId}
+            focusReplyId={threadReplyFocus.focusReplyId}
           />
           <TypingIndicator typingUsers={typingUsers} />
           <MessageInput

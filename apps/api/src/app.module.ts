@@ -6,10 +6,8 @@ import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
 import { PrismaModule } from '@iconicedu/api/prisma/prisma.module';
 import { AuthModule } from '@iconicedu/api/modules/auth/auth.module';
-import { UsersModule } from '@iconicedu/api/modules/users/users.module';
 import { ChannelsModule } from '@iconicedu/api/modules/channels/channels.module';
 import { LiveSessionsModule } from '@iconicedu/api/modules/live-sessions/live-sessions.module';
-import { ClassesModule } from '@iconicedu/api/modules/classes/classes.module';
 import { MessagesModule } from '@iconicedu/api/modules/messages/messages.module';
 import { AiAssistModule } from '@iconicedu/api/modules/ai-assist/ai-assist.module';
 import { OrgAiSettingsModule } from '@iconicedu/api/modules/org-ai-settings/org-ai-settings.module';
@@ -48,10 +46,8 @@ import { RequestLoggingInterceptor } from '@iconicedu/api/observability/request-
     AnalyticsModule,
     AuthModule,
     AdminToolsModule,
-    UsersModule,
     ChannelsModule,
     LiveSessionsModule,
-    ClassesModule,
     MessagesModule,
     AiAssistModule,
     OrgAiSettingsModule,

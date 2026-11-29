@@ -36,7 +36,7 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 - [ ] Name step saves first/last name and advances
 - [ ] Phone country defaults to United States (+1), regardless of device region. The selector shows the country name and calling code above the number. It opens a sheet with alphabetical rows, search by country or calling code (including +), a selected checkmark, a no-results message, and Close. Selecting a country preserves the typed number; dismissing preserves the selection. Verify keyboard scrolling and light/dark appearance.
 - [ ] Phone number step is optional for children and advances
-- [ ] Denying location opens a searchable time-zone sheet with alphabetical city names (for example New York), region and current UTC offset, selected checkmark, Close, and a no-results message. Search supports city names and time-zone IDs. Selection closes the sheet and persists the original IANA time-zone ID. Manual selection is also available without requesting location. GPS prefills all returned address fields; selecting a time-zone city suggests its city and unambiguous country. Suggestions stay editable, preserve manual edits, and never guess a postal code or state.
+- [ ] Denying location opens a searchable time-zone sheet with alphabetical city names (for example New York), region and current UTC offset, selected checkmark, Close, and a no-results message. Search supports city names and time-zone IDs. Selection closes the sheet and persists the original IANA time-zone ID. Manual selection is also available without requesting location. GPS prefills all returned address fields; selecting a time-zone city suggests only its unambiguous country. Suggestions stay editable, preserve manual edits, and never guess a city, postal code or state.
 - [ ] Your location country picker matches the time-zone sheet: alphabetical searchable country names, selected checkmark, no-results message, and Close. Selecting a country updates the address labels and preserves typed city, state/region, and postal code; dismissing preserves the country.
 - [ ] Country-specific location fields follow the country address metadata: US city/state/ZIP are required (5 digits or ZIP+4, leading zeroes preserved); Canada requires province/postal code; UK requires postcode without county; Singapore requires its 6-digit postal code without city/region; UAE requires emirate without postal code; Sri Lankan postal code is optional. Invalid postal codes return a field-specific API error. Switching countries updates labels, visibility, and required status.
 - [ ] Student and first-child grade selectors use the shared searchable sheet, with country-specific labels, education ordering (Grade 2 before Grade 10), selected checkmark, no-results message, and Close. Selecting saves the grade ID; dismissal preserves it.
@@ -70,6 +70,7 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 - [ ] Ongoing sessions are visually distinguished
 - [ ] Past sessions are shown separately (or collapsed)
 - [ ] Pull-to-refresh updates the session list
+- [ ] Overview row: with more than one completed session, **Sessions completed** comes before **Upcoming Sessions**; with zero or one, Upcoming comes first
 - [ ] Learning spaces quick-access row loads
 - [ ] Support channel link is visible in the footer
 - [ ] Family switcher (parent/guardian only) appears and works — see §10
@@ -134,6 +135,15 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 - [ ] Delete option removes the message (shows placeholder)
 - [ ] Reply/thread option opens thread view (if implemented)
 
+### 5.4.1 Thread Replies (`enable-thread-reply-focus` on)
+
+- [ ] A thread with unread replies opens by itself in DMs, channels and class spaces (classic and feed themes); its new replies show a **New** tag, your own replies never do
+- [ ] The tags stay while the thread is open, even after it is marked read; collapsing it keeps it closed until another reply arrives
+- [ ] Tapping a thread-reply push opens the conversation, scrolls to the thread, opens it and highlights the reply for a few seconds — from a cold start and from the background
+- [ ] Tapping a thread-reply item in the Inbox does the same
+- [ ] After reading the thread on mobile, the matching item is read in the web inbox (and the reverse)
+- [ ] With the flag off, threads stay closed and the old "New messages" divider shows
+
 ### 5.5 DM-Specific
 
 - [ ] Participant online status is shown in the conversation header
@@ -184,6 +194,7 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 - [ ] Activity items show correct metadata (sender, content preview, timestamp)
 - [ ] Tapping an activity item navigates to the relevant screen
 - [ ] Pull-to-refresh loads new activities
+- [ ] With `enable-thread-reply-focus` on: items are marked read after about a second on screen; items scrolled past quickly stay unread; nothing is marked read while another tab is in front or the app is in the background; returning to the Inbox reads the items already on screen
 
 ---
 
@@ -324,12 +335,15 @@ The following automated tests already exist; run `pnpm test:mobile` from the rep
 
 ### Location prefill and administrative areas
 
-- [ ] Device location prefills all available country, city, state/province, and postal details; a GPS region abbreviation such as NY selects New York.
-- [ ] Selecting a timezone city prefills country/city immediately and then available region/postal hints. Unavailable or ambiguous values remain editable. Choosing a different timezone or device location prevents stale lookup results from overwriting the latest selection.
+- [ ] "Use my current location" replaces the address fields with the detected place (clearing any state or postal code it cannot report), and a GPS region abbreviation such as NY selects New York. It also updates the Class times line: the geocoder's time zone on iOS, otherwise the phone's zone when the detected country uses it, otherwise the country's only zone. A multi-zone country with no match keeps the current zone and shows the amber warning.
+- [ ] Location edge cases, on both iOS and Android: permission denied once (no Settings link) and permanently (Settings link opens the app's settings); iOS Location Services off (message and Settings link, no permission prompt); Android location off (system "turn on location" dialog; declining shows a link to the device location settings); airplane mode or no fix within 8 seconds (message, fields stay editable); a recent cached fix fills instantly; an Android phone without a geocoder (no Google Play services) shows the unavailable message; a small town with no city on Android fills the wider area; approximate location (iOS Precise off, Android approximate) still fills the city.
+- [ ] A phone reporting UTC (emulators, automatic time zone off) shows Class times as "Not set" with Choose; UTC is not offered in the picker, and Continue asks for a time zone. Legacy IDs such as Asia/Calcutta are accepted and matched to their country. The OpenStreetMap credit only appears when address search is enabled.
+- [ ] The time zone suggests only the country; City, State/Province and postal code stay empty until typed or filled by "Use my current location". Ambiguous countries remain unselected and editable.
 - [ ] Countries with administrative-area data show a searchable, selected-state list; switching countries changes that list and resets the old region. Existing saved country/region pairs restore together correctly.
 
 - [ ] All country, time-zone, and state/province selection sheets give the title and Close button comfortable clearance below the rounded top edge; title and search field remain horizontally aligned.
 
 - [ ] Student and first-child birth years use the shared searchable sheet, with newest years first, no guessed default, selected checkmark, and Close. The range runs from the current device calendar year back 120 years and refreshes on opening or app resume, including after New Year. Selection returns the year; dismissal leaves the existing value unchanged.
 
-- [ ] Use my current location keeps the detected device time zone if only GPS/address lookup fails; it shows an inline explanation instead of reopening the time-zone sheet. Confirmed permission denial offers manual selection and an Open location settings button when the OS cannot prompt again. A stale initial permission check must not reopen the sheet after detection starts.
+- [ ] Onboarding has no separate time zone screen. The "Where are you based?" step shows a "Class times" line under the address fields: city, UTC offset and current local time (updated each minute), starting from the phone's time zone without asking for location. "Change" opens the searchable sheet with the phone's zone first, marked Suggested; each row shows its offset and current local time. Changing the zone suggests only the country, and only while City is empty. The OpenStreetMap credit sits under the address fields, above the Class times line. If the chosen country does not use that zone, the line turns amber and explains that class times will use the phone's zone unless changed. Continue saves the time zone and the address; a parent who left with either unsaved resumes on this step.
+- [ ] Use my current location lives on the Your location step and asks for permission only when tapped. Success fills city, region, postal code and country and says "Filled in from your current location". A denial, an empty address lookup, or no GPS fix within 8 seconds stops the spinner and says the parent can type their address; Open location settings appears when the OS cannot prompt again.

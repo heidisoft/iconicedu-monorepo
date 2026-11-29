@@ -4,7 +4,6 @@ import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 jest.mock('@iconicedu/api/lib/supabase/service');
 jest.mock('@iconicedu/api/lib/supabase/session');
-jest.mock('@iconicedu/api/prisma/prisma.service', () => ({ PrismaService: jest.fn() }));
 const orgId = '00000000-0000-4000-8000-000000000001';
 const profileId = '00000000-0000-4000-8000-000000000002';
 const candidate = (id: string, kind: string) => ({ id, kind, display_name: id });
@@ -50,7 +49,7 @@ function setup(
       })),
     },
   } as never);
-  const service = new ChannelsService({} as never, {} as never, {} as never);
+  const service = new ChannelsService({} as never, {} as never);
   return { service, rpc, chains };
 }
 it('staff can discover all parents and tutors without a class check', async () => {

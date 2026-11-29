@@ -20,6 +20,7 @@ import type {
   UserProfileVM,
 } from '@iconicedu/shared-types';
 import { parseGradeLevel } from '@iconicedu/shared-types';
+import { isValidTimezone } from '@iconicedu/utils';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { NotificationPreferencesService } from '@iconicedu/api/modules/notification-preferences/notification-preferences.service';
@@ -203,6 +204,11 @@ export class ProfilesService {
         }
       }
     }
+    const timezone =
+      typeof body.timezone === 'string' ? body.timezone.trim() : body.timezone;
+    if (timezone !== undefined && !isValidTimezone(timezone)) {
+      throw new BadRequestException('timezone must be a valid IANA time zone.');
+    }
     const supabase = createSupabaseSessionClient(accessToken);
     const { data, error } = await supabase
       .from('profiles')
@@ -210,7 +216,7 @@ export class ProfilesService {
         first_name: body.firstName?.trim(),
         last_name: body.lastName?.trim(),
         display_name: body.displayName?.trim(),
-        timezone: body.timezone,
+        timezone,
         location_label: body.location,
         avatar_url: body.avatarUrl,
         updated_at: new Date().toISOString(),

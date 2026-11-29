@@ -13,7 +13,10 @@ import {
 import { AssessmentItemsService } from './assessment-items.service';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
-import { requireAssessmentOrgManager } from '@iconicedu/api/modules/assessments/assessment-access';
+import {
+  requireAssessmentOrgManager,
+  requireAssessmentSkillManager,
+} from '@iconicedu/api/modules/assessments/assessment-access';
 
 @Controller('assessment-items')
 export class AssessmentItemsController {
@@ -50,7 +53,11 @@ export class AssessmentItemsController {
 
   @Get('skill/:skillId/coverage')
   @UseGuards(AuthGuard)
-  getSkillCoverage(@Param('skillId') skillId: string) {
+  async getSkillCoverage(
+    @Req() req: AuthenticatedRequest,
+    @Param('skillId') skillId: string,
+  ) {
+    await requireAssessmentSkillManager(req.user.id, skillId);
     return this.service.getSkillCoverage(skillId);
   }
 

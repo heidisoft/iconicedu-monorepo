@@ -2,6 +2,7 @@ import { supabase } from '@/lib/supabase/client';
 import { apiGet, apiPost, apiPut } from '@/lib/api/http-client';
 import type {
   ChildProfileVM,
+  ClassRequestPayload,
   LocationSuggestion,
   ParentReferralInput,
   ParentReferralSignupResult,
@@ -55,14 +56,7 @@ export async function createChildProfile(input: {
   return apiPost<ChildProfileVM>('/profiles/children', input);
 }
 
-export async function submitClassRequest(input: {
-  requestIntent: string;
-  studentProfileIds: string[];
-  subjects: string[];
-  otherSubject?: string | null;
-  learningGoals: string;
-  specialRequirements?: string | null;
-}) {
+export async function submitClassRequest(input: ClassRequestPayload) {
   return apiPost<{ success: boolean; channelId: string }>(
     '/onboarding/class-request',
     input,
@@ -91,11 +85,7 @@ export async function savePhoneStep(accountId: string, phone: string) {
 }
 
 export async function saveTimezoneStep(profileId: string, timezone: string) {
-  const { error } = await supabase
-    .from('profiles')
-    .update({ timezone })
-    .eq('id', profileId);
-  if (error) throw error;
+  await apiPut(`/profiles/${profileId}`, { timezone });
 }
 
 export async function saveStudentStep(

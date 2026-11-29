@@ -64,7 +64,7 @@ export class AssessmentSessionsService {
     anonName?: string;
     anonEmail?: string;
     accessToken?: string;
-    actorAccountId?: string;
+    actorAuthUserId?: string;
   }): Promise<AssessmentSessionVM> {
     const supabase = createSupabaseServiceClient();
 
@@ -185,7 +185,7 @@ export class AssessmentSessionsService {
     delivery: DeliveryJoinRow,
     body: {
       accessToken?: string;
-      actorAccountId?: string;
+      actorAuthUserId?: string;
       anonName?: string;
       anonEmail?: string;
     },
@@ -197,12 +197,12 @@ export class AssessmentSessionsService {
       return null;
     }
 
-    if (!body.actorAccountId) {
+    if (!body.actorAuthUserId) {
       throw new ForbiddenException('Authentication is required for this assessment');
     }
 
     const actor = await resolveAssessmentActorProfile(
-      body.actorAccountId,
+      body.actorAuthUserId,
       delivery.org_id,
     );
 
@@ -517,12 +517,24 @@ export class AssessmentSessionsService {
     return { sessionId, resultId: result.id };
   }
 
-  async getMySessions(accountId: string): Promise<AssessmentSessionListVM[]> {
+  /** Sessions for the profiles of the verified caller's account(s). */
+  async getMySessions(authUserId: string): Promise<AssessmentSessionListVM[]> {
     const supabase = createSupabaseServiceClient();
+    const { data: accounts, error: accountsError } = await supabase
+      .from('accounts')
+      .select('id')
+      .eq('auth_user_id', authUserId)
+      .is('deleted_at', null);
+
+    if (accountsError) throw new BadRequestException(accountsError.message);
+
+    const accountIds = (accounts ?? []).map((account) => account.id as string);
+    if (accountIds.length === 0) return [];
+
     const { data: profiles, error: profilesError } = await supabase
       .from('profiles')
       .select('id')
-      .eq('account_id', accountId);
+      .in('account_id', accountIds);
 
     if (profilesError) throw new BadRequestException(profilesError.message);
 

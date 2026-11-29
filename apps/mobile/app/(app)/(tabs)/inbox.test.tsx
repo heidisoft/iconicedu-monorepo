@@ -13,6 +13,10 @@ jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockSearchParams,
 }));
 
+jest.mock('@react-navigation/native', () => ({
+  useIsFocused: () => true,
+}));
+
 jest.mock('@/providers/theme-provider', () => ({
   useTheme: () => ({
     colors: require('@/lib/theme').lightColors,

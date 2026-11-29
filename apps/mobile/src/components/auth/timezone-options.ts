@@ -473,6 +473,28 @@ export function timezoneOption(id: string, now = new Date()) {
   };
 }
 
+/** Current wall-clock time in `id`, e.g. "3:42 PM"; empty if the runtime rejects the zone. */
+export function timezoneLocalTime(id: string, now = new Date()): string {
+  try {
+    return new Intl.DateTimeFormat('en-US', {
+      timeZone: id,
+      hour: 'numeric',
+      minute: '2-digit',
+    }).format(now);
+  } catch {
+    return '';
+  }
+}
+
+/** The time zone this device reports, or null when the runtime cannot tell. */
+export function deviceTimezone(): string | null {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+  } catch {
+    return null;
+  }
+}
+
 export function timezoneIds(): readonly string[] {
   try {
     const supported = (

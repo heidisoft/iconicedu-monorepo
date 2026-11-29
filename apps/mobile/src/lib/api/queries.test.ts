@@ -14,6 +14,7 @@ import {
   sendTextMessage,
   toggleReaction,
   queryKeys,
+  saveTimezoneStep,
 } from './queries';
 
 // ─── Supabase mock ──────────────────────────────────────────────────────────────
@@ -963,5 +964,31 @@ describe('queryKeys.spaceSchedules', () => {
     const key1 = queryKeys.spaceSchedules('ch-1', 'org-1');
     const key2 = queryKeys.spaceSchedules('ch-2', 'org-1');
     expect(key1).not.toEqual(key2);
+  });
+});
+
+describe('saveTimezoneStep', () => {
+  beforeEach(() => {
+    mockApiPut.mockReset();
+    mockFrom.mockReset();
+  });
+
+  it('saves the time zone through the API instead of writing the profiles table', async () => {
+    mockApiPut.mockResolvedValue({ id: 'profile-1' });
+
+    await saveTimezoneStep('profile-1', 'Asia/Colombo');
+
+    expect(mockApiPut).toHaveBeenCalledWith('/profiles/profile-1', {
+      timezone: 'Asia/Colombo',
+    });
+    expect(mockFrom).not.toHaveBeenCalled();
+  });
+
+  it('surfaces API errors so the onboarding step can show them', async () => {
+    mockApiPut.mockRejectedValue(new Error('timezone must be a valid IANA time zone.'));
+
+    await expect(saveTimezoneStep('profile-1', 'Not/AZone')).rejects.toThrow(
+      'timezone must be a valid IANA time zone.',
+    );
   });
 });

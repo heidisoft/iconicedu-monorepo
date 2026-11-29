@@ -33,8 +33,10 @@ import {
   enableMessageReplyReference,
   enableNotificationConversationControls,
   enableMessageListFormatting,
+  enableThreadReplyFocus,
   enableMessageSendReliability,
 } from '@iconicedu/web/flags';
+import { resolveThreadReplyFocusParams } from '@iconicedu/web/lib/messages/thread-reply-focus';
 
 const INITIAL_MESSAGES_PAGE_SIZE = 40;
 
@@ -45,8 +47,10 @@ export const metadata: Metadata = {
 
 export default async function Page({
   params,
+  searchParams,
 }: {
   params: Promise<{ orgSlug: string; channelId: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { orgSlug, channelId } = await params;
   const { supabase, account, dashboardPath } = await getDashboardAccountContext(orgSlug);
@@ -94,6 +98,7 @@ export default async function Page({
     replyReferenceEnabled,
     notificationConversationControlsEnabled,
     listFormattingEnabled,
+    threadReplyFocusEnabled,
     messageSendReliabilityEnabled,
   ] = await Promise.all([
     enableMessageTypeComposer.run({ identify }),
@@ -104,6 +109,7 @@ export default async function Page({
     enableMessageReplyReference.run({ identify }),
     enableNotificationConversationControls.run({ identify }),
     enableMessageListFormatting.run({ identify }),
+    enableThreadReplyFocus.run({ identify }),
     enableMessageSendReliability.run({ identify }),
   ]);
 
@@ -132,6 +138,10 @@ export default async function Page({
     currentUserProfile,
   );
 
+  const threadReplyFocus = resolveThreadReplyFocusParams(
+    await searchParams,
+    threadReplyFocusEnabled,
+  );
   return (
     <div className="flex h-[calc(100vh-1.0rem)] flex-col">
       <DashboardHeader />
@@ -149,6 +159,9 @@ export default async function Page({
         enableMessageReplyReference={replyReferenceEnabled}
         enableNotificationConversationControls={notificationConversationControlsEnabled}
         enableMessageListFormatting={listFormattingEnabled}
+        enableThreadReplyFocus={threadReplyFocusEnabled}
+        focusThreadId={threadReplyFocus.focusThreadId}
+        focusReplyId={threadReplyFocus.focusReplyId}
         enableMessageSendReliability={messageSendReliabilityEnabled}
         sendTextMessage={sendTextMessageAction}
         sendFileMessage={sendFileMessageAction}
