@@ -56,6 +56,31 @@ export function useOnboardingLocation() {
       return next;
     });
   }, []);
+  /**
+   * The parent explicitly asked for their current location, so it replaces
+   * what is there (including typed values) instead of acting as a suggestion.
+   * Fields the device could not report are cleared rather than left stale, and
+   * the result counts as the parent's own entry so later time zone
+   * suggestions do not overwrite it.
+   */
+  const applyDetectedLocation = useCallback((detected: Partial<LocationFields>) => {
+    setLocation((current) => {
+      const next: LocationFields = {
+        countryCode: detected.countryCode || current.countryCode,
+        city: detected.city ?? '',
+        region: detected.region ?? '',
+        postalCode: detected.postalCode ?? '',
+      };
+      const match = findCountryRegion(next.countryCode, next.region);
+      if (match) next.region = match.label;
+      else if (getCountryRegions(next.countryCode).length) next.region = '';
+      for (const field of ['city', 'region', 'postalCode', 'countryCode'] as const) {
+        if (next[field]) edited.current.add(field);
+        else edited.current.delete(field);
+      }
+      return next;
+    });
+  }, []);
   const restoreLocation = useCallback((saved: Partial<LocationFields>) => {
     const available = Object.fromEntries(
       Object.entries(saved).filter(([, value]) => !!value),
@@ -71,6 +96,7 @@ export function useOnboardingLocation() {
     setPostalCode,
     setCountryCode,
     prefillLocation,
+    applyDetectedLocation,
     restoreLocation,
   };
 }

@@ -85,11 +85,7 @@ export async function savePhoneStep(accountId: string, phone: string) {
 }
 
 export async function saveTimezoneStep(profileId: string, timezone: string) {
-  const { error } = await supabase
-    .from('profiles')
-    .update({ timezone })
-    .eq('id', profileId);
-  if (error) throw error;
+  await apiPut(`/profiles/${profileId}`, { timezone });
 }
 
 export async function saveStudentStep(

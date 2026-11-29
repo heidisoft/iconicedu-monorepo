@@ -93,3 +93,42 @@ it('restores an existing country and region together without clearing the saved 
   act(() => result.current.setCountryCode('US'));
   expect(result.current.region).toBe('');
 });
+
+it('replaces typed details with an explicitly requested current location', () => {
+  const { result } = renderHook(() => useOnboardingLocation());
+  act(() => {
+    result.current.setCountryCode('US');
+    result.current.setCity('Old city');
+    result.current.setRegion('California');
+    result.current.setPostalCode('94016');
+  });
+  act(() =>
+    result.current.applyDetectedLocation({
+      countryCode: 'US',
+      city: 'Brooklyn',
+      region: 'NY',
+      postalCode: '',
+    }),
+  );
+  expect(result.current).toEqual(
+    expect.objectContaining({
+      countryCode: 'US',
+      city: 'Brooklyn',
+      region: 'New York',
+      postalCode: '',
+    }),
+  );
+
+  // A later time zone suggestion does not overwrite the detected place.
+  act(() => result.current.prefillLocation({ countryCode: 'LK' }));
+  expect(result.current.countryCode).toBe('US');
+});
+
+it('keeps the current country when the device cannot report one', () => {
+  const { result } = renderHook(() => useOnboardingLocation());
+  act(() => result.current.setCountryCode('LK'));
+  act(() => result.current.applyDetectedLocation({ city: 'Colombo', countryCode: '' }));
+  expect(result.current).toEqual(
+    expect.objectContaining({ countryCode: 'LK', city: 'Colombo' }),
+  );
+});

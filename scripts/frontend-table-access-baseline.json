@@ -13,8 +13,7 @@
       "child_profiles",
       "educator_availabilities",
       "educator_profile_grade_levels",
-      "educator_profile_subjects",
-      "profiles"
+      "educator_profile_subjects"
     ],
     "apps/mobile/src/lib/api/spaces/queries.ts": [
       "learning_space_channels",
