@@ -44,6 +44,12 @@ it('uses compact selectors rather than the old chip wall and keeps all inputs ac
   expect(screen.getByLabelText('Learning goals')).toBeTruthy();
   expect(screen.getByLabelText('Special requirements')).toBeTruthy();
 });
+it('opens straight to the form without the promotional banner', () => {
+  render(<ClassRequestSheet {...props} />);
+  expect(screen.queryByText('Let’s find their next class.')).toBeNull();
+  expect(screen.getByText('Explore Classes')).toBeTruthy();
+  expect(screen.getByLabelText('Select students')).toBeTruthy();
+});
 it('supports multiple students and subjects and preserves choices across searches', () => {
   render(<ClassRequestSheet {...props} />);
   fireEvent.press(screen.getByLabelText('Select students'));

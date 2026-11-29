@@ -10,7 +10,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { BookOpen, ChevronDown, X } from 'lucide-react-native';
+import { ChevronDown, X } from 'lucide-react-native';
 import { SheetContent } from '@iconicedu/ui-native/components/sheet-content';
 import { SearchableSelectionSheet } from '@iconicedu/ui-native/components/searchable-selection-sheet';
 import { OTHER_SUBJECT_OPTION, STANDARD_SUBJECT_OPTIONS } from '@iconicedu/shared-types';
@@ -226,37 +226,6 @@ export function ClassRequestSheet({
             keyboardDismissMode="on-drag"
             contentContainerStyle={{ padding: 20, gap: 28, paddingBottom: 32 }}
           >
-            <View
-              style={{
-                backgroundColor: colors.promotionMint,
-                borderRadius: 28,
-                padding: 24,
-                gap: 12,
-              }}
-            >
-              <BookOpen size={32} color={colors.promotionMintForeground} />
-              <Text
-                accessibilityRole="header"
-                style={{
-                  color: colors.promotionMintForeground,
-                  fontSize: 30,
-                  lineHeight: 36,
-                  fontWeight: '800',
-                }}
-              >
-                Let’s find their next class.
-              </Text>
-              <Text
-                style={{
-                  color: colors.promotionMintForeground,
-                  fontSize: 17,
-                  lineHeight: 25,
-                }}
-              >
-                Tell us who is learning and what they need. Our team will help you explore
-                suitable classes.
-              </Text>
-            </View>
             {select(
               'Students',
               students
