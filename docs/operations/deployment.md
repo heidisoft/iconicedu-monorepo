@@ -171,8 +171,10 @@ native versions.
 
 The **What's new** popup remains a separate release announcement. For each
 release announcement, update `apps/mobile/src/lib/release-notes.ts` with a new
-unique ID and user-facing highlights. Users see it after running that release
-until they dismiss it; dismissal is saved by release ID. General release notes
+unique ID and user-facing highlights. Users updating from an earlier release
+see it until they dismiss it; dismissal is saved by release ID. A fresh install
+(no saved release ID) never sees it: the current release is recorded as seen
+silently, so only later releases are announced. General release notes
 must not set `requiresAiAssistEligibility`, which is only for AI-specific notices.
 
 Test updates on an installed release build before production rollout. OTA updates
