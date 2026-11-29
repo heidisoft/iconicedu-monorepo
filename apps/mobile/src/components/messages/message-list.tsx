@@ -477,7 +477,31 @@ export type MessageListProps = {
    */
   highlightMessageId?: string | null;
   onScrollToMessageResult?: (found: boolean) => void;
+  /**
+   * Gated by `enableThreadReplyFocus`: threads with unread replies open on
+   * their own and tag the new replies.
+   */
+  enableThreadReplyFocus?: boolean;
+  /** From a thread-reply notification: the thread to open and scroll to. */
+  focusThreadId?: string | null;
+  /** From a thread-reply notification: the reply to highlight in that thread. */
+  focusReplyId?: string | null;
 };
+
+/** The top-level message that owns `threadId`, if it is in the loaded page. */
+export function findThreadParentMessageId(
+  messages: MessageVM[],
+  threadId?: string | null,
+): string | null {
+  if (!threadId) return null;
+  const parent = messages.find((message) => {
+    const thread = message.social?.thread;
+    if (!thread || thread.ids.id !== threadId) return false;
+    const parentId = thread.parent?.messageId;
+    return !parentId || parentId === message.ids.id;
+  });
+  return parent?.ids.id ?? null;
+}
 
 const REPLY_HIGHLIGHT_DURATION_MS = 1600;
 
@@ -514,8 +538,17 @@ export const MessageList: React.FC<MessageListProps> = ({
   pinnedMessageIds,
   highlightMessageId,
   onScrollToMessageResult,
+  enableThreadReplyFocus = false,
+  focusThreadId = null,
+  focusReplyId = null,
 }) => {
   const flatListRef = useRef<FlatList>(null);
+  const focusParentMessageId = useMemo(
+    () =>
+      enableThreadReplyFocus ? findThreadParentMessageId(messages, focusThreadId) : null,
+    [enableThreadReplyFocus, messages, focusThreadId],
+  );
+  const scrolledFocusKeyRef = useRef<string | null>(null);
   const { colors } = useTheme();
   const isNearBottomRef = useRef(true);
   const lastNotifiedReadIdRef = useRef<string | null>(null);
@@ -637,6 +670,30 @@ export const MessageList: React.FC<MessageListProps> = ({
     });
     onScrollToMessageResult?.(true);
   }, [highlightMessageId, listData, onScrollToMessageResult]);
+
+  // Bring a notification's thread into view once, when its parent is loaded.
+  useEffect(() => {
+    if (!focusParentMessageId) return;
+    const focusKey = `${focusThreadId}:${focusReplyId ?? ''}`;
+    if (scrolledFocusKeyRef.current === focusKey) return;
+    const index = listData.findIndex(
+      (item) =>
+        !isDateSeparator(item) &&
+        !isUnreadSeparator(item) &&
+        item.ids.id === focusParentMessageId,
+    );
+    if (index < 0) return;
+    scrolledFocusKeyRef.current = focusKey;
+    requestAnimationFrame(() => {
+      try {
+        // viewPosition 1 keeps the parent near the top of the inverted list, so
+        // the replies that open below it stay on screen.
+        flatListRef.current?.scrollToIndex({ index, animated: true, viewPosition: 1 });
+      } catch {
+        // handled by onScrollToIndexFailed
+      }
+    });
+  }, [focusParentMessageId, focusThreadId, focusReplyId, listData]);
 
   const handleScrollToIndexFailed = useCallback(
     (info: { index: number; averageItemLength: number }) => {
@@ -764,6 +821,9 @@ export const MessageList: React.FC<MessageListProps> = ({
             (!!highlightMessageId && item.ids.id === highlightMessageId) ||
             highlightedMessageId === item.ids.id
           }
+          enableThreadReplyFocus={enableThreadReplyFocus}
+          isFocusedThread={focusParentMessageId === item.ids.id}
+          focusReplyId={focusParentMessageId === item.ids.id ? focusReplyId : null}
         />
       );
     },
@@ -785,6 +845,9 @@ export const MessageList: React.FC<MessageListProps> = ({
       highlightMessageId,
       handleReplyReferencePress,
       highlightedMessageId,
+      enableThreadReplyFocus,
+      focusParentMessageId,
+      focusReplyId,
     ],
   );
 

@@ -29,9 +29,11 @@ import {
   enableMessageReplyReference,
   enableNotificationConversationControls,
   enableMessageListFormatting,
+  enableThreadReplyFocus,
   enableMessageSendReliability,
   enableChannelCommunications,
 } from '@iconicedu/web/flags';
+import { resolveThreadReplyFocusParams } from '@iconicedu/web/lib/messages/thread-reply-focus';
 
 const INITIAL_MESSAGES_PAGE_SIZE = 40;
 
@@ -43,8 +45,10 @@ export const metadata: Metadata = {
 
 export default async function Page({
   params,
+  searchParams,
 }: {
   params: Promise<{ orgSlug: string; channelId: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { orgSlug, channelId } = await params;
   const { supabase, account } = await getDashboardAccountContext(orgSlug);
@@ -76,6 +80,7 @@ export default async function Page({
     replyReferenceEnabled,
     notificationConversationControlsEnabled,
     listFormattingEnabled,
+    threadReplyFocusEnabled,
     messageSendReliabilityEnabled,
     messageAudienceEnabled,
   ] = await Promise.all([
@@ -87,6 +92,7 @@ export default async function Page({
     enableMessageReplyReference.run({ identify }),
     enableNotificationConversationControls.run({ identify }),
     enableMessageListFormatting.run({ identify }),
+    enableThreadReplyFocus.run({ identify }),
     enableMessageSendReliability.run({ identify }),
     enableChannelCommunications.run({ identify }),
   ]);
@@ -96,6 +102,10 @@ export default async function Page({
     currentUserProfile,
   );
 
+  const threadReplyFocus = resolveThreadReplyFocusParams(
+    await searchParams,
+    threadReplyFocusEnabled,
+  );
   return (
     <div className="flex h-[calc(100vh-1.0rem)] flex-col">
       <DashboardHeader title={LEARNING_SPACE_MESSAGES_SECTION_TITLE} />
@@ -114,6 +124,9 @@ export default async function Page({
         enableMessageReplyReference={replyReferenceEnabled}
         enableNotificationConversationControls={notificationConversationControlsEnabled}
         enableMessageListFormatting={listFormattingEnabled}
+        enableThreadReplyFocus={threadReplyFocusEnabled}
+        focusThreadId={threadReplyFocus.focusThreadId}
+        focusReplyId={threadReplyFocus.focusReplyId}
         enableMessageSendReliability={messageSendReliabilityEnabled}
         enableMessageAudience={messageAudienceEnabled}
         // Staff review of private messages ships with channel audiences; the

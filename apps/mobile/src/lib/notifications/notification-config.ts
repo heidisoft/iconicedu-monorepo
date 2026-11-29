@@ -13,12 +13,24 @@ export type NotificationConfig = {
     threadId?: string | null;
     channelRouteKind?: string;
     activityFeedItemId?: string | null;
+    /** The reply a thread-reply notification is about. */
+    messageId?: string | null;
+    /** True for thread-reply notifications, which open and highlight the reply. */
+    threadReply?: boolean;
   }) => string;
 };
 
 const messageNotificationConfig: NotificationConfig = {
   label: 'New Messages',
-  getRoute: ({ scopeKind, scopeId, channelId, threadId, channelRouteKind }) => {
+  getRoute: ({
+    scopeKind,
+    scopeId,
+    channelId,
+    threadId,
+    channelRouteKind,
+    messageId,
+    threadReply,
+  }) => {
     const targetId = channelId ?? scopeId;
     if (!targetId) return '/(app)/(tabs)/messages';
     const base =
@@ -27,6 +39,11 @@ const messageNotificationConfig: NotificationConfig = {
         : scopeKind === 'learning_space'
           ? `/(app)/spaces/${targetId}`
           : `/(app)/channel/${targetId}`;
+    if (threadReply && threadId) {
+      const params = new URLSearchParams({ focusThreadId: threadId });
+      if (messageId) params.set('focusMessageId', messageId);
+      return `${base}?${params.toString()}`;
+    }
     return threadId ? `${base}?threadId=${threadId}` : base;
   },
 };

@@ -30,6 +30,29 @@ describe('NOTIFICATION_REGISTRY', () => {
     expect(route).toBe('/(app)/channel/channel-456');
   });
 
+  it('routes a thread reply to the thread and the reply so it can be highlighted', () => {
+    const route = NOTIFICATION_REGISTRY['message.thread_reply.posted'].getRoute({
+      channelId: 'channel-1',
+      channelRouteKind: 'dm',
+      threadId: 'thread-1',
+      messageId: 'reply-1',
+      threadReply: true,
+    });
+    expect(route).toBe(
+      '/(app)/dm/channel-1?focusThreadId=thread-1&focusMessageId=reply-1',
+    );
+  });
+
+  it('focuses the thread even when the reply id is missing', () => {
+    const route = NOTIFICATION_REGISTRY['message.thread_reply.posted'].getRoute({
+      scopeKind: 'learning_space',
+      channelId: 'space-1',
+      threadId: 'thread-1',
+      threadReply: true,
+    });
+    expect(route).toBe('/(app)/spaces/space-1?focusThreadId=thread-1');
+  });
+
   it('routes message.thread_reply.posted with a thread query param', () => {
     const route = NOTIFICATION_REGISTRY['message.thread_reply.posted'].getRoute({
       scopeKind: 'learning_space',

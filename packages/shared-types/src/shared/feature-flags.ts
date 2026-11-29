@@ -18,6 +18,7 @@ export const platformFeatureFlagKeys = {
   enableChannelCommunications: 'enable-channel-communications',
   enableMobileCompletedSessionsList: 'enable-mobile-completed-sessions-list',
   enableSessionCompletionReports: 'enable-session-completion-reports',
+  enableThreadReplyFocus: 'enable-thread-reply-focus',
   mobileMinAppVersion: 'mobile-min-app-version',
 } as const;
 

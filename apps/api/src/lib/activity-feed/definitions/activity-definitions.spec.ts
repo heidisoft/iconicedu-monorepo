@@ -91,6 +91,44 @@ describe('API activity definitions context rendering', () => {
     );
   });
 
+  it('links thread replies to the thread and the reply itself', () => {
+    const definition = getActivityEventDefinition('message.thread_reply.posted');
+    const rendered = definition!.render(
+      makeEvent('message.thread_reply.posted', {
+        senderName: 'Ms. Chen',
+        orgSlug: 'acme',
+        messageId: 'reply-1',
+        threadId: 'thread-1',
+        threadReply: true,
+        content: 'Updated the worksheet.',
+      }),
+    );
+
+    expect(rendered.actionButton?.label).toBe('Open thread');
+    expect(rendered.actionButton?.href).toBe(
+      '/acme/s/channel-1?thread=thread-1&message=reply-1',
+    );
+    expect(rendered.headline.secondaryHref).toBe(
+      '/acme/s/channel-1?thread=thread-1&message=reply-1',
+    );
+  });
+
+  it('keeps plain conversation links for messages that are not thread replies', () => {
+    const definition = getActivityEventDefinition('message.posted');
+    const rendered = definition!.render(
+      makeEvent('message.posted', {
+        senderName: 'Priya',
+        orgSlug: 'acme',
+        channelRouteKind: 'dm',
+        messageId: 'message-1',
+        threadId: 'thread-1',
+        content: 'Hi',
+      }),
+    );
+
+    expect(rendered.actionButton?.href).toBe('/acme/dm/channel-1');
+  });
+
   it('renders direct messages with direct-message copy and reply action', () => {
     const definition = getActivityEventDefinition('message.posted');
     expect(definition).toBeDefined();

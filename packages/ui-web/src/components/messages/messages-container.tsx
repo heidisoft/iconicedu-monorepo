@@ -112,6 +112,15 @@ export interface MessagesContainerProps {
   enableMessageReplyReference?: boolean;
   enableNotificationConversationControls?: boolean;
   enableMessageListFormatting?: boolean;
+  /**
+   * Gated by `enableThreadReplyFocus`: open threads with new replies, tag the
+   * new replies, and focus the thread/reply a notification link points at.
+   */
+  enableThreadReplyFocus?: boolean;
+  /** `?thread=` from a thread-reply link. */
+  focusThreadId?: string | null;
+  /** `?message=` from a thread-reply link. */
+  focusReplyId?: string | null;
   realtimeClient?: MessagesRealtimeClient | null;
   messageWriteClient?: MessageWriteClient | null;
   uploadFileMessage?: (input: {
@@ -412,6 +421,9 @@ export function MessagesContainer({
   enableScheduledSend = false,
   enableMessageReplyReference = false,
   enableMessageListFormatting = false,
+  enableThreadReplyFocus = false,
+  focusThreadId = null,
+  focusReplyId = null,
   realtimeClient,
   messageWriteClient,
   uploadFileMessage,
@@ -2232,8 +2244,14 @@ export function MessagesContainer({
       onLoadMore: handleLoadOlderMessages,
       initialScrollToBottom: true,
       onUnreadViewed: markChannelRead,
+      enableThreadReplyFocus,
+      focusThreadId: enableThreadReplyFocus ? focusThreadId : null,
+      focusReplyId: enableThreadReplyFocus ? focusReplyId : null,
     };
   }, [
+    enableThreadReplyFocus,
+    focusThreadId,
+    focusReplyId,
     channel,
     filteredMessages,
     messages,

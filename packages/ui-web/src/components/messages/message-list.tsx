@@ -68,6 +68,11 @@ import type { MessageActionState } from '@iconicedu/ui-web/components/messages/c
 import { useUnreadIndicator } from '@iconicedu/ui-web/components/messages/hooks/use-unread-indicator';
 import { UnreadDivider } from '@iconicedu/ui-web/components/messages/shared/unread-divider';
 import { VisibilityBadge } from '@iconicedu/ui-web/components/messages/shared/visibility-badge';
+import {
+  FOCUS_REPLY_HIGHLIGHT_MS,
+  isNewInlineReply,
+  resolveThreadAutoOpenKey,
+} from '@iconicedu/ui-web/components/messages/thread-reply-focus.utils';
 
 interface MessageListProps {
   messages: MessageVM[];
@@ -114,6 +119,15 @@ interface MessageListProps {
   onLoadMore?: () => Promise<boolean> | boolean;
   onUnreadViewed?: (lastReadMessageId: UUID) => void;
   messageUiThemeKey?: MessageUiThemeKeyVM;
+  /**
+   * Gated by `enableThreadReplyFocus`: threads with unread replies open on
+   * their own, and the replies that were new are tagged "New".
+   */
+  enableThreadReplyFocus?: boolean;
+  /** From a thread-reply link (`?thread=`): the thread to open and scroll to. */
+  focusThreadId?: string | null;
+  /** From a thread-reply link (`?message=`): the reply to highlight. */
+  focusReplyId?: string | null;
 }
 
 export interface MessageListRef {
@@ -241,6 +255,9 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
       onLoadMore,
       onUnreadViewed,
       messageUiThemeKey = 'classic',
+      enableThreadReplyFocus = false,
+      focusThreadId = null,
+      focusReplyId = null,
     },
     ref,
   ) => {
@@ -569,6 +586,32 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
       });
     }, []);
 
+    const openInlineThread = useCallback(
+      async (
+        thread: ThreadVM,
+        parentMessage: MessageVM,
+        options: { keepScroll?: boolean } = {},
+      ) => {
+        const parentId = thread.parent.messageId ?? parentMessage.ids.id;
+        // The snapshot keeps the read position from when the thread opened, so
+        // the unread divider (or "New" tags) survive it being marked read.
+        setOpenedThreadByParent((prev) => ({ ...prev, [parentId]: thread }));
+        setExpandedThreadsByParent((prev) => ({
+          ...prev,
+          [parentId]: true,
+        }));
+        if (!options.keepScroll) ensureExpandedThreadVisible(parentId);
+        setLoadingThreadsByParent((prev) => ({ ...prev, [parentId]: true }));
+        try {
+          await onOpenThread(thread, parentMessage);
+        } finally {
+          setLoadingThreadsByParent((prev) => ({ ...prev, [parentId]: false }));
+          if (!options.keepScroll) ensureExpandedThreadVisible(parentId);
+        }
+      },
+      [ensureExpandedThreadVisible, onOpenThread],
+    );
+
     const handleThreadIndicatorClick = useCallback(
       async (thread: ThreadVM, parentMessage: MessageVM) => {
         const parentId = thread.parent.messageId ?? parentMessage.ids.id;
@@ -579,22 +622,119 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
           }));
           return;
         }
-        setOpenedThreadByParent((prev) => ({ ...prev, [parentId]: thread }));
-        setExpandedThreadsByParent((prev) => ({
-          ...prev,
-          [parentId]: true,
-        }));
-        ensureExpandedThreadVisible(parentId);
-        setLoadingThreadsByParent((prev) => ({ ...prev, [parentId]: true }));
-        try {
-          await onOpenThread(thread, parentMessage);
-        } finally {
-          setLoadingThreadsByParent((prev) => ({ ...prev, [parentId]: false }));
-          ensureExpandedThreadVisible(parentId);
-        }
+        await openInlineThread(thread, parentMessage);
       },
-      [ensureExpandedThreadVisible, expandedThreadsByParent, onOpenThread],
+      [expandedThreadsByParent, openInlineThread],
     );
+
+    // Gated by `enableThreadReplyFocus`: open threads with unread replies, and
+    // the thread a notification link points at. Each trigger opens a thread
+    // once; collapsing keeps it closed until the next reply or link.
+    const autoOpenedKeyByParentRef = useRef<Map<UUID, string>>(new Map());
+    const replyRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+    const [highlightedReplyId, setHighlightedReplyId] = useState<string | null>(null);
+    const pendingFocusRef = useRef<{ parentId: UUID; replyId: string | null } | null>(
+      null,
+    );
+    useEffect(() => {
+      if (!enableThreadReplyFocus) return;
+      for (const message of sortedMessages) {
+        const key = resolveThreadAutoOpenKey({
+          enabled: enableThreadReplyFocus,
+          message,
+          focusThreadId,
+          focusReplyId,
+        });
+        const parentId = message.ids.id;
+        if (!key || autoOpenedKeyByParentRef.current.get(parentId) === key) continue;
+        autoOpenedKeyByParentRef.current.set(parentId, key);
+        const isFocus = key.startsWith('focus:');
+        if (isFocus) {
+          pendingFocusRef.current = { parentId, replyId: focusReplyId };
+          setHighlightedReplyId(focusReplyId);
+        }
+        if (expandedThreadsByParent[parentId]) continue;
+        void openInlineThread(message.social.thread!, message, { keepScroll: isFocus });
+      }
+    }, [
+      enableThreadReplyFocus,
+      expandedThreadsByParent,
+      focusReplyId,
+      focusThreadId,
+      openInlineThread,
+      sortedMessages,
+    ]);
+
+    // Bring the linked reply (or its thread) into view once it has rendered.
+    useEffect(() => {
+      const pending = pendingFocusRef.current;
+      if (
+        !pending ||
+        !expandedThreadsByParent[pending.parentId] ||
+        loadingThreadsByParent[pending.parentId]
+      ) {
+        return;
+      }
+      const replyElement = pending.replyId
+        ? replyRefs.current.get(pending.replyId)
+        : null;
+      const replyIsLoaded = Boolean(
+        pending.replyId &&
+        threadRepliesByParent
+          .get(pending.parentId)
+          ?.some((reply) => reply.ids.id === pending.replyId),
+      );
+      if (replyIsLoaded && !replyElement) return; // not rendered yet
+      pendingFocusRef.current = null;
+      window.requestAnimationFrame(() => {
+        if (replyElement) {
+          replyElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } else {
+          scrollExpandedThreadToTop(pending.parentId);
+        }
+      });
+    }, [
+      expandedThreadsByParent,
+      loadingThreadsByParent,
+      scrollExpandedThreadToTop,
+      threadRepliesByParent,
+    ]);
+
+    useEffect(() => {
+      if (!highlightedReplyId) return;
+      const timer = window.setTimeout(
+        () => setHighlightedReplyId(null),
+        FOCUS_REPLY_HIGHLIGHT_MS,
+      );
+      return () => window.clearTimeout(timer);
+    }, [highlightedReplyId]);
+
+    const getReplyFocusProps = (replyId: string) => ({
+      ref: (element: HTMLDivElement | null) => {
+        if (element) replyRefs.current.set(replyId, element);
+        else replyRefs.current.delete(replyId);
+      },
+      ...(enableThreadReplyFocus
+        ? {
+            'data-thread-reply-id': replyId,
+            'data-highlighted': highlightedReplyId === replyId ? 'true' : undefined,
+            className: cn(
+              'rounded-lg transition-colors duration-500',
+              highlightedReplyId === replyId && 'bg-primary/10 ring-1 ring-primary/30',
+            ),
+          }
+        : {}),
+    });
+
+    const renderNewReplyBadge = (show: boolean) =>
+      show ? (
+        <span
+          data-testid="inline-reply-new-badge"
+          className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold uppercase leading-none text-primary"
+        >
+          New
+        </span>
+      ) : null;
 
     const handleThreadDraftChange = useCallback((parentId: UUID, value: string) => {
       setDraftByParent((prev) => ({ ...prev, [parentId]: value }));
@@ -661,8 +801,8 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
             const pendingReplyReactionEmojis =
               replyActionState?.pendingReactionEmojis ?? [];
             return (
-              <div key={reply.ids.id}>
-                {inlineUnreadStartIndex === replyIndex && (
+              <div key={reply.ids.id} {...getReplyFocusProps(reply.ids.id)}>
+                {!enableThreadReplyFocus && inlineUnreadStartIndex === replyIndex && (
                   <UnreadDivider
                     count={inlineUnreadCount > 0 ? inlineUnreadCount : undefined}
                     className="my-2"
@@ -719,6 +859,14 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
                           <span className="whitespace-nowrap text-xs leading-none text-muted-foreground">
                             {formatTime(reply.core.createdAt)}
                           </span>
+                          {renderNewReplyBadge(
+                            isNewInlineReply({
+                              enabled: enableThreadReplyFocus,
+                              replyIndex,
+                              unreadStartIndex: inlineUnreadStartIndex,
+                              isOwnReply,
+                            }),
+                          )}
                           <Button
                             variant="ghost"
                             size="icon"
@@ -1149,15 +1297,16 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
                           replyActionState?.pendingReactionEmojis ?? [];
 
                         return (
-                          <div key={reply.ids.id}>
-                            {inlineUnreadStartIndex === replyIndex && (
-                              <UnreadDivider
-                                count={
-                                  inlineUnreadCount > 0 ? inlineUnreadCount : undefined
-                                }
-                                className="my-2"
-                              />
-                            )}
+                          <div key={reply.ids.id} {...getReplyFocusProps(reply.ids.id)}>
+                            {!enableThreadReplyFocus &&
+                              inlineUnreadStartIndex === replyIndex && (
+                                <UnreadDivider
+                                  count={
+                                    inlineUnreadCount > 0 ? inlineUnreadCount : undefined
+                                  }
+                                  className="my-2"
+                                />
+                              )}
                             <div className="flex w-full items-start gap-3">
                               <AvatarWithStatus
                                 accountId={reply.core.sender.ids.accountId}
@@ -1198,6 +1347,14 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
                                     <span className="whitespace-nowrap text-xs leading-none text-muted-foreground">
                                       {formatTime(reply.core.createdAt)}
                                     </span>
+                                    {renderNewReplyBadge(
+                                      isNewInlineReply({
+                                        enabled: enableThreadReplyFocus,
+                                        replyIndex,
+                                        unreadStartIndex: inlineUnreadStartIndex,
+                                        isOwnReply,
+                                      }),
+                                    )}
                                     <Button
                                       variant="ghost"
                                       size="icon"
@@ -1511,17 +1668,21 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
                               const pendingReplyReactionEmojis =
                                 replyActionState?.pendingReactionEmojis ?? [];
                               return (
-                                <div key={reply.ids.id}>
-                                  {inlineUnreadStartIndex === replyIndex && (
-                                    <UnreadDivider
-                                      count={
-                                        inlineUnreadCount > 0
-                                          ? inlineUnreadCount
-                                          : undefined
-                                      }
-                                      className="my-2"
-                                    />
-                                  )}
+                                <div
+                                  key={reply.ids.id}
+                                  {...getReplyFocusProps(reply.ids.id)}
+                                >
+                                  {!enableThreadReplyFocus &&
+                                    inlineUnreadStartIndex === replyIndex && (
+                                      <UnreadDivider
+                                        count={
+                                          inlineUnreadCount > 0
+                                            ? inlineUnreadCount
+                                            : undefined
+                                        }
+                                        className="my-2"
+                                      />
+                                    )}
                                   <div className="flex w-full items-start gap-3">
                                     <AvatarWithStatus
                                       accountId={reply.core.sender.ids.accountId}
@@ -1555,6 +1716,14 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
                                           <span className="whitespace-nowrap text-xs leading-none text-muted-foreground">
                                             {formatTime(reply.core.createdAt)}
                                           </span>
+                                          {renderNewReplyBadge(
+                                            isNewInlineReply({
+                                              enabled: enableThreadReplyFocus,
+                                              replyIndex,
+                                              unreadStartIndex: inlineUnreadStartIndex,
+                                              isOwnReply,
+                                            }),
+                                          )}
                                           <Button
                                             variant="ghost"
                                             size="icon"

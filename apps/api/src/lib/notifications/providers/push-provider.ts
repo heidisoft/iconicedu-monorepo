@@ -161,6 +161,22 @@ function resolveThreadIdFromMetadata(
   return undefined;
 }
 
+/** The message a notification points at, so a thread reply can be highlighted. */
+function resolveMessageIdFromMetadata(metadata: Record<string, unknown> | undefined) {
+  const root = asRecord(metadata);
+  if (typeof root.messageId === 'string' && root.messageId.trim().length > 0) {
+    return root.messageId;
+  }
+  const rawEventPayload = asRecord(root.rawEventPayload);
+  if (
+    typeof rawEventPayload.messageId === 'string' &&
+    rawEventPayload.messageId.trim().length > 0
+  ) {
+    return rawEventPayload.messageId;
+  }
+  return undefined;
+}
+
 function resolveChannelRouteKindFromMetadata(
   metadata: Record<string, unknown> | undefined,
   explicitChannelRouteKind?: 'space' | 'dm' | 'channel',
@@ -282,6 +298,7 @@ export async function sendPushNotification(payload: PushNotificationPayload) {
 
   const channelId = resolveChannelIdFromMetadata(payload.metadata);
   const threadId = resolveThreadIdFromMetadata(payload.metadata, payload.threadId);
+  const messageId = resolveMessageIdFromMetadata(payload.metadata);
   const channelRouteKind = resolveChannelRouteKindFromMetadata(
     payload.metadata,
     payload.channelRouteKind,
@@ -318,6 +335,7 @@ export async function sendPushNotification(payload: PushNotificationPayload) {
       scopeId: payload.scopeId,
       channelId,
       threadId: threadId ?? null,
+      messageId: messageId ?? null,
       channelRouteKind,
       senderName,
       senderAvatarUrl,

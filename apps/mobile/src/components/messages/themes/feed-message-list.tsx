@@ -49,7 +49,9 @@ import type { MessageListProps } from '@/components/messages/message-list';
 import {
   areMessagesInSameVisualGroup,
   findLatestUnreadIncomingMessageId,
+  findThreadParentMessageId,
 } from '@/components/messages/message-list';
+import { useThreadReplyFocusState } from '@/components/messages/thread-reply-focus';
 import {
   findInlineUnreadStartIndex,
   MessageAvatar,
@@ -1243,6 +1245,9 @@ function FeedMessageBlock({
   onSendAnnotation,
   isReadOnly,
   onReplyReferencePress,
+  enableThreadReplyFocus = false,
+  isFocusedThread = false,
+  focusReplyId = null,
 }: {
   message: MessageVM;
   isLastInGroup: boolean;
@@ -1257,10 +1262,24 @@ function FeedMessageBlock({
   onSendAnnotation?: (attachment: AttachmentPayload) => void;
   isReadOnly?: boolean;
   onReplyReferencePress?: (messageId: string) => void;
+  enableThreadReplyFocus?: boolean;
+  isFocusedThread?: boolean;
+  focusReplyId?: string | null;
 }) {
   const { colors, isDark } = useTheme();
   const styles = isDark ? stylesDark : stylesLight;
-  const [threadExpanded, setThreadExpanded] = useState(false);
+  const {
+    threadExpanded,
+    setThreadExpanded,
+    newReplyIds,
+    highlightedReplyId,
+    rememberNewReplies,
+  } = useThreadReplyFocusState({
+    enabled: enableThreadReplyFocus,
+    thread: message.social.thread,
+    isFocusedThread,
+    focusReplyId,
+  });
   const [threadReplies, setThreadReplies] = useState<MessageVM[]>([]);
   const [threadLoading, setThreadLoading] = useState(false);
   const [threadLoadFailed, setThreadLoadFailed] = useState(false);
@@ -1301,6 +1320,13 @@ function FeedMessageBlock({
       .then(async (replies) => {
         if (cancelled) return;
         setThreadReplies(replies);
+        // Before marking the thread read, so the "New" tags stay while it is open.
+        rememberNewReplies({
+          replies,
+          lastReadMessageId: thread.readState?.lastReadMessageId,
+          unreadCount: thread.readState?.unreadCount,
+          currentUserId: currentProfileId,
+        });
         const resolvedChannelId = thread.readState?.channelId ?? channelId ?? '';
         const lastReplyId = replies[replies.length - 1]?.ids.id ?? null;
         const lastReadMessageId = thread.readState?.lastReadMessageId ?? null;
@@ -1344,6 +1370,7 @@ function FeedMessageBlock({
     markThreadRead,
     message.ids.id,
     message.ids.orgId,
+    rememberNewReplies,
     thread,
     threadExpanded,
   ]);
@@ -1426,7 +1453,8 @@ function FeedMessageBlock({
                 ) : null}
                 {threadReplies.map((reply) => (
                   <React.Fragment key={reply.ids.id}>
-                    {inlineUnreadStartIndex >= 0 &&
+                    {!enableThreadReplyFocus &&
+                    inlineUnreadStartIndex >= 0 &&
                     threadReplies[inlineUnreadStartIndex]?.ids.id === reply.ids.id ? (
                       <View
                         testID="feed-thread-unread-dot"
@@ -1444,6 +1472,8 @@ function FeedMessageBlock({
                       onProfilePress={onProfilePress}
                       onLongPress={onLongPress}
                       isReadOnly={isReadOnly}
+                      isNew={newReplyIds.has(reply.ids.id)}
+                      isHighlighted={highlightedReplyId === reply.ids.id}
                     />
                   </React.Fragment>
                 ))}
@@ -1465,6 +1495,8 @@ function FeedComment({
   onLongPress,
   isReadOnly,
   presenceStatus,
+  isNew = false,
+  isHighlighted = false,
 }: {
   message: MessageVM;
   currentProfileId?: string;
@@ -1474,6 +1506,10 @@ function FeedComment({
   onLongPress?: (message: MessageVM) => void;
   isReadOnly?: boolean;
   presenceStatus?: PresenceDisplayStatus | null;
+  /** Tags a reply the reader had not seen when the thread opened. */
+  isNew?: boolean;
+  /** Tints the reply a notification pointed at. */
+  isHighlighted?: boolean;
 }) {
   const { colors, isDark } = useTheme();
   const styles = isDark ? stylesDark : stylesLight;
@@ -1485,8 +1521,18 @@ function FeedComment({
   );
   return (
     <Pressable
-      testID="feed-comment-card"
-      style={styles.commentRow}
+      testID={isHighlighted ? 'feed-comment-highlighted' : 'feed-comment-card'}
+      accessibilityHint={isNew ? 'New reply' : undefined}
+      style={[
+        styles.commentRow,
+        isHighlighted && {
+          backgroundColor: colors.tealBg,
+          borderRadius: 12,
+          marginHorizontal: -6,
+          paddingHorizontal: 6,
+          paddingVertical: 4,
+        },
+      ]}
       onLongPress={() => onLongPress?.(message)}
       delayLongPress={350}
     >
@@ -1537,6 +1583,29 @@ function FeedComment({
                 {getRoleLabel(message.core.sender.kind)}
               </Text>
             </View>
+            {isNew ? (
+              <View
+                testID="feed-comment-new-badge"
+                style={{
+                  borderRadius: 999,
+                  paddingHorizontal: 6,
+                  paddingVertical: 1,
+                  backgroundColor: colors.tealBg,
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 10,
+                    lineHeight: 13,
+                    fontWeight: '700',
+                    color: colors.teal,
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  New
+                </Text>
+              </View>
+            ) : null}
             <Text
               style={[styles.commentTimestamp, { color: colors.textMuted }]}
               numberOfLines={1}
@@ -1594,6 +1663,9 @@ function FeedPost({
   isReadOnly,
   onReplyReferencePress,
   audienceParticipants,
+  enableThreadReplyFocus = false,
+  focusParentMessageId = null,
+  focusReplyId = null,
 }: {
   messages: MessageVM[];
   presenceByProfileId: Map<string, PresenceDisplayStatus>;
@@ -1609,6 +1681,9 @@ function FeedPost({
   isReadOnly?: boolean;
   onReplyReferencePress?: (messageId: string) => void;
   audienceParticipants?: MessageAudienceParticipant[];
+  enableThreadReplyFocus?: boolean;
+  focusParentMessageId?: string | null;
+  focusReplyId?: string | null;
 }) {
   const { colors, isDark } = useTheme();
   const styles = isDark ? stylesDark : stylesLight;
@@ -1662,12 +1737,18 @@ function FeedPost({
               })
             }
             onReplyReferencePress={onReplyReferencePress}
+            enableThreadReplyFocus={enableThreadReplyFocus}
+            isFocusedThread={focusParentMessageId === message.ids.id}
+            focusReplyId={focusParentMessageId === message.ids.id ? focusReplyId : null}
           />
         ))}
       </View>
     </Pressable>
   );
 }
+
+/** Lets the initial jump to the latest post settle before focusing a thread. */
+const FOCUS_SCROLL_DELAY_MS = 350;
 
 export const FeedMessageList: React.FC<FeedMessageListProps> = ({
   messages,
@@ -1696,10 +1777,19 @@ export const FeedMessageList: React.FC<FeedMessageListProps> = ({
   unreadCount,
   manuallyUnreadFromMessageId,
   onSendAnnotation,
+  enableThreadReplyFocus = false,
+  focusThreadId = null,
+  focusReplyId = null,
 }) => {
   const { colors, isDark } = useTheme();
   const styles = isDark ? stylesDark : stylesLight;
   const flatListRef = React.useRef<FlatList<FeedMessageGroup>>(null);
+  const focusParentMessageId = useMemo(
+    () =>
+      enableThreadReplyFocus ? findThreadParentMessageId(messages, focusThreadId) : null,
+    [enableThreadReplyFocus, messages, focusThreadId],
+  );
+  const scrolledFocusKeyRef = React.useRef<string | null>(null);
   const didInitialScrollRef = React.useRef(false);
   const latestMessageIdRef = React.useRef<string | undefined>(undefined);
   const isLoadingOlderRef = React.useRef(false);
@@ -1794,6 +1884,34 @@ export const FeedMessageList: React.FC<FeedMessageListProps> = ({
     },
     [groupedMessages],
   );
+  // Bring a notification's thread into view once its post is loaded. This runs
+  // after the initial jump to the latest post, and stops that jump from pulling
+  // the list back down while the thread opens.
+  useEffect(() => {
+    if (!focusParentMessageId) return;
+    const focusKey = `${focusThreadId}:${focusReplyId ?? ''}`;
+    if (scrolledFocusKeyRef.current === focusKey) return;
+    const groupIndex = groupedMessages.findIndex((group) =>
+      group.messages.some((groupMessage) => groupMessage.ids.id === focusParentMessageId),
+    );
+    if (groupIndex < 0) return;
+    const timer = setTimeout(() => {
+      scrolledFocusKeyRef.current = focusKey;
+      pendingScrollToLatestRef.current = false;
+      didInitialScrollRef.current = true;
+      isNearLatestRef.current = false;
+      try {
+        flatListRef.current?.scrollToIndex({
+          index: groupIndex,
+          animated: true,
+          viewPosition: 0,
+        });
+      } catch {
+        // best-effort — an unmeasured index just won't animate-scroll
+      }
+    }, FOCUS_SCROLL_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [focusParentMessageId, focusThreadId, focusReplyId, groupedMessages]);
   const unreadMessageIds = useMemo(() => {
     if (unreadStartIndex < 0) return new Set<string>();
     return new Set(
@@ -2007,6 +2125,9 @@ export const FeedMessageList: React.FC<FeedMessageListProps> = ({
           onSendAnnotation={onSendAnnotation}
           isReadOnly={isReadOnly}
           onReplyReferencePress={handleReplyReferencePress}
+          enableThreadReplyFocus={enableThreadReplyFocus}
+          focusParentMessageId={focusParentMessageId}
+          focusReplyId={focusReplyId}
         />
       )}
       ListFooterComponent={footerNode}
