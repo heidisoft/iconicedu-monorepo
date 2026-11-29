@@ -49,6 +49,7 @@ export {
   getTimezoneDisplayLabel,
   getTimezoneOptions,
   getTimezoneLocationHint,
+  isTimezoneInCountry,
   getBrowserTimezone,
   normalizeTimezone,
   countryCodeToEmoji,

@@ -113,3 +113,18 @@ export function getTimezoneLocationHint(
     countryCode: getCountryForTimezone(id)?.id ?? '',
   };
 }
+
+/**
+ * Whether `timezone` is used in `countryCode` (ISO 3166-1 alpha-2). Returns
+ * null when either value is unknown, so callers can stay quiet instead of
+ * warning about a mismatch they cannot actually confirm.
+ */
+export function isTimezoneInCountry(
+  timezone?: string | null,
+  countryCode?: string | null,
+): boolean | null {
+  if (!timezone || !countryCode) return null;
+  const zone = getTimezone(timezone);
+  if (!zone?.countries?.length) return null;
+  return (zone.countries as readonly string[]).includes(countryCode.toUpperCase());
+}

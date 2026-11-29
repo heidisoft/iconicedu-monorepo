@@ -32,7 +32,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { CountryPickerSheet } from '@iconicedu/ui-native/components/country-picker-sheet';
 import { LocationAddressFields } from '@/components/auth/location-address-fields';
 import { LocationCountryField } from '@/components/auth/location-country-field';
-import { TimezoneStep } from '@/components/auth/timezone-step';
+import { TimezoneSummary } from '@/components/auth/timezone-summary';
 import {
   CurrentLocationButton,
   type DetectedAddress,
@@ -132,7 +132,6 @@ const DEFAULT_GRADE_OPTIONS = optionsForCountry(normalizeCountryCode());
 type WizardStepId =
   | 'name'
   | 'phone'
-  | 'timezone'
   | 'location'
   | 'student-profile'
   | 'educator-profile'
@@ -145,7 +144,8 @@ function buildSteps(
   primaryRole: string | null,
   consentShown: boolean,
 ): WizardStepId[] {
-  const steps: WizardStepId[] = ['name', 'phone', 'timezone', 'location'];
+  // Time zone is confirmed on the location step rather than a screen of its own.
+  const steps: WizardStepId[] = ['name', 'phone', 'location'];
   const kind = profileKind ?? primaryRole;
   if (kind === 'child') steps.push('student-profile');
   else if (kind === 'educator') {
@@ -173,16 +173,11 @@ const STEP_META: Record<
     subtitle:
       'For important updates and reminders. Select your country, then enter your number.',
   },
-  timezone: {
-    emoji: '🌍',
-    title: 'Your time zone',
-    subtitle: 'We use this to show the right times for your sessions and schedules.',
-  },
   location: {
     emoji: '📍',
-    title: 'Your location',
+    title: 'Where are you based?',
     subtitle:
-      'Used to personalise your experience and show relevant grade and curriculum options.',
+      'We use this to show class times in your local time and the right grades and curriculum.',
   },
   'student-profile': {
     emoji: '🎓',
@@ -1048,6 +1043,8 @@ function LocationStep({
   colors,
   enableAddressSearch,
   onUseCurrentLocation,
+  timezone,
+  onTimezoneChange,
 }: {
   city: string;
   setCity: (v: string) => void;
@@ -1061,6 +1058,8 @@ function LocationStep({
   colors: AppColors;
   enableAddressSearch: boolean;
   onUseCurrentLocation: (address: DetectedAddress) => void;
+  timezone: string;
+  onTimezoneChange: (timezone: string) => void;
 }) {
   const [addressQuery, setAddressQuery] = useState('');
   const [suggestions, setSuggestions] = useState<NominatimResult[]>([]);
@@ -1213,6 +1212,12 @@ function LocationStep({
         setRegion={setRegion}
         setPostalCode={setPostalCode}
         s={s}
+      />
+      <TimezoneSummary
+        timezone={timezone}
+        onChange={onTimezoneChange}
+        countryCode={countryCode}
+        colors={colors}
       />
       <Text
         style={s.inputHint}
@@ -1854,9 +1859,7 @@ export default function ProfileSetupScreen() {
       targetIdx = steps.indexOf('name');
     } else if (f.requiresPhone && !f.hasPhone) {
       targetIdx = steps.indexOf('phone');
-    } else if (!f.hasTimezone) {
-      targetIdx = steps.indexOf('timezone');
-    } else if (!f.hasLocation) {
+    } else if (!f.hasTimezone || !f.hasLocation) {
       targetIdx = steps.indexOf('location');
     } else if (!f.hasRoleData) {
       const roleStep = steps.find(
@@ -1896,9 +1899,8 @@ export default function ProfileSetupScreen() {
         } else if (currentStep === 'phone') {
           const rawPhone = phone.replace(/[\s()-]/g, '');
           if (rawPhone.trim()) await savePhoneStep(onboarding.accountId, rawPhone);
-        } else if (currentStep === 'timezone') {
-          await saveTimezoneStep(onboarding.profileId, timezone);
         } else if (currentStep === 'location') {
+          await saveTimezoneStep(onboarding.profileId, timezone);
           await saveLocationStep(
             onboarding.profileId,
             city,
@@ -2016,11 +2018,10 @@ export default function ProfileSetupScreen() {
         return !!firstName.trim() && !!lastName.trim() && !!displayName.trim();
       case 'phone':
         return kind === 'child' || !!phone.trim();
-      case 'timezone':
-        return !!timezone;
       case 'location': {
         const fields = getCountryAddressFields(countryCode);
         return (
+          !!timezone &&
           !!fields &&
           (!fields.city.required || !!city.trim()) &&
           (!fields.region.required || !!region.trim()) &&
@@ -2092,16 +2093,14 @@ export default function ProfileSetupScreen() {
           return;
         }
         break;
-      case 'timezone':
-        if (!timezone) {
-          setError('Please select your time zone.');
-          return;
-        }
-        break;
       case 'location': {
         const fields = getCountryAddressFields(countryCode);
         if (!fields) {
           setError('Please select your country.');
+          return;
+        }
+        if (!timezone) {
+          setError('Please choose the time zone for class times.');
           return;
         }
         for (const [value, field] of [
@@ -2375,14 +2374,6 @@ export default function ProfileSetupScreen() {
                 isChild={kind === 'child'}
               />
             )}
-            {currentStep === 'timezone' && (
-              <TimezoneStep
-                timezone={timezone}
-                setTimezone={setTimezone}
-                onTimezoneSelected={handleTimezoneLocation}
-                colors={colors}
-              />
-            )}
             {currentStep === 'location' && (
               <LocationStep
                 city={city}
@@ -2397,6 +2388,10 @@ export default function ProfileSetupScreen() {
                 colors={colors}
                 enableAddressSearch={enableAddressSearch}
                 onUseCurrentLocation={handleDeviceLocation}
+                // Changing the time zone only re-fills an empty address (see the
+                // location prefill effect), so it never overwrites typed details.
+                timezone={timezone}
+                onTimezoneChange={setTimezone}
               />
             )}
             {currentStep === 'student-profile' && (
