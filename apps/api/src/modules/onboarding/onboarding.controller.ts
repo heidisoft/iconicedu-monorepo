@@ -64,6 +64,8 @@ export class OnboardingController {
       otherSubject?: unknown;
       learningGoals?: unknown;
       specialRequirements?: unknown;
+      preferredTutorName?: unknown;
+      tutorReferredBy?: unknown;
     },
   ) {
     return this.onboardingService.submitClassRequest(

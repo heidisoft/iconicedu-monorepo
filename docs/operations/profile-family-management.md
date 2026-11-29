@@ -164,6 +164,17 @@ the existing form; iOS waits for native dismissal before presenting another shee
 Child creation retains its final confirmation. Class requests retain the existing
 Explore Classes form and request-conversation behavior.
 
+The Explore Classes form has no hero banner of its own; the intro sheet carries
+it. The form opens with a one-line note that the team will reach out in Messages.
+A Tutor choice defaults to "Help me find a tutor". Choosing "I have a specific
+tutor in mind" requires the tutor's name and offers an optional "Who referred
+this tutor?" field (each at most 120 characters). The API ignores a referrer
+without a tutor name and adds both to the request message staff receive. Above
+the submit button, a "What happens next" card explains that the request opens a
+private conversation with the team, someone will message the family (naming the
+requested tutor when given), and nothing is booked or charged until they
+confirm.
+
 The suggestion carousel gives one gentle upward peek and a soft spring return,
 after 2.2 seconds on its first visible,
 laid-out homepage presentation with multiple slides. A parent/device-scoped local

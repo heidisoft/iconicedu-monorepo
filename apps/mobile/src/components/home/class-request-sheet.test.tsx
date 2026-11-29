@@ -44,6 +44,12 @@ it('uses compact selectors rather than the old chip wall and keeps all inputs ac
   expect(screen.getByLabelText('Learning goals')).toBeTruthy();
   expect(screen.getByLabelText('Special requirements')).toBeTruthy();
 });
+it('opens straight to the form without the promotional banner', () => {
+  render(<ClassRequestSheet {...props} />);
+  expect(screen.queryByText('Let’s find their next class.')).toBeNull();
+  expect(screen.getByText('Explore Classes')).toBeTruthy();
+  expect(screen.getByLabelText('Select students')).toBeTruthy();
+});
 it('supports multiple students and subjects and preserves choices across searches', () => {
   render(<ClassRequestSheet {...props} />);
   fireEvent.press(screen.getByLabelText('Select students'));
@@ -109,8 +115,68 @@ it('submits the same authenticated request contract with all selected students a
     otherSubject: 'Robotics',
     learningGoals: 'Fractions',
     specialRequirements: 'Captions',
+    preferredTutorName: null,
+    tutorReferredBy: null,
   });
   expect(mockClose).toHaveBeenCalledTimes(1);
+});
+it('explains up front and at the end that our team will reach out and nothing is booked', () => {
+  render(<ClassRequestSheet {...props} />);
+  expect(screen.getByText(/someone from our team will reach out to you/)).toBeTruthy();
+  expect(screen.getByText('What happens next')).toBeTruthy();
+  expect(screen.getByText('Your request goes to our team')).toBeTruthy();
+  expect(
+    screen.getByText('No class is booked and no payment is taken until you confirm.'),
+  ).toBeTruthy();
+});
+it('defaults to matching a tutor and hides the tutor fields', () => {
+  render(<ClassRequestSheet {...props} />);
+  expect(
+    screen.getByLabelText('Help me find a tutor').props.accessibilityState.checked,
+  ).toBe(true);
+  expect(screen.queryByLabelText('Tutor’s name')).toBeNull();
+  expect(screen.queryByLabelText('Who referred this tutor')).toBeNull();
+});
+it('requires a tutor name when the family has a specific tutor in mind', () => {
+  render(<ClassRequestSheet {...props} />);
+  subjects('Math');
+  fireEvent.press(screen.getByLabelText('I have a specific tutor in mind'));
+  fireEvent.press(screen.getByLabelText('Submit request'));
+  expect(
+    screen.getByText('Enter the tutor’s name, or choose “Help me find a tutor”.'),
+  ).toBeTruthy();
+  expect(mockSubmit).not.toHaveBeenCalled();
+});
+it('sends the requested tutor and referrer and personalises the next steps', async () => {
+  render(<ClassRequestSheet {...props} />);
+  subjects('Math');
+  fireEvent.press(screen.getByLabelText('I have a specific tutor in mind'));
+  fireEvent.changeText(screen.getByLabelText('Tutor’s name'), ' Ms Example ');
+  fireEvent.changeText(
+    screen.getByLabelText('Who referred this tutor'),
+    ' Another parent ',
+  );
+  expect(screen.getByText(/message you about Ms Example/)).toBeTruthy();
+  fireEvent.press(screen.getByLabelText('Submit request'));
+  await waitFor(() => expect(mockCreated).toHaveBeenCalledWith('request-1'));
+  expect(mockSubmit).toHaveBeenCalledWith(
+    expect.objectContaining({
+      preferredTutorName: 'Ms Example',
+      tutorReferredBy: 'Another parent',
+    }),
+  );
+});
+it('drops tutor details when the family switches back to matching', async () => {
+  render(<ClassRequestSheet {...props} />);
+  subjects('Math');
+  fireEvent.press(screen.getByLabelText('I have a specific tutor in mind'));
+  fireEvent.changeText(screen.getByLabelText('Tutor’s name'), 'Ms Example');
+  fireEvent.press(screen.getByLabelText('Help me find a tutor'));
+  fireEvent.press(screen.getByLabelText('Submit request'));
+  await waitFor(() => expect(mockSubmit).toHaveBeenCalled());
+  expect(mockSubmit).toHaveBeenCalledWith(
+    expect.objectContaining({ preferredTutorName: null, tutorReferredBy: null }),
+  );
 });
 it('retains edits after failure and supports retry', async () => {
   mockSubmit.mockRejectedValueOnce(new Error('Please try again.'));
