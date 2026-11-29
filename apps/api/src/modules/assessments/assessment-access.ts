@@ -163,6 +163,24 @@ export async function requireAssessmentSkillPoolManager(
   return requireAssessmentOrgManager(authUserId, orgId);
 }
 
+/** Skills have no soft delete, so they are resolved directly (not via resolveOrgIdFromTable). */
+export async function requireAssessmentSkillManager(
+  authUserId: string,
+  skillId: string,
+): Promise<AssessmentActor> {
+  if (!skillId) throw new BadRequestException('Missing skill id');
+  const supabase = createSupabaseServiceClient();
+  const { data, error } = await supabase
+    .from('assessment_skills')
+    .select('org_id')
+    .eq('id', skillId)
+    .maybeSingle<{ org_id: string | null }>();
+
+  if (error) throw new BadRequestException(error.message);
+  if (!data?.org_id) throw new NotFoundException('Skill not found');
+  return requireAssessmentOrgManager(authUserId, data.org_id);
+}
+
 export async function requireAssessmentDeliveryManager(
   authUserId: string,
   deliveryId: string,

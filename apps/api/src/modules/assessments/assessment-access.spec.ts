@@ -3,6 +3,7 @@ import {
   requireAssessmentOrgManager,
   requireAssessmentSessionAccess,
   requireAssessmentSessionManager,
+  requireAssessmentSkillManager,
   resolveAssessmentActorProfile,
 } from './assessment-access';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
@@ -81,6 +82,7 @@ beforeEach(() => {
         deleted_at: undefined,
       },
     ],
+    assessment_skills: [{ id: 'skill-1', org_id: ORG }],
     assessment_sessions: [
       {
         id: 'sess-profile',
@@ -205,5 +207,25 @@ describe('requireAssessmentSessionManager', () => {
     await expect(
       requireAssessmentSessionManager('auth-guardian', 'sess-anon'),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+});
+
+describe('requireAssessmentSkillManager', () => {
+  it('requires a manager of the skill’s org', async () => {
+    await expect(
+      requireAssessmentSkillManager('auth-staff', 'skill-1'),
+    ).resolves.toMatchObject({
+      accountId: 'acc-staff',
+      orgId: ORG,
+    });
+    await expect(
+      requireAssessmentSkillManager('auth-learner', 'skill-1'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('404s for unknown skills', async () => {
+    await expect(
+      requireAssessmentSkillManager('auth-staff', 'missing'),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 });

@@ -13,7 +13,10 @@ import {
 import { AssessmentCurriculumService } from './assessment-curriculum.service';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
-import { requireAssessmentOrgManager } from '@iconicedu/api/modules/assessments/assessment-access';
+import {
+  requireAssessmentOrgManager,
+  requireAssessmentSkillManager,
+} from '@iconicedu/api/modules/assessments/assessment-access';
 
 @Controller('assessment-curriculum')
 export class AssessmentCurriculumController {
@@ -216,7 +219,8 @@ export class AssessmentCurriculumController {
 
   @Get('skills/:id/prerequisites')
   @UseGuards(AuthGuard)
-  getPrerequisites(@Param('id') id: string) {
+  async getPrerequisites(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    await requireAssessmentSkillManager(req.user.id, id);
     return this.service.getPrerequisitesForSkill(id);
   }
 }
