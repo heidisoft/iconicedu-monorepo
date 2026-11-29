@@ -97,6 +97,26 @@ test('production applies schema before API deployment and preview configures its
   );
 });
 
+test('production migrations run before Railway discovery and have database credentials', () => {
+  const production = workflow.jobs['production-config'];
+  const migrationIndex = production.steps.findIndex(
+    (step) => step.name === 'Apply production database migrations before API deployment',
+  );
+  const resolverIndex = production.steps.findIndex(
+    (step) => step.name === 'Resolve production platform values',
+  );
+  assert.ok(
+    migrationIndex >= 0 && migrationIndex < resolverIndex,
+    'a Railway authorization failure must not prevent schema delivery',
+  );
+  const migration = production.steps[migrationIndex];
+  assert.equal(migration.env.SUPABASE_DB_PASSWORD, '${{ secrets.SUPABASE_DB_PASSWORD }}');
+  assert.equal(migration.env.RAILWAY_TOKEN, undefined);
+  assert.match(migration.run, /supabase db push --linked --include-all/);
+  assert.doesNotMatch(migration.run, /db reset/);
+  assert.equal(production.environment, 'production');
+});
+
 test('preview rebuilds protect the parent and retain normal pushes without schema changes', async () => {
   const { spawnSync } = await import('node:child_process');
   const { tmpdir } = await import('node:os');
