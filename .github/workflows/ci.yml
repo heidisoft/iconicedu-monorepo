@@ -198,6 +198,7 @@ jobs:
 
       - name: Test repository workflow scripts
         run: |
+          node --test scripts/message-audience-workflow.test.mjs
           pnpm test:commitlint
           pnpm test:guard:supabase-access-control
           pnpm test:guard:frontend-table-access
