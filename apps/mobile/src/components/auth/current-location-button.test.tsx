@@ -37,6 +37,7 @@ it('fills in the address from the current location', async () => {
       region: 'Western',
       postalCode: '00000',
       isoCountryCode: 'LK',
+      timezone: 'Asia/Colombo',
     } as Location.LocationGeocodedAddress,
   ]);
   render(<CurrentLocationButton onDetected={onDetected} colors={lightColors} />);
@@ -53,6 +54,7 @@ it('fills in the address from the current location', async () => {
     region: 'Western',
     postalCode: '00000',
     countryCode: 'LK',
+    timezone: 'Asia/Colombo',
   });
 });
 

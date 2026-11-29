@@ -324,7 +324,7 @@ The following automated tests already exist; run `pnpm test:mobile` from the rep
 
 ### Location prefill and administrative areas
 
-- [ ] Device location prefills all available country, city, state/province, and postal details; a GPS region abbreviation such as NY selects New York.
+- [ ] Device location prefills all available country, city, state/province, and postal details; a GPS region abbreviation such as NY selects New York. It also updates the Class times line: the geocoder's time zone on iOS, otherwise the phone's zone when the detected country uses it, otherwise the country's only zone. A multi-zone country with no match keeps the current zone and shows the amber warning.
 - [ ] The time zone suggests only the country; City, State/Province and postal code stay empty until typed or filled by "Use my current location". Ambiguous countries remain unselected and editable.
 - [ ] Countries with administrative-area data show a searchable, selected-state list; switching countries changes that list and resets the old region. Existing saved country/region pairs restore together correctly.
 

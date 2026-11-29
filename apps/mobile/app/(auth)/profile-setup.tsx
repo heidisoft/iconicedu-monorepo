@@ -36,6 +36,7 @@ import {
   CurrentLocationButton,
   type DetectedAddress,
 } from '@/components/auth/current-location-button';
+import { deviceTimezone } from '@/components/auth/timezone-options';
 import { useOnboardingLocation } from '@/hooks/use-onboarding-location';
 import { useSignupName } from '@/hooks/use-signup-name';
 import { useAuth } from '@/providers/auth-provider';
@@ -44,7 +45,11 @@ import { useAnalytics } from '@/providers/analytics-provider';
 import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
 import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import { queryKeys } from '@/lib/api/query-keys';
-import { AnalyticsEvent, getTimezoneLocationHint } from '@iconicedu/utils';
+import {
+  AnalyticsEvent,
+  getTimezoneLocationHint,
+  timezoneForCountry,
+} from '@iconicedu/utils';
 import {
   getCountryAddressFields,
   normalizeCountryCode,
@@ -1773,13 +1778,19 @@ export default function ProfileSetupScreen() {
       ),
     [onboarding?.profileKind, onboarding?.primaryRole, consentShown],
   );
+  // "Use my current location" fills the address and, when it can tell, moves
+  // class times to that place's time zone: the geocoder's zone (iOS), else the
+  // phone's zone if the country uses it, else the country's only zone. A
+  // multi-zone country with no match keeps the current choice and its warning.
   const handleDeviceLocation = useCallback(
-    (location: {
-      city: string;
-      region: string;
-      postalCode: string;
-      countryCode: string;
-    }) => prefillLocation(location),
+    ({ timezone: detectedTimezone, ...location }: DetectedAddress) => {
+      prefillLocation(location);
+      const next = timezoneForCountry(location.countryCode, [
+        detectedTimezone,
+        deviceTimezone(),
+      ]);
+      if (next) setTimezone(next);
+    },
     [prefillLocation],
   );
   // The time zone only suggests the country. City, state and postal code are

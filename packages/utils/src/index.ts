@@ -50,6 +50,7 @@ export {
   getTimezoneOptions,
   getTimezoneLocationHint,
   isTimezoneInCountry,
+  timezoneForCountry,
   getBrowserTimezone,
   normalizeTimezone,
   countryCodeToEmoji,

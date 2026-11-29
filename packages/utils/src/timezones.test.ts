@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { countryCodeToEmoji, getTimezoneOptions, isTimezoneInCountry } from './timezones';
+import {
+  countryCodeToEmoji,
+  getTimezoneOptions,
+  isTimezoneInCountry,
+  timezoneForCountry,
+} from './timezones';
 
 describe('timezone utilities', () => {
   it('builds a sorted timezone options list with normalized shape', () => {
@@ -61,5 +66,23 @@ describe('isTimezoneInCountry', () => {
     expect(isTimezoneInCountry('UTC', 'LK')).toBeNull();
     expect(isTimezoneInCountry('Asia/Colombo', '')).toBeNull();
     expect(isTimezoneInCountry(null, 'LK')).toBeNull();
+  });
+});
+
+describe('timezoneForCountry', () => {
+  it('uses the first candidate the country actually uses', () => {
+    expect(timezoneForCountry('US', ['Europe/London', 'America/Chicago'])).toBe(
+      'America/Chicago',
+    );
+    expect(timezoneForCountry('us', ['America/New_York'])).toBe('America/New_York');
+  });
+
+  it('falls back to the only zone of a single-zone country', () => {
+    expect(timezoneForCountry('LK', ['Europe/London', null])).toBe('Asia/Colombo');
+  });
+
+  it('does not guess for a multi-zone country or a missing country', () => {
+    expect(timezoneForCountry('US', ['Europe/London'])).toBeNull();
+    expect(timezoneForCountry('', ['Asia/Colombo'])).toBeNull();
   });
 });

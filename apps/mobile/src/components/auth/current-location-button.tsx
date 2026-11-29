@@ -16,6 +16,8 @@ export type DetectedAddress = {
   region: string;
   postalCode: string;
   countryCode: string;
+  /** Reported by the geocoder on iOS; empty when unknown (Android). */
+  timezone: string;
 };
 
 /** Give up on a GPS fix after this long rather than leaving a spinner running. */
@@ -92,6 +94,7 @@ export function CurrentLocationButton({
         region: address.region ?? '',
         postalCode: address.postalCode ?? '',
         countryCode: address.isoCountryCode ?? '',
+        timezone: address.timezone ?? '',
       });
       setMessage('Filled in from your current location. Check the details below.');
     } catch {

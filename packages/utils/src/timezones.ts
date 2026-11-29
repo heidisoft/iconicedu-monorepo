@@ -128,3 +128,21 @@ export function isTimezoneInCountry(
   if (!zone?.countries?.length) return null;
   return (zone.countries as readonly string[]).includes(countryCode.toUpperCase());
 }
+
+/**
+ * Picks the time zone for a detected country: the first candidate the country
+ * actually uses (for example the geocoder's zone, then the phone's), or the
+ * country's only zone. Returns null when the country spans several zones and
+ * no candidate fits, so callers keep the current choice instead of guessing.
+ */
+export function timezoneForCountry(
+  countryCode: string | null | undefined,
+  candidates: readonly (string | null | undefined)[],
+): string | null {
+  if (!countryCode) return null;
+  for (const candidate of candidates) {
+    if (candidate && isTimezoneInCountry(candidate, countryCode)) return candidate;
+  }
+  const zones = getTimezonesForCountry(countryCode.toUpperCase()) ?? [];
+  return zones.length === 1 ? zones[0].name : null;
+}
