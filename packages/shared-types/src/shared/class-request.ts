@@ -44,3 +44,24 @@ export function isClassRequestIntent(value: unknown): value is ClassRequestInten
     CLASS_REQUEST_INTENT_OPTIONS.some((option) => option.value === value)
   );
 }
+
+/** Longest tutor name or referrer a class request accepts, after trimming. */
+export const CLASS_REQUEST_TUTOR_FIELD_MAX_LENGTH = 120;
+
+/**
+ * Body of `POST /onboarding/class-request`.
+ *
+ * `preferredTutorName` is set when the family already has a specific tutor in
+ * mind; `tutorReferredBy` (who recommended that tutor) is only meaningful
+ * alongside it and is ignored otherwise.
+ */
+export type ClassRequestPayload = {
+  requestIntent: ClassRequestIntent;
+  studentProfileIds: string[];
+  subjects: string[];
+  otherSubject?: string | null;
+  learningGoals: string;
+  specialRequirements?: string | null;
+  preferredTutorName?: string | null;
+  tutorReferredBy?: string | null;
+};

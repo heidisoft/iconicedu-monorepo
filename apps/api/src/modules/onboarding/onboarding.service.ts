@@ -23,6 +23,7 @@ import type {
 } from '@iconicedu/shared-types';
 import {
   CLASS_REQUEST_INTENT_LABELS,
+  CLASS_REQUEST_TUTOR_FIELD_MAX_LENGTH,
   isClassRequestIntent,
   OTHER_SUBJECT_OPTION,
   STANDARD_SUBJECT_OPTIONS,
@@ -59,6 +60,8 @@ type MobileClassRequestInput = {
   otherSubject: string | null;
   learningGoals: string;
   specialRequirements: string | null;
+  preferredTutorName: string | null;
+  tutorReferredBy: string | null;
 };
 
 const ORG_SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -98,6 +101,8 @@ function parseMobileClassRequest(body: {
   otherSubject?: unknown;
   learningGoals?: unknown;
   specialRequirements?: unknown;
+  preferredTutorName?: unknown;
+  tutorReferredBy?: unknown;
 }): MobileClassRequestInput {
   if (!isClassRequestIntent(body.requestIntent)) {
     throw new BadRequestException('Select a valid class request type.');
@@ -136,6 +141,14 @@ function parseMobileClassRequest(body: {
   if (!studentProfileIds.length) {
     throw new BadRequestException('Select at least one student.');
   }
+  const preferredTutorName = parseOptionalTutorField(
+    body.preferredTutorName,
+    "The tutor's name",
+  );
+  // Who referred the tutor only means something when a tutor was named.
+  const tutorReferredBy = preferredTutorName
+    ? parseOptionalTutorField(body.tutorReferredBy, 'Who referred the tutor')
+    : null;
   return {
     requestIntent: body.requestIntent,
     studentProfileIds,
@@ -147,7 +160,21 @@ function parseMobileClassRequest(body: {
       typeof body.specialRequirements === 'string' && body.specialRequirements.trim()
         ? body.specialRequirements.trim()
         : null,
+    preferredTutorName,
+    tutorReferredBy,
   };
+}
+
+function parseOptionalTutorField(value: unknown, label: string): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > CLASS_REQUEST_TUTOR_FIELD_MAX_LENGTH) {
+    throw new BadRequestException(
+      `${label} must be ${CLASS_REQUEST_TUTOR_FIELD_MAX_LENGTH} characters or fewer.`,
+    );
+  }
+  return trimmed;
 }
 
 function buildAuthOnboardingState(
@@ -719,9 +746,13 @@ export class OnboardingService {
     accessToken: string,
     body: {
       requestIntent?: unknown;
+      studentProfileIds?: unknown;
       subjects?: unknown;
+      otherSubject?: unknown;
       learningGoals?: unknown;
       specialRequirements?: unknown;
+      preferredTutorName?: unknown;
+      tutorReferredBy?: unknown;
     },
   ) {
     const input = parseMobileClassRequest(body);
@@ -835,6 +866,13 @@ export class OnboardingService {
             .join(', ')}`,
           `Subject(s): ${input.subjects.join(', ')}`,
           ...(input.otherSubject ? [`Other subject: ${input.otherSubject}`] : []),
+          '',
+          input.preferredTutorName
+            ? `Requested tutor: ${input.preferredTutorName}`
+            : 'Requested tutor: None - please suggest a suitable tutor',
+          ...(input.tutorReferredBy
+            ? [`Tutor referred by: ${input.tutorReferredBy}`]
+            : []),
           ...(input.learningGoals ? ['', 'Learning goals:', input.learningGoals] : []),
           '',
           'Special requirements:',

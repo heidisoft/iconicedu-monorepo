@@ -13,13 +13,34 @@ import {
 import { ChevronDown, X } from 'lucide-react-native';
 import { SheetContent } from '@iconicedu/ui-native/components/sheet-content';
 import { SearchableSelectionSheet } from '@iconicedu/ui-native/components/searchable-selection-sheet';
-import { OTHER_SUBJECT_OPTION, STANDARD_SUBJECT_OPTIONS } from '@iconicedu/shared-types';
+import {
+  CLASS_REQUEST_TUTOR_FIELD_MAX_LENGTH,
+  OTHER_SUBJECT_OPTION,
+  STANDARD_SUBJECT_OPTIONS,
+} from '@iconicedu/shared-types';
 import { useTheme } from '@/providers/theme-provider';
 import { submitClassRequest } from '@/lib/api/queries';
 import { ProfileTextInput } from '@/components/profile/profile-text-input';
 
 export type RequestableStudent = { profileId: string; displayName: string };
 const SUBJECTS = [...STANDARD_SUBJECT_OPTIONS, OTHER_SUBJECT_OPTION];
+type TutorPreference = 'match' | 'specific';
+const TUTOR_PREFERENCES: Array<{
+  value: TutorPreference;
+  title: string;
+  description: string;
+}> = [
+  {
+    value: 'match',
+    title: 'Help me find a tutor',
+    description: 'We’ll suggest tutors who suit your goals and schedule.',
+  },
+  {
+    value: 'specific',
+    title: 'I have a specific tutor in mind',
+    description: 'For example, a tutor a friend or your school recommended.',
+  },
+];
 
 export function ClassRequestSheet({
   visible,
@@ -40,6 +61,9 @@ export function ClassRequestSheet({
   const [otherSubject, setOtherSubject] = useState('');
   const [goals, setGoals] = useState('');
   const [notes, setNotes] = useState('');
+  const [tutorPreference, setTutorPreference] = useState<TutorPreference>('match');
+  const [tutorName, setTutorName] = useState('');
+  const [tutorReferredBy, setTutorReferredBy] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [picker, setPicker] = useState<'students' | 'subjects' | null>(null);
@@ -55,6 +79,9 @@ export function ClassRequestSheet({
     setOtherSubject('');
     setGoals('');
     setNotes('');
+    setTutorPreference('match');
+    setTutorName('');
+    setTutorReferredBy('');
     setError(null);
     setPicker(null);
   }, [visible, defaultStudentIds]);
@@ -86,6 +113,11 @@ export function ClassRequestSheet({
       setError('Enter the custom subject when "Other" is selected.');
       return;
     }
+    const wantsSpecificTutor = tutorPreference === 'specific';
+    if (wantsSpecificTutor && !tutorName.trim()) {
+      setError('Enter the tutor’s name, or choose “Help me find a tutor”.');
+      return;
+    }
     submitting.current = true;
     setBusy(true);
     setError(null);
@@ -99,6 +131,8 @@ export function ClassRequestSheet({
           : null,
         learningGoals: goals.trim(),
         specialRequirements: notes.trim() || null,
+        preferredTutorName: wantsSpecificTutor ? tutorName.trim() : null,
+        tutorReferredBy: wantsSpecificTutor ? tutorReferredBy.trim() || null : null,
       });
       if (active.current) {
         onClose();
@@ -226,6 +260,10 @@ export function ClassRequestSheet({
             keyboardDismissMode="on-drag"
             contentContainerStyle={{ padding: 20, gap: 28, paddingBottom: 32 }}
           >
+            <Text style={{ ...helperStyle, color: colors.text }}>
+              Share a few details and someone from our team will reach out to you in
+              Messages to help find the right class. It only takes a minute.
+            </Text>
             {select(
               'Students',
               students
@@ -247,6 +285,104 @@ export function ClassRequestSheet({
                   autoCapitalize="sentences"
                 />
               </View>
+            )}
+            <View style={{ gap: 10 }}>
+              <Text style={labelStyle}>Tutor</Text>
+              <Text style={helperStyle}>Do you already have a tutor in mind?</Text>
+              <View accessibilityRole="radiogroup" style={{ gap: 10 }}>
+                {TUTOR_PREFERENCES.map((option) => {
+                  const selected = tutorPreference === option.value;
+                  return (
+                    <Pressable
+                      key={option.value}
+                      accessibilityRole="radio"
+                      accessibilityLabel={option.title}
+                      accessibilityHint={option.description}
+                      accessibilityState={{ checked: selected, disabled: busy }}
+                      disabled={busy}
+                      onPress={() => {
+                        setTutorPreference(option.value);
+                        setError(null);
+                      }}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 14,
+                        padding: 16,
+                        borderRadius: 16,
+                        borderWidth: selected ? 2 : 1,
+                        borderColor: selected ? colors.action : colors.border,
+                        backgroundColor: selected ? colors.actionSubtle : colors.card,
+                      }}
+                    >
+                      <View
+                        style={{
+                          width: 22,
+                          height: 22,
+                          borderRadius: 11,
+                          borderWidth: 2,
+                          borderColor: selected ? colors.action : colors.textMuted,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        {selected ? (
+                          <View
+                            style={{
+                              width: 10,
+                              height: 10,
+                              borderRadius: 5,
+                              backgroundColor: colors.action,
+                            }}
+                          />
+                        ) : null}
+                      </View>
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text style={{ ...labelStyle, fontSize: 16 }}>
+                          {option.title}
+                        </Text>
+                        <Text style={{ ...helperStyle, fontSize: 14, lineHeight: 20 }}>
+                          {option.description}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+            {tutorPreference === 'specific' && (
+              <>
+                <View style={{ gap: 10 }}>
+                  <Text style={labelStyle}>Tutor’s name *</Text>
+                  <ProfileTextInput
+                    accessibilityLabel="Tutor’s name"
+                    value={tutorName}
+                    onChangeText={setTutorName}
+                    editable={!busy}
+                    maxLength={CLASS_REQUEST_TUTOR_FIELD_MAX_LENGTH}
+                    placeholder="Tutor’s full name"
+                    autoCapitalize="words"
+                  />
+                </View>
+                <View style={{ gap: 10 }}>
+                  <Text style={labelStyle}>
+                    Who referred this tutor? <Text style={helperStyle}>(optional)</Text>
+                  </Text>
+                  <Text style={helperStyle}>
+                    A friend, another parent or your school. It helps us connect you with
+                    the right person.
+                  </Text>
+                  <ProfileTextInput
+                    accessibilityLabel="Who referred this tutor"
+                    value={tutorReferredBy}
+                    onChangeText={setTutorReferredBy}
+                    editable={!busy}
+                    maxLength={CLASS_REQUEST_TUTOR_FIELD_MAX_LENGTH}
+                    placeholder="Their name or how you heard about them"
+                    autoCapitalize="sentences"
+                  />
+                </View>
+              </>
             )}
             <View style={{ gap: 10 }}>
               <Text style={labelStyle}>
@@ -291,10 +427,65 @@ export function ClassRequestSheet({
                 {error}
               </Text>
             ) : null}
-            <Text style={helperStyle}>
-              Your request opens a conversation with our team. It does not book a class or
-              take a payment.
-            </Text>
+            <View
+              accessibilityLabel="What happens next"
+              style={{
+                gap: 16,
+                padding: 20,
+                borderRadius: 20,
+                borderWidth: 1,
+                borderColor: colors.border,
+                backgroundColor: colors.card,
+              }}
+            >
+              <Text accessibilityRole="header" style={labelStyle}>
+                What happens next
+              </Text>
+              {[
+                {
+                  title: 'Your request goes to our team',
+                  body: 'We open a private conversation in Messages, just between you and our team.',
+                },
+                {
+                  title: 'We reach out to you',
+                  body:
+                    tutorPreference === 'specific'
+                      ? `Someone from our team will message you about ${
+                          tutorName.trim() || 'your tutor'
+                        } and the best next steps.`
+                      : 'Someone from our team will message you to talk through goals, schedule and tutor options.',
+                },
+                {
+                  title: 'Nothing is booked yet',
+                  body: 'No class is booked and no payment is taken until you confirm.',
+                },
+              ].map((step, index) => (
+                <View key={step.title} style={{ flexDirection: 'row', gap: 14 }}>
+                  <View
+                    style={{
+                      width: 28,
+                      height: 28,
+                      borderRadius: 14,
+                      backgroundColor: colors.actionSubtle,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Text
+                      style={{ color: colors.action, fontSize: 14, fontWeight: '700' }}
+                    >
+                      {index + 1}
+                    </Text>
+                  </View>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={{ ...labelStyle, fontSize: 16 }}>{step.title}</Text>
+                    <Text style={{ ...helperStyle, fontSize: 14, lineHeight: 20 }}>
+                      {step.body}
+                    </Text>
+                  </View>
+                </View>
+              ))}
+            </View>
           </ScrollView>
           <View
             style={{
