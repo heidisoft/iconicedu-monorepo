@@ -15,13 +15,11 @@ import {
   View,
   Text,
   FlatList,
-  ScrollView,
   TouchableOpacity,
   StyleSheet,
   Pressable,
   RefreshControl,
   Alert,
-  TextInput,
 } from 'react-native';
 import ReanimatedSwipeable, {
   type SwipeableMethods,
@@ -30,6 +28,7 @@ import Animated, {
   useAnimatedStyle,
   interpolate,
   Extrapolation,
+  FadeIn,
   type SharedValue,
 } from 'react-native-reanimated';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -71,6 +70,8 @@ import {
 } from '@/lib/api/queries';
 import { ChannelListSkeleton } from '@/components/skeletons';
 import { QueryError } from '@/components/errors/query-error';
+import { ConversationSearchBar } from '@/components/messages/conversation-search-bar';
+import { usePullToRevealSearch } from '@/hooks/use-pull-to-reveal-search';
 import { RoleAvatarBadge } from '@/components/profile/role-avatar-badge';
 import { RoleNameIndicator } from '@/components/profile/role-name-indicator';
 import { profileAvatarColors } from '@/lib/profile-avatar-colors';
@@ -81,7 +82,6 @@ import { EyeOff, Eye, ChevronDown, ChevronRight, Archive } from 'lucide-react-na
 
 import { AvatarImage } from '@/components/profile/avatar-image';
 type Tab = 'all' | 'dms' | 'channels';
-type ClassroomStudentTab = 'all' | string;
 
 type SectionHeaderItem = { _type: 'section-header'; title: string; id: string };
 type HiddenSectionToggle = { _type: 'hidden-section-toggle'; count: number; id: string };
@@ -285,6 +285,13 @@ function buildFallbackParticipantProfilesFromStudents(
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
+/** Space kept above the first row; the search tucks away above it. */
+const SEARCH_RESTING_GAP = 14;
+const SEARCH_TOP_PADDING = 12;
+/** Fixed so the list can open scrolled past the search on its first frame. */
+const SEARCH_FIELD_HEIGHT = 40;
+const SEARCH_HIDE_OFFSET = SEARCH_TOP_PADDING + SEARCH_FIELD_HEIGHT;
+
 function makeStyles(C: AppColors) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: C.bg },
@@ -343,28 +350,16 @@ function makeStyles(C: AppColors) {
       paddingHorizontal: 4,
     },
     tabBadgeText: { fontSize: 11, fontWeight: '700', color: '#ffffff' },
-    subTabScroll: { maxHeight: 44 },
-    subTabContent: { paddingHorizontal: 16, paddingVertical: 10, gap: 8 },
-    subTab: {
-      minHeight: 32,
-      paddingHorizontal: 12,
-      borderRadius: 16,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: C.border,
-      backgroundColor: C.card,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    subTabActive: {
-      backgroundColor: C.tealBg,
-      borderColor: C.teal,
-    },
-    subTabText: { fontSize: 14, fontWeight: '600', color: C.textMuted },
-    subTabTextActive: { color: C.teal },
 
+    listWrap: { flex: 1 },
     listContent: {
-      paddingTop: 14,
+      flexGrow: 1,
       paddingBottom: 16,
+    },
+    listSearch: {
+      height: SEARCH_HIDE_OFFSET + SEARCH_RESTING_GAP,
+      paddingHorizontal: 12,
+      paddingTop: SEARCH_TOP_PADDING,
     },
     itemOuter: {
       marginHorizontal: 0,
@@ -1150,7 +1145,6 @@ export default function MessagesScreen() {
   const resolvedTab: Tab =
     tabParam === 'channels' || tabParam === 'dms' ? tabParam : 'all';
   const [activeTab, setActiveTab] = useState<Tab>(resolvedTab);
-  const [activeStudentTab, setActiveStudentTab] = useState<ClassroomStudentTab>('all');
 
   React.useEffect(() => {
     setActiveTab(resolvedTab);
@@ -1212,7 +1206,6 @@ export default function MessagesScreen() {
   const profileKind =
     ((profile as Record<string, unknown> | undefined)?.kind as string | undefined) ??
     null;
-  const isParentView = profileKind === 'guardian';
 
   const {
     data: dms,
@@ -1242,12 +1235,23 @@ export default function MessagesScreen() {
     refetch: refetchSupervised,
   } = useSupervisedDirectMessages(orgId, guardianAccountId, guardianProfileId);
 
-  const [searchByTab, setSearchByTab] = useState<Record<Tab, string>>({
-    all: '',
-    dms: '',
-    channels: '',
+  // One search across tabs, so switching tabs keeps what was typed.
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
+  const pullSearch = usePullToRevealSearch<ListRow>({
+    keepVisible: searchFocused || searchQuery.length > 0,
+    hideOffset: SEARCH_HIDE_OFFSET,
   });
-  const searchQuery = searchByTab[activeTab];
+  const { hide: hideSearch } = pullSearch;
+  const hideSearchAfterCancel = useRef(false);
+  React.useEffect(() => {
+    hideSearch(false);
+  }, [activeTab, hideSearch]);
+  React.useEffect(() => {
+    if (!hideSearchAfterCancel.current || searchFocused || searchQuery) return;
+    hideSearchAfterCancel.current = false;
+    hideSearch();
+  }, [searchFocused, searchQuery, hideSearch]);
   const [openingContact, setOpeningContact] = useState(false);
   const {
     data: contactData,
@@ -1346,26 +1350,6 @@ export default function MessagesScreen() {
     () => allChannels.filter((channel) => channel.is_learning_space),
     [allChannels],
   );
-  const classroomStudentTabs = useMemo(() => {
-    const seen = new Set<string>();
-    const tabs: Array<{
-      key: ClassroomStudentTab;
-      label: string;
-      themeKey?: string | null;
-    }> = [{ key: 'all', label: 'All' }];
-
-    for (const channel of classroomChannels) {
-      for (const student of channel.student_profiles ?? []) {
-        const name = student.name.trim();
-        if (!name || seen.has(name)) continue;
-        seen.add(name);
-        tabs.push({ key: name, label: name, themeKey: student.themeKey ?? null });
-      }
-    }
-
-    return tabs;
-  }, [classroomChannels]);
-  const hasClassroomStudentTabs = classroomStudentTabs.length > 2;
   const allSupervisedDms = useMemo(() => supervisedDms ?? [], [supervisedDms]);
   const dmParticipantIds = useMemo(
     () =>
@@ -1375,20 +1359,6 @@ export default function MessagesScreen() {
     [allDms, allSupervisedDms],
   );
   const presenceByProfileId = useOnlineProfileIds(orgId, myProfileId, dmParticipantIds);
-
-  React.useEffect(() => {
-    if (activeTab !== 'channels' || !isParentView) {
-      setActiveStudentTab('all');
-      return;
-    }
-
-    if (
-      activeStudentTab !== 'all' &&
-      !classroomStudentTabs.some((tab) => tab.key === activeStudentTab)
-    ) {
-      setActiveStudentTab('all');
-    }
-  }, [activeStudentTab, activeTab, classroomStudentTabs, isParentView]);
 
   const allItems = useMemo(
     () =>
@@ -1435,24 +1405,13 @@ export default function MessagesScreen() {
     ],
     [allDms, allSupervisedDms, contacts, searchQuery],
   );
-  const filteredClassroomChannels = useMemo(
-    () =>
-      activeStudentTab === 'all'
-        ? classroomChannels
-        : classroomChannels.filter((channel) =>
-            (channel.student_profiles ?? []).some(
-              (student) => student.name === activeStudentTab,
-            ),
-          ),
-    [activeStudentTab, classroomChannels],
-  );
 
   const rawData: ListRow[] =
     activeTab === 'all'
       ? allItems.filter((channel) => matchesConversationSearch(channel, searchQuery))
       : activeTab === 'dms'
         ? dmsData
-        : filteredClassroomChannels.filter((channel) =>
+        : classroomChannels.filter((channel) =>
             matchesConversationSearch(channel, searchQuery),
           );
 
@@ -1869,80 +1828,14 @@ export default function MessagesScreen() {
         })}
       </View>
 
-      <View style={{ padding: 12 }}>
-        <TextInput
-          value={searchQuery}
-          onChangeText={(value) =>
-            setSearchByTab((previous) => ({ ...previous, [activeTab]: value }))
-          }
-          placeholder={
-            activeTab === 'dms'
-              ? 'Search parents, tutors and conversations'
-              : activeTab === 'channels'
-                ? 'Search classrooms and participants'
-                : 'Search conversations and participants'
-          }
-          accessibilityLabel={
-            activeTab === 'dms'
-              ? 'Search direct messages'
-              : activeTab === 'channels'
-                ? 'Search classrooms'
-                : 'Search all conversations'
-          }
-          placeholderTextColor={colors.textMuted}
-          autoCorrect={false}
-          style={{
-            color: colors.text,
-            backgroundColor: colors.inputBg,
-            padding: 12,
-            borderRadius: 10,
-          }}
-        />
-        {activeTab === 'dms' && contactsError ? (
-          <TouchableOpacity onPress={() => void refetchContacts()}>
-            <Text style={{ color: colors.textMuted, padding: 8 }}>
-              Contacts unavailable. Tap to retry.
-            </Text>
-          </TouchableOpacity>
-        ) : null}
-      </View>
-
-      {activeTab === 'channels' && isParentView && hasClassroomStudentTabs ? (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={s.subTabScroll}
-          contentContainerStyle={s.subTabContent}
-        >
-          {classroomStudentTabs.map((tab) => {
-            const isActive = activeStudentTab === tab.key;
-            return (
-              <TouchableOpacity
-                key={tab.key}
-                style={[s.subTab, isActive && s.subTabActive]}
-                onPress={() => setActiveStudentTab(tab.key)}
-                activeOpacity={0.8}
-              >
-                <Text
-                  style={[
-                    s.subTabText,
-                    isActive && s.subTabTextActive,
-                    tab.key !== 'all'
-                      ? {
-                          color: themeTextColor(
-                            tab.themeKey,
-                            isActive ? colors.teal : colors.textMuted,
-                          ),
-                        }
-                      : null,
-                  ]}
-                >
-                  {tab.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
+      {activeTab === 'dms' && contactsError ? (
+        <TouchableOpacity onPress={() => void refetchContacts()}>
+          <Text
+            style={{ color: colors.textMuted, paddingHorizontal: 20, paddingTop: 10 }}
+          >
+            Contacts unavailable. Tap to retry.
+          </Text>
+        </TouchableOpacity>
       ) : null}
 
       {isLoading || refreshing ? (
@@ -1952,38 +1845,73 @@ export default function MessagesScreen() {
         !channels &&
         !listedChannels ? (
         <QueryError onRetry={onRefresh} />
-      ) : isEmpty ? (
-        <View style={s.emptyWrap}>
-          <View style={[s.emptyIcon, { backgroundColor: colors.inputBg }]}>
-            <emptyConfig.icon size={32} color={colors.textMuted} />
-          </View>
-          <Text style={[s.emptyTitle, { color: colors.text }]}>{emptyConfig.title}</Text>
-          <Text style={[s.emptyDesc, { color: colors.textMuted }]}>
-            {emptyConfig.desc}
-          </Text>
-        </View>
       ) : (
-        <FlatList
-          data={data}
-          keyExtractor={(item) => ('_type' in item ? item.id : item.id)}
-          contentContainerStyle={s.listContent}
-          onScrollBeginDrag={closeOpenSwipe}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
-              tintColor={colors.teal}
-            />
-          }
-          ItemSeparatorComponent={() => (
-            <View style={s.separator}>
-              <View style={[s.separatorLine, { backgroundColor: colors.border }]} />
-            </View>
-          )}
-          renderItem={renderItem}
-        />
+        // Soft fade as the list replaces the loading skeleton.
+        <Animated.View style={s.listWrap} entering={FadeIn.duration(220)}>
+          <FlatList
+            ref={pullSearch.listRef}
+            data={isEmpty ? [] : data}
+            keyExtractor={(item) => ('_type' in item ? item.id : item.id)}
+            contentContainerStyle={[
+              s.listContent,
+              { minHeight: pullSearch.contentMinHeight },
+            ]}
+            onLayout={pullSearch.onListLayout}
+            contentOffset={pullSearch.initialContentOffset}
+            snapToOffsets={pullSearch.snapToOffsets}
+            snapToEnd={false}
+            decelerationRate="normal"
+            ListHeaderComponent={
+              <View style={s.listSearch}>
+                <ConversationSearchBar
+                  value={searchQuery}
+                  onChangeText={setSearchQuery}
+                  onFocusChange={setSearchFocused}
+                  onCancel={() => {
+                    hideSearchAfterCancel.current = true;
+                  }}
+                  colors={colors}
+                  accessibilityLabel={
+                    activeTab === 'dms'
+                      ? 'Search parents, tutors and direct messages'
+                      : activeTab === 'channels'
+                        ? 'Search classrooms and participants'
+                        : 'Search conversations and participants'
+                  }
+                />
+              </View>
+            }
+            ListEmptyComponent={
+              <View style={s.emptyWrap}>
+                <View style={[s.emptyIcon, { backgroundColor: colors.inputBg }]}>
+                  <emptyConfig.icon size={32} color={colors.textMuted} />
+                </View>
+                <Text style={[s.emptyTitle, { color: colors.text }]}>
+                  {emptyConfig.title}
+                </Text>
+                <Text style={[s.emptyDesc, { color: colors.textMuted }]}>
+                  {emptyConfig.desc}
+                </Text>
+              </View>
+            }
+            onScrollBeginDrag={closeOpenSwipe}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={onRefresh}
+                tintColor={colors.teal}
+              />
+            }
+            ItemSeparatorComponent={() => (
+              <View style={s.separator}>
+                <View style={[s.separatorLine, { backgroundColor: colors.border }]} />
+              </View>
+            )}
+            renderItem={renderItem}
+          />
+        </Animated.View>
       )}
     </SafeAreaView>
   );

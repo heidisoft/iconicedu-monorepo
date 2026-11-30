@@ -87,8 +87,15 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 - [ ] "Today" / "Yesterday" / absolute date timestamps display correctly
 - [ ] Unread count badge disappears after opening the channel
 - [ ] Pull-to-refresh updates the list
+- [ ] Search is hidden on open with no flash — the list starts at the first conversation; pulling the list down reveals it below the tabs, and pulling further still refreshes (iOS and Android)
+- [ ] Releasing halfway snaps the bar fully open or closed; a quick fling up from the top scrolls normally
+- [ ] While typing — including when nothing matches — the bar stays put; the text stays when switching tabs
+- [ ] × clears the text; Cancel clears it, closes the keyboard and tucks the bar away; dragging the list also closes the keyboard
+- [ ] Short lists and the empty state can still pull the search into view
 - [ ] Staff: All shows only classrooms you belong to or have posted in, and DMs with at least one message; Classrooms still lists every classroom
 - [ ] Staff: Direct Messages lists parents and tutors by name only — no "Unnamed contact" rows, and someone still in onboarding doesn't appear until they finish
+
+- [ ] Parent: Classrooms lists every class in one list, with no per-child tabs above it
 
 ### 4.2 Supervised DMs Tab (Guardian only)
 
