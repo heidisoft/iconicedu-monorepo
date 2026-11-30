@@ -29,6 +29,7 @@ import Animated, {
   useAnimatedStyle,
   interpolate,
   Extrapolation,
+  FadeIn,
   type SharedValue,
 } from 'react-native-reanimated';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -288,6 +289,10 @@ function buildFallbackParticipantProfilesFromStudents(
 
 /** Space kept above the first row; the search tucks away above it. */
 const SEARCH_RESTING_GAP = 14;
+const SEARCH_TOP_PADDING = 12;
+/** Fixed so the list can open scrolled past the search on its first frame. */
+const SEARCH_FIELD_HEIGHT = 40;
+const SEARCH_HIDE_OFFSET = SEARCH_TOP_PADDING + SEARCH_FIELD_HEIGHT;
 
 function makeStyles(C: AppColors) {
   return StyleSheet.create({
@@ -366,14 +371,15 @@ function makeStyles(C: AppColors) {
     subTabText: { fontSize: 14, fontWeight: '600', color: C.textMuted },
     subTabTextActive: { color: C.teal },
 
+    listWrap: { flex: 1 },
     listContent: {
       flexGrow: 1,
       paddingBottom: 16,
     },
     listSearch: {
+      height: SEARCH_HIDE_OFFSET + SEARCH_RESTING_GAP,
       paddingHorizontal: 12,
-      paddingTop: 12,
-      paddingBottom: SEARCH_RESTING_GAP,
+      paddingTop: SEARCH_TOP_PADDING,
     },
     itemOuter: {
       marginHorizontal: 0,
@@ -1256,7 +1262,7 @@ export default function MessagesScreen() {
   const [searchFocused, setSearchFocused] = useState(false);
   const pullSearch = usePullToRevealSearch<ListRow>({
     keepVisible: searchFocused || searchQuery.length > 0,
-    restingGap: SEARCH_RESTING_GAP,
+    hideOffset: SEARCH_HIDE_OFFSET,
   });
   const { hide: hideSearch } = pullSearch;
   const hideSearchAfterCancel = useRef(false);
@@ -1945,67 +1951,72 @@ export default function MessagesScreen() {
         !listedChannels ? (
         <QueryError onRetry={onRefresh} />
       ) : (
-        <FlatList
-          ref={pullSearch.listRef}
-          data={isEmpty ? [] : data}
-          keyExtractor={(item) => ('_type' in item ? item.id : item.id)}
-          contentContainerStyle={[
-            s.listContent,
-            { minHeight: pullSearch.contentMinHeight },
-          ]}
-          onLayout={pullSearch.onListLayout}
-          onScrollEndDrag={pullSearch.onScrollEndDrag}
-          onMomentumScrollEnd={pullSearch.onMomentumScrollEnd}
-          ListHeaderComponent={
-            <View style={s.listSearch} onLayout={pullSearch.onHeaderLayout}>
-              <ConversationSearchBar
-                value={searchQuery}
-                onChangeText={setSearchQuery}
-                onFocusChange={setSearchFocused}
-                onCancel={() => {
-                  hideSearchAfterCancel.current = true;
-                }}
-                colors={colors}
-                accessibilityLabel={
-                  activeTab === 'dms'
-                    ? 'Search parents, tutors and direct messages'
-                    : activeTab === 'channels'
-                      ? 'Search classrooms and participants'
-                      : 'Search conversations and participants'
-                }
-              />
-            </View>
-          }
-          ListEmptyComponent={
-            <View style={s.emptyWrap}>
-              <View style={[s.emptyIcon, { backgroundColor: colors.inputBg }]}>
-                <emptyConfig.icon size={32} color={colors.textMuted} />
+        // Soft fade as the list replaces the loading skeleton.
+        <Animated.View style={s.listWrap} entering={FadeIn.duration(220)}>
+          <FlatList
+            ref={pullSearch.listRef}
+            data={isEmpty ? [] : data}
+            keyExtractor={(item) => ('_type' in item ? item.id : item.id)}
+            contentContainerStyle={[
+              s.listContent,
+              { minHeight: pullSearch.contentMinHeight },
+            ]}
+            onLayout={pullSearch.onListLayout}
+            contentOffset={pullSearch.initialContentOffset}
+            snapToOffsets={pullSearch.snapToOffsets}
+            snapToEnd={false}
+            decelerationRate="normal"
+            ListHeaderComponent={
+              <View style={s.listSearch}>
+                <ConversationSearchBar
+                  value={searchQuery}
+                  onChangeText={setSearchQuery}
+                  onFocusChange={setSearchFocused}
+                  onCancel={() => {
+                    hideSearchAfterCancel.current = true;
+                  }}
+                  colors={colors}
+                  accessibilityLabel={
+                    activeTab === 'dms'
+                      ? 'Search parents, tutors and direct messages'
+                      : activeTab === 'channels'
+                        ? 'Search classrooms and participants'
+                        : 'Search conversations and participants'
+                  }
+                />
               </View>
-              <Text style={[s.emptyTitle, { color: colors.text }]}>
-                {emptyConfig.title}
-              </Text>
-              <Text style={[s.emptyDesc, { color: colors.textMuted }]}>
-                {emptyConfig.desc}
-              </Text>
-            </View>
-          }
-          onScrollBeginDrag={closeOpenSwipe}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={onRefresh}
-              tintColor={colors.teal}
-            />
-          }
-          ItemSeparatorComponent={() => (
-            <View style={s.separator}>
-              <View style={[s.separatorLine, { backgroundColor: colors.border }]} />
-            </View>
-          )}
-          renderItem={renderItem}
-        />
+            }
+            ListEmptyComponent={
+              <View style={s.emptyWrap}>
+                <View style={[s.emptyIcon, { backgroundColor: colors.inputBg }]}>
+                  <emptyConfig.icon size={32} color={colors.textMuted} />
+                </View>
+                <Text style={[s.emptyTitle, { color: colors.text }]}>
+                  {emptyConfig.title}
+                </Text>
+                <Text style={[s.emptyDesc, { color: colors.textMuted }]}>
+                  {emptyConfig.desc}
+                </Text>
+              </View>
+            }
+            onScrollBeginDrag={closeOpenSwipe}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={onRefresh}
+                tintColor={colors.teal}
+              />
+            }
+            ItemSeparatorComponent={() => (
+              <View style={s.separator}>
+                <View style={[s.separatorLine, { backgroundColor: colors.border }]} />
+              </View>
+            )}
+            renderItem={renderItem}
+          />
+        </Animated.View>
       )}
     </SafeAreaView>
   );

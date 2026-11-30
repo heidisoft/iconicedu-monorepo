@@ -63,6 +63,7 @@ export function ConversationSearchBar({
           autoCorrect={false}
           clearButtonMode="never"
           underlineColorAndroid="transparent"
+          maxFontSizeMultiplier={1.4}
           style={[styles.input, { color: colors.text }]}
         />
         {value.length > 0 ? (
@@ -83,7 +84,12 @@ export function ConversationSearchBar({
           accessibilityLabel="Cancel search"
           hitSlop={8}
         >
-          <Text style={[styles.cancel, { color: colors.action }]}>Cancel</Text>
+          <Text
+            maxFontSizeMultiplier={1.4}
+            style={[styles.cancel, { color: colors.action }]}
+          >
+            Cancel
+          </Text>
         </Pressable>
       ) : null}
     </View>
@@ -97,12 +103,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    minHeight: 40,
+    // Fixed: the messages list scrolls exactly this far to tuck the search away.
+    height: 40,
     paddingHorizontal: 12,
     borderRadius: 10,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  // Explicit vertical padding: Android's default TextInput padding clips text.
-  input: { flex: 1, fontSize: 16, paddingVertical: 8, paddingHorizontal: 0 },
+  // No vertical padding: Android's default TextInput padding clips text in a fixed height.
+  input: {
+    flex: 1,
+    alignSelf: 'stretch',
+    fontSize: 16,
+    paddingVertical: 0,
+    paddingHorizontal: 0,
+    textAlignVertical: 'center',
+  },
   cancel: { fontSize: 16, fontWeight: '600' },
 });

@@ -87,7 +87,7 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 - [ ] "Today" / "Yesterday" / absolute date timestamps display correctly
 - [ ] Unread count badge disappears after opening the channel
 - [ ] Pull-to-refresh updates the list
-- [ ] Search is hidden on open; pulling the list down reveals it below the tabs, and pulling further still refreshes (iOS and Android)
+- [ ] Search is hidden on open with no flash — the list starts at the first conversation; pulling the list down reveals it below the tabs, and pulling further still refreshes (iOS and Android)
 - [ ] Releasing halfway snaps the bar fully open or closed; a quick fling up from the top scrolls normally
 - [ ] While typing — including when nothing matches — the bar stays put; the text stays when switching tabs
 - [ ] × clears the text; Cancel clears it, closes the keyboard and tucks the bar away; dragging the list also closes the keyboard

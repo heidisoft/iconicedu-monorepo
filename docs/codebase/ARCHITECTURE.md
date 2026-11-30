@@ -236,7 +236,9 @@ Messages tabs keep the full lists. Other roles' lists are unchanged.
 The mobile Messages screen has one search bar (`ConversationSearchBar`, themed
 with `AppColors` like the list) at the top of the conversation list, below the tabs. It is
 scrolled out of view until the person pulls the list down
-(`usePullToRevealSearch`); pulling further still refreshes. It stays on screen
+(`usePullToRevealSearch`); pulling further still refreshes. The search area has a
+fixed height so the list opens already scrolled to the first conversation (initial
+`contentOffset`, no flash), and native `snapToOffsets` settles a half-way pull. It stays on screen
 while focused or holding text, and the "no results" state renders inside the list
 so the field never unmounts mid-search. The search text stays as the person
 switches tabs; Cancel clears it, closes the keyboard and tucks the bar away.

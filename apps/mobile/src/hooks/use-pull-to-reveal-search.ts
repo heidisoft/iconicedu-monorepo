@@ -1,103 +1,66 @@
 import { useCallback, useRef, useState } from 'react';
-import type {
-  FlatList,
-  LayoutChangeEvent,
-  NativeScrollEvent,
-  NativeSyntheticEvent,
-} from 'react-native';
-
-/** Releases faster than this keep scrolling, so they snap on momentum end. */
-const FLING_VELOCITY = 0.2;
+import { useWindowDimensions, type FlatList, type LayoutChangeEvent } from 'react-native';
 
 /**
- * Where the list should settle when a scroll ends inside the search header:
- * fully shown (0) or tucked away (the header's height). Outside the header,
- * or while pulling to refresh (negative offset), leave the list where it is.
- */
-export function resolveSearchSnapOffset(offsetY: number, headerHeight: number) {
-  if (headerHeight <= 0 || offsetY <= 0 || offsetY >= headerHeight) return null;
-  return offsetY < headerHeight / 2 ? 0 : headerHeight;
-}
-
-/**
- * Chat-app style search that sits at the top of a list, scrolled out of view
- * until the person pulls the list down. Pulling further still triggers the
- * list's pull-to-refresh. Pass `keepVisible` while there is search text or the
- * field is focused so the list never tucks the search away mid-search.
+ * Chat-app style search at the top of a list: the list opens already scrolled
+ * to its first row, with the search tucked just above it, and the person pulls
+ * down to reveal it. Pulling further still triggers pull-to-refresh.
+ *
+ * `hideOffset` is the fixed height that scrolls out of view, so the list can
+ * start at that position on its very first frame (no flash of the search).
+ * Native snapping settles a half-way release open or closed with the
+ * platform's own scroll physics. While `keepVisible` (focused or holding
+ * text), snapping is off and the search is never tucked away.
  */
 export function usePullToRevealSearch<T>({
   keepVisible,
-  restingGap = 0,
+  hideOffset,
 }: {
   keepVisible: boolean;
-  /** Bottom padding of the header that stays on screen as the gap above the first row. */
-  restingGap?: number;
+  hideOffset: number;
 }) {
   const listRef = useRef<FlatList<T>>(null);
-  const headerHeight = useRef(0);
+  const { height: windowHeight } = useWindowDimensions();
   const [listHeight, setListHeight] = useState(0);
-  const [searchHeight, setSearchHeight] = useState(0);
   const keepVisibleRef = useRef(keepVisible);
   keepVisibleRef.current = keepVisible;
 
-  const hide = useCallback((animated = true) => {
-    if (keepVisibleRef.current || headerHeight.current <= 0) return;
-    listRef.current?.scrollToOffset({ offset: headerHeight.current, animated });
-  }, []);
+  const hide = useCallback(
+    (animated = true) => {
+      if (keepVisibleRef.current) return;
+      listRef.current?.scrollToOffset({ offset: hideOffset, animated });
+    },
+    [hideOffset],
+  );
 
   const reveal = useCallback(() => {
     listRef.current?.scrollToOffset({ offset: 0, animated: true });
   }, []);
 
-  // The header lays out each time the list mounts: start with it tucked away.
-  const onHeaderLayout = useCallback(
-    (event: LayoutChangeEvent) => {
-      const height = Math.max(
-        0,
-        Math.round(event.nativeEvent.layout.height) - restingGap,
-      );
-      headerHeight.current = height;
-      setSearchHeight(height);
-      // Wait a frame so the content is tall enough to scroll that far.
-      requestAnimationFrame(() => hide(false));
-    },
-    [hide, restingGap],
-  );
+  // Fixed for the list's lifetime: changing contentOffset later makes iOS jump.
+  const initialContentOffset = useRef({ x: 0, y: hideOffset }).current;
 
   const onListLayout = useCallback((event: LayoutChangeEvent) => {
     setListHeight(Math.round(event.nativeEvent.layout.height));
+    // Remounted mid-search (e.g. after a refresh): keep the search in view.
+    if (keepVisibleRef.current) {
+      listRef.current?.scrollToOffset({ offset: 0, animated: false });
+    }
   }, []);
-
-  const snap = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const target = resolveSearchSnapOffset(
-      event.nativeEvent.contentOffset.y,
-      headerHeight.current,
-    );
-    if (target === null) return;
-    if (target > 0 && keepVisibleRef.current) return;
-    listRef.current?.scrollToOffset({ offset: target, animated: true });
-  }, []);
-
-  // A fling carries on after the finger lifts; settle when its momentum ends.
-  const onScrollEndDrag = useCallback(
-    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      if (Math.abs(event.nativeEvent.velocity?.y ?? 0) > FLING_VELOCITY) return;
-      snap(event);
-    },
-    [snap],
-  );
-
-  // A short list still needs room to scroll the search out of view.
-  const contentMinHeight = listHeight > 0 ? listHeight + searchHeight : undefined;
 
   return {
     listRef,
     hide,
     reveal,
-    onHeaderLayout,
     onListLayout,
-    contentMinHeight,
-    onScrollEndDrag,
-    onMomentumScrollEnd: snap,
+    /** Start below the search; pass as the list's `contentOffset`. */
+    initialContentOffset,
+    /**
+     * Even a short list must scroll far enough to tuck the search away. Before
+     * the list is measured, the window height stands in so the very first
+     * frame can already start below the search.
+     */
+    contentMinHeight: (listHeight || windowHeight) + hideOffset,
+    snapToOffsets: keepVisible ? undefined : [0, hideOffset],
   };
 }
