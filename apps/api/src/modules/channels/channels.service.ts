@@ -462,18 +462,30 @@ export class ChannelsService {
     for (let offset = 0; ; offset += 200) {
       const { data: candidates, error: candidateError } = await service
         .from('profiles')
-        .select('id, kind, display_name, first_name, last_name')
+        // Only people who finished onboarding: a role picked mid-signup creates a
+        // nameless profile that nobody can usefully message yet.
+        .select(
+          'id, kind, display_name, first_name, last_name, account:accounts!profiles_account_id_fkey!inner(id)',
+        )
         .eq('org_id', input.orgId)
         .in('kind', kinds)
         .neq('id', input.profileId)
         .is('deleted_at', null)
+        .not('account.onboarding_completed_at', 'is', null)
+        .is('account.deleted_at', null)
         .order('id')
         .range(offset, offset + 199);
       if (candidateError) throw new InternalServerErrorException(candidateError.message);
+      const named = (candidates ?? []).flatMap((candidate) => {
+        const name =
+          candidate.display_name?.trim() ||
+          [candidate.first_name, candidate.last_name].filter(Boolean).join(' ').trim();
+        return name ? [{ ...candidate, name }] : [];
+      });
       // Bound concurrent policy checks to avoid one network round-trip per contact in series.
-      for (let start = 0; start < (candidates?.length ?? 0); start += 10) {
+      for (let start = 0; start < named.length; start += 10) {
         const eligible = await Promise.all(
-          (candidates ?? [])
+          named
             .slice(start, start + 10)
             .map(async (candidate): Promise<DirectMessageContact | null> => {
               if (!staff) {
@@ -494,13 +506,7 @@ export class ChannelsService {
               return {
                 id: candidate.id,
                 kind: candidate.kind as DirectMessageContact['kind'],
-                name:
-                  candidate.display_name?.trim() ||
-                  [candidate.first_name, candidate.last_name]
-                    .filter(Boolean)
-                    .join(' ')
-                    .trim() ||
-                  'Unnamed contact',
+                name: candidate.name,
               };
             }),
         );

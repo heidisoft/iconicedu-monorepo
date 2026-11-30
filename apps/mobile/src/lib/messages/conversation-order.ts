@@ -55,3 +55,20 @@ export function filterEligibleDirectMessages(
       ),
   );
 }
+
+/**
+ * Staff can reach every classroom and every parent or tutor, so their All list
+ * keeps only what they take part in: classrooms they belong to or posted in,
+ * and DMs where a message has been sent. Everyone else sees their list as is.
+ */
+export function filterEngagedConversations(
+  conversations: ChannelListItem[],
+  profileKind: string | null,
+): ChannelListItem[] {
+  if (profileKind !== 'staff') return conversations;
+  return conversations.filter((conversation) =>
+    conversation.is_learning_space
+      ? conversation.viewer_engaged !== false
+      : conversation.kind !== 'dm' || !!conversation.last_message_at,
+  );
+}

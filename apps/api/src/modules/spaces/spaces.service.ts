@@ -5,6 +5,8 @@ import {
 } from '@nestjs/common';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 
+const STAFF_ENGAGEMENT_PAGE_SIZE = 1000;
+
 function resolveMessageUiThemeKey(uiDefaults: unknown): 'classic' | 'feed' | null {
   if (!uiDefaults || typeof uiDefaults !== 'object' || Array.isArray(uiDefaults)) {
     return null;
@@ -131,6 +133,7 @@ export class SpacesService {
           .select(
             `
             learning_space_id,
+            profile_id,
             profile:profiles!profile_id(display_name, first_name, last_name, kind, ui_theme_key)
             `,
           )
@@ -170,6 +173,22 @@ export class SpacesService {
         ];
     if (readError) throw new InternalServerErrorException(readError.message);
     if (threadReadError) throw new InternalServerErrorException(threadReadError.message);
+    // Staff see every classroom; mark the ones they actually take part in.
+    const engagedChannelIds = viewer.staff
+      ? await this.staffEngagedChannelIds(supabase, {
+          orgId,
+          accountId: viewer.accountId,
+          channelIds,
+          participantRows: participantRows ?? [],
+          channelIdBySpaceId: new Map(
+            (data ?? []).flatMap((row) => {
+              const spaceId = (row.space as { id?: string | null } | null)?.id;
+              const channelId = (row.channel as { id?: string | null } | null)?.id;
+              return spaceId && channelId ? [[spaceId, channelId] as const] : [];
+            }),
+          ),
+        })
+      : null;
 
     const readStateByChannelId = new Map(
       (readStateRows ?? []).map((row) => [
@@ -294,6 +313,7 @@ export class SpacesService {
           description: space.subject ?? null,
           kind: 'channel',
           is_learning_space: true,
+          viewer_engaged: engagedChannelIds?.has(channel.id) ?? true,
           updated_at: channel.updated_at,
           unread_count: Math.max(0, readStateByChannelId.get(channel.id) ?? 0),
           thread_unread_count: Math.max(0, threadUnreadByChannelId.get(channel.id) ?? 0),
@@ -312,6 +332,56 @@ export class SpacesService {
             : [],
         };
       });
+  }
+
+  /** Classrooms a staff member belongs to or has posted in (messages or thread replies). */
+  private async staffEngagedChannelIds(
+    supabase: ReturnType<typeof createSupabaseSessionClient>,
+    input: {
+      orgId: string;
+      accountId: string;
+      channelIds: string[];
+      participantRows: Array<{ learning_space_id: unknown; profile_id?: unknown }>;
+      channelIdBySpaceId: Map<string, string>;
+    },
+  ): Promise<Set<string>> {
+    const engaged = new Set<string>();
+    if (!input.channelIds.length) return engaged;
+    const { data: ownProfiles, error: profileError } = await supabase
+      .from('profiles')
+      .select('id')
+      .eq('org_id', input.orgId)
+      .eq('account_id', input.accountId)
+      .is('deleted_at', null);
+    if (profileError) throw new InternalServerErrorException(profileError.message);
+    const ownProfileIds = (ownProfiles ?? []).map((profile) => profile.id as string);
+    if (!ownProfileIds.length) return engaged;
+    const own = new Set(ownProfileIds);
+    for (const row of input.participantRows) {
+      const channelId = input.channelIdBySpaceId.get(row.learning_space_id as string);
+      if (channelId && own.has(row.profile_id as string)) engaged.add(channelId);
+    }
+    const remaining = input.channelIds.filter((id) => !engaged.has(id));
+    // Bounded batches keep the channel filter inside URL limits. Each round only
+    // asks about classrooms not yet found, so heavy posters don't page every message.
+    for (let start = 0; start < remaining.length; start += 100) {
+      let unknown = remaining.slice(start, start + 100);
+      while (unknown.length) {
+        const { data: posted, error } = await supabase
+          .from('messages')
+          .select('channel_id')
+          .eq('org_id', input.orgId)
+          .in('channel_id', unknown)
+          .in('sender_profile_id', ownProfileIds)
+          .is('deleted_at', null)
+          .limit(STAFF_ENGAGEMENT_PAGE_SIZE);
+        if (error) throw new InternalServerErrorException(error.message);
+        for (const row of posted ?? []) engaged.add(row.channel_id as string);
+        if (!posted || posted.length < STAFF_ENGAGEMENT_PAGE_SIZE) break;
+        unknown = unknown.filter((id) => !engaged.has(id));
+      }
+    }
+    return engaged;
   }
 
   async participants(accessToken: string, orgId: string, spaceId: string) {

@@ -7,6 +7,7 @@ import { queryKeys } from '@/lib/api/query-keys';
 import {
   compareConversations,
   filterEligibleDirectMessages,
+  filterEngagedConversations,
   matchesConversationSearch,
 } from '@/lib/messages/conversation-order';
 import React, { useState, useMemo, useCallback, useRef } from 'react';
@@ -1391,8 +1392,11 @@ export default function MessagesScreen() {
 
   const allItems = useMemo(
     () =>
-      [...allDms, ...allSupervisedDms, ...allMessageChannels].sort(compareConversations),
-    [allDms, allSupervisedDms, allMessageChannels],
+      filterEngagedConversations(
+        [...allDms, ...allSupervisedDms, ...allMessageChannels],
+        profileKind,
+      ).sort(compareConversations),
+    [allDms, allSupervisedDms, allMessageChannels, profileKind],
   );
 
   // DMs tab: regular DMs followed by a "Supervised Inboxes" section when applicable
@@ -1586,7 +1590,10 @@ export default function MessagesScreen() {
     all: {
       icon: MessageSquare,
       title: searchQuery.trim() ? 'No matching conversations' : 'No messages yet',
-      desc: 'Your conversations will appear here',
+      desc:
+        profileKind === 'staff'
+          ? 'Classrooms you belong to or post in, and people you message, appear here. Find every classroom in Classrooms and every parent and tutor in Direct Messages.'
+          : 'Your conversations will appear here',
     },
     dms: {
       icon: MessageSquare,

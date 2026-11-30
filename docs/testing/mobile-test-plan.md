@@ -87,6 +87,8 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 - [ ] "Today" / "Yesterday" / absolute date timestamps display correctly
 - [ ] Unread count badge disappears after opening the channel
 - [ ] Pull-to-refresh updates the list
+- [ ] Staff: All shows only classrooms you belong to or have posted in, and DMs with at least one message; Classrooms still lists every classroom
+- [ ] Staff: Direct Messages lists parents and tutors by name only — no "Unnamed contact" rows, and someone still in onboarding doesn't appear until they finish
 
 ### 4.2 Supervised DMs Tab (Guardian only)
 
