@@ -117,7 +117,11 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 - [ ] Text message sends successfully and appears in the list
 - [ ] Pending indicator shows while the message is in flight
 - [ ] Failed-send state is shown on network error
-- [ ] File attachment picker opens and allows file selection
+- [ ] Composer layout: audience avatar on the left (classrooms and channels only), paperclip inside the field on the right, send button only once there is text or an attachment; no quick-emoji button
+- [ ] Audience avatar is colour-coded — Everyone (leaf), Staff (periwinkle), Parents (peach), Tutors (lime), Students (pink); a person shows initials, several show "+N"
+- [ ] Tapping the avatar opens "Who can see this message?": Everyone and whole groups pick and close; Staff and people tick without closing; Done closes; a private pick shows "Visible only to … and you" above the field
+- [ ] No audience avatar in DMs, thread replies, quote replies or while editing
+- [ ] File attachment picker opens from the paperclip and allows file selection
 - [ ] Single file upload completes and renders in message list
 - [ ] Multiple file upload completes
 - [ ] Typing indicator is broadcast to the other participant while typing
