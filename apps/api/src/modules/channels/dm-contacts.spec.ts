@@ -6,7 +6,13 @@ jest.mock('@iconicedu/api/lib/supabase/service');
 jest.mock('@iconicedu/api/lib/supabase/session');
 const orgId = '00000000-0000-4000-8000-000000000001';
 const profileId = '00000000-0000-4000-8000-000000000002';
-const candidate = (id: string, kind: string) => ({ id, kind, display_name: id });
+const candidate = (
+  id: string,
+  kind: string,
+  name: Partial<Record<'display_name' | 'first_name' | 'last_name', string | null>> = {
+    display_name: id,
+  },
+) => ({ id, kind, display_name: null, first_name: null, last_name: null, ...name });
 function setup(
   kind: string,
   candidates: ReturnType<typeof candidate>[],
@@ -25,7 +31,7 @@ function setup(
   );
   const from = jest.fn((table: string) => {
     const chain: Record<string, jest.Mock> = {};
-    for (const method of ['select', 'eq', 'is', 'in', 'neq', 'order', 'limit'])
+    for (const method of ['select', 'eq', 'is', 'in', 'neq', 'not', 'order', 'limit'])
       chain[method] = jest.fn(() => chain);
     chain.maybeSingle = jest.fn(async () => ({
       data:
@@ -64,6 +70,35 @@ it('staff can discover all parents and tutors without a class check', async () =
   expect(chains.at(-1)?.in).toHaveBeenCalledWith('kind', ['guardian', 'educator']);
   expect(chains.at(-1)?.eq).toHaveBeenCalledWith('org_id', orgId);
   expect(chains.at(-1)?.is).toHaveBeenCalledWith('deleted_at', null);
+});
+it('leaves out unfinished signups and nameless profiles', async () => {
+  const { service, rpc, chains } = setup('staff', [
+    candidate('parent', 'guardian'),
+    candidate('first-last', 'educator', { first_name: 'Ada', last_name: 'Lovelace' }),
+    candidate('nameless', 'guardian', { display_name: '  ', first_name: null }),
+  ]);
+  expect(await service.getDirectMessageContacts('token', { orgId, profileId })).toEqual([
+    { id: 'first-last', kind: 'educator', name: 'Ada Lovelace' },
+    { id: 'parent', kind: 'guardian', name: 'parent' },
+  ]);
+  const directory = chains.at(-1)!;
+  expect(directory.select.mock.calls[0][0]).toContain('!inner');
+  expect(directory.not).toHaveBeenCalledWith(
+    'account.onboarding_completed_at',
+    'is',
+    null,
+  );
+  expect(directory.is).toHaveBeenCalledWith('account.deleted_at', null);
+  expect(rpc).not.toHaveBeenCalled();
+});
+it('skips the class check for nameless profiles', async () => {
+  const { service, rpc } = setup('educator', [
+    candidate('nameless', 'guardian', { display_name: null }),
+  ]);
+  expect(await service.getDirectMessageContacts('token', { orgId, profileId })).toEqual(
+    [],
+  );
+  expect(rpc).not.toHaveBeenCalled();
 });
 it('tutors only discover parents with an active class', async () => {
   const { service, chains } = setup('educator', [

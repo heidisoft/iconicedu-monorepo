@@ -431,6 +431,50 @@ describe('MessageInput audience selection', () => {
       'parent-1',
     ]);
   });
+  it('colour-codes the audience options and the trigger', async () => {
+    const user = userEvent.setup();
+    const parent = createParticipant({ ids: { id: 'parent-1' } });
+    const tutor = createParticipant({ kind: 'educator', ids: { id: 'tutor-1' } });
+    const self = createParticipant({ kind: 'staff', ids: { id: 'staff-1' } });
+    render(
+      <MessageInput
+        onSend={vi.fn()}
+        participants={[self, parent, tutor]}
+        audienceParticipants={[self, parent, tutor]}
+        currentUserId="staff-1"
+      />,
+    );
+    const trigger = screen.getByRole('button', { name: /Message audience:/i });
+    expect(trigger.querySelector('[data-audience-tone]')).toHaveAttribute(
+      'data-audience-tone',
+      'everyone',
+    );
+
+    await user.click(trigger);
+    const tones = (name: string | RegExp, role = 'menuitem') =>
+      screen
+        .getByRole(role, { name })
+        .querySelector('[data-audience-tone]')
+        ?.getAttribute('data-audience-tone');
+    expect(tones('Everyone in this channel')).toBe('everyone');
+    expect(tones('Parent')).toBe('parent');
+    expect(tones('Tutor')).toBe('tutor');
+    expect(
+      screen
+        .getAllByRole('menuitemcheckbox')
+        .map((item) =>
+          item.querySelector('[data-audience-tone]')?.getAttribute('data-audience-tone'),
+        )
+        .sort(),
+    ).toEqual(['parent', 'tutor']);
+
+    await user.click(screen.getByRole('menuitem', { name: 'Parent' }));
+    expect(
+      screen
+        .getByRole('button', { name: /Message audience:/i })
+        .querySelector('[data-audience-tone]'),
+    ).toHaveAttribute('data-audience-tone', 'parent');
+  });
   it('sends the resolved parent audience and resets to everyone', async () => {
     const user = userEvent.setup();
     const onSend = vi.fn().mockResolvedValue(undefined);

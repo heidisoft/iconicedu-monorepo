@@ -199,3 +199,55 @@ export function getMessageAudienceGroupOptions(
       ids: members.map((member) => member.id),
     }));
 }
+
+/**
+ * Colour family for an audience choice, shared by web and mobile so the same
+ * audience always reads the same way. Each app maps a tone to its own theme
+ * tokens (never raw hex here).
+ */
+export type MessageAudienceTone = 'everyone' | 'staff' | 'parent' | 'tutor' | 'student';
+
+/** The tone for a person, from their profile kind. */
+export function getMessageAudienceTone(
+  kind: string | null | undefined,
+): MessageAudienceTone {
+  const role = resolveMessageAudienceRole(kind);
+  return role === 'other' ? 'everyone' : role;
+}
+
+/** The tone for a whole-group option ("Parents", "Tutors", "Students"). */
+export function getMessageAudienceGroupTone(
+  key: MessageAudienceGroupOption['key'],
+): MessageAudienceTone {
+  return key === 'parents' ? 'parent' : key === 'tutors' ? 'tutor' : 'student';
+}
+
+/** "Parent", "Tutor", "Student" or "Staff" for a profile kind; null when unknown. */
+export function getMessageAudienceRoleLabel(
+  kind: string | null | undefined,
+): string | null {
+  switch (resolveMessageAudienceRole(kind)) {
+    case 'parent':
+      return 'Parent';
+    case 'tutor':
+      return 'Tutor';
+    case 'student':
+      return 'Student';
+    case 'staff':
+      return 'Staff';
+    default:
+      return null;
+  }
+}
+
+/** Up to two initials for an avatar circle ("Alex Parent" → "AP", "Sam" → "S"). */
+export function getMessageAudienceInitials(name: string | null | undefined): string {
+  const words = (name ?? '').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return '?';
+  const first = words[0]!;
+  const last = words.length > 1 ? words[words.length - 1]! : '';
+  return (
+    Array.from(first)[0]!.toLocaleUpperCase() +
+    (last ? Array.from(last)[0]!.toLocaleUpperCase() : '')
+  );
+}

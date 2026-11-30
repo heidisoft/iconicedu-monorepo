@@ -55,6 +55,11 @@ export type ChannelListItem = {
   is_supervised?: boolean;
   supervised_child_name?: string | null;
   is_learning_space?: boolean;
+  /**
+   * Classrooms only, set for staff: false when they neither belong to the
+   * classroom nor have posted in it. Everyone else only receives their own.
+   */
+  viewer_engaged?: boolean;
   is_support?: boolean;
 };
 

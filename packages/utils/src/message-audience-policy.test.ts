@@ -3,6 +3,10 @@ import {
   canAddressPrivately,
   canInitiateRestrictedMessage,
   getMessageAudienceGroupOptions,
+  getMessageAudienceGroupTone,
+  getMessageAudienceInitials,
+  getMessageAudienceRoleLabel,
+  getMessageAudienceTone,
   groupMessageAudienceCandidates,
   isExactAudienceSelection,
   isOutsideMessageAudience,
@@ -219,5 +223,38 @@ describe('getMessageAudienceGroupOptions', () => {
     expect(getMessageAudienceGroupOptions(groups).map((option) => option.label)).toEqual([
       'Tutor',
     ]);
+  });
+});
+
+describe('audience avatar helpers', () => {
+  it.each([
+    ['staff', 'staff', 'Staff'],
+    ['educator', 'tutor', 'Tutor'],
+    ['guardian', 'parent', 'Parent'],
+    ['child', 'student', 'Student'],
+    [null, 'everyone', null],
+    ['system', 'everyone', null],
+  ])('%s → %s tone, %s label', (kind, tone, label) => {
+    expect(getMessageAudienceTone(kind)).toBe(tone);
+    expect(getMessageAudienceRoleLabel(kind)).toBe(label);
+  });
+
+  it.each([
+    ['parents', 'parent'],
+    ['tutors', 'tutor'],
+    ['students', 'student'],
+  ] as const)('%s group uses the %s tone', (key, tone) => {
+    expect(getMessageAudienceGroupTone(key)).toBe(tone);
+  });
+
+  it.each([
+    ['Alex Parent', 'AP'],
+    ['  sam  ', 'S'],
+    ['Mary Jane Watson', 'MW'],
+    ['élodie durand', 'ÉD'],
+    ['', '?'],
+    [null, '?'],
+  ])('initials for %p are %p', (name, initials) => {
+    expect(getMessageAudienceInitials(name)).toBe(initials);
   });
 });

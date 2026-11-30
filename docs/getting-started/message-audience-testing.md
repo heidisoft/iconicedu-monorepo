@@ -102,7 +102,7 @@ maestro test \
   .maestro/message-audiences.yaml
 ```
 
-This smoke flow can run under any channel member account. It opens the folded audience chip and sends to the **Parents** and **Tutors** groups. Run the web multi-persona suite for authoritative cross-user privacy checks because one Maestro device holds one signed-in persona.
+This smoke flow can run under any channel member account. It opens the composer's audience avatar list and sends to the **Parents** and **Tutors** groups. Run the web multi-persona suite for authoritative cross-user privacy checks because one Maestro device holds one signed-in persona.
 
 ## Manual web and mobile parity matrix
 

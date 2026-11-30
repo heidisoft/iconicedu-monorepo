@@ -10,7 +10,6 @@ import {
   Image as RNImage,
   ScrollView,
   Keyboard,
-  LayoutAnimation,
   Platform,
   Alert,
 } from 'react-native';
@@ -20,15 +19,14 @@ import type { AudioStatus } from 'expo-audio';
 import { useTheme } from '@/providers/theme-provider';
 import type { AppColors } from '@/lib/theme';
 import type { MessageMentionVM, MessageVM } from '@iconicedu/shared-types';
-import { EmojiPicker } from './emoji-picker';
 import { AttachmentSheet, type AttachmentPayload } from './attachment-sheet';
 import { AiRefineSheet } from './ai-refine-sheet';
 import { AiSuggestedReplies } from './ai-suggested-replies';
 import { ScheduleDateTimePicker } from './schedule-date-time-picker';
 import { getDeviceTimezone } from '@/lib/messages/schedule-send';
 import {
-  ThumbsUp,
-  Plus,
+  Paperclip,
+  Lock,
   ArrowUp,
   X,
   FileText,
@@ -42,8 +40,6 @@ import {
   Bold,
   Italic,
   Check,
-  ChevronDown,
-  ChevronLeft,
 } from 'lucide-react-native';
 import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
 import { useAiAssistEligibility } from '@/hooks/use-ai-assist-eligibility';
@@ -68,9 +64,15 @@ import {
 import type { MessageAudienceParticipant } from './message-visibility';
 import {
   getMessageAudienceGroupOptions,
+  getMessageAudienceGroupTone,
+  getMessageAudienceInitials,
+  getMessageAudienceTone,
   groupMessageAudienceCandidates,
   isExactAudienceSelection,
+  type MessageAudienceTone,
 } from '@iconicedu/utils';
+import { AudienceAvatar, type AudienceAvatarContent } from './audience-avatar';
+import { MessageAudienceSheet } from './message-audience-sheet';
 
 // Minimum non-whitespace characters typed before "Refine with AI" appears —
 // picked within the 10-20 char range called out in issue #264 so the
@@ -473,18 +475,6 @@ function makeStyles(C: AppColors, bottomInset: number, keyboardVisible: boolean)
       borderTopColor: C.border,
     },
 
-    // "+" attachment button — left of pill
-    addBtn: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
-      backgroundColor: C.card,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: C.border,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-
     // Pill input row
     pill: {
       flex: 1,
@@ -510,14 +500,11 @@ function makeStyles(C: AppColors, bottomInset: number, keyboardVisible: boolean)
       textAlignVertical: 'top',
     },
 
-    // Emoji button — right of pill (replaces send when input is empty)
-    emojiBtn: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
-      backgroundColor: C.card,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: C.border,
+    // Attachment button — inside the pill, right edge
+    attachBtn: {
+      marginLeft: 8,
+      width: 28,
+      height: 28,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -545,7 +532,7 @@ function makeStyles(C: AppColors, bottomInset: number, keyboardVisible: boolean)
       justifyContent: 'center',
     },
 
-    // Edit mode: Save / Cancel buttons replace the send/emoji button
+    // Edit mode: Save / Cancel buttons replace the send button
     editCancelBtn: {
       height: 40,
       paddingHorizontal: 14,
@@ -609,52 +596,22 @@ function makeStyles(C: AppColors, bottomInset: number, keyboardVisible: boolean)
       gap: 8,
     },
     mentionItemLabel: { fontSize: 15, color: C.text, fontWeight: '500' },
-    audienceBar: {
+    audienceSummaryRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 14,
+      paddingVertical: 6,
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: C.border,
       backgroundColor: C.bg,
-      paddingVertical: 8,
     },
-    audienceContent: { paddingHorizontal: 12, gap: 6, alignItems: 'center' },
-    audienceLabel: { color: C.textMuted, fontSize: 12, fontWeight: '600' },
-    audienceHint: {
-      color: C.textMuted,
-      fontSize: 11,
-      paddingHorizontal: 12,
-      paddingTop: 4,
-    },
-    audienceChip: {
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: C.border,
-      borderRadius: 999,
-      paddingHorizontal: 10,
-      paddingVertical: 6,
-      backgroundColor: C.card,
-    },
-    audienceChipActive: { backgroundColor: C.actionSubtle, borderColor: C.action },
-    audienceChipRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-    audienceChipIcon: { paddingHorizontal: 6 },
-    audienceChipText: { color: C.text, fontSize: 12, fontWeight: '600' },
-    audienceChipRole: { color: C.textMuted, fontSize: 11, fontWeight: '500' },
+    audienceSummaryText: { flex: 1, minWidth: 0 },
+    audienceHint: { color: C.textMuted, fontSize: 12 },
   });
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
-
-function getAudienceRoleLabel(role: string | null): string | null {
-  switch (role) {
-    case 'guardian':
-      return 'Parent';
-    case 'educator':
-      return 'Tutor';
-    case 'child':
-      return 'Student';
-    case 'staff':
-      return 'Staff';
-    default:
-      return null;
-  }
-}
 
 export const MessageInput: React.FC<MessageInputProps> = ({
   onSend,
@@ -687,19 +644,10 @@ export const MessageInput: React.FC<MessageInputProps> = ({
 }) => {
   const [text, setText] = useState('');
   const [audienceProfileIds, setAudienceProfileIds] = useState<string[]>([]);
-  // The picker starts as a single chip showing the current audience; tapping it
-  // reveals the group and person options.
+  // The composer shows one colour-coded audience avatar; tapping it opens the
+  // "Who can see this message?" list.
   const [isAudienceExpanded, setIsAudienceExpanded] = useState(false);
-  const setAudienceExpanded = useCallback((expanded: boolean) => {
-    LayoutAnimation.configureNext(
-      LayoutAnimation.create(
-        180,
-        LayoutAnimation.Types.easeInEaseOut,
-        LayoutAnimation.Properties.opacity,
-      ),
-    );
-    setIsAudienceExpanded(expanded);
-  }, []);
+  const setAudienceExpanded = setIsAudienceExpanded;
   // A private message only reaches its audience (a thread reply inherits the
   // parent's), so only suggest people in it.
   const mentionAudienceIds = audienceProfileIds.length
@@ -715,7 +663,6 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   const [inputKey, setInputKey] = useState(0);
   const [sending, setSending] = useState(false);
   const sendProgress = useRef(new Animated.Value(0)).current;
-  const [emojiPickerVisible, setEmojiPickerVisible] = useState(false);
   const [attachmentSheetVisible, setAttachmentSheetVisible] = useState(false);
   const [pendingAttachments, setPendingAttachments] = useState<AttachmentPayload[]>([]);
   const [schedulePickerVisible, setSchedulePickerVisible] = useState(false);
@@ -1216,14 +1163,6 @@ export const MessageInput: React.FC<MessageInputProps> = ({
     [onTypingChange, onTypingStop, enableDrafts, isEditing, draft],
   );
 
-  const handleEmojiSelect = useCallback(
-    async (emoji: string) => {
-      setEmojiPickerVisible(false);
-      await runSendProgress(() => Promise.resolve(onSend(emoji)));
-    },
-    [onSend, runSendProgress],
-  );
-
   // ── AI-assist (issue #264) ────────────────────────────────────────────────
 
   const handleRefineReplace = useCallback(
@@ -1349,6 +1288,39 @@ export const MessageInput: React.FC<MessageInputProps> = ({
       : selectedAudienceParts.length > 1
         ? `${selectedAudienceParts[0]} +${selectedAudienceParts.length - 1}`
         : (selectedAudienceParts[0] ?? 'Everyone');
+  // What the composer's audience avatar shows: an icon for Everyone, Staff or a
+  // whole group, otherwise the first person's initials with a "+N" badge.
+  const firstSelectedPerson = audienceGroups.namedPeople.find((person) =>
+    audienceProfileIds.includes(person.id),
+  );
+  const audienceAvatar: {
+    tone: MessageAudienceTone;
+    content: AudienceAvatarContent;
+    extraCount: number;
+  } = !audienceProfileIds.length
+    ? { tone: 'everyone', content: { kind: 'everyone' }, extraCount: 0 }
+    : selectedAudienceGroup
+      ? {
+          tone: getMessageAudienceGroupTone(selectedAudienceGroup.key),
+          content: { kind: 'group' },
+          extraCount: 0,
+        }
+      : staffSelected
+        ? {
+            tone: 'staff',
+            content: { kind: 'staff' },
+            extraCount: selectedAudienceParts.length - 1,
+          }
+        : {
+            tone: getMessageAudienceTone(firstSelectedPerson?.participant.role),
+            content: {
+              kind: 'initials',
+              initials: getMessageAudienceInitials(firstSelectedPerson?.participant.name),
+            },
+            extraCount: Math.max(0, selectedAudienceParts.length - 1),
+          };
+  const showAudienceAvatar =
+    hasAudienceOptions && !replyTo && !quoteReplyTo && !isEditing;
   const toggleAudienceIds = (ids: string[]) =>
     setAudienceProfileIds((current) =>
       ids.every((id) => current.includes(id))
@@ -1369,124 +1341,31 @@ export const MessageInput: React.FC<MessageInputProps> = ({
 
   return (
     <>
-      {hasAudienceOptions && !replyTo && !quoteReplyTo && (
-        <View style={s.audienceBar} testID="message-audience-picker">
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={s.audienceContent}
-          >
-            <Text style={s.audienceLabel}>To:</Text>
-            {!isAudienceExpanded ? (
-              <TouchableOpacity
-                style={[s.audienceChip, s.audienceChipRow, s.audienceChipActive]}
-                onPress={() => setAudienceExpanded(true)}
-                accessibilityRole="button"
-                accessibilityState={{ expanded: false }}
-                accessibilityLabel={`Audience: ${currentAudienceLabel}. Show audience options`}
-                testID="message-audience-toggle"
-              >
-                <Text style={s.audienceChipText}>{currentAudienceLabel}</Text>
-                <ChevronDown size={14} color={colors.textMuted} />
-              </TouchableOpacity>
-            ) : (
-              <>
-                <TouchableOpacity
-                  style={[s.audienceChip, s.audienceChipIcon]}
-                  onPress={() => setAudienceExpanded(false)}
-                  accessibilityRole="button"
-                  accessibilityState={{ expanded: true }}
-                  accessibilityLabel="Hide audience options"
-                  testID="message-audience-collapse"
-                >
-                  <ChevronLeft size={14} color={colors.textMuted} />
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[
-                    s.audienceChip,
-                    !audienceProfileIds.length && s.audienceChipActive,
-                  ]}
-                  onPress={() => {
-                    setAudienceProfileIds([]);
-                    setAudienceExpanded(false);
-                  }}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: !audienceProfileIds.length }}
-                  accessibilityLabel="Message audience Everyone"
-                >
-                  <Text style={s.audienceChipText}>Everyone</Text>
-                </TouchableOpacity>
-                {audienceGroups.staffIds.length ? (
-                  <TouchableOpacity
-                    style={[s.audienceChip, staffSelected && s.audienceChipActive]}
-                    onPress={() => toggleAudienceIds(audienceGroups.staffIds)}
-                    accessibilityRole="checkbox"
-                    accessibilityState={{
-                      checked: staffSelected,
-                      selected: staffSelected,
-                    }}
-                    accessibilityLabel="Message audience Staff"
-                    accessibilityHint="Alert the staff team"
-                  >
-                    <Text style={s.audienceChipText}>Staff</Text>
-                  </TouchableOpacity>
-                ) : null}
-                {audienceGroupOptions.map((option) => {
-                  const active = isExactAudienceSelection(audienceProfileIds, option.ids);
-                  return (
-                    <TouchableOpacity
-                      key={option.key}
-                      style={[s.audienceChip, active && s.audienceChipActive]}
-                      onPress={() => {
-                        setAudienceProfileIds(option.ids);
-                        setAudienceExpanded(false);
-                      }}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: active }}
-                      accessibilityLabel={`Message audience ${option.label}`}
-                    >
-                      <Text style={s.audienceChipText}>{option.label}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-                {/* Specific people toggle independently, like the web checkboxes, so the options stay open. */}
-                {audienceGroups.namedPeople.map(({ participant }) => {
-                  const selected = audienceProfileIds.includes(participant.id);
-                  const roleLabel = getAudienceRoleLabel(participant.role);
-                  return (
-                    <TouchableOpacity
-                      key={`person:${participant.id}`}
-                      style={[s.audienceChip, selected && s.audienceChipActive]}
-                      onPress={() => toggleAudienceIds([participant.id])}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: selected, selected }}
-                      accessibilityLabel={`Message audience ${participant.name}`}
-                      accessibilityHint={roleLabel ?? undefined}
-                    >
-                      <Text style={s.audienceChipText}>
-                        {participant.name}
-                        {roleLabel ? (
-                          <Text style={s.audienceChipRole}>{` · ${roleLabel}`}</Text>
-                        ) : null}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </>
-            )}
-          </ScrollView>
-          {audienceSummaryNames.length ? (
-            <Text style={s.audienceHint} testID="message-audience-summary">
+      {showAudienceAvatar && audienceSummaryNames.length ? (
+        <TouchableOpacity
+          style={s.audienceSummaryRow}
+          onPress={() => setAudienceExpanded(true)}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityHint="Change who can see this message"
+        >
+          <Lock size={12} color={colors.textMuted} />
+          <View style={s.audienceSummaryText}>
+            <Text
+              style={s.audienceHint}
+              numberOfLines={1}
+              testID="message-audience-summary"
+            >
               {`Visible only to ${audienceSummaryNames.join(', ')} and you`}
             </Text>
-          ) : null}
-          {includesSelectedStudent ? (
-            <Text style={s.audienceHint} testID="message-audience-guardian-hint">
-              Their parent is included automatically
-            </Text>
-          ) : null}
-        </View>
-      )}
+            {includesSelectedStudent ? (
+              <Text style={s.audienceHint} testID="message-audience-guardian-hint">
+                Their parent is included automatically
+              </Text>
+            ) : null}
+          </View>
+        </TouchableOpacity>
+      ) : null}
       {/* Reply preview banner — either a thread reply or a quote reply (mutually exclusive) */}
       {(quoteReplyTo ?? replyTo) && (
         <View style={s.replyPreview}>
@@ -1759,22 +1638,27 @@ export const MessageInput: React.FC<MessageInputProps> = ({
       )}
 
       <View style={s.bar}>
-        {/* + Attachment button — shows spinner while an upload is in flight; hidden while editing */}
-        {!isEditing && (
+        {/* Audience avatar — who can see this message; opens the audience list */}
+        {showAudienceAvatar ? (
           <TouchableOpacity
-            style={s.addBtn}
-            disabled={disabled || uploading}
+            onPress={() => setAudienceExpanded(true)}
+            disabled={disabled}
             activeOpacity={0.7}
-            onPress={() => setAttachmentSheetVisible(true)}
-            accessibilityLabel="Add attachment"
+            accessibilityRole="button"
+            accessibilityState={{ expanded: isAudienceExpanded }}
+            accessibilityLabel={`Audience: ${currentAudienceLabel}. Show audience options`}
+            testID="message-audience-toggle"
           >
-            {uploading ? (
-              <ActivityIndicator size="small" color={colors.teal} />
-            ) : (
-              <Plus size={22} color={colors.textMuted} />
-            )}
+            <View testID="message-audience-picker">
+              <AudienceAvatar
+                tone={audienceAvatar.tone}
+                content={audienceAvatar.content}
+                extraCount={audienceAvatar.extraCount}
+                colors={colors}
+              />
+            </View>
           </TouchableOpacity>
-        )}
+        ) : null}
 
         {/* List formatting toolbar — bullet / numbered list authoring */}
         {enableMessageListFormatting && (
@@ -1828,9 +1712,26 @@ export const MessageInput: React.FC<MessageInputProps> = ({
               <Sparkles size={16} color={colors.teal} />
             </TouchableOpacity>
           )}
+          {/* Attachments live inside the field (photos, files, voice); hidden while editing */}
+          {!isEditing && (
+            <TouchableOpacity
+              style={s.attachBtn}
+              disabled={disabled || uploading}
+              activeOpacity={0.7}
+              onPress={() => setAttachmentSheetVisible(true)}
+              hitSlop={{ top: 8, bottom: 8, left: 6, right: 8 }}
+              accessibilityLabel="Add attachment"
+            >
+              {uploading ? (
+                <ActivityIndicator size="small" color={colors.teal} />
+              ) : (
+                <Paperclip size={20} color={colors.textMuted} />
+              )}
+            </TouchableOpacity>
+          )}
         </View>
 
-        {/* Right action area: Save/Cancel while editing; send/emoji otherwise */}
+        {/* Right action area: Save/Cancel while editing; send once there is something to send */}
         {isEditing ? (
           <>
             <TouchableOpacity
@@ -1881,24 +1782,31 @@ export const MessageInput: React.FC<MessageInputProps> = ({
               </View>
             )}
           </TouchableOpacity>
-        ) : (
-          <TouchableOpacity
-            style={s.emojiBtn}
-            disabled={disabled}
-            activeOpacity={0.7}
-            onPress={() => setEmojiPickerVisible(true)}
-            accessibilityLabel="Open emoji picker"
-          >
-            <ThumbsUp size={20} color={colors.teal} />
-          </TouchableOpacity>
-        )}
+        ) : null}
       </View>
 
-      <EmojiPicker
-        visible={emojiPickerVisible}
-        onClose={() => setEmojiPickerVisible(false)}
-        onEmojiSelect={handleEmojiSelect}
-      />
+      {showAudienceAvatar ? (
+        <MessageAudienceSheet
+          visible={isAudienceExpanded}
+          onClose={() => setAudienceExpanded(false)}
+          colors={colors}
+          selectedIds={audienceProfileIds}
+          staffIds={audienceGroups.staffIds}
+          staffSelected={staffSelected}
+          groupOptions={audienceGroupOptions}
+          people={audienceGroups.namedPeople.map((person) => person.participant)}
+          onSelectEveryone={() => {
+            setAudienceProfileIds([]);
+            setAudienceExpanded(false);
+          }}
+          onToggleStaff={() => toggleAudienceIds(audienceGroups.staffIds)}
+          onSelectGroup={(ids) => {
+            setAudienceProfileIds(ids);
+            setAudienceExpanded(false);
+          }}
+          onTogglePerson={(id) => toggleAudienceIds([id])}
+        />
+      ) : null}
 
       <AttachmentSheet
         visible={attachmentSheetVisible}

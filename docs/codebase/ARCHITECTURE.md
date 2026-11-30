@@ -220,12 +220,28 @@ Meeting quality-event reads go through the authenticated API, which requires an 
 The mobile Direct Messages tab reads eligible contacts from the authenticated
 `GET /channels/dm-contacts` API. The API verifies profile ownership (including the
 existing family-view authorization), tenant scope, and staff permissions before
-reading the directory. Staff can discover non-deleted parent and tutor profiles;
-tutors and parents discover each other only while the existing
+reading the directory. The directory only lists people who finished onboarding
+and have a name: picking a role mid-signup creates a nameless profile, which stays
+out of the list until onboarding completes. Staff can discover those parent and
+tutor profiles; tutors and parents discover each other only while the existing
 `tutor_contact_has_active_class` policy connects them. This policy includes all
 linked children and keeps a contact eligible while any shared class remains active.
 
-All three mobile Messages tabs offer search and retain their own search text.
+Staff can open every classroom, so `GET /spaces/channels` marks each classroom with
+`viewer_engaged` for staff: true when one of their profiles is a participant or has
+posted a message or thread reply there. The mobile All tab shows staff only engaged
+classrooms and DMs that have at least one message; the Classrooms and Direct
+Messages tabs keep the full lists. Other roles' lists are unchanged.
+
+The mobile Messages screen has one search bar (`ConversationSearchBar`, themed
+with `AppColors` like the list) at the top of the conversation list, below the tabs. It is
+scrolled out of view until the person pulls the list down
+(`usePullToRevealSearch`); pulling further still refreshes. The search area has a
+fixed height so the list opens already scrolled to the first conversation (initial
+`contentOffset`, no flash), and native `snapToOffsets` settles a half-way pull. It stays on screen
+while focused or holding text, and the "no results" state renders inside the list
+so the field never unmounts mid-search. The search text stays as the person
+switches tabs; Cancel clears it, closes the keyboard and tucks the bar away.
 Search matches conversation/classroom titles, descriptions, student and participant
 names; Direct Messages also searches eligible contacts. The DM tab keeps existing
 conversations above contacts without a conversation, and orders conversations by

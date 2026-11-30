@@ -6,9 +6,10 @@ name: Channel member message audiences
 - openLink: ${CLASSROOM_DEEP_LINK}
 - assertVisible:
     id: message-audience-picker
-- assertVisible: 'Everyone'
 - tapOn:
     id: message-audience-toggle
+- assertVisible: 'Who can see this message\?'
+- assertVisible: 'Everyone'
 - tapOn: 'Parents?'
 - tapOn:
     id: message-input

@@ -114,9 +114,14 @@ import { generateClientMessageId } from './client-message-id';
 import { isMessageSendRejectedError } from './message-send-rejected-error';
 import {
   getMessageAudienceGroupOptions,
+  getMessageAudienceGroupTone,
+  getMessageAudienceInitials,
+  getMessageAudienceTone,
   groupMessageAudienceCandidates,
   isExactAudienceSelection,
+  type MessageAudienceTone,
 } from '@iconicedu/utils';
+import { AudienceAvatar, type AudienceAvatarContent } from './audience-avatar';
 
 function getAudienceRoleTag(kind: string | null | undefined): string {
   switch (kind) {
@@ -1671,13 +1676,45 @@ export function MessageInput({
         ? Array.from(new Set([...current, id]))
         : current.filter((currentId) => currentId !== id),
     );
+  // Same colour-coded avatar as the mobile composer: an icon for Everyone,
+  // Staff or a whole group, otherwise the first person's initials.
+  const firstSelectedPerson = audienceGroups.namedPeople.find((person) =>
+    audienceProfileIds.includes(person.id),
+  );
+  const audienceTrigger: { tone: MessageAudienceTone; content: AudienceAvatarContent } =
+    !audienceProfileIds.length
+      ? { tone: 'everyone', content: { kind: 'everyone' } }
+      : selectedAudienceGroup
+        ? {
+            tone: getMessageAudienceGroupTone(selectedAudienceGroup.key),
+            content: { kind: 'group' },
+          }
+        : staffSelected
+          ? { tone: 'staff', content: { kind: 'staff' } }
+          : {
+              tone: getMessageAudienceTone(firstSelectedPerson?.kind),
+              content: {
+                kind: 'initials',
+                initials: getMessageAudienceInitials(
+                  firstSelectedPerson?.participant.profile.displayName,
+                ),
+              },
+            };
   const renderPersonOption = (person: (typeof audienceGroups.namedPeople)[number]) => (
     <DropdownMenuCheckboxItem
       key={person.id}
       checked={audienceProfileIds.includes(person.id)}
       onSelect={(event) => event.preventDefault()}
       onCheckedChange={(checked) => togglePersonAudience(person.id, checked === true)}
+      className="gap-2"
     >
+      <AudienceAvatar
+        tone={getMessageAudienceTone(person.kind)}
+        content={{
+          kind: 'initials',
+          initials: getMessageAudienceInitials(person.participant.profile.displayName),
+        }}
+      />
       <span className="truncate">{person.participant.profile.displayName}</span>
       <span className="ml-auto pl-2 text-[10px] uppercase text-muted-foreground">
         {getAudienceRoleTag(person.kind)}
@@ -1711,6 +1748,11 @@ export function MessageInput({
                   className="h-7 max-w-full gap-1.5 rounded-full px-2.5 text-xs"
                   aria-label={`Message audience: ${audienceButtonLabel}`}
                 >
+                  <AudienceAvatar
+                    tone={audienceTrigger.tone}
+                    content={audienceTrigger.content}
+                    className="-ml-1.5 size-5 text-[9px]"
+                  />
                   {audienceProfileIds.length ? (
                     <LockKeyhole className="h-3.5 w-3.5" aria-hidden="true" />
                   ) : null}
@@ -1722,7 +1764,11 @@ export function MessageInput({
                 className="max-h-96 w-72 overflow-y-auto"
               >
                 <DropdownMenuLabel>Who can see this message?</DropdownMenuLabel>
-                <DropdownMenuItem onSelect={() => setAudienceProfileIds([])}>
+                <DropdownMenuItem
+                  className="gap-2"
+                  onSelect={() => setAudienceProfileIds([])}
+                >
+                  <AudienceAvatar tone="everyone" content={{ kind: 'everyone' }} />
                   Everyone in this channel
                 </DropdownMenuItem>
                 {audienceGroups.staffIds.length ? (
@@ -1736,7 +1782,9 @@ export function MessageInput({
                           : current.filter((id) => !audienceGroups.staffIds.includes(id)),
                       )
                     }
+                    className="gap-2"
                   >
+                    <AudienceAvatar tone="staff" content={{ kind: 'staff' }} />
                     <span className="flex flex-col">
                       <span>Staff</span>
                       <span className="text-[11px] text-muted-foreground">
@@ -1748,8 +1796,13 @@ export function MessageInput({
                 {audienceGroupOptions.map((option) => (
                   <DropdownMenuItem
                     key={option.key}
+                    className="gap-2"
                     onSelect={() => setAudienceProfileIds(option.ids)}
                   >
+                    <AudienceAvatar
+                      tone={getMessageAudienceGroupTone(option.key)}
+                      content={{ kind: 'group' }}
+                    />
                     {option.label}
                   </DropdownMenuItem>
                 ))}

@@ -87,6 +87,15 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 - [ ] "Today" / "Yesterday" / absolute date timestamps display correctly
 - [ ] Unread count badge disappears after opening the channel
 - [ ] Pull-to-refresh updates the list
+- [ ] Search is hidden on open with no flash — the list starts at the first conversation; pulling the list down reveals it below the tabs, and pulling further still refreshes (iOS and Android)
+- [ ] Releasing halfway snaps the bar fully open or closed; a quick fling up from the top scrolls normally
+- [ ] While typing — including when nothing matches — the bar stays put; the text stays when switching tabs
+- [ ] × clears the text; Cancel clears it, closes the keyboard and tucks the bar away; dragging the list also closes the keyboard
+- [ ] Short lists and the empty state can still pull the search into view
+- [ ] Staff: All shows only classrooms you belong to or have posted in, and DMs with at least one message; Classrooms still lists every classroom
+- [ ] Staff: Direct Messages lists parents and tutors by name only — no "Unnamed contact" rows, and someone still in onboarding doesn't appear until they finish
+
+- [ ] Parent: Classrooms lists every class in one list, with no per-child tabs above it
 
 ### 4.2 Supervised DMs Tab (Guardian only)
 
@@ -115,7 +124,11 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 - [ ] Text message sends successfully and appears in the list
 - [ ] Pending indicator shows while the message is in flight
 - [ ] Failed-send state is shown on network error
-- [ ] File attachment picker opens and allows file selection
+- [ ] Composer layout: audience avatar on the left (classrooms and channels only), paperclip inside the field on the right, send button only once there is text or an attachment; no quick-emoji button
+- [ ] Audience avatar is colour-coded — Everyone (leaf), Staff (periwinkle), Parents (peach), Tutors (lime), Students (pink); a person shows initials, several show "+N"
+- [ ] Tapping the avatar opens "Who can see this message?": Everyone and whole groups pick and close; Staff and people tick without closing; Done closes; a private pick shows "Visible only to … and you" above the field
+- [ ] No audience avatar in DMs, thread replies, quote replies or while editing
+- [ ] File attachment picker opens from the paperclip and allows file selection
 - [ ] Single file upload completes and renders in message list
 - [ ] Multiple file upload completes
 - [ ] Typing indicator is broadcast to the other participant while typing
