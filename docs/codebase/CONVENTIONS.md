@@ -109,3 +109,25 @@ right. Center a sheet title between equally sized action areas. Keep section
 Edit actions at the right of their existing heading and the photo Edit action
 below the image. Do not move search-clear controls: they belong inside the
 search field. Use the system-provided action order for native alerts and pickers.
+
+### Option and action sheets
+
+Short option and action lists on mobile (conversation and message actions, the
+message audience picker, attachments) open in the platform's own sheet through
+`<NativeSheet>` (`apps/mobile/src/components/sheets/native-sheet.tsx`). It
+presents the `/sheet` form-sheet route (fit-to-content, system grabber, native
+dimming, drag and spring on iOS and Android) and streams the caller's children
+into it, so state and callbacks stay with the caller. Build the content from
+`option-sheet.tsx`: `SheetHeader`, `OptionRow` with a colour-coded `OptionIcon`
+(theme tones only), `SheetSectionLabel` and `SheetPrimaryButton`. Put long lists in `SheetScrollArea`: react-native-screens
+stretches the first scroll view it finds to the whole form sheet, so the `/sheet`
+route starts with an empty anchor view and the scroll area disables iOS's
+automatic content insets.
+
+Do not hand-roll a transparent `Modal` with a sliding overlay for these lists.
+`<NativeSheet>` cannot open above another React Native `Modal` (the route would
+present behind it), so inside an existing sheet show the choices in place
+instead, as the notification picker does in the conversation info sheet. To
+present something else after a sheet closes (for example the full emoji
+picker), wait for `onDidDismiss`. Component tests render sheet content inline
+through the mock in `apps/mobile/jest.setup.js`.

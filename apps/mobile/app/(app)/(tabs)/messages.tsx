@@ -33,7 +33,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BookOpenCheck,
   MessageSquare,
@@ -65,6 +65,7 @@ import {
   archiveChannel,
   fetchChannels,
   markChannelsReadByIds,
+  markChannelUnread,
   type ChannelListItem,
   type DmParticipant,
 } from '@/lib/api/queries';
@@ -78,7 +79,29 @@ import { profileAvatarColors } from '@/lib/profile-avatar-colors';
 import { useIsFocused } from '@react-navigation/native';
 import { useMessageDraftPreviews } from '@/hooks/use-message-draft';
 import { useHiddenChannels } from '@/hooks/use-hidden-channels';
-import { EyeOff, Eye, ChevronDown, ChevronRight, Archive } from 'lucide-react-native';
+import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
+import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
+import { applyOptimisticChannelManualUnread } from '@/lib/messages/apply-optimistic-channel-read-state';
+import {
+  EyeOff,
+  Eye,
+  ChevronDown,
+  ChevronRight,
+  Archive,
+  MoreHorizontal,
+  Mail,
+  MailOpen,
+} from 'lucide-react-native';
+import {
+  ConversationActionsSheet,
+  type ConversationNotificationTarget,
+} from '@/components/messages/conversation-actions-sheet';
+import {
+  conversationHasUnread,
+  conversationNotificationScope,
+  getConversationActions,
+  type ConversationActionKey,
+} from '@/lib/messages/conversation-actions';
 
 import { AvatarImage } from '@/components/profile/avatar-image';
 type Tab = 'all' | 'dms' | 'channels';
@@ -592,6 +615,8 @@ function makeStyles(C: AppColors) {
     swipeBtnHide: { backgroundColor: '#5090bb' },
     swipeBtnUnhide: { backgroundColor: '#5090bb' },
     swipeBtnArchive: { backgroundColor: '#cc5b52' },
+    swipeBtnMore: { backgroundColor: C.textMuted },
+    swipeBtnRead: { backgroundColor: C.info },
     swipeBtnLabel: {
       fontSize: 11,
       fontWeight: '600',
@@ -788,6 +813,7 @@ function SwipeActions({
   onHide,
   onUnhide,
   onArchive,
+  onMore,
   s,
 }: {
   progress: SharedValue<number>;
@@ -795,6 +821,7 @@ function SwipeActions({
   onHide?: () => void;
   onUnhide?: () => void;
   onArchive?: () => void;
+  onMore?: () => void;
   s: ReturnType<typeof makeStyles>;
 }) {
   const btn1Style = useAnimatedStyle(() => ({
@@ -819,7 +846,8 @@ function SwipeActions({
   }));
 
   // 12px padding each side + 56px per button + 8px gap.
-  const panelWidth = onArchive ? 144 : 80;
+  const buttonCount = 1 + (onArchive ? 1 : 0) + (onMore ? 1 : 0);
+  const panelWidth = 24 + buttonCount * 56 + (buttonCount - 1) * 8;
 
   return (
     <View style={[s.swipeActionsRow, { width: panelWidth }]}>
@@ -850,6 +878,63 @@ function SwipeActions({
           <Text style={s.swipeBtnLabel}>Archive</Text>
         </Animated.View>
       )}
+
+      {!!onMore && (
+        <Animated.View style={[s.swipeBtn, btn2Style]}>
+          <TouchableOpacity
+            style={[s.swipeBtnCircle, s.swipeBtnMore]}
+            onPress={onMore}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel="More conversation actions"
+          >
+            <MoreHorizontal size={20} color="#ffffff" />
+          </TouchableOpacity>
+          <Text style={s.swipeBtnLabel}>More</Text>
+        </Animated.View>
+      )}
+    </View>
+  );
+}
+
+/** Swipe right: flip the conversation between read and unread. */
+function ReadToggleSwipeAction({
+  progress,
+  hasUnread,
+  onPress,
+  s,
+}: {
+  progress: SharedValue<number>;
+  hasUnread: boolean;
+  onPress: () => void;
+  s: ReturnType<typeof makeStyles>;
+}) {
+  const style = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [0, 0.4, 1], [0, 0.6, 1], Extrapolation.CLAMP),
+    transform: [
+      { scale: interpolate(progress.value, [0, 1], [0.4, 1], Extrapolation.CLAMP) },
+      { translateX: interpolate(progress.value, [0, 1], [-24, 0], Extrapolation.CLAMP) },
+    ],
+  }));
+  const label = hasUnread ? 'Read' : 'Unread';
+  return (
+    <View style={[s.swipeActionsRow, { width: 80 }]}>
+      <Animated.View style={[s.swipeBtn, style]}>
+        <TouchableOpacity
+          style={[s.swipeBtnCircle, s.swipeBtnRead]}
+          onPress={onPress}
+          activeOpacity={0.75}
+          accessibilityRole="button"
+          accessibilityLabel={hasUnread ? 'Mark as read' : 'Mark as unread'}
+        >
+          {hasUnread ? (
+            <MailOpen size={20} color="#ffffff" />
+          ) : (
+            <Mail size={20} color="#ffffff" />
+          )}
+        </TouchableOpacity>
+        <Text style={s.swipeBtnLabel}>{label}</Text>
+      </Animated.View>
     </View>
   );
 }
@@ -862,6 +947,8 @@ function ChannelRow({
   onHide,
   onUnhide,
   onArchive,
+  onToggleRead,
+  onOpenActions,
   isHidden = false,
   presenceByProfileId,
   currentProfileName,
@@ -877,6 +964,10 @@ function ChannelRow({
   onHide?: () => void;
   onUnhide?: () => void;
   onArchive?: () => void;
+  /** Swipe right to flip read state; omitted where read state isn't the viewer's. */
+  onToggleRead?: () => void;
+  /** Long-press / "More": the full list of tile actions. */
+  onOpenActions?: () => void;
   isHidden?: boolean;
   presenceByProfileId: Map<string, PresenceDisplayStatus>;
   currentProfileName?: string | null;
@@ -983,10 +1074,23 @@ function ChannelRow({
         onHide={onHide}
         onUnhide={onUnhide}
         onArchive={onArchive}
+        onMore={onOpenActions}
         s={s}
       />
     ),
-    [isHidden, onHide, onUnhide, onArchive, s],
+    [isHidden, onHide, onUnhide, onArchive, onOpenActions, s],
+  );
+  const leftActions = useCallback(
+    (progress: SharedValue<number>) =>
+      onToggleRead ? (
+        <ReadToggleSwipeAction
+          progress={progress}
+          hasUnread={hasUnread}
+          onPress={onToggleRead}
+          s={s}
+        />
+      ) : null,
+    [hasUnread, onToggleRead, s],
   );
   const swipeRef = useRef<SwipeableMethods>(null);
 
@@ -995,12 +1099,25 @@ function ChannelRow({
       <ReanimatedSwipeable
         ref={swipeRef}
         renderRightActions={rightActions}
+        renderLeftActions={onToggleRead ? leftActions : undefined}
         rightThreshold={40}
+        leftThreshold={40}
         overshootRight={false}
+        overshootLeft={false}
         friction={2}
         onSwipeableWillOpen={() => onSwipeWillOpen?.(swipeRef.current)}
       >
-        <Pressable onPress={onPress}>
+        <Pressable
+          onPress={onPress}
+          onLongPress={onOpenActions}
+          delayLongPress={350}
+          accessibilityActions={
+            onOpenActions ? [{ name: 'longpress', label: 'More actions' }] : undefined
+          }
+          onAccessibilityAction={(event) => {
+            if (event.nativeEvent.actionName === 'longpress') onOpenActions?.();
+          }}
+        >
           {({ pressed }) => (
             <View
               style={[
@@ -1573,6 +1690,146 @@ export default function MessagesScreen() {
     visibleData.every((row) => '_type' in row && row._type === 'section-header');
   const isStaffOrAdmin = profileKind === 'staff';
 
+  // ── Tile actions (swipe, long-press, "More") ─────────────────────────────
+  const queryClient = useQueryClient();
+  const enableNotificationConversationControls = useMobileFeatureFlag(
+    mobileFeatureFlagKeys.enableNotificationConversationControls,
+  );
+  const [actionTarget, setActionTarget] = useState<{
+    item: ChannelListItem;
+    isHidden: boolean;
+  } | null>(null);
+  const refetchConversationLists = useCallback(
+    () =>
+      Promise.all([
+        refetchDms(),
+        refetchChannels(),
+        refetchListedChannels(),
+        refetchSupervised(),
+      ]),
+    [refetchDms, refetchChannels, refetchListedChannels, refetchSupervised],
+  );
+  const canArchiveConversation = useCallback(
+    (channel: ChannelListItem) =>
+      isStaffOrAdmin && (channel.kind === 'dm' || Boolean(channel.is_learning_space)),
+    [isStaffOrAdmin],
+  );
+  const confirmArchive = useCallback(
+    (channel: ChannelListItem) => {
+      const isDm = channel.kind === 'dm';
+      Alert.alert(
+        isDm ? 'Archive conversation' : 'Archive class',
+        isDm
+          ? 'Archive this conversation? It will move to read-only history.'
+          : 'Archive this class? Its channel becomes read-only, members are removed, and upcoming reminders are canceled. You can restore it from admin.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Archive',
+            style: 'destructive',
+            onPress: async () => {
+              try {
+                await archiveChannel({ channelId: channel.id, orgId });
+                await refetchConversationLists();
+              } catch {
+                Alert.alert('Error', 'Failed to archive conversation.');
+              }
+            },
+          },
+        ],
+      );
+    },
+    [orgId, refetchConversationLists],
+  );
+  const toggleReadState = useCallback(
+    async (channel: ChannelListItem) => {
+      if (!orgId || !accountId || !myProfileId) return;
+      const identity = {
+        orgId,
+        accountId,
+        profileId: myProfileId,
+        channelId: channel.id,
+      };
+      if (conversationHasUnread(channel)) {
+        try {
+          await markChannelsReadByIds({ ...identity, channelIds: [channel.id] });
+          await refetchConversationLists();
+        } catch {
+          Alert.alert('Unable to mark as read', 'Please try again.');
+        }
+        return;
+      }
+      try {
+        await markChannelUnread(identity);
+        applyOptimisticChannelManualUnread({
+          queryClient,
+          ...identity,
+          profileKind,
+        });
+      } catch {
+        Alert.alert(
+          'Unable to mark as unread',
+          'You can only mark conversations you belong to as unread.',
+        );
+      }
+    },
+    [accountId, myProfileId, orgId, profileKind, queryClient, refetchConversationLists],
+  );
+  const actionTargetActions = useMemo(
+    () =>
+      actionTarget
+        ? getConversationActions({
+            item: actionTarget.item,
+            isHidden: actionTarget.isHidden,
+            canArchive: canArchiveConversation(actionTarget.item),
+            notificationControlsEnabled: Boolean(
+              enableNotificationConversationControls && orgId && myProfileId,
+            ),
+          })
+        : [],
+    [
+      actionTarget,
+      canArchiveConversation,
+      enableNotificationConversationControls,
+      orgId,
+      myProfileId,
+    ],
+  );
+  const actionNotificationTarget = useMemo<ConversationNotificationTarget | null>(
+    () =>
+      actionTarget && orgId && myProfileId
+        ? {
+            orgId,
+            profileId: myProfileId,
+            ...conversationNotificationScope(actionTarget.item),
+          }
+        : null,
+    [actionTarget, orgId, myProfileId],
+  );
+  const handleConversationAction = useCallback(
+    (key: Exclude<ConversationActionKey, 'notifications'>) => {
+      const target = actionTarget;
+      setActionTarget(null);
+      if (!target) return;
+      switch (key) {
+        case 'mark-read':
+        case 'mark-unread':
+          void toggleReadState(target.item);
+          break;
+        case 'hide':
+          hideChannel(target.item.id);
+          break;
+        case 'show':
+          unhideChannel(target.item.id);
+          break;
+        case 'archive':
+          confirmArchive(target.item);
+          break;
+      }
+    },
+    [actionTarget, confirmArchive, hideChannel, toggleReadState, unhideChannel],
+  );
+
   const renderItem = useCallback(
     ({ item }: { item: ListRow }) => {
       if ('_type' in item && item._type === 'contact') {
@@ -1690,38 +1947,25 @@ export default function MessagesScreen() {
             unhideChannel(channel.id);
           }}
           onArchive={
-            isStaffOrAdmin && (isDm || channel.is_learning_space)
+            canArchiveConversation(channel)
               ? () => {
                   closeOpenSwipe();
-                  Alert.alert(
-                    isDm ? 'Archive conversation' : 'Archive class',
-                    isDm
-                      ? 'Archive this conversation? It will move to read-only history.'
-                      : 'Archive this class? Its channel becomes read-only, members are removed, and upcoming reminders are canceled. You can restore it from admin.',
-                    [
-                      { text: 'Cancel', style: 'cancel' },
-                      {
-                        text: 'Archive',
-                        style: 'destructive',
-                        onPress: async () => {
-                          try {
-                            await archiveChannel({ channelId: channel.id, orgId });
-                            await Promise.all([
-                              refetchDms(),
-                              refetchChannels(),
-                              refetchListedChannels(),
-                              refetchSupervised(),
-                            ]);
-                          } catch {
-                            Alert.alert('Error', 'Failed to archive conversation.');
-                          }
-                        },
-                      },
-                    ],
-                  );
+                  confirmArchive(channel);
                 }
               : undefined
           }
+          onToggleRead={
+            channel.is_supervised
+              ? undefined
+              : () => {
+                  closeOpenSwipe();
+                  void toggleReadState(channel);
+                }
+          }
+          onOpenActions={() => {
+            closeOpenSwipe();
+            setActionTarget({ item: channel, isHidden });
+          }}
           onPress={() => {
             router.push({
               pathname,
@@ -1772,14 +2016,11 @@ export default function MessagesScreen() {
       unhideChannel,
       hiddenChannelIds,
       hiddenSectionExpanded,
-      isStaffOrAdmin,
       handleSwipeWillOpen,
       closeOpenSwipe,
-      orgId,
-      refetchDms,
-      refetchChannels,
-      refetchListedChannels,
-      refetchSupervised,
+      canArchiveConversation,
+      confirmArchive,
+      toggleReadState,
     ],
   );
 
@@ -1913,6 +2154,23 @@ export default function MessagesScreen() {
           />
         </Animated.View>
       )}
+      <ConversationActionsSheet
+        visible={actionTarget !== null}
+        title={
+          actionTarget
+            ? actionTarget.item.kind === 'dm'
+              ? (actionTarget.item.participants ?? []).map(participantName).join(', ') ||
+                actionTarget.item.topic ||
+                'Direct message'
+              : (actionTarget.item.topic ?? 'Conversation')
+            : ''
+        }
+        actions={actionTargetActions}
+        notificationTarget={actionNotificationTarget}
+        colors={colors}
+        onAction={handleConversationAction}
+        onClose={() => setActionTarget(null)}
+      />
     </SafeAreaView>
   );
 }

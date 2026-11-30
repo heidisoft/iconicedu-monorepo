@@ -1,11 +1,8 @@
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import {
-  Modal,
   View,
   Text,
   TouchableOpacity,
-  Pressable,
   StyleSheet,
   Share,
   Alert,
@@ -15,6 +12,12 @@ import { MESSAGE_EDIT_WINDOW_MINUTES, type MessageVM } from '@iconicedu/shared-t
 import { useTheme } from '@/providers/theme-provider';
 import type { AppColors } from '@/lib/theme';
 import { EmojiPicker } from './emoji-picker';
+import { NativeSheet } from '@/components/sheets/native-sheet';
+import {
+  OptionIcon,
+  OptionRow,
+  optionSheetStyles,
+} from '@/components/sheets/option-sheet';
 import {
   MessageCircle,
   Bookmark,
@@ -148,24 +151,6 @@ const bubbleStyles = StyleSheet.create({
 
 function makeStyles(C: AppColors) {
   return StyleSheet.create({
-    overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: C.modalOverlay },
-    sheet: {
-      backgroundColor: C.pageBg,
-      borderTopLeftRadius: 32,
-      borderTopRightRadius: 32,
-      paddingBottom: 40,
-    },
-    handle: {
-      width: 36,
-      height: 4,
-      borderRadius: 2,
-      backgroundColor: C.border,
-      alignSelf: 'center',
-      marginTop: 10,
-      marginBottom: 20,
-    },
-
-    // Reaction row
     reactionsRow: {
       flexDirection: 'row',
       paddingHorizontal: 16,
@@ -184,25 +169,6 @@ function makeStyles(C: AppColors) {
       borderColor: C.border,
       alignItems: 'center',
       justifyContent: 'center',
-    },
-    moreTxt: { fontSize: 20, color: C.textMuted, fontWeight: '700', lineHeight: 24 },
-
-    // Action items
-    actionItem: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 14,
-      paddingHorizontal: 20,
-      paddingVertical: 15,
-    },
-    actionIcon: { fontSize: 20, width: 28, textAlign: 'center' },
-    actionLabel: { fontSize: 17, color: C.text },
-    savedLabel: { fontSize: 17, color: C.teal, fontWeight: '600' },
-    destructive: { color: C.red },
-    divider: {
-      height: StyleSheet.hairlineWidth,
-      backgroundColor: C.border,
-      marginHorizontal: 20,
     },
   });
 }
@@ -229,9 +195,9 @@ export const MessageActionsSheet: React.FC<MessageActionsSheetProps> = ({
   onEdit,
 }) => {
   const { colors } = useTheme();
-  const popupInsets = useSafeAreaInsets();
   const s = React.useMemo(() => makeStyles(colors), [colors]);
   const [emojiPickerVisible, setEmojiPickerVisible] = useState(false);
+  const [openingEmojiPicker, setOpeningEmojiPicker] = useState(false);
   const [saved, setSaved] = useState(false);
   const [pinning, setPinning] = useState(false);
   const messageId = message?.ids.id;
@@ -357,153 +323,135 @@ export const MessageActionsSheet: React.FC<MessageActionsSheetProps> = ({
 
   return (
     <>
-      <Modal
-        visible={visible && !emojiPickerVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={onClose}
-        statusBarTranslucent
+      <NativeSheet
+        visible={visible && !openingEmojiPicker && !emojiPickerVisible}
+        onClose={onClose}
+        onDidDismiss={() => {
+          // Present the full picker only once the sheet has fully gone.
+          if (!openingEmojiPicker) return;
+          setOpeningEmojiPicker(false);
+          setEmojiPickerVisible(true);
+        }}
       >
-        <Pressable
-          style={[s.overlay, { paddingTop: popupInsets.top + 16 }]}
-          onPress={onClose}
-        >
-          <Pressable>
-            <View
-              style={[
-                s.sheet,
-                {
-                  paddingBottom: 16 + popupInsets.bottom,
-                  paddingLeft: popupInsets.left,
-                  paddingRight: popupInsets.right,
-                },
-              ]}
+        {/* Quick reactions — hidden in read-only mode */}
+        {!isReadOnly && (
+          <View style={s.reactionsRow}>
+            {QUICK_REACTIONS.map((e) => (
+              <ReactionBubble key={e} emoji={e} onPress={handleReact} colors={colors} />
+            ))}
+            <TouchableOpacity
+              style={s.moreEmojiBtn}
+              onPress={() => setOpeningEmojiPicker(true)}
+              accessibilityRole="button"
+              accessibilityLabel="More reactions"
             >
-              <View style={s.handle} />
+              <SmilePlus size={22} color={colors.textMuted} />
+            </TouchableOpacity>
+          </View>
+        )}
 
-              {/* Facebook Messenger-style animated quick reactions — hidden in read-only mode */}
-              {!isReadOnly && (
-                <View style={s.reactionsRow}>
-                  {QUICK_REACTIONS.map((e) => (
-                    <ReactionBubble
-                      key={e}
-                      emoji={e}
-                      onPress={handleReact}
-                      colors={colors}
-                    />
-                  ))}
-                  <TouchableOpacity
-                    style={s.moreEmojiBtn}
-                    onPress={() => setEmojiPickerVisible(true)}
-                  >
-                    <SmilePlus size={22} color={colors.textMuted} />
-                  </TouchableOpacity>
-                </View>
+        <View style={optionSheetStyles.body}>
+          {!isReadOnly && (
+            <OptionRow
+              leading={
+                <OptionIcon Icon={MessageCircle} tone="periwinkle" colors={colors} />
+              }
+              label="Reply in thread"
+              onPress={handleThread}
+              colors={colors}
+            />
+          )}
+          {!isReadOnly && !!onQuoteReply && (
+            <OptionRow
+              leading={<OptionIcon Icon={Quote} tone="periwinkle" colors={colors} />}
+              label="Quote reply"
+              onPress={handleQuoteReply}
+              colors={colors}
+            />
+          )}
+          {!isReadOnly && !!onMarkUnread && !isOwn && !isChannelUnread && (
+            <OptionRow
+              leading={<OptionIcon Icon={Mail} tone="periwinkle" colors={colors} />}
+              label="Mark unread"
+              onPress={handleMarkUnread}
+              colors={colors}
+            />
+          )}
+          {canEdit && (
+            <OptionRow
+              leading={<OptionIcon Icon={Pencil} tone="lime" colors={colors} />}
+              label="Edit message"
+              onPress={handleEdit}
+              colors={colors}
+            />
+          )}
+          <OptionRow
+            leading={<OptionIcon Icon={Bookmark} tone="peach" colors={colors} />}
+            label={saved ? 'Saved' : 'Save message'}
+            selected={saved}
+            trailing="check"
+            onPress={handleSave}
+            colors={colors}
+          />
+          {!isReadOnly && enablePinning && (
+            <OptionRow
+              leading={
+                <OptionIcon Icon={isPinned ? PinOff : Pin} tone="peach" colors={colors} />
+              }
+              label={
+                pinning
+                  ? isPinned
+                    ? 'Unpinning…'
+                    : 'Pinning…'
+                  : isPinned
+                    ? 'Unpin message'
+                    : 'Pin message'
+              }
+              accessibilityLabel={isPinned ? 'Unpin message' : 'Pin message'}
+              disabled={pinning}
+              onPress={() => {
+                void handleTogglePin();
+              }}
+              colors={colors}
+            />
+          )}
+          {!!textContent && (
+            <>
+              <OptionRow
+                leading={<OptionIcon Icon={Copy} tone="neutral" colors={colors} />}
+                label="Copy text"
+                onPress={handleCopyText}
+                colors={colors}
+              />
+              <OptionRow
+                leading={<OptionIcon Icon={Forward} tone="neutral" colors={colors} />}
+                label="Forward"
+                onPress={handleForward}
+                colors={colors}
+              />
+            </>
+          )}
+          {!isReadOnly && isOwn && (
+            <>
+              {!!onHide && (
+                <OptionRow
+                  leading={<OptionIcon Icon={EyeOff} tone="neutral" colors={colors} />}
+                  label="Hide message"
+                  onPress={handleHide}
+                  colors={colors}
+                />
               )}
-
-              {/* Reply in thread — hidden in read-only mode */}
-              {!isReadOnly && (
-                <TouchableOpacity style={s.actionItem} onPress={handleThread}>
-                  <MessageCircle size={20} color={colors.text} />
-                  <Text style={s.actionLabel}>Reply in thread</Text>
-                </TouchableOpacity>
-              )}
-
-              {/* Quote reply — distinct from "Reply in thread"; feature-flag gated by the caller */}
-              {!isReadOnly && !!onQuoteReply && (
-                <TouchableOpacity style={s.actionItem} onPress={handleQuoteReply}>
-                  <Quote size={20} color={colors.text} />
-                  <Text style={s.actionLabel}>Quote reply</Text>
-                </TouchableOpacity>
-              )}
-
-              {/* Mark unread — hidden for your own messages and once the channel is already unread; feature-flag gated by the caller */}
-              {!isReadOnly && !!onMarkUnread && !isOwn && !isChannelUnread && (
-                <TouchableOpacity style={s.actionItem} onPress={handleMarkUnread}>
-                  <Mail size={20} color={colors.text} />
-                  <Text style={s.actionLabel}>Mark unread</Text>
-                </TouchableOpacity>
-              )}
-
-              {/* Edit — sender's own eligible text message only */}
-              {canEdit && (
-                <TouchableOpacity style={s.actionItem} onPress={handleEdit}>
-                  <Pencil size={20} color={colors.text} />
-                  <Text style={s.actionLabel}>Edit message</Text>
-                </TouchableOpacity>
-              )}
-
-              {/* Save / Unsave */}
-              <TouchableOpacity style={s.actionItem} onPress={handleSave}>
-                <Bookmark size={20} color={saved ? colors.teal : colors.text} />
-                <Text style={saved ? s.savedLabel : s.actionLabel}>
-                  {saved ? 'Saved' : 'Save message'}
-                </Text>
-              </TouchableOpacity>
-
-              {/* Pin / Unpin — hidden in read-only mode */}
-              {!isReadOnly && enablePinning && (
-                <TouchableOpacity
-                  style={s.actionItem}
-                  onPress={() => {
-                    void handleTogglePin();
-                  }}
-                  disabled={pinning}
-                  accessibilityLabel={isPinned ? 'Unpin message' : 'Pin message'}
-                  accessibilityState={{ disabled: pinning }}
-                >
-                  {isPinned ? (
-                    <PinOff size={20} color={colors.teal} />
-                  ) : (
-                    <Pin size={20} color={colors.text} />
-                  )}
-                  <Text style={isPinned ? s.savedLabel : s.actionLabel}>
-                    {pinning
-                      ? isPinned
-                        ? 'Unpinning…'
-                        : 'Pinning…'
-                      : isPinned
-                        ? 'Unpin message'
-                        : 'Pin message'}
-                  </Text>
-                </TouchableOpacity>
-              )}
-
-              {/* Copy text + Forward — text messages only */}
-              {!!textContent && (
-                <>
-                  <View style={s.divider} />
-                  <TouchableOpacity style={s.actionItem} onPress={handleCopyText}>
-                    <Copy size={20} color={colors.text} />
-                    <Text style={s.actionLabel}>Copy text</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity style={s.actionItem} onPress={handleForward}>
-                    <Forward size={20} color={colors.text} />
-                    <Text style={s.actionLabel}>Forward</Text>
-                  </TouchableOpacity>
-                </>
-              )}
-
-              {/* Own message destructive actions — hidden in read-only mode */}
-              {!isReadOnly && isOwn && (
-                <>
-                  <View style={s.divider} />
-                  {!!onHide && (
-                    <TouchableOpacity style={s.actionItem} onPress={handleHide}>
-                      <EyeOff size={20} color={colors.text} />
-                      <Text style={s.actionLabel}>Hide message</Text>
-                    </TouchableOpacity>
-                  )}
-                  <TouchableOpacity style={s.actionItem} onPress={handleDelete}>
-                    <Trash2 size={20} color="#ef4444" />
-                    <Text style={[s.actionLabel, s.destructive]}>Delete message</Text>
-                  </TouchableOpacity>
-                </>
-              )}
-            </View>
-          </Pressable>
-        </Pressable>
-      </Modal>
+              <OptionRow
+                leading={<OptionIcon Icon={Trash2} tone="danger" colors={colors} />}
+                label="Delete message"
+                destructive
+                onPress={handleDelete}
+                colors={colors}
+              />
+            </>
+          )}
+        </View>
+      </NativeSheet>
 
       {/* Full emoji picker sheet */}
       <EmojiPicker
