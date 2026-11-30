@@ -270,8 +270,15 @@ function cleanup, and cron.
 
 Both preview and production credential discovery exclude poolers labelled as read
 replicas. Application connections prefer primary transaction poolers; cron setup
-uses a primary session pooler, falling back to the direct primary host when no
-session pooler is advertised. Explicit `pool_mode` wins over `db_port` metadata.
+uses a primary session pooler. When only a shared Supavisor transaction endpoint
+is advertised, CI derives its session endpoint using the same host and credentials
+on port 5432 instead of 6543, as documented in the
+[Supabase connection guide](https://supabase.com/docs/guides/database/connecting-to-postgres).
+This conversion only applies to Supabase shared-pooler hosts; replica endpoints,
+dedicated PgBouncer endpoints, and custom hosts are never converted. CI fails
+early if no suitable session endpoint is available instead of falling back to a
+potentially IPv6-only direct host. `DIRECT_URL` remains available for schema tooling.
+Explicit `pool_mode` wins over `db_port` metadata.
 Legacy pooler responses without replica metadata remain compatible, but runtime
 writability verification is mandatory.
 
