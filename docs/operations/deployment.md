@@ -277,10 +277,14 @@ writability verification is mandatory.
 
 Cron configuration uses `scripts/configure-supabase-cron.mjs`: libpq must accept a
 read-write session, then the same transaction checks recovery/read-only state
-before calling `configure_edge_function_cron`. Recovery/read-only errors retry
-up to five times at five-second intervals. Authentication, permissions, and
-SQL errors fail immediately. Credentials stay in the child process environment;
-raw database errors are not echoed. Existing cron verification still runs after
+before calling `configure_edge_function_cron`. Recovery/read-only errors, connection timeouts, dropped connections and
+connection-limit errors retry up to five times at five-second intervals.
+Authentication, permissions, and SQL errors fail immediately. Credentials stay in
+the child process environment. Raw libpq output is never echoed; a failure prints
+a redacted reason instead (for example `password authentication failed`,
+`pooler rejected the user (tenant or user not found)`, `connection timed out`, or
+the SQLSTATE with its message), with quoted values, URLs, addresses, the host,
+user and password removed. Existing cron verification still runs after
 configuration. Run `pnpm test:deployment:live-sessions` for the connection-routing,
 recovery, failure, and workflow integration regressions.
 

@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { configureCron, CRON_SQL } from './configure-supabase-cron.mjs';
+import {
+  configureCron,
+  CRON_SQL,
+  describePsqlFailure,
+} from './configure-supabase-cron.mjs';
 const database =
   'postgresql://synthetic:synthetic-secret@db.invalid:5432/postgres?target_session_attrs=any';
 const api = 'https://project.invalid';
@@ -110,9 +114,89 @@ test('invalid URLs fail before connecting', async () => {
   }
 });
 test('missing psql fails immediately with a safe diagnostic', async () => {
-  const h = harness([{ error: new Error('spawn error'), status: null, stderr: '' }]);
-  await assert.rejects(configureCron(database, api, h.options), /cron setup failed/);
+  const error = Object.assign(new Error('spawn psql ENOENT'), { code: 'ENOENT' });
+  const h = harness([{ error, status: null, stderr: '' }]);
+  await assert.rejects(
+    configureCron(database, api, h.options),
+    /cron setup failed: psql could not run \(ENOENT\)/,
+  );
   assert.equal(h.calls.length, 1);
+});
+
+const pooler =
+  'postgresql://postgres.prodref:pa%24%24word@aws-0-us-east-1.pooler.invalid:5432/postgres';
+for (const [stderr, reason] of [
+  [
+    'psql: error: connection to server at "aws-0-us-east-1.pooler.invalid" (10.0.0.12), port 5432 failed: FATAL:  password authentication failed for user "postgres.prodref"',
+    'password authentication failed',
+  ],
+  [
+    'psql: error: connection to server at "aws-0-us-east-1.pooler.invalid" (10.0.0.12), port 5432 failed: FATAL:  Tenant or user not found',
+    'pooler rejected the user (tenant or user not found)',
+  ],
+  [
+    'psql: error: could not translate host name "db.prodref.supabase.co" to address: Name or service not known',
+    'host name could not be resolved',
+  ],
+  [
+    'psql: error: connection to server at "db.prodref.supabase.co" (2600:1f18::1), port 5432 failed: Network is unreachable',
+    'network unreachable',
+  ],
+]) {
+  test(`names a permanent connection failure without secrets: ${reason}`, async () => {
+    const h = harness([{ status: 2, stderr }]);
+    await assert.rejects(configureCron(pooler, api, h.options), (error) => {
+      assert.equal(error.message, `Supabase cron setup failed: ${reason}`);
+      for (const secret of ['pa$$word', 'prodref', 'pooler.invalid', '10.0.0.12']) {
+        assert.ok(!error.message.includes(secret));
+      }
+      return true;
+    });
+    assert.equal(h.calls.length, 1);
+  });
+}
+
+test('retries connection timeouts and names them when they persist', async () => {
+  const h = harness([
+    {
+      status: 2,
+      stderr:
+        'psql: error: connection to server at "aws-0-us-east-1.pooler.invalid" (10.0.0.12), port 5432 failed: timeout expired',
+    },
+  ]);
+  await assert.rejects(
+    configureCron(pooler, api, h.options),
+    /cron setup failed: connection timed out after 5 attempts/,
+  );
+  assert.equal(h.calls.length, 5);
+  assert.ok(h.warnings[0].includes('connection timed out'));
+});
+
+test('unknown errors keep a redacted first error line', () => {
+  const reason = describePsqlFailure(
+    'psql: error: connection to server at "aws-0.pooler.invalid" (10.0.0.12), port 5432 failed: FATAL:  something odd for postgres.prodref at postgresql://u:p@h/db',
+    ['prodref'],
+  );
+  assert.equal(
+    reason,
+    'error: connection to server at "…" ([address]), port 5432 failed: FATAL:  something odd for postgres.[redacted] at [url]',
+  );
+});
+
+test('SQL errors keep their SQLSTATE and a redacted message', async () => {
+  const h = harness([
+    {
+      status: 3,
+      stderr:
+        "psql:<stdin>:9: ERROR:  42883: function public.configure_edge_function_cron(unknown) does not exist\nLINE 1: select public.configure_edge_function_cron('https://x.invalid')",
+    },
+  ]);
+  await assert.rejects(configureCron(database, api, h.options), (error) => {
+    assert.match(error.message, /^Supabase cron setup failed \(SQLSTATE 42883\): /);
+    assert.match(error.message, /does not exist/);
+    assert.ok(!error.message.includes('x.invalid'));
+    return true;
+  });
 });
 
 test('decodes branch credentials and overrides inherited read-only connection settings', async () => {
