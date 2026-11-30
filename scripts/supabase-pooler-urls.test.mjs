@@ -72,3 +72,57 @@ test('invalid configs and unknown endpoint types do not become admin connections
     assert.deepEqual(selectPoolerUrls(config), { databaseUrl: '', adminUrl: '' });
   }
 });
+
+test('transaction-only primary Supavisor config derives an IPv4 session endpoint', () => {
+  const transaction = entry(
+    'PRIMARY',
+    'transaction',
+    'aws-0-test-region.pooler.supabase.com',
+  );
+  transaction.connectionString =
+    'postgresql://postgres.synthetic:p%40ss@aws-0-test-region.pooler.supabase.com:6543/postgres?sslmode=require';
+  assert.deepEqual(selectPoolerUrls([transaction]), {
+    databaseUrl: transaction.connectionString,
+    adminUrl:
+      'postgresql://postgres.synthetic:p%40ss@aws-0-test-region.pooler.supabase.com:5432/postgres?sslmode=require',
+  });
+});
+
+test('advertised session endpoint takes precedence over derived Supavisor endpoint', () => {
+  const transaction = entry(
+    'PRIMARY',
+    'transaction',
+    'aws-0-test-region.pooler.supabase.com',
+  );
+  const session = entry('PRIMARY', 'session');
+  assert.equal(
+    selectPoolerUrls([transaction, session]).adminUrl,
+    session.connectionString,
+  );
+});
+
+test('legacy shared-pooler transaction response also derives session mode', () => {
+  const connection_string =
+    'postgresql://postgres.synthetic@aws-0-test-region.pooler.supabase.com:6543/postgres';
+  assert.equal(
+    selectPoolerUrls({ connection_string }).adminUrl,
+    connection_string.replace(':6543/', ':5432/'),
+  );
+});
+
+test('derivation never uses replica, unknown, dedicated, or lookalike hosts', () => {
+  for (const config of [
+    entry('READ_REPLICA', 'transaction', 'aws-0-test-region.pooler.supabase.com'),
+    entry('UNKNOWN', 'transaction', 'aws-0-test-region.pooler.supabase.com'),
+    entry('PRIMARY', 'transaction', 'db.synthetic.supabase.co'),
+    entry('PRIMARY', 'transaction', 'pooler.supabase.com.attacker.invalid'),
+    entry('PRIMARY', 'transaction', 'custom.invalid'),
+    {
+      ...entry('PRIMARY', 'transaction', 'aws-0-test-region.pooler.supabase.com'),
+      connectionString:
+        'postgresql://synthetic@aws-0-test-region.pooler.supabase.com:6432/postgres',
+    },
+  ]) {
+    assert.equal(selectPoolerUrls(config).adminUrl, '');
+  }
+});

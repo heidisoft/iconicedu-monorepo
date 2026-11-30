@@ -192,7 +192,7 @@ test('both credential resolvers select primary poolers through the shared select
   );
   for (const step of [preview, production]) {
     assert.match(step.run, /node scripts\/supabase-pooler-urls.mjs/);
-    assert.match(step.run, /ADMIN_DATABASE_URL="\$DIRECT_URL"/);
+    assert.doesNotMatch(step.run, /ADMIN_DATABASE_URL="\$DIRECT_URL"/);
     assert.doesNotMatch(step.run, /map\(select\(\(\.pool_mode/);
   }
 });

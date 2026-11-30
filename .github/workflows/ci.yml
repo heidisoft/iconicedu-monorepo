@@ -730,13 +730,12 @@ jobs:
             ADMIN_DATABASE_URL="postgresql://${POOLER_DB_USER}:${DB_PASS_ENCODED}@${ADMIN_DATABASE_URL#*@}"
           fi
 
-          # Direct hosts are primary-only; prefer a primary session pooler for IPv4 runners.
-          if [[ -z "$ADMIN_DATABASE_URL" ]]; then ADMIN_DATABASE_URL="$DIRECT_URL"; fi
+          # Require a primary session pooler: direct hosts may be IPv6-only.
 
           if [[ -z "$DATABASE_URL" || "$DATABASE_URL" == "null" || -z "$DIRECT_URL" || "$DIRECT_URL" == "null" || -z "$ADMIN_DATABASE_URL" || "$ADMIN_DATABASE_URL" == "null" ]]; then
             echo "::warning::Supabase pooler config payload: $(echo "$POOLER_CONFIG" | jq -c 'if type == "array" then map({pool_mode,db_host,db_port,has_connection:(has("connectionString") or has("connection_string"))}) else {type:(type),keys:(keys // [])} end' 2>/dev/null || echo unavailable)"
             echo "::warning::Supabase pgbouncer config payload: $(echo "$PGBOUNCER_CONFIG" | jq -c '{pool_mode,db_host,db_port,has_connection:(has("connectionString") or has("connection_string"))}' 2>/dev/null || echo unavailable)"
-            echo "::error::Supabase database config did not include the required connection strings"
+            echo "::error::Supabase database config did not include application and primary session-pooler connections"
             exit 1
           fi
 
@@ -1592,12 +1591,12 @@ jobs:
           ADMIN_DATABASE_URL=$(echo "$POOLER_URLS" | jq -r '.adminUrl')
 
           DIRECT_URL="postgresql://postgres:${DB_PASS_ENCODED}@db.${SUPABASE_PROJECT_ID}.supabase.co:5432/postgres"
-          if [[ -z "$ADMIN_DATABASE_URL" ]]; then ADMIN_DATABASE_URL="$DIRECT_URL"; fi
+          # Require a primary session pooler: direct hosts may be IPv6-only.
 
           if [[ -z "$DATABASE_URL" || "$DATABASE_URL" == "null" || -z "$ADMIN_DATABASE_URL" || "$ADMIN_DATABASE_URL" == "null" ]]; then
             echo "::warning::Supabase pooler config payload: $(echo "$POOLER_CONFIG" | jq -c 'if type == "array" then map({pool_mode,db_host,db_port,has_connection:(has("connectionString") or has("connection_string"))}) else {type:(type),keys:(keys // [])} end' 2>/dev/null || echo unavailable)"
             echo "::warning::Supabase pgbouncer config payload: $(echo "$PGBOUNCER_CONFIG" | jq -c '{pool_mode,db_host,has_connection:(has("connectionString") or has("connection_string"))}' 2>/dev/null || echo unavailable)"
-            echo "::error::Supabase production database config did not include required pooler connection strings."
+            echo "::error::Supabase production database config did not include application and primary session-pooler connections."
             exit 1
           fi
 
@@ -1912,7 +1911,7 @@ jobs:
 
           DIRECT_URL="$(cat /tmp/iconicedu-production-env/prod-direct-url.txt)"
           SUPABASE_URL="$(cat /tmp/iconicedu-production-env/prod-supabase-url.txt)"
-          ADMIN_URL="$(cat /tmp/iconicedu-production-env/prod-admin-url.txt 2>/dev/null || echo "$DIRECT_URL")"
+          ADMIN_URL="$(cat /tmp/iconicedu-production-env/prod-admin-url.txt)"
 
           supabase link --project-ref "$SUPABASE_PROJECT_ID"
 
