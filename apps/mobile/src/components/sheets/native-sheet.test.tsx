@@ -10,7 +10,6 @@ jest.mock('expo-router', () => ({
   useRouter: () => ({ push: mockPush, back: mockBack }),
 }));
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
 const { NativeSheet } = require('./native-sheet') as typeof import('./native-sheet');
 
 function Owner({
