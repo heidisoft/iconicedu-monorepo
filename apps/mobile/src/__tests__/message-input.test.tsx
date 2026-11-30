@@ -253,12 +253,13 @@ describe('MessageInput', () => {
       expect(screen.queryByLabelText('Message audience Alex Parent')).toBeNull();
 
       fireEvent.press(toggle);
-      expect(screen.queryByTestId('message-audience-toggle')).toBeNull();
+      expect(screen.getByTestId('message-audience-sheet')).toBeTruthy();
       expect(screen.getByLabelText('Message audience Everyone')).toBeTruthy();
       expect(screen.getByLabelText('Message audience Parents')).toBeTruthy();
       expect(screen.getByLabelText('Message audience Alex Parent')).toBeTruthy();
 
       fireEvent.press(screen.getByLabelText('Hide audience options'));
+      expect(screen.queryByTestId('message-audience-sheet')).toBeNull();
       expect(screen.getByTestId('message-audience-toggle')).toBeTruthy();
       expect(screen.queryByLabelText('Message audience Parents')).toBeNull();
     });
@@ -402,8 +403,48 @@ describe('MessageInput', () => {
         />,
       );
       fireEvent.press(screen.getByTestId('message-audience-toggle'));
-      expect(screen.getAllByText(' · Parent')).toHaveLength(2);
-      expect(screen.getByText(' · Tutor')).toBeTruthy();
+      for (const [name, role] of [
+        ['Alex Parent', 'Parent'],
+        ['Blair Parent', 'Parent'],
+        ['Taylor Tutor', 'Tutor'],
+      ]) {
+        expect(
+          screen.getByLabelText(`Message audience ${name}`).props.accessibilityHint,
+        ).toBe(role);
+      }
+    });
+
+    it('shows the audience as a colour-coded avatar beside the input', () => {
+      render(
+        <MessageInput
+          onSend={jest.fn()}
+          profileId="staff-1"
+          audienceParticipants={channel}
+        />,
+      );
+      // Everyone: the group icon, no initials.
+      expect(screen.queryByText('AP')).toBeNull();
+      fireEvent.press(screen.getByTestId('message-audience-toggle'));
+      fireEvent.press(screen.getByLabelText('Message audience Alex Parent'));
+      fireEvent.press(screen.getByLabelText('Message audience Taylor Tutor'));
+      fireEvent.press(screen.getByLabelText('Hide audience options'));
+      // First person's initials with a badge for the rest.
+      expect(screen.getByText('AP')).toBeTruthy();
+      expect(screen.getByText('+1')).toBeTruthy();
+    });
+
+    it('keeps attachments inside the field and has no quick-emoji button', () => {
+      render(<MessageInput onSend={jest.fn()} profileId="staff-1" />);
+      expect(screen.getByLabelText('Add attachment')).toBeTruthy();
+      expect(screen.queryByLabelText('Open emoji picker')).toBeNull();
+      expect(screen.queryByLabelText('Send message')).toBeNull();
+      fireEvent.changeText(screen.getByTestId('message-input'), 'Hi');
+      expect(screen.getByLabelText('Send message')).toBeTruthy();
+    });
+
+    it('has no audience avatar in a DM', () => {
+      render(<MessageInput onSend={jest.fn()} profileId="staff-1" />);
+      expect(screen.queryByTestId('message-audience-toggle')).toBeNull();
     });
 
     it('names the inherited audience on a private thread reply', () => {
