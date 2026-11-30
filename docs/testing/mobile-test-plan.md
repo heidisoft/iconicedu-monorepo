@@ -95,6 +95,8 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 - [ ] Staff: All shows only classrooms you belong to or have posted in, and DMs with at least one message; Classrooms still lists every classroom
 - [ ] Staff: Direct Messages lists parents and tutors by name only — no "Unnamed contact" rows, and someone still in onboarding doesn't appear until they finish
 
+- [ ] Parent: Classrooms lists every class in one list, with no per-child tabs above it
+
 ### 4.2 Supervised DMs Tab (Guardian only)
 
 - [ ] Only shows DMs where the child has access but the guardian does not
