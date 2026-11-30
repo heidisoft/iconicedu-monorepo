@@ -119,7 +119,10 @@ presents the `/sheet` form-sheet route (fit-to-content, system grabber, native
 dimming, drag and spring on iOS and Android) and streams the caller's children
 into it, so state and callbacks stay with the caller. Build the content from
 `option-sheet.tsx`: `SheetHeader`, `OptionRow` with a colour-coded `OptionIcon`
-(theme tones only), `SheetSectionLabel` and `SheetPrimaryButton`.
+(theme tones only), `SheetSectionLabel` and `SheetPrimaryButton`. Put long lists in `SheetScrollArea`: react-native-screens
+stretches the first scroll view it finds to the whole form sheet, so the `/sheet`
+route starts with an empty anchor view and the scroll area disables iOS's
+automatic content insets.
 
 Do not hand-roll a transparent `Modal` with a sliding overlay for these lists.
 `<NativeSheet>` cannot open above another React Native `Modal` (the route would

@@ -1,10 +1,11 @@
 import React from 'react';
-import { ScrollView, View, useWindowDimensions } from 'react-native';
+import { View, useWindowDimensions } from 'react-native';
 import { NativeSheet } from '@/components/sheets/native-sheet';
 import {
   OptionRow,
   SheetHeader,
   SheetPrimaryButton,
+  SheetScrollArea,
   SheetSectionLabel,
   optionSheetStyles,
 } from '@/components/sheets/option-sheet';
@@ -142,10 +143,7 @@ export function MessageAudienceSheet({
     <NativeSheet visible={visible} onClose={onClose}>
       <View testID="message-audience-sheet">
         <SheetHeader title="Who can see this message?" colors={colors} />
-        <ScrollView
-          style={{ maxHeight: height * 0.6 }}
-          contentContainerStyle={optionSheetStyles.body}
-        >
+        <SheetScrollArea maxHeight={height * 0.6} testID="message-audience-list">
           {choices.map(renderRow)}
           {personRows.length ? (
             <>
@@ -153,7 +151,7 @@ export function MessageAudienceSheet({
               {personRows.map(renderRow)}
             </>
           ) : null}
-        </ScrollView>
+        </SheetScrollArea>
         <View style={optionSheetStyles.body}>
           <SheetPrimaryButton
             label="Done"

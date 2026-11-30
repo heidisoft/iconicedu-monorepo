@@ -114,6 +114,8 @@ export default function AppLayout() {
             presentation: 'formSheet',
             sheetAllowedDetents: 'fitToContents',
             sheetGrabberVisible: true,
+            // Scrolling a long list must not try to grow a fit-to-content sheet.
+            sheetExpandsWhenScrolledToEdge: false,
             sheetCornerRadius: 24,
             contentStyle: { backgroundColor: colors.card },
           }}

@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   ActivityIndicator,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -263,12 +264,45 @@ export function SheetPrimaryButton({
   );
 }
 
+/**
+ * Scrolling list for a long sheet (e.g. many people). iOS gives the first
+ * scroll view in a system sheet automatic content insets, which shifts the
+ * rows up under the header and leaves a gap below; turn that off and size the
+ * list to its content so a fit-to-content sheet measures correctly.
+ */
+export function SheetScrollArea({
+  maxHeight,
+  children,
+  testID,
+}: {
+  maxHeight: number;
+  children: React.ReactNode;
+  testID?: string;
+}) {
+  return (
+    <ScrollView
+      testID={testID}
+      style={[styles.scroll, { maxHeight }]}
+      contentContainerStyle={optionSheetStyles.body}
+      contentInsetAdjustmentBehavior="never"
+      automaticallyAdjustContentInsets={false}
+      automaticallyAdjustsScrollIndicatorInsets={false}
+      bounces={false}
+      alwaysBounceVertical={false}
+      keyboardShouldPersistTaps="handled"
+    >
+      {children}
+    </ScrollView>
+  );
+}
+
 /** Horizontal padding and spacing shared by every option sheet body. */
 export const optionSheetStyles = StyleSheet.create({
   body: { paddingHorizontal: 12 },
 });
 
 const styles = StyleSheet.create({
+  scroll: { flexGrow: 0 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

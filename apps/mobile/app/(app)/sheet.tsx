@@ -1,5 +1,5 @@
 import React, { useEffect, useSyncExternalStore } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/providers/theme-provider';
@@ -29,13 +29,23 @@ export default function NativeSheetRoute() {
     <>
       <Stack.Screen options={{ gestureEnabled: entry?.dismissible ?? true }} />
       <View
+        collapsable={false}
         testID="native-sheet-route"
         style={{
           backgroundColor: colors.card,
           paddingTop: 20,
-          paddingBottom: Math.max(insets.bottom, 12),
+          // iOS sizes a fit-to-content sheet above the home indicator itself;
+          // adding the inset again left a large gap under the last button.
+          paddingBottom: Platform.OS === 'ios' ? 12 : Math.max(insets.bottom, 12),
         }}
       >
+        {/*
+          react-native-screens stretches the first scroll view it finds (direct
+          children, or the first-subview chain) to the whole form sheet, which
+          drew lists over their header and left a gap below. This empty first
+          child ends that search, so sheet content keeps its own layout.
+        */}
+        <View collapsable={false} style={{ height: 0 }} testID="native-sheet-anchor" />
         {entry?.node ?? null}
       </View>
     </>
