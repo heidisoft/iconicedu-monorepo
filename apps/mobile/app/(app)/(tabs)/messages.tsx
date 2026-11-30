@@ -71,6 +71,7 @@ import {
 import { ChannelListSkeleton } from '@/components/skeletons';
 import { QueryError } from '@/components/errors/query-error';
 import { SearchBar } from '@iconicedu/ui-native';
+import { usePullToRevealSearch } from '@/hooks/use-pull-to-reveal-search';
 import { RoleAvatarBadge } from '@/components/profile/role-avatar-badge';
 import { RoleNameIndicator } from '@/components/profile/role-name-indicator';
 import { profileAvatarColors } from '@/lib/profile-avatar-colors';
@@ -285,6 +286,9 @@ function buildFallbackParticipantProfilesFromStudents(
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
+/** Space kept above the first row; the search tucks away above it. */
+const SEARCH_RESTING_GAP = 14;
+
 function makeStyles(C: AppColors) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: C.bg },
@@ -363,8 +367,13 @@ function makeStyles(C: AppColors) {
     subTabTextActive: { color: C.teal },
 
     listContent: {
-      paddingTop: 14,
+      flexGrow: 1,
       paddingBottom: 16,
+    },
+    listSearch: {
+      paddingHorizontal: 16,
+      paddingTop: 10,
+      paddingBottom: SEARCH_RESTING_GAP,
     },
     itemOuter: {
       marginHorizontal: 0,
@@ -1244,6 +1253,21 @@ export default function MessagesScreen() {
 
   // One search across tabs, so switching tabs keeps what was typed.
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
+  const pullSearch = usePullToRevealSearch<ListRow>({
+    keepVisible: searchFocused || searchQuery.length > 0,
+    restingGap: SEARCH_RESTING_GAP,
+  });
+  const { hide: hideSearch } = pullSearch;
+  const hideSearchAfterCancel = useRef(false);
+  React.useEffect(() => {
+    hideSearch(false);
+  }, [activeTab, hideSearch]);
+  React.useEffect(() => {
+    if (!hideSearchAfterCancel.current || searchFocused || searchQuery) return;
+    hideSearchAfterCancel.current = false;
+    hideSearch();
+  }, [searchFocused, searchQuery, hideSearch]);
   const [openingContact, setOpeningContact] = useState(false);
   const {
     data: contactData,
@@ -1841,21 +1865,6 @@ export default function MessagesScreen() {
             </Text>
           </TouchableOpacity>
         </View>
-        <SearchBar
-          className="mt-3"
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-          onCancel={() => setSearchQuery('')}
-          placeholder="Search"
-          accessibilityLabel={
-            activeTab === 'dms'
-              ? 'Search parents, tutors and direct messages'
-              : activeTab === 'channels'
-                ? 'Search classrooms and participants'
-                : 'Search conversations and participants'
-          }
-          accessibilityHint="Searches names, classrooms and conversation titles"
-        />
       </View>
 
       <View style={s.tabBar}>
@@ -1935,21 +1944,53 @@ export default function MessagesScreen() {
         !channels &&
         !listedChannels ? (
         <QueryError onRetry={onRefresh} />
-      ) : isEmpty ? (
-        <View style={s.emptyWrap}>
-          <View style={[s.emptyIcon, { backgroundColor: colors.inputBg }]}>
-            <emptyConfig.icon size={32} color={colors.textMuted} />
-          </View>
-          <Text style={[s.emptyTitle, { color: colors.text }]}>{emptyConfig.title}</Text>
-          <Text style={[s.emptyDesc, { color: colors.textMuted }]}>
-            {emptyConfig.desc}
-          </Text>
-        </View>
       ) : (
         <FlatList
-          data={data}
+          ref={pullSearch.listRef}
+          data={isEmpty ? [] : data}
           keyExtractor={(item) => ('_type' in item ? item.id : item.id)}
-          contentContainerStyle={s.listContent}
+          contentContainerStyle={[
+            s.listContent,
+            { minHeight: pullSearch.contentMinHeight },
+          ]}
+          onLayout={pullSearch.onListLayout}
+          onScrollEndDrag={pullSearch.onScrollEndDrag}
+          onMomentumScrollEnd={pullSearch.onMomentumScrollEnd}
+          ListHeaderComponent={
+            <View style={s.listSearch} onLayout={pullSearch.onHeaderLayout}>
+              <SearchBar
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                onFocus={() => setSearchFocused(true)}
+                onBlur={() => setSearchFocused(false)}
+                onCancel={() => {
+                  hideSearchAfterCancel.current = true;
+                }}
+                placeholder="Search"
+                accessibilityLabel={
+                  activeTab === 'dms'
+                    ? 'Search parents, tutors and direct messages'
+                    : activeTab === 'channels'
+                      ? 'Search classrooms and participants'
+                      : 'Search conversations and participants'
+                }
+                accessibilityHint="Searches names, classrooms and conversation titles"
+              />
+            </View>
+          }
+          ListEmptyComponent={
+            <View style={s.emptyWrap}>
+              <View style={[s.emptyIcon, { backgroundColor: colors.inputBg }]}>
+                <emptyConfig.icon size={32} color={colors.textMuted} />
+              </View>
+              <Text style={[s.emptyTitle, { color: colors.text }]}>
+                {emptyConfig.title}
+              </Text>
+              <Text style={[s.emptyDesc, { color: colors.textMuted }]}>
+                {emptyConfig.desc}
+              </Text>
+            </View>
+          }
           onScrollBeginDrag={closeOpenSwipe}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"

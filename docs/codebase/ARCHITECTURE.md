@@ -233,9 +233,13 @@ posted a message or thread reply there. The mobile All tab shows staff only enga
 classrooms and DMs that have at least one message; the Classrooms and Direct
 Messages tabs keep the full lists. Other roles' lists are unchanged.
 
-The mobile Messages screen has one pill search bar under the title, above the
-tabs, using the shared `SearchBar` from `@iconicedu/ui-native`. The search text
-stays as the person switches tabs; Cancel clears it and closes the keyboard.
+The mobile Messages screen has one pill search bar (the shared `SearchBar` from
+`@iconicedu/ui-native`) at the top of the conversation list, below the tabs. It is
+scrolled out of view until the person pulls the list down
+(`usePullToRevealSearch`); pulling further still refreshes. It stays on screen
+while focused or holding text, and the "no results" state renders inside the list
+so the field never unmounts mid-search. The search text stays as the person
+switches tabs; Cancel clears it, closes the keyboard and tucks the bar away.
 Search matches conversation/classroom titles, descriptions, student and participant
 names; Direct Messages also searches eligible contacts. The DM tab keeps existing
 conversations above contacts without a conversation, and orders conversations by
