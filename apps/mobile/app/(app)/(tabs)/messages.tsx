@@ -21,7 +21,6 @@ import {
   Pressable,
   RefreshControl,
   Alert,
-  TextInput,
 } from 'react-native';
 import ReanimatedSwipeable, {
   type SwipeableMethods,
@@ -71,6 +70,7 @@ import {
 } from '@/lib/api/queries';
 import { ChannelListSkeleton } from '@/components/skeletons';
 import { QueryError } from '@/components/errors/query-error';
+import { SearchBar } from '@iconicedu/ui-native';
 import { RoleAvatarBadge } from '@/components/profile/role-avatar-badge';
 import { RoleNameIndicator } from '@/components/profile/role-name-indicator';
 import { profileAvatarColors } from '@/lib/profile-avatar-colors';
@@ -1242,12 +1242,8 @@ export default function MessagesScreen() {
     refetch: refetchSupervised,
   } = useSupervisedDirectMessages(orgId, guardianAccountId, guardianProfileId);
 
-  const [searchByTab, setSearchByTab] = useState<Record<Tab, string>>({
-    all: '',
-    dms: '',
-    channels: '',
-  });
-  const searchQuery = searchByTab[activeTab];
+  // One search across tabs, so switching tabs keeps what was typed.
+  const [searchQuery, setSearchQuery] = useState('');
   const [openingContact, setOpeningContact] = useState(false);
   const {
     data: contactData,
@@ -1845,6 +1841,21 @@ export default function MessagesScreen() {
             </Text>
           </TouchableOpacity>
         </View>
+        <SearchBar
+          className="mt-3"
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          onCancel={() => setSearchQuery('')}
+          placeholder="Search"
+          accessibilityLabel={
+            activeTab === 'dms'
+              ? 'Search parents, tutors and direct messages'
+              : activeTab === 'channels'
+                ? 'Search classrooms and participants'
+                : 'Search conversations and participants'
+          }
+          accessibilityHint="Searches names, classrooms and conversation titles"
+        />
       </View>
 
       <View style={s.tabBar}>
@@ -1869,43 +1880,15 @@ export default function MessagesScreen() {
         })}
       </View>
 
-      <View style={{ padding: 12 }}>
-        <TextInput
-          value={searchQuery}
-          onChangeText={(value) =>
-            setSearchByTab((previous) => ({ ...previous, [activeTab]: value }))
-          }
-          placeholder={
-            activeTab === 'dms'
-              ? 'Search parents, tutors and conversations'
-              : activeTab === 'channels'
-                ? 'Search classrooms and participants'
-                : 'Search conversations and participants'
-          }
-          accessibilityLabel={
-            activeTab === 'dms'
-              ? 'Search direct messages'
-              : activeTab === 'channels'
-                ? 'Search classrooms'
-                : 'Search all conversations'
-          }
-          placeholderTextColor={colors.textMuted}
-          autoCorrect={false}
-          style={{
-            color: colors.text,
-            backgroundColor: colors.inputBg,
-            padding: 12,
-            borderRadius: 10,
-          }}
-        />
-        {activeTab === 'dms' && contactsError ? (
-          <TouchableOpacity onPress={() => void refetchContacts()}>
-            <Text style={{ color: colors.textMuted, padding: 8 }}>
-              Contacts unavailable. Tap to retry.
-            </Text>
-          </TouchableOpacity>
-        ) : null}
-      </View>
+      {activeTab === 'dms' && contactsError ? (
+        <TouchableOpacity onPress={() => void refetchContacts()}>
+          <Text
+            style={{ color: colors.textMuted, paddingHorizontal: 20, paddingTop: 10 }}
+          >
+            Contacts unavailable. Tap to retry.
+          </Text>
+        </TouchableOpacity>
+      ) : null}
 
       {activeTab === 'channels' && isParentView && hasClassroomStudentTabs ? (
         <ScrollView

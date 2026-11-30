@@ -233,7 +233,9 @@ posted a message or thread reply there. The mobile All tab shows staff only enga
 classrooms and DMs that have at least one message; the Classrooms and Direct
 Messages tabs keep the full lists. Other roles' lists are unchanged.
 
-All three mobile Messages tabs offer search and retain their own search text.
+The mobile Messages screen has one pill search bar under the title, above the
+tabs, using the shared `SearchBar` from `@iconicedu/ui-native`. The search text
+stays as the person switches tabs; Cancel clears it and closes the keyboard.
 Search matches conversation/classroom titles, descriptions, student and participant
 names; Direct Messages also searches eligible contacts. The DM tab keeps existing
 conversations above contacts without a conversation, and orders conversations by
