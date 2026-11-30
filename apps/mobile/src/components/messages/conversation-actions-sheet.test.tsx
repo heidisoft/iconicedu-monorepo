@@ -84,7 +84,7 @@ it('shows a muted conversation as muted and can go back to the menu', async () =
     screen.getByLabelText('Mute until I turn it back on').props.accessibilityState
       .selected,
   ).toBe(true);
-  fireEvent.press(screen.getByLabelText('Back to conversation actions'));
+  fireEvent.press(screen.getByLabelText('Back'));
   expect(screen.getByLabelText('Hide')).toBeTruthy();
 });
 

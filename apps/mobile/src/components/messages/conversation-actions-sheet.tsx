@@ -1,27 +1,25 @@
 import React, { useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  Modal,
-  Pressable,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import {
   Archive,
+  AtSign,
   Bell,
   BellOff,
-  Check,
-  ChevronLeft,
-  ChevronRight,
+  Clock,
   Eye,
   EyeOff,
   MailOpen,
   Mail,
+  type LucideIcon,
 } from 'lucide-react-native';
+import { NativeSheet } from '@/components/sheets/native-sheet';
+import {
+  OptionIcon,
+  OptionRow,
+  SheetHeader,
+  optionSheetStyles,
+  type OptionTone,
+} from '@/components/sheets/option-sheet';
 import type { NotificationConversationMode } from '@iconicedu/shared-types';
 import type { AppColors } from '@/lib/theme';
 import {
@@ -46,13 +44,20 @@ export type ConversationNotificationTarget = {
 
 const ACTION_COPY: Record<
   Exclude<ConversationActionKey, 'notifications'>,
-  { label: string; Icon: typeof Mail; destructive?: boolean }
+  { label: string; Icon: LucideIcon; tone: OptionTone; destructive?: boolean }
 > = {
-  'mark-read': { label: 'Mark as read', Icon: MailOpen },
-  'mark-unread': { label: 'Mark as unread', Icon: Mail },
-  hide: { label: 'Hide', Icon: EyeOff },
-  show: { label: 'Show in list', Icon: Eye },
-  archive: { label: 'Archive', Icon: Archive, destructive: true },
+  'mark-read': { label: 'Mark as read', Icon: MailOpen, tone: 'periwinkle' },
+  'mark-unread': { label: 'Mark as unread', Icon: Mail, tone: 'periwinkle' },
+  hide: { label: 'Hide', Icon: EyeOff, tone: 'neutral' },
+  show: { label: 'Show in list', Icon: Eye, tone: 'neutral' },
+  archive: { label: 'Archive', Icon: Archive, tone: 'danger', destructive: true },
+};
+
+const MODE_ICONS: Record<NotificationConversationMode, LucideIcon> = {
+  normal: Bell,
+  mentions_only: AtSign,
+  muted_until: Clock,
+  muted_until_enabled: BellOff,
 };
 
 /**
@@ -76,7 +81,6 @@ export function ConversationActionsSheet({
   onAction: (key: Exclude<ConversationActionKey, 'notifications'>) => void;
   onClose: () => void;
 }) {
-  const insets = useSafeAreaInsets();
   const [page, setPage] = useState<'menu' | 'notifications'>('menu');
   const [mode, setMode] = useState<NotificationConversationMode | null>(null);
   const [mutedUntil, setMutedUntil] = useState<string | null>(null);
@@ -136,144 +140,77 @@ export function ConversationActionsSheet({
   })();
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={page === 'notifications' ? () => setPage('menu') : onClose}
-      statusBarTranslucent
-    >
-      <Pressable
-        style={[styles.overlay, { backgroundColor: colors.modalOverlay }]}
-        onPress={onClose}
-        accessibilityLabel="Close conversation actions"
-      >
-        <Pressable
-          style={[
-            styles.sheet,
-            { backgroundColor: colors.card, paddingBottom: 12 + insets.bottom },
-          ]}
-          testID="conversation-actions-sheet"
-        >
-          <View style={[styles.handle, { backgroundColor: colors.border }]} />
-          <View style={styles.header}>
-            {page === 'notifications' ? (
-              <TouchableOpacity
-                onPress={() => setPage('menu')}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel="Back to conversation actions"
-              >
-                <ChevronLeft size={22} color={colors.text} />
-              </TouchableOpacity>
-            ) : null}
-            <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
-              {page === 'notifications' ? 'Notifications' : title}
-            </Text>
-            {saving ? <ActivityIndicator size="small" color={colors.action} /> : null}
-          </View>
-
+    <NativeSheet visible={visible} onClose={onClose}>
+      <View testID="conversation-actions-sheet">
+        <SheetHeader
+          title={page === 'notifications' ? 'Notifications' : title}
+          onBack={page === 'notifications' ? () => setPage('menu') : undefined}
+          busy={saving}
+          colors={colors}
+        />
+        <View style={optionSheetStyles.body}>
           {page === 'menu'
             ? actions.map((key) => {
                 if (key === 'notifications') {
-                  const Icon = muted ? BellOff : Bell;
                   return (
-                    <TouchableOpacity
+                    <OptionRow
                       key={key}
-                      style={styles.row}
+                      leading={
+                        <OptionIcon
+                          Icon={muted ? BellOff : Bell}
+                          tone="peach"
+                          colors={colors}
+                        />
+                      }
+                      label="Notifications"
+                      value={modeSummary ?? '…'}
+                      trailing="chevron"
                       onPress={() => setPage('notifications')}
-                      accessibilityRole="button"
-                      accessibilityLabel="Notifications"
-                      accessibilityValue={modeSummary ? { text: modeSummary } : undefined}
-                    >
-                      <Icon size={20} color={colors.text} />
-                      <Text style={[styles.rowLabel, { color: colors.text }]}>
-                        Notifications
-                      </Text>
-                      {modeSummary ? (
-                        <Text
-                          style={[styles.rowValue, { color: colors.textMuted }]}
-                          numberOfLines={1}
-                        >
-                          {modeSummary}
-                        </Text>
-                      ) : (
-                        <ActivityIndicator size="small" color={colors.textMuted} />
-                      )}
-                      <ChevronRight size={18} color={colors.textMuted} />
-                    </TouchableOpacity>
+                      colors={colors}
+                    />
                   );
                 }
-                const { label, Icon, destructive } = ACTION_COPY[key];
-                const tint = destructive ? colors.red : colors.text;
+                const { label, Icon, tone, destructive } = ACTION_COPY[key];
                 return (
-                  <TouchableOpacity
+                  <OptionRow
                     key={key}
-                    style={styles.row}
+                    leading={<OptionIcon Icon={Icon} tone={tone} colors={colors} />}
+                    label={label}
+                    destructive={destructive}
                     onPress={() => onAction(key)}
-                    accessibilityRole="button"
-                    accessibilityLabel={label}
-                  >
-                    <Icon size={20} color={tint} />
-                    <Text style={[styles.rowLabel, { color: tint }]}>{label}</Text>
-                  </TouchableOpacity>
+                    colors={colors}
+                  />
                 );
               })
-            : NOTIFICATION_MODE_OPTIONS.map((option) => {
-                const selected = option.key === selectedOptionKey;
-                return (
-                  <TouchableOpacity
-                    key={option.key}
-                    style={styles.row}
-                    disabled={saving}
-                    onPress={() => void chooseMode(option)}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected, disabled: saving }}
-                    accessibilityLabel={option.label}
-                  >
-                    <Text style={[styles.rowLabel, { color: colors.text }]}>
-                      {option.label}
-                    </Text>
-                    {selected ? <Check size={20} color={colors.action} /> : null}
-                  </TouchableOpacity>
-                );
-              })}
+            : NOTIFICATION_MODE_OPTIONS.map((option) => (
+                <OptionRow
+                  key={option.key}
+                  leading={
+                    <OptionIcon
+                      Icon={MODE_ICONS[option.mode]}
+                      tone={option.mode === 'normal' ? 'leaf' : 'peach'}
+                      colors={colors}
+                    />
+                  }
+                  label={option.label}
+                  trailing="check"
+                  selected={option.key === selectedOptionKey}
+                  disabled={saving}
+                  onPress={() => void chooseMode(option)}
+                  colors={colors}
+                />
+              ))}
           {page === 'notifications' && mode === 'muted_until' && modeSummary ? (
             <Text style={[styles.footnote, { color: colors.textMuted }]}>
               {modeSummary}
             </Text>
           ) : null}
-        </Pressable>
-      </Pressable>
-    </Modal>
+        </View>
+      </View>
+    </NativeSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, justifyContent: 'flex-end' },
-  sheet: {
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingTop: 8,
-    paddingHorizontal: 16,
-  },
-  handle: {
-    alignSelf: 'center',
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    marginBottom: 12,
-  },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 },
-  title: { flex: 1, fontSize: 17, fontWeight: '700' },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    minHeight: 52,
-    paddingVertical: 10,
-  },
-  rowLabel: { flex: 1, fontSize: 16, fontWeight: '500' },
-  rowValue: { fontSize: 14, maxWidth: '45%' },
-  footnote: { fontSize: 13, paddingBottom: 8 },
+  footnote: { fontSize: 13, paddingHorizontal: 8, paddingTop: 8 },
 });

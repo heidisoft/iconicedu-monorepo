@@ -1,16 +1,13 @@
 import React from 'react';
+import { ScrollView, View, useWindowDimensions } from 'react-native';
+import { NativeSheet } from '@/components/sheets/native-sheet';
 import {
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-  useWindowDimensions,
-} from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Check } from 'lucide-react-native';
+  OptionRow,
+  SheetHeader,
+  SheetPrimaryButton,
+  SheetSectionLabel,
+  optionSheetStyles,
+} from '@/components/sheets/option-sheet';
 import {
   getMessageAudienceGroupTone,
   getMessageAudienceInitials,
@@ -68,7 +65,6 @@ export function MessageAudienceSheet({
   onSelectGroup: (ids: string[]) => void;
   onTogglePerson: (id: string) => void;
 }) {
-  const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
 
   const choices: Row[] = [
@@ -126,158 +122,48 @@ export function MessageAudienceSheet({
   );
 
   const renderRow = (row: Row) => (
-    <TouchableOpacity
+    <OptionRow
       key={row.key}
-      style={[styles.row, row.selected && { backgroundColor: colors.actionSubtle }]}
-      onPress={row.onPress}
-      activeOpacity={0.7}
-      accessibilityRole={row.multi ? 'checkbox' : 'button'}
-      accessibilityState={
-        row.multi
-          ? { checked: row.selected, selected: row.selected }
-          : { selected: row.selected }
+      leading={
+        <AudienceAvatar tone={row.tone} content={row.content} colors={colors} size={36} />
       }
+      label={row.label}
+      sublabel={row.sublabel}
+      trailing={row.multi ? 'checkbox' : 'check'}
+      selected={row.selected}
+      onPress={row.onPress}
+      colors={colors}
       accessibilityLabel={`Message audience ${row.label}`}
       accessibilityHint={row.hint}
-    >
-      <AudienceAvatar tone={row.tone} content={row.content} colors={colors} size={36} />
-      <View style={styles.rowText}>
-        <Text style={[styles.rowLabel, { color: colors.text }]} numberOfLines={1}>
-          {row.label}
-        </Text>
-        {row.sublabel ? (
-          <Text style={[styles.rowSub, { color: colors.textMuted }]} numberOfLines={1}>
-            {row.sublabel}
-          </Text>
-        ) : null}
-      </View>
-      {row.multi ? (
-        <View
-          style={[
-            styles.checkbox,
-            { borderColor: row.selected ? colors.action : colors.border },
-            row.selected && { backgroundColor: colors.action },
-          ]}
-        >
-          {row.selected ? <Check size={14} color={colors.actionForeground} /> : null}
-        </View>
-      ) : row.selected ? (
-        <Check size={20} color={colors.action} />
-      ) : (
-        <View style={styles.checkSpacer} />
-      )}
-    </TouchableOpacity>
+    />
   );
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
-      statusBarTranslucent
-    >
-      <Pressable
-        style={[styles.overlay, { backgroundColor: colors.modalOverlay }]}
-        onPress={onClose}
-        accessibilityLabel="Close audience options"
-      >
-        <Pressable
-          style={[
-            styles.sheet,
-            {
-              backgroundColor: colors.card,
-              paddingBottom: 12 + insets.bottom,
-              maxHeight: height * 0.75,
-            },
-          ]}
-          testID="message-audience-sheet"
+    <NativeSheet visible={visible} onClose={onClose}>
+      <View testID="message-audience-sheet">
+        <SheetHeader title="Who can see this message?" colors={colors} />
+        <ScrollView
+          style={{ maxHeight: height * 0.6 }}
+          contentContainerStyle={optionSheetStyles.body}
         >
-          <View style={[styles.handle, { backgroundColor: colors.border }]} />
-          <Text style={[styles.title, { color: colors.text }]}>
-            Who can see this message?
-          </Text>
-          <ScrollView contentContainerStyle={styles.list} bounces={false}>
-            {choices.map(renderRow)}
-            {personRows.length ? (
-              <>
-                <Text style={[styles.section, { color: colors.textMuted }]}>
-                  Specific people
-                </Text>
-                {personRows.map(renderRow)}
-              </>
-            ) : null}
-          </ScrollView>
-          <TouchableOpacity
-            style={[styles.done, { backgroundColor: colors.action }]}
+          {choices.map(renderRow)}
+          {personRows.length ? (
+            <>
+              <SheetSectionLabel colors={colors}>Specific people</SheetSectionLabel>
+              {personRows.map(renderRow)}
+            </>
+          ) : null}
+        </ScrollView>
+        <View style={optionSheetStyles.body}>
+          <SheetPrimaryButton
+            label="Done"
             onPress={onClose}
-            accessibilityRole="button"
+            colors={colors}
             accessibilityLabel="Hide audience options"
             testID="message-audience-done"
-          >
-            <Text style={[styles.doneText, { color: colors.actionForeground }]}>
-              Done
-            </Text>
-          </TouchableOpacity>
-        </Pressable>
-      </Pressable>
-    </Modal>
+          />
+        </View>
+      </View>
+    </NativeSheet>
   );
 }
-
-const styles = StyleSheet.create({
-  overlay: { flex: 1, justifyContent: 'flex-end' },
-  sheet: {
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    paddingTop: 8,
-    paddingHorizontal: 12,
-  },
-  handle: {
-    alignSelf: 'center',
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    marginBottom: 12,
-  },
-  title: { fontSize: 17, fontWeight: '700', paddingHorizontal: 8, marginBottom: 8 },
-  list: { paddingBottom: 8 },
-  section: {
-    fontSize: 12,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    paddingHorizontal: 8,
-    marginTop: 12,
-    marginBottom: 4,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 8,
-    paddingVertical: 8,
-    borderRadius: 12,
-    minHeight: 52,
-  },
-  rowText: { flex: 1, minWidth: 0 },
-  rowLabel: { fontSize: 16, fontWeight: '600' },
-  rowSub: { fontSize: 13, marginTop: 1 },
-  checkbox: {
-    width: 22,
-    height: 22,
-    borderRadius: 6,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  checkSpacer: { width: 20 },
-  done: {
-    marginTop: 8,
-    height: 48,
-    borderRadius: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  doneText: { fontSize: 16, fontWeight: '700' },
-});

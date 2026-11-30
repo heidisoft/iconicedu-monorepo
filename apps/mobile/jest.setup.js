@@ -222,3 +222,22 @@ jest.mock('react-native-pdf', () => {
     default: MockPdf,
   };
 });
+
+// <NativeSheet> presents through an expo-router form-sheet route on device. In
+// component tests, render its content inline while visible and report the
+// dismissal once it closes, like the real sheet's onDidDismiss.
+jest.mock('@/components/sheets/native-sheet', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  function NativeSheet({ visible, onDidDismiss, children }) {
+    const wasVisible = React.useRef(visible);
+    React.useEffect(() => {
+      if (wasVisible.current && !visible) onDidDismiss?.();
+      wasVisible.current = visible;
+    }, [visible, onDidDismiss]);
+    return visible
+      ? React.createElement(View, { testID: 'native-sheet' }, children)
+      : null;
+  }
+  return { __esModule: true, NativeSheet, NATIVE_SHEET_ROUTE: '/sheet' };
+});

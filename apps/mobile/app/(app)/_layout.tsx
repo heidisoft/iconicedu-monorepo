@@ -106,7 +106,19 @@ export default function AppLayout() {
           headerShown: false,
           contentStyle: { backgroundColor: colors.pageBg },
         }}
-      />
+      >
+        {/* System sheet behind <NativeSheet>: native dimming, grabber, drag and spring. */}
+        <Stack.Screen
+          name="sheet"
+          options={{
+            presentation: 'formSheet',
+            sheetAllowedDetents: 'fitToContents',
+            sheetGrabberVisible: true,
+            sheetCornerRadius: 24,
+            contentStyle: { backgroundColor: colors.card },
+          }}
+        />
+      </Stack>
     </PushConsentProvider>
   );
 }

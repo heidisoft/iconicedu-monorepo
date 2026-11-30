@@ -1,11 +1,8 @@
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import {
-  Modal,
   View,
   Text,
   TouchableOpacity,
-  Pressable,
   StyleSheet,
   ActivityIndicator,
   Alert,
@@ -25,6 +22,13 @@ import { ImageIcon, Paperclip, Mic, Square } from 'lucide-react-native';
 import { reportMobileObservedError } from '@/lib/analytics/report-error';
 import { useTheme } from '@/providers/theme-provider';
 import type { AppColors } from '@/lib/theme';
+import { NativeSheet } from '@/components/sheets/native-sheet';
+import {
+  OptionIcon,
+  OptionRow,
+  SheetHeader,
+  optionSheetStyles,
+} from '@/components/sheets/option-sheet';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -159,60 +163,6 @@ async function normalizePickedImage(
 
 function makeStyles(C: AppColors) {
   return StyleSheet.create({
-    overlay: {
-      flex: 1,
-      justifyContent: 'flex-end',
-      backgroundColor: C.modalOverlay,
-    },
-    sheet: {
-      backgroundColor: C.pageBg,
-      borderTopLeftRadius: 32,
-      borderTopRightRadius: 32,
-      paddingBottom: 40,
-    },
-    handle: {
-      width: 36,
-      height: 4,
-      borderRadius: 2,
-      backgroundColor: C.border,
-      alignSelf: 'center',
-      marginTop: 10,
-      marginBottom: 20,
-    },
-
-    // ── Menu ──
-    menuItem: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 16,
-      paddingHorizontal: 20,
-      paddingVertical: 16,
-    },
-    menuIconWrap: {
-      width: 44,
-      height: 44,
-      borderRadius: 22,
-      backgroundColor: C.tealBg,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    menuLabel: {
-      fontSize: 17,
-      fontWeight: '500',
-      color: C.text,
-    },
-    menuSub: {
-      fontSize: 13,
-      color: C.textMuted,
-      marginTop: 1,
-    },
-    divider: {
-      height: StyleSheet.hairlineWidth,
-      backgroundColor: C.border,
-      marginHorizontal: 20,
-    },
-
-    // ── Recording ──
     recordingArea: {
       alignItems: 'center',
       paddingHorizontal: 24,
@@ -266,7 +216,6 @@ export const AttachmentSheet: React.FC<AttachmentSheetProps> = ({
   disabled = false,
 }) => {
   const { colors } = useTheme();
-  const popupInsets = useSafeAreaInsets();
   const s = React.useMemo(() => makeStyles(colors), [colors]);
 
   const [mode, setMode] = useState<SheetMode>('menu');
@@ -442,131 +391,88 @@ export const AttachmentSheet: React.FC<AttachmentSheetProps> = ({
   // ─────────────────────────────────────────────────────────────────────────
 
   return (
-    <Modal
+    <NativeSheet
       visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={mode === 'recording' ? handleCancelRecording : onClose}
-      statusBarTranslucent
+      onClose={mode === 'recording' ? handleCancelRecording : onClose}
+      dismissible={mode !== 'recording'}
     >
-      <Pressable
-        style={[s.overlay, { paddingTop: popupInsets.top + 16 }]}
-        onPress={mode === 'recording' ? undefined : onClose}
-      >
-        <Pressable>
-          <View
-            style={[
-              s.sheet,
-              {
-                paddingBottom: 16 + popupInsets.bottom,
-                paddingLeft: popupInsets.left,
-                paddingRight: popupInsets.right,
-              },
-            ]}
-          >
-            <View style={s.handle} />
-
-            {/* ── Menu ── */}
-            {mode === 'menu' && (
-              <>
-                <TouchableOpacity
-                  style={s.menuItem}
-                  onPress={handlePickImage}
-                  disabled={disabled}
-                  activeOpacity={0.7}
-                >
-                  <View style={s.menuIconWrap}>
-                    <ImageIcon size={22} color={colors.teal} />
-                  </View>
-                  <View>
-                    <Text style={s.menuLabel}>Photo Library</Text>
-                    <Text style={s.menuSub}>Select one or more photos</Text>
-                  </View>
-                </TouchableOpacity>
-
-                <View style={s.divider} />
-
-                <TouchableOpacity
-                  style={s.menuItem}
-                  onPress={handlePickFile}
-                  disabled={disabled}
-                  activeOpacity={0.7}
-                >
-                  <View style={s.menuIconWrap}>
-                    <Paperclip size={22} color={colors.teal} />
-                  </View>
-                  <View>
-                    <Text style={s.menuLabel}>Files</Text>
-                    <Text style={s.menuSub}>PDF, Word, Excel, PowerPoint…</Text>
-                  </View>
-                </TouchableOpacity>
-
-                <View style={s.divider} />
-
-                <TouchableOpacity
-                  style={s.menuItem}
-                  onPress={handleStartRecording}
-                  disabled={disabled}
-                  activeOpacity={0.7}
-                >
-                  <View style={s.menuIconWrap}>
-                    <Mic size={22} color={colors.teal} />
-                  </View>
-                  <View>
-                    <Text style={s.menuLabel}>Voice Message</Text>
-                    <Text style={s.menuSub}>Record up to 60 seconds</Text>
-                  </View>
-                </TouchableOpacity>
-              </>
-            )}
-
-            {/* ── Recording ── */}
-            {mode === 'recording' && (
-              <View style={s.recordingArea}>
-                <Text style={s.recordingTimer}>{fmtTimer(recordingMs)}</Text>
-                <Text style={s.recordingHint}>Recording… tap stop when done</Text>
-
-                <View style={s.waveformRow}>
-                  {waveformBars.map((h, i) => (
-                    <View
-                      key={i}
-                      style={{
-                        flex: 1,
-                        height: h,
-                        backgroundColor: colors.teal,
-                        borderRadius: 99,
-                        opacity: 0.7 + (i % 3) * 0.1,
-                      }}
-                    />
-                  ))}
-                </View>
-
-                <TouchableOpacity
-                  style={s.stopBtn}
-                  onPress={handleStopRecording}
-                  disabled={isStopping}
-                  activeOpacity={0.8}
-                  accessibilityLabel="Stop recording"
-                >
-                  {isStopping ? (
-                    <ActivityIndicator color="#fff" />
-                  ) : (
-                    <Square size={24} color="#fff" fill="#fff" />
-                  )}
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={s.cancelRecordingBtn}
-                  onPress={handleCancelRecording}
-                  disabled={isStopping}
-                >
-                  <Text style={s.cancelRecordingTxt}>Cancel</Text>
-                </TouchableOpacity>
-              </View>
-            )}
+      {/* ── Menu ── */}
+      {mode === 'menu' && (
+        <>
+          <SheetHeader title="Add to message" colors={colors} />
+          <View style={optionSheetStyles.body}>
+            <OptionRow
+              leading={<OptionIcon Icon={ImageIcon} tone="leaf" colors={colors} />}
+              label="Photo Library"
+              sublabel="Select one or more photos"
+              onPress={handlePickImage}
+              disabled={disabled}
+              colors={colors}
+            />
+            <OptionRow
+              leading={<OptionIcon Icon={Paperclip} tone="periwinkle" colors={colors} />}
+              label="Files"
+              sublabel="PDF, Word, Excel, PowerPoint…"
+              onPress={handlePickFile}
+              disabled={disabled}
+              colors={colors}
+            />
+            <OptionRow
+              leading={<OptionIcon Icon={Mic} tone="pink" colors={colors} />}
+              label="Voice Message"
+              sublabel="Record up to 60 seconds"
+              onPress={handleStartRecording}
+              disabled={disabled}
+              colors={colors}
+            />
           </View>
-        </Pressable>
-      </Pressable>
-    </Modal>
+        </>
+      )}
+
+      {/* ── Recording ── */}
+      {mode === 'recording' && (
+        <View style={s.recordingArea}>
+          <Text style={s.recordingTimer}>{fmtTimer(recordingMs)}</Text>
+          <Text style={s.recordingHint}>Recording… tap stop when done</Text>
+
+          <View style={s.waveformRow}>
+            {waveformBars.map((h, i) => (
+              <View
+                key={i}
+                style={{
+                  flex: 1,
+                  height: h,
+                  backgroundColor: colors.teal,
+                  borderRadius: 99,
+                  opacity: 0.7 + (i % 3) * 0.1,
+                }}
+              />
+            ))}
+          </View>
+
+          <TouchableOpacity
+            style={s.stopBtn}
+            onPress={handleStopRecording}
+            disabled={isStopping}
+            activeOpacity={0.8}
+            accessibilityLabel="Stop recording"
+          >
+            {isStopping ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <Square size={24} color="#fff" fill="#fff" />
+            )}
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={s.cancelRecordingBtn}
+            onPress={handleCancelRecording}
+            disabled={isStopping}
+          >
+            <Text style={s.cancelRecordingTxt}>Cancel</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+    </NativeSheet>
   );
 };

@@ -92,6 +92,10 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 - [ ] Actions sheet: Mark as read/unread, Notifications (shows the current mode; Normal, Mentions only, mute for 1h/8h/24h/1 week or until turned back on), Hide/Show, Archive (staff, with confirmation)
 - [ ] Supervised inboxes only offer Hide; Notifications only appears when conversation notification controls are on
 - [ ] Marking a classroom you aren't a member of as unread shows a clear message instead of failing silently
+- [ ] Option sheets open as the system sheet (iOS sheet / Android bottom sheet): sized to their content, grabber, dimmed background fades in, drag down to dismiss — conversation actions, message long-press actions, attachment menu and the composer audience picker
+- [ ] Recording a voice message can't be swiped away; Cancel stops the recording
+- [ ] Message actions → the smiley opens the full emoji picker only after the sheet has closed
+- [ ] Conversation info → Notifications expands its choices in place (no second popup)
 - [ ] Search is hidden on open with no flash — the list starts at the first conversation; pulling the list down reveals it below the tabs, and pulling further still refreshes (iOS and Android)
 - [ ] Releasing halfway snaps the bar fully open or closed; a quick fling up from the top scrolls normally
 - [ ] While typing — including when nothing matches — the bar stays put; the text stays when switching tabs

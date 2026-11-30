@@ -1,15 +1,13 @@
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Modal,
-  Pressable,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
-import { AtSign, Bell, BellOff, Check, Clock } from 'lucide-react-native';
+import { AtSign, Bell, BellOff, Clock } from 'lucide-react-native';
+import { OptionIcon, OptionRow } from '@/components/sheets/option-sheet';
 import type { NotificationConversationMode } from '@iconicedu/shared-types';
 import { useTheme } from '@/providers/theme-provider';
 import type { AppColors } from '@/lib/theme';
@@ -110,7 +108,6 @@ export function NotificationModeSection({
   scopeId: string;
 }) {
   const { colors } = useTheme();
-  const popupInsets = useSafeAreaInsets();
   const s = useMemo(() => makeStyles(colors), [colors]);
 
   const [mode, setMode] = useState<NotificationConversationMode>('normal');
@@ -209,10 +206,11 @@ export function NotificationModeSection({
       <TouchableOpacity
         style={s.row}
         activeOpacity={0.7}
-        onPress={() => setPickerVisible(true)}
+        onPress={() => setPickerVisible((open) => !open)}
         disabled={!canQuery}
         accessibilityRole="button"
         accessibilityLabel="Change notification settings"
+        accessibilityState={{ expanded: pickerVisible, disabled: !canQuery }}
       >
         <Icon size={18} color={colors.textMuted} />
         <Text style={s.rowLabel}>Notifications</Text>
@@ -243,63 +241,45 @@ export function NotificationModeSection({
         </>
       )}
 
-      <Modal
-        visible={pickerVisible}
-        transparent
-        animationType="slide"
-        statusBarTranslucent
-        onRequestClose={() => setPickerVisible(false)}
-      >
-        <Pressable
-          style={[s.overlay, { paddingTop: popupInsets.top + 16 }]}
-          onPress={() => setPickerVisible(false)}
-        >
-          <Pressable>
-            <View
-              style={[
-                s.sheet,
-                {
-                  paddingBottom: 16 + popupInsets.bottom,
-                  paddingLeft: popupInsets.left,
-                  paddingRight: popupInsets.right,
-                },
-              ]}
-            >
-              <View style={s.handle} />
-              <Text style={s.sheetTitle}>Notifications</Text>
-              {NOTIFICATION_MODE_OPTIONS.map((option) => {
-                const isSelected =
-                  option.mode === mode &&
-                  // Any "Mute for …" option maps to the same stored mode, so only
-                  // flag the generic muted state rather than a specific duration.
-                  (option.mode !== 'muted_until' || option.key === 'mute_1h');
-                return (
-                  <TouchableOpacity
-                    key={option.key}
-                    style={s.optionRow}
-                    activeOpacity={0.7}
-                    onPress={() => void handleSelectOption(option)}
-                    accessibilityRole="button"
-                    accessibilityLabel={option.label}
-                  >
-                    {option.mode === 'normal' ? (
-                      <Bell size={18} color={colors.text} />
-                    ) : option.mode === 'mentions_only' ? (
-                      <AtSign size={18} color={colors.text} />
-                    ) : option.mode === 'muted_until' ? (
-                      <Clock size={18} color={colors.text} />
-                    ) : (
-                      <BellOff size={18} color={colors.text} />
-                    )}
-                    <Text style={s.optionLabel}>{option.label}</Text>
-                    {isSelected && <Check size={18} color={colors.teal} />}
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          </Pressable>
-        </Pressable>
-      </Modal>
+      {/* Choices open in place inside the info sheet: no second popup. */}
+      {pickerVisible && (
+        <View style={s.options} testID="notification-mode-options">
+          {NOTIFICATION_MODE_OPTIONS.map((option) => {
+            const isSelected =
+              option.mode === mode &&
+              // Any "Mute for …" option maps to the same stored mode, so only
+              // flag the generic muted state rather than a specific duration.
+              (option.mode !== 'muted_until' || option.key === 'mute_1h');
+            return (
+              <OptionRow
+                key={option.key}
+                leading={
+                  <OptionIcon
+                    Icon={
+                      option.mode === 'normal'
+                        ? Bell
+                        : option.mode === 'mentions_only'
+                          ? AtSign
+                          : option.mode === 'muted_until'
+                            ? Clock
+                            : BellOff
+                    }
+                    tone={option.mode === 'normal' ? 'leaf' : 'peach'}
+                    colors={colors}
+                    size={32}
+                  />
+                }
+                label={option.label}
+                trailing="check"
+                selected={isSelected}
+                disabled={saving}
+                onPress={() => void handleSelectOption(option)}
+                colors={colors}
+              />
+            );
+          })}
+        </View>
+      )}
     </View>
   );
 }
@@ -333,36 +313,11 @@ function makeStyles(C: AppColors) {
       textAlign: 'right',
     },
 
-    overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: C.modalOverlay },
-    sheet: {
-      backgroundColor: C.pageBg,
-      borderTopLeftRadius: 32,
-      borderTopRightRadius: 32,
-      paddingBottom: 40,
-    },
-    handle: {
-      width: 36,
-      height: 4,
-      borderRadius: 2,
-      backgroundColor: C.border,
-      alignSelf: 'center',
-      marginTop: 10,
-      marginBottom: 12,
-    },
-    sheetTitle: {
-      fontSize: 17,
-      fontWeight: '700',
-      color: C.text,
-      paddingHorizontal: 20,
+    options: {
+      paddingHorizontal: 8,
       paddingBottom: 8,
+      borderTopWidth: hairline,
+      borderTopColor: C.border,
     },
-    optionRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 14,
-      paddingHorizontal: 20,
-      paddingVertical: 15,
-    },
-    optionLabel: { flex: 1, fontSize: 17, color: C.text },
   });
 }
