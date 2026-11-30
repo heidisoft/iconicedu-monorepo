@@ -70,7 +70,7 @@ import {
 } from '@/lib/api/queries';
 import { ChannelListSkeleton } from '@/components/skeletons';
 import { QueryError } from '@/components/errors/query-error';
-import { SearchBar } from '@iconicedu/ui-native';
+import { ConversationSearchBar } from '@/components/messages/conversation-search-bar';
 import { usePullToRevealSearch } from '@/hooks/use-pull-to-reveal-search';
 import { RoleAvatarBadge } from '@/components/profile/role-avatar-badge';
 import { RoleNameIndicator } from '@/components/profile/role-name-indicator';
@@ -371,8 +371,8 @@ function makeStyles(C: AppColors) {
       paddingBottom: 16,
     },
     listSearch: {
-      paddingHorizontal: 16,
-      paddingTop: 10,
+      paddingHorizontal: 12,
+      paddingTop: 12,
       paddingBottom: SEARCH_RESTING_GAP,
     },
     itemOuter: {
@@ -1958,15 +1958,14 @@ export default function MessagesScreen() {
           onMomentumScrollEnd={pullSearch.onMomentumScrollEnd}
           ListHeaderComponent={
             <View style={s.listSearch} onLayout={pullSearch.onHeaderLayout}>
-              <SearchBar
+              <ConversationSearchBar
                 value={searchQuery}
                 onChangeText={setSearchQuery}
-                onFocus={() => setSearchFocused(true)}
-                onBlur={() => setSearchFocused(false)}
+                onFocusChange={setSearchFocused}
                 onCancel={() => {
                   hideSearchAfterCancel.current = true;
                 }}
-                placeholder="Search"
+                colors={colors}
                 accessibilityLabel={
                   activeTab === 'dms'
                     ? 'Search parents, tutors and direct messages'
@@ -1974,7 +1973,6 @@ export default function MessagesScreen() {
                       ? 'Search classrooms and participants'
                       : 'Search conversations and participants'
                 }
-                accessibilityHint="Searches names, classrooms and conversation titles"
               />
             </View>
           }
