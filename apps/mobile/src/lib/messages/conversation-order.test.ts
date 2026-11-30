@@ -2,6 +2,7 @@ import {
   compareConversations,
   matchesConversationSearch,
   filterEligibleDirectMessages,
+  filterEngagedConversations,
 } from './conversation-order';
 import type { ChannelListItem } from '@/lib/api/types';
 const channel = (
@@ -103,4 +104,26 @@ it('filters a mixed All list while retaining conversation order', () => {
       .filter((item) => matchesConversationSearch(item, 'alex'))
       .map((item) => item.id),
   ).toEqual(['unread', 'class']);
+});
+
+describe('filterEngagedConversations', () => {
+  const conversations = [
+    channel('messaged', { last_message_at: '2026-11-28' }),
+    channel('opened-only'),
+    channel('joined', { kind: 'channel', is_learning_space: true, viewer_engaged: true }),
+    channel('unjoined', {
+      kind: 'channel',
+      is_learning_space: true,
+      viewer_engaged: false,
+    }),
+    channel('request', { kind: 'channel', purpose: 'class_request' }),
+  ];
+  it('keeps only the classrooms and people a staff member engaged with', () => {
+    expect(
+      filterEngagedConversations(conversations, 'staff').map((item) => item.id),
+    ).toEqual(['messaged', 'joined', 'request']);
+  });
+  it.each(['guardian', 'educator', null])('leaves %s lists unchanged', (kind) => {
+    expect(filterEngagedConversations(conversations, kind)).toBe(conversations);
+  });
 });

@@ -25,6 +25,10 @@ function setup(
     memberships?: string[];
     rows?: ReturnType<typeof classroom>[];
     policyError?: boolean;
+    /** Classrooms the staff viewer's own profile is a participant of. */
+    staffJoined?: string[];
+    /** Channels the staff viewer has posted in. */
+    staffPosted?: string[];
   } = {},
 ) {
   const queries: Array<{ table: string; calls: Record<string, jest.Mock> }> = [];
@@ -41,7 +45,25 @@ function setup(
         return {
           data: own
             ? (options.memberships ?? []).map((id) => ({ learning_space_id: id }))
-            : [],
+            : (options.staffJoined ?? []).map((id) => ({
+                learning_space_id: id,
+                profile_id: 'own-profile',
+                profile: null,
+              })),
+          error: null,
+        };
+      }
+      if (table === 'profiles') {
+        return { data: [{ id: 'own-profile' }], error: null };
+      }
+      if (table === 'messages') {
+        const scope = calls.in.mock.calls.find(([key]) => key === 'channel_id')?.[1] as
+          | string[]
+          | undefined;
+        return {
+          data: (options.staffPosted ?? [])
+            .filter((id) => scope?.includes(id))
+            .map((channel_id) => ({ channel_id })),
           error: null,
         };
       }
@@ -125,6 +147,34 @@ it.each(['staff', 'admin', 'owner'])(
     }
   },
 );
+it('marks only classrooms a staff member joined or posted in as engaged', async () => {
+  const { service, queries } = setup({
+    primaryRole: 'staff',
+    rows: [classroom('joined'), classroom('posted'), classroom('untouched')],
+    staffJoined: ['joined'],
+    staffPosted: ['channel-posted'],
+  });
+  const result = await service.channels('token', 'org', 'profile', 'account');
+  expect(Object.fromEntries(result.map((row) => [row.id, row.viewer_engaged]))).toEqual({
+    'channel-joined': true,
+    'channel-posted': true,
+    'channel-untouched': false,
+  });
+  const ownProfiles = queries.find((query) => query.table === 'profiles')!;
+  expect(ownProfiles.calls.eq).toHaveBeenCalledWith('account_id', 'actual-account');
+  const posted = queries.find((query) => query.table === 'messages')!;
+  expect(posted.calls.in).toHaveBeenCalledWith('channel_id', [
+    'channel-posted',
+    'channel-untouched',
+  ]);
+  expect(posted.calls.in).toHaveBeenCalledWith('sender_profile_id', ['own-profile']);
+});
+it('treats every classroom as engaged for non-staff without extra lookups', async () => {
+  const { service, queries } = setup({ primaryRole: 'guardian', memberships: ['one'] });
+  const result = await service.channels('token', 'org', 'profile', 'account');
+  expect(result.map((row) => row.viewer_engaged)).toEqual([true]);
+  expect(queries.some((query) => query.table === 'messages')).toBe(false);
+});
 it.each([{ role: true }, { staffProfile: true }])(
   'recognizes staff through active role or profile fallback: %j',
   async (options) => {
