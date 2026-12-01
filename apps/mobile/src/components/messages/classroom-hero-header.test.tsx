@@ -55,6 +55,7 @@ jest.mock('lucide-react-native', () => {
 });
 
 jest.mock('@/lib/learning-space-icons', () => ({
+  getChannelTopicIcon: () => () => null,
   ChannelTopicIconBadge: () => {
     const { View } = require('react-native');
     return <View testID="learning-space-icon-badge" />;

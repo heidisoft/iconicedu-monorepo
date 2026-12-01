@@ -281,6 +281,7 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 ### 9.1 Classroom Hero Header (`enable-mobile-classroom-hero-header` on)
 
 - [ ] The header is a soft solid tint of the classroom's theme colour (pale in light mode, deep and muted in dark mode) running under the status bar, with rounded bottom corners and normal page text colours; no gradient
+- [ ] The expanded header shows a subtle banner pattern on the right: the class's own subject icon scattered with soft rings and dots in the class colour; the title stays readable; the same class always gets the same pattern, different classes look different; it reads well in dark mode; the compact (collapsed) bar is plain
 - [ ] It shows the subject (with the class icon in the class colour) above a large title, overlapping participant initials (up to five, then "+N") and a role summary such as "1 educator · 2 students"; you are not counted
 - [ ] Back, Join (when a live session is set up) and the options button work; tapping the title opens classroom details
 - [ ] On both Messages and Sessions, a short swipe up slides the title area away under a compact top bar (back, class icon and name, actions) with the Messages/Sessions tabs pinned below it

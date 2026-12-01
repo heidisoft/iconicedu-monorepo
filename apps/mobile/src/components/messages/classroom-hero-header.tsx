@@ -16,6 +16,7 @@ import { ChevronDown, ChevronLeft, MoreVertical, Video } from 'lucide-react-nati
 import { useTheme } from '@/providers/theme-provider';
 import { ChannelTopicIconBadge } from '@/lib/learning-space-icons';
 import { classroomHeaderTint } from '@/lib/classroom-theme-colors';
+import { ClassroomHeaderPattern } from '@/components/messages/classroom-header-pattern';
 import { profileAvatarColors } from '@/lib/profile-avatar-colors';
 import { PulseBox } from '@/components/skeletons/pulse-box';
 import {
@@ -245,8 +246,17 @@ export function ClassroomHeroHeader({
     return { opacity: p >= 0.4 ? 0 : 1 - p / 0.4 };
   });
 
+  // Expanded, the top row is see-through so the banner pattern runs to the top
+  // edge; it fills in with the plain tint as the header collapses.
+  const topRowFillStyle = useAnimatedStyle(() => {
+    const p = clampUnit(progress.value);
+    return { opacity: p >= 0.6 ? 0 : 1 - p / 0.6 };
+  });
+
   const identityLabel = `Open ${title} details`;
   const topRowHeight = insets.top + TOP_ROW_HEIGHT;
+  // Stable per class so its banner never reshuffles between visits.
+  const patternSeed = `${themeKey ?? ''}|${iconKey ?? ''}|${title}`;
 
   return (
     <>
@@ -260,109 +270,118 @@ export function ClassroomHeroHeader({
           style={[styles.sheet, { backgroundColor: colors.pageBg }, slideStyle]}
           onLayout={handleSheetLayout}
         >
-          <View style={{ height: topRowHeight, backgroundColor: tint.surface }} />
-          <View
-            style={[styles.bodyWrap, { backgroundColor: tint.surface }]}
-            onLayout={handleBodyLayout}
-            accessibilityElementsHidden={isCollapsed}
-            importantForAccessibility={isCollapsed ? 'no-hide-descendants' : 'auto'}
-          >
-            <Animated.View style={[styles.body, bodyContentStyle]}>
-              <TouchableOpacity
-                onPress={onMore}
-                disabled={!onMore}
-                activeOpacity={0.8}
-                accessibilityRole={onMore ? 'button' : undefined}
-                accessibilityLabel={onMore ? identityLabel : undefined}
-              >
-                {loading ? (
-                  <View style={styles.skeleton}>
-                    <PulseBox width={96} height={12} radius={5} />
-                    <PulseBox width={200} height={28} radius={8} />
-                  </View>
-                ) : (
-                  <>
-                    <View style={styles.eyebrowRow}>
-                      <ChannelTopicIconBadge
-                        iconKey={iconKey}
-                        size={24}
-                        iconSize={13}
-                        borderRadius={12}
-                        backgroundColor={tint.accent}
-                        color={tint.accentFg}
-                      />
-                      <Text
-                        style={[styles.eyebrow, { color: colors.textMuted }]}
-                        numberOfLines={1}
-                      >
-                        {subtitle?.trim() || 'Classroom'}
-                      </Text>
+          {/* Banner: tint + pattern behind the top row and the title area. */}
+          <View style={[styles.banner, { backgroundColor: tint.surface }]}>
+            <ClassroomHeaderPattern
+              seed={patternSeed}
+              iconKey={iconKey}
+              color={tint.accent}
+              isDark={isDark}
+            />
+            <View style={{ height: topRowHeight }} />
+            <View
+              style={styles.bodyWrap}
+              onLayout={handleBodyLayout}
+              accessibilityElementsHidden={isCollapsed}
+              importantForAccessibility={isCollapsed ? 'no-hide-descendants' : 'auto'}
+            >
+              <Animated.View style={[styles.body, bodyContentStyle]}>
+                <TouchableOpacity
+                  onPress={onMore}
+                  disabled={!onMore}
+                  activeOpacity={0.8}
+                  accessibilityRole={onMore ? 'button' : undefined}
+                  accessibilityLabel={onMore ? identityLabel : undefined}
+                >
+                  {loading ? (
+                    <View style={styles.skeleton}>
+                      <PulseBox width={96} height={12} radius={5} />
+                      <PulseBox width={200} height={28} radius={8} />
                     </View>
-                    <Text
-                      style={[styles.title, { color: colors.text }]}
-                      numberOfLines={2}
-                    >
-                      {title}
-                    </Text>
-                  </>
-                )}
-              </TouchableOpacity>
-
-              {participants.length > 0 ? (
-                <View style={styles.metaRow}>
-                  <View
-                    style={[styles.avatarTray, { backgroundColor: tint.control }]}
-                    accessible
-                    accessibilityLabel={`${participants.length} people in this classroom`}
-                  >
-                    {stacked.map((participant, index) => {
-                      const avatar = profileAvatarColors({
-                        seed: participant.name,
-                        themeKey: participant.themeKey,
-                      });
-                      return (
-                        <View
-                          key={`${participant.kind}-${participant.name}`}
-                          style={[
-                            styles.avatar,
-                            {
-                              backgroundColor: avatar.bg,
-                              borderColor: tint.surface,
-                              marginLeft: index === 0 ? 0 : -9,
-                              zIndex: stacked.length - index,
-                            },
-                          ]}
+                  ) : (
+                    <>
+                      <View style={styles.eyebrowRow}>
+                        <ChannelTopicIconBadge
+                          iconKey={iconKey}
+                          size={24}
+                          iconSize={13}
+                          borderRadius={12}
+                          backgroundColor={tint.accent}
+                          color={tint.accentFg}
+                        />
+                        <Text
+                          style={[styles.eyebrow, { color: colors.textMuted }]}
+                          numberOfLines={1}
                         >
-                          <Text style={[styles.avatarTxt, { color: avatar.fg }]}>
-                            {getInitials(participant.name)}
-                          </Text>
-                        </View>
-                      );
-                    })}
-                    {overflowCount > 0 ? (
-                      <View
-                        style={[
-                          styles.avatar,
-                          styles.avatarMore,
-                          { backgroundColor: colors.card, borderColor: tint.surface },
-                        ]}
-                      >
-                        <Text style={[styles.avatarMoreTxt, { color: colors.text }]}>
-                          +{overflowCount}
+                          {subtitle?.trim() || 'Classroom'}
                         </Text>
                       </View>
-                    ) : null}
+                      <Text
+                        style={[styles.title, { color: colors.text }]}
+                        numberOfLines={2}
+                      >
+                        {title}
+                      </Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+
+                {participants.length > 0 ? (
+                  <View style={styles.metaRow}>
+                    <View
+                      style={[styles.avatarTray, { backgroundColor: tint.control }]}
+                      accessible
+                      accessibilityLabel={`${participants.length} people in this classroom`}
+                    >
+                      {stacked.map((participant, index) => {
+                        const avatar = profileAvatarColors({
+                          seed: participant.name,
+                          themeKey: participant.themeKey,
+                        });
+                        return (
+                          <View
+                            key={`${participant.kind}-${participant.name}`}
+                            style={[
+                              styles.avatar,
+                              {
+                                backgroundColor: avatar.bg,
+                                borderColor: tint.surface,
+                                marginLeft: index === 0 ? 0 : -9,
+                                zIndex: stacked.length - index,
+                              },
+                            ]}
+                          >
+                            <Text style={[styles.avatarTxt, { color: avatar.fg }]}>
+                              {getInitials(participant.name)}
+                            </Text>
+                          </View>
+                        );
+                      })}
+                      {overflowCount > 0 ? (
+                        <View
+                          style={[
+                            styles.avatar,
+                            styles.avatarMore,
+                            { backgroundColor: colors.card, borderColor: tint.surface },
+                          ]}
+                        >
+                          <Text style={[styles.avatarMoreTxt, { color: colors.text }]}>
+                            +{overflowCount}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
+                    <Text
+                      style={[styles.metaText, { color: colors.textMuted }]}
+                      numberOfLines={1}
+                      testID="classroom-hero-role-summary"
+                    >
+                      {roleSummary}
+                    </Text>
                   </View>
-                  <Text
-                    style={[styles.metaText, { color: colors.textMuted }]}
-                    numberOfLines={1}
-                    testID="classroom-hero-role-summary"
-                  >
-                    {roleSummary}
-                  </Text>
-                </View>
-              ) : null}
-            </Animated.View>
+                ) : null}
+              </Animated.View>
+            </View>
           </View>
           {children}
         </Animated.View>
@@ -374,10 +393,17 @@ export function ClassroomHeroHeader({
             {
               paddingTop: insets.top,
               height: topRowHeight,
-              backgroundColor: tint.surface,
             },
           ]}
         >
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: tint.surface },
+              topRowFillStyle,
+            ]}
+          />
           <TouchableOpacity
             style={[styles.roundBtn, { backgroundColor: tint.control }]}
             onPress={onBack}
@@ -468,10 +494,12 @@ const styles = StyleSheet.create({
     elevation: 10,
   },
   sheet: {},
-  bodyWrap: {
+  banner: {
+    overflow: 'hidden',
     borderBottomLeftRadius: 24,
     borderBottomRightRadius: 24,
   },
+  bodyWrap: {},
   topRow: {
     position: 'absolute',
     top: 0,
