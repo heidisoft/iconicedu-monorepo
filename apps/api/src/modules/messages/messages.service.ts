@@ -599,6 +599,15 @@ export async function resolveChannelAudienceVisibility(input: {
  * Staff review of restricted messages ships with channel audiences, so it uses
  * the same rollout flag. The database grants the matching read-only access.
  */
+/** Largest thread page a client may request. */
+export const MAX_THREAD_PAGE_SIZE = 100;
+
+/** `undefined` means "no paging" (return the whole thread); otherwise 1…MAX. */
+export function normalizeThreadPageSize(limit?: number): number | undefined {
+  if (limit === undefined || !Number.isFinite(limit)) return undefined;
+  return Math.min(MAX_THREAD_PAGE_SIZE, Math.max(1, Math.floor(limit)));
+}
+
 async function canReviewRestrictedMessages(input: {
   orgId: string;
   profileId: string;
@@ -1467,6 +1476,12 @@ export class MessagesService {
       );
   }
 
+  /**
+   * Thread replies, oldest first. Without `limit` every reply is returned
+   * (original behaviour). With `limit` it returns the newest `limit` replies
+   * older than `before` (an ISO `created_at` cursor), still oldest first, so
+   * clients can page backwards through long threads.
+   */
   async getThreadMessages(input: {
     accessToken: string;
     orgId: string;
@@ -1475,28 +1490,44 @@ export class MessagesService {
     parentMessageId: string;
     profileId: string;
     accountId: string;
+    limit?: number;
+    before?: string;
   }): Promise<MessageVM[]> {
     const supabase = createSupabaseSessionClient(input.accessToken);
-    let { data: rows, error } = await supabase
-      .from('messages')
-      .select(BASE_MESSAGE_SELECT)
-      .eq('org_id', input.orgId)
-      .eq('channel_id', input.channelId)
-      .eq('thread_id', input.threadId)
-      .neq('id', input.parentMessageId)
-      .is('deleted_at', null)
-      .order('created_at', { ascending: true });
+    const pageSize = normalizeThreadPageSize(input.limit);
 
-    if (!error && (!rows || rows.length === 0)) {
-      ({ data: rows, error } = await supabase
+    const fetchReplies = async (
+      column: 'thread_id' | 'thread_parent_id',
+      value: string,
+    ) => {
+      let query = supabase
         .from('messages')
         .select(BASE_MESSAGE_SELECT)
         .eq('org_id', input.orgId)
         .eq('channel_id', input.channelId)
-        .eq('thread_parent_id', input.parentMessageId)
+        .eq(column, value)
         .neq('id', input.parentMessageId)
-        .is('deleted_at', null)
-        .order('created_at', { ascending: true }));
+        .is('deleted_at', null);
+      if (input.before) {
+        query = query.lt('created_at', input.before);
+      }
+      if (!pageSize) {
+        return query.order('created_at', { ascending: true });
+      }
+      // Newest page first from the database, flipped back to oldest-first below.
+      const result = await query
+        .order('created_at', { ascending: false })
+        .limit(pageSize);
+      return { ...result, data: result.data ? [...result.data].reverse() : result.data };
+    };
+
+    let { data: rows, error } = await fetchReplies('thread_id', input.threadId);
+
+    if (!error && (!rows || rows.length === 0)) {
+      ({ data: rows, error } = await fetchReplies(
+        'thread_parent_id',
+        input.parentMessageId,
+      ));
     }
 
     if (error) throw new InternalServerErrorException(error.message);

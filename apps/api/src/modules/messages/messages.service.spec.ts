@@ -1,5 +1,7 @@
 import {
+  MAX_THREAD_PAGE_SIZE,
   MessagesService,
+  normalizeThreadPageSize,
   resolveChannelWriteAccessForMessage,
 } from '@iconicedu/api/modules/messages/messages.service';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
@@ -491,5 +493,129 @@ describe('MessagesService.resolveReplyReference', () => {
     });
 
     expect(result?.messageId).toBe('target-message-1');
+  });
+});
+
+describe('MessagesService.getThreadMessages paging', () => {
+  type QueryResult = { data: unknown[] | null; error: null };
+
+  function makeThreadQuery(result: QueryResult) {
+    const calls: Array<[string, unknown[]]> = [];
+    const chain: Record<string, unknown> = {};
+    const record =
+      (name: string, terminal = false) =>
+      (...args: unknown[]) => {
+        calls.push([name, args]);
+        return terminal ? Promise.resolve(result) : chain;
+      };
+    for (const name of ['select', 'eq', 'neq', 'is', 'lt']) chain[name] = record(name);
+    chain.limit = record('limit', true);
+    // `order` ends the chain when not paging, otherwise `limit` does.
+    chain.order = (...args: unknown[]) => {
+      calls.push(['order', args]);
+      const next = Object.assign(Promise.resolve(result), chain);
+      return next;
+    };
+    return { chain, calls };
+  }
+
+  function row(id: string, createdAt: string) {
+    return {
+      id,
+      org_id: 'org-1',
+      channel_id: 'channel-1',
+      sender_profile_id: 'profile-1',
+      visibility_type: 'all',
+      visibility_user_ids: null,
+      type: 'text',
+      created_at: createdAt,
+      updated_at: createdAt,
+      thread_parent_id: 'parent-1',
+      is_edited: false,
+      edited_at: null,
+      sender: {
+        id: 'profile-1',
+        display_name: 'Sender',
+        first_name: null,
+        last_name: null,
+        avatar_url: null,
+        avatar_seed: 'seed',
+        kind: 'educator',
+        timezone: null,
+        ui_theme_key: null,
+      },
+    };
+  }
+
+  function makeService(query: ReturnType<typeof makeThreadQuery>) {
+    (createSupabaseSessionClient as jest.Mock).mockReturnValue({
+      from: jest.fn(() => query.chain),
+    });
+    const service = new MessagesService();
+    const internals = service as unknown as {
+      loadPayloads: () => Promise<Map<string, unknown>>;
+      loadReactions: () => Promise<Map<string, unknown>>;
+    };
+    jest.spyOn(internals, 'loadPayloads').mockResolvedValue(new Map());
+    jest.spyOn(internals, 'loadReactions').mockResolvedValue(new Map());
+    return service;
+  }
+
+  const baseInput = {
+    accessToken: 'token',
+    orgId: 'org-1',
+    channelId: 'channel-1',
+    threadId: 'thread-1',
+    parentMessageId: 'parent-1',
+    profileId: '',
+    accountId: 'acc-1',
+  };
+
+  it('returns the newest page older than the cursor, oldest first', async () => {
+    // The database returns newest first when paging.
+    const query = makeThreadQuery({
+      data: [row('r3', '2025-01-03T00:00:00Z'), row('r2', '2025-01-02T00:00:00Z')],
+      error: null,
+    });
+    const service = makeService(query);
+
+    const replies = await service.getThreadMessages({
+      ...baseInput,
+      limit: 2,
+      before: '2025-01-04T00:00:00Z',
+    });
+
+    expect(replies.map((reply) => reply.ids.id)).toEqual(['r2', 'r3']);
+    expect(query.calls).toEqual(
+      expect.arrayContaining([
+        ['lt', ['created_at', '2025-01-04T00:00:00Z']],
+        ['order', ['created_at', { ascending: false }]],
+        ['limit', [2]],
+      ]),
+    );
+  });
+
+  it('keeps returning the whole thread oldest first when no limit is given', async () => {
+    const query = makeThreadQuery({
+      data: [row('r1', '2025-01-01T00:00:00Z'), row('r2', '2025-01-02T00:00:00Z')],
+      error: null,
+    });
+    const service = makeService(query);
+
+    const replies = await service.getThreadMessages(baseInput);
+
+    expect(replies.map((reply) => reply.ids.id)).toEqual(['r1', 'r2']);
+    expect(query.calls).toContainEqual(['order', ['created_at', { ascending: true }]]);
+    expect(query.calls.some(([name]) => name === 'limit')).toBe(false);
+  });
+});
+
+describe('normalizeThreadPageSize', () => {
+  it('clamps requested page sizes and treats missing values as unpaged', () => {
+    expect(normalizeThreadPageSize(undefined)).toBeUndefined();
+    expect(normalizeThreadPageSize(Number.NaN)).toBeUndefined();
+    expect(normalizeThreadPageSize(0)).toBe(1);
+    expect(normalizeThreadPageSize(15.7)).toBe(15);
+    expect(normalizeThreadPageSize(500)).toBe(MAX_THREAD_PAGE_SIZE);
   });
 });

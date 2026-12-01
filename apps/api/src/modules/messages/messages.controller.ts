@@ -60,6 +60,8 @@ export class MessagesController {
     @Query('parentMessageId') parentMessageId: string,
     @Query('profileId') profileId: string,
     @Query('accountId') accountId: string,
+    @Query('limit') limit?: string,
+    @Query('before') before?: string,
   ) {
     const accessToken = extractBearerToken(req.headers.authorization);
     return this.messagesService.getThreadMessages({
@@ -70,6 +72,8 @@ export class MessagesController {
       parentMessageId,
       profileId,
       accountId,
+      limit: limit ? Number(limit) : undefined,
+      before,
     });
   }
 
