@@ -12,7 +12,6 @@ import {
   Users,
   FileText,
   Mail,
-  MapPin,
   Globe,
   BookOpen,
   GraduationCap,
@@ -84,7 +83,7 @@ function normalizePresenceStatus(value?: string | null): LocalTimePresenceStatus
   return null;
 }
 
-function roleLabelFromKind(kind: UserProfileVM['kind']): string {
+export function roleLabelFromKind(kind: UserProfileVM['kind']): string {
   switch (kind) {
     case 'educator':
       return 'Teacher';
@@ -101,7 +100,7 @@ function roleLabelFromKind(kind: UserProfileVM['kind']): string {
   }
 }
 
-function roleIconFromKind(kind: UserProfileVM['kind']): LucideIcon {
+export function roleIconFromKind(kind: UserProfileVM['kind']): LucideIcon {
   switch (kind) {
     case 'educator':
       return Presentation;
@@ -116,13 +115,6 @@ function roleIconFromKind(kind: UserProfileVM['kind']): LucideIcon {
     default:
       return Users;
   }
-}
-
-function buildLocationLabel(user: UserProfileVM): string | null {
-  const parts = [user.location?.city, user.location?.region, user.location?.countryName]
-    .filter((p): p is string => Boolean(p?.trim()))
-    .map((p) => p.trim());
-  return parts.length ? parts.join(', ') : null;
 }
 
 function getChildrenNames(user: UserProfileVM): string[] {
@@ -206,7 +198,6 @@ function buildAboutFields(
 
   push('bio', 'Bio', user.profile.bio, FileText);
   push('email', 'Email', user.profile.email ?? user.accountEmail ?? null, Mail);
-  push('location', 'Location', buildLocationLabel(user), MapPin);
   push(
     'localTime',
     'Current local time',
@@ -340,23 +331,43 @@ type ProfileSheetProps = {
   onMessagePress?: () => void;
 };
 
-export function ProfileSheet({
-  visible,
+export type ProfileDetailRow = {
+  key: string;
+  label: string;
+  value: string;
+  Icon: LucideIcon;
+};
+
+type ProfilePreviewContentProps = {
+  user: UserProfileVM;
+  /** Fetch privacy settings and presence only while shown. */
+  active: boolean;
+  onMessagePress?: () => void;
+  /** Context-specific rows (e.g. a supervised DM), drawn in the same card. */
+  extraRows?: ProfileDetailRow[];
+};
+
+/**
+ * The person preview — avatar, name, role chip and detail rows — shared by the
+ * profile sheet (tapping someone in a feed) and the direct-message info sheet,
+ * so both show the same data, icons and privacy (hide_role / hide_status).
+ */
+export function ProfilePreviewContent({
   user,
-  onClose,
+  active,
   onMessagePress,
-}: ProfileSheetProps) {
+  extraRows = [],
+}: ProfilePreviewContentProps) {
   const { colors } = useTheme();
-  const { height: windowHeight } = useWindowDimensions();
-  const profileId = user?.ids.id ?? '';
-  const orgId = user?.ids.orgId ?? '';
+  const profileId = user.ids.id;
+  const orgId = user.ids.orgId ?? '';
   const visibilityQuery = useQuery({
     queryKey: ['profile-visibility', profileId],
     queryFn: () =>
       apiGet<{ hide_role?: boolean; hide_status?: boolean; avatar_url?: string | null }>(
         `/profiles/${profileId}`,
       ),
-    enabled: visible && Boolean(profileId),
+    enabled: active && Boolean(profileId),
   });
   const hideRole = visibilityQuery.data?.hide_role !== false;
   const hideStatus = visibilityQuery.data?.hide_status !== false;
@@ -375,11 +386,9 @@ export function ProfileSheet({
           }
         : null;
     },
-    enabled: visible && Boolean(orgId && profileId),
+    enabled: active && Boolean(orgId && profileId),
     staleTime: 30 * 1000,
   });
-
-  if (!user) return null;
 
   const displayName = user.profile.displayName;
   const roleLabel = roleLabelFromKind(user.kind);
@@ -389,8 +398,111 @@ export function ProfileSheet({
   );
   const hasPresence = user.presence?.state?.emoji || user.presence?.state?.text;
 
+  const detailRows: ProfileDetailRow[] = [...aboutFields, ...extraRows];
+
   return (
-    // A preview, not a page: sized to its content (avatar, name, a few About
+    <>
+      {/* Header */}
+      <View style={s.header}>
+        <LargeAvatar user={user} avatarUrl={visibilityQuery.data?.avatar_url} />
+        <RoleNameIndicator
+          name={displayName}
+          // The role chip below already says "Staff" etc.; don't tag the name too.
+          role={null}
+          iconSize={16}
+          textStyle={[s.displayName, { color: colors.text }]}
+          containerStyle={s.displayNameWrap}
+          numberOfLines={2}
+        />
+
+        {!hideStatus && hasPresence && (
+          <View style={[s.presenceBadge, { backgroundColor: colors.inkSubtle }]}>
+            {user.presence?.state?.emoji ? (
+              <Text style={s.presenceEmoji}>{user.presence.state.emoji}</Text>
+            ) : null}
+            {user.presence?.state?.text ? (
+              <Text
+                style={[s.presenceText, { color: colors.textMuted }]}
+                numberOfLines={1}
+              >
+                {user.presence.state.text}
+              </Text>
+            ) : null}
+          </View>
+        )}
+
+        {!hideRole && (
+          <View style={[s.roleBadge, { backgroundColor: colors.inkSubtle }]}>
+            <RoleIcon size={14} color={colors.textMuted} strokeWidth={2} />
+            <Text style={[s.roleText, { color: colors.textMuted }]}>{roleLabel}</Text>
+          </View>
+        )}
+
+        {onMessagePress ? (
+          <TouchableOpacity
+            style={[
+              s.messageAction,
+              {
+                backgroundColor: colors.card,
+                borderColor: colors.border,
+              },
+            ]}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel={`Message ${displayName}`}
+            onPress={onMessagePress}
+          >
+            <MessageCircle size={18} color={colors.text} />
+            <Text style={[s.messageActionText, { color: colors.text }]}>Message</Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
+
+      {/* Details — the same grouped card rows as conversation/classroom info */}
+      {detailRows.length > 0 && (
+        <View
+          accessibilityRole="summary"
+          accessibilityLabel="About"
+          style={[
+            s.section,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          {detailRows.map((field, index) => (
+            <React.Fragment key={field.key}>
+              {index > 0 ? (
+                <View style={[s.rowSep, { backgroundColor: colors.border }]} />
+              ) : null}
+              <View style={s.row}>
+                <View style={s.rowIcon}>
+                  <field.Icon size={18} color={colors.textMuted} />
+                </View>
+                <Text style={[s.rowLabel, { color: colors.textMuted }]}>
+                  {field.label}
+                </Text>
+                <Text style={[s.rowValue, { color: colors.text }]} numberOfLines={2}>
+                  {field.value}
+                </Text>
+              </View>
+            </React.Fragment>
+          ))}
+        </View>
+      )}
+    </>
+  );
+}
+
+export function ProfileSheet({
+  visible,
+  user,
+  onClose,
+  onMessagePress,
+}: ProfileSheetProps) {
+  const { height: windowHeight } = useWindowDimensions();
+  if (!user) return null;
+
+  return (
+    // A preview, not a page: sized to its content (avatar, name, a few detail
     // rows) and only scrolls if that ever outgrows most of the screen.
     <NativeSheet visible={visible} onClose={onClose}>
       <ScrollView
@@ -401,92 +513,11 @@ export function ProfileSheet({
         bounces={false}
         showsVerticalScrollIndicator={false}
       >
-        {/* Header */}
-        <View style={s.header}>
-          <LargeAvatar user={user} avatarUrl={visibilityQuery.data?.avatar_url} />
-          <RoleNameIndicator
-            name={displayName}
-            // The role chip below already says "Staff" etc.; don't tag the name too.
-            role={null}
-            iconSize={16}
-            textStyle={[s.displayName, { color: colors.text }]}
-            containerStyle={s.displayNameWrap}
-            numberOfLines={2}
-          />
-
-          {!hideStatus && hasPresence && (
-            <View style={[s.presenceBadge, { backgroundColor: colors.inkSubtle }]}>
-              {user.presence?.state?.emoji ? (
-                <Text style={s.presenceEmoji}>{user.presence.state.emoji}</Text>
-              ) : null}
-              {user.presence?.state?.text ? (
-                <Text
-                  style={[s.presenceText, { color: colors.textMuted }]}
-                  numberOfLines={1}
-                >
-                  {user.presence.state.text}
-                </Text>
-              ) : null}
-            </View>
-          )}
-
-          {!hideRole && (
-            <View style={[s.roleBadge, { backgroundColor: colors.inkSubtle }]}>
-              <RoleIcon size={14} color={colors.textMuted} strokeWidth={2} />
-              <Text style={[s.roleText, { color: colors.textMuted }]}>{roleLabel}</Text>
-            </View>
-          )}
-
-          {onMessagePress ? (
-            <TouchableOpacity
-              style={[
-                s.messageAction,
-                {
-                  backgroundColor: colors.card,
-                  borderColor: colors.border,
-                },
-              ]}
-              activeOpacity={0.75}
-              accessibilityRole="button"
-              accessibilityLabel={`Message ${displayName}`}
-              onPress={onMessagePress}
-            >
-              <MessageCircle size={18} color={colors.text} />
-              <Text style={[s.messageActionText, { color: colors.text }]}>Message</Text>
-            </TouchableOpacity>
-          ) : null}
-        </View>
-
-        {/* Details — the same grouped card rows as conversation/classroom info */}
-        {aboutFields.length > 0 && (
-          <View
-            accessibilityRole="summary"
-            accessibilityLabel="About"
-            style={[
-              s.section,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-          >
-            {aboutFields.map((field, index) => (
-              <React.Fragment key={field.key}>
-                {index > 0 ? (
-                  <View style={[s.rowSep, { backgroundColor: colors.border }]} />
-                ) : null}
-                <View style={s.row}>
-                  <View style={s.rowIcon}>
-                    <field.Icon size={18} color={colors.textMuted} />
-                  </View>
-                  <Text style={[s.rowLabel, { color: colors.textMuted }]}>
-                    {field.label}
-                  </Text>
-                  <Text style={[s.rowValue, { color: colors.text }]} numberOfLines={2}>
-                    {field.value}
-                  </Text>
-                </View>
-              </React.Fragment>
-            ))}
-          </View>
-        )}
+        <ProfilePreviewContent
+          user={user}
+          active={visible}
+          onMessagePress={onMessagePress}
+        />
       </ScrollView>
     </NativeSheet>
   );

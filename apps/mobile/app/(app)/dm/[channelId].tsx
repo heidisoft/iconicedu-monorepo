@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { reportMobileObservedError } from '@/lib/analytics/report-error';
 import {
   Alert,
@@ -221,6 +221,39 @@ export default function DmConversationScreen() {
         const timeText = formatLocalTimeText(resolvedAvatarTimezone);
         return timeText ? timeText : null;
       })();
+  // The other person, shaped like the profile the feed opens, so the info
+  // sheet shows the same preview (data, icons, privacy) as tapping them there.
+  const infoPartnerProfile = useMemo<UserProfileVM | null>(() => {
+    if (!dmPartner?.id) return null;
+    return {
+      ids: { id: dmPartner.id, orgId, accountId: dmPartner.account_id ?? undefined },
+      kind: (dmPartner.kind ?? 'guardian') as UserProfileVM['kind'],
+      profile: {
+        displayName: resolvedTopic,
+        firstName: dmPartner.first_name ?? undefined,
+        lastName: dmPartner.last_name ?? undefined,
+        avatar: dmPartner.avatar_url
+          ? { source: 'upload', url: dmPartner.avatar_url }
+          : { source: 'seed', seed: dmPartner.avatar_seed ?? dmPartner.id },
+      },
+      prefs: { timezone: resolvedAvatarTimezone ?? undefined },
+      location: {
+        city: resolvedAvatarCity ?? undefined,
+        countryCode: resolvedAvatarCountryCode ?? undefined,
+        countryName: resolvedAvatarCountryName ?? undefined,
+      },
+      ui: { themeKey: resolvedAvatarThemeKey ?? undefined },
+    } as unknown as UserProfileVM;
+  }, [
+    dmPartner,
+    orgId,
+    resolvedTopic,
+    resolvedAvatarTimezone,
+    resolvedAvatarCity,
+    resolvedAvatarCountryCode,
+    resolvedAvatarCountryName,
+    resolvedAvatarThemeKey,
+  ]);
   const headerLocalTimeContext = resolvedIsSupervised
     ? null
     : buildLocalTimeContext({
@@ -1103,6 +1136,10 @@ export default function DmConversationScreen() {
         avatarSeed={resolvedAvatarSeed}
         avatarThemeKey={resolvedAvatarThemeKey}
         avatarRole={resolvedAvatarRole}
+        dmPartner={resolvedIsSupervised ? null : infoPartnerProfile}
+        dmSupervision={
+          resolvedIsSupervised ? { childName: resolvedSupervisedChildName } : null
+        }
         messages={messages ?? []}
         onClose={() => setInfoVisible(false)}
         onProfilePress={(user) => {

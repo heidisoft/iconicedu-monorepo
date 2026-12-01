@@ -168,6 +168,20 @@ describe.each([
     const view = renderText('It was -5 today\n*so* cold');
     expect(renderedText(view.toJSON())).not.toContain('•');
   });
+
+  it('shows one visible URL for a pasted Markdown payment link', () => {
+    const url = 'https://buy.stripe.com/6oU7sLbcMfr46meffk8AE0l';
+    const view = renderText(
+      `Here’s the payment link for December’s class credits:\\\n&#x20;[${url}](${url})`,
+    );
+    const links = view.UNSAFE_root.findAll(
+      (node) => node.props?.accessibilityRole === 'link' && typeof node.type === 'string',
+    );
+
+    expect(links).toHaveLength(1);
+    expect(renderedText(links[0]!.props.children).join('')).toBe(url);
+    expect(renderedText(view.toJSON()).join('')).not.toContain('&#x20;');
+  });
 });
 
 it('renders both schedule messages together in one classroom feed post', () => {

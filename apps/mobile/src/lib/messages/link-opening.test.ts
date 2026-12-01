@@ -20,6 +20,36 @@ describe('message link opening helpers', () => {
     ]);
   });
 
+  it('shows a Markdown link destination instead of hiding it behind its label', () => {
+    expect(
+      splitMessageTextByLinks(
+        'Pay here: [December credits](https://buy.stripe.com/example)',
+      ),
+    ).toEqual([
+      { kind: 'text', value: 'Pay here: ' },
+      {
+        kind: 'link',
+        value: 'https://buy.stripe.com/example',
+        url: 'https://buy.stripe.com/example',
+      },
+    ]);
+  });
+
+  it('renders pasted Markdown spacing without escape or entity artifacts', () => {
+    expect(
+      splitMessageTextByLinks(
+        'Payment link:\\\n&#x20;[https://buy.stripe.com/example](https://buy.stripe.com/example)',
+      ),
+    ).toEqual([
+      { kind: 'text', value: 'Payment link:\n ' },
+      {
+        kind: 'link',
+        value: 'https://buy.stripe.com/example',
+        url: 'https://buy.stripe.com/example',
+      },
+    ]);
+  });
+
   it('trusts IconicEdu and app store links', () => {
     expect(isTrustedExternalLink('https://iconicedu.com')).toBe(true);
     expect(isTrustedExternalLink('https://www.iconicedu.com/help')).toBe(true);
