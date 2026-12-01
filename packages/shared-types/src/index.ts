@@ -4,6 +4,7 @@ export * from './shared/shared';
 export * from './shared/messages-realtime';
 export * from './shared/ai-assist';
 export * from './shared/message-drafts';
+export * from './shared/message-list-lines';
 export * from './shared/availability';
 export * from './shared/working-hours';
 export * from './shared/subjects';

@@ -1,7 +1,4 @@
-import type { MessageMentionVM } from '@iconicedu/shared-types';
-
-const BULLET_LINE = /^- (.*)$/;
-const NUMBERED_LINE = /^\d+\. (.*)$/;
+import { matchMessageListLine, type MessageMentionVM } from '@iconicedu/shared-types';
 
 export type MessageListBlockItem = { text: string; start: number; end: number };
 
@@ -20,54 +17,52 @@ function getLineOffsets(text: string): Array<{ text: string; start: number }> {
 }
 
 /**
- * Splits message text into a sequence of blocks: runs of consecutive "- " (bullet) or
- * "1. "/"2. " (numbered) prefixed lines become list blocks; everything else is grouped into
- * text blocks that pass through unchanged. Each block/item keeps its absolute character
- * offset range within the original text, so mentions (which carry absolute offsets) can be
- * sliced and remapped per block via `sliceMentionsForRange`.
+ * Splits message text into a sequence of blocks: runs of consecutive bullet or numbered
+ * lines become list blocks; everything else is grouped into text blocks that pass through
+ * unchanged. A list line is any of the common typed/pasted forms ("- ", "* ", "• ", "1. ",
+ * "1) ", indented, non-breaking spaces, "\r\n") — see `matchMessageListLine`, shared with
+ * mobile. Each block/item keeps its absolute character offset range within the original
+ * text, so mentions (which carry absolute offsets) can be sliced and remapped per block via
+ * `sliceMentionsForRange`.
  *
- * When no list-prefixed lines are present, this returns a single text block spanning the
- * whole input — equivalent to not splitting at all.
+ * When no list lines are present, this returns a single text block spanning the whole
+ * input — equivalent to not splitting at all.
  */
 export function splitTextIntoListBlocks(text: string): MessageContentBlock[] {
-  const lineOffsets = getLineOffsets(text);
+  const lines = getLineOffsets(text).map((line) => ({
+    ...line,
+    match: matchMessageListLine(line.text),
+  }));
   const blocks: MessageContentBlock[] = [];
   let i = 0;
 
-  while (i < lineOffsets.length) {
-    const bulletMatch = BULLET_LINE.exec(lineOffsets[i].text);
-    const numberedMatch = !bulletMatch ? NUMBERED_LINE.exec(lineOffsets[i].text) : null;
-
-    if (bulletMatch || numberedMatch) {
-      const kind: 'bullet-list' | 'numbered-list' = bulletMatch
-        ? 'bullet-list'
-        : 'numbered-list';
-      const regex = bulletMatch ? BULLET_LINE : NUMBERED_LINE;
+  while (i < lines.length) {
+    const first = lines[i];
+    if (first.match.kind !== 'plain') {
+      const lineKind = first.match.kind;
       const items: MessageListBlockItem[] = [];
-      while (i < lineOffsets.length) {
-        const match = regex.exec(lineOffsets[i].text);
-        if (!match) break;
-        const prefixLength = lineOffsets[i].text.length - match[1].length;
+      while (i < lines.length && lines[i].match.kind === lineKind) {
+        const { start, match } = lines[i];
+        const itemStart = start + match.prefixLength;
         items.push({
-          text: match[1],
-          start: lineOffsets[i].start + prefixLength,
-          end: lineOffsets[i].start + lineOffsets[i].text.length,
+          text: match.content,
+          start: itemStart,
+          end: itemStart + match.content.length,
         });
         i += 1;
       }
-      blocks.push({ kind, items });
+      blocks.push({
+        kind: lineKind === 'bullet' ? 'bullet-list' : 'numbered-list',
+        items,
+      });
       continue;
     }
 
     const startLineIndex = i;
-    while (
-      i < lineOffsets.length &&
-      !BULLET_LINE.test(lineOffsets[i].text) &&
-      !NUMBERED_LINE.test(lineOffsets[i].text)
-    ) {
+    while (i < lines.length && lines[i].match.kind === 'plain') {
       i += 1;
     }
-    const textLines = lineOffsets.slice(startLineIndex, i);
+    const textLines = lines.slice(startLineIndex, i);
     const start = textLines[0]?.start ?? 0;
     const lastLine = textLines[textLines.length - 1];
     const end = lastLine ? lastLine.start + lastLine.text.length : start;

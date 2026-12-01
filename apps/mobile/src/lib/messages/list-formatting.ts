@@ -4,9 +4,11 @@
  * them back on sent messages (message-item.tsx / feed-message-list.tsx).
  *
  * Lists are plain-text markdown-ish conventions — "- " for a bullet line and
- * "1. " (etc.) for a numbered line — so no new wire format is needed; this
- * module is the single place that parses/produces that convention.
+ * "1. " (etc.) for a numbered line — so no new wire format is needed. Reading
+ * is shared with web (matchMessageListLine); the composer writes "- " / "1. ".
  */
+
+import { matchMessageListLine } from '@iconicedu/shared-types';
 
 export type ListLineKind = 'plain' | 'bullet' | 'numbered';
 
@@ -18,24 +20,19 @@ export type ParsedMessageLine = {
   number?: string;
 };
 
-const BULLET_LINE_RE = /^- (.*)$/;
-const NUMBERED_LINE_RE = /^(\d+)\. (.*)$/;
-
+/**
+ * One entry per "\n"-separated line. Recognises the common ways people type
+ * or paste lists ("- ", "* ", "• ", "1. ", "1) ", indented, non-breaking
+ * spaces, "\r\n") — see matchMessageListLine in @iconicedu/shared-types,
+ * shared with web so both apps read the same text the same way.
+ */
 export function parseMessageLines(text: string): ParsedMessageLine[] {
   return text.split('\n').map((line) => {
-    const bulletMatch = BULLET_LINE_RE.exec(line);
-    if (bulletMatch) {
-      return { kind: 'bullet', content: bulletMatch[1] ?? '' };
+    const match = matchMessageListLine(line);
+    if (match.kind === 'numbered') {
+      return { kind: 'numbered', content: match.content, number: match.number };
     }
-    const numberedMatch = NUMBERED_LINE_RE.exec(line);
-    if (numberedMatch) {
-      return {
-        kind: 'numbered',
-        content: numberedMatch[2] ?? '',
-        number: numberedMatch[1],
-      };
-    }
-    return { kind: 'plain', content: line };
+    return { kind: match.kind, content: match.content };
   });
 }
 
