@@ -289,7 +289,8 @@ function buildAboutFields(
 
 // ─── Avatar (large) ───────────────────────────────────────────────────────────
 
-const LARGE_AVATAR_SIZE = 80;
+// Same as the conversation/classroom info hero avatar.
+const LARGE_AVATAR_SIZE = 72;
 
 function LargeAvatar({
   user,
@@ -394,7 +395,7 @@ export function ProfileSheet({
     <NativeSheet visible={visible} onClose={onClose}>
       <ScrollView
         style={{ maxHeight: windowHeight * 0.85 }}
-        contentContainerStyle={[s.scrollContent, { paddingBottom: 16 }]}
+        contentContainerStyle={s.scrollContent}
         contentInsetAdjustmentBehavior="never"
         automaticallyAdjustContentInsets={false}
         bounces={false}
@@ -405,7 +406,8 @@ export function ProfileSheet({
           <LargeAvatar user={user} avatarUrl={visibilityQuery.data?.avatar_url} />
           <RoleNameIndicator
             name={displayName}
-            role={hideRole ? null : user.kind}
+            // The role chip below already says "Staff" etc.; don't tag the name too.
+            role={null}
             iconSize={16}
             textStyle={[s.displayName, { color: colors.text }]}
             containerStyle={s.displayNameWrap}
@@ -413,7 +415,7 @@ export function ProfileSheet({
           />
 
           {!hideStatus && hasPresence && (
-            <View style={[s.presenceBadge, { backgroundColor: colors.card }]}>
+            <View style={[s.presenceBadge, { backgroundColor: colors.inkSubtle }]}>
               {user.presence?.state?.emoji ? (
                 <Text style={s.presenceEmoji}>{user.presence.state.emoji}</Text>
               ) : null}
@@ -429,7 +431,7 @@ export function ProfileSheet({
           )}
 
           {!hideRole && (
-            <View style={[s.roleBadge, { backgroundColor: colors.card }]}>
+            <View style={[s.roleBadge, { backgroundColor: colors.inkSubtle }]}>
               <RoleIcon size={14} color={colors.textMuted} strokeWidth={2} />
               <Text style={[s.roleText, { color: colors.textMuted }]}>{roleLabel}</Text>
             </View>
@@ -455,25 +457,33 @@ export function ProfileSheet({
           ) : null}
         </View>
 
-        {/* Separator */}
-        <View style={[s.separator, { backgroundColor: colors.border }]} />
-
-        {/* About section */}
+        {/* Details — the same grouped card rows as conversation/classroom info */}
         {aboutFields.length > 0 && (
-          <View style={s.aboutSection}>
-            <Text style={[s.aboutTitle, { color: colors.text }]}>About</Text>
-            {aboutFields.map((field) => (
-              <View key={field.key} style={s.aboutRow}>
-                <field.Icon size={16} color={colors.textMuted} style={s.aboutIcon} />
-                <View style={s.aboutContent}>
-                  <Text style={[s.aboutLabel, { color: colors.textMuted }]}>
+          <View
+            accessibilityRole="summary"
+            accessibilityLabel="About"
+            style={[
+              s.section,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            {aboutFields.map((field, index) => (
+              <React.Fragment key={field.key}>
+                {index > 0 ? (
+                  <View style={[s.rowSep, { backgroundColor: colors.border }]} />
+                ) : null}
+                <View style={s.row}>
+                  <View style={s.rowIcon}>
+                    <field.Icon size={18} color={colors.textMuted} />
+                  </View>
+                  <Text style={[s.rowLabel, { color: colors.textMuted }]}>
                     {field.label}
                   </Text>
-                  <Text style={[s.aboutValue, { color: colors.text }]}>
+                  <Text style={[s.rowValue, { color: colors.text }]} numberOfLines={2}>
                     {field.value}
                   </Text>
                 </View>
-              </View>
+              </React.Fragment>
             ))}
           </View>
         )}
@@ -484,14 +494,19 @@ export function ProfileSheet({
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
+// Matches the conversation/classroom info sheet (channel-info-sheet.tsx):
+// hero 20/24 padding with a 10pt gap, 72pt avatar, 24pt name; details in a
+// bordered card inset 16pt with 16/14 rows and hairline separators.
 const s = StyleSheet.create({
   scrollContent: {
-    paddingHorizontal: 24,
+    paddingBottom: 4,
   },
   header: {
     alignItems: 'center',
-    gap: 8,
-    paddingBottom: 16,
+    gap: 10,
+    paddingHorizontal: 24,
+    paddingTop: 12,
+    paddingBottom: 20,
   },
   largeAvatar: {
     width: LARGE_AVATAR_SIZE,
@@ -502,12 +517,13 @@ const s = StyleSheet.create({
   },
   largeAvatarInitials: {
     color: '#fff',
-    fontSize: 30,
+    fontSize: 26,
     fontWeight: '700',
     letterSpacing: 0,
   },
   displayName: {
-    fontSize: 22,
+    fontSize: 24,
+    lineHeight: 30,
     fontWeight: '700',
     textAlign: 'center',
   },
@@ -519,9 +535,9 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 14,
   },
   presenceEmoji: {
     fontSize: 15,
@@ -534,9 +550,9 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 14,
   },
   roleText: {
     fontSize: 13,
@@ -544,7 +560,7 @@ const s = StyleSheet.create({
   },
   messageAction: {
     marginTop: 4,
-    minWidth: 104,
+    minWidth: 120,
     minHeight: 44,
     borderRadius: 22,
     borderWidth: StyleSheet.hairlineWidth,
@@ -552,41 +568,37 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
   },
   messageActionText: {
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  separator: {
-    height: StyleSheet.hairlineWidth,
-    marginVertical: 8,
-  },
-  aboutSection: {
-    gap: 12,
-    paddingTop: 8,
-  },
-  aboutTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  aboutRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-  },
-  aboutIcon: {
-    marginTop: 2,
-  },
-  aboutContent: {
-    flex: 1,
-  },
-  aboutLabel: {
-    fontSize: 13,
-  },
-  aboutValue: {
     fontSize: 15,
-    marginTop: 1,
+    fontWeight: '700',
+  },
+  section: {
+    marginHorizontal: 16,
+    marginBottom: 12,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    gap: 12,
+  },
+  rowSep: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 16,
+  },
+  rowIcon: { width: 24, alignItems: 'center' },
+  rowLabel: { flex: 1, fontSize: 15 },
+  rowValue: {
+    fontSize: 15,
+    fontWeight: '600',
+    maxWidth: 200,
+    textAlign: 'right',
   },
 });
