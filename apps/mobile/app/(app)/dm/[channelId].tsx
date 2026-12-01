@@ -1136,7 +1136,7 @@ export default function DmConversationScreen() {
         avatarSeed={resolvedAvatarSeed}
         avatarThemeKey={resolvedAvatarThemeKey}
         avatarRole={resolvedAvatarRole}
-        dmPartner={resolvedIsSupervised ? null : infoPartnerProfile}
+        dmPartner={infoPartnerProfile}
         dmSupervision={
           resolvedIsSupervised ? { childName: resolvedSupervisedChildName } : null
         }
