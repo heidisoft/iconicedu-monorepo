@@ -28,7 +28,6 @@ import {
   enableMessageMarkUnread,
   enableMessageReplyReference,
   enableNotificationConversationControls,
-  enableMessageListFormatting,
   enableThreadReplyFocus,
   enableMessageSendReliability,
   enableChannelCommunications,
@@ -79,7 +78,6 @@ export default async function Page({
     markUnreadEnabled,
     replyReferenceEnabled,
     notificationConversationControlsEnabled,
-    listFormattingEnabled,
     threadReplyFocusEnabled,
     messageSendReliabilityEnabled,
     messageAudienceEnabled,
@@ -91,7 +89,6 @@ export default async function Page({
     enableMessageMarkUnread.run({ identify }),
     enableMessageReplyReference.run({ identify }),
     enableNotificationConversationControls.run({ identify }),
-    enableMessageListFormatting.run({ identify }),
     enableThreadReplyFocus.run({ identify }),
     enableMessageSendReliability.run({ identify }),
     enableChannelCommunications.run({ identify }),
@@ -123,7 +120,6 @@ export default async function Page({
         enableMessageMarkUnread={markUnreadEnabled}
         enableMessageReplyReference={replyReferenceEnabled}
         enableNotificationConversationControls={notificationConversationControlsEnabled}
-        enableMessageListFormatting={listFormattingEnabled}
         enableThreadReplyFocus={threadReplyFocusEnabled}
         focusThreadId={threadReplyFocus.focusThreadId}
         focusReplyId={threadReplyFocus.focusReplyId}

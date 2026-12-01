@@ -249,42 +249,22 @@ describe('MessageInput — link preview (flag: enableMobileLinkPreviews)', () =>
   });
 });
 
-describe('MessageInput — list formatting toolbar (flag: enableMessageListFormatting)', () => {
-  it('does not render the toolbar buttons when the flag is off', () => {
+describe('MessageInput — free typing, no formatting toolbar', () => {
+  it('has no bold, italic or list buttons; people type formatting themselves', () => {
     flagsAllOff();
     render(<MessageInput onSend={jest.fn()} />);
-    expect(screen.queryByLabelText('Add bullet list')).toBeNull();
-    expect(screen.queryByLabelText('Add numbered list')).toBeNull();
+    for (const label of ['Bold', 'Italic', 'Add bullet list', 'Add numbered list']) {
+      expect(screen.queryByLabelText(label)).toBeNull();
+    }
   });
 
-  it('prefixes the current line with a bullet marker', () => {
-    enableFlags(mobileFeatureFlagKeys.enableMessageListFormatting);
-    render(<MessageInput onSend={jest.fn()} />);
-    const input = screen.getByLabelText('Message input');
-
-    fireEvent.changeText(input, 'milk');
-    fireEvent(input, 'onSelectionChange', {
-      nativeEvent: { selection: { start: 4, end: 4 } },
-    });
-    fireEvent.press(screen.getByLabelText('Add bullet list'));
-
-    expect(screen.getByLabelText('Message input').props.value).toBe('- milk');
-  });
-
-  it('prefixes multi-line selections with incrementing numbers', () => {
-    enableFlags(mobileFeatureFlagKeys.enableMessageListFormatting);
-    render(<MessageInput onSend={jest.fn()} />);
-    const input = screen.getByLabelText('Message input');
-    const text = 'first\nsecond\nthird';
-
-    fireEvent.changeText(input, text);
-    fireEvent(input, 'onSelectionChange', {
-      nativeEvent: { selection: { start: 0, end: text.length } },
-    });
-    fireEvent.press(screen.getByLabelText('Add numbered list'));
-
-    expect(screen.getByLabelText('Message input').props.value).toBe(
-      '1. first\n2. second\n3. third',
-    );
+  it('sends typed lists and markers exactly as written', () => {
+    flagsAllOff();
+    const onSend = jest.fn();
+    render(<MessageInput onSend={onSend} />);
+    const typed = 'This is an\n- this\n- and this\n1) first\n* **bold** and *italic*';
+    fireEvent.changeText(screen.getByLabelText('Message input'), typed);
+    fireEvent.press(screen.getByLabelText('Send message'));
+    expect(onSend.mock.calls[0]?.[0]).toBe(typed);
   });
 });

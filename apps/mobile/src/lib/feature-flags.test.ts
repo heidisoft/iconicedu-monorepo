@@ -154,7 +154,6 @@ describe('mobile feature flags', () => {
     delete process.env.EXPO_PUBLIC_ENABLE_MESSAGE_REPLY_REFERENCE;
     delete process.env.EXPO_PUBLIC_ENABLE_MOBILE_LINK_PREVIEWS;
     delete process.env.EXPO_PUBLIC_ENABLE_NOTIFICATION_CONVERSATION_CONTROLS;
-    delete process.env.EXPO_PUBLIC_ENABLE_MESSAGE_LIST_FORMATTING;
 
     expect(
       getLocalMobileFeatureFlagFallback(mobileFeatureFlagKeys.enableMessageMarkUnread),
@@ -170,11 +169,6 @@ describe('mobile feature flags', () => {
     expect(
       getLocalMobileFeatureFlagFallback(
         mobileFeatureFlagKeys.enableNotificationConversationControls,
-      ),
-    ).toBe(false);
-    expect(
-      getLocalMobileFeatureFlagFallback(
-        mobileFeatureFlagKeys.enableMessageListFormatting,
       ),
     ).toBe(false);
   });
@@ -184,7 +178,6 @@ describe('mobile feature flags', () => {
     process.env.EXPO_PUBLIC_ENABLE_MESSAGE_REPLY_REFERENCE = 'true';
     process.env.EXPO_PUBLIC_ENABLE_MOBILE_LINK_PREVIEWS = 'true';
     process.env.EXPO_PUBLIC_ENABLE_NOTIFICATION_CONVERSATION_CONTROLS = 'true';
-    process.env.EXPO_PUBLIC_ENABLE_MESSAGE_LIST_FORMATTING = 'true';
 
     expect(
       getLocalMobileFeatureFlagFallback(mobileFeatureFlagKeys.enableMessageMarkUnread),
@@ -202,17 +195,11 @@ describe('mobile feature flags', () => {
         mobileFeatureFlagKeys.enableNotificationConversationControls,
       ),
     ).toBe(true);
-    expect(
-      getLocalMobileFeatureFlagFallback(
-        mobileFeatureFlagKeys.enableMessageListFormatting,
-      ),
-    ).toBe(true);
 
     delete process.env.EXPO_PUBLIC_ENABLE_MESSAGE_MARK_UNREAD;
     delete process.env.EXPO_PUBLIC_ENABLE_MESSAGE_REPLY_REFERENCE;
     delete process.env.EXPO_PUBLIC_ENABLE_MOBILE_LINK_PREVIEWS;
     delete process.env.EXPO_PUBLIC_ENABLE_NOTIFICATION_CONVERSATION_CONTROLS;
-    delete process.env.EXPO_PUBLIC_ENABLE_MESSAGE_LIST_FORMATTING;
   });
 });
 

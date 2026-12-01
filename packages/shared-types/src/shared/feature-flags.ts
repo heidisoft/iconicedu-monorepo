@@ -12,7 +12,6 @@ export const platformFeatureFlagKeys = {
   enableMessageReplyReference: 'enable-message-reply-reference',
   enableMobileLinkPreviews: 'enable-mobile-link-previews',
   enableNotificationConversationControls: 'enable-notification-conversation-controls',
-  enableMessageListFormatting: 'enable-message-list-formatting',
   enableMobileMessageComposerParity: 'enable-mobile-message-composer-parity',
   enableMessageSendReliability: 'enable-message-send-reliability',
   enableChannelCommunications: 'enable-channel-communications',

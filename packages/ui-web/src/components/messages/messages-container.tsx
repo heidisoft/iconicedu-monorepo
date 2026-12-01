@@ -111,7 +111,6 @@ export interface MessagesContainerProps {
   enableMessageMarkUnread?: boolean;
   enableMessageReplyReference?: boolean;
   enableNotificationConversationControls?: boolean;
-  enableMessageListFormatting?: boolean;
   /**
    * Gated by `enableThreadReplyFocus`: open threads with new replies, tag the
    * new replies, and focus the thread/reply a notification link points at.
@@ -420,7 +419,6 @@ export function MessagesContainer({
   enableMessagePinning = false,
   enableScheduledSend = false,
   enableMessageReplyReference = false,
-  enableMessageListFormatting = false,
   enableThreadReplyFocus = false,
   focusThreadId = null,
   focusReplyId = null,
@@ -2417,7 +2415,6 @@ export function MessagesContainer({
                   : undefined
               }
               enableMessageReplyReference={enableMessageReplyReference}
-              enableMessageListFormatting={enableMessageListFormatting}
               replyTarget={enableMessageReplyReference ? replyTarget : null}
               onClearReply={clearReplyTo}
               enableMessageDrafts

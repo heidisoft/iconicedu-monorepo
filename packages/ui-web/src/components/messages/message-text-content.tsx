@@ -8,7 +8,6 @@ import {
 } from './message-link.utils';
 import { buildMessageTextSegments } from './message-mentions.utils';
 import { isEmojiOnlyText } from './message-action-visibility.utils';
-import { useOptionalMessagesState } from './context/messages-state-provider';
 import {
   splitTextIntoListBlocks,
   sliceMentionsForRange,
@@ -18,19 +17,13 @@ type MessageTextContentProps = {
   text: string;
   mentions?: MessageMentionVM[];
   className?: string;
-  /** Explicit override for tests; falls back to the enableMessageListFormatting flag. */
-  enableListFormatting?: boolean;
 };
 
 export const MessageTextContent = memo(function MessageTextContent({
   text,
   mentions,
   className,
-  enableListFormatting,
 }: MessageTextContentProps) {
-  const messagesState = useOptionalMessagesState();
-  const listFormattingEnabled =
-    enableListFormatting ?? messagesState?.enableMessageListFormatting ?? false;
   const isEmojiOnly = isEmojiOnlyText(text);
 
   const renderLinkedText = (value: string, keyPrefix: string) =>
@@ -133,8 +126,9 @@ export const MessageTextContent = memo(function MessageTextContent({
     });
   };
 
-  const blocks = listFormattingEnabled ? splitTextIntoListBlocks(text) : null;
-  const hasLists = blocks ? blocks.some((block) => block.kind !== 'text') : false;
+  // People type lists freely ("- ", "• ", "1) "…); they always render formatted.
+  const blocks = splitTextIntoListBlocks(text);
+  const hasLists = blocks.some((block) => block.kind !== 'text');
 
   if (!hasLists) {
     return (
@@ -157,7 +151,7 @@ export const MessageTextContent = memo(function MessageTextContent({
         className,
       )}
     >
-      {blocks!.map((block, blockIndex) => {
+      {blocks.map((block, blockIndex) => {
         if (block.kind === 'text') {
           if (!block.text) {
             return null;

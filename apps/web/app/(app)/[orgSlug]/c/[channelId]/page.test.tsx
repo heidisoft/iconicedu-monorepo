@@ -11,7 +11,6 @@ const enableMessageTypeComposerRunMock = vi.fn(async () => true);
 const enableMessageMarkUnreadRunMock = vi.fn(async () => false);
 const enableMessageReplyReferenceRunMock = vi.fn(async () => true);
 const enableNotificationConversationControlsRunMock = vi.fn(async () => false);
-const enableMessageListFormattingRunMock = vi.fn(async () => true);
 const enableMessageSendReliabilityRunMock = vi.fn(async () => false);
 
 vi.mock('@iconicedu/ui-web', () => ({
@@ -67,9 +66,6 @@ vi.mock('@iconicedu/web/flags', () => ({
   enableNotificationConversationControls: {
     run: (...args: unknown[]) => enableNotificationConversationControlsRunMock(...args),
   },
-  enableMessageListFormatting: {
-    run: (...args: unknown[]) => enableMessageListFormattingRunMock(...args),
-  },
   enableMessageSendReliability: {
     run: (...args: unknown[]) => enableMessageSendReliabilityRunMock(...args),
   },
@@ -119,7 +115,6 @@ describe('d/c/[channelId] page', () => {
           enableMessageMarkUnread: false,
           enableMessageReplyReference: true,
           enableNotificationConversationControls: false,
-          enableMessageListFormatting: true,
           enableMessageAudience: false,
           enableStaffMessageReview: false,
         }),
