@@ -522,13 +522,13 @@ function FormattedText({
         }
 
         return (
-          <View key={i} style={listStyles.listRow}>
-            <Text style={[style, listStyles.listMarker]}>
+          <View key={i} testID="message-list-row" style={listStyles.listRow}>
+            <Text testID="message-list-marker" style={[style, listStyles.listMarker]}>
               {line.kind === 'bullet' ? '•' : `${line.number}.`}
             </Text>
-            <Text style={[style, listStyles.listRowText]}>
-              {renderFmtSegments(segs, colors)}
-            </Text>
+            <View testID="message-list-row-body" style={listStyles.listRowBody}>
+              <Text style={style}>{renderFmtSegments(segs, colors)}</Text>
+            </View>
           </View>
         );
       })}
@@ -540,8 +540,17 @@ const listStyles = StyleSheet.create({
   block: { gap: 2 },
   blankLine: { height: 8 },
   listRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
-  listMarker: { minWidth: 16 },
-  listRowText: { flex: 1 },
+  // The marker reuses the message text style, which is `width: '100%'` for the
+  // plain-text path. Left as is, the marker claimed the whole row and the item
+  // text rendered with zero width (only the bullets showed). Size it to itself.
+  listMarker: {
+    width: 'auto',
+    maxWidth: undefined,
+    minWidth: 16,
+    flexGrow: 0,
+    flexShrink: 0,
+  },
+  listRowBody: { flex: 1, minWidth: 0 },
 });
 
 // ─── Social bar: reactions + thread pill in one row ──────────────────────────

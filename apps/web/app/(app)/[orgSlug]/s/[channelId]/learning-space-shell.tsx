@@ -28,7 +28,6 @@ export function LearningSpaceShell({
   enableMessageMarkUnread = false,
   enableMessageReplyReference = false,
   enableNotificationConversationControls = false,
-  enableMessageListFormatting = false,
   enableThreadReplyFocus = false,
   focusThreadId = null,
   focusReplyId = null,
@@ -57,7 +56,6 @@ export function LearningSpaceShell({
   enableMessageMarkUnread?: boolean;
   enableMessageReplyReference?: boolean;
   enableNotificationConversationControls?: boolean;
-  enableMessageListFormatting?: boolean;
   enableThreadReplyFocus?: boolean;
   focusThreadId?: string | null;
   focusReplyId?: string | null;
@@ -105,7 +103,6 @@ export function LearningSpaceShell({
       enableMessageMarkUnread={enableMessageMarkUnread}
       enableMessageReplyReference={enableMessageReplyReference}
       enableNotificationConversationControls={enableNotificationConversationControls}
-      enableMessageListFormatting={enableMessageListFormatting}
       enableThreadReplyFocus={enableThreadReplyFocus}
       focusThreadId={focusThreadId}
       focusReplyId={focusReplyId}

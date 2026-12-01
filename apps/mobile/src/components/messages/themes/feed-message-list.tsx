@@ -436,17 +436,28 @@ function FeedText({
         return (
           <View
             key={i}
+            testID="message-list-row"
             style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}
           >
             <Text
+              testID="message-list-marker"
               style={[
                 stylesLight.feedText,
-                { color, fontSize: size, lineHeight, minWidth: 16 },
+                { color, fontSize: size, lineHeight },
+                // feedText is `width: '100%'`; on the marker that took the whole
+                // row and left the item text zero-width. Size it to itself.
+                {
+                  width: 'auto',
+                  maxWidth: undefined,
+                  minWidth: 16,
+                  flexGrow: 0,
+                  flexShrink: 0,
+                },
               ]}
             >
               {line.kind === 'bullet' ? '•' : `${line.number}.`}
             </Text>
-            <View style={{ flex: 1 }}>
+            <View testID="message-list-row-body" style={{ flex: 1, minWidth: 0 }}>
               <FeedTextLine
                 text={line.content}
                 size={size}

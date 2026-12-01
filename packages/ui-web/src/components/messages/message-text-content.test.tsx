@@ -66,23 +66,11 @@ describe('MessageTextContent', () => {
     expect(screen.getByText('.')).toBeInTheDocument();
   });
 
-  describe('list formatting (enableMessageListFormatting)', () => {
+  describe('typed list formatting', () => {
     const listText = 'Shopping list:\n- milk\n- eggs\n- bread';
 
-    it('renders bullet-prefixed lines as a plain paragraph when the flag is off', () => {
-      const { container } = render(
-        <MessageTextContent text={listText} enableListFormatting={false} />,
-      );
-
-      expect(container.querySelector('ul')).not.toBeInTheDocument();
-      expect(container.querySelector('p')).toBeInTheDocument();
-      expect(container.textContent).toBe(listText);
-    });
-
-    it('renders consecutive bullet lines as a <ul> when the flag is on', () => {
-      const { container } = render(
-        <MessageTextContent text={listText} enableListFormatting />,
-      );
+    it('renders consecutive bullet lines as a <ul>', () => {
+      const { container } = render(<MessageTextContent text={listText} />);
 
       const list = container.querySelector('ul');
       expect(list).toBeInTheDocument();
@@ -95,12 +83,9 @@ describe('MessageTextContent', () => {
       expect(container.textContent).toContain('Shopping list:');
     });
 
-    it('renders consecutive numbered lines as an <ol> when the flag is on', () => {
+    it('renders consecutive numbered lines as an <ol>', () => {
       const { container } = render(
-        <MessageTextContent
-          text={'1. First\n2. Second\n3. Third'}
-          enableListFormatting
-        />,
+        <MessageTextContent text={'1. First\n2. Second\n3. Third'} />,
       );
 
       const list = container.querySelector('ol');
@@ -109,10 +94,8 @@ describe('MessageTextContent', () => {
       expect(container.querySelectorAll('li')).toHaveLength(3);
     });
 
-    it('still renders plain paragraphs when the flag is on but there are no list markers', () => {
-      const { container } = render(
-        <MessageTextContent text="Just a normal message" enableListFormatting />,
-      );
+    it('renders plain paragraphs when there are no list markers', () => {
+      const { container } = render(<MessageTextContent text="Just a normal message" />);
 
       expect(container.querySelector('ul')).not.toBeInTheDocument();
       expect(container.querySelector('ol')).not.toBeInTheDocument();
@@ -124,7 +107,6 @@ describe('MessageTextContent', () => {
       const { container } = render(
         <MessageTextContent
           text={text}
-          enableListFormatting
           mentions={[
             { profileId: 'profile-1', displayName: 'Taylor Reed', start: 2, end: 14 },
           ]}
@@ -148,9 +130,7 @@ const SCHEDULE_QUESTION =
 
 describe('MessageTextContent with typed lists', () => {
   it('renders the schedule proposal as an intro and a five-item list', () => {
-    const { container } = render(
-      <MessageTextContent text={SCHEDULE_PROPOSAL} enableListFormatting />,
-    );
+    const { container } = render(<MessageTextContent text={SCHEDULE_PROPOSAL} />);
     const items = Array.from(container.querySelectorAll('ul > li')).map((li) =>
       li.textContent?.trim(),
     );
@@ -165,22 +145,23 @@ describe('MessageTextContent with typed lists', () => {
   });
 
   it('keeps the paragraphs around a list that follows a sentence directly', () => {
-    const { container } = render(
-      <MessageTextContent text={SCHEDULE_QUESTION} enableListFormatting />,
-    );
+    const { container } = render(<MessageTextContent text={SCHEDULE_QUESTION} />);
     expect(container.querySelectorAll('ul > li')).toHaveLength(4);
     expect(container.textContent).toContain('Would you like to do (for example):');
     expect(container.textContent).toContain('Would this schedule work? Let me know!');
     expect(container.textContent).not.toContain('- no classes today');
   });
 
-  it('shows the text as typed, line breaks intact, while list formatting is off', () => {
-    const { container } = render(
-      <MessageTextContent text={SCHEDULE_QUESTION} enableListFormatting={false} />,
-    );
-    expect(container.querySelector('ul')).toBeNull();
+  it('formats typed lists with no flag or setting needed', () => {
+    const { container } = render(<MessageTextContent text={SCHEDULE_QUESTION} />);
+    expect(container.querySelectorAll('ul > li')).toHaveLength(4);
+  });
+
+  it('keeps line breaks in text without lists', () => {
+    const text = 'Line one\nLine two';
+    const { container } = render(<MessageTextContent text={text} />);
     expect(container.querySelector('p')).toHaveClass('whitespace-pre-wrap');
-    expect(container.textContent).toBe(SCHEDULE_QUESTION);
+    expect(container.textContent).toBe(text);
   });
 
   it.each([
@@ -191,7 +172,7 @@ describe('MessageTextContent with typed lists', () => {
     ['1) ', 'numbered'],
   ])('reads lines typed as %j as a list', (marker, kind) => {
     const text = `Plan:\r\n${marker}one\r\n${marker}two`;
-    const { container } = render(<MessageTextContent text={text} enableListFormatting />);
+    const { container } = render(<MessageTextContent text={text} />);
     const selector = kind === 'bullet' ? 'ul > li' : 'ol > li';
     expect(
       Array.from(container.querySelectorAll(selector)).map((li) =>
@@ -200,9 +181,21 @@ describe('MessageTextContent with typed lists', () => {
     ).toEqual(['one', 'two']);
   });
 
+  it('keeps hostile text inert inside lists: no HTML, no non-http links', () => {
+    const hostile =
+      'Hi <b>there</b>\n- <script>alert(1)</script>\n- <img src=x onerror=alert(1)>\n- javascript:alert(1)\n- https://example.com/ok';
+    const { container } = render(<MessageTextContent text={hostile} />);
+    expect(container.querySelector('script, img, b')).toBeNull();
+    expect(container.textContent).toContain('<script>alert(1)</script>');
+    const hrefs = Array.from(container.querySelectorAll('a')).map((a) =>
+      a.getAttribute('href'),
+    );
+    expect(hrefs).toEqual(['https://example.com/ok']);
+  });
+
   it('does not mistake everyday text for a list', () => {
     const text = 'It was -5 today\n*so* cold\n2024. What a year';
-    const { container } = render(<MessageTextContent text={text} enableListFormatting />);
+    const { container } = render(<MessageTextContent text={text} />);
     expect(container.querySelector('ul, ol')).toBeNull();
   });
 });

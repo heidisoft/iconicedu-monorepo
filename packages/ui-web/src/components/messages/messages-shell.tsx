@@ -77,7 +77,6 @@ export const MessagesShell = memo(function MessagesShell(props: MessagesShellPro
       enableNotificationConversationControls={
         props.enableNotificationConversationControls
       }
-      enableMessageListFormatting={props.enableMessageListFormatting}
       enableMessageSendReliability={props.enableMessageSendReliability}
       enableStaffMessageReview={props.enableStaffMessageReview}
     >

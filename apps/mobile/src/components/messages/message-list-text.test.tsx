@@ -1,5 +1,6 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react-native';
+import { render, screen, within } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { MessageVM } from '@iconicedu/shared-types';
 import { MessageItem } from '@/components/messages/message-item';
@@ -120,6 +121,47 @@ describe.each([
       expect.arrayContaining(['Plan:', '•', 'one', 'two', '1.', 'first', '2.', 'second']),
     );
     expect(text.some((t) => t.includes('\r'))).toBe(false);
+  });
+
+  // Jest can't measure layout, so pin the layout contract that broke on device:
+  // the marker inherited the message text's `width: '100%'`, took the whole row,
+  // and every item rendered as a bare "•" with zero-width text beside it.
+  it('sizes the marker to itself and gives the item text the rest of the row', () => {
+    const view = renderText('This is an\n- this\n- and this');
+    const rows = view.getAllByTestId('message-list-row');
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      const marker = StyleSheet.flatten(
+        within(row).getByTestId('message-list-marker').props.style,
+      );
+      expect(String(marker.width ?? 'auto')).not.toMatch(/%$/);
+      expect(marker.maxWidth).toBeUndefined();
+      expect(marker.flexGrow ?? 0).toBe(0);
+      expect(marker.flexShrink).toBe(0);
+
+      const body = within(row).getByTestId('message-list-row-body');
+      expect(StyleSheet.flatten(body.props.style)).toMatchObject({
+        flex: 1,
+        minWidth: 0,
+      });
+    }
+    expect(within(rows[0]!).getByText('this')).toBeTruthy();
+    expect(within(rows[1]!).getByText('and this')).toBeTruthy();
+  });
+
+  it('keeps hostile text inert: no HTML, no non-http links', () => {
+    const hostile =
+      'Hi <b>there</b>\n- <script>alert(1)</script>\n- javascript:alert(1)\n- [x](javascript:alert(1))\n- https://example.com/ok';
+    const view = renderText(hostile);
+    const text = renderedText(view.toJSON());
+    expect(text).toContain('<script>alert(1)</script>');
+    expect(text).toContain('javascript:alert(1)');
+    expect(text.join('')).toContain('Hi <b>there</b>');
+    const links = view.UNSAFE_root.findAll(
+      (node) => node.props?.accessibilityRole === 'link' && typeof node.type === 'string',
+    );
+    const linkTexts = links.map((link) => renderedText(link.props.children).join(''));
+    expect(linkTexts).toEqual(['https://example.com/ok']);
   });
 
   it('leaves everyday text that only looks list-like alone', () => {

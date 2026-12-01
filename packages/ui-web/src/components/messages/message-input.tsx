@@ -51,12 +51,10 @@ import {
   type MentionState,
 } from './message-input.utils';
 import { extractMentionsFromMessageText } from './message-mentions.utils';
-import { applyInlineFormat, applyListFormat } from './message-input-formatting.utils';
+import { applyInlineFormat } from './message-input-formatting.utils';
 import {
   Bold,
   Italic,
-  List,
-  ListOrdered,
   CornerUpLeft,
   AtSign,
   Smile,
@@ -255,7 +253,6 @@ interface MessageInputProps {
   inheritedAudienceLabel?: string | null;
   /** Profile ids of an inherited private audience; @mention suggestions are limited to them. */
   inheritedAudienceProfileIds?: string[] | null;
-  enableMessageListFormatting?: boolean;
   replyTarget?: { senderName: string; snippet: string } | null;
   onClearReply?: () => void;
   /** Gates draft autosave/restore. When false (default) this component never touches localStorage. */
@@ -390,7 +387,6 @@ export function MessageInput({
   currentUserKind,
   inheritedAudienceLabel,
   inheritedAudienceProfileIds,
-  enableMessageListFormatting = false,
   replyTarget = null,
   onClearReply,
   enableMessageDrafts = false,
@@ -710,32 +706,6 @@ export function MessageInput({
         textarea.selectionStart,
         textarea.selectionEnd,
         wrapper,
-      );
-
-      setContent(result.nextValue);
-      handleTyping(result.nextValue);
-
-      window.setTimeout(() => {
-        textarea.focus();
-        textarea.setSelectionRange(result.selectionStart, result.selectionEnd);
-        syncMentionState(result.nextValue, result.selectionEnd);
-      }, 0);
-    },
-    [content, handleTyping, hasActiveRecording, isBusy, readOnly, syncMentionState],
-  );
-
-  const applyListFormatAtSelection = React.useCallback(
-    (kind: 'bullet' | 'numbered') => {
-      const textarea = textareaRef.current;
-      if (!textarea || readOnly || isBusy || hasActiveRecording) {
-        return;
-      }
-
-      const result = applyListFormat(
-        content,
-        textarea.selectionStart,
-        textarea.selectionEnd,
-        kind,
       );
 
       setContent(result.nextValue);
@@ -2290,20 +2260,6 @@ export function MessageInput({
                     onClick={btn.onClick}
                   />
                 ))}
-                {enableMessageListFormatting ? (
-                  <>
-                    <FormatButton
-                      icon={List}
-                      label="Bulleted list"
-                      onClick={() => applyListFormatAtSelection('bullet')}
-                    />
-                    <FormatButton
-                      icon={ListOrdered}
-                      label="Numbered list"
-                      onClick={() => applyListFormatAtSelection('numbered')}
-                    />
-                  </>
-                ) : null}
                 <div className="mx-1 h-4 w-px bg-border" />
                 <FormatButton
                   icon={AtSign}
