@@ -12,6 +12,14 @@ export const NATIVE_SHEET_ROUTE = '/sheet';
  * leaving their scroll view unable to scroll.
  */
 export const NATIVE_SHEET_FULL_ROUTE = '/sheet-full';
+/**
+ * Opens at the medium detent and can be dragged (or scrolled) up to full
+ * height — the iOS Maps / Mail pattern for rich panels such as classroom info.
+ * Registered with both detents up front for the same first-frame reason.
+ */
+export const NATIVE_SHEET_EXPANDABLE_ROUTE = '/sheet-expandable';
+/** The medium detent of an expandable sheet, as a fraction of the screen. */
+export const EXPANDABLE_SHEET_MEDIUM_DETENT = 0.6;
 
 /**
  * Presents its children in the platform's own sheet (iOS sheet presentation,
@@ -29,6 +37,7 @@ export function NativeSheet({
   onDidDismiss,
   dismissible = true,
   fullScreen = false,
+  expandable = false,
   testID,
   children,
 }: {
@@ -39,12 +48,17 @@ export function NativeSheet({
   dismissible?: boolean;
   /** Use the largest native detent for scrollable editors and pickers. */
   fullScreen?: boolean;
+  /**
+   * Open at the medium detent with the large one a drag away — for rich,
+   * scrollable panels that should not take the whole screen at first.
+   */
+  expandable?: boolean;
   testID?: string;
   children: React.ReactNode;
 }) {
   const router = useRouter();
   const content = testID ? (
-    <View testID={testID} style={fullScreen ? { flex: 1 } : undefined}>
+    <View testID={testID} style={fullScreen || expandable ? { flex: 1 } : undefined}>
       {children}
     </View>
   ) : (
@@ -55,10 +69,18 @@ export function NativeSheet({
     children: content,
     dismissible,
     fullScreen,
+    expandable,
     onClose,
     onDidDismiss,
   });
-  latest.current = { children: content, dismissible, fullScreen, onClose, onDidDismiss };
+  latest.current = {
+    children: content,
+    dismissible,
+    fullScreen,
+    expandable,
+    onClose,
+    onDidDismiss,
+  };
 
   // Stream fresh content (and callbacks) to the sheet on every render.
   useLayoutEffect(() => {
@@ -67,6 +89,7 @@ export function NativeSheet({
       node: content,
       dismissible,
       fullScreen,
+      expandable,
       onUserDismiss: () => latest.current.onClose(),
       onDidDismiss: () => latest.current.onDidDismiss?.(),
     });
@@ -79,6 +102,7 @@ export function NativeSheet({
           node: latest.current.children,
           dismissible: latest.current.dismissible,
           fullScreen: latest.current.fullScreen,
+          expandable: latest.current.expandable,
           onUserDismiss: () => latest.current.onClose(),
           onDidDismiss: () => latest.current.onDidDismiss?.(),
           onGone: () => {
@@ -90,7 +114,9 @@ export function NativeSheet({
             router.push({
               pathname: latest.current.fullScreen
                 ? NATIVE_SHEET_FULL_ROUTE
-                : NATIVE_SHEET_ROUTE,
+                : latest.current.expandable
+                  ? NATIVE_SHEET_EXPANDABLE_ROUTE
+                  : NATIVE_SHEET_ROUTE,
               params: { sheetKey: String(key) },
             } as never),
           back: (count) => (count && count > 1 ? router.dismiss(count) : router.back()),

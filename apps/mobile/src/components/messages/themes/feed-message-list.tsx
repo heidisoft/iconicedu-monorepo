@@ -6,6 +6,7 @@ import React, {
   useState,
   type ReactNode,
 } from 'react';
+import { useCollapsibleHeaderScroll } from '@/hooks/use-collapsible-header';
 import {
   ActivityIndicator,
   Linking,
@@ -1782,6 +1783,8 @@ export const FeedMessageList: React.FC<FeedMessageListProps> = ({
   enableThreadReplyFocus = false,
   focusThreadId = null,
   focusReplyId = null,
+  collapsibleHeader,
+  contentInsetTop = 0,
 }) => {
   // Only user pulls show the spinner; realtime background refetches stay silent.
   const pullToRefresh = usePullToRefreshIndicator(refreshing, onRefresh);
@@ -1803,6 +1806,15 @@ export const FeedMessageList: React.FC<FeedMessageListProps> = ({
   const reactionStartContentHeightRef = React.useRef(0);
   const preserveOffsetAfterReactionRef = React.useRef(false);
   const isNearLatestRef = React.useRef(true);
+  const headerScroll = useCollapsibleHeaderScroll(collapsibleHeader);
+  const attachHeaderScroll = headerScroll.attach;
+  const setListRef = React.useCallback(
+    (node: FlatList<FeedMessageGroup> | null) => {
+      flatListRef.current = node;
+      attachHeaderScroll(node);
+    },
+    [attachHeaderScroll],
+  );
   const [preserveVisibleContent, setPreserveVisibleContent] = useState(false);
   const sortedMessages = useMemo(
     () =>
@@ -2008,7 +2020,12 @@ export const FeedMessageList: React.FC<FeedMessageListProps> = ({
   );
 
   const emptyNode: ReactNode = (
-    <View style={[styles.emptyWrap, { backgroundColor: colors.pageBg }]}>
+    <View
+      style={[
+        styles.emptyWrap,
+        { backgroundColor: colors.pageBg, paddingTop: contentInsetTop },
+      ]}
+    >
       <View style={[styles.emptyIconWrap, { backgroundColor: colors.inputBg }]}>
         {emptyIcon === 'life-buoy' ? (
           <LifeBuoy size={28} color={colors.teal} />
@@ -2056,23 +2073,29 @@ export const FeedMessageList: React.FC<FeedMessageListProps> = ({
 
   return (
     <FlatList
-      ref={flatListRef}
+      ref={setListRef}
       testID="feed-message-list"
       data={groupedMessages}
       keyExtractor={(item) => item.id}
       style={{ flex: 1, backgroundColor: colors.pageBg }}
-      contentContainerStyle={[styles.listContent, { backgroundColor: colors.pageBg }]}
+      contentContainerStyle={[
+        styles.listContent,
+        { backgroundColor: colors.pageBg },
+        contentInsetTop ? { paddingTop: 14 + contentInsetTop } : null,
+      ]}
       refreshControl={
         onRefresh ? (
           <RefreshControl
             refreshing={pullToRefresh.refreshing}
             onRefresh={pullToRefresh.onRefresh}
             tintColor={colors.teal}
+            progressViewOffset={contentInsetTop}
           />
         ) : undefined
       }
       onScroll={handleScroll}
-      scrollEventThrottle={120}
+      // Every frame while the header follows the scroll (its UI-thread listener uses the same events).
+      scrollEventThrottle={headerScroll.enabled ? 16 : 120}
       onScrollToIndexFailed={() => {
         // Item not yet measured — degrade gracefully rather than throwing.
       }}

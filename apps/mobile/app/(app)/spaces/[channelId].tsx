@@ -1,6 +1,7 @@
 import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import {
   Alert,
+  Keyboard,
   View,
   Text,
   TouchableOpacity,
@@ -40,8 +41,12 @@ import {
 } from '@/components/messages/message-input';
 import { getMessageSendRefusal } from '@/components/messages/message-send-refusal';
 import { useChannelMessageAudience } from '@/hooks/use-channel-message-audience';
+import { useInstantSend } from '@/hooks/use-instant-send';
+import { buildReplyReference } from '@/lib/messages/optimistic-message';
 import { TypingIndicator } from '@/components/messages/typing-indicator';
 import { ConversationHeader } from '@/components/messages/conversation-header';
+import { ClassroomHeroHeader } from '@/components/messages/classroom-hero-header';
+import { useCollapsibleHeader } from '@/hooks/use-collapsible-header';
 import { MessageActionsSheet } from '@/components/messages/message-actions-sheet';
 import { ChannelInfoSheet } from '@/components/messages/channel-info-sheet';
 import { ProfileSheet } from '@/components/messages/profile-sheet';
@@ -143,7 +148,20 @@ export default function SpaceDetailScreen() {
     broadcastTypingStop,
     removeMessage,
     restoreMessage,
+    addOptimisticMessage,
+    dropOptimisticMessage,
+    sendingMessageIds,
   } = useMessages(channelId ?? '', profileId, accountId, senderName, orgId);
+  const instantSend = useInstantSend({
+    orgId,
+    profileId,
+    senderName,
+    senderKind: profileKind,
+    messages,
+    addOptimisticMessage,
+    dropOptimisticMessage,
+    sendingMessageIds,
+  });
   const { data: spaceMeta, isLoading: isLoadingMeta } = useQuery({
     queryKey: queryKeys.spaceChannelMeta(channelId ?? ''),
     queryFn: () => fetchSpaceChannelMetaByChannelId(channelId ?? ''),
@@ -226,6 +244,32 @@ export default function SpaceDetailScreen() {
     tab === 'sessions' ? 'sessions' : 'messages',
   );
 
+  // ── Classroom hero header (enable-mobile-classroom-hero-header) ──
+  const enableClassroomHeroHeader = useMobileFeatureFlag(
+    mobileFeatureFlagKeys.enableMobileClassroomHeroHeader,
+  );
+  // Scroll-linked collapse: the lists drive the header's shared progress on
+  // the UI thread. The header overlays the content, so each tab reserves its
+  // expanded height at the top of its scroll content.
+  const heroHeader = useCollapsibleHeader();
+  const [heroHeaderHeight, setHeroHeaderHeight] = useState(0);
+  const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+  useEffect(() => {
+    if (!enableClassroomHeroHeader) return;
+    // iOS fires the "will" events in step with the keyboard animation.
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const show = Keyboard.addListener(showEvent, () => setIsKeyboardVisible(true));
+    const hide = Keyboard.addListener(hideEvent, () => setIsKeyboardVisible(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, [enableClassroomHeroHeader]);
+  useEffect(() => {
+    heroHeader.expand();
+  }, [activeTab, heroHeader]);
+
   // ── Info sheet state ──
   const [infoVisible, setInfoVisible] = useState(false);
 
@@ -278,10 +322,15 @@ export default function SpaceDetailScreen() {
   const [actionsMessage, setActionsMessage] = useState<MessageVM | null>(null);
   const [actionsVisible, setActionsVisible] = useState(false);
 
-  const handleLongPress = useCallback((msg: MessageVM) => {
-    setActionsMessage(msg);
-    setActionsVisible(true);
-  }, []);
+  const handleLongPress = useCallback(
+    (msg: MessageVM) => {
+      // Still on its way to the server — nothing to edit, react to or delete yet.
+      if (instantSend.isSending(msg.ids.id)) return;
+      setActionsMessage(msg);
+      setActionsVisible(true);
+    },
+    [instantSend],
+  );
 
   // ── Thread reply target ──
   const [threadReplyTarget, setThreadReplyTarget] = useState<MessageVM | null>(null);
@@ -346,9 +395,10 @@ export default function SpaceDetailScreen() {
   // ── Reaction toggle ──
   const handleReactionToggle = useCallback(
     async (messageId: string, emoji: string) => {
+      if (instantSend.isSending(messageId)) return;
       await toggleReaction(messageId, emoji);
     },
-    [toggleReaction],
+    [instantSend, toggleReaction],
   );
 
   // ── Delete message ──
@@ -473,6 +523,20 @@ export default function SpaceDetailScreen() {
     async (text: string, meta?: MessageSendMeta) => {
       if (!channelId || !profileId || !orgId) return;
       const mentions = meta?.mentions?.length ? meta.mentions : undefined;
+      const audienceProfileIds =
+        !threadReplyTarget && !quoteReplyTarget && meta?.audienceProfileIds?.length
+          ? meta.audienceProfileIds
+          : undefined;
+      // Thread replies land in the thread sheet, not this list.
+      const instant = threadReplyTarget
+        ? null
+        : instantSend.begin({
+            text,
+            mentions,
+            audienceProfileIds,
+            replyTo: quoteReplyTarget ? buildReplyReference(quoteReplyTarget) : undefined,
+          });
+      const clientMessageId = instant?.clientMessageId;
       try {
         if (threadReplyTarget) {
           // Replies inherit the parent's audience, so none is sent.
@@ -489,15 +553,15 @@ export default function SpaceDetailScreen() {
           setThreadReplyTarget(null);
           void refetch();
         } else if (quoteReplyTarget) {
+          // The message is already on screen, so drop the quote bar with it.
+          if (instant) setQuoteReplyTarget(null);
           await sendTextMessage(channelId, profileId, orgId, text, undefined, undefined, {
             replyToMessageId: quoteReplyTarget.ids.id,
             mentions,
+            clientMessageId,
           });
           setQuoteReplyTarget(null);
         } else {
-          const audienceProfileIds = meta?.audienceProfileIds?.length
-            ? meta.audienceProfileIds
-            : undefined;
           await sendTextMessage(
             channelId,
             profileId,
@@ -505,10 +569,13 @@ export default function SpaceDetailScreen() {
             text,
             undefined,
             undefined,
-            mentions || audienceProfileIds ? { mentions, audienceProfileIds } : undefined,
+            mentions || audienceProfileIds || clientMessageId
+              ? { mentions, audienceProfileIds, clientMessageId }
+              : undefined,
           );
         }
       } catch (error) {
+        instant?.rollback();
         const refusal = getMessageSendRefusal(error);
         if (refusal) {
           Alert.alert('Message not sent', refusal);
@@ -538,6 +605,7 @@ export default function SpaceDetailScreen() {
       quoteReplyTarget,
       refetch,
       handlePushNotificationMoment,
+      instantSend,
     ],
   );
 
@@ -793,51 +861,83 @@ export default function SpaceDetailScreen() {
     studentNames: resolvedStudentProfiles.map((student) => student.name),
   });
 
-  return (
-    <SafeAreaView style={[s.safe, { backgroundColor: colors.pageBg }]} edges={['top']}>
-      <ConversationHeader
-        title={resolvedTitle}
-        kind="space"
-        subtitle={resolvedSubtitle}
-        studentProfiles={resolvedStudentProfiles}
-        participantProfiles={resolvedParticipantProfiles}
-        currentProfileName={currentProfileName}
-        currentProfileKind={profileKind}
-        iconKey={resolvedIconKey}
-        themeKey={resolvedThemeKey}
-        isReadOnly={isStaffReadOnly}
-        loading={isLoadingMeta && !spaceMeta && !topic}
-        onBack={() => router.back()}
-        onMore={() => setInfoVisible(true)}
-        liveJoinUrl={resolvedLiveJoinUrl}
-        onResolveJoinHref={liveSessionEnabled ? handleResolveJoinHref : undefined}
-        onJoinPress={() => void handlePushNotificationMoment()}
-      />
+  // Tab bar: Messages | Sessions — inside the hero header when it is on.
+  const tabBar = (
+    <View style={[s.tabBar, { borderBottomColor: colors.border }]}>
+      {(['messages', 'sessions'] as SpaceTab[]).map((tab) => {
+        const isActive = activeTab === tab;
+        const color = isActive ? colors.teal : colors.textMuted;
+        return (
+          <TouchableOpacity
+            key={tab}
+            style={[s.tabItem, isActive && { borderBottomColor: colors.teal }]}
+            onPress={() => setActiveTab(tab)}
+            activeOpacity={0.7}
+          >
+            {tab === 'messages' ? (
+              <MessageCircle size={16} color={color} />
+            ) : (
+              <CalendarDays size={16} color={color} />
+            )}
+            <Text style={[s.tabLabel, { color }]}>
+              {tab === 'messages' ? 'Messages' : 'Sessions'}
+            </Text>
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
 
-      {/* Tab bar: Messages | Sessions */}
-      <View style={[s.tabBar, { borderBottomColor: colors.border }]}>
-        {(['messages', 'sessions'] as SpaceTab[]).map((tab) => {
-          const isActive = activeTab === tab;
-          const color = isActive ? colors.teal : colors.textMuted;
-          return (
-            <TouchableOpacity
-              key={tab}
-              style={[s.tabItem, isActive && { borderBottomColor: colors.teal }]}
-              onPress={() => setActiveTab(tab)}
-              activeOpacity={0.7}
-            >
-              {tab === 'messages' ? (
-                <MessageCircle size={16} color={color} />
-              ) : (
-                <CalendarDays size={16} color={color} />
-              )}
-              <Text style={[s.tabLabel, { color }]}>
-                {tab === 'messages' ? 'Messages' : 'Sessions'}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
+  return (
+    <SafeAreaView
+      style={[s.safe, { backgroundColor: colors.pageBg }]}
+      // The hero header paints under the status bar and pads itself.
+      edges={enableClassroomHeroHeader ? [] : ['top']}
+    >
+      {enableClassroomHeroHeader ? (
+        <ClassroomHeroHeader
+          title={resolvedTitle}
+          subtitle={resolvedSubtitle}
+          participantProfiles={resolvedParticipantProfiles}
+          currentProfileName={currentProfileName}
+          currentProfileKind={profileKind}
+          iconKey={resolvedIconKey}
+          themeKey={resolvedThemeKey}
+          collapsed={isKeyboardVisible}
+          controller={heroHeader}
+          isReadOnly={isStaffReadOnly}
+          loading={isLoadingMeta && !spaceMeta && !topic}
+          onBack={() => router.back()}
+          onMore={() => setInfoVisible(true)}
+          liveJoinUrl={resolvedLiveJoinUrl}
+          onResolveJoinHref={liveSessionEnabled ? handleResolveJoinHref : undefined}
+          onJoinPress={() => void handlePushNotificationMoment()}
+          onExpandedHeightChange={setHeroHeaderHeight}
+        >
+          {tabBar}
+        </ClassroomHeroHeader>
+      ) : (
+        <ConversationHeader
+          title={resolvedTitle}
+          kind="space"
+          subtitle={resolvedSubtitle}
+          studentProfiles={resolvedStudentProfiles}
+          participantProfiles={resolvedParticipantProfiles}
+          currentProfileName={currentProfileName}
+          currentProfileKind={profileKind}
+          iconKey={resolvedIconKey}
+          themeKey={resolvedThemeKey}
+          isReadOnly={isStaffReadOnly}
+          loading={isLoadingMeta && !spaceMeta && !topic}
+          onBack={() => router.back()}
+          onMore={() => setInfoVisible(true)}
+          liveJoinUrl={resolvedLiveJoinUrl}
+          onResolveJoinHref={liveSessionEnabled ? handleResolveJoinHref : undefined}
+          onJoinPress={() => void handlePushNotificationMoment()}
+        />
+      )}
+
+      {enableClassroomHeroHeader ? null : tabBar}
 
       {/* Content */}
       {activeTab === 'messages' ? (
@@ -878,6 +978,8 @@ export default function SpaceDetailScreen() {
             highlightMessageId={p2.highlightMessageId}
             onScrollToMessageResult={p2.handleScrollToMessageResult}
             enableThreadReplyFocus={threadReplyFocus.enableThreadReplyFocus}
+            collapsibleHeader={enableClassroomHeroHeader ? heroHeader : undefined}
+            contentInsetTop={enableClassroomHeroHeader ? heroHeaderHeight : undefined}
             focusThreadId={threadReplyFocus.focusThreadId}
             focusReplyId={threadReplyFocus.focusReplyId}
           />
@@ -923,6 +1025,8 @@ export default function SpaceDetailScreen() {
             disputedSessions={disputedSessions}
             isLoading={isLoadingSessions}
             error={sessionsError}
+            contentInsetTop={enableClassroomHeroHeader ? heroHeaderHeight : undefined}
+            collapsibleHeader={enableClassroomHeroHeader ? heroHeader : undefined}
           />
         </View>
       )}

@@ -75,10 +75,13 @@ export function PendingMessageRow({ pending, colors, onRetry }: PendingMessageRo
       <View style={styles.spacer} />
 
       <View style={styles.bubbleWrapper}>
-        {/* Caption text — same teal bubble background as own text messages */}
+        {/* Caption text — styled exactly like a confirmed own-message bubble so
+            the swap to the real message is invisible. */}
         {!!pending.caption && (
-          <View style={[styles.captionBubble, { backgroundColor: colors.teal }]}>
-            <Text style={styles.captionText}>{pending.caption}</Text>
+          <View style={[styles.captionBubble, { backgroundColor: colors.bubbleOwn }]}>
+            <Text style={[styles.captionText, { color: colors.text }]}>
+              {pending.caption}
+            </Text>
           </View>
         )}
 
@@ -149,7 +152,8 @@ export function PendingMessageRow({ pending, colors, onRetry }: PendingMessageRo
               Failed to send · tap to retry
             </Text>
           </TouchableOpacity>
-        ) : (
+        ) : type === 'text' ? null : (
+          // Text sends are near-instant; a label would just flash. Uploads keep it.
           <Text style={[styles.statusText, { color: colors.textMuted }]}>Sending…</Text>
         )}
       </View>
@@ -226,17 +230,17 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
 
-  // Caption bubble — mirrors own-message text bubble (teal background set inline)
+  // Caption bubble — mirrors the own-message text bubble in message-item.tsx
+  // (bubbleOwn background and text colour set inline from the theme).
   captionBubble: {
-    borderRadius: 18,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     marginBottom: 4,
     maxWidth: IMG_W,
   },
   captionText: {
-    fontSize: 16,
-    lineHeight: 22,
-    color: '#fff',
+    fontSize: 15,
+    lineHeight: 20,
   },
 });

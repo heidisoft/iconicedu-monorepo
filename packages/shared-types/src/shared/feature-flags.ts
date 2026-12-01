@@ -19,6 +19,8 @@ export const platformFeatureFlagKeys = {
   enableMobileCompletedSessionsList: 'enable-mobile-completed-sessions-list',
   enableSessionCompletionReports: 'enable-session-completion-reports',
   enableThreadReplyFocus: 'enable-thread-reply-focus',
+  enableMobileClassroomHeroHeader: 'enable-mobile-classroom-hero-header',
+  enableMobileInstantSend: 'enable-mobile-instant-send',
   mobileMinAppVersion: 'mobile-min-app-version',
 } as const;
 

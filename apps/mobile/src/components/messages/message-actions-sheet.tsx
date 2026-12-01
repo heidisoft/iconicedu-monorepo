@@ -325,7 +325,9 @@ export const MessageActionsSheet: React.FC<MessageActionsSheetProps> = ({
 
   return (
     <>
-      <NativeSheet visible={visible} fullScreen={emojiPickerVisible} onClose={onClose}>
+      {/* Stays content-sized when the picker swaps in, so it opens as small as
+          the picker under a message rather than taking the whole screen. */}
+      <NativeSheet visible={visible} onClose={onClose}>
         {emojiPickerVisible ? (
           <EmojiPicker
             visible

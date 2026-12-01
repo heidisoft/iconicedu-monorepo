@@ -315,10 +315,10 @@ export const EmojiPicker: React.FC<EmojiPickerProps> = ({
           </ScrollView>
         </View>
 
-        {/* Emoji grid — fixed height in the compact sheet, fills when embedded */}
+        {/* Emoji grid — the same short, scrollable grid everywhere it opens */}
         <ScrollView
           testID="emoji-picker-grid"
-          style={embedded ? { flex: 1 } : s.compactGrid}
+          style={s.compactGrid}
           showsVerticalScrollIndicator={false}
         >
           {activeTab === 'recent' && recentEmojis.length === 0 ? (
@@ -344,8 +344,10 @@ export const EmojiPicker: React.FC<EmojiPickerProps> = ({
     );
   }
   if (embedded) {
+    // Swapped into a content-sized sheet (message actions): same compact size
+    // as the standalone picker, with a back chevron to the actions.
     return visible ? (
-      <View style={{ flex: 1, backgroundColor: colors.pageBg }}>
+      <View>
         <SheetHeader title="Choose a reaction" onBack={onClose} colors={colors} />
         {renderPicker()}
       </View>

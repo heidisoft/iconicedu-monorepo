@@ -215,3 +215,19 @@ it('presents full-screen sheets on the large-detent route from the start', () =>
     expect.objectContaining({ pathname: '/sheet-full' }),
   );
 });
+
+it('presents expandable sheets at the medium detent route from the start', () => {
+  function PanelOwner({ visible }: { visible: boolean }) {
+    return (
+      <NativeSheet visible={visible} onClose={jest.fn()} expandable>
+        <Text>Panel</Text>
+      </NativeSheet>
+    );
+  }
+  const view = render(<PanelOwner visible={false} />);
+  view.rerender(<PanelOwner visible />);
+  expect(mockPush).toHaveBeenCalledWith(
+    expect.objectContaining({ pathname: '/sheet-expandable' }),
+  );
+  expect(nativeSheetStore.getEntry()).toMatchObject({ expandable: true });
+});

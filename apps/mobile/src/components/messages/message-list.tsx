@@ -7,6 +7,10 @@ import React, {
   type ReactNode,
 } from 'react';
 import {
+  useCollapsibleHeaderScroll,
+  type CollapsibleHeaderController,
+} from '@/hooks/use-collapsible-header';
+import {
   View,
   Text,
   FlatList,
@@ -467,6 +471,13 @@ export type MessageListProps = {
   focusThreadId?: string | null;
   /** From a thread-reply notification: the reply to highlight in that thread. */
   focusReplyId?: string | null;
+  /**
+   * Collapsible overlay header (classroom hero header): the list drives its
+   * collapse on the UI thread while the user scrolls.
+   */
+  collapsibleHeader?: CollapsibleHeaderController;
+  /** Space reserved above the content for a header that overlays the list. */
+  contentInsetTop?: number;
 };
 
 /** The top-level message that owns `threadId`, if it is in the loaded page. */
@@ -522,8 +533,19 @@ export const MessageList: React.FC<MessageListProps> = ({
   enableThreadReplyFocus = false,
   focusThreadId = null,
   focusReplyId = null,
+  collapsibleHeader,
+  contentInsetTop = 0,
 }) => {
   const flatListRef = useRef<FlatList>(null);
+  const headerScroll = useCollapsibleHeaderScroll(collapsibleHeader, { inverted: true });
+  const attachHeaderScroll = headerScroll.attach;
+  const setListRef = useCallback(
+    (node: FlatList | null) => {
+      flatListRef.current = node;
+      attachHeaderScroll(node);
+    },
+    [attachHeaderScroll],
+  );
   const focusParentMessageId = useMemo(
     () =>
       enableThreadReplyFocus ? findThreadParentMessageId(messages, focusThreadId) : null,
@@ -856,12 +878,16 @@ export const MessageList: React.FC<MessageListProps> = ({
     );
 
   if (isInitialLoading) {
-    return <MessageListSkeleton colors={colors} />;
+    return (
+      <View style={{ flex: 1, paddingTop: contentInsetTop }}>
+        <MessageListSkeleton colors={colors} />
+      </View>
+    );
   }
 
   if (isEmpty) {
     return (
-      <View style={emptyStyles.wrap}>
+      <View style={[emptyStyles.wrap, { paddingTop: contentInsetTop }]}>
         <View style={[emptyStyles.iconWrap, { backgroundColor: colors.inputBg }]}>
           {emptyIconNode}
         </View>
@@ -878,7 +904,7 @@ export const MessageList: React.FC<MessageListProps> = ({
 
   return (
     <FlatList
-      ref={flatListRef}
+      ref={setListRef}
       data={listData}
       renderItem={renderItem}
       keyExtractor={keyExtractor}
@@ -896,7 +922,8 @@ export const MessageList: React.FC<MessageListProps> = ({
         isNearBottomRef.current = offsetY <= 40;
         maybeMarkUnreadAsViewed();
       }}
-      scrollEventThrottle={120}
+      // Every frame while the header follows the scroll (its UI-thread listener uses the same events).
+      scrollEventThrottle={headerScroll.enabled ? 16 : 120}
       onContentSizeChange={(_, contentHeight) => {
         if (preserveOffsetAfterReactionRef.current) {
           preserveOffsetAfterReactionRef.current = false;
@@ -941,10 +968,15 @@ export const MessageList: React.FC<MessageListProps> = ({
           </View>
         ) : null
       }
+      // …and ListFooterComponent at the VISUAL TOP: reserve the overlay header's space there.
       ListFooterComponent={
-        loading ? (
-          <View style={{ alignItems: 'center', paddingVertical: 16 }}>
-            <ActivityIndicator size="small" color={colors.teal} />
+        loading || contentInsetTop ? (
+          <View style={{ paddingTop: contentInsetTop }}>
+            {loading ? (
+              <View style={{ alignItems: 'center', paddingVertical: 16 }}>
+                <ActivityIndicator size="small" color={colors.teal} />
+              </View>
+            ) : null}
           </View>
         ) : null
       }

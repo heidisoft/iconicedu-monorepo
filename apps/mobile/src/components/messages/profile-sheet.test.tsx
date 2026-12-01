@@ -4,6 +4,19 @@ import type { UserProfileVM } from '@iconicedu/shared-types';
 import { ProfileSheet } from './profile-sheet';
 import { clearAvatarUriCache } from '@/lib/profile-avatar-url';
 
+const mockNativeSheet = jest.fn();
+jest.mock('@/components/sheets/native-sheet', () => ({
+  NativeSheet: (props: {
+    visible: boolean;
+    fullScreen?: boolean;
+    expandable?: boolean;
+    children: React.ReactNode;
+  }) => {
+    mockNativeSheet(props);
+    return props.visible ? props.children : null;
+  },
+}));
+
 let mockProfile: { avatar_url?: string | null; hide_role: boolean; hide_status: boolean };
 const mockSign = jest.fn();
 jest.mock('@tanstack/react-query', () => ({
@@ -77,4 +90,14 @@ it('keeps initials if signing a private photo is denied', async () => {
   render(<ProfileSheet visible user={user} onClose={jest.fn()} />);
   await waitFor(() => expect(screen.getByText('EX')).toBeTruthy());
   expect(screen.queryByLabelText('Example Person')).toBeNull();
+});
+
+it('opens as a content-sized preview rather than a full-screen page', () => {
+  render(<ProfileSheet visible user={user} onClose={jest.fn()} />);
+  expect(mockNativeSheet).toHaveBeenLastCalledWith(
+    expect.not.objectContaining({ fullScreen: true }),
+  );
+  expect(mockNativeSheet).toHaveBeenLastCalledWith(
+    expect.not.objectContaining({ expandable: true }),
+  );
 });

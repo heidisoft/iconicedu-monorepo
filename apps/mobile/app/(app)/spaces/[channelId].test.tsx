@@ -11,6 +11,8 @@ const mockConversationHeader = jest.fn(() => null);
 const mockUseQuery = jest.fn();
 const mockRefetch = jest.fn();
 const mockSendTextMessage = jest.fn();
+const mockAddOptimisticMessage = jest.fn();
+const mockDropOptimisticMessage = jest.fn();
 const mockFlags: Record<string, boolean> = {};
 const latestInputProps: { current: any } = { current: null };
 const latestListProps: { current: any } = { current: null };
@@ -78,6 +80,9 @@ jest.mock('@/hooks/use-messages', () => ({
     typingUsers: [],
     broadcastTyping: jest.fn(),
     broadcastTypingStop: jest.fn(),
+    addOptimisticMessage: mockAddOptimisticMessage,
+    dropOptimisticMessage: mockDropOptimisticMessage,
+    sendingMessageIds: new Set<string>(),
   }),
 }));
 
@@ -189,6 +194,11 @@ jest.mock('@/components/messages/conversation-header', () => ({
   ConversationHeader: (props: unknown) => mockConversationHeader(props),
 }));
 
+const mockClassroomHeroHeader = jest.fn((_props: unknown) => null);
+jest.mock('@/components/messages/classroom-hero-header', () => ({
+  ClassroomHeroHeader: (props: unknown) => mockClassroomHeroHeader(props),
+}));
+
 jest.mock('@/components/messages/channel-info-sheet', () => ({
   ChannelInfoSheet: () => null,
 }));
@@ -270,6 +280,39 @@ describe('SpaceDetailScreen', () => {
     );
   });
 
+  it('keeps the compact header while the classroom hero flag is off', () => {
+    for (const key of Object.keys(mockFlags)) delete mockFlags[key];
+    renderScreen();
+    expect(mockConversationHeader).toHaveBeenCalled();
+    expect(mockClassroomHeroHeader).not.toHaveBeenCalled();
+  });
+
+  it('renders the classroom hero header behind its flag', () => {
+    mockFlags['enable-mobile-classroom-hero-header'] = true;
+    renderScreen();
+    expect(mockClassroomHeroHeader).toHaveBeenCalledWith(
+      expect.objectContaining({ collapsed: false, onBack: expect.any(Function) }),
+    );
+    expect(mockConversationHeader).not.toHaveBeenCalled();
+    // The tab bar rides inside the overlay header; the list scrolls beneath it
+    // and drives scroll-to-hide.
+    expect(mockClassroomHeroHeader.mock.calls[0][0]).toHaveProperty('children');
+    // One shared controller drives the header and the list on the UI thread.
+    const controller = mockClassroomHeroHeader.mock.calls[0][0].controller;
+    expect(controller).toEqual(
+      expect.objectContaining({ requestExpand: expect.any(Function) }),
+    );
+    expect(latestListProps.current.collapsibleHeader).toBe(controller);
+    expect(latestListProps.current.contentInsetTop).toBe(0);
+    delete mockFlags['enable-mobile-classroom-hero-header'];
+  });
+
+  it('passes no collapsible header to the list while the hero flag is off', () => {
+    for (const key of Object.keys(mockFlags)) delete mockFlags[key];
+    renderScreen();
+    expect(latestListProps.current.collapsibleHeader).toBeUndefined();
+  });
+
   it('refetches messages when the screen is focused', () => {
     mockUseLocalSearchParams.mockReturnValue({
       channelId: 'channel-1',
@@ -327,6 +370,33 @@ describe('SpaceDetailScreen', () => {
     it('hides the audience picker while channel communications is off', () => {
       renderScreen();
       expect(latestInputProps.current.audienceParticipants).toBeUndefined();
+    });
+
+    it('shows a sent message instantly under the id it is sent with', async () => {
+      mockFlags['enable-mobile-instant-send'] = true;
+      mockSendTextMessage.mockResolvedValue({ id: 'm1' });
+      renderScreen();
+      await act(() => latestInputProps.current.onSend('Hello class'));
+
+      expect(mockAddOptimisticMessage).toHaveBeenCalledTimes(1);
+      const optimistic = mockAddOptimisticMessage.mock.calls[0][0];
+      expect(optimistic.content.text).toBe('Hello class');
+      expect(optimistic.core.sender.ids.id).toBe('prof-1');
+      const options = mockSendTextMessage.mock.calls[0][6];
+      expect(options.clientMessageId).toBe(optimistic.ids.id);
+      expect(mockDropOptimisticMessage).not.toHaveBeenCalled();
+    });
+
+    it('removes the instant copy when the send fails', async () => {
+      mockFlags['enable-mobile-instant-send'] = true;
+      mockSendTextMessage.mockRejectedValue(new Error('offline'));
+      jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+      renderScreen();
+      await act(() => latestInputProps.current.onSend('Hello class'));
+
+      const optimistic = mockAddOptimisticMessage.mock.calls[0][0];
+      expect(mockDropOptimisticMessage).toHaveBeenCalledWith(optimistic.ids.id);
+      expect(Alert.alert).toHaveBeenCalledWith('Failed to send', 'offline');
     });
 
     it('sends the chosen audience and mentions', async () => {

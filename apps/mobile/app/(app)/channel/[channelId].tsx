@@ -12,6 +12,9 @@ import { MessageCircle, CalendarDays } from 'lucide-react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useIsFocused } from '@react-navigation/native';
 import { useChannelMessageAudience } from '@/hooks/use-channel-message-audience';
+import { useInstantSend } from '@/hooks/use-instant-send';
+import { usePendingMessageHandoff } from '@/hooks/use-pending-message-handoff';
+import { buildReplyReference } from '@/lib/messages/optimistic-message';
 import { getMessageSendRefusal } from '@/components/messages/message-send-refusal';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -155,7 +158,20 @@ export default function ChannelConversationScreen() {
     broadcastTypingStop,
     removeMessage,
     restoreMessage,
+    addOptimisticMessage,
+    dropOptimisticMessage,
+    sendingMessageIds,
   } = useMessages(channelId ?? '', profileId, accountId, senderName, orgId);
+  const instantSend = useInstantSend({
+    orgId,
+    profileId,
+    senderName,
+    senderKind: profileKind,
+    messages,
+    addOptimisticMessage,
+    dropOptimisticMessage,
+    sendingMessageIds,
+  });
 
   const {
     schedules,
@@ -235,10 +251,15 @@ export default function ChannelConversationScreen() {
   const [actionsMessage, setActionsMessage] = useState<MessageVM | null>(null);
   const [actionsVisible, setActionsVisible] = useState(false);
 
-  const handleLongPress = useCallback((msg: MessageVM) => {
-    setActionsMessage(msg);
-    setActionsVisible(true);
-  }, []);
+  const handleLongPress = useCallback(
+    (msg: MessageVM) => {
+      // Still on its way to the server — nothing to edit, react to or delete yet.
+      if (instantSend.isSending(msg.ids.id)) return;
+      setActionsMessage(msg);
+      setActionsVisible(true);
+    },
+    [instantSend],
+  );
 
   // ── Thread reply target — drives the reply preview above the input ──
   const [threadReplyTarget, setThreadReplyTarget] = useState<MessageVM | null>(null);
@@ -369,6 +390,11 @@ export default function ChannelConversationScreen() {
   // The realtime subscription invalidates the query once the DB row is created, replacing
   // the pending item with the real message — no manual refetch needed.
   const [pendingUploads, setPendingUploads] = useState<PendingUpload[]>([]);
+  const visiblePendingUploads = usePendingMessageHandoff(
+    messages,
+    pendingUploads,
+    setPendingUploads,
+  );
 
   const {
     isVisible: isNudgeVisible,
@@ -420,22 +446,25 @@ export default function ChannelConversationScreen() {
       const threadId = threadReplyTarget?.social?.thread?.ids.id;
 
       if (enableMessageSendReliability && clientMessageId) {
-        setPendingUploads((prev) => [
-          ...prev,
-          {
-            id: clientMessageId,
-            type: 'text',
-            attachments: [],
-            senderName,
-            createdAt: new Date().toISOString(),
-            caption: text,
-            clientMessageId,
-            mentions,
-            threadParentId,
-            threadId,
-            audienceProfileIds,
-          },
-        ]);
+        const pendingRow: PendingUpload = {
+          id: clientMessageId,
+          type: 'text',
+          attachments: [],
+          senderName,
+          createdAt: new Date().toISOString(),
+          caption: text,
+          clientMessageId,
+          mentions,
+          threadParentId,
+          threadId,
+          audienceProfileIds,
+        };
+        // Instant send puts the message straight into the list; the pending
+        // row is then only the "Not sent" affordance after a failure.
+        const instant = threadParentId
+          ? null
+          : instantSend.begin({ text, clientMessageId, mentions, audienceProfileIds });
+        if (!instant) setPendingUploads((prev) => [...prev, pendingRow]);
         try {
           await sendTextMessage(
             channelId,
@@ -450,12 +479,18 @@ export default function ChannelConversationScreen() {
               audienceProfileIds,
             },
           );
-          setPendingUploads((prev) => prev.filter((p) => p.id !== clientMessageId));
           if (threadReplyTarget) {
+            // Thread replies show in the thread, not this list: clear now.
+            setPendingUploads((prev) => prev.filter((p) => p.id !== clientMessageId));
             setThreadReplyTarget(null);
+            void refetch();
+          } else if (!instant) {
+            // Keep the row until the confirmed message replaces it (see
+            // usePendingMessageHandoff); fetch now rather than wait for realtime.
             void refetch();
           }
         } catch (error) {
+          instant?.rollback();
           const refusal = getMessageSendRefusal(error);
           if (refusal) {
             // A refused send (e.g. a disallowed private audience) cannot succeed
@@ -472,7 +507,9 @@ export default function ChannelConversationScreen() {
             context: { channelId, orgId, profileId },
           });
           setPendingUploads((prev) =>
-            prev.map((p) => (p.id === clientMessageId ? { ...p, failed: true } : p)),
+            instant
+              ? [...prev, { ...pendingRow, failed: true }]
+              : prev.map((p) => (p.id === clientMessageId ? { ...p, failed: true } : p)),
           );
           // Rethrow so the composer keeps the draft — the "Not sent" pending
           // row above is the error affordance now, not a one-shot Alert.
@@ -482,7 +519,16 @@ export default function ChannelConversationScreen() {
         return;
       }
 
-      // Legacy path (send-reliability flag off) — unchanged pre-existing behavior.
+      // Legacy path (send-reliability flag off).
+      const instant = threadReplyTarget
+        ? null
+        : instantSend.begin({
+            text,
+            mentions,
+            audienceProfileIds,
+            replyTo: quoteReplyTarget ? buildReplyReference(quoteReplyTarget) : undefined,
+          });
+      const instantMessageId = instant?.clientMessageId;
       try {
         if (threadReplyTarget) {
           await sendTextMessage(
@@ -498,10 +544,13 @@ export default function ChannelConversationScreen() {
           // Thread reply count lives in the threads table — refetch to update the pill.
           void refetch();
         } else if (quoteReplyTarget) {
+          // The message is already on screen, so drop the quote bar with it.
+          if (instant) setQuoteReplyTarget(null);
           await sendTextMessage(channelId, profileId, orgId, text, undefined, undefined, {
             replyToMessageId: quoteReplyTarget.ids.id,
             mentions,
             audienceProfileIds,
+            clientMessageId: instantMessageId,
           });
           setQuoteReplyTarget(null);
           // Realtime subscription handles cache invalidation for non-thread messages.
@@ -513,13 +562,14 @@ export default function ChannelConversationScreen() {
             text,
             undefined,
             undefined,
-            mentions?.length || audienceProfileIds?.length
-              ? { mentions, audienceProfileIds }
+            mentions?.length || audienceProfileIds?.length || instantMessageId
+              ? { mentions, audienceProfileIds, clientMessageId: instantMessageId }
               : undefined,
           );
           // Realtime subscription handles cache invalidation for non-thread messages.
         }
       } catch (error) {
+        instant?.rollback();
         reportMobileObservedError({
           error,
           source: 'mobile.messages.channel.send_text',
@@ -546,6 +596,7 @@ export default function ChannelConversationScreen() {
       refetch,
       handlePushNotificationMoment,
       enableMessageSendReliability,
+      instantSend,
     ],
   );
 
@@ -556,8 +607,20 @@ export default function ChannelConversationScreen() {
       if (!pending || pending.type !== 'text' || !channelId || !profileId || !orgId)
         return;
 
+      // Instant send: the retried message goes back into the list as a normal
+      // message instead of the pending row.
+      const instant = pending.threadParentId
+        ? null
+        : instantSend.begin({
+            text: pending.caption ?? '',
+            clientMessageId: pending.clientMessageId,
+            mentions: pending.mentions,
+            audienceProfileIds: pending.audienceProfileIds,
+          });
       setPendingUploads((prev) =>
-        prev.map((p) => (p.id === pendingId ? { ...p, failed: false } : p)),
+        instant
+          ? prev.filter((p) => p.id !== pendingId)
+          : prev.map((p) => (p.id === pendingId ? { ...p, failed: false } : p)),
       );
 
       try {
@@ -574,10 +637,11 @@ export default function ChannelConversationScreen() {
             audienceProfileIds: pending.audienceProfileIds,
           },
         );
-        setPendingUploads((prev) => prev.filter((p) => p.id !== pendingId));
         if (pending.threadParentId) {
-          void refetch();
+          setPendingUploads((prev) => prev.filter((p) => p.id !== pendingId));
         }
+        // Main-list rows hand off to the confirmed message (usePendingMessageHandoff).
+        void refetch();
       } catch (error) {
         reportMobileObservedError({
           error,
@@ -585,12 +649,15 @@ export default function ChannelConversationScreen() {
           message: 'Failed to retry channel message send',
           context: { channelId, orgId, profileId, pendingId },
         });
+        instant?.rollback();
         setPendingUploads((prev) =>
-          prev.map((p) => (p.id === pendingId ? { ...p, failed: true } : p)),
+          instant
+            ? [...prev, { ...pending, failed: true }]
+            : prev.map((p) => (p.id === pendingId ? { ...p, failed: true } : p)),
         );
       }
     },
-    [pendingUploads, channelId, profileId, orgId, refetch],
+    [pendingUploads, channelId, profileId, orgId, refetch, instantSend],
   );
 
   // ── Send attachment (WhatsApp-style: show locally first, upload in background) ──
@@ -841,9 +908,10 @@ export default function ChannelConversationScreen() {
   // ── Reaction toggle ──
   const handleReactionToggle = useCallback(
     async (messageId: string, emoji: string) => {
+      if (instantSend.isSending(messageId)) return;
       await toggleReaction(messageId, emoji);
     },
-    [toggleReaction],
+    [instantSend, toggleReaction],
   );
 
   const handleUnreadViewed = markChannelRead;
@@ -984,7 +1052,7 @@ export default function ChannelConversationScreen() {
             onReactionToggle={isStaffReadOnly ? undefined : handleReactionToggle}
             onThreadOpen={isStaffReadOnly ? undefined : handleThreadOpen}
             onProfilePress={setProfileUser}
-            pendingUploads={pendingUploads}
+            pendingUploads={visiblePendingUploads}
             onRetryUpload={handleRetryUpload}
             isReadOnly={isStaffReadOnly}
             onUnreadViewed={handleUnreadViewed}

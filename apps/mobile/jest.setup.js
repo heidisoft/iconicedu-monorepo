@@ -111,6 +111,7 @@ jest.mock('react-native-reanimated', () => {
     __esModule: true,
     default: {
       View: AnimatedComponent,
+      Text: AnimatedComponent,
       Image: AnimatedImage,
       createAnimatedComponent: () => AnimatedComponent,
     },
@@ -129,6 +130,20 @@ jest.mock('react-native-reanimated', () => {
     clamp: (value, lowerBound, upperBound) =>
       Math.min(Math.max(value, lowerBound), upperBound),
     useSharedValue: (initialValue) => ({ value: initialValue }),
+    useAnimatedRef: () => {
+      const ref = (node) => {
+        ref.current = node;
+      };
+      ref.current = null;
+      ref.observe = () => () => undefined;
+      return ref;
+    },
+    useAnimatedScrollHandler: () => ({}),
+    useAnimatedReaction: () => undefined,
+    useReducedMotion: () => false,
+    runOnJS: (fn) => fn,
+    cancelAnimation: () => undefined,
+    withSpring: (value) => value,
     useDerivedValue: (updater) => ({ value: updater() }),
     useAnimatedStyle: (updater) => updater(),
     withTiming: (value) => value,
@@ -239,5 +254,12 @@ jest.mock('@/components/sheets/native-sheet', () => {
       ? React.createElement(View, { testID: 'native-sheet' }, children)
       : null;
   }
-  return { __esModule: true, NativeSheet, NATIVE_SHEET_ROUTE: '/sheet' };
+  return {
+    __esModule: true,
+    NativeSheet,
+    NATIVE_SHEET_ROUTE: '/sheet',
+    NATIVE_SHEET_FULL_ROUTE: '/sheet-full',
+    NATIVE_SHEET_EXPANDABLE_ROUTE: '/sheet-expandable',
+    EXPANDABLE_SHEET_MEDIUM_DETENT: 0.6,
+  };
 });
