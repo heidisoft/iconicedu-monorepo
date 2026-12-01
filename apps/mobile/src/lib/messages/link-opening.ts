@@ -1,6 +1,8 @@
 import { Alert, Linking } from 'react-native';
 
 const URL_PATTERN = /\b((?:https?:\/\/|www\.)[^\s<>()]+)/gi;
+const DISPLAY_LINK_PATTERN =
+  /\[([^\]\n]+)\]\(((?:https?:\/\/|www\.)[^\s<>()]+)\)|\b((?:https?:\/\/|www\.)[^\s<>()]+)/gi;
 const TRUSTED_HOSTS = [
   'iconicedu.com',
   'apps.apple.com',
@@ -19,6 +21,10 @@ function normalizeUrl(value: string): string {
 
 function stripTrailingPunctuation(value: string): string {
   return value.replace(/[),.!?;:]+$/, '');
+}
+
+function normalizeDisplayText(value: string): string {
+  return value.replace(/\\(?=\r?\n)/g, '').replace(/&#x20;|&#32;/gi, ' ');
 }
 
 function getHostname(url: string): string | null {
@@ -44,17 +50,23 @@ export function splitMessageTextByLinks(text: string): MessageTextPart[] {
   const parts: MessageTextPart[] = [];
   let cursor = 0;
 
-  for (const match of text.matchAll(URL_PATTERN)) {
+  for (const match of text.matchAll(DISPLAY_LINK_PATTERN)) {
     const rawValue = match[0];
     const index = match.index ?? 0;
-    const displayValue = stripTrailingPunctuation(rawValue);
+    const markdownUrl = match[2];
+    const displayValue = stripTrailingPunctuation(markdownUrl ?? rawValue);
     const normalized = normalizeUrl(displayValue);
-    const trailing = rawValue.slice(displayValue.length);
+    const trailing = markdownUrl ? '' : rawValue.slice(displayValue.length);
 
     if (index > cursor) {
-      parts.push({ kind: 'text', value: text.slice(cursor, index) });
+      parts.push({
+        kind: 'text',
+        value: normalizeDisplayText(text.slice(cursor, index)),
+      });
     }
 
+    // Always expose the destination. A Markdown label must not conceal where a
+    // parent or student will be sent after tapping the link.
     parts.push({ kind: 'link', value: displayValue, url: normalized });
     if (trailing) {
       parts.push({ kind: 'text', value: trailing });
@@ -63,10 +75,10 @@ export function splitMessageTextByLinks(text: string): MessageTextPart[] {
   }
 
   if (cursor < text.length) {
-    parts.push({ kind: 'text', value: text.slice(cursor) });
+    parts.push({ kind: 'text', value: normalizeDisplayText(text.slice(cursor)) });
   }
 
-  return parts.length ? parts : [{ kind: 'text', value: text }];
+  return parts.length ? parts : [{ kind: 'text', value: normalizeDisplayText(text) }];
 }
 
 /**

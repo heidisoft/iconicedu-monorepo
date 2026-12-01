@@ -39,6 +39,18 @@ function textMessage(id: string, text: string, createdAt = '2026-01-01T10:00:00Z
   } as unknown as MessageVM;
 }
 
+function linkPreviewMessage(id: string, url: string): MessageVM {
+  return {
+    ...textMessage(id, url),
+    core: { ...textMessage(id, url).core, type: 'link-preview' },
+    link: {
+      url,
+      title: 'December class credits',
+      siteName: 'Stripe',
+    },
+  } as unknown as MessageVM;
+}
+
 /** All rendered strings, in order. */
 function renderedText(tree: unknown): string[] {
   const out: string[] = [];
@@ -168,6 +180,20 @@ describe.each([
     const view = renderText('It was -5 today\n*so* cold');
     expect(renderedText(view.toJSON())).not.toContain('•');
   });
+
+  it('shows one visible URL for a pasted Markdown payment link', () => {
+    const url = 'https://buy.stripe.com/6oU7sLbcMfr46meffk8AE0l';
+    const view = renderText(
+      `Here’s the payment link for December’s class credits:\\\n&#x20;[${url}](${url})`,
+    );
+    const links = view.UNSAFE_root.findAll(
+      (node) => node.props?.accessibilityRole === 'link' && typeof node.type === 'string',
+    );
+
+    expect(links).toHaveLength(1);
+    expect(renderedText(links[0]!.props.children).join('')).toBe(url);
+    expect(renderedText(view.toJSON()).join('')).not.toContain('&#x20;');
+  });
 });
 
 it('renders both schedule messages together in one classroom feed post', () => {
@@ -178,4 +204,37 @@ it('renders both schedule messages together in one classroom feed post', () => {
   expect(screen.getByText('Ok, how’s this:')).toBeTruthy();
   expect(screen.getByText('Would this schedule work? Let me know!')).toBeTruthy();
   expect(screen.getAllByText('•')).toHaveLength(9);
+});
+
+describe.each([
+  [
+    'classic (DMs)',
+    (message: MessageVM) =>
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <MessageItem
+            message={message}
+            channelId="channel-1"
+            isOwn={false}
+            colors={lightColors}
+            currentProfileId="parent-1"
+          />
+        </QueryClientProvider>,
+      ),
+  ],
+  ['feed (classrooms)', (message: MessageVM) => renderFeed([message])],
+])('link previews in the %s layout', (_layout, renderMessage) => {
+  it('keeps the destination URL visible inline above the preview card', () => {
+    const url = 'https://buy.stripe.com/6oU7sLbcMfr46meffk8AE0l';
+    const view = renderMessage(linkPreviewMessage('link-1', url));
+    const visibleLinks = view.UNSAFE_root.findAll(
+      (node) =>
+        node.props?.accessibilityRole === 'link' &&
+        renderedText(node.props.children).join('') === url,
+    );
+
+    // React Native exposes both nested Text test instances; at least one must
+    // carry the visible, tappable destination above the preview card.
+    expect(visibleLinks.length).toBeGreaterThan(0);
+  });
 });

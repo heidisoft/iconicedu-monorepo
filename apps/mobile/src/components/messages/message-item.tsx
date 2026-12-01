@@ -3291,9 +3291,9 @@ export const MessageItem: React.FC<MessageItemProps> = ({
     // The card is a direct child of contentCol with width:'85%' — no outer fileBubble wrapper —
     // so there's no color collision between outer and inner, matching the web layout where the
     // link card is a standalone bordered element (bg-card, border-border, rounded-xl).
-    // Strip the URL itself from the caption — if the user sent only a URL there's nothing
-    // left to show above the card (the card already displays the link).
-    const caption = (lp.content?.text ?? '').replace(lp.link.url, '').trim();
+    // Keep the URL visible above the rich preview, matching mainstream messaging
+    // apps: readers can inspect the destination without relying on card metadata.
+    const caption = lp.content?.text?.trim() ?? '';
 
     return (
       <>

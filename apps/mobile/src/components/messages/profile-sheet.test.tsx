@@ -101,3 +101,17 @@ it('opens as a content-sized preview rather than a full-screen page', () => {
     expect.not.objectContaining({ expandable: true }),
   );
 });
+
+it('shows the staff role once, as the chip, not also as a tag on the name', () => {
+  mockProfile = { ...mockProfile, hide_role: false };
+  render(
+    <ProfileSheet
+      visible
+      user={{ ...user, kind: 'staff' } as UserProfileVM}
+      onClose={jest.fn()}
+    />,
+  );
+  expect(screen.queryAllByLabelText('STAFF')).toHaveLength(0);
+  expect(screen.queryByTestId('staff-name-indicator')).toBeNull();
+  expect(screen.getAllByText(/staff/i)).toHaveLength(1);
+});

@@ -258,28 +258,35 @@ export class LiveSessionsService {
     accessToken: string,
     channelId: string,
     input: JoinLiveSessionDto,
+    /** The auth user id the AuthGuard already verified; skips a second Supabase Auth call. */
+    verifiedAuthUserId?: string,
   ) {
     const sessionSupabase = createSupabaseSessionClient(accessToken);
     const serviceSupabase = createSupabaseServiceClient();
 
-    const [{ profile, account }, orgSlug] = await Promise.all([
-      loadAndAuthorizeProfile({
-        sessionSupabase,
-        serviceSupabase,
-        orgId: input.orgId,
-        profileId: input.profileId,
-      }),
-      resolveOrgSlug(serviceSupabase, input.orgId),
-    ]);
-
-    const { data: authUser } = await sessionSupabase.auth.getUser();
-    const channelSettings = await serviceSupabase
-      .from('channels')
-      .select('live_session_config')
-      .eq('id', channelId)
-      .eq('org_id', input.orgId)
-      .is('deleted_at', null)
-      .maybeSingle();
+    // Independent lookups run together: Join is on the critical path of a
+    // person waiting on a button. Nothing from the channel read is used or
+    // returned unless the profile authorizes (Promise.all rejects first).
+    const [{ profile, account }, orgSlug, channelSettings, authUserId] =
+      await Promise.all([
+        loadAndAuthorizeProfile({
+          sessionSupabase,
+          serviceSupabase,
+          orgId: input.orgId,
+          profileId: input.profileId,
+        }),
+        resolveOrgSlug(serviceSupabase, input.orgId),
+        serviceSupabase
+          .from('channels')
+          .select('live_session_config')
+          .eq('id', channelId)
+          .eq('org_id', input.orgId)
+          .is('deleted_at', null)
+          .maybeSingle(),
+        verifiedAuthUserId
+          ? Promise.resolve(verifiedAuthUserId)
+          : sessionSupabase.auth.getUser().then(({ data }) => data?.user?.id ?? ''),
+      ]);
     if (channelSettings.error)
       throw new InternalServerErrorException('Unable to load meeting settings');
     const config = channelSettings.data?.live_session_config as Record<
@@ -303,7 +310,7 @@ export class LiveSessionsService {
       return await createOrJoinLiveSession({
         serviceSupabase,
         actor: {
-          authUserId: authUser?.user?.id ?? '',
+          authUserId,
           account,
           profile,
         },

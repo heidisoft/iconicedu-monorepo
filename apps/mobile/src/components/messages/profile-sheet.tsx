@@ -12,7 +12,6 @@ import {
   Users,
   FileText,
   Mail,
-  MapPin,
   Globe,
   BookOpen,
   GraduationCap,
@@ -84,7 +83,7 @@ function normalizePresenceStatus(value?: string | null): LocalTimePresenceStatus
   return null;
 }
 
-function roleLabelFromKind(kind: UserProfileVM['kind']): string {
+export function roleLabelFromKind(kind: UserProfileVM['kind']): string {
   switch (kind) {
     case 'educator':
       return 'Teacher';
@@ -101,7 +100,7 @@ function roleLabelFromKind(kind: UserProfileVM['kind']): string {
   }
 }
 
-function roleIconFromKind(kind: UserProfileVM['kind']): LucideIcon {
+export function roleIconFromKind(kind: UserProfileVM['kind']): LucideIcon {
   switch (kind) {
     case 'educator':
       return Presentation;
@@ -116,13 +115,6 @@ function roleIconFromKind(kind: UserProfileVM['kind']): LucideIcon {
     default:
       return Users;
   }
-}
-
-function buildLocationLabel(user: UserProfileVM): string | null {
-  const parts = [user.location?.city, user.location?.region, user.location?.countryName]
-    .filter((p): p is string => Boolean(p?.trim()))
-    .map((p) => p.trim());
-  return parts.length ? parts.join(', ') : null;
 }
 
 function getChildrenNames(user: UserProfileVM): string[] {
@@ -206,7 +198,6 @@ function buildAboutFields(
 
   push('bio', 'Bio', user.profile.bio, FileText);
   push('email', 'Email', user.profile.email ?? user.accountEmail ?? null, Mail);
-  push('location', 'Location', buildLocationLabel(user), MapPin);
   push(
     'localTime',
     'Current local time',
@@ -289,7 +280,8 @@ function buildAboutFields(
 
 // ─── Avatar (large) ───────────────────────────────────────────────────────────
 
-const LARGE_AVATAR_SIZE = 80;
+// Same as the conversation/classroom info hero avatar.
+const LARGE_AVATAR_SIZE = 72;
 
 function LargeAvatar({
   user,
@@ -339,23 +331,43 @@ type ProfileSheetProps = {
   onMessagePress?: () => void;
 };
 
-export function ProfileSheet({
-  visible,
+export type ProfileDetailRow = {
+  key: string;
+  label: string;
+  value: string;
+  Icon: LucideIcon;
+};
+
+type ProfilePreviewContentProps = {
+  user: UserProfileVM;
+  /** Fetch privacy settings and presence only while shown. */
+  active: boolean;
+  onMessagePress?: () => void;
+  /** Context-specific rows (e.g. a supervised DM), drawn in the same card. */
+  extraRows?: ProfileDetailRow[];
+};
+
+/**
+ * The person preview — avatar, name, role chip and detail rows — shared by the
+ * profile sheet (tapping someone in a feed) and the direct-message info sheet,
+ * so both show the same data, icons and privacy (hide_role / hide_status).
+ */
+export function ProfilePreviewContent({
   user,
-  onClose,
+  active,
   onMessagePress,
-}: ProfileSheetProps) {
+  extraRows = [],
+}: ProfilePreviewContentProps) {
   const { colors } = useTheme();
-  const { height: windowHeight } = useWindowDimensions();
-  const profileId = user?.ids.id ?? '';
-  const orgId = user?.ids.orgId ?? '';
+  const profileId = user.ids.id;
+  const orgId = user.ids.orgId ?? '';
   const visibilityQuery = useQuery({
     queryKey: ['profile-visibility', profileId],
     queryFn: () =>
       apiGet<{ hide_role?: boolean; hide_status?: boolean; avatar_url?: string | null }>(
         `/profiles/${profileId}`,
       ),
-    enabled: visible && Boolean(profileId),
+    enabled: active && Boolean(profileId),
   });
   const hideRole = visibilityQuery.data?.hide_role !== false;
   const hideStatus = visibilityQuery.data?.hide_status !== false;
@@ -374,11 +386,9 @@ export function ProfileSheet({
           }
         : null;
     },
-    enabled: visible && Boolean(orgId && profileId),
+    enabled: active && Boolean(orgId && profileId),
     staleTime: 30 * 1000,
   });
-
-  if (!user) return null;
 
   const displayName = user.profile.displayName;
   const roleLabel = roleLabelFromKind(user.kind);
@@ -388,95 +398,126 @@ export function ProfileSheet({
   );
   const hasPresence = user.presence?.state?.emoji || user.presence?.state?.text;
 
+  const detailRows: ProfileDetailRow[] = [...aboutFields, ...extraRows];
+
   return (
-    // A preview, not a page: sized to its content (avatar, name, a few About
+    <>
+      {/* Header */}
+      <View style={s.header}>
+        <LargeAvatar user={user} avatarUrl={visibilityQuery.data?.avatar_url} />
+        <RoleNameIndicator
+          name={displayName}
+          // The role chip below already says "Staff" etc.; don't tag the name too.
+          role={null}
+          iconSize={16}
+          textStyle={[s.displayName, { color: colors.text }]}
+          containerStyle={s.displayNameWrap}
+          numberOfLines={2}
+        />
+
+        {!hideStatus && hasPresence && (
+          <View style={[s.presenceBadge, { backgroundColor: colors.inkSubtle }]}>
+            {user.presence?.state?.emoji ? (
+              <Text style={s.presenceEmoji}>{user.presence.state.emoji}</Text>
+            ) : null}
+            {user.presence?.state?.text ? (
+              <Text
+                style={[s.presenceText, { color: colors.textMuted }]}
+                numberOfLines={1}
+              >
+                {user.presence.state.text}
+              </Text>
+            ) : null}
+          </View>
+        )}
+
+        {!hideRole && (
+          <View style={[s.roleBadge, { backgroundColor: colors.inkSubtle }]}>
+            <RoleIcon size={14} color={colors.textMuted} strokeWidth={2} />
+            <Text style={[s.roleText, { color: colors.textMuted }]}>{roleLabel}</Text>
+          </View>
+        )}
+
+        {onMessagePress ? (
+          <TouchableOpacity
+            style={[
+              s.messageAction,
+              {
+                backgroundColor: colors.card,
+                borderColor: colors.border,
+              },
+            ]}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel={`Message ${displayName}`}
+            onPress={onMessagePress}
+          >
+            <MessageCircle size={18} color={colors.text} />
+            <Text style={[s.messageActionText, { color: colors.text }]}>Message</Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
+
+      {/* Details — the same grouped card rows as conversation/classroom info */}
+      {detailRows.length > 0 && (
+        <View
+          accessibilityRole="summary"
+          accessibilityLabel="About"
+          style={[
+            s.section,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          {detailRows.map((field, index) => (
+            <React.Fragment key={field.key}>
+              {index > 0 ? (
+                <View style={[s.rowSep, { backgroundColor: colors.border }]} />
+              ) : null}
+              <View style={s.row}>
+                <View style={s.rowIcon}>
+                  <field.Icon size={18} color={colors.textMuted} />
+                </View>
+                <Text style={[s.rowLabel, { color: colors.textMuted }]}>
+                  {field.label}
+                </Text>
+                <Text style={[s.rowValue, { color: colors.text }]} numberOfLines={2}>
+                  {field.value}
+                </Text>
+              </View>
+            </React.Fragment>
+          ))}
+        </View>
+      )}
+    </>
+  );
+}
+
+export function ProfileSheet({
+  visible,
+  user,
+  onClose,
+  onMessagePress,
+}: ProfileSheetProps) {
+  const { height: windowHeight } = useWindowDimensions();
+  if (!user) return null;
+
+  return (
+    // A preview, not a page: sized to its content (avatar, name, a few detail
     // rows) and only scrolls if that ever outgrows most of the screen.
     <NativeSheet visible={visible} onClose={onClose}>
       <ScrollView
         style={{ maxHeight: windowHeight * 0.85 }}
-        contentContainerStyle={[s.scrollContent, { paddingBottom: 16 }]}
+        contentContainerStyle={s.scrollContent}
         contentInsetAdjustmentBehavior="never"
         automaticallyAdjustContentInsets={false}
         bounces={false}
         showsVerticalScrollIndicator={false}
       >
-        {/* Header */}
-        <View style={s.header}>
-          <LargeAvatar user={user} avatarUrl={visibilityQuery.data?.avatar_url} />
-          <RoleNameIndicator
-            name={displayName}
-            role={hideRole ? null : user.kind}
-            iconSize={16}
-            textStyle={[s.displayName, { color: colors.text }]}
-            containerStyle={s.displayNameWrap}
-            numberOfLines={2}
-          />
-
-          {!hideStatus && hasPresence && (
-            <View style={[s.presenceBadge, { backgroundColor: colors.card }]}>
-              {user.presence?.state?.emoji ? (
-                <Text style={s.presenceEmoji}>{user.presence.state.emoji}</Text>
-              ) : null}
-              {user.presence?.state?.text ? (
-                <Text
-                  style={[s.presenceText, { color: colors.textMuted }]}
-                  numberOfLines={1}
-                >
-                  {user.presence.state.text}
-                </Text>
-              ) : null}
-            </View>
-          )}
-
-          {!hideRole && (
-            <View style={[s.roleBadge, { backgroundColor: colors.card }]}>
-              <RoleIcon size={14} color={colors.textMuted} strokeWidth={2} />
-              <Text style={[s.roleText, { color: colors.textMuted }]}>{roleLabel}</Text>
-            </View>
-          )}
-
-          {onMessagePress ? (
-            <TouchableOpacity
-              style={[
-                s.messageAction,
-                {
-                  backgroundColor: colors.card,
-                  borderColor: colors.border,
-                },
-              ]}
-              activeOpacity={0.75}
-              accessibilityRole="button"
-              accessibilityLabel={`Message ${displayName}`}
-              onPress={onMessagePress}
-            >
-              <MessageCircle size={18} color={colors.text} />
-              <Text style={[s.messageActionText, { color: colors.text }]}>Message</Text>
-            </TouchableOpacity>
-          ) : null}
-        </View>
-
-        {/* Separator */}
-        <View style={[s.separator, { backgroundColor: colors.border }]} />
-
-        {/* About section */}
-        {aboutFields.length > 0 && (
-          <View style={s.aboutSection}>
-            <Text style={[s.aboutTitle, { color: colors.text }]}>About</Text>
-            {aboutFields.map((field) => (
-              <View key={field.key} style={s.aboutRow}>
-                <field.Icon size={16} color={colors.textMuted} style={s.aboutIcon} />
-                <View style={s.aboutContent}>
-                  <Text style={[s.aboutLabel, { color: colors.textMuted }]}>
-                    {field.label}
-                  </Text>
-                  <Text style={[s.aboutValue, { color: colors.text }]}>
-                    {field.value}
-                  </Text>
-                </View>
-              </View>
-            ))}
-          </View>
-        )}
+        <ProfilePreviewContent
+          user={user}
+          active={visible}
+          onMessagePress={onMessagePress}
+        />
       </ScrollView>
     </NativeSheet>
   );
@@ -484,14 +525,19 @@ export function ProfileSheet({
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
+// Matches the conversation/classroom info sheet (channel-info-sheet.tsx):
+// hero 20/24 padding with a 10pt gap, 72pt avatar, 24pt name; details in a
+// bordered card inset 16pt with 16/14 rows and hairline separators.
 const s = StyleSheet.create({
   scrollContent: {
-    paddingHorizontal: 24,
+    paddingBottom: 4,
   },
   header: {
     alignItems: 'center',
-    gap: 8,
-    paddingBottom: 16,
+    gap: 10,
+    paddingHorizontal: 24,
+    paddingTop: 12,
+    paddingBottom: 20,
   },
   largeAvatar: {
     width: LARGE_AVATAR_SIZE,
@@ -502,12 +548,13 @@ const s = StyleSheet.create({
   },
   largeAvatarInitials: {
     color: '#fff',
-    fontSize: 30,
+    fontSize: 26,
     fontWeight: '700',
     letterSpacing: 0,
   },
   displayName: {
-    fontSize: 22,
+    fontSize: 24,
+    lineHeight: 30,
     fontWeight: '700',
     textAlign: 'center',
   },
@@ -519,9 +566,9 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 14,
   },
   presenceEmoji: {
     fontSize: 15,
@@ -534,9 +581,9 @@ const s = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 14,
   },
   roleText: {
     fontSize: 13,
@@ -544,7 +591,7 @@ const s = StyleSheet.create({
   },
   messageAction: {
     marginTop: 4,
-    minWidth: 104,
+    minWidth: 120,
     minHeight: 44,
     borderRadius: 22,
     borderWidth: StyleSheet.hairlineWidth,
@@ -552,41 +599,37 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
   },
   messageActionText: {
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  separator: {
-    height: StyleSheet.hairlineWidth,
-    marginVertical: 8,
-  },
-  aboutSection: {
-    gap: 12,
-    paddingTop: 8,
-  },
-  aboutTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  aboutRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-  },
-  aboutIcon: {
-    marginTop: 2,
-  },
-  aboutContent: {
-    flex: 1,
-  },
-  aboutLabel: {
-    fontSize: 13,
-  },
-  aboutValue: {
     fontSize: 15,
-    marginTop: 1,
+    fontWeight: '700',
+  },
+  section: {
+    marginHorizontal: 16,
+    marginBottom: 12,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    gap: 12,
+  },
+  rowSep: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 16,
+  },
+  rowIcon: { width: 24, alignItems: 'center' },
+  rowLabel: { flex: 1, fontSize: 15 },
+  rowValue: {
+    fontSize: 15,
+    fontWeight: '600',
+    maxWidth: 200,
+    textAlign: 'right',
   },
 });

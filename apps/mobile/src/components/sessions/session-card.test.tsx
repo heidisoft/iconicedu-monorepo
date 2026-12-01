@@ -270,6 +270,31 @@ describe('SessionCard', () => {
     }
   });
 
+  it('keeps the Join button as is and spins its icon while the link is fetched', async () => {
+    let resolveMeta: (value: unknown) => void = () => {};
+    mockFetchSpaceChannelMetaByChannelId.mockReturnValue(
+      new Promise((resolve) => {
+        resolveMeta = resolve;
+      }),
+    );
+    render(<SessionCard session={baseSession} />);
+
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText('Join session'));
+    });
+
+    const busy = screen.getByLabelText('Joining live session');
+    expect(busy.props.accessibilityState).toMatchObject({ busy: true });
+    expect(screen.getByTestId('join-loading')).toBeTruthy();
+    // Same text and colour as before — it doesn't turn grey or change wording.
+    expect(screen.getByText('Join')).toBeTruthy();
+    expect(screen.queryByText('Joining…')).toBeNull();
+    expect(StyleSheet.flatten(busy.props.style)).toMatchObject({ opacity: 1 });
+
+    await act(async () => resolveMeta(null));
+    await waitFor(() => expect(screen.queryByTestId('join-loading')).toBeNull());
+  });
+
   it('opens internal meeting links directly from the join button', () => {
     render(
       <SessionCard session={{ ...baseSession, meetingLink: '/live-sessions/abc' }} />,

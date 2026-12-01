@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { JoinButtonIcon } from '@/components/messages/join-button-icon';
 import {
   Animated,
   Easing,
@@ -776,13 +777,16 @@ export function ConversationHeader({
           <View style={s.actions}>
             {liveJoinUrl || onResolveJoinHref ? (
               <TouchableOpacity
-                style={[s.joinPill, isResolvingJoin && { opacity: 0.6 }]}
+                style={s.joinPill}
                 onPress={handleJoinPress}
                 disabled={isResolvingJoin}
                 activeOpacity={0.85}
-                accessibilityLabel="Join live session"
+                accessibilityLabel={
+                  isResolvingJoin ? 'Joining live session' : 'Join live session'
+                }
+                accessibilityState={{ busy: isResolvingJoin, disabled: isResolvingJoin }}
               >
-                <Video size={14} color={colors.teal} />
+                <JoinButtonIcon loading={isResolvingJoin} size={14} color={colors.teal} />
                 <Text style={s.joinPillTxt}>Join</Text>
               </TouchableOpacity>
             ) : !isReadOnly && onVideo ? (
