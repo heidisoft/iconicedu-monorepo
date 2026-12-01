@@ -1,3 +1,5 @@
+import { NativeSheet } from '@/components/sheets/native-sheet';
+import { SheetHeader } from '@/components/sheets/option-sheet';
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -7,8 +9,6 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BottomSheet } from '@iconicedu/ui-native';
 import type {
   ClassSessionCompletionDisputeCategory,
   SessionCompletionConfirmedBy,
@@ -47,7 +47,6 @@ export function ReportCompletionSheet({
   onClose,
   onReported,
 }: Props) {
-  const insets = useSafeAreaInsets();
   const [category, setCategory] = useState<ClassSessionCompletionDisputeCategory | null>(
     null,
   );
@@ -89,18 +88,19 @@ export function ReportCompletionSheet({
       : 'This session was marked complete automatically after the confirmation window closed.';
 
   return (
-    <BottomSheet
+    <NativeSheet
+      fullScreen
       visible={completion !== null}
       onClose={onClose}
-      topInset={insets.top}
-      bottomInset={insets.bottom}
-      backdropColor={colors.modalOverlay}
-      sheetStyle={{ backgroundColor: colors.pageBg }}
-      dragHandleStyle={{ backgroundColor: colors.border }}
       testID="report-completion-sheet"
     >
+      <SheetHeader
+        title="Report this session"
+        onClose={onClose}
+        closeAccessibilityLabel="Close report"
+        colors={colors}
+      />
       <View style={styles.content}>
-        <Text style={[styles.title, { color: colors.text }]}>Report this session</Text>
         <Text style={[styles.body, { color: colors.textMuted }]}>
           {`${explanation} If that's wrong, tell us what happened. Staff will review it; the session stays completed until they do.`}
         </Text>
@@ -184,13 +184,12 @@ export function ReportCompletionSheet({
           )}
         </TouchableOpacity>
       </View>
-    </BottomSheet>
+    </NativeSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 16, gap: 14 },
-  title: { fontSize: 20, fontWeight: '700' },
+  content: { paddingHorizontal: 20, paddingBottom: 16, gap: 14 },
   body: { fontSize: 14, lineHeight: 20 },
   options: { gap: 8 },
   option: {

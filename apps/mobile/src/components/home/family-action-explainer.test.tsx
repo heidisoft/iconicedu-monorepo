@@ -1,9 +1,19 @@
+import { NativeSheet } from '@/components/sheets/native-sheet';
 import React from 'react';
-import { Modal, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { FamilyActionExplainer } from './family-action-explainer';
 import { darkColors, lightColors } from '@/lib/theme';
 let mockColors = lightColors;
+jest.mock('@/components/sheets/native-sheet', () => ({
+  NativeSheet: ({
+    visible,
+    children,
+  }: {
+    visible: boolean;
+    children: React.ReactNode;
+  }) => (visible ? <>{children}</> : null),
+}));
 jest.mock('@/providers/theme-provider', () => ({
   useTheme: () => ({ colors: mockColors }),
 }));
@@ -41,8 +51,8 @@ it.each(['child', 'class'] as const)(
       ),
     );
     expect(next).not.toHaveBeenCalled();
-    fireEvent(view.UNSAFE_getByType(Modal), 'dismiss');
-    fireEvent(view.UNSAFE_getByType(Modal), 'dismiss');
+    fireEvent(view.UNSAFE_getByType(NativeSheet), 'didDismiss');
+    fireEvent(view.UNSAFE_getByType(NativeSheet), 'didDismiss');
     expect(next).toHaveBeenCalledTimes(1);
     platform.restore();
   },
@@ -51,7 +61,7 @@ it('provides both managed child creation and the existing email invitation path'
   const platform = jest.replaceProperty(Platform, 'OS', 'android');
   const invite = jest.fn();
   const next = jest.fn();
-  render(
+  const view = render(
     <FamilyActionExplainer
       kind="child"
       onClose={jest.fn()}
@@ -62,6 +72,7 @@ it('provides both managed child creation and the existing email invitation path'
   expect(screen.getByText(/Email is optional/)).toBeTruthy();
   expect(screen.getByText(/first and last names, birth year and grade/)).toBeTruthy();
   fireEvent.press(screen.getByLabelText('Invite child by email instead'));
+  fireEvent(view.UNSAFE_getByType(NativeSheet), 'didDismiss');
   expect(invite).toHaveBeenCalledTimes(1);
   expect(next).not.toHaveBeenCalled();
   platform.restore();
@@ -74,7 +85,8 @@ it('closes through native Back without continuing', () => {
     <FamilyActionExplainer kind="class" onClose={close} onContinue={next} />,
   );
   expect(screen.getByText(/does not book a class or take a payment/)).toBeTruthy();
-  fireEvent(view.UNSAFE_getByType(Modal), 'requestClose');
+  fireEvent(view.UNSAFE_getByType(NativeSheet), 'close');
+  fireEvent(view.UNSAFE_getByType(NativeSheet), 'didDismiss');
   expect(close).toHaveBeenCalledTimes(1);
   expect(next).not.toHaveBeenCalled();
   platform.restore();
@@ -85,9 +97,9 @@ it('keeps a pending continuation from firing after the intro unmounts', () => {
   const view = render(
     <FamilyActionExplainer kind="class" onClose={jest.fn()} onContinue={next} />,
   );
-  const modal = view.UNSAFE_getByType(Modal);
+  const modal = view.UNSAFE_getByType(NativeSheet);
   fireEvent.press(screen.getByLabelText('Continue to class request'));
-  const dismissed = modal.props.onDismiss;
+  const dismissed = modal.props.onDidDismiss;
   view.unmount();
   dismissed();
   expect(next).not.toHaveBeenCalled();

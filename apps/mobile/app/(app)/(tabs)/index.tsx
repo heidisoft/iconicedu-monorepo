@@ -1,3 +1,4 @@
+import { NativeSheet } from '@/components/sheets/native-sheet';
 import { FamilyActionsTile } from '@/components/home/family-actions-tile';
 import {
   FamilyActionExplainer,
@@ -7,7 +8,6 @@ import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
 import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import { ParentReferralExplainer } from '@/components/home/parent-referral-explainer';
 import { ParentHomeTiles } from '@/components/home/parent-home-tiles';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import React, { useState, useCallback, useRef } from 'react';
 import {
   View,
@@ -34,7 +34,7 @@ import {
   Check,
   Sparkles,
 } from 'lucide-react-native';
-import { BottomSheet, Card, IconButton, SiteLogo } from '@iconicedu/ui-native';
+import { Card, IconButton, SiteLogo } from '@iconicedu/ui-native';
 import { useAuth } from '@/providers/auth-provider';
 import { useAccount } from '@/hooks/use-account';
 import { useProfile } from '@/hooks/use-profile';
@@ -104,11 +104,6 @@ function getInitials(name: string): string {
   return trimmed[0]?.toUpperCase() ?? 'U';
 }
 
-const FAMILY_SWITCH_HANDLE_HEIGHT = 28;
-const FAMILY_SWITCH_HEADER_HEIGHT = 76;
-const FAMILY_SWITCH_CARD_PADDING = 36;
-const FAMILY_SWITCH_ROW_HEIGHT = 62;
-const FAMILY_SWITCH_ROW_GAP = 12;
 const FAMILY_SWITCH_BOTTOM_PADDING = 18;
 function makeStyles(C: AppColors) {
   const supportPalette = getSupportPalette(C);
@@ -540,7 +535,6 @@ export default function HomeScreen() {
     staleTime: 5 * 60 * 1000,
   });
   const { colors } = useTheme();
-  const popupInsets = useSafeAreaInsets();
   const router = useRouter();
   const s = React.useMemo(() => makeStyles(colors), [colors]);
   const supportPalette = React.useMemo(() => getSupportPalette(colors), [colors]);
@@ -697,18 +691,7 @@ export default function HomeScreen() {
     schedulesSummaryLoading ||
     learningSpacesLoading;
   const supportFooterLoading = refreshing || accountLoading || supportLoading;
-  const familySwitchRowsHeight =
-    familySwitchOptions.length * FAMILY_SWITCH_ROW_HEIGHT +
-    Math.max(familySwitchOptions.length - 1, 0) * FAMILY_SWITCH_ROW_GAP;
-  const familySwitchSheetHeight = Math.min(
-    FAMILY_SWITCH_HANDLE_HEIGHT +
-      FAMILY_SWITCH_HEADER_HEIGHT +
-      FAMILY_SWITCH_CARD_PADDING +
-      familySwitchRowsHeight +
-      FAMILY_SWITCH_BOTTOM_PADDING +
-      popupInsets.bottom,
-    windowHeight * 0.78,
-  );
+
   const refreshHomeData = useCallback(
     () =>
       Promise.all([
@@ -1305,19 +1288,15 @@ export default function HomeScreen() {
             onClose={() => setReferralExplainerOpen(false)}
           />
         )}
-      <BottomSheet
-        visible={familySwitchOpen}
-        onClose={() => setFamilySwitchOpen(false)}
-        partialHeight={familySwitchSheetHeight}
-        sheetStyle={{ backgroundColor: colors.pageBg }}
-      >
-        <View
-          style={[
+      <NativeSheet visible={familySwitchOpen} onClose={() => setFamilySwitchOpen(false)}>
+        <ScrollView
+          style={{ maxHeight: windowHeight * 0.78, flexGrow: 0 }}
+          contentContainerStyle={[
             s.familySwitchSheetContent,
             {
-              paddingBottom: FAMILY_SWITCH_BOTTOM_PADDING + popupInsets.bottom,
-              paddingLeft: popupInsets.left + 20,
-              paddingRight: popupInsets.right + 20,
+              paddingBottom: FAMILY_SWITCH_BOTTOM_PADDING,
+              paddingLeft: 20,
+              paddingRight: 20,
             },
           ]}
         >
@@ -1391,8 +1370,8 @@ export default function HomeScreen() {
               })}
             </View>
           </Card>
-        </View>
-      </BottomSheet>
+        </ScrollView>
+      </NativeSheet>
       {familyIntro && !isViewingAsChild && profileData?.kind === 'guardian' && (
         <FamilyActionExplainer
           kind={familyIntro}

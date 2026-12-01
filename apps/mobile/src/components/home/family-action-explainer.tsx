@@ -1,7 +1,7 @@
+import { NativeSheet } from '@/components/sheets/native-sheet';
 import React, { useEffect, useRef, useState } from 'react';
-import { Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { ArrowRight, BookOpen, Check, Mail, UserPlus, X } from 'lucide-react-native';
-import { SheetContent } from '@iconicedu/ui-native/components/sheet-content';
 import { useTheme } from '@/providers/theme-provider';
 
 export type FamilyAction = 'child' | 'class';
@@ -75,17 +75,15 @@ export function FamilyActionExplainer({
     pending.current = action;
     setVisible(false);
     // iOS must finish dismissing this native sheet before another sheet is presented.
-    if (Platform.OS !== 'ios') finish();
   }
   return (
-    <Modal
+    <NativeSheet
+      fullScreen
       visible={visible}
-      presentationStyle="pageSheet"
-      animationType="slide"
-      onRequestClose={() => leave(onClose)}
-      onDismiss={finish}
+      onClose={() => leave(onClose)}
+      onDidDismiss={finish}
     >
-      <SheetContent backgroundColor={colors.pageBg}>
+      <View style={{ flex: 1 }}>
         <View
           style={{
             flexDirection: 'row',
@@ -251,7 +249,7 @@ export function FamilyActionExplainer({
             </Pressable>
           )}
         </View>
-      </SheetContent>
-    </Modal>
+      </View>
+    </NativeSheet>
   );
 }

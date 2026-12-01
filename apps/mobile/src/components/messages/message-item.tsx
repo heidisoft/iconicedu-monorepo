@@ -54,6 +54,16 @@ import {
 import { fetchThreadMessages } from '@/lib/api/queries';
 import { useMarkRead } from '@/hooks/use-mark-read';
 import { EmojiPicker } from './emoji-picker';
+import { computeMessageGroupPositions } from './message-grouping';
+import {
+  applyOptimisticReaction,
+  countEarlierReplies,
+  formatCommentTime,
+  mergeLatestThreadPage,
+  prependOlderReplies,
+  selectVisibleThreadReplies,
+  THREAD_PAGE_SIZE,
+} from './thread-comment-utils';
 import { ReplyReferenceBlock } from './reply-reference-block';
 import {
   SmilePlus,
@@ -1052,109 +1062,300 @@ export function PinnedIndicator({ colors }: { colors: AppColors }) {
   );
 }
 
-// ─── Inline thread reply (compact) ────────────────────────────────────────────
+// ─── Inline thread comments (comment-style replies under a parent bubble) ────
+// Replies sit in a bubble-width column attached to the parent by a connector
+// rule: small avatar, one quiet "Name · 2h" header, the same chat bubble and
+// the same SocialBar (reactions, emoji, reply) as main-list messages.
+// Consecutive replies from one person share a header (message-grouping), and
+// long threads collapse to the latest few with "View N earlier replies".
 
-function InlineReply({
+const THREAD_COMMENT_AVATAR = 28;
+
+function ThreadCommentRow({
   message,
   colors,
   currentProfileId,
+  isGroupStart,
+  showActions,
+  isReadOnly,
   isNew = false,
   isHighlighted = false,
+  onReply,
+  onReactionToggle,
+  onLongPress,
+  onProfilePress,
 }: {
   message: MessageVM;
   colors: AppColors;
   currentProfileId?: string;
+  /** First reply of a same-sender run: shows the avatar and name/time header. */
+  isGroupStart: boolean;
+  /** Last reply of a same-sender run: shows the add-reaction / reply controls. */
+  showActions: boolean;
+  isReadOnly: boolean;
   /** Tags a reply the reader had not seen when the thread opened. */
   isNew?: boolean;
   /** Tints the reply a notification pointed at. */
   isHighlighted?: boolean;
+  onReply?: () => void;
+  onReactionToggle?: (messageId: string, emoji: string) => void;
+  onLongPress?: (message: MessageVM) => void;
+  onProfilePress?: (user: MessageVM['core']['sender']) => void;
 }) {
   const senderName = message.core.sender.profile.displayName;
   const isOwn = !!currentProfileId && message.core.sender.ids.id === currentProfileId;
   const displayName = isOwn ? 'You' : senderName;
-  const nameColor = isOwn ? colors.textMuted : senderColor(senderName);
-  const time = formatTime(message.core.createdAt);
   const { url: src, seed } = getAvatarInfo(message);
-  const senderRole = message.core.sender.kind;
-  const senderThemeKey = message.core.sender.ui?.themeKey;
   const text = (message as { content?: { text?: string } }).content?.text ?? '';
   const mentions = (message as { content?: { mentions?: MessageMentionVM[] } }).content
     ?.mentions;
+  const isEdited = message.core.type === 'text' && message.state?.isEdited === true;
+  // A "New" reply keeps its header so the badge stays visible.
+  const showHeader = isGroupStart || isNew;
 
   return (
-    <View
-      testID={isHighlighted ? 'inline-reply-highlighted' : undefined}
+    <Pressable
+      testID={isHighlighted ? 'inline-reply-highlighted' : 'thread-comment-row'}
       accessibilityHint={isNew ? 'New reply' : undefined}
+      accessibilityLabel={showHeader ? undefined : `${displayName}, continued reply`}
+      onLongPress={onLongPress ? () => onLongPress(message) : undefined}
+      delayLongPress={350}
       style={[
-        { flexDirection: 'row', gap: 8, paddingVertical: 4 },
+        { flexDirection: 'row', gap: 8, marginTop: showHeader ? 10 : 2 },
         isHighlighted && {
           backgroundColor: colors.tealBg,
           borderRadius: 10,
           marginHorizontal: -6,
           paddingHorizontal: 6,
+          paddingVertical: 4,
         },
       ]}
     >
-      <MessageAvatar
-        name={senderName}
-        src={src}
-        seed={seed}
-        role={senderRole}
-        themeKey={senderThemeKey}
-        size={28}
-        badgeSizeOverride={12}
-      />
-      <View style={{ flex: 1 }}>
-        <View
-          style={{
-            flexDirection: 'row',
-            gap: 6,
-            alignItems: 'baseline',
-            marginBottom: 2,
-          }}
+      {showHeader ? (
+        <Pressable
+          onPress={onProfilePress ? () => onProfilePress(message.core.sender) : undefined}
+          disabled={!onProfilePress}
+          hitSlop={4}
+          accessibilityLabel={`${senderName} profile avatar`}
         >
-          <RoleNameIndicator
-            name={displayName}
-            role={senderRole}
-            iconSize={12}
-            textStyle={{
-              fontSize: 14,
-              fontWeight: '700',
-              color: nameColor,
-            }}
+          <MessageAvatar
+            name={senderName}
+            src={src}
+            seed={seed}
+            role={null}
+            themeKey={message.core.sender.ui?.themeKey}
+            size={THREAD_COMMENT_AVATAR}
+            badgeSizeOverride={12}
           />
-          <Text style={{ fontSize: 12, color: colors.textFaint }}>{time}</Text>
-          {isNew && (
-            <View
-              testID="inline-reply-new-badge"
-              style={{
-                alignSelf: 'center',
-                borderRadius: 999,
-                paddingHorizontal: 6,
-                paddingVertical: 1,
-                backgroundColor: colors.tealBg,
-              }}
-            >
-              <Text
+        </Pressable>
+      ) : (
+        <View
+          testID="thread-comment-avatar-spacer"
+          style={{ width: THREAD_COMMENT_AVATAR }}
+        />
+      )}
+      <View style={{ flex: 1, minWidth: 0 }}>
+        {showHeader ? (
+          <View
+            testID="thread-comment-header"
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 4,
+              marginBottom: 2,
+            }}
+          >
+            <RoleNameIndicator
+              name={displayName}
+              role={null}
+              iconSize={12}
+              textStyle={{ fontSize: 14, fontWeight: '600', color: colors.text }}
+            />
+            <Text style={{ fontSize: 13, color: colors.textMuted }}>
+              · {formatCommentTime(message.core.createdAt)}
+            </Text>
+            {isNew && (
+              <View
+                testID="inline-reply-new-badge"
                 style={{
-                  fontSize: 10,
-                  lineHeight: 13,
-                  fontWeight: '700',
-                  color: colors.teal,
-                  textTransform: 'uppercase',
+                  marginLeft: 2,
+                  borderRadius: 999,
+                  paddingHorizontal: 6,
+                  paddingVertical: 1,
+                  backgroundColor: colors.tealBg,
                 }}
               >
-                New
-              </Text>
-            </View>
+                <Text
+                  style={{
+                    fontSize: 10,
+                    lineHeight: 13,
+                    fontWeight: '700',
+                    color: colors.teal,
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  New
+                </Text>
+              </View>
+            )}
+          </View>
+        ) : null}
+        <View
+          testID="thread-comment-bubble"
+          style={{
+            alignSelf: 'stretch',
+            borderRadius: 12,
+            paddingHorizontal: 12,
+            paddingVertical: 8,
+            backgroundColor: isOwn ? colors.bubbleOwn : colors.bubbleOther,
+          }}
+        >
+          <FormattedText
+            text={text}
+            mentions={mentions}
+            style={{ fontSize: 15, lineHeight: 20, color: colors.text }}
+          />
+          {isEdited && (
+            <Text
+              style={{ fontSize: 11, color: colors.textFaint, marginTop: 2 }}
+              accessibilityLabel="Edited"
+            >
+              (edited)
+            </Text>
           )}
         </View>
-        <FormattedText
-          text={text}
-          mentions={mentions}
-          style={{ fontSize: 15, color: colors.text, lineHeight: 20 }}
+        {/* Same reaction pills, emoji button and reply button as main-list messages. */}
+        <SocialBar
+          reactions={message.social?.reactions ?? []}
+          thread={null}
+          messageId={message.ids.id}
+          colors={colors}
+          onReactionToggle={isReadOnly ? undefined : onReactionToggle}
+          onThreadPress={onReply}
+          disabledActions={isReadOnly || !onReply}
+          showActionControls={showActions}
         />
       </View>
+    </Pressable>
+  );
+}
+
+function ThreadComments({
+  replies,
+  colors,
+  currentProfileId,
+  isReadOnly,
+  newReplyIds,
+  highlightedReplyId,
+  unreadStartReplyId,
+  unreadCount,
+  onReply,
+  onReactionToggle,
+  onLongPress,
+  onProfilePress,
+  totalReplyCount,
+  hasOlderReplies = false,
+  loadingOlderReplies = false,
+  onLoadOlderReplies,
+}: {
+  replies: MessageVM[];
+  colors: AppColors;
+  currentProfileId?: string;
+  isReadOnly: boolean;
+  newReplyIds: ReadonlySet<string>;
+  highlightedReplyId?: string | null;
+  /** Where the "New messages" divider goes (null when there is none). */
+  unreadStartReplyId: string | null;
+  unreadCount?: number;
+  onReply?: () => void;
+  onReactionToggle?: (messageId: string, emoji: string) => void;
+  onLongPress?: (message: MessageVM) => void;
+  onProfilePress?: (user: MessageVM['core']['sender']) => void;
+  /** Reply count from the thread stats, for the "View N earlier" label. */
+  totalReplyCount?: number;
+  /** More replies exist on the server before the oldest loaded one. */
+  hasOlderReplies?: boolean;
+  loadingOlderReplies?: boolean;
+  onLoadOlderReplies?: () => void;
+}) {
+  const [showAll, setShowAll] = useState(false);
+  const { visible, hiddenCount } = selectVisibleThreadReplies({
+    replies,
+    expanded: showAll,
+    mustShowReplyIds: [unreadStartReplyId, highlightedReplyId],
+  });
+  const groupPositions = useMemo(
+    () =>
+      computeMessageGroupPositions(replies, { breakBeforeMessageId: unreadStartReplyId }),
+    [replies, unreadStartReplyId],
+  );
+  const firstVisibleId = visible[0]?.ids.id;
+  const canLoadOlder = hasOlderReplies && !!onLoadOlderReplies;
+  const earlierCount = countEarlierReplies({
+    hiddenLoaded: hiddenCount,
+    loaded: replies.length,
+    total: totalReplyCount,
+    hasOlderOnServer: canLoadOlder,
+  });
+  const earlierLabel =
+    earlierCount > 0
+      ? `View ${earlierCount} earlier ${earlierCount === 1 ? 'reply' : 'replies'}`
+      : 'View earlier replies';
+  // First reveal the loaded-but-collapsed replies, then page older ones in.
+  const handleViewEarlier = () => {
+    setShowAll(true);
+    if (hiddenCount === 0 && canLoadOlder) onLoadOlderReplies?.();
+  };
+
+  return (
+    <View testID="thread-comments">
+      {earlierCount > 0 || canLoadOlder ? (
+        <TouchableOpacity
+          testID="thread-view-earlier"
+          onPress={handleViewEarlier}
+          disabled={loadingOlderReplies}
+          activeOpacity={0.7}
+          hitSlop={6}
+          accessibilityLabel={earlierLabel}
+          accessibilityState={{ busy: loadingOlderReplies }}
+          style={{ paddingTop: 6, alignSelf: 'flex-start', minHeight: 24 }}
+        >
+          {loadingOlderReplies ? (
+            <ActivityIndicator size="small" color={colors.textMuted} />
+          ) : (
+            <Text style={{ fontSize: 13, fontWeight: '600', color: colors.textMuted }}>
+              {earlierLabel}
+            </Text>
+          )}
+        </TouchableOpacity>
+      ) : null}
+      {visible.map((reply) => {
+        const position = groupPositions.get(reply.ids.id);
+        return (
+          <React.Fragment key={reply.ids.id}>
+            {unreadStartReplyId === reply.ids.id && (
+              <InlineUnreadDivider count={unreadCount} colors={colors} />
+            )}
+            <ThreadCommentRow
+              message={reply}
+              colors={colors}
+              currentProfileId={currentProfileId}
+              // The first row after "View earlier" always needs its header.
+              isGroupStart={
+                (position?.isGroupStart ?? true) || reply.ids.id === firstVisibleId
+              }
+              showActions={position?.isGroupEnd ?? true}
+              isReadOnly={isReadOnly}
+              isNew={newReplyIds.has(reply.ids.id)}
+              isHighlighted={highlightedReplyId === reply.ids.id}
+              onReply={onReply}
+              onReactionToggle={onReactionToggle}
+              onLongPress={onLongPress}
+              onProfilePress={onProfilePress}
+            />
+          </React.Fragment>
+        );
+      })}
     </View>
   );
 }
@@ -2101,18 +2302,17 @@ function makeStyles(colors: AppColors) {
     },
 
     // ── Inline thread expansion ────────────────────────────────────────────────
-    inlineThread: { flexDirection: 'row', marginTop: 6 },
-    // For own (right-aligned) messages: push thread to the right half so it
-    // sits beneath the bubble rather than spanning the full content column.
-    inlineThreadOwn: { alignSelf: 'stretch', marginLeft: '25%' },
-    threadLine: {
-      width: 2,
-      borderRadius: 1,
-      alignSelf: 'stretch',
-      marginLeft: 2,
-      marginRight: 8,
+    // Same width as the parent bubble and aligned with it (left for incoming,
+    // right for own), with a connector rule so the replies read as attached
+    // to that bubble rather than as new messages in the conversation.
+    inlineThread: {
+      width: '85%',
+      marginTop: 4,
+      paddingLeft: 12,
+      paddingBottom: 2,
+      borderLeftWidth: 2,
+      borderLeftColor: colors.border,
     },
-    inlineReplies: { flex: 1 },
     threadLoadError: {
       color: colors.textMuted,
       fontSize: 12,
@@ -2262,6 +2462,8 @@ export type MessageItemProps = {
   audienceParticipants?: MessageAudienceParticipant[];
   isReadOnly?: boolean;
   isThreadMessage?: boolean;
+  /** Hides role decoration while preserving the sender name, for compact thread views. */
+  hideRole?: boolean;
   showActionControls?: boolean;
   onSendAnnotation?: (attachment: AttachmentPayload) => void;
   messageUiThemeKey?: 'classic' | 'feed';
@@ -2297,6 +2499,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   audienceParticipants,
   isReadOnly,
   isThreadMessage = false,
+  hideRole = false,
   showActionControls = true,
   onSendAnnotation,
   messageUiThemeKey = 'classic',
@@ -2327,6 +2530,13 @@ export const MessageItem: React.FC<MessageItemProps> = ({
     focusReplyId,
   });
   const [threadReplies, setThreadReplies] = useState<MessageVM[]>([]);
+  // After the first load, refetches (realtime reply/reaction events) keep the
+  // current replies on screen instead of swapping them for a spinner, so an
+  // open thread doesn't collapse and re-expand.
+  const hasLoadedRepliesRef = useRef(false);
+  // Inline threads load the newest THREAD_PAGE_SIZE replies; older pages load on demand.
+  const [hasOlderReplies, setHasOlderReplies] = useState(false);
+  const [loadingOlderReplies, setLoadingOlderReplies] = useState(false);
   const [threadLoading, setThreadLoading] = useState(false);
   const [threadLoadFailed, setThreadLoadFailed] = useState(false);
   const [threadUnreadCount, setThreadUnreadCount] = useState(
@@ -2419,7 +2629,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
 
   const senderDisplayName = message.core.sender.profile.displayName;
   const { url: avatarUrl, seed: avatarSeed } = getAvatarInfo(message);
-  const senderRole = message.core.sender.kind;
+  const senderRole = hideRole ? null : message.core.sender.kind;
   const time = formatTime(message.core.createdAt);
   const reactions = message.social?.reactions ?? [];
   const thread = message.social?.thread ?? null;
@@ -2452,7 +2662,8 @@ export const MessageItem: React.FC<MessageItemProps> = ({
     }
 
     let cancelled = false;
-    setThreadLoading(true);
+    const isFirstLoad = !hasLoadedRepliesRef.current;
+    if (isFirstLoad) setThreadLoading(true);
     setThreadLoadFailed(false);
 
     const loadReplies = async () => {
@@ -2465,9 +2676,17 @@ export const MessageItem: React.FC<MessageItemProps> = ({
           message.ids.id,
           currentProfileId ?? '',
           currentAccountId ?? '',
+          { limit: THREAD_PAGE_SIZE },
         );
         if (cancelled) return;
-        setThreadReplies(replies);
+        if (isFirstLoad) {
+          setThreadReplies(replies);
+          setHasOlderReplies(replies.length >= THREAD_PAGE_SIZE);
+        } else {
+          // Keep older pages the reader already opened; refresh the newest page.
+          setThreadReplies((loaded) => mergeLatestThreadPage(loaded, replies));
+        }
+        hasLoadedRepliesRef.current = true;
         // Before marking the thread read, so the "New" tags stay while it is open.
         rememberNewReplies({
           replies,
@@ -2491,8 +2710,11 @@ export const MessageItem: React.FC<MessageItemProps> = ({
         }
       } catch (error) {
         if (cancelled) return;
-        setThreadReplies([]);
-        setThreadLoadFailed(true);
+        // A failed background refresh keeps the replies already shown.
+        if (isFirstLoad) {
+          setThreadReplies([]);
+          setThreadLoadFailed(true);
+        }
         reportMobileObservedError({
           error,
           source: 'mobile.messages.message_item.thread_expand',
@@ -2640,6 +2862,112 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   const handleThreadReplyPress = useCallback(() => {
     onThreadOpen?.(message);
   }, [message, onThreadOpen]);
+
+  const loadOlderThreadReplies = useCallback(async () => {
+    if (!thread || loadingOlderReplies || !hasOlderReplies) return;
+    const oldest = threadReplies[0];
+    if (!oldest) return;
+    setLoadingOlderReplies(true);
+    try {
+      const olderPage = await fetchThreadMessages(
+        message.ids.orgId,
+        thread.readState?.channelId ?? channelId ?? '',
+        thread.ids.id,
+        message.ids.id,
+        currentProfileId ?? '',
+        currentAccountId ?? '',
+        { limit: THREAD_PAGE_SIZE, before: oldest.core.createdAt },
+      );
+      setThreadReplies((loaded) => prependOlderReplies(loaded, olderPage));
+      setHasOlderReplies(olderPage.length >= THREAD_PAGE_SIZE);
+    } catch (error) {
+      reportMobileObservedError({
+        error,
+        source: 'mobile.messages.message_item.thread_load_older',
+        message: 'Failed to load older thread replies',
+        context: { threadId: thread.ids.id, messageId: message.ids.id },
+      });
+    } finally {
+      setLoadingOlderReplies(false);
+    }
+  }, [
+    thread,
+    loadingOlderReplies,
+    hasOlderReplies,
+    threadReplies,
+    message.ids.orgId,
+    message.ids.id,
+    channelId,
+    currentProfileId,
+    currentAccountId,
+  ]);
+
+  const handleThreadReplyReactionToggle = useCallback(
+    (messageId: string, emoji: string) => {
+      setThreadReplies((replies) =>
+        replies.map((reply) =>
+          reply.ids.id === messageId
+            ? {
+                ...reply,
+                social: {
+                  ...reply.social,
+                  reactions: applyOptimisticReaction(
+                    reply.social?.reactions,
+                    emoji,
+                    currentAccountId,
+                  ),
+                },
+              }
+            : reply,
+        ),
+      );
+      onReactionToggle?.(messageId, emoji);
+    },
+    [currentAccountId, onReactionToggle],
+  );
+
+  // Inline thread under the parent bubble: comment-style replies, always
+  // left-aligned across the content column (also under the viewer's own messages).
+  const renderInlineThread = () => {
+    if (isThreadMessage || !threadExpanded) return null;
+    return (
+      <View testID="inline-thread" style={s.inlineThread}>
+        {threadLoading ? (
+          <View style={{ paddingVertical: 8, alignItems: 'center' }}>
+            <ActivityIndicator size="small" color={colors.teal} />
+          </View>
+        ) : (
+          <>
+            {threadLoadFailed ? (
+              <Text style={s.threadLoadError}>Could not load replies.</Text>
+            ) : null}
+            <ThreadComments
+              replies={threadReplies}
+              colors={colors}
+              currentProfileId={currentProfileId}
+              isReadOnly={isReadOnly ?? false}
+              newReplyIds={newReplyIds}
+              highlightedReplyId={highlightedReplyId}
+              unreadStartReplyId={
+                !enableThreadReplyFocus && inlineUnreadStartIndex >= 0
+                  ? (threadReplies[inlineUnreadStartIndex]?.ids.id ?? null)
+                  : null
+              }
+              unreadCount={threadUnreadCount}
+              onReply={onThreadOpen ? handleThreadReplyPress : undefined}
+              onReactionToggle={isReadOnly ? undefined : handleThreadReplyReactionToggle}
+              totalReplyCount={thread?.stats.messageCount}
+              hasOlderReplies={hasOlderReplies}
+              loadingOlderReplies={loadingOlderReplies}
+              onLoadOlderReplies={loadOlderThreadReplies}
+              onLongPress={onLongPress}
+              onProfilePress={onProfilePress}
+            />
+          </>
+        )}
+      </View>
+    );
+  };
 
   // session-complete: full-width centred divider, no bubble
   if (type === 'session-complete') {
@@ -3224,47 +3552,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
             hideThreadButton={isThreadMessage}
             showActionControls={showActionControls}
           />
-          {!isThreadMessage && threadExpanded && (
-            <View style={[s.inlineThread, isOwn && s.inlineThreadOwn]}>
-              <View style={[s.threadLine, { backgroundColor: colors.border }]} />
-              <View style={s.inlineReplies}>
-                {threadLoading ? (
-                  <View style={{ paddingVertical: 8, alignItems: 'center' }}>
-                    <ActivityIndicator size="small" color={colors.teal} />
-                  </View>
-                ) : (
-                  <>
-                    {threadLoadFailed ? (
-                      <Text style={s.threadLoadError}>Could not load replies.</Text>
-                    ) : null}
-                    {threadReplies.map((reply, replyIndex) => (
-                      <React.Fragment key={reply.ids.id}>
-                        {!enableThreadReplyFocus &&
-                          inlineUnreadStartIndex === replyIndex && (
-                            <InlineUnreadDivider
-                              count={threadUnreadCount}
-                              colors={colors}
-                            />
-                          )}
-                        <InlineReply
-                          message={reply}
-                          colors={colors}
-                          currentProfileId={currentProfileId}
-                          isNew={newReplyIds.has(reply.ids.id)}
-                          isHighlighted={highlightedReplyId === reply.ids.id}
-                        />
-                      </React.Fragment>
-                    ))}
-                    <ThreadReplyButton
-                      colors={colors}
-                      onPress={handleThreadReplyPress}
-                      disabled={isReadOnly ?? false}
-                    />
-                  </>
-                )}
-              </View>
-            </View>
-          )}
+          {renderInlineThread()}
         </View>
       </Pressable>
     );
@@ -3386,47 +3674,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
           />
 
           {/* Inline thread replies (not shown when already inside a thread) */}
-          {!isThreadMessage && threadExpanded && (
-            <View style={[s.inlineThread, isOwn && s.inlineThreadOwn]}>
-              <View style={[s.threadLine, { backgroundColor: colors.border }]} />
-              <View style={s.inlineReplies}>
-                {threadLoading ? (
-                  <View style={{ paddingVertical: 8, alignItems: 'center' }}>
-                    <ActivityIndicator size="small" color={colors.teal} />
-                  </View>
-                ) : (
-                  <>
-                    {threadLoadFailed ? (
-                      <Text style={s.threadLoadError}>Could not load replies.</Text>
-                    ) : null}
-                    {threadReplies.map((reply, replyIndex) => (
-                      <React.Fragment key={reply.ids.id}>
-                        {!enableThreadReplyFocus &&
-                          inlineUnreadStartIndex === replyIndex && (
-                            <InlineUnreadDivider
-                              count={threadUnreadCount}
-                              colors={colors}
-                            />
-                          )}
-                        <InlineReply
-                          message={reply}
-                          colors={colors}
-                          currentProfileId={currentProfileId}
-                          isNew={newReplyIds.has(reply.ids.id)}
-                          isHighlighted={highlightedReplyId === reply.ids.id}
-                        />
-                      </React.Fragment>
-                    ))}
-                    <ThreadReplyButton
-                      colors={colors}
-                      onPress={handleThreadReplyPress}
-                      disabled={isReadOnly ?? false}
-                    />
-                  </>
-                )}
-              </View>
-            </View>
-          )}
+          {renderInlineThread()}
         </View>
       </Pressable>
       {type === 'image' && (

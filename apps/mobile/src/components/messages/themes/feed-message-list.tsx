@@ -1,4 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   ActivityIndicator,
   Linking,
@@ -39,7 +46,6 @@ import type {
   LinkPreviewMessageVM,
   MessageMentionVM,
   MessageVM,
-  ReactionVM,
 } from '@iconicedu/shared-types';
 import { AudioPlayer, createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import type { AudioStatus } from 'expo-audio';
@@ -47,11 +53,16 @@ import * as WebBrowser from 'expo-web-browser';
 import { useTheme } from '@/providers/theme-provider';
 import type { MessageListProps } from '@/components/messages/message-list';
 import {
-  areMessagesInSameVisualGroup,
   findLatestUnreadIncomingMessageId,
   findThreadParentMessageId,
 } from '@/components/messages/message-list';
+import {
+  areMessagesInSameVisualGroup,
+  computeMessageGroupPositions,
+} from '@/components/messages/message-grouping';
+import { applyOptimisticReaction } from '@/components/messages/thread-comment-utils';
 import { useThreadReplyFocusState } from '@/components/messages/thread-reply-focus';
+import { usePullToRefreshIndicator } from '@/hooks/use-pull-to-refresh-indicator';
 import {
   findInlineUnreadStartIndex,
   MessageAvatar,
@@ -238,15 +249,6 @@ function getMentions(message: MessageVM): MessageMentionVM[] | undefined {
   return (message as { content?: { mentions?: MessageMentionVM[] } }).content?.mentions;
 }
 
-function getVisibilityGroupKey(message: MessageVM): string {
-  const visibility = message.core.visibility;
-  if (!visibility) return 'none';
-  if (visibility.type === 'specific-users') {
-    return `${visibility.type}:${[...visibility.userIds].sort().join(',')}`;
-  }
-  return visibility.type;
-}
-
 export function buildFeedMessageGroups(messages: MessageVM[]): FeedMessageGroup[] {
   return messages.reduce<FeedMessageGroup[]>((groups, message) => {
     const previousGroup = groups[groups.length - 1];
@@ -256,8 +258,7 @@ export function buildFeedMessageGroups(messages: MessageVM[]): FeedMessageGroup[
     const canJoinPreviousGroup =
       previousGroup &&
       previousMessage &&
-      areMessagesInSameVisualGroup(previousMessage, message) &&
-      getVisibilityGroupKey(previousMessage) === getVisibilityGroupKey(message);
+      areMessagesInSameVisualGroup(previousMessage, message, previousGroup.messages[0]);
 
     if (canJoinPreviousGroup) {
       previousGroup.messages.push(message);
@@ -268,43 +269,6 @@ export function buildFeedMessageGroups(messages: MessageVM[]): FeedMessageGroup[
     groups.push({ id: message.ids.id, messages: [message] });
     return groups;
   }, []);
-}
-
-function applyOptimisticReaction(
-  reactions: ReactionVM[] | undefined,
-  emoji: string,
-  currentAccountId?: string,
-): ReactionVM[] {
-  const current = reactions ?? [];
-  const existing = current.find((reaction) => reaction.emoji === emoji);
-
-  if (existing?.reactedByMe) {
-    return existing.count <= 1
-      ? current.filter((reaction) => reaction.emoji !== emoji)
-      : current.map((reaction) =>
-          reaction.emoji === emoji
-            ? { ...reaction, count: reaction.count - 1, reactedByMe: false }
-            : reaction,
-        );
-  }
-
-  if (existing) {
-    return current.map((reaction) =>
-      reaction.emoji === emoji
-        ? { ...reaction, count: reaction.count + 1, reactedByMe: true }
-        : reaction,
-    );
-  }
-
-  return [
-    ...current,
-    {
-      emoji,
-      count: 1,
-      reactedByMe: true,
-      sampleUserIds: currentAccountId ? [currentAccountId] : undefined,
-    },
-  ];
 }
 
 function getRoleLabel(kind?: string | null): string {
@@ -1281,6 +1245,10 @@ function FeedMessageBlock({
     focusReplyId,
   });
   const [threadReplies, setThreadReplies] = useState<MessageVM[]>([]);
+  // After the first load, refetches (realtime reply/reaction events) keep the
+  // current replies on screen instead of swapping them for a spinner, so an
+  // open thread doesn't collapse and re-expand.
+  const hasLoadedRepliesRef = useRef(false);
   const [threadLoading, setThreadLoading] = useState(false);
   const [threadLoadFailed, setThreadLoadFailed] = useState(false);
   const [threadUnreadCount, setThreadUnreadCount] = useState(
@@ -1300,6 +1268,20 @@ function FeedMessageBlock({
     currentUserId: currentProfileId,
   });
 
+  const inlineUnreadStartReplyId =
+    !enableThreadReplyFocus && inlineUnreadStartIndex >= 0
+      ? (threadReplies[inlineUnreadStartIndex]?.ids.id ?? null)
+      : null;
+  // Consecutive replies from the same person collapse under one header, using
+  // the same rule as the main list; the unread dot always starts a new group.
+  const replyGroupPositions = useMemo(
+    () =>
+      computeMessageGroupPositions(threadReplies, {
+        breakBeforeMessageId: inlineUnreadStartReplyId,
+      }),
+    [threadReplies, inlineUnreadStartReplyId],
+  );
+
   useEffect(() => {
     setThreadUnreadCount(thread?.readState?.unreadCount ?? 0);
   }, [thread?.ids.id, thread?.readState?.unreadCount]);
@@ -1307,7 +1289,8 @@ function FeedMessageBlock({
   useEffect(() => {
     if (!threadExpanded || !thread) return;
     let cancelled = false;
-    setThreadLoading(true);
+    const isFirstLoad = !hasLoadedRepliesRef.current;
+    if (isFirstLoad) setThreadLoading(true);
     setThreadLoadFailed(false);
     fetchThreadMessages(
       message.ids.orgId,
@@ -1320,6 +1303,7 @@ function FeedMessageBlock({
       .then(async (replies) => {
         if (cancelled) return;
         setThreadReplies(replies);
+        hasLoadedRepliesRef.current = true;
         // Before marking the thread read, so the "New" tags stay while it is open.
         rememberNewReplies({
           replies,
@@ -1345,8 +1329,11 @@ function FeedMessageBlock({
       })
       .catch((error) => {
         if (cancelled) return;
-        setThreadReplies([]);
-        setThreadLoadFailed(true);
+        // A failed background refresh keeps the replies already shown.
+        if (isFirstLoad) {
+          setThreadReplies([]);
+          setThreadLoadFailed(true);
+        }
         reportMobileObservedError({
           error,
           source: 'mobile.messages.feed_message_list.thread_expand',
@@ -1453,9 +1440,7 @@ function FeedMessageBlock({
                 ) : null}
                 {threadReplies.map((reply) => (
                   <React.Fragment key={reply.ids.id}>
-                    {!enableThreadReplyFocus &&
-                    inlineUnreadStartIndex >= 0 &&
-                    threadReplies[inlineUnreadStartIndex]?.ids.id === reply.ids.id ? (
+                    {inlineUnreadStartReplyId === reply.ids.id ? (
                       <View
                         testID="feed-thread-unread-dot"
                         style={[styles.threadUnreadDot, { backgroundColor: colors.teal }]}
@@ -1474,6 +1459,12 @@ function FeedMessageBlock({
                       isReadOnly={isReadOnly}
                       isNew={newReplyIds.has(reply.ids.id)}
                       isHighlighted={highlightedReplyId === reply.ids.id}
+                      isGroupStart={
+                        replyGroupPositions.get(reply.ids.id)?.isGroupStart ?? true
+                      }
+                      isGroupEnd={
+                        replyGroupPositions.get(reply.ids.id)?.isGroupEnd ?? true
+                      }
                     />
                   </React.Fragment>
                 ))}
@@ -1497,6 +1488,8 @@ function FeedComment({
   presenceStatus,
   isNew = false,
   isHighlighted = false,
+  isGroupStart = true,
+  isGroupEnd = true,
 }: {
   message: MessageVM;
   currentProfileId?: string;
@@ -1510,6 +1503,10 @@ function FeedComment({
   isNew?: boolean;
   /** Tints the reply a notification pointed at. */
   isHighlighted?: boolean;
+  /** First reply of a same-sender run: shows the avatar and name/time header. */
+  isGroupStart?: boolean;
+  /** Last reply of a same-sender run: shows the reaction/reply controls. */
+  isGroupEnd?: boolean;
 }) {
   const { colors, isDark } = useTheme();
   const styles = isDark ? stylesDark : stylesLight;
@@ -1519,12 +1516,16 @@ function FeedComment({
   const isOwn = Boolean(
     currentProfileId && message.core.sender.ids.id === currentProfileId,
   );
+  // A live "New" reply keeps its header so the badge stays visible.
+  const showHeader = isGroupStart || isNew;
   return (
     <Pressable
       testID={isHighlighted ? 'feed-comment-highlighted' : 'feed-comment-card'}
       accessibilityHint={isNew ? 'New reply' : undefined}
+      accessibilityLabel={showHeader ? undefined : `${senderName}, continued reply`}
       style={[
         styles.commentRow,
+        !showHeader && styles.commentRowContinuation,
         isHighlighted && {
           backgroundColor: colors.tealBg,
           borderRadius: 12,
@@ -1536,32 +1537,30 @@ function FeedComment({
       onLongPress={() => onLongPress?.(message)}
       delayLongPress={350}
     >
-      <TouchableOpacity
-        activeOpacity={0.75}
-        onPress={handleProfilePress}
-        disabled={!onProfilePress}
-        accessibilityLabel={`${senderName} profile avatar`}
-      >
-        <MessageAvatar
-          name={senderName}
-          src={url}
-          seed={seed}
-          role={message.core.sender.kind}
-          presence={message.core.sender.presence}
-          presenceStatus={presenceStatus}
-          size={FEED.commentAvatar}
-          badgeSizeOverride={14}
-        />
-      </TouchableOpacity>
-      <View style={styles.commentBody}>
-        <View
-          testID="feed-comment-bubble"
-          style={[
-            styles.commentCard,
-            isOwn ? styles.ownBubbleCard : styles.otherBubbleCard,
-          ]}
+      {showHeader ? (
+        <TouchableOpacity
+          activeOpacity={0.75}
+          onPress={handleProfilePress}
+          disabled={!onProfilePress}
+          accessibilityLabel={`${senderName} profile avatar`}
         >
-          <View style={styles.commentHeaderRow}>
+          <MessageAvatar
+            name={senderName}
+            src={url}
+            seed={seed}
+            role={null}
+            presence={message.core.sender.presence}
+            presenceStatus={presenceStatus}
+            size={FEED.commentAvatar}
+            badgeSizeOverride={14}
+          />
+        </TouchableOpacity>
+      ) : (
+        <View testID="feed-comment-avatar-spacer" style={styles.commentAvatarSpacer} />
+      )}
+      <View style={styles.commentBody}>
+        {showHeader ? (
+          <View style={styles.commentHeaderRow} testID="feed-comment-metadata">
             <View style={{ flex: 1, minWidth: 0 }}>
               <TouchableOpacity
                 activeOpacity={0.75}
@@ -1576,12 +1575,6 @@ function FeedComment({
                   {senderName}
                 </Text>
               </TouchableOpacity>
-              <Text
-                style={[styles.commentRoleText, { color: colors.textMuted }]}
-                numberOfLines={1}
-              >
-                {getRoleLabel(message.core.sender.kind)}
-              </Text>
             </View>
             {isNew ? (
               <View
@@ -1622,6 +1615,14 @@ function FeedComment({
               <MoreVertical size={18} color={colors.text} />
             </TouchableOpacity>
           </View>
+        ) : null}
+        <View
+          testID="feed-comment-bubble"
+          style={[
+            styles.commentCard,
+            isOwn ? styles.ownBubbleCard : styles.otherBubbleCard,
+          ]}
+        >
           <View style={styles.commentTextWrap}>
             <FeedText
               text={getMessageText(message)}
@@ -1642,6 +1643,7 @@ function FeedComment({
           disabled={isReadOnly}
           onReactionToggle={onReactionToggle}
           onThreadPress={onThreadPress}
+          showActionControls={isGroupEnd}
         />
       </View>
     </Pressable>
@@ -1781,6 +1783,8 @@ export const FeedMessageList: React.FC<FeedMessageListProps> = ({
   focusThreadId = null,
   focusReplyId = null,
 }) => {
+  // Only user pulls show the spinner; realtime background refetches stay silent.
+  const pullToRefresh = usePullToRefreshIndicator(refreshing, onRefresh);
   const { colors, isDark } = useTheme();
   const styles = isDark ? stylesDark : stylesLight;
   const flatListRef = React.useRef<FlatList<FeedMessageGroup>>(null);
@@ -2061,8 +2065,8 @@ export const FeedMessageList: React.FC<FeedMessageListProps> = ({
       refreshControl={
         onRefresh ? (
           <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
+            refreshing={pullToRefresh.refreshing}
+            onRefresh={pullToRefresh.onRefresh}
             tintColor={colors.teal}
           />
         ) : undefined
@@ -2444,9 +2448,17 @@ const makeStyles = (C: FeedColors) =>
       flexDirection: 'row',
       gap: 12,
     },
+    commentRowContinuation: {
+      // commentsWrap spaces replies 12px apart; a continued reply sits 4px
+      // under the one above so the run reads as one block.
+      marginTop: -8,
+    },
+    commentAvatarSpacer: {
+      width: FEED.commentAvatar,
+    },
     commentBody: {
       flex: 1,
-      gap: 0,
+      gap: 6,
     },
     commentCard: {
       borderRadius: 12,
@@ -2455,8 +2467,9 @@ const makeStyles = (C: FeedColors) =>
     },
     commentHeaderRow: {
       flexDirection: 'row',
-      alignItems: 'flex-start',
+      alignItems: 'center',
       gap: 8,
+      minHeight: 24,
     },
     commentTimestamp: {
       color: C.muted,
@@ -2464,7 +2477,7 @@ const makeStyles = (C: FeedColors) =>
       lineHeight: FONT.smallLine,
     },
     commentTextWrap: {
-      marginTop: 12,
+      minWidth: 0,
     },
     emptyWrap: {
       flex: 1,

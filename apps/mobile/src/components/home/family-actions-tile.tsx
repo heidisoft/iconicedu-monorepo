@@ -1,9 +1,8 @@
+import { NativeSheet } from '@/components/sheets/native-sheet';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   Animated,
-  Modal,
-  Platform,
   Pressable,
   ScrollView,
   Text,
@@ -11,7 +10,6 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { ArrowRight, BookOpen, Gift, UserPlus, Users, X } from 'lucide-react-native';
-import { SheetContent } from '@iconicedu/ui-native/components/sheet-content';
 import { useTheme } from '@/providers/theme-provider';
 
 type ActionId = 'refer' | 'child' | 'class';
@@ -124,7 +122,6 @@ export function FamilyActionsTile({
     leaving.current = true;
     pending.current = id;
     setOpen(false);
-    if (Platform.OS !== 'ios') finish();
   }
   return (
     <>
@@ -203,14 +200,13 @@ export function FamilyActionsTile({
         />
       </Pressable>
       {presented && (
-        <Modal
+        <NativeSheet
+          fullScreen
           visible={open}
-          presentationStyle="pageSheet"
-          animationType="slide"
-          onRequestClose={() => leave(null)}
-          onDismiss={finish}
+          onClose={() => leave(null)}
+          onDidDismiss={finish}
         >
-          <SheetContent backgroundColor={colors.pageBg}>
+          <View style={{ flex: 1 }}>
             <View
               style={{
                 flexDirection: 'row',
@@ -284,8 +280,8 @@ export function FamilyActionsTile({
                 </Pressable>
               ))}
             </ScrollView>
-          </SheetContent>
-        </Modal>
+          </View>
+        </NativeSheet>
       )}
     </>
   );

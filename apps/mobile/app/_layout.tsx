@@ -2,7 +2,7 @@ import { ReferralFlowBoundary } from '@/components/home/referral-flow-boundary';
 import '../global.css';
 import React from 'react';
 import { View, ActivityIndicator, StyleSheet } from 'react-native';
-import { Slot } from 'expo-router';
+import { Stack } from 'expo-router';
 import { PortalHost } from '@rn-primitives/portal';
 import { SystemBars } from 'react-native-edge-to-edge';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -21,6 +21,8 @@ import { useAppUpdate } from '@/hooks/use-app-update';
 import { useMobileAppUpdateRequired } from '@/hooks/use-mobile-app-update-required';
 import { useWhatsNewReleaseNotes } from '@/hooks/use-whats-new-release-notes';
 
+export const unstable_settings = { initialRouteName: 'index' };
+
 function SpinnerScreen() {
   const { colors } = useTheme();
   return (
@@ -36,7 +38,7 @@ const styles = StyleSheet.create({
 
 // StatusBar and navigation bar appearance must be inside AppProviders to access ThemeContext.
 function RootContent() {
-  const { isDark } = useTheme();
+  const { isDark, colors } = useTheme();
   const { loading } = useAuth();
   const familyView = useFamilyView();
   const whatsNew = useWhatsNewReleaseNotes();
@@ -75,7 +77,29 @@ function RootContent() {
       <ScreenTracker />
       <AppLifecycleTracker />
       <PresenceTracker />
-      <Slot />
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen
+          name="sheet"
+          options={{
+            presentation: 'formSheet',
+            sheetAllowedDetents: 'fitToContents',
+            sheetGrabberVisible: true,
+            sheetExpandsWhenScrolledToEdge: false,
+            contentStyle: { backgroundColor: colors.card },
+          }}
+        />
+        {/* Full-screen sheets: large detent from the first frame (see NATIVE_SHEET_FULL_ROUTE). */}
+        <Stack.Screen
+          name="sheet-full"
+          options={{
+            presentation: 'formSheet',
+            sheetAllowedDetents: [1],
+            sheetGrabberVisible: true,
+            sheetExpandsWhenScrolledToEdge: false,
+            contentStyle: { backgroundColor: colors.card },
+          }}
+        />
+      </Stack>
       <WhatsNewModal
         visible={whatsNew.shouldShow && isWhatsNewEligible}
         releaseNotes={whatsNew.releaseNotes}

@@ -1,8 +1,17 @@
 import React, { useEffect, useLayoutEffect, useRef } from 'react';
+import { View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { nativeSheetStore } from '@/lib/sheets/native-sheet-store';
 
 export const NATIVE_SHEET_ROUTE = '/sheet';
+/**
+ * Same route body, registered with the large detent up front. Full-screen
+ * sheets must be presented at that size from the first frame: starting as
+ * fit-to-content and switching detents afterwards laid tall forms (e.g. the
+ * class request) out at their full content height, clipping the bottom and
+ * leaving their scroll view unable to scroll.
+ */
+export const NATIVE_SHEET_FULL_ROUTE = '/sheet-full';
 
 /**
  * Presents its children in the platform's own sheet (iOS sheet presentation,
@@ -11,14 +20,16 @@ export const NATIVE_SHEET_ROUTE = '/sheet';
  *
  * Use it like a Modal: `visible` opens and closes it, `onClose` fires when the
  * person dismisses it themselves. Children keep the caller's state and
- * callbacks. Don't use it inside another React Native <Modal>; a route sheet
- * would open behind it.
+ * callbacks. Nested native sheets push another route and restore their parent
+ * when dismissed. Do not place one inside a React Native Modal.
  */
 export function NativeSheet({
   visible,
   onClose,
   onDidDismiss,
   dismissible = true,
+  fullScreen = false,
+  testID,
   children,
 }: {
   visible: boolean;
@@ -26,19 +37,36 @@ export function NativeSheet({
   /** After the sheet has fully gone, whatever closed it. */
   onDidDismiss?: () => void;
   dismissible?: boolean;
+  /** Use the largest native detent for scrollable editors and pickers. */
+  fullScreen?: boolean;
+  testID?: string;
   children: React.ReactNode;
 }) {
   const router = useRouter();
+  const content = testID ? (
+    <View testID={testID} style={fullScreen ? { flex: 1 } : undefined}>
+      {children}
+    </View>
+  ) : (
+    children
+  );
   const keyRef = useRef<number | null>(null);
-  const latest = useRef({ children, dismissible, onClose, onDidDismiss });
-  latest.current = { children, dismissible, onClose, onDidDismiss };
+  const latest = useRef({
+    children: content,
+    dismissible,
+    fullScreen,
+    onClose,
+    onDidDismiss,
+  });
+  latest.current = { children: content, dismissible, fullScreen, onClose, onDidDismiss };
 
   // Stream fresh content (and callbacks) to the sheet on every render.
   useLayoutEffect(() => {
     if (keyRef.current === null) return;
     nativeSheetStore.update(keyRef.current, {
-      node: children,
+      node: content,
       dismissible,
+      fullScreen,
       onUserDismiss: () => latest.current.onClose(),
       onDidDismiss: () => latest.current.onDidDismiss?.(),
     });
@@ -50,6 +78,7 @@ export function NativeSheet({
         {
           node: latest.current.children,
           dismissible: latest.current.dismissible,
+          fullScreen: latest.current.fullScreen,
           onUserDismiss: () => latest.current.onClose(),
           onDidDismiss: () => latest.current.onDidDismiss?.(),
           onGone: () => {
@@ -57,8 +86,14 @@ export function NativeSheet({
           },
         },
         {
-          push: () => router.push(NATIVE_SHEET_ROUTE as never),
-          back: () => router.back(),
+          push: (key) =>
+            router.push({
+              pathname: latest.current.fullScreen
+                ? NATIVE_SHEET_FULL_ROUTE
+                : NATIVE_SHEET_ROUTE,
+              params: { sheetKey: String(key) },
+            } as never),
+          back: (count) => (count && count > 1 ? router.dismiss(count) : router.back()),
         },
       );
     } else if (!visible && keyRef.current !== null) {

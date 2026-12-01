@@ -197,7 +197,9 @@ export const MessageActionsSheet: React.FC<MessageActionsSheetProps> = ({
   const { colors } = useTheme();
   const s = React.useMemo(() => makeStyles(colors), [colors]);
   const [emojiPickerVisible, setEmojiPickerVisible] = useState(false);
-  const [openingEmojiPicker, setOpeningEmojiPicker] = useState(false);
+  useEffect(() => {
+    setEmojiPickerVisible(false);
+  }, [visible, message?.ids.id]);
   const [saved, setSaved] = useState(false);
   const [pinning, setPinning] = useState(false);
   const messageId = message?.ids.id;
@@ -323,142 +325,148 @@ export const MessageActionsSheet: React.FC<MessageActionsSheetProps> = ({
 
   return (
     <>
-      <NativeSheet
-        visible={visible && !openingEmojiPicker && !emojiPickerVisible}
-        onClose={onClose}
-        onDidDismiss={() => {
-          // Present the full picker only once the sheet has fully gone.
-          if (!openingEmojiPicker) return;
-          setOpeningEmojiPicker(false);
-          setEmojiPickerVisible(true);
-        }}
-      >
-        {/* Quick reactions — hidden in read-only mode */}
-        {!isReadOnly && (
-          <View style={s.reactionsRow}>
-            {QUICK_REACTIONS.map((e) => (
-              <ReactionBubble key={e} emoji={e} onPress={handleReact} colors={colors} />
-            ))}
-            <TouchableOpacity
-              style={s.moreEmojiBtn}
-              onPress={() => setOpeningEmojiPicker(true)}
-              accessibilityRole="button"
-              accessibilityLabel="More reactions"
-            >
-              <SmilePlus size={22} color={colors.textMuted} />
-            </TouchableOpacity>
-          </View>
-        )}
-
-        <View style={optionSheetStyles.body}>
-          {!isReadOnly && (
-            <OptionRow
-              leading={
-                <OptionIcon Icon={MessageCircle} tone="periwinkle" colors={colors} />
-              }
-              label="Reply in thread"
-              onPress={handleThread}
-              colors={colors}
-            />
-          )}
-          {!isReadOnly && !!onQuoteReply && (
-            <OptionRow
-              leading={<OptionIcon Icon={Quote} tone="periwinkle" colors={colors} />}
-              label="Quote reply"
-              onPress={handleQuoteReply}
-              colors={colors}
-            />
-          )}
-          {!isReadOnly && !!onMarkUnread && !isOwn && !isChannelUnread && (
-            <OptionRow
-              leading={<OptionIcon Icon={Mail} tone="periwinkle" colors={colors} />}
-              label="Mark unread"
-              onPress={handleMarkUnread}
-              colors={colors}
-            />
-          )}
-          {canEdit && (
-            <OptionRow
-              leading={<OptionIcon Icon={Pencil} tone="lime" colors={colors} />}
-              label="Edit message"
-              onPress={handleEdit}
-              colors={colors}
-            />
-          )}
-          <OptionRow
-            leading={<OptionIcon Icon={Bookmark} tone="peach" colors={colors} />}
-            label={saved ? 'Saved' : 'Save message'}
-            selected={saved}
-            trailing="check"
-            onPress={handleSave}
-            colors={colors}
+      <NativeSheet visible={visible} fullScreen={emojiPickerVisible} onClose={onClose}>
+        {emojiPickerVisible ? (
+          <EmojiPicker
+            visible
+            embedded
+            onClose={() => setEmojiPickerVisible(false)}
+            onEmojiSelect={handleReact}
           />
-          {!isReadOnly && enablePinning && (
-            <OptionRow
-              leading={
-                <OptionIcon Icon={isPinned ? PinOff : Pin} tone="peach" colors={colors} />
-              }
-              label={
-                pinning
-                  ? isPinned
-                    ? 'Unpinning…'
-                    : 'Pinning…'
-                  : isPinned
-                    ? 'Unpin message'
-                    : 'Pin message'
-              }
-              accessibilityLabel={isPinned ? 'Unpin message' : 'Pin message'}
-              disabled={pinning}
-              onPress={() => {
-                void handleTogglePin();
-              }}
-              colors={colors}
-            />
-          )}
-          {!!textContent && (
-            <>
-              <OptionRow
-                leading={<OptionIcon Icon={Copy} tone="neutral" colors={colors} />}
-                label="Copy text"
-                onPress={handleCopyText}
-                colors={colors}
-              />
-              <OptionRow
-                leading={<OptionIcon Icon={Forward} tone="neutral" colors={colors} />}
-                label="Forward"
-                onPress={handleForward}
-                colors={colors}
-              />
-            </>
-          )}
-          {!isReadOnly && isOwn && (
-            <>
-              {!!onHide && (
+        ) : (
+          <>
+            {/* Quick reactions — hidden in read-only mode */}
+            {!isReadOnly && (
+              <View style={s.reactionsRow}>
+                {QUICK_REACTIONS.map((e) => (
+                  <ReactionBubble
+                    key={e}
+                    emoji={e}
+                    onPress={handleReact}
+                    colors={colors}
+                  />
+                ))}
+                <TouchableOpacity
+                  style={s.moreEmojiBtn}
+                  onPress={() => setEmojiPickerVisible(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel="More reactions"
+                >
+                  <SmilePlus size={22} color={colors.textMuted} />
+                </TouchableOpacity>
+              </View>
+            )}
+
+            <View style={optionSheetStyles.body}>
+              {!isReadOnly && (
                 <OptionRow
-                  leading={<OptionIcon Icon={EyeOff} tone="neutral" colors={colors} />}
-                  label="Hide message"
-                  onPress={handleHide}
+                  leading={
+                    <OptionIcon Icon={MessageCircle} tone="periwinkle" colors={colors} />
+                  }
+                  label="Reply in thread"
+                  onPress={handleThread}
+                  colors={colors}
+                />
+              )}
+              {!isReadOnly && !!onQuoteReply && (
+                <OptionRow
+                  leading={<OptionIcon Icon={Quote} tone="periwinkle" colors={colors} />}
+                  label="Quote reply"
+                  onPress={handleQuoteReply}
+                  colors={colors}
+                />
+              )}
+              {!isReadOnly && !!onMarkUnread && !isOwn && !isChannelUnread && (
+                <OptionRow
+                  leading={<OptionIcon Icon={Mail} tone="periwinkle" colors={colors} />}
+                  label="Mark unread"
+                  onPress={handleMarkUnread}
+                  colors={colors}
+                />
+              )}
+              {canEdit && (
+                <OptionRow
+                  leading={<OptionIcon Icon={Pencil} tone="lime" colors={colors} />}
+                  label="Edit message"
+                  onPress={handleEdit}
                   colors={colors}
                 />
               )}
               <OptionRow
-                leading={<OptionIcon Icon={Trash2} tone="danger" colors={colors} />}
-                label="Delete message"
-                destructive
-                onPress={handleDelete}
+                leading={<OptionIcon Icon={Bookmark} tone="peach" colors={colors} />}
+                label={saved ? 'Saved' : 'Save message'}
+                selected={saved}
+                trailing="check"
+                onPress={handleSave}
                 colors={colors}
               />
-            </>
-          )}
-        </View>
+              {!isReadOnly && enablePinning && (
+                <OptionRow
+                  leading={
+                    <OptionIcon
+                      Icon={isPinned ? PinOff : Pin}
+                      tone="peach"
+                      colors={colors}
+                    />
+                  }
+                  label={
+                    pinning
+                      ? isPinned
+                        ? 'Unpinning…'
+                        : 'Pinning…'
+                      : isPinned
+                        ? 'Unpin message'
+                        : 'Pin message'
+                  }
+                  accessibilityLabel={isPinned ? 'Unpin message' : 'Pin message'}
+                  disabled={pinning}
+                  onPress={() => {
+                    void handleTogglePin();
+                  }}
+                  colors={colors}
+                />
+              )}
+              {!!textContent && (
+                <>
+                  <OptionRow
+                    leading={<OptionIcon Icon={Copy} tone="neutral" colors={colors} />}
+                    label="Copy text"
+                    onPress={handleCopyText}
+                    colors={colors}
+                  />
+                  <OptionRow
+                    leading={<OptionIcon Icon={Forward} tone="neutral" colors={colors} />}
+                    label="Forward"
+                    onPress={handleForward}
+                    colors={colors}
+                  />
+                </>
+              )}
+              {!isReadOnly && isOwn && (
+                <>
+                  {!!onHide && (
+                    <OptionRow
+                      leading={
+                        <OptionIcon Icon={EyeOff} tone="neutral" colors={colors} />
+                      }
+                      label="Hide message"
+                      onPress={handleHide}
+                      colors={colors}
+                    />
+                  )}
+                  <OptionRow
+                    leading={<OptionIcon Icon={Trash2} tone="danger" colors={colors} />}
+                    label="Delete message"
+                    destructive
+                    onPress={handleDelete}
+                    colors={colors}
+                  />
+                </>
+              )}
+            </View>
+          </>
+        )}
       </NativeSheet>
-
-      {/* Full emoji picker sheet */}
-      <EmojiPicker
-        visible={emojiPickerVisible}
-        onClose={() => setEmojiPickerVisible(false)}
-        onEmojiSelect={handleReact}
-      />
     </>
   );
 };

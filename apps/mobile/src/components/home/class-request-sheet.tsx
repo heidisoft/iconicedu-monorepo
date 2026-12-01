@@ -1,18 +1,18 @@
+import { NativeSheet } from '@/components/sheets/native-sheet';
+import { SheetHeader } from '@/components/sheets/option-sheet';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
   Text,
   View,
 } from 'react-native';
-import { ChevronDown, X } from 'lucide-react-native';
-import { SheetContent } from '@iconicedu/ui-native/components/sheet-content';
-import { SearchableSelectionSheet } from '@iconicedu/ui-native/components/searchable-selection-sheet';
+import { ChevronDown } from 'lucide-react-native';
+import { SearchableSelectionSheet } from '@/components/sheets/native-selection-sheet';
 import {
   CLASS_REQUEST_TUTOR_FIELD_MAX_LENGTH,
   OTHER_SUBJECT_OPTION,
@@ -203,58 +203,26 @@ export function ClassRequestSheet({
   }
   if (!visible) return null;
   return (
-    <Modal
+    <NativeSheet
+      fullScreen
       visible
-      presentationStyle="pageSheet"
-      animationType="slide"
-      onRequestClose={() => {
+      onClose={() => {
         if (picker) setPicker(null);
         else close();
       }}
     >
-      <SheetContent backgroundColor={colors.pageBg}>
+      <View style={{ flex: 1 }}>
         <KeyboardAvoidingView
           style={{ flex: 1 }}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              paddingHorizontal: 20,
-              paddingBottom: 12,
-            }}
-          >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Close class request"
-              disabled={busy}
-              onPress={close}
-              style={{
-                width: 44,
-                height: 44,
-                borderRadius: 22,
-                backgroundColor: colors.inputBg,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <X size={22} color={colors.text} />
-            </Pressable>
-            <Text
-              accessibilityRole="header"
-              style={{
-                flex: 1,
-                textAlign: 'center',
-                fontSize: 17,
-                fontWeight: '600',
-                color: colors.text,
-              }}
-            >
-              Explore Classes
-            </Text>
-            <View style={{ width: 44 }} />
-          </View>
+          <SheetHeader
+            title="Explore Classes"
+            onClose={close}
+            closeAccessibilityLabel="Close class request"
+            buttonDisabled={busy}
+            colors={colors}
+          />
           <ScrollView
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
@@ -563,7 +531,7 @@ export function ClassRequestSheet({
             }}
           />
         )}
-      </SheetContent>
-    </Modal>
+      </View>
+    </NativeSheet>
   );
 }

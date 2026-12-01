@@ -14,7 +14,6 @@ import {
   Linking,
   ActivityIndicator,
   Alert,
-  Dimensions,
   Modal,
   Pressable,
   Share,
@@ -62,7 +61,7 @@ import {
   queryKeys,
 } from '@/lib/api/queries';
 import { profileAvatarColors, profileAvatarBg } from '@/lib/profile-avatar-colors';
-import { BottomSheet } from '@iconicedu/ui-native';
+import { NativeSheet } from '@/components/sheets/native-sheet';
 import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
 import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import { NotificationModeSection } from '@/components/messages/notification-mode-section';
@@ -70,9 +69,7 @@ import { NotificationModeSection } from '@/components/messages/notification-mode
 const CHANNEL_FILES_BUCKET = 'channel-files';
 
 // ─── Screen dimensions ─────────────────────────────────────────────────────────
-const PARTIAL_HEIGHT_RATIO = 0.58;
 const JOIN_AFTER_CLOSE_DELAY_MS = 260;
-const PARTIAL_OVERLAY_TOP_INSET = 190;
 
 // ─── Avatar helpers ────────────────────────────────────────────────────────────
 
@@ -792,30 +789,6 @@ function makeStyles(C: AppColors) {
       backgroundColor: C.bg,
     },
 
-    // ── Header ────────────────────────────────────────────────────────────────
-    header: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingHorizontal: 16,
-      paddingVertical: 14,
-      borderBottomWidth: hairline,
-      borderBottomColor: C.border,
-    },
-    headerTitle: {
-      flex: 1,
-      fontSize: 19,
-      fontWeight: '600',
-      color: C.text,
-    },
-    closeIconBtn: {
-      width: 36,
-      height: 36,
-      borderRadius: 18,
-      backgroundColor: C.inputBg,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-
     // ── Hero section (DM: large; channel/space: compact) ──────────────────────
     hero: {
       alignItems: 'center',
@@ -1286,7 +1259,6 @@ export function ChannelInfoSheet({
   const { data: profile } = useProfile();
   const joinLiveSession = useJoinLiveSession();
   const s = useMemo(() => makeStyles(colors), [colors]);
-  const insets = useSafeAreaInsets();
   const orgId = account?.org_id ?? '';
   const currentProfileId =
     ((profile as Record<string, unknown> | undefined)?.id as string | undefined) ?? '';
@@ -1613,200 +1585,186 @@ export function ChannelInfoSheet({
 
   return (
     <>
-      <BottomSheet
-        visible={visible}
-        onClose={onClose}
-        allowExpand
-        enablePartialOverlay
-        partialOverlayTopInset={PARTIAL_OVERLAY_TOP_INSET}
-        topInset={insets.top}
-        bottomInset={insets.bottom}
-        partialHeight={Dimensions.get('screen').height * PARTIAL_HEIGHT_RATIO}
-        sheetStyle={s.sheet}
-      >
-        {({ isExpanded, close }) =>
-          isDm ? (
-            /* ── DM: hero + static info rows ── */
-            <ScrollView showsVerticalScrollIndicator={false} scrollEnabled={isExpanded}>
-              {/* Hero */}
-              <View style={s.hero}>
-                <View style={{ width: 72, height: 72, position: 'relative' }}>
-                  <View
-                    style={[s.avatarCircle, { backgroundColor: heroAvatarColors.bg }]}
-                  >
-                    <Text style={[s.avatarTxt, { color: heroAvatarColors.fg }]}>
-                      {getInitials(title)}
+      <NativeSheet visible={visible} onClose={onClose} fullScreen>
+        {isDm ? (
+          /* ── DM: hero + static info rows ── */
+          <ScrollView showsVerticalScrollIndicator={false} scrollEnabled={true}>
+            {/* Hero */}
+            <View style={s.hero}>
+              <View style={{ width: 72, height: 72, position: 'relative' }}>
+                <View style={[s.avatarCircle, { backgroundColor: heroAvatarColors.bg }]}>
+                  <Text style={[s.avatarTxt, { color: heroAvatarColors.fg }]}>
+                    {getInitials(title)}
+                  </Text>
+                </View>
+              </View>
+              <RoleNameIndicator
+                name={title}
+                role={avatarRole}
+                textStyle={s.heroName}
+                iconSize={14}
+              />
+              {!!subtitle && <Text style={s.heroSub}>{subtitle}</Text>}
+            </View>
+
+            <QuickActions
+              enablePinning={enablePinning}
+              onOpenPinned={onOpenPinned}
+              enableSearch={enableSearch}
+              onOpenSearch={onOpenSearch}
+              enableScheduledSend={enableScheduledSend}
+              onOpenScheduled={onOpenScheduled}
+              colors={colors}
+              s={s}
+            />
+
+            {/* Info rows */}
+            <View style={s.section}>
+              <View style={s.row}>
+                <Text style={s.rowIcon}>💬</Text>
+                <Text style={s.rowLabel}>Type</Text>
+                <Text style={s.rowValue}>{typeLabel}</Text>
+              </View>
+              {memberCount != null && (
+                <>
+                  <View style={s.rowSep} />
+                  <View style={s.row}>
+                    <Text style={s.rowIcon}>👥</Text>
+                    <Text style={s.rowLabel}>Members</Text>
+                    <Text style={s.rowValue}>{memberCount}</Text>
+                  </View>
+                </>
+              )}
+              {!!description && (
+                <>
+                  <View style={s.rowSep} />
+                  <View style={s.row}>
+                    <Text style={s.rowIcon}>📝</Text>
+                    <Text style={s.rowLabel}>Description</Text>
+                    <Text style={s.rowValue} numberOfLines={2}>
+                      {description}
                     </Text>
                   </View>
-                </View>
-                <RoleNameIndicator
-                  name={title}
-                  role={avatarRole}
-                  textStyle={s.heroName}
-                  iconSize={14}
-                />
-                {!!subtitle && <Text style={s.heroSub}>{subtitle}</Text>}
-              </View>
+                </>
+              )}
+            </View>
 
-              <QuickActions
-                enablePinning={enablePinning}
-                onOpenPinned={onOpenPinned}
-                enableSearch={enableSearch}
-                onOpenSearch={onOpenSearch}
-                enableScheduledSend={enableScheduledSend}
-                onOpenScheduled={onOpenScheduled}
-                colors={colors}
-                s={s}
+            {/* Per-conversation notification controls */}
+            {showNotificationControls && (
+              <NotificationModeSection
+                orgId={orgId}
+                profileId={currentProfileId}
+                scopeKind={notificationScopeKind}
+                scopeId={channelId!}
               />
+            )}
+          </ScrollView>
+        ) : (
+          /* ── Channel / Space: compact hero + fixed tabs + scrollable content ── */
+          <>
+            <View style={s.heroCompact}>
+              <ChannelTopicIconBadge
+                iconKey={iconKey}
+                size={56}
+                iconSize={28}
+                borderRadius={28}
+                backgroundColor={iconTheme.bg}
+                color={iconTheme.fg}
+                style={s.avatarCircleCompact}
+              />
+              <Text style={s.heroNameCompact}>{title}</Text>
+              {!!subtitle && <Text style={s.heroSub}>{subtitle}</Text>}
+              {(!!liveJoinUrl || (liveSessionEnabled && !!channelId)) && (
+                <TouchableOpacity
+                  style={s.heroJoinButton}
+                  onPress={() => handleJoinPress(onClose)}
+                  activeOpacity={0.85}
+                  accessibilityRole="button"
+                  accessibilityLabel="Join live session"
+                >
+                  <Video size={14} color={colors.teal} />
+                  <Text style={s.heroJoinButtonText}>Join</Text>
+                </TouchableOpacity>
+              )}
+            </View>
 
-              {/* Info rows */}
-              <View style={s.section}>
-                <View style={s.row}>
-                  <Text style={s.rowIcon}>💬</Text>
-                  <Text style={s.rowLabel}>Type</Text>
-                  <Text style={s.rowValue}>{typeLabel}</Text>
-                </View>
-                {memberCount != null && (
-                  <>
-                    <View style={s.rowSep} />
-                    <View style={s.row}>
-                      <Text style={s.rowIcon}>👥</Text>
-                      <Text style={s.rowLabel}>Members</Text>
-                      <Text style={s.rowValue}>{memberCount}</Text>
-                    </View>
-                  </>
-                )}
-                {!!description && (
-                  <>
-                    <View style={s.rowSep} />
-                    <View style={s.row}>
-                      <Text style={s.rowIcon}>📝</Text>
-                      <Text style={s.rowLabel}>Description</Text>
-                      <Text style={s.rowValue} numberOfLines={2}>
-                        {description}
-                      </Text>
-                    </View>
-                  </>
-                )}
-              </View>
+            <QuickActions
+              enablePinning={enablePinning}
+              onOpenPinned={onOpenPinned}
+              enableSearch={enableSearch}
+              onOpenSearch={onOpenSearch}
+              enableScheduledSend={enableScheduledSend}
+              onOpenScheduled={onOpenScheduled}
+              colors={colors}
+              s={s}
+            />
 
-              {/* Per-conversation notification controls */}
-              {showNotificationControls && (
+            {/* Per-conversation notification controls */}
+            {showNotificationControls && (
+              <View style={{ paddingTop: 12 }}>
                 <NotificationModeSection
                   orgId={orgId}
                   profileId={currentProfileId}
                   scopeKind={notificationScopeKind}
                   scopeId={channelId!}
                 />
-              )}
-            </ScrollView>
-          ) : (
-            /* ── Channel / Space: compact hero + fixed tabs + scrollable content ── */
-            <>
-              <View style={s.heroCompact}>
-                <ChannelTopicIconBadge
-                  iconKey={iconKey}
-                  size={56}
-                  iconSize={28}
-                  borderRadius={28}
-                  backgroundColor={iconTheme.bg}
-                  color={iconTheme.fg}
-                  style={s.avatarCircleCompact}
+              </View>
+            )}
+
+            {/* Fixed tab bar */}
+            {visibleTabs.length > 1 ? (
+              <View style={s.tabBar}>
+                {visibleTabs.map((tab) => {
+                  const isActive = activeTab === tab.key;
+                  const tabColor = isActive ? colors.teal : colors.textMuted;
+                  return (
+                    <TouchableOpacity
+                      key={tab.key}
+                      style={[s.tabItem, isActive && s.tabItemActive]}
+                      onPress={() => setActiveTab(tab.key)}
+                      activeOpacity={0.7}
+                    >
+                      <TabIcon tabKey={tab.key} color={tabColor} />
+                      <Text style={[s.tabLabel, isActive && s.tabLabelActive]}>
+                        {tab.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            ) : null}
+
+            {/* Tab content — flex: 1 so it fills remaining space */}
+            <View style={{ flex: 1 }}>
+              {visibleTabs.length > 0 ? (
+                <TabContent
+                  activeTab={activeTab}
+                  fileItems={fileItems}
+                  filesLoading={filesLoading}
+                  membersLoading={membersLoading}
+                  savedItems={savedItems}
+                  memberItems={memberItems}
+                  colors={colors}
+                  s={s}
+                  memberCount={memberCount}
+                  isFullScreen={true}
+                  currentProfileId={currentProfileId}
+                  onMemberMessage={handleMemberMessage}
+                  onProfilePress={onProfilePress}
                 />
-                <Text style={s.heroNameCompact}>{title}</Text>
-                {!!subtitle && <Text style={s.heroSub}>{subtitle}</Text>}
-                {(!!liveJoinUrl || (liveSessionEnabled && !!channelId)) && (
-                  <TouchableOpacity
-                    style={s.heroJoinButton}
-                    onPress={() => handleJoinPress(close)}
-                    activeOpacity={0.85}
-                    accessibilityRole="button"
-                    accessibilityLabel="Join live session"
-                  >
-                    <Video size={14} color={colors.teal} />
-                    <Text style={s.heroJoinButtonText}>Join</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-
-              <QuickActions
-                enablePinning={enablePinning}
-                onOpenPinned={onOpenPinned}
-                enableSearch={enableSearch}
-                onOpenSearch={onOpenSearch}
-                enableScheduledSend={enableScheduledSend}
-                onOpenScheduled={onOpenScheduled}
-                colors={colors}
-                s={s}
-              />
-
-              {/* Per-conversation notification controls */}
-              {showNotificationControls && (
-                <View style={{ paddingTop: 12 }}>
-                  <NotificationModeSection
-                    orgId={orgId}
-                    profileId={currentProfileId}
-                    scopeKind={notificationScopeKind}
-                    scopeId={channelId!}
-                  />
-                </View>
+              ) : (
+                <EmptyTabState
+                  icon={<FileText size={22} color={colors.textMuted} />}
+                  title="Nothing to show"
+                  description="This panel is hidden by the channel settings."
+                  colors={colors}
+                  s={s}
+                />
               )}
-
-              {/* Fixed tab bar */}
-              {visibleTabs.length > 1 ? (
-                <View style={s.tabBar}>
-                  {visibleTabs.map((tab) => {
-                    const isActive = activeTab === tab.key;
-                    const tabColor = isActive ? colors.teal : colors.textMuted;
-                    return (
-                      <TouchableOpacity
-                        key={tab.key}
-                        style={[s.tabItem, isActive && s.tabItemActive]}
-                        onPress={() => setActiveTab(tab.key)}
-                        activeOpacity={0.7}
-                      >
-                        <TabIcon tabKey={tab.key} color={tabColor} />
-                        <Text style={[s.tabLabel, isActive && s.tabLabelActive]}>
-                          {tab.label}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              ) : null}
-
-              {/* Tab content — flex: 1 so it fills remaining space */}
-              <View style={{ flex: 1 }}>
-                {visibleTabs.length > 0 ? (
-                  <TabContent
-                    activeTab={activeTab}
-                    fileItems={fileItems}
-                    filesLoading={filesLoading}
-                    membersLoading={membersLoading}
-                    savedItems={savedItems}
-                    memberItems={memberItems}
-                    colors={colors}
-                    s={s}
-                    memberCount={memberCount}
-                    isFullScreen={isExpanded}
-                    currentProfileId={currentProfileId}
-                    onMemberMessage={handleMemberMessage}
-                    onProfilePress={onProfilePress}
-                  />
-                ) : (
-                  <EmptyTabState
-                    icon={<FileText size={22} color={colors.textMuted} />}
-                    title="Nothing to show"
-                    description="This panel is hidden by the channel settings."
-                    colors={colors}
-                    s={s}
-                  />
-                )}
-              </View>
-            </>
-          )
-        }
-      </BottomSheet>
+            </View>
+          </>
+        )}
+      </NativeSheet>
 
       <Modal
         animationType="fade"

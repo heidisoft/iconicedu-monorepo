@@ -1,4 +1,4 @@
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { NativeSheet } from '@/components/sheets/native-sheet';
 import React, { useMemo, useState, useCallback } from 'react';
 import {
   View,
@@ -24,7 +24,7 @@ import {
   Check,
 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
-import { BottomSheet, Card, SettingsRow } from '@iconicedu/ui-native';
+import { Card, SettingsRow } from '@iconicedu/ui-native';
 import { useAuth } from '@/providers/auth-provider';
 import { useFamilyView } from '@/providers/family-view-provider';
 import { useTheme } from '@/providers/theme-provider';
@@ -47,11 +47,6 @@ function resolveAvatarColor(
   return profileAvatarColors({ seed: seed ?? 'default', themeKey });
 }
 
-const FAMILY_SWITCH_HANDLE_HEIGHT = 28;
-const FAMILY_SWITCH_HEADER_HEIGHT = 76;
-const FAMILY_SWITCH_CARD_PADDING = 36;
-const FAMILY_SWITCH_ROW_HEIGHT = 62;
-const FAMILY_SWITCH_ROW_GAP = 12;
 const FAMILY_SWITCH_BOTTOM_PADDING = 18;
 
 function getInitials(name: string): string {
@@ -204,7 +199,6 @@ export default function AccountScreen() {
   const { user, signOut } = useAuth();
   const { familySwitchOptions, switchFamilyView, isViewingAsChild } = useFamilyView();
   const { colors } = useTheme();
-  const popupInsets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const {
     data: account,
@@ -299,18 +293,6 @@ export default function AccountScreen() {
       { text: 'Sign out', style: 'destructive', onPress: signOut },
     ]);
   };
-  const familySwitchRowsHeight =
-    familySwitchOptions.length * FAMILY_SWITCH_ROW_HEIGHT +
-    Math.max(familySwitchOptions.length - 1, 0) * FAMILY_SWITCH_ROW_GAP;
-  const familySwitchSheetHeight = Math.min(
-    FAMILY_SWITCH_HANDLE_HEIGHT +
-      FAMILY_SWITCH_HEADER_HEIGHT +
-      FAMILY_SWITCH_CARD_PADDING +
-      familySwitchRowsHeight +
-      FAMILY_SWITCH_BOTTOM_PADDING +
-      popupInsets.bottom,
-    windowHeight * 0.78,
-  );
 
   return (
     <SafeAreaView style={s.safe} edges={['top']}>
@@ -463,19 +445,15 @@ export default function AccountScreen() {
           ) : null}
         </View>
       </ScrollView>
-      <BottomSheet
-        visible={familySwitchOpen}
-        onClose={() => setFamilySwitchOpen(false)}
-        partialHeight={familySwitchSheetHeight}
-        sheetStyle={{ backgroundColor: colors.pageBg }}
-      >
-        <View
-          style={[
+      <NativeSheet visible={familySwitchOpen} onClose={() => setFamilySwitchOpen(false)}>
+        <ScrollView
+          style={{ maxHeight: windowHeight * 0.78, flexGrow: 0 }}
+          contentContainerStyle={[
             s.familySwitchSheetContent,
             {
-              paddingBottom: FAMILY_SWITCH_BOTTOM_PADDING + popupInsets.bottom,
-              paddingLeft: popupInsets.left + 20,
-              paddingRight: popupInsets.right + 20,
+              paddingBottom: FAMILY_SWITCH_BOTTOM_PADDING,
+              paddingLeft: 20,
+              paddingRight: 20,
             },
           ]}
         >
@@ -551,8 +529,8 @@ export default function AccountScreen() {
               })}
             </View>
           </Card>
-        </View>
-      </BottomSheet>
+        </ScrollView>
+      </NativeSheet>
     </SafeAreaView>
   );
 }

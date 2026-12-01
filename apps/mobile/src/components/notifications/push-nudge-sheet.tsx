@@ -1,17 +1,16 @@
+import { NativeSheet } from '@/components/sheets/native-sheet';
 import React, { useMemo } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Platform } from 'react-native';
 import { Bell, BellOff } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BottomSheet } from '@iconicedu/ui-native';
 import { useTheme } from '@/providers/theme-provider';
 import type { AppColors } from '@/lib/theme';
 import type { NudgeVariant } from '@/hooks/use-push-nudge';
 
-function makeStyles(C: AppColors, bottomInset: number) {
+function makeStyles(C: AppColors) {
   return StyleSheet.create({
     content: {
       paddingHorizontal: 24,
-      paddingBottom: Math.max(bottomInset, 24),
+      paddingBottom: 24,
       alignItems: 'center',
       gap: 16,
     },
@@ -75,8 +74,7 @@ export function PushNudgeSheet({
   onDismiss,
 }: Props) {
   const { colors } = useTheme();
-  const insets = useSafeAreaInsets();
-  const s = useMemo(() => makeStyles(colors, insets.bottom), [colors, insets.bottom]);
+  const s = useMemo(() => makeStyles(colors), [colors]);
 
   const isRequestVariant = variant === 'request-permission';
   const isEnableInAppVariant = variant === 'enable-in-app';
@@ -90,14 +88,7 @@ export function PushNudgeSheet({
     'To get class reminders, tutor messages, and schedule changes, open Settings, find ICONIC Academy under Apps, and enable Notifications.';
 
   return (
-    <BottomSheet
-      visible={visible}
-      onClose={onDismiss}
-      partialHeight={isRequestVariant ? 380 : 420}
-      backdropColor={colors.modalOverlay}
-      sheetStyle={{ backgroundColor: colors.inputBg }}
-      dragHandleStyle={{ backgroundColor: colors.border }}
-    >
+    <NativeSheet visible={visible} onClose={onDismiss}>
       <View style={s.content}>
         <View style={[s.iconWrap, { backgroundColor: iconBg }]}>
           {isRequestVariant ? (
@@ -141,6 +132,6 @@ export function PushNudgeSheet({
           <Text style={s.btnSecondaryLabel}>Not Now</Text>
         </TouchableOpacity>
       </View>
-    </BottomSheet>
+    </NativeSheet>
   );
 }

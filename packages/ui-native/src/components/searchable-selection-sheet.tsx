@@ -33,6 +33,8 @@ type Colors = {
 
 type Props = {
   visible: boolean;
+  /** Render inside a caller-owned sheet without presenting a second modal. */
+  embedded?: boolean;
   /** @deprecated The sheet now measures its own safe area. */
   bottomInset?: number;
   options: readonly SelectionOption[];
@@ -52,6 +54,7 @@ type Props = {
 
 export function SearchableSelectionSheet({
   visible,
+  embedded = false,
   options,
   selectedId = '',
   selectedIds,
@@ -80,6 +83,144 @@ export function SearchableSelectionSheet({
         );
   }, [options, search, preserveOrder]);
 
+  const content = (
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <View style={styles.header}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={closeLabel}
+          onPress={onClose}
+          style={[styles.close, { backgroundColor: colors.inputBg }]}
+        >
+          <X size={22} color={colors.text} />
+        </Pressable>
+        <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>
+          {title}
+        </Text>
+        <View
+          style={{ width: 44 }}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        />
+      </View>
+      <View
+        style={[
+          styles.search,
+          { backgroundColor: colors.inputBg, borderColor: colors.border },
+        ]}
+      >
+        <Search size={20} color={colors.textMuted} />
+        <TextInput
+          value={search}
+          onChangeText={setSearch}
+          style={[styles.searchInput, { color: colors.text }]}
+          accessibilityLabel={searchPlaceholder}
+          placeholder={searchPlaceholder}
+          placeholderTextColor={colors.textMuted}
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="search"
+        />
+      </View>
+      <FlatList
+        data={filtered}
+        keyExtractor={(item) => item.id}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        contentContainerStyle={styles.list}
+        ListEmptyComponent={
+          <Text
+            accessibilityLiveRegion="polite"
+            style={[styles.empty, { color: colors.textMuted }]}
+          >
+            {emptyMessage}
+          </Text>
+        }
+        renderItem={({ item }) => {
+          const selected = selectedIds
+            ? selectedIds.includes(item.id)
+            : item.id === selectedId;
+          return (
+            <Pressable
+              testID={`selection-option-${item.id}`}
+              accessibilityRole={selectedIds ? 'checkbox' : 'button'}
+              accessibilityLabel={[item.label, item.subtitle, item.detail]
+                .filter(Boolean)
+                .join(', ')}
+              accessibilityState={selectedIds ? { checked: selected } : { selected }}
+              onPress={() => onSelect(item)}
+              style={[
+                styles.row,
+                {
+                  borderBottomColor: colors.border,
+                  backgroundColor: selected ? colors.actionSubtle : colors.card,
+                },
+              ]}
+            >
+              <View style={styles.country}>
+                <Text style={[styles.countryLabel, { color: colors.text }]}>
+                  {item.label}
+                </Text>
+                {!!item.subtitle && (
+                  <Text style={[styles.subtitle, { color: colors.textMuted }]}>
+                    {item.subtitle}
+                  </Text>
+                )}
+              </View>
+              {!!item.detail && (
+                <Text style={[styles.code, { color: colors.textMuted }]}>
+                  {item.detail}
+                </Text>
+              )}
+              <View style={styles.check}>
+                {selected && <Check size={20} color={colors.action} />}
+              </View>
+            </Pressable>
+          );
+        }}
+      />
+      {onDone && (
+        <View
+          style={{
+            paddingHorizontal: 20,
+            paddingTop: 12,
+            paddingBottom: 16,
+            borderTopWidth: 1,
+            borderTopColor: colors.border,
+          }}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Done selecting"
+            onPress={onDone}
+            style={{
+              minHeight: 52,
+              borderRadius: 18,
+              backgroundColor: colors.action,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Text
+              style={{
+                color: colors.actionForeground ?? colors.card,
+                fontSize: 17,
+                fontWeight: '600',
+              }}
+            >
+              Done{selectedIds ? ` (${selectedIds.length})` : ''}
+            </Text>
+          </Pressable>
+        </View>
+      )}
+    </KeyboardAvoidingView>
+  );
+
+  if (embedded) return visible ? content : null;
+
   return (
     <Modal
       visible={visible}
@@ -88,144 +229,7 @@ export function SearchableSelectionSheet({
       onRequestClose={onClose}
       onDismiss={() => setSearch('')}
     >
-      <SheetContent backgroundColor={colors.card}>
-        <KeyboardAvoidingView
-          style={styles.container}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
-          <View style={styles.header}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={closeLabel}
-              onPress={onClose}
-              style={[styles.close, { backgroundColor: colors.inputBg }]}
-            >
-              <X size={22} color={colors.text} />
-            </Pressable>
-            <Text
-              accessibilityRole="header"
-              style={[styles.title, { color: colors.text }]}
-            >
-              {title}
-            </Text>
-            <View
-              style={{ width: 44 }}
-              accessibilityElementsHidden
-              importantForAccessibility="no-hide-descendants"
-            />
-          </View>
-          <View
-            style={[
-              styles.search,
-              { backgroundColor: colors.inputBg, borderColor: colors.border },
-            ]}
-          >
-            <Search size={20} color={colors.textMuted} />
-            <TextInput
-              value={search}
-              onChangeText={setSearch}
-              style={[styles.searchInput, { color: colors.text }]}
-              accessibilityLabel={searchPlaceholder}
-              placeholder={searchPlaceholder}
-              placeholderTextColor={colors.textMuted}
-              autoCapitalize="none"
-              autoCorrect={false}
-              returnKeyType="search"
-            />
-          </View>
-          <FlatList
-            data={filtered}
-            keyExtractor={(item) => item.id}
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="on-drag"
-            contentContainerStyle={styles.list}
-            ListEmptyComponent={
-              <Text
-                accessibilityLiveRegion="polite"
-                style={[styles.empty, { color: colors.textMuted }]}
-              >
-                {emptyMessage}
-              </Text>
-            }
-            renderItem={({ item }) => {
-              const selected = selectedIds
-                ? selectedIds.includes(item.id)
-                : item.id === selectedId;
-              return (
-                <Pressable
-                  testID={`selection-option-${item.id}`}
-                  accessibilityRole={selectedIds ? 'checkbox' : 'button'}
-                  accessibilityLabel={[item.label, item.subtitle, item.detail]
-                    .filter(Boolean)
-                    .join(', ')}
-                  accessibilityState={selectedIds ? { checked: selected } : { selected }}
-                  onPress={() => onSelect(item)}
-                  style={[
-                    styles.row,
-                    {
-                      borderBottomColor: colors.border,
-                      backgroundColor: selected ? colors.actionSubtle : colors.card,
-                    },
-                  ]}
-                >
-                  <View style={styles.country}>
-                    <Text style={[styles.countryLabel, { color: colors.text }]}>
-                      {item.label}
-                    </Text>
-                    {!!item.subtitle && (
-                      <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-                        {item.subtitle}
-                      </Text>
-                    )}
-                  </View>
-                  {!!item.detail && (
-                    <Text style={[styles.code, { color: colors.textMuted }]}>
-                      {item.detail}
-                    </Text>
-                  )}
-                  <View style={styles.check}>
-                    {selected && <Check size={20} color={colors.action} />}
-                  </View>
-                </Pressable>
-              );
-            }}
-          />
-          {onDone && (
-            <View
-              style={{
-                paddingHorizontal: 20,
-                paddingTop: 12,
-                paddingBottom: 16,
-                borderTopWidth: 1,
-                borderTopColor: colors.border,
-              }}
-            >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Done selecting"
-                onPress={onDone}
-                style={{
-                  minHeight: 52,
-                  borderRadius: 18,
-                  backgroundColor: colors.action,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Text
-                  style={{
-                    color: colors.actionForeground ?? colors.card,
-                    fontSize: 17,
-                    fontWeight: '600',
-                  }}
-                >
-                  Done{selectedIds ? ` (${selectedIds.length})` : ''}
-                </Text>
-              </Pressable>
-            </View>
-          )}
-        </KeyboardAvoidingView>
-      </SheetContent>
+      <SheetContent backgroundColor={colors.card}>{content}</SheetContent>
     </Modal>
   );
 }

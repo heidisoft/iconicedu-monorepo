@@ -1,7 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
   Alert,
-  Modal,
   Pressable,
   Text,
   View,
@@ -9,13 +8,13 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
-import { X } from 'lucide-react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { SheetContent } from '@iconicedu/ui-native/components/sheet-content';
+import { NativeSheet } from '@/components/sheets/native-sheet';
+import { SheetHeader } from '@/components/sheets/option-sheet';
 import {
   SearchableSelectionSheet,
   type SelectionOption,
-} from '@iconicedu/ui-native/components/searchable-selection-sheet';
+} from '@/components/sheets/native-selection-sheet';
 import {
   PROFILE_COUNTRIES,
   getCountryRegions,
@@ -223,13 +222,8 @@ export function ProfileItemEditor({
   if (!data.canEdit) return null;
   if (countryDraft)
     return (
-      <Modal
-        visible
-        presentationStyle="pageSheet"
-        animationType="slide"
-        onRequestClose={close}
-      >
-        <SheetContent backgroundColor={colors.pageBg}>
+      <NativeSheet visible fullScreen onClose={close} dismissible={!busy}>
+        <View style={{ flex: 1, backgroundColor: colors.pageBg }}>
           <ProfileSectionForm
             profile={{
               ...p,
@@ -241,8 +235,8 @@ export function ProfileItemEditor({
             section="location"
             onClose={onClose}
           />
-        </SheetContent>
-      </Modal>
+        </View>
+      </NativeSheet>
     );
 
   let options: SelectionOption[] | null = null;
@@ -301,91 +295,63 @@ export function ProfileItemEditor({
     options = MODE_OPTIONS.map((o) => ({ id: o.value, label: o.label, subtitle: o.sub }));
   if (options)
     return (
-      <SearchableSelectionSheet
-        visible
-        title={`Choose ${label.toLowerCase()}`}
-        options={options}
-        selectedId={
-          field === 'region'
-            ? (findCountryRegion(str('country_code'), initial)?.label ?? initial)
-            : initial
-        }
-        preserveOrder={
-          field === 'birth_year' || field === 'grade_level' || field === 'mode'
-        }
-        colors={colors}
-        searchPlaceholder="Search"
-        closeLabel={`Close ${label} editor`}
-        emptyMessage="No matching options"
-        onClose={close}
-        onSelect={(option) => {
-          if (locked.current || busy) return;
-          if (field === 'country_code') {
-            setCountryDraft(option.id);
-          } else review(option.id, option.label);
-        }}
-      />
+      <NativeSheet visible fullScreen onClose={close} dismissible={!busy}>
+        <SearchableSelectionSheet
+          embedded
+          visible
+          title={`Choose ${label.toLowerCase()}`}
+          options={options}
+          selectedId={
+            field === 'region'
+              ? (findCountryRegion(str('country_code'), initial)?.label ?? initial)
+              : initial
+          }
+          preserveOrder={
+            field === 'birth_year' || field === 'grade_level' || field === 'mode'
+          }
+          colors={colors}
+          searchPlaceholder="Search"
+          closeLabel={`Close ${label} editor`}
+          emptyMessage="No matching options"
+          onClose={close}
+          onSelect={(option) => {
+            if (locked.current || busy) return;
+            if (field === 'country_code') {
+              setCountryDraft(option.id);
+            } else review(option.id, option.label);
+          }}
+        />
+      </NativeSheet>
     );
   return (
-    <Modal
-      visible
-      presentationStyle="pageSheet"
-      animationType="slide"
-      onRequestClose={close}
-    >
-      <SheetContent backgroundColor={colors.pageBg}>
+    <NativeSheet visible fullScreen onClose={close} dismissible={!busy}>
+      <View style={{ flex: 1, backgroundColor: colors.pageBg }}>
         <KeyboardAvoidingView
           style={{ flex: 1 }}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              paddingHorizontal: 20,
-              paddingBottom: 16,
-            }}
-          >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Close ${label} editor`}
-              disabled={busy}
-              onPress={close}
-              style={{
-                minWidth: 44,
-                minHeight: 44,
-                justifyContent: 'center',
-                alignItems: 'center',
-              }}
-            >
-              <X size={22} color={colors.text} />
-            </Pressable>
-            <Text
-              accessibilityRole="header"
-              style={{
-                flex: 1,
-                color: colors.text,
-                textAlign: 'center',
-                fontSize: 20,
-                fontWeight: '600',
-              }}
-            >
-              {label}
-            </Text>
-            {field !== 'ui_theme_key' ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Save ${label}`}
-                disabled={busy}
-                onPress={() => review(draft)}
-                style={{ minHeight: 44, minWidth: 44, justifyContent: 'center' }}
-              >
-                <Text style={{ color: colors.teal }}>{busy ? 'Saving…' : 'Save'}</Text>
-              </Pressable>
-            ) : (
-              <View style={{ width: 44 }} />
-            )}
-          </View>
+          <SheetHeader
+            title={label}
+            onClose={close}
+            closeAccessibilityLabel={`Close ${label} editor`}
+            buttonDisabled={busy}
+            trailing={
+              field !== 'ui_theme_key' ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Save ${label}`}
+                  disabled={busy}
+                  onPress={() => review(draft)}
+                  style={{ minHeight: 44, minWidth: 44, justifyContent: 'center' }}
+                >
+                  <Text style={{ color: colors.teal, fontSize: 16, fontWeight: '600' }}>
+                    {busy ? 'Saving…' : 'Save'}
+                  </Text>
+                </Pressable>
+              ) : null
+            }
+            colors={colors}
+          />
           <ScrollView
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={profileFieldStyles(colors).content}
@@ -478,8 +444,8 @@ export function ProfileItemEditor({
             )}
           </ScrollView>
         </KeyboardAvoidingView>
-      </SheetContent>
-    </Modal>
+      </View>
+    </NativeSheet>
   );
 }
 

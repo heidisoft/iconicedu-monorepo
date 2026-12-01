@@ -447,7 +447,7 @@ describe('MessageInput', () => {
       expect(screen.queryByTestId('message-audience-toggle')).toBeNull();
     });
 
-    it('names the inherited audience on a private thread reply', () => {
+    it('hides a private thread audience behind an accessible lock tooltip', () => {
       const replyTo = {
         ids: { id: 'private-1', orgId: 'org-1' },
         core: {
@@ -467,9 +467,12 @@ describe('MessageInput', () => {
           replyTo={replyTo}
         />,
       );
-      expect(screen.getByTestId('reply-private-audience').props.children).toBe(
-        '· Private · Taylor Tutor, You',
-      );
+      expect(screen.getByTestId('reply-private-audience-lock')).toBeTruthy();
+      expect(screen.queryByText('Taylor Tutor, You')).toBeNull();
+      expect(
+        screen.getByLabelText('Private reply. Show who can see it').props
+          .accessibilityHint,
+      ).toBe('Visible to Taylor Tutor, You');
     });
   });
 

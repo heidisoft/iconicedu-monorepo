@@ -1,17 +1,16 @@
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { NativeSheet } from '@/components/sheets/native-sheet';
+import { SheetHeader } from '@/components/sheets/option-sheet';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Modal,
   View,
   Text,
   TouchableOpacity,
   StyleSheet,
   ScrollView,
   ActivityIndicator,
-  Pressable,
   Alert,
 } from 'react-native';
-import { Pin, PinOff, X } from 'lucide-react-native';
+import { Pin, PinOff } from 'lucide-react-native';
 import type { MessageVM, TextMessageVM } from '@iconicedu/shared-types';
 import { useTheme } from '@/providers/theme-provider';
 import type { AppColors } from '@/lib/theme';
@@ -74,38 +73,6 @@ export type PinnedMessagesSheetProps = {
 
 function makeStyles(C: AppColors) {
   return StyleSheet.create({
-    overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: C.modalOverlay },
-    sheet: {
-      backgroundColor: C.pageBg,
-      borderTopLeftRadius: 32,
-      borderTopRightRadius: 32,
-      maxHeight: '80%',
-      paddingBottom: 24,
-    },
-    header: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingHorizontal: 20,
-      paddingTop: 18,
-      paddingBottom: 12,
-    },
-    title: {
-      textAlign: 'center',
-      flex: 1,
-      fontSize: 18,
-      fontWeight: '700',
-      color: C.text,
-    },
-    closeBtn: {
-      minWidth: 44,
-      minHeight: 44,
-      width: 44,
-      height: 44,
-      borderRadius: 22,
-      backgroundColor: C.inputBg,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
     row: {
       flexDirection: 'row',
       gap: 12,
@@ -155,7 +122,6 @@ export function PinnedMessagesSheet({
   onJumpToMessage,
 }: PinnedMessagesSheetProps) {
   const { colors } = useTheme();
-  const popupInsets = useSafeAreaInsets();
   const s = useMemo(() => makeStyles(colors), [colors]);
   const [rows, setRows] = useState<PinnedRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -213,105 +179,75 @@ export function PinnedMessagesSheet({
   );
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
-      statusBarTranslucent
-    >
-      <Pressable
-        style={[s.overlay, { paddingTop: popupInsets.top + 16 }]}
-        onPress={onClose}
-      >
-        <Pressable
-          testID="pinned-messages-sheet-content"
-          style={[
-            s.sheet,
-            {
-              paddingBottom: 16 + popupInsets.bottom,
-              paddingLeft: popupInsets.left,
-              paddingRight: popupInsets.right,
-            },
-          ]}
-        >
-          <View style={s.header}>
-            <TouchableOpacity
-              style={s.closeBtn}
-              onPress={onClose}
-              accessibilityLabel="Close pinned messages"
-            >
-              <X size={16} color={colors.text} />
-            </TouchableOpacity>
-            <Text style={s.title}>Pinned messages</Text>
-            <View
-              style={{ width: 44 }}
-              accessibilityElementsHidden
-              importantForAccessibility="no-hide-descendants"
-            />
-          </View>
+    <NativeSheet fullScreen visible={visible} onClose={onClose}>
+      <View testID="pinned-messages-sheet-content" style={{ flex: 1 }}>
+        <SheetHeader
+          title="Pinned messages"
+          onClose={onClose}
+          closeAccessibilityLabel="Close pinned messages"
+          colors={colors}
+        />
 
-          {loading ? (
-            <View style={s.emptyState}>
-              <ActivityIndicator size="large" color={colors.teal} />
-            </View>
-          ) : rows.length === 0 ? (
-            <View style={s.emptyState}>
-              <Pin size={28} color={colors.textMuted} />
-              <Text style={s.emptyTitle}>No pinned messages</Text>
-              <Text style={s.emptyDesc}>
-                Pin important messages so everyone can find them quickly.
-              </Text>
-            </View>
-          ) : (
-            <ScrollView showsVerticalScrollIndicator={false}>
-              {rows.map((row) => {
-                const senderName = row.message.core.sender.profile.displayName;
-                const avatarColors = profileAvatarColors({ seed: senderName });
-                return (
+        {loading ? (
+          <View style={s.emptyState}>
+            <ActivityIndicator size="large" color={colors.teal} />
+          </View>
+        ) : rows.length === 0 ? (
+          <View style={s.emptyState}>
+            <Pin size={28} color={colors.textMuted} />
+            <Text style={s.emptyTitle}>No pinned messages</Text>
+            <Text style={s.emptyDesc}>
+              Pin important messages so everyone can find them quickly.
+            </Text>
+          </View>
+        ) : (
+          <ScrollView showsVerticalScrollIndicator={false}>
+            {rows.map((row) => {
+              const senderName = row.message.core.sender.profile.displayName;
+              const avatarColors = profileAvatarColors({ seed: senderName });
+              return (
+                <TouchableOpacity
+                  key={row.message.ids.id}
+                  style={s.row}
+                  activeOpacity={0.7}
+                  onPress={() => {
+                    onJumpToMessage?.(row.message.ids.id);
+                    onClose();
+                  }}
+                >
+                  <View style={[s.avatar, { backgroundColor: avatarColors.bg }]}>
+                    <Text style={[s.avatarTxt, { color: avatarColors.fg }]}>
+                      {getInitials(senderName)}
+                    </Text>
+                  </View>
+                  <View style={s.body}>
+                    <Text style={s.meta}>
+                      Pinned by {row.pinnedByName} · {formatPinnedAt(row.pinnedAt)}
+                    </Text>
+                    <Text style={s.preview} numberOfLines={2}>
+                      {getMessagePreview(row.message)}
+                    </Text>
+                  </View>
                   <TouchableOpacity
-                    key={row.message.ids.id}
-                    style={s.row}
-                    activeOpacity={0.7}
+                    style={s.unpinBtn}
+                    disabled={unpinningId === row.message.ids.id}
                     onPress={() => {
-                      onJumpToMessage?.(row.message.ids.id);
-                      onClose();
+                      void handleUnpin(row.message.ids.id);
                     }}
+                    accessibilityLabel="Unpin message"
                   >
-                    <View style={[s.avatar, { backgroundColor: avatarColors.bg }]}>
-                      <Text style={[s.avatarTxt, { color: avatarColors.fg }]}>
-                        {getInitials(senderName)}
-                      </Text>
-                    </View>
-                    <View style={s.body}>
-                      <Text style={s.meta}>
-                        Pinned by {row.pinnedByName} · {formatPinnedAt(row.pinnedAt)}
-                      </Text>
-                      <Text style={s.preview} numberOfLines={2}>
-                        {getMessagePreview(row.message)}
-                      </Text>
-                    </View>
-                    <TouchableOpacity
-                      style={s.unpinBtn}
-                      disabled={unpinningId === row.message.ids.id}
-                      onPress={() => {
-                        void handleUnpin(row.message.ids.id);
-                      }}
-                      accessibilityLabel="Unpin message"
-                    >
-                      {unpinningId === row.message.ids.id ? (
-                        <ActivityIndicator size="small" color={colors.teal} />
-                      ) : (
-                        <PinOff size={16} color={colors.teal} />
-                      )}
-                    </TouchableOpacity>
+                    {unpinningId === row.message.ids.id ? (
+                      <ActivityIndicator size="small" color={colors.teal} />
+                    ) : (
+                      <PinOff size={16} color={colors.teal} />
+                    )}
                   </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          )}
-        </Pressable>
-      </Pressable>
-    </Modal>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        )}
+      </View>
+    </NativeSheet>
   );
 }

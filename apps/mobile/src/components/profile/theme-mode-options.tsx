@@ -1,6 +1,6 @@
-import { SheetContent } from '@iconicedu/ui-native/components/sheet-content';
+import { NativeSheet } from '@/components/sheets/native-sheet';
 import React from 'react';
-import { Modal, Pressable, Text, TouchableOpacity, View } from 'react-native';
+import { Pressable, Text, TouchableOpacity, View } from 'react-native';
 import { Check, ChevronDown, X } from 'lucide-react-native';
 import { useTheme } from '@/providers/theme-provider';
 import type { ThemeMode } from '@/lib/theme';
@@ -101,13 +101,8 @@ export function ThemeModePicker({
         </View>
         <ChevronDown size={20} color={colors.textMuted} />
       </Pressable>
-      <Modal
-        visible={open}
-        presentationStyle="pageSheet"
-        animationType="slide"
-        onRequestClose={() => setOpen(false)}
-      >
-        <SheetContent backgroundColor={colors.pageBg}>
+      <NativeSheet fullScreen visible={open} onClose={() => setOpen(false)}>
+        <View style={{ flex: 1 }}>
           <View
             style={{
               flexDirection: 'row',
@@ -153,8 +148,8 @@ export function ThemeModePicker({
               setOpen(false);
             }}
           />
-        </SheetContent>
-      </Modal>
+        </View>
+      </NativeSheet>
     </>
   );
 }

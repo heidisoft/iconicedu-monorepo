@@ -1,5 +1,11 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 import { MessageItem } from '@/components/messages/message-item';
 import {
@@ -300,6 +306,21 @@ describe('MessageItem', () => {
     expect(screen.getAllByTestId('staff-name-indicator').length).toBeGreaterThan(0);
   });
 
+  it('keeps the sender name but removes role decoration when hideRole is set', () => {
+    render(
+      <MessageItem
+        message={staffMessage}
+        isOwn={false}
+        isGroupStart
+        colors={colors}
+        hideRole
+      />,
+    );
+
+    expect(screen.getByText('Staff Member')).toBeTruthy();
+    expect(screen.queryByTestId('staff-name-indicator')).toBeNull();
+  });
+
   it('hides sender name when isGroupStart is false', () => {
     render(
       <MessageItem
@@ -381,6 +402,34 @@ describe('MessageItem', () => {
     expect(screen.getByText('2')).toBeTruthy();
   });
 
+  it('hides role decoration on inline thread replies in the feed', async () => {
+    mockFetchThreadMessages.mockResolvedValueOnce([
+      {
+        ...staffMessage,
+        ids: { id: 'staff-reply-1', orgId: 'org-1' },
+        content: { text: 'Inline staff reply' },
+      } as MessageVM,
+    ]);
+
+    render(
+      <MessageItem
+        message={threadedUnreadMessage}
+        channelId="channel-1"
+        isOwn={false}
+        isGroupStart
+        colors={colors}
+        currentProfileId="viewer-1"
+        currentAccountId="acc-1"
+      />,
+    );
+
+    fireEvent.press(screen.getByText('3 replies'));
+
+    expect(await screen.findByText('Inline staff reply')).toBeTruthy();
+    expect(screen.getByText('Staff Member')).toBeTruthy();
+    expect(screen.queryByTestId('staff-name-indicator')).toBeNull();
+  });
+
   it('marks a thread as read using the screen channel id fallback when thread read state omits channelId', async () => {
     render(
       <MessageItem
@@ -404,6 +453,7 @@ describe('MessageItem', () => {
         'msg-1',
         'user-1',
         'acc-1',
+        { limit: 10 },
       );
     });
 
@@ -851,5 +901,290 @@ describe('collectNewReplyIds', () => {
       [],
     );
     expect(collectNewReplyIds({ replies: [], unreadCount: 3 })).toEqual([]);
+  });
+});
+
+describe('MessageItem inline thread comments (classic theme)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockMarkThreadReadState.mockResolvedValue(0);
+  });
+
+  const viewer = { currentProfileId: 'viewer-1', currentAccountId: 'acc-1' };
+  const thread = () => within(screen.getByTestId('thread-comments'));
+
+  it('merges consecutive replies from one person and shows the shared controls on the last of each run', async () => {
+    mockFetchThreadMessages.mockResolvedValue([
+      reply('reply-a'),
+      reply('reply-b'),
+      reply('reply-c', 'teacher-3'),
+    ]);
+    const onThreadOpen = jest.fn();
+    render(
+      <MessageItem
+        message={threadMessage(0)}
+        channelId="channel-1"
+        isOwn={false}
+        isGroupStart
+        colors={colors}
+        onThreadOpen={onThreadOpen}
+        {...viewer}
+      />,
+    );
+
+    fireEvent.press(screen.getByText('3 replies'));
+    await screen.findByText('Reply reply-c');
+
+    expect(thread().getAllByTestId('thread-comment-header')).toHaveLength(2);
+    expect(thread().getAllByTestId('thread-comment-avatar-spacer')).toHaveLength(1);
+    expect(thread().getAllByTestId('thread-comment-bubble')).toHaveLength(3);
+    // Same SocialBar controls as main-list messages, once per run.
+    expect(thread().getAllByLabelText('Add emoji reaction')).toHaveLength(2);
+    expect(thread().getAllByLabelText('Reply to thread')).toHaveLength(2);
+
+    fireEvent.press(thread().getAllByLabelText('Reply to thread')[0]!);
+    expect(onThreadOpen).toHaveBeenCalledWith(
+      expect.objectContaining({ ids: expect.objectContaining({ id: 'msg-1' }) }),
+    );
+  });
+
+  it('collapses long threads to the latest replies until expanded', async () => {
+    mockFetchThreadMessages.mockResolvedValue(
+      ['r1', 'r2', 'r3', 'r4', 'r5'].map((id, index) =>
+        reply(id, index % 2 === 0 ? 'teacher-2' : 'teacher-3'),
+      ),
+    );
+    render(
+      <MessageItem
+        message={threadMessage(0)}
+        channelId="channel-1"
+        isOwn={false}
+        isGroupStart
+        colors={colors}
+        {...viewer}
+      />,
+    );
+
+    fireEvent.press(screen.getByText('3 replies'));
+    await screen.findByText('Reply r5');
+
+    expect(screen.queryByText('Reply r2')).toBeNull();
+    expect(screen.getByText('Reply r3')).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('View 2 earlier replies'));
+    expect(screen.getByText('Reply r1')).toBeTruthy();
+    expect(screen.queryByLabelText(/^View \d+ earlier/)).toBeNull();
+  });
+
+  it('toggles a reply reaction optimistically', async () => {
+    mockFetchThreadMessages.mockResolvedValue([
+      {
+        ...reply('reply-a'),
+        social: { reactions: [{ emoji: '👍', count: 1, reactedByMe: false }] },
+      } as unknown as MessageVM,
+    ]);
+    const onReactionToggle = jest.fn();
+    render(
+      <MessageItem
+        message={threadMessage(0)}
+        channelId="channel-1"
+        isOwn={false}
+        isGroupStart
+        colors={colors}
+        onReactionToggle={onReactionToggle}
+        {...viewer}
+      />,
+    );
+
+    fireEvent.press(screen.getByText('3 replies'));
+    await screen.findByText('Reply reply-a');
+    fireEvent.press(thread().getByText('👍'));
+
+    expect(onReactionToggle).toHaveBeenCalledWith('reply-a', '👍');
+    expect(thread().getByText('2')).toBeTruthy();
+  });
+
+  it('disables reply and reaction controls in read-only threads, like the main list', async () => {
+    mockFetchThreadMessages.mockResolvedValue([reply('reply-a')]);
+    const onThreadOpen = jest.fn();
+    render(
+      <MessageItem
+        message={threadMessage(0)}
+        channelId="channel-1"
+        isOwn={false}
+        isGroupStart
+        colors={colors}
+        isReadOnly
+        onThreadOpen={onThreadOpen}
+        {...viewer}
+      />,
+    );
+
+    fireEvent.press(screen.getByText('3 replies'));
+    await screen.findByText('Reply reply-a');
+
+    expect(thread().getByLabelText('Add emoji reaction')).toBeDisabled();
+    fireEvent.press(thread().getByLabelText('Reply to thread'));
+    expect(onThreadOpen).not.toHaveBeenCalled();
+  });
+});
+
+describe('MessageItem inline thread attachment', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockMarkThreadReadState.mockResolvedValue(0);
+    mockFetchThreadMessages.mockResolvedValue([reply('reply-a')]);
+  });
+
+  it('sizes the thread like the parent bubble with a connector rule', async () => {
+    render(
+      <MessageItem
+        message={threadMessage(0)}
+        channelId="channel-1"
+        isOwn
+        isGroupStart
+        colors={colors}
+        currentProfileId="viewer-1"
+        currentAccountId="acc-1"
+      />,
+    );
+
+    fireEvent.press(screen.getByText('3 replies'));
+    await screen.findByText('Reply reply-a');
+
+    const style = StyleSheet.flatten(screen.getByTestId('inline-thread').props.style);
+    expect(style.width).toBe('85%');
+    expect(style.borderLeftWidth).toBe(2);
+  });
+});
+
+describe('MessageItem inline thread background refresh', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockMarkThreadReadState.mockResolvedValue(0);
+  });
+
+  it('keeps replies on screen while the thread refetches after an update', async () => {
+    mockFetchThreadMessages.mockResolvedValueOnce([reply('reply-a')]);
+    const { rerender } = render(
+      <MessageItem
+        message={threadMessage(0)}
+        channelId="channel-1"
+        isOwn={false}
+        isGroupStart
+        colors={colors}
+        currentProfileId="viewer-1"
+        currentAccountId="acc-1"
+      />,
+    );
+    fireEvent.press(screen.getByText('3 replies'));
+    await screen.findByText('Reply reply-a');
+
+    // A realtime event refetches messages: new thread stats, slow reply fetch.
+    mockFetchThreadMessages.mockReturnValueOnce(new Promise(() => {}));
+    const updated = threadMessage(0);
+    rerender(
+      <MessageItem
+        message={{
+          ...updated,
+          social: {
+            ...updated.social,
+            thread: {
+              ...updated.social.thread!,
+              stats: { messageCount: 4, lastReplyAt: '2025-01-15T12:00:00Z' },
+            },
+          },
+        }}
+        channelId="channel-1"
+        isOwn={false}
+        isGroupStart
+        colors={colors}
+        currentProfileId="viewer-1"
+        currentAccountId="acc-1"
+      />,
+    );
+
+    await waitFor(() => expect(mockFetchThreadMessages).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('Reply reply-a')).toBeTruthy();
+  });
+});
+
+describe('MessageItem inline thread paging', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockMarkThreadReadState.mockResolvedValue(0);
+  });
+
+  const page = (from: number, count: number) =>
+    Array.from({ length: count }, (_, index) => {
+      const n = from + index;
+      return {
+        ...reply(`r${n}`, n % 2 === 0 ? 'teacher-2' : 'teacher-3'),
+        core: {
+          ...reply(`r${n}`).core,
+          sender: reply(`r${n}`, n % 2 === 0 ? 'teacher-2' : 'teacher-3').core.sender,
+          createdAt: new Date(Date.UTC(2025, 0, 15, 10, n)).toISOString(),
+        },
+      } as unknown as MessageVM;
+    });
+
+  function threadWithCount(messageCount: number) {
+    const base = threadMessage(0);
+    return {
+      ...base,
+      social: {
+        ...base.social,
+        thread: { ...base.social.thread!, stats: { messageCount, lastReplyAt: null } },
+      },
+    } as unknown as MessageVM;
+  }
+
+  it('loads the newest page first and pages older replies in on demand', async () => {
+    // 12 replies on the server: newest 10 first, then the remaining 2.
+    mockFetchThreadMessages
+      .mockResolvedValueOnce(page(3, 10))
+      .mockResolvedValueOnce(page(1, 2));
+    render(
+      <MessageItem
+        message={threadWithCount(12)}
+        channelId="channel-1"
+        isOwn={false}
+        isGroupStart
+        colors={colors}
+        currentProfileId="viewer-1"
+        currentAccountId="acc-1"
+      />,
+    );
+
+    fireEvent.press(screen.getByText('12 replies'));
+    await screen.findByText('Reply r12');
+    expect(mockFetchThreadMessages).toHaveBeenLastCalledWith(
+      'org-1',
+      'channel-1',
+      'thread-1',
+      'msg-1',
+      'viewer-1',
+      'acc-1',
+      { limit: 10 },
+    );
+
+    // 3 of 10 shown; 7 collapsed locally + 2 still on the server.
+    fireEvent.press(screen.getByLabelText('View 9 earlier replies'));
+    expect(screen.getByText('Reply r3')).toBeTruthy();
+    expect(mockFetchThreadMessages).toHaveBeenCalledTimes(1);
+
+    // Everything loaded is visible, so the next tap pages the server.
+    fireEvent.press(screen.getByLabelText('View 2 earlier replies'));
+    await screen.findByText('Reply r1');
+    expect(mockFetchThreadMessages).toHaveBeenLastCalledWith(
+      'org-1',
+      'channel-1',
+      'thread-1',
+      'msg-1',
+      'viewer-1',
+      'acc-1',
+      { limit: 10, before: new Date(Date.UTC(2025, 0, 15, 10, 3)).toISOString() },
+    );
+    // The short page means the start of the thread was reached.
+    expect(screen.queryByTestId('thread-view-earlier')).toBeNull();
   });
 });

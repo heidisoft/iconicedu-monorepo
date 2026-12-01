@@ -1,7 +1,6 @@
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { NativeSheet } from '@/components/sheets/native-sheet';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Modal,
   View,
   Text,
   TextInput,
@@ -9,7 +8,6 @@ import {
   StyleSheet,
   FlatList,
   ActivityIndicator,
-  Pressable,
 } from 'react-native';
 import { Search, X, Filter } from 'lucide-react-native';
 import type { MessageVM } from '@iconicedu/shared-types';
@@ -255,103 +253,96 @@ export function MessageSearchSheet({
   );
 
   return (
-    <Modal
-      visible={visible}
-      transparent={false}
-      animationType="slide"
-      onRequestClose={onClose}
-    >
-      <SafeAreaProvider>
-        <SafeAreaView style={s.overlay}>
-          <View style={s.header}>
-            <TouchableOpacity
-              style={s.closeBtn}
-              onPress={onClose}
-              accessibilityLabel="Close search"
-            >
-              <X size={18} color={colors.text} />
-            </TouchableOpacity>
-            <View style={s.searchBox}>
-              <Search size={16} color={colors.textMuted} />
-              <TextInput
-                style={s.input}
-                value={query}
-                onChangeText={setQuery}
-                placeholder="Search messages"
-                placeholderTextColor={colors.textFaint}
-                autoFocus
-                accessibilityLabel="Search messages input"
-              />
-              {query.length > 0 && (
-                <TouchableOpacity
-                  onPress={() => setQuery('')}
-                  accessibilityLabel="Clear search"
-                >
-                  <X size={16} color={colors.textMuted} />
-                </TouchableOpacity>
-              )}
-            </View>
-            {senderOptions.length > 0 && (
+    <NativeSheet fullScreen visible={visible} onClose={onClose}>
+      <View style={{ flex: 1 }}>
+        <View style={s.header}>
+          <TouchableOpacity
+            style={s.closeBtn}
+            onPress={onClose}
+            accessibilityLabel="Close search"
+          >
+            <X size={18} color={colors.text} />
+          </TouchableOpacity>
+          <View style={s.searchBox}>
+            <Search size={16} color={colors.textMuted} />
+            <TextInput
+              style={s.input}
+              value={query}
+              onChangeText={setQuery}
+              placeholder="Search messages"
+              placeholderTextColor={colors.textFaint}
+              autoFocus
+              accessibilityLabel="Search messages input"
+            />
+            {query.length > 0 && (
               <TouchableOpacity
-                style={[s.filterBtn, filtersOpen && s.filterBtnActive]}
-                onPress={() => setFiltersOpen((v) => !v)}
-                accessibilityLabel="Toggle search filters"
+                onPress={() => setQuery('')}
+                accessibilityLabel="Clear search"
               >
-                <Filter size={16} color={filtersOpen ? colors.teal : colors.textMuted} />
+                <X size={16} color={colors.textMuted} />
               </TouchableOpacity>
             )}
           </View>
+          {senderOptions.length > 0 && (
+            <TouchableOpacity
+              style={[s.filterBtn, filtersOpen && s.filterBtnActive]}
+              onPress={() => setFiltersOpen((v) => !v)}
+              accessibilityLabel="Toggle search filters"
+            >
+              <Filter size={16} color={filtersOpen ? colors.teal : colors.textMuted} />
+            </TouchableOpacity>
+          )}
+        </View>
 
-          {filtersOpen && senderOptions.length > 0 && (
-            <View style={s.filterRow}>
+        {filtersOpen && senderOptions.length > 0 && (
+          <View style={s.filterRow}>
+            <TouchableOpacity
+              style={[s.chip, senderFilter === null && s.chipActive]}
+              onPress={() => setSenderFilter(null)}
+            >
+              <Text style={[s.chipText, senderFilter === null && s.chipTextActive]}>
+                Anyone
+              </Text>
+            </TouchableOpacity>
+            {senderOptions.map((opt) => (
               <TouchableOpacity
-                style={[s.chip, senderFilter === null && s.chipActive]}
-                onPress={() => setSenderFilter(null)}
+                key={opt.id}
+                style={[s.chip, senderFilter === opt.id && s.chipActive]}
+                onPress={() => setSenderFilter(opt.id)}
               >
-                <Text style={[s.chipText, senderFilter === null && s.chipTextActive]}>
-                  Anyone
+                <Text style={[s.chipText, senderFilter === opt.id && s.chipTextActive]}>
+                  {opt.name}
                 </Text>
               </TouchableOpacity>
-              {senderOptions.map((opt) => (
-                <TouchableOpacity
-                  key={opt.id}
-                  style={[s.chip, senderFilter === opt.id && s.chipActive]}
-                  onPress={() => setSenderFilter(opt.id)}
-                >
-                  <Text style={[s.chipText, senderFilter === opt.id && s.chipTextActive]}>
-                    {opt.name}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          )}
+            ))}
+          </View>
+        )}
 
-          {loading ? (
-            <View style={s.emptyState}>
-              <ActivityIndicator size="large" color={colors.teal} />
-            </View>
-          ) : query.trim().length > 0 && query.trim().length < MIN_QUERY_LENGTH ? (
-            <View style={s.emptyState}>
-              <Text style={s.emptyDesc}>Keep typing to search…</Text>
-            </View>
-          ) : searched && results.length === 0 ? (
-            <View style={s.emptyState}>
-              <Search size={28} color={colors.textMuted} />
-              <Text style={s.emptyTitle}>No results</Text>
-              <Text style={s.emptyDesc}>
-                No messages match &quot;{query.trim()}&quot; in this channel.
-              </Text>
-            </View>
-          ) : (
-            <FlatList
-              data={results}
-              keyExtractor={(item) => item.message.ids.id}
-              renderItem={renderResult}
-              keyboardShouldPersistTaps="handled"
-            />
-          )}
-        </SafeAreaView>
-      </SafeAreaProvider>
-    </Modal>
+        {loading ? (
+          <View style={s.emptyState}>
+            <ActivityIndicator size="large" color={colors.teal} />
+          </View>
+        ) : query.trim().length > 0 && query.trim().length < MIN_QUERY_LENGTH ? (
+          <View style={s.emptyState}>
+            <Text style={s.emptyDesc}>Keep typing to search…</Text>
+          </View>
+        ) : searched && results.length === 0 ? (
+          <View style={s.emptyState}>
+            <Search size={28} color={colors.textMuted} />
+            <Text style={s.emptyTitle}>No results</Text>
+            <Text style={s.emptyDesc}>
+              No messages match &quot;{query.trim()}&quot; in this channel.
+            </Text>
+          </View>
+        ) : (
+          <FlatList
+            data={results}
+            keyExtractor={(item) => item.message.ids.id}
+            renderItem={renderResult}
+            keyboardShouldPersistTaps="handled"
+          />
+        )}
+      </View>
+    </NativeSheet>
   );
 }

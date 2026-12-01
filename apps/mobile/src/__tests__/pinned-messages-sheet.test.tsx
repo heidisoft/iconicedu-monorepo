@@ -47,29 +47,34 @@ describe('PinnedMessagesSheet (issue #264 P2)', () => {
     jest.restoreAllMocks();
   });
 
-  it.each([0, 34])('keeps 16 points above a %i-point home indicator', async (bottom) => {
-    mockInsets = { top: 59, bottom, left: 12, right: 12 };
-    mockFetchPinnedMessages.mockResolvedValue([]);
-    render(
-      <PinnedMessagesSheet
-        visible
-        orgId="org-1"
-        channelId="chan-1"
-        profileId="prof-1"
-        accountId="acc-1"
-        onClose={jest.fn()}
-      />,
-    );
-    await screen.findByText('No pinned messages');
-    expect(
-      StyleSheet.flatten(screen.getByTestId('pinned-messages-sheet-content').props.style),
-    ).toMatchObject({ paddingBottom: bottom + 16, paddingLeft: 12, paddingRight: 12 });
-    const close = screen.getByLabelText('Close pinned messages');
-    expect(StyleSheet.flatten(close.props.style)).toMatchObject({
-      minWidth: 44,
-      minHeight: 44,
-    });
-  });
+  it.each([0, 34])(
+    'delegates the %i-point home indicator to the native host',
+    async (bottom) => {
+      mockInsets = { top: 59, bottom, left: 12, right: 12 };
+      mockFetchPinnedMessages.mockResolvedValue([]);
+      render(
+        <PinnedMessagesSheet
+          visible
+          orgId="org-1"
+          channelId="chan-1"
+          profileId="prof-1"
+          accountId="acc-1"
+          onClose={jest.fn()}
+        />,
+      );
+      await screen.findByText('No pinned messages');
+      expect(
+        StyleSheet.flatten(
+          screen.getByTestId('pinned-messages-sheet-content').props.style,
+        ),
+      ).toMatchObject({ flex: 1 });
+      const close = screen.getByLabelText('Close pinned messages');
+      expect(StyleSheet.flatten(close.props.style)).toMatchObject({
+        minWidth: 44,
+        minHeight: 44,
+      });
+    },
+  );
 
   it('loads and renders pinned messages with who pinned them and when', async () => {
     mockFetchPinnedMessages.mockResolvedValue([
