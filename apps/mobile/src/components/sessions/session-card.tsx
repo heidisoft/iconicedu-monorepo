@@ -1,4 +1,5 @@
 import { openLiveSession } from '@/lib/messages/open-live-session';
+import { JoinButtonIcon } from '@/components/messages/join-button-icon';
 import { LiveSessionJoinDialog } from '@/components/messages/live-session-join-dialog';
 import React, { useCallback, useMemo, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, type ViewStyle } from 'react-native';
@@ -500,25 +501,44 @@ export function SessionCard({
               style={[
                 s.joinBtn,
                 {
-                  backgroundColor: joinIsActive ? colors.action : colors.inputBg,
-                  borderColor: joinIsActive ? colors.action : colors.border,
-                  opacity: joinIsActive ? 1 : 0.6,
+                  // While the link is being fetched the button keeps its
+                  // colour and shows a spinner, rather than looking disabled.
+                  backgroundColor:
+                    joinIsActive || isResolvingJoin ? colors.action : colors.inputBg,
+                  borderColor:
+                    joinIsActive || isResolvingJoin ? colors.action : colors.border,
+                  opacity: joinIsActive || isResolvingJoin ? 1 : 0.6,
                 },
               ]}
               onPress={handleJoin}
               disabled={!joinIsActive}
               activeOpacity={0.7}
-              accessibilityLabel={isLive ? 'Join live session' : 'Join session'}
+              accessibilityLabel={
+                isResolvingJoin
+                  ? 'Joining live session'
+                  : isLive
+                    ? 'Join live session'
+                    : 'Join session'
+              }
+              accessibilityState={{ busy: isResolvingJoin, disabled: !joinIsActive }}
             >
-              <Video
+              <JoinButtonIcon
+                loading={isResolvingJoin}
                 size={11}
-                color={joinIsActive ? colors.actionForeground : colors.textMuted}
+                color={
+                  joinIsActive || isResolvingJoin
+                    ? colors.actionForeground
+                    : colors.textMuted
+                }
               />
               <Text
                 style={[
                   s.joinBtnTxt,
                   {
-                    color: joinIsActive ? colors.actionForeground : colors.textMuted,
+                    color:
+                      joinIsActive || isResolvingJoin
+                        ? colors.actionForeground
+                        : colors.textMuted,
                   },
                 ]}
               >

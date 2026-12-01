@@ -127,6 +127,54 @@ describe('LiveSessionsService.joinLiveSession', () => {
     },
   );
 
+  it('reuses the guard-verified auth user instead of calling Supabase Auth again', async () => {
+    loadAndAuthorizeProfileMock.mockResolvedValue({
+      profile: { id: 'profile-1', account_id: 'account-1', org_id: 'org-1' } as never,
+      account: { id: 'account-1', org_id: 'org-1' },
+    });
+    createOrJoinLiveSessionMock.mockResolvedValue({
+      sessionId: 'session-1',
+      joinPath: '/live/session-1',
+      status: 'live',
+      created: false,
+      provider: 'zoom',
+    });
+    const getUser = jest.fn();
+    createSupabaseSessionClientMock.mockReturnValue({ auth: { getUser } } as never);
+
+    await new LiveSessionsService().joinLiveSession(
+      'token-1',
+      'channel-1',
+      input,
+      'verified-auth-user',
+    );
+
+    expect(getUser).not.toHaveBeenCalled();
+    expect(createOrJoinLiveSessionMock.mock.calls[0][0].actor.authUserId).toBe(
+      'verified-auth-user',
+    );
+  });
+
+  it('falls back to Supabase Auth when no verified user id is passed', async () => {
+    loadAndAuthorizeProfileMock.mockResolvedValue({
+      profile: { id: 'profile-1', account_id: 'account-1', org_id: 'org-1' } as never,
+      account: { id: 'account-1', org_id: 'org-1' },
+    });
+    createOrJoinLiveSessionMock.mockResolvedValue({
+      sessionId: 'session-1',
+      joinPath: '/live/session-1',
+      status: 'live',
+      created: false,
+      provider: 'zoom',
+    });
+
+    await new LiveSessionsService().joinLiveSession('token-1', 'channel-1', input);
+
+    expect(createOrJoinLiveSessionMock.mock.calls[0][0].actor.authUserId).toBe(
+      'auth-user-1',
+    );
+  });
+
   it('joins a live session once the acting profile is authorized', async () => {
     loadAndAuthorizeProfileMock.mockResolvedValue({
       profile: { id: 'profile-1', account_id: 'account-1', org_id: 'org-1' } as never,

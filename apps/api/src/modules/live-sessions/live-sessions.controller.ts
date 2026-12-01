@@ -22,6 +22,7 @@ export class LiveSessionsController {
       extractBearerToken(req.headers.authorization),
       channelId,
       parseJoinLiveSessionDto(body),
+      req.user.id,
     );
   }
 }

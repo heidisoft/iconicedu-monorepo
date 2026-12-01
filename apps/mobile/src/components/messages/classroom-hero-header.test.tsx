@@ -4,8 +4,8 @@ jest.mock('@/lib/messages/open-live-session', () => ({
 }));
 
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react-native';
-import { Text } from 'react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { Text, StyleSheet } from 'react-native';
 import {
   ClassroomHeroHeader,
   summarizeClassroomRoles,
@@ -225,5 +225,52 @@ describe('classroom hero helpers', () => {
     expect(classroomHeaderTint('nope', { isDark: false, pageBg: '#fff' })).toEqual(
       classroomHeaderTint('emerald', { isDark: false, pageBg: '#fff' }),
     );
+  });
+});
+
+describe('ClassroomHeroHeader join loading state', () => {
+  it('swaps the camera icon for a same-size spinner while the join link is fetched', async () => {
+    let resolveJoin: (value: { href: string }) => void = () => {};
+    const onResolveJoinHref = jest.fn(
+      () =>
+        new Promise<{ href: string }>((resolve) => {
+          resolveJoin = resolve;
+        }),
+    );
+    render(
+      <ClassroomHeroHeader
+        title="Algebra"
+        themeKey="teal"
+        onBack={jest.fn()}
+        onResolveJoinHref={onResolveJoinHref}
+        onMore={jest.fn()}
+      />,
+    );
+
+    fireEvent.press(screen.getByLabelText('Join live session'));
+
+    const busyButton = await screen.findByLabelText('Joining live session');
+    // The button keeps its text and size; only the icon becomes a spinner.
+    expect(screen.queryByText('Joining…')).toBeNull();
+    expect(screen.getAllByText('Join').length).toBeGreaterThan(0);
+    expect(screen.getByTestId('join-loading')).toBeTruthy();
+    expect(
+      StyleSheet.flatten(screen.getByTestId('join-icon-slot').props.style),
+    ).toMatchObject({
+      width: 15,
+      height: 15,
+    });
+    expect(busyButton.props.accessibilityState).toMatchObject({
+      busy: true,
+      disabled: true,
+    });
+
+    // A second tap while waiting doesn't start another join.
+    fireEvent.press(busyButton);
+    expect(onResolveJoinHref).toHaveBeenCalledTimes(1);
+
+    await act(async () => resolveJoin({ href: '/live-sessions/session-1' }));
+    expect(await screen.findByLabelText('Join live session')).toBeTruthy();
+    expect(screen.queryByTestId('join-loading')).toBeNull();
   });
 });

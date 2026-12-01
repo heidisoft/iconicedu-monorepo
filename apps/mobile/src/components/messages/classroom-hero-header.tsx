@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { JoinButtonIcon } from '@/components/messages/join-button-icon';
 import Animated, {
   runOnJS,
   useAnimatedReaction,
@@ -12,7 +13,7 @@ import {
   type LayoutChangeEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronDown, ChevronLeft, MoreVertical, Video } from 'lucide-react-native';
+import { ChevronDown, ChevronLeft, MoreVertical } from 'lucide-react-native';
 import { useTheme } from '@/providers/theme-provider';
 import { ChannelTopicIconBadge } from '@/lib/learning-space-icons';
 import { classroomHeaderTint } from '@/lib/classroom-theme-colors';
@@ -450,17 +451,20 @@ export function ClassroomHeroHeader({
 
           {canJoin ? (
             <TouchableOpacity
-              style={[
-                styles.joinPill,
-                { backgroundColor: colors.action },
-                isResolvingJoin && { opacity: 0.6 },
-              ]}
+              style={[styles.joinPill, { backgroundColor: colors.action }]}
               onPress={handleJoinPress}
               disabled={isResolvingJoin}
               activeOpacity={0.85}
-              accessibilityLabel="Join live session"
+              accessibilityLabel={
+                isResolvingJoin ? 'Joining live session' : 'Join live session'
+              }
+              accessibilityState={{ busy: isResolvingJoin, disabled: isResolvingJoin }}
             >
-              <Video size={15} color={colors.actionForeground} />
+              <JoinButtonIcon
+                loading={isResolvingJoin}
+                size={15}
+                color={colors.actionForeground}
+              />
               <Text style={[styles.joinPillTxt, { color: colors.actionForeground }]}>
                 Join
               </Text>

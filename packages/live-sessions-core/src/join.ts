@@ -453,27 +453,36 @@ export async function createOrJoinLiveSession(input: {
   const account = input.actor.account;
   const profile = input.actor.profile;
 
-  const channelResponse = await getChannelSummary(
-    input.serviceSupabase,
-    account.org_id,
-    input.channelId,
-  );
+  // Join sits on the critical path of someone waiting on a button, so
+  // independent reads run together. They are reads only: nothing is written or
+  // returned until membership and the classroom checks below have passed.
+  // (getChannelSummary filters by account.org_id, so channel.org_id equals it.)
+  const [channelResponse, authorizedProfileIds] = await Promise.all([
+    getChannelSummary(input.serviceSupabase, account.org_id, input.channelId),
+    resolveAuthorizedLiveSessionProfileIds({
+      supabase: input.serviceSupabase,
+      orgId: account.org_id,
+      profile,
+    }),
+  ]);
   if (!channelResponse.data) {
     throw new Error('Channel not found');
   }
   const channel = channelResponse.data;
 
-  const authorizedProfileIds = await resolveAuthorizedLiveSessionProfileIds({
-    supabase: input.serviceSupabase,
-    orgId: channel.org_id,
-    profile,
-  });
-  const hasMembership = await verifyChannelMembership(
-    input.serviceSupabase,
-    channel.org_id,
-    channel.id,
-    authorizedProfileIds,
-  );
+  const [hasMembership, scope] = await Promise.all([
+    verifyChannelMembership(
+      input.serviceSupabase,
+      channel.org_id,
+      channel.id,
+      authorizedProfileIds,
+    ),
+    resolveChannelLiveSessionScope({
+      supabase: input.serviceSupabase,
+      orgId: channel.org_id,
+      channelId: channel.id,
+    }),
+  ]);
   if (!hasMembership) {
     throw new Error('Unauthorized');
   }
@@ -483,27 +492,19 @@ export async function createOrJoinLiveSession(input: {
     throw new Error('Live sessions are not enabled for this channel');
   }
 
-  const scope = await resolveChannelLiveSessionScope({
-    supabase: input.serviceSupabase,
-    orgId: channel.org_id,
-    channelId: channel.id,
-  });
   const learningSpaceId =
     channel.primary_entity_id ??
     (scope.schedule?.source.kind === 'class_session'
       ? scope.schedule.source.learningSpaceId
       : null);
-  await assertLearningSpaceIsActionable({
-    supabase: input.serviceSupabase,
-    orgId: channel.org_id,
-    learningSpaceId,
-  });
-
-  const activeSessionResponse = await getActiveLiveSession(
-    input.serviceSupabase,
-    channel.org_id,
-    scope.scopeKey,
-  );
+  const [, activeSessionResponse] = await Promise.all([
+    assertLearningSpaceIsActionable({
+      supabase: input.serviceSupabase,
+      orgId: channel.org_id,
+      learningSpaceId,
+    }),
+    getActiveLiveSession(input.serviceSupabase, channel.org_id, scope.scopeKey),
+  ]);
   if (activeSessionResponse.error) {
     throw new Error(activeSessionResponse.error.message);
   }

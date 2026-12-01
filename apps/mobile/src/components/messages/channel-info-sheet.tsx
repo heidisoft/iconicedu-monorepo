@@ -1,4 +1,5 @@
 import { openLiveSession } from '@/lib/messages/open-live-session';
+import { JoinButtonIcon } from '@/components/messages/join-button-icon';
 import { LiveSessionJoinDialog } from '@/components/messages/live-session-join-dialog';
 import React, { useMemo, useState, useEffect, useCallback } from 'react';
 import {
@@ -23,7 +24,6 @@ import {
   Download,
   File,
   MessageCircle,
-  Video,
   Pin,
   Search,
   CalendarClock,
@@ -1295,15 +1295,22 @@ export function ChannelInfoSheet({
     [],
   );
 
+  const [isJoining, setIsJoining] = useState(false);
   const handleJoinPress = useCallback(
     (closeSheet?: () => void) => {
       if (!liveJoinUrl && !(liveSessionEnabled && channelId)) return;
+      if (isJoining) return;
       onJoinPress?.();
 
       if (joinTransitionTimeoutRef.current) {
         clearTimeout(joinTransitionTimeoutRef.current);
       }
-      const openJoinTarget = async () => {
+      // Start the request straight away and keep the sheet open with a
+      // spinner on its Join button until the link is ready — previously the sheet
+      // closed first and the request only began after the close delay, so
+      // people waited on a blank screen with no sign anything was happening.
+      setIsJoining(true);
+      void (async () => {
         // Precedence matches web's header pill: prefer the server join
         // handler (creates/reuses the live session and records attendance)
         // over the static channel-level link, used only as a fallback.
@@ -1321,29 +1328,38 @@ export function ChannelInfoSheet({
           }
         }
         joinHref ??= liveJoinUrl ?? null;
-        if (!joinHref) return;
+        setIsJoining(false);
 
-        if (isExternalJoinHref(joinHref)) {
-          setExternalJoinTarget({
-            joinHref,
-            passcode,
-            providerLabel: resolveExternalJoinProviderLabel(joinHref, providerHint),
-          });
-          return;
+        closeSheet?.();
+        if (!closeSheet) {
+          onClose();
         }
-        void openLiveSession(joinHref);
-      };
-
-      closeSheet?.();
-      if (!closeSheet) {
-        onClose();
-      }
-      joinTransitionTimeoutRef.current = setTimeout(() => {
-        joinTransitionTimeoutRef.current = null;
-        void openJoinTarget();
-      }, JOIN_AFTER_CLOSE_DELAY_MS);
+        if (!joinHref) return;
+        const target = joinHref;
+        // iOS can't present the next screen until this sheet has animated away.
+        joinTransitionTimeoutRef.current = setTimeout(() => {
+          joinTransitionTimeoutRef.current = null;
+          if (isExternalJoinHref(target)) {
+            setExternalJoinTarget({
+              joinHref: target,
+              passcode,
+              providerLabel: resolveExternalJoinProviderLabel(target, providerHint),
+            });
+            return;
+          }
+          void openLiveSession(target);
+        }, JOIN_AFTER_CLOSE_DELAY_MS);
+      })();
     },
-    [channelId, joinLiveSession, liveJoinUrl, liveSessionEnabled, onClose, onJoinPress],
+    [
+      channelId,
+      isJoining,
+      joinLiveSession,
+      liveJoinUrl,
+      liveSessionEnabled,
+      onClose,
+      onJoinPress,
+    ],
   );
 
   const handleOpenJoinHref = useCallback((joinHref: string) => {
@@ -1655,11 +1671,15 @@ export function ChannelInfoSheet({
                 <TouchableOpacity
                   style={s.heroJoinButton}
                   onPress={() => handleJoinPress(onClose)}
+                  disabled={isJoining}
                   activeOpacity={0.85}
                   accessibilityRole="button"
-                  accessibilityLabel="Join live session"
+                  accessibilityLabel={
+                    isJoining ? 'Joining live session' : 'Join live session'
+                  }
+                  accessibilityState={{ busy: isJoining, disabled: isJoining }}
                 >
-                  <Video size={14} color={colors.teal} />
+                  <JoinButtonIcon loading={isJoining} size={14} color={colors.teal} />
                   <Text style={s.heroJoinButtonText}>Join</Text>
                 </TouchableOpacity>
               )}
