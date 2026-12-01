@@ -149,6 +149,21 @@ describe.each([
     expect(within(rows[1]!).getByText('and this')).toBeTruthy();
   });
 
+  it('keeps hostile text inert: no HTML, no non-http links', () => {
+    const hostile =
+      'Hi <b>there</b>\n- <script>alert(1)</script>\n- javascript:alert(1)\n- [x](javascript:alert(1))\n- https://example.com/ok';
+    const view = renderText(hostile);
+    const text = renderedText(view.toJSON());
+    expect(text).toContain('<script>alert(1)</script>');
+    expect(text).toContain('javascript:alert(1)');
+    expect(text.join('')).toContain('Hi <b>there</b>');
+    const links = view.UNSAFE_root.findAll(
+      (node) => node.props?.accessibilityRole === 'link' && typeof node.type === 'string',
+    );
+    const linkTexts = links.map((link) => renderedText(link.props.children).join(''));
+    expect(linkTexts).toEqual(['https://example.com/ok']);
+  });
+
   it('leaves everyday text that only looks list-like alone', () => {
     const view = renderText('It was -5 today\n*so* cold');
     expect(renderedText(view.toJSON())).not.toContain('•');

@@ -1098,7 +1098,6 @@ export default function ChannelConversationScreen() {
             onCancelEdit={handleCancelEdit}
             enableMentions={enableMobileMessageComposerParity}
             mentionCandidates={mentionCandidates}
-            enableFormatting={enableMobileMessageComposerParity}
             enableSendReliability={enableMessageSendReliability}
             audienceParticipants={canChooseMessageAudience ? channelMembers : undefined}
             currentProfileKind={profileKind}

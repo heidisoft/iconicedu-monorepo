@@ -68,9 +68,6 @@ vi.mock('@iconicedu/web/flags', () => ({
   enableNotificationConversationControls: {
     run: (...args: unknown[]) => enableP1MessagingFlagRunMock(...args),
   },
-  enableMessageListFormatting: {
-    run: (...args: unknown[]) => enableP1MessagingFlagRunMock(...args),
-  },
   enableMessageSendReliability: {
     run: (...args: unknown[]) => enableMessageSendReliabilityRunMock(...args),
   },

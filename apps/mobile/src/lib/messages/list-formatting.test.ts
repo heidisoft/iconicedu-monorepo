@@ -1,5 +1,4 @@
 import {
-  applyListPrefixToSelection,
   messageTextHasListLines,
   parseMessageLines,
 } from '@/lib/messages/list-formatting';
@@ -39,41 +38,6 @@ describe('messageTextHasListLines', () => {
   it('is true when any line is a bullet or numbered line', () => {
     expect(messageTextHasListLines('notes\n- a bullet')).toBe(true);
     expect(messageTextHasListLines('1. first')).toBe(true);
-  });
-});
-
-describe('applyListPrefixToSelection', () => {
-  it('prefixes a single line with a bullet marker', () => {
-    const result = applyListPrefixToSelection('milk', 0, 4, 'bullet');
-    expect(result.text).toBe('- milk');
-    expect(result.cursor).toBe(result.text.length);
-  });
-
-  it('prefixes multiple selected lines with incrementing numbers', () => {
-    const text = 'first\nsecond\nthird';
-    const result = applyListPrefixToSelection(text, 0, text.length, 'numbered');
-    expect(result.text).toBe('1. first\n2. second\n3. third');
-  });
-
-  it('only prefixes the lines touched by the selection, leaving others untouched', () => {
-    const text = 'keep me\nsecond\nthird\nkeep me too';
-    // Selection sits entirely inside "second\nthird"
-    const start = text.indexOf('second');
-    const end = text.indexOf('third') + 'third'.length;
-    const result = applyListPrefixToSelection(text, start, end, 'bullet');
-    expect(result.text).toBe('keep me\n- second\n- third\nkeep me too');
-  });
-
-  it('starts numbering fresh at 1 for each new selection', () => {
-    const text = 'a\nb';
-    const result = applyListPrefixToSelection(text, 0, text.length, 'numbered');
-    expect(result.text).toBe('1. a\n2. b');
-  });
-
-  it('handles an empty draft by inserting a ready-to-type marker', () => {
-    const result = applyListPrefixToSelection('', 0, 0, 'bullet');
-    expect(result.text).toBe('- ');
-    expect(result.cursor).toBe(2);
   });
 });
 

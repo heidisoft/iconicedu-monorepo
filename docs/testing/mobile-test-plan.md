@@ -127,7 +127,9 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 - [ ] Lesson/homework/event/session-booking attachment cards display
 - [ ] Scroll-to-bottom button appears when scrolled up
 - [ ] Pull-to-refresh loads older messages
-- [ ] Typed lists render as lists in DMs, channels and classrooms (classic and feed): lines starting with `- `, `* `, `• `, `– `, `1. ` or `1) ` (also indented up to three spaces, or pasted with non-breaking spaces or Windows line breaks) show a marker and indent; a list straight after a sentence and the paragraphs after it keep their line breaks; text like `-5 degrees`, `*bold*` or `2024. …` stays plain; the same message reads the same on web with list formatting on, and keeps its line breaks with it off
+- [ ] Typed lists render as lists in DMs, channels and classrooms (classic and feed), with no flag: lines starting with `- `, `* `, `• `, `– `, `1. ` or `1) ` (also indented up to three spaces, or pasted with non-breaking spaces or Windows line breaks) show the marker **and the item text beside it**; a list straight after a sentence and the paragraphs after it keep their line breaks; text like `-5 degrees`, `*bold*` or `2024. …` is not read as a list; the same message reads the same on web
+- [ ] The composer has no bold, italic or list buttons; whatever is typed (lists, `**bold**`, `*italic*`, links) is sent as written and displayed formatted
+- [ ] Hostile text stays inert: `<b>hi</b>`, `<script>…</script>`, `javascript:alert(1)` and `[x](javascript:…)` show as plain text (never as HTML or a tappable link); only `http(s)://` and `www.` links are tappable, and unfamiliar sites ask before opening
 
 ### 5.2 Sending Messages
 

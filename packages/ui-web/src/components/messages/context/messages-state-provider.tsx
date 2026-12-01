@@ -52,7 +52,6 @@ interface MessagesStateContextValue {
   /** Read-only staff view of private messages the viewer is not part of. */
   enableStaffMessageReview: boolean;
   enableNotificationConversationControls: boolean;
-  enableMessageListFormatting: boolean;
   replyTarget: MessageReplyReferenceVM | null;
   startReplyTo: (message: MessageVM) => void;
   clearReplyTo: () => void;
@@ -175,7 +174,6 @@ export function MessagesStateProvider({
   enableMessageMarkUnread = false,
   enableMessageReplyReference = false,
   enableNotificationConversationControls = false,
-  enableMessageListFormatting = false,
   enableMessageSendReliability = false,
   enableStaffMessageReview = false,
   children,
@@ -191,7 +189,6 @@ export function MessagesStateProvider({
   enableMessageMarkUnread?: boolean;
   enableMessageReplyReference?: boolean;
   enableNotificationConversationControls?: boolean;
-  enableMessageListFormatting?: boolean;
   enableMessageSendReliability?: boolean;
   enableStaffMessageReview?: boolean;
   children: React.ReactNode;
@@ -369,7 +366,6 @@ export function MessagesStateProvider({
       enableMessageReplyReference,
       enableStaffMessageReview,
       enableNotificationConversationControls,
-      enableMessageListFormatting,
       replyTarget,
       startReplyTo,
       clearReplyTo,
@@ -423,7 +419,6 @@ export function MessagesStateProvider({
       enableMessageReplyReference,
       enableStaffMessageReview,
       enableNotificationConversationControls,
-      enableMessageListFormatting,
       replyTarget,
       startReplyTo,
       clearReplyTo,

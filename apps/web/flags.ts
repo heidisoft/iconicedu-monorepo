@@ -244,23 +244,6 @@ export const enableNotificationConversationControls = flag<
   },
 });
 
-export const enableMessageListFormatting = flag<boolean, { profileId?: string | null }>({
-  key: platformFeatureFlagKeys.enableMessageListFormatting,
-  description:
-    'Enables bullet/numbered list composer toolbar buttons and rendering of list-formatted messages.',
-  options: [
-    { label: 'Off', value: false },
-    { label: 'On', value: true },
-  ],
-  defaultValue: false,
-  async decide({ entities }) {
-    return evaluateWebBooleanFlag({
-      flagKey: platformFeatureFlagKeys.enableMessageListFormatting,
-      profileId: entities?.profileId,
-    });
-  },
-});
-
 export const enableMobileMessageComposerParity = flag<
   boolean,
   { profileId?: string | null }
@@ -367,7 +350,6 @@ export const webFlags = {
   enableMessageMarkUnread,
   enableMessageReplyReference,
   enableNotificationConversationControls,
-  enableMessageListFormatting,
   enableMobileAppleSignIn,
   enableMobileGoogleSignIn,
   enableMobileMessageComposerParity,

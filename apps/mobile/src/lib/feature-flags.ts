@@ -69,12 +69,6 @@ export function getLocalMobileFeatureFlagFallback(key: MobileFeatureFlagKey): bo
     );
   }
 
-  if (key === mobileFeatureFlagKeys.enableMessageListFormatting) {
-    return parseBooleanFeatureFlag(
-      process.env.EXPO_PUBLIC_ENABLE_MESSAGE_LIST_FORMATTING,
-    );
-  }
-
   if (key === mobileFeatureFlagKeys.enableMobileMessageComposerParity) {
     return parseBooleanFeatureFlag(
       process.env.EXPO_PUBLIC_ENABLE_MOBILE_MESSAGE_COMPOSER_PARITY,

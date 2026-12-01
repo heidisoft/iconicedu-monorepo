@@ -260,37 +260,11 @@ describe('MessageInput — mentions (enableMobileMessageComposerParity)', () => 
   });
 });
 
-describe('MessageInput — bold/italic formatting (enableMobileMessageComposerParity)', () => {
-  it('does not render the formatting toolbar when enableFormatting is false', () => {
-    render(<MessageInput onSend={jest.fn()} enableFormatting={false} />);
+describe('MessageInput — no bold/italic toolbar', () => {
+  it('never shows formatting buttons; people type **bold** or *italic* themselves', () => {
+    render(<MessageInput onSend={jest.fn()} />);
     expect(screen.queryByLabelText('Bold')).toBeNull();
     expect(screen.queryByLabelText('Italic')).toBeNull();
-  });
-
-  it('wraps the selected text in ** when Bold is pressed', () => {
-    render(<MessageInput onSend={jest.fn()} enableFormatting />);
-    const input = screen.getByLabelText('Message input');
-    fireEvent.changeText(input, 'Hello world');
-    fireEvent(input, 'selectionChange', {
-      nativeEvent: { selection: { start: 6, end: 11 } },
-    });
-
-    fireEvent.press(screen.getByLabelText('Bold'));
-
-    expect(screen.getByLabelText('Message input').props.value).toBe('Hello **world**');
-  });
-
-  it('wraps at the caret with * when Italic is pressed and nothing is selected', () => {
-    render(<MessageInput onSend={jest.fn()} enableFormatting />);
-    const input = screen.getByLabelText('Message input');
-    fireEvent.changeText(input, 'Hello');
-    fireEvent(input, 'selectionChange', {
-      nativeEvent: { selection: { start: 5, end: 5 } },
-    });
-
-    fireEvent.press(screen.getByLabelText('Italic'));
-
-    expect(screen.getByLabelText('Message input').props.value).toBe('Hello**');
   });
 });
 

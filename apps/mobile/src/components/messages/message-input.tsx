@@ -33,11 +33,7 @@ import {
   Pause,
   Sparkles,
   Clock,
-  List,
-  ListOrdered,
   ExternalLink,
-  Bold,
-  Italic,
   Check,
   X,
 } from 'lucide-react-native';
@@ -46,13 +42,8 @@ import { useAiAssistEligibility } from '@/hooks/use-ai-assist-eligibility';
 import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import { fetchLinkPreview, type LinkPreviewMetadata } from '@/lib/api/queries';
 import { findFirstMessageLink } from '@/lib/messages/link-opening';
-import { applyListPrefixToSelection } from '@/lib/messages/list-formatting';
 import { useMessageDraft, type MessageDraftScope } from '@/hooks/use-message-draft';
 import { generateClientMessageId } from '@/lib/messages/client-message-id';
-import {
-  applyInlineFormat,
-  type TextSelection,
-} from '@/lib/messages/message-input-formatting';
 import {
   disambiguateMentionCandidateLabels,
   extractMentionsFromMessageText,
@@ -108,6 +99,9 @@ const MAX_INPUT_HEIGHT = 120;
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 /** Extra data attached to a send when mentions/send-reliability are enabled. */
+/** Caret / selection in the composer, as RN's TextInput reports it. */
+type TextSelection = { start: number; end: number };
+
 export type MessageSendMeta = {
   mentions?: MessageMentionVM[];
   /** Present when enableSendReliability is on — reuse it verbatim on retry. */
@@ -186,9 +180,6 @@ type MessageInputProps = {
   enableMentions?: boolean;
   /** Channel/DM participants eligible to be @mentioned (current user already excluded). */
   mentionCandidates?: MentionCandidate[];
-
-  // ── Bold/italic formatting authoring (capability #6) — gate with enableMobileMessageComposerParity ──
-  enableFormatting?: boolean;
 
   // ── Send-failure recovery (capability #2) — gate with enableMessageSendReliability ──
   /** When true, onSend receives a fresh clientMessageId in `meta` on every attempt. */
@@ -296,18 +287,6 @@ function makeStyles(C: AppColors, bottomInset: number, keyboardVisible: boolean)
       fontSize: 11,
       color: C.textFaint,
       marginTop: 2,
-    },
-
-    // List-formatting toolbar buttons — small squares next to the "+" button
-    listFormatBtn: {
-      width: 32,
-      height: 32,
-      borderRadius: 16,
-      backgroundColor: C.card,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: C.border,
-      alignItems: 'center',
-      justifyContent: 'center',
     },
 
     // Attachment preview strip (sits above the bar, same pattern as reply preview)
@@ -561,25 +540,6 @@ function makeStyles(C: AppColors, bottomInset: number, keyboardVisible: boolean)
     },
     editBannerTxt: { fontSize: 12, fontWeight: '600', color: C.teal },
 
-    // Formatting toolbar (Bold / Italic)
-    formattingToolbar: {
-      flexDirection: 'row',
-      gap: 8,
-      paddingHorizontal: 12,
-      paddingTop: 6,
-      backgroundColor: C.bg,
-    },
-    formattingBtn: {
-      width: 32,
-      height: 32,
-      borderRadius: 16,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: C.card,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: C.border,
-    },
-
     // Mention suggestions list — sits directly above the input bar
     mentionList: {
       maxHeight: 200,
@@ -636,7 +596,6 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   onCancelEdit,
   enableMentions = false,
   mentionCandidates: allMentionCandidates = [],
-  enableFormatting = false,
   enableSendReliability = false,
   audienceParticipants = [],
   currentProfileKind,
@@ -694,9 +653,6 @@ export const MessageInput: React.FC<MessageInputProps> = ({
 
   const enableMobileLinkPreviews = useMobileFeatureFlag(
     mobileFeatureFlagKeys.enableMobileLinkPreviews,
-  );
-  const enableMessageListFormatting = useMobileFeatureFlag(
-    mobileFeatureFlagKeys.enableMessageListFormatting,
   );
 
   // ── Link preview (composer-time only — capability #11) ───────────────────
@@ -777,27 +733,6 @@ export const MessageInput: React.FC<MessageInputProps> = ({
     linkPreviewUrl !== dismissedLinkPreviewUrl &&
     (linkPreviewLoading || !!linkPreviewData);
 
-  // ── List formatting toolbar (bullet / numbered — capability #13) ─────────
-  const handleApplyListFormat = useCallback(
-    (kind: 'bullet' | 'numbered') => {
-      const { text: nextText, cursor } = applyListPrefixToSelection(
-        text,
-        selection.start,
-        selection.end,
-        kind,
-      );
-      setText(nextText);
-      onTypingChange?.();
-      requestAnimationFrame(() => {
-        inputRef.current?.setNativeProps?.({
-          selection: { start: cursor, end: cursor },
-        });
-      });
-      setSelection({ start: cursor, end: cursor });
-    },
-    [text, selection, onTypingChange],
-  );
-
   const isEditing = !!editingMessage;
 
   // ── Automatic drafts ──────────────────────────────────────────────────────
@@ -868,22 +803,6 @@ export const MessageInput: React.FC<MessageInputProps> = ({
       });
     },
     [mentionState, text],
-  );
-
-  // ── Bold / italic formatting toolbar ─────────────────────────────────────
-  const applyFormatting = useCallback(
-    (wrapper: '**' | '*') => {
-      const result = applyInlineFormat(text, selection, wrapper);
-      setText(result.nextValue);
-      setSelection(result.selection);
-      requestAnimationFrame(() => {
-        inputRef.current?.setNativeProps({ selection: result.selection });
-      });
-      if (enableDrafts && !isEditing) {
-        draft.notifyContentChanged(result.nextValue);
-      }
-    },
-    [text, selection, enableDrafts, isEditing, draft],
   );
 
   // Auto-focus the input whenever a reply target is set
@@ -1605,30 +1524,6 @@ export const MessageInput: React.FC<MessageInputProps> = ({
         </View>
       )}
 
-      {/* Bold / italic formatting toolbar */}
-      {enableFormatting && (
-        <View style={s.formattingToolbar}>
-          <TouchableOpacity
-            style={s.formattingBtn}
-            onPress={() => applyFormatting('**')}
-            activeOpacity={0.7}
-            accessibilityLabel="Bold"
-            accessibilityRole="button"
-          >
-            <Bold size={16} color={colors.text} />
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={s.formattingBtn}
-            onPress={() => applyFormatting('*')}
-            activeOpacity={0.7}
-            accessibilityLabel="Italic"
-            accessibilityRole="button"
-          >
-            <Italic size={16} color={colors.text} />
-          </TouchableOpacity>
-        </View>
-      )}
-
       {/* Mention autocomplete suggestions */}
       {enableMentions && mentionState && mentionSuggestions.length > 0 && (
         <ScrollView style={s.mentionList} keyboardShouldPersistTaps="handled">
@@ -1668,30 +1563,6 @@ export const MessageInput: React.FC<MessageInputProps> = ({
             </View>
           </TouchableOpacity>
         ) : null}
-
-        {/* List formatting toolbar — bullet / numbered list authoring */}
-        {enableMessageListFormatting && (
-          <>
-            <TouchableOpacity
-              style={s.listFormatBtn}
-              disabled={disabled}
-              activeOpacity={0.7}
-              onPress={() => handleApplyListFormat('bullet')}
-              accessibilityLabel="Add bullet list"
-            >
-              <List size={16} color={colors.textMuted} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={s.listFormatBtn}
-              disabled={disabled}
-              activeOpacity={0.7}
-              onPress={() => handleApplyListFormat('numbered')}
-              accessibilityLabel="Add numbered list"
-            >
-              <ListOrdered size={16} color={colors.textMuted} />
-            </TouchableOpacity>
-          </>
-        )}
 
         {/* Pill: text input only */}
         <View style={s.pill}>

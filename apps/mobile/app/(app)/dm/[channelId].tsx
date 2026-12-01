@@ -1088,7 +1088,6 @@ export default function DmConversationScreen() {
             onCancelEdit={handleCancelEdit}
             enableMentions={enableMobileMessageComposerParity}
             mentionCandidates={mentionCandidates}
-            enableFormatting={enableMobileMessageComposerParity}
             enableSendReliability={enableMessageSendReliability}
           />
         )}

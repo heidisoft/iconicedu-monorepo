@@ -155,7 +155,6 @@ type MessagesShellClientProps = {
   enableMessageMarkUnread?: boolean;
   enableMessageReplyReference?: boolean;
   enableNotificationConversationControls?: boolean;
-  enableMessageListFormatting?: boolean;
   enableThreadReplyFocus?: boolean;
   focusThreadId?: string | null;
   focusReplyId?: string | null;
@@ -206,7 +205,6 @@ export function MessagesShellClient({
   enableMessageMarkUnread = false,
   enableMessageReplyReference = false,
   enableNotificationConversationControls = false,
-  enableMessageListFormatting = false,
   enableThreadReplyFocus = false,
   focusThreadId = null,
   focusReplyId = null,
@@ -593,7 +591,6 @@ export function MessagesShellClient({
         enableMessageMarkUnread={enableMessageMarkUnread}
         enableMessageReplyReference={enableMessageReplyReference}
         enableNotificationConversationControls={enableNotificationConversationControls}
-        enableMessageListFormatting={enableMessageListFormatting}
         enableThreadReplyFocus={enableThreadReplyFocus}
         focusThreadId={focusThreadId}
         focusReplyId={focusReplyId}
