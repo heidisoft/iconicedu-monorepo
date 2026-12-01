@@ -11,6 +11,7 @@ import {
   Linking,
   ActivityIndicator,
   Alert,
+  useWindowDimensions,
 } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import { useRouter } from 'expo-router';
@@ -27,6 +28,7 @@ import {
   Pin,
   Search,
   CalendarClock,
+  ShieldCheck,
 } from 'lucide-react-native';
 import { useTheme } from '@/providers/theme-provider';
 import type { AppColors } from '@/lib/theme';
@@ -38,6 +40,10 @@ import type {
 } from '@iconicedu/shared-types';
 import { ChannelTopicIconBadge } from '@/lib/learning-space-icons';
 import { RoleNameIndicator } from '@/components/profile/role-name-indicator';
+import {
+  ProfilePreviewContent,
+  type ProfileDetailRow,
+} from '@/components/messages/profile-sheet';
 import { useAccount } from '@/hooks/use-account';
 import { useProfile } from '@/hooks/use-profile';
 import { useJoinLiveSession } from '@/hooks/use-join-live-session';
@@ -282,6 +288,13 @@ type ParsedMobileChannelUiDefaults = {
 
 export type ChannelInfoSheetProps = {
   visible: boolean;
+  /**
+   * DM only: the other person. Shown with the same preview as tapping them in
+   * a feed (ProfilePreviewContent), so data, icons and privacy match.
+   */
+  dmPartner?: UserProfileVM | null;
+  /** DM only: set for a guardian-supervised conversation. */
+  dmSupervision?: { childName?: string | null } | null;
   channelId?: string;
   title: string;
   subtitle?: string | null;
@@ -1223,10 +1236,12 @@ export function ChannelInfoSheet({
   avatarSeed,
   avatarThemeKey,
   avatarRole,
+  dmPartner,
+  dmSupervision,
   iconKey,
   themeKey,
   memberCount,
-  description,
+  description: _description,
   members,
   messages = [],
   liveJoinUrl,
@@ -1278,7 +1293,17 @@ export function ChannelInfoSheet({
   });
   const seed = avatarSeed ?? title;
   const heroAvatarColors = profileAvatarColors({ seed, themeKey: avatarThemeKey });
-  const typeLabel = isDm ? 'Direct Message' : kind === 'space' ? 'Class' : 'Channel';
+  const { height: windowHeight } = useWindowDimensions();
+  const dmExtraRows: ProfileDetailRow[] = dmSupervision
+    ? [
+        {
+          key: 'supervised',
+          label: 'Supervised',
+          value: dmSupervision.childName ? `For ${dmSupervision.childName}` : 'Yes',
+          Icon: ShieldCheck,
+        },
+      ]
+    : [];
   const iconTheme = !isDm
     ? themeAvatarColor(themeKey, colors.inputBg, colors.text)
     : { bg: colors.inputBg, fg: colors.text };
@@ -1362,10 +1387,6 @@ export function ChannelInfoSheet({
     ],
   );
 
-  const handleOpenJoinHref = useCallback((joinHref: string) => {
-    void openLiveSession(joinHref);
-  }, []);
-
   // ── Files: fetch directly from channel_files + channel_media tables ─────────
   // Messages are paginated (last ~40), so we can't extract files from them reliably.
   // The url column in these tables stores the storage path, not a public URL.
@@ -1384,7 +1405,7 @@ export function ChannelInfoSheet({
   const [membersLoading, setMembersLoading] = useState(false);
 
   useEffect(() => {
-    if (!visible || !channelId) return;
+    if (!visible || !channelId || isDm) return;
     setFileItems([]);
     setFilesLoading(true);
 
@@ -1443,10 +1464,10 @@ export function ChannelInfoSheet({
         setFilesLoading(false);
       }
     })();
-  }, [visible, channelId]);
+  }, [visible, channelId, isDm]);
 
   useEffect(() => {
-    if (!visible || !channelId) return;
+    if (!visible || !channelId || isDm) return;
     setLoadedMembers([]);
     setMembersLoading(true);
 
@@ -1480,7 +1501,7 @@ export function ChannelInfoSheet({
         setMembersLoading(false);
       }
     })();
-  }, [channelId, currentProfileId, orgId, visible]);
+  }, [channelId, currentProfileId, isDm, orgId, visible]);
 
   useEffect(() => {
     if (!visible || !channelId || isDm) {
@@ -1577,28 +1598,37 @@ export function ChannelInfoSheet({
 
   return (
     <>
-      {/* Opens at the medium detent; drag (or scroll) up for the full panel. */}
-      <NativeSheet visible={visible} onClose={onClose} expandable>
+      {/* Channels/classrooms open at the medium detent (drag up for more); a DM is
+          a short profile-style card, so it fits its content. */}
+      <NativeSheet visible={visible} onClose={onClose} expandable={!isDm}>
         {isDm ? (
-          /* ── DM: hero + static info rows ── */
-          <ScrollView showsVerticalScrollIndicator={false} scrollEnabled={true}>
-            {/* Hero */}
-            <View style={s.hero}>
-              <View style={{ width: 72, height: 72, position: 'relative' }}>
+          /* ── DM: the other person, profile-style ── */
+          <ScrollView
+            style={{ maxHeight: windowHeight * 0.85 }}
+            showsVerticalScrollIndicator={false}
+            bounces={false}
+          >
+            {dmPartner ? (
+              <ProfilePreviewContent
+                user={dmPartner}
+                active={visible}
+                extraRows={dmExtraRows}
+              />
+            ) : (
+              <View style={s.hero}>
                 <View style={[s.avatarCircle, { backgroundColor: heroAvatarColors.bg }]}>
                   <Text style={[s.avatarTxt, { color: heroAvatarColors.fg }]}>
                     {getInitials(title)}
                   </Text>
                 </View>
+                <RoleNameIndicator
+                  name={title}
+                  role={avatarRole}
+                  textStyle={s.heroName}
+                  iconSize={14}
+                />
               </View>
-              <RoleNameIndicator
-                name={title}
-                role={avatarRole}
-                textStyle={s.heroName}
-                iconSize={14}
-              />
-              {!!subtitle && <Text style={s.heroSub}>{subtitle}</Text>}
-            </View>
+            )}
 
             <QuickActions
               enablePinning={enablePinning}
@@ -1610,37 +1640,6 @@ export function ChannelInfoSheet({
               colors={colors}
               s={s}
             />
-
-            {/* Info rows */}
-            <View style={s.section}>
-              <View style={s.row}>
-                <Text style={s.rowIcon}>💬</Text>
-                <Text style={s.rowLabel}>Type</Text>
-                <Text style={s.rowValue}>{typeLabel}</Text>
-              </View>
-              {memberCount != null && (
-                <>
-                  <View style={s.rowSep} />
-                  <View style={s.row}>
-                    <Text style={s.rowIcon}>👥</Text>
-                    <Text style={s.rowLabel}>Members</Text>
-                    <Text style={s.rowValue}>{memberCount}</Text>
-                  </View>
-                </>
-              )}
-              {!!description && (
-                <>
-                  <View style={s.rowSep} />
-                  <View style={s.row}>
-                    <Text style={s.rowIcon}>📝</Text>
-                    <Text style={s.rowLabel}>Description</Text>
-                    <Text style={s.rowValue} numberOfLines={2}>
-                      {description}
-                    </Text>
-                  </View>
-                </>
-              )}
-            </View>
 
             {/* Per-conversation notification controls */}
             {showNotificationControls && (
