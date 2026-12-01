@@ -1110,11 +1110,7 @@ function FeedContentCard({
 }) {
   const { colors, isDark } = useTheme();
   const styles = isDark ? stylesDark : stylesLight;
-  let text = getMessageText(message);
-  if (message.core.type === 'link-preview') {
-    const link = (message as LinkPreviewMessageVM).link;
-    text = link ? text.replace(link.url, '').trim() : text;
-  }
+  const text = getMessageText(message);
   const replyTo = message.social?.replyTo;
   if (!text && !replyTo) return null;
   const emojiOnly = isEmojiOnlyText(text);
