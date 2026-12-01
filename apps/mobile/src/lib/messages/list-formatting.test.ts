@@ -76,3 +76,32 @@ describe('applyListPrefixToSelection', () => {
     expect(result.cursor).toBe(2);
   });
 });
+
+describe('parseMessageLines with common typed and pasted lists', () => {
+  it.each([['• one'], ['* one'], ['– one'], ['  - one'], ['- one'], ['- one\r']])(
+    'reads %j as a bullet',
+    (line) => {
+      expect(parseMessageLines(line)).toEqual([{ kind: 'bullet', content: 'one' }]);
+    },
+  );
+
+  it('reads "1)" numbering', () => {
+    expect(parseMessageLines('1) one')).toEqual([
+      { kind: 'numbered', content: 'one', number: '1' },
+    ]);
+  });
+
+  it('handles Windows line endings across a whole message', () => {
+    expect(parseMessageLines('Plan:\r\n- a\r\n- b')).toEqual([
+      { kind: 'plain', content: 'Plan:' },
+      { kind: 'bullet', content: 'a' },
+      { kind: 'bullet', content: 'b' },
+    ]);
+  });
+
+  it('keeps everyday text that only looks list-like as plain', () => {
+    expect(messageTextHasListLines('It was -5 today\n*so* cold\n2024. What a year')).toBe(
+      false,
+    );
+  });
+});

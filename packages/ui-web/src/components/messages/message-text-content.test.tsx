@@ -138,3 +138,71 @@ describe('MessageTextContent', () => {
     });
   });
 });
+
+// Real messages as stored (names illustrative): a list after a blank line, and a
+// list straight after a sentence followed by more paragraphs.
+const SCHEDULE_PROPOSAL =
+  'Ok, how’s this:\n\n- No classes today (if you want to squeeze one in last minute, I’m free)\n- Wednesday: Nailah 3:30-4:30\n- Thursday: Elias and Zayne 3:30-5:30\n- Friday: Nailah 3:30-4:30\n- Next Monday: Elias and Zayne 3:30-5:30';
+const SCHEDULE_QUESTION =
+  'Hi, I teach a new student from 5-6 tomorrow. Would you like to do (for example):\n- no classes today\n- Elias and Nailah Wednesday from 3-5\n- Zayne and Nailah Thursday 3:30-5:30\n- Elias and Zayne Friday 3:30-5:30\n\nIt doesn’t have to be those specific children, I was just using names as an example to show how each kid will still have two lessons total this school week- but the organization of who goes when is up to you. \n\nWould this schedule work? Let me know!';
+
+describe('MessageTextContent with typed lists', () => {
+  it('renders the schedule proposal as an intro and a five-item list', () => {
+    const { container } = render(
+      <MessageTextContent text={SCHEDULE_PROPOSAL} enableListFormatting />,
+    );
+    const items = Array.from(container.querySelectorAll('ul > li')).map((li) =>
+      li.textContent?.trim(),
+    );
+    expect(items).toEqual([
+      'No classes today (if you want to squeeze one in last minute, I’m free)',
+      'Wednesday: Nailah 3:30-4:30',
+      'Thursday: Elias and Zayne 3:30-5:30',
+      'Friday: Nailah 3:30-4:30',
+      'Next Monday: Elias and Zayne 3:30-5:30',
+    ]);
+    expect(container.textContent).toContain('Ok, how’s this:');
+  });
+
+  it('keeps the paragraphs around a list that follows a sentence directly', () => {
+    const { container } = render(
+      <MessageTextContent text={SCHEDULE_QUESTION} enableListFormatting />,
+    );
+    expect(container.querySelectorAll('ul > li')).toHaveLength(4);
+    expect(container.textContent).toContain('Would you like to do (for example):');
+    expect(container.textContent).toContain('Would this schedule work? Let me know!');
+    expect(container.textContent).not.toContain('- no classes today');
+  });
+
+  it('shows the text as typed, line breaks intact, while list formatting is off', () => {
+    const { container } = render(
+      <MessageTextContent text={SCHEDULE_QUESTION} enableListFormatting={false} />,
+    );
+    expect(container.querySelector('ul')).toBeNull();
+    expect(container.querySelector('p')).toHaveClass('whitespace-pre-wrap');
+    expect(container.textContent).toBe(SCHEDULE_QUESTION);
+  });
+
+  it.each([
+    ['• ', 'bullet'],
+    ['* ', 'bullet'],
+    ['  - ', 'bullet'],
+    ['- ', 'bullet'],
+    ['1) ', 'numbered'],
+  ])('reads lines typed as %j as a list', (marker, kind) => {
+    const text = `Plan:\r\n${marker}one\r\n${marker}two`;
+    const { container } = render(<MessageTextContent text={text} enableListFormatting />);
+    const selector = kind === 'bullet' ? 'ul > li' : 'ol > li';
+    expect(
+      Array.from(container.querySelectorAll(selector)).map((li) =>
+        li.textContent?.trim(),
+      ),
+    ).toEqual(['one', 'two']);
+  });
+
+  it('does not mistake everyday text for a list', () => {
+    const text = 'It was -5 today\n*so* cold\n2024. What a year';
+    const { container } = render(<MessageTextContent text={text} enableListFormatting />);
+    expect(container.querySelector('ul, ol')).toBeNull();
+  });
+});
