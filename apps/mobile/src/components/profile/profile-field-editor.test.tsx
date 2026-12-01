@@ -35,8 +35,10 @@ it('discards edits on the native back action', () => {
   );
   fireEvent.press(screen.getByLabelText('Edit Bio'));
   fireEvent.changeText(screen.getByLabelText('Bio'), 'Discarded');
-  const modal = view.UNSAFE_getByType(require('react-native').Modal);
-  fireEvent(modal, 'requestClose');
+  const modal = view.UNSAFE_getByType(
+    require('@/components/sheets/native-sheet').NativeSheet,
+  );
+  fireEvent(modal, 'close');
   expect(onChange).not.toHaveBeenCalled();
   expect(screen.queryByLabelText('Bio')).toBeNull();
 });

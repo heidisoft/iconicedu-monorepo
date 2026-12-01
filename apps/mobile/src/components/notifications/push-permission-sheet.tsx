@@ -1,16 +1,15 @@
+import { NativeSheet } from '@/components/sheets/native-sheet';
 import React, { useMemo } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Bell } from 'lucide-react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BottomSheet } from '@iconicedu/ui-native';
 import { useTheme } from '@/providers/theme-provider';
 import type { AppColors } from '@/lib/theme';
 
-function makeStyles(C: AppColors, bottomInset: number) {
+function makeStyles(C: AppColors) {
   return StyleSheet.create({
     content: {
       paddingHorizontal: 24,
-      paddingBottom: Math.max(bottomInset, 24),
+      paddingBottom: 24,
       alignItems: 'center',
       gap: 16,
     },
@@ -67,18 +66,10 @@ type Props = {
 
 export function PushPermissionSheet({ visible, onEnable, onDismiss }: Props) {
   const { colors } = useTheme();
-  const insets = useSafeAreaInsets();
-  const s = useMemo(() => makeStyles(colors, insets.bottom), [colors, insets.bottom]);
+  const s = useMemo(() => makeStyles(colors), [colors]);
 
   return (
-    <BottomSheet
-      visible={visible}
-      onClose={onDismiss}
-      partialHeight={380}
-      backdropColor={colors.modalOverlay}
-      sheetStyle={{ backgroundColor: colors.inputBg }}
-      dragHandleStyle={{ backgroundColor: colors.border }}
-    >
+    <NativeSheet visible={visible} onClose={onDismiss}>
       <View style={s.content}>
         <View style={s.iconWrap}>
           <Bell size={32} color={colors.teal} />
@@ -95,6 +86,6 @@ export function PushPermissionSheet({ visible, onEnable, onDismiss }: Props) {
           <Text style={s.btnSecondaryLabel}>Not Now</Text>
         </TouchableOpacity>
       </View>
-    </BottomSheet>
+    </NativeSheet>
   );
 }

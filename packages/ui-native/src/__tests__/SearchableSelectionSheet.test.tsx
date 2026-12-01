@@ -1,4 +1,5 @@
 import React from 'react';
+import { Modal } from 'react-native';
 import { render, screen, fireEvent } from '@testing-library/react-native';
 import { SearchableSelectionSheet } from '../components/searchable-selection-sheet';
 jest.mock('react-native-safe-area-context', () => ({
@@ -55,6 +56,17 @@ it('supports controlled multiple selections, search, Done and cancellation', () 
   expect(done).not.toHaveBeenCalled();
   fireEvent.press(screen.getByLabelText('Done selecting'));
   expect(done).toHaveBeenCalledTimes(1);
+  fireEvent.press(screen.getByLabelText('Cancel selection'));
+  expect(props.onClose).toHaveBeenCalledTimes(1);
+});
+
+it('embeds searchable options without presenting another modal', () => {
+  const view = render(<SearchableSelectionSheet {...props} embedded />);
+  expect(view.UNSAFE_queryByType(Modal)).toBeNull();
+  fireEvent.changeText(screen.getByPlaceholderText('Search subjects'), 'sci');
+  expect(screen.queryByLabelText('Math')).toBeNull();
+  fireEvent.press(screen.getByLabelText('Science'));
+  expect(props.onSelect).toHaveBeenCalledWith({ id: 'science', label: 'Science' });
   fireEvent.press(screen.getByLabelText('Cancel selection'));
   expect(props.onClose).toHaveBeenCalledTimes(1);
 });

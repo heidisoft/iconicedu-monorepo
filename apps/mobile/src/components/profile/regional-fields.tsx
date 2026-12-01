@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Keyboard, Pressable, Text, View } from 'react-native';
 import { ChevronDown } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { SearchableSelectionSheet } from '@iconicedu/ui-native/components/searchable-selection-sheet';
+import { SearchableSelectionSheet } from '@/components/sheets/native-selection-sheet';
 import { timezoneIds, timezoneOption } from '@/components/auth/timezone-options';
 import { useTheme } from '@/providers/theme-provider';
 import { profileFieldStyles } from './profile-text-input';

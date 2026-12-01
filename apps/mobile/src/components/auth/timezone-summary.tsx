@@ -3,7 +3,7 @@ import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Clock } from 'lucide-react-native';
 import { isTimezoneInCountry, normalizeTimezone } from '@iconicedu/utils';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { SearchableSelectionSheet } from '@iconicedu/ui-native/components/searchable-selection-sheet';
+import { SearchableSelectionSheet } from '@/components/sheets/native-selection-sheet';
 import type { AppColors } from '@/lib/theme';
 import {
   deviceTimezone,

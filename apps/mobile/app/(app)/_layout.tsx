@@ -106,21 +106,7 @@ export default function AppLayout() {
           headerShown: false,
           contentStyle: { backgroundColor: colors.pageBg },
         }}
-      >
-        {/* System sheet behind <NativeSheet>: native dimming, grabber, drag and spring. */}
-        <Stack.Screen
-          name="sheet"
-          options={{
-            presentation: 'formSheet',
-            sheetAllowedDetents: 'fitToContents',
-            sheetGrabberVisible: true,
-            // Scrolling a long list must not try to grow a fit-to-content sheet.
-            sheetExpandsWhenScrolledToEdge: false,
-            sheetCornerRadius: 24,
-            contentStyle: { backgroundColor: colors.card },
-          }}
-        />
-      </Stack>
+      ></Stack>
     </PushConsentProvider>
   );
 }

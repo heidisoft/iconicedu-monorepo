@@ -1,12 +1,10 @@
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { NativeSheet } from '@/components/sheets/native-sheet';
+import { SheetHeader } from '@/components/sheets/option-sheet';
 import React, { useState, useCallback, useEffect } from 'react';
 import {
-  Modal,
   View,
   Text,
   FlatList,
-  TouchableOpacity,
-  Pressable,
   StyleSheet,
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -39,48 +37,6 @@ type ThreadSheetProps = {
 function makeStyles(C: AppColors) {
   return StyleSheet.create({
     flex: { flex: 1 },
-    overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
-    sheet: {
-      backgroundColor: C.pageBg,
-      borderTopLeftRadius: 32,
-      borderTopRightRadius: 32,
-      height: '88%',
-      overflow: 'hidden',
-    },
-    handle: {
-      width: 40,
-      height: 4,
-      borderRadius: 2,
-      backgroundColor: C.border,
-      alignSelf: 'center',
-      marginTop: 10,
-    },
-    header: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingHorizontal: 16,
-      paddingVertical: 14,
-      borderBottomWidth: 1,
-      borderBottomColor: C.border,
-    },
-    headerTitle: {
-      textAlign: 'center',
-      flex: 1,
-      fontSize: 17,
-      fontWeight: '700',
-      color: C.text,
-    },
-    closeBtn: {
-      minWidth: 44,
-      minHeight: 44,
-      width: 44,
-      height: 44,
-      borderRadius: 22,
-      backgroundColor: C.inputBg,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    closeTxt: { fontSize: 17, color: C.textMuted },
     parentSection: {
       borderBottomWidth: 1,
       borderBottomColor: C.border,
@@ -117,7 +73,6 @@ export const ThreadSheet: React.FC<ThreadSheetProps> = ({
   onReactionToggle,
 }) => {
   const { colors } = useTheme();
-  const popupInsets = useSafeAreaInsets();
   const s = React.useMemo(() => makeStyles(colors), [colors]);
   const [replies, setReplies] = useState<MessageVM[]>([]);
   const [loading, setLoading] = useState(false);
@@ -214,110 +169,84 @@ export const ThreadSheet: React.FC<ThreadSheetProps> = ({
   if (!parentMessage) return null;
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
-      statusBarTranslucent
-    >
-      <Pressable
-        style={[s.overlay, { paddingTop: popupInsets.top + 16 }]}
-        onPress={onClose}
+    <NativeSheet visible={visible} onClose={onClose} fullScreen>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={s.flex}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={s.flex}
-        >
-          <Pressable
-            style={[
-              s.sheet,
-              {
-                paddingBottom: 16 + popupInsets.bottom,
-                paddingLeft: popupInsets.left,
-                paddingRight: popupInsets.right,
-              },
-            ]}
-          >
-            <View style={s.handle} />
+        <View style={{ flex: 1 }}>
+          {/* Header */}
+          <SheetHeader
+            title="Thread"
+            onClose={onClose}
+            closeAccessibilityLabel="Close thread"
+            divider
+            colors={colors}
+          />
 
-            {/* Header */}
-            <View style={s.header}>
-              <TouchableOpacity
-                style={s.closeBtn}
-                onPress={onClose}
-                accessibilityLabel="Close thread"
-              >
-                <Text style={s.closeTxt}>✕</Text>
-              </TouchableOpacity>
-              <Text style={s.headerTitle}>Thread</Text>
-              <View
-                style={{ width: 44 }}
-                accessibilityElementsHidden
-                importantForAccessibility="no-hide-descendants"
-              />
-            </View>
-
-            {/* Parent message */}
-            <View style={s.parentSection}>
-              <MessageItem
-                message={parentMessage}
-                isOwn={parentMessage.core.sender.ids.id === currentProfileId}
-                isGroupStart
-                colors={colors}
-                onReactionToggle={onReactionToggle}
-                currentProfileId={currentProfileId}
-                currentAccountId={currentAccountId}
-              />
-            </View>
-
-            {/* Reply count */}
-            {!loading && replies.length > 0 && (
-              <Text style={s.repliesHeader}>
-                {replies.length} {replies.length === 1 ? 'reply' : 'replies'}
-              </Text>
-            )}
-
-            {/* Replies list */}
-            {loading ? (
-              <View style={s.center}>
-                <ActivityIndicator size="small" color={colors.teal} />
-              </View>
-            ) : replies.length === 0 ? (
-              <View style={s.center}>
-                <Text style={s.emptyTxt}>No replies yet — start the thread!</Text>
-              </View>
-            ) : (
-              <FlatList
-                data={replies}
-                keyExtractor={(item) => item.ids.id}
-                renderItem={({ item }) => (
-                  <MessageItem
-                    message={item}
-                    isOwn={item.core.sender.ids.id === currentProfileId}
-                    isGroupStart
-                    colors={colors}
-                    onReactionToggle={onReactionToggle}
-                    currentProfileId={currentProfileId}
-                    currentAccountId={currentAccountId}
-                    isThreadMessage
-                  />
-                )}
-                contentContainerStyle={{ paddingVertical: 8 }}
-              />
-            )}
-
-            {/* Reply input */}
-            <MessageInput
-              onSend={handleSend}
-              placeholder="Reply in thread…"
-              orgId={parentMessage?.ids.orgId ?? ''}
-              channelId={resolvedChannelId}
-              profileId={currentProfileId}
+          {/* Parent message */}
+          <View style={s.parentSection}>
+            <MessageItem
+              message={parentMessage}
+              isOwn={parentMessage.core.sender.ids.id === currentProfileId}
+              isGroupStart
+              colors={colors}
+              onReactionToggle={onReactionToggle}
+              currentProfileId={currentProfileId}
+              currentAccountId={currentAccountId}
+              hideRole
             />
-          </Pressable>
-        </KeyboardAvoidingView>
-      </Pressable>
-    </Modal>
+          </View>
+
+          {/* Reply count */}
+          {!loading && replies.length > 0 && (
+            <Text style={s.repliesHeader}>
+              {replies.length} {replies.length === 1 ? 'reply' : 'replies'}
+            </Text>
+          )}
+
+          {/* Replies list */}
+          {loading ? (
+            <View style={s.center}>
+              <ActivityIndicator size="small" color={colors.teal} />
+            </View>
+          ) : replies.length === 0 ? (
+            <View style={s.center}>
+              <Text style={s.emptyTxt}>No replies yet — start the thread!</Text>
+            </View>
+          ) : (
+            <FlatList
+              data={replies}
+              keyExtractor={(item) => item.ids.id}
+              renderItem={({ item }) => (
+                <MessageItem
+                  message={item}
+                  isOwn={item.core.sender.ids.id === currentProfileId}
+                  isGroupStart
+                  colors={colors}
+                  onReactionToggle={onReactionToggle}
+                  currentProfileId={currentProfileId}
+                  currentAccountId={currentAccountId}
+                  isThreadMessage
+                  hideRole
+                />
+              )}
+              contentContainerStyle={{ paddingVertical: 8 }}
+            />
+          )}
+
+          {/* Reply input */}
+          <MessageInput
+            onSend={handleSend}
+            placeholder="Reply in thread…"
+            replyTo={parentMessage}
+            onCancelReply={onClose}
+            orgId={parentMessage?.ids.orgId ?? ''}
+            channelId={resolvedChannelId}
+            profileId={currentProfileId}
+          />
+        </View>
+      </KeyboardAvoidingView>
+    </NativeSheet>
   );
 };

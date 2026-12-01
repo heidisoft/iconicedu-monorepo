@@ -94,8 +94,8 @@ Administrative-area lists in `country-regions.ts` use the same upstream metadata
 
 ### Native popup spacing
 
-Keep existing section layouts when adding mobile editing. Page-sheet editors and
-selection lists use `SheetContent` from `@iconicedu/ui-native`: a sheet-local
+Keep existing section layouts when adding mobile editing. Standalone page-sheet
+editors and selection lists use `SheetContent` from `@iconicedu/ui-native`: a sheet-local
 safe-area provider, 24-point top spacing, and left/right/bottom safe-area edges.
 Do not reuse the presenting screen’s top inset inside an iOS page sheet. Use
 20-point horizontal content gutters and at least 44-point action/close targets.
@@ -112,22 +112,46 @@ search field. Use the system-provided action order for native alerts and pickers
 
 ### Option and action sheets
 
-Short option and action lists on mobile (conversation and message actions, the
-message audience picker, attachments) open in the platform's own sheet through
+Mobile slide-up panels, including messaging, profile and family editors,
+notification prompts, and onboarding selection lists, use the platform sheet through
 `<NativeSheet>` (`apps/mobile/src/components/sheets/native-sheet.tsx`). It
-presents the `/sheet` form-sheet route (fit-to-content, system grabber, native
+presents a keyed `/sheet` form-sheet route in the root navigator (available during
+onboarding and after sign-in; fit-to-content, system grabber, native
 dimming, drag and spring on iOS and Android) and streams the caller's children
 into it, so state and callbacks stay with the caller. Build the content from
 `option-sheet.tsx`: `SheetHeader`, `OptionRow` with a colour-coded `OptionIcon`
 (theme tones only), `SheetSectionLabel` and `SheetPrimaryButton`. Put long lists in `SheetScrollArea`: react-native-screens
 stretches the first scroll view it finds to the whole form sheet, so the `/sheet`
 route starts with an empty anchor view and the scroll area disables iOS's
-automatic content insets.
+automatic content insets. The native screen owns the sheet background; keep the
+measured content container transparent so its bottom edge cannot cover iOS's
+floating sheet corners. Leave the iOS corner radius at the system default.
+Android uses a 28-point top radius, a decorative handle over the native bottom
+sheet, and navigation-bar and horizontal safe-area clearance. Full-height
+editors also reserve the bottom safe area; iOS fit-to-content sheets already
+include it in their native detent.
 
 Do not hand-roll a transparent `Modal` with a sliding overlay for these lists.
 `<NativeSheet>` cannot open above another React Native `Modal` (the route would
-present behind it), so inside an existing sheet show the choices in place
-instead, as the notification picker does in the conversation info sheet. To
-present something else after a sheet closes (for example the full emoji
-picker), wait for `onDidDismiss`. Component tests render sheet content inline
+present behind it), so convert parent panels too. Simple choices may update in place, as the
+notification picker does in the conversation info sheet. To
+present something else after a sheet closes, wait for `onDidDismiss`. Use
+`fullScreen` on `NativeSheet` for the largest native detent and a flex layout
+for scrollable editors. Full-screen sheets open the `/sheet-full` route, which is
+registered with the large detent so tall forms are sized correctly from the
+first frame. Switching a fit-to-content sheet to the large detent after it
+appears clips the bottom and stops its scroll view from scrolling. Message reactions expand the same sheet to show an
+embedded emoji picker; profile item and section editors use that full-height
+presentation too. Embed selection lists rather than stacking another modal.
+Nested editors push another keyed native sheet, preserving the parent route and
+its draft state until the child closes. Closing a parent also dismisses its child
+routes. Never replace another caller's content in place. The app's
+`native-selection-sheet.tsx` adapter wraps the shared selection content; use that
+adapter for mobile pickers. Keep centered confirmations, system pickers, and
+full-screen media viewers in their appropriate presentations.
+
+Profile previews fetch the current profile photo instead of relying on the avatar
+embedded in an older message. Render stored photo values through `AvatarImage`
+so private storage paths are signed and unavailable photos fall back to initials.
+Component tests render sheet content inline
 through the mock in `apps/mobile/jest.setup.js`.

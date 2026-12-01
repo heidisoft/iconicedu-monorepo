@@ -1,14 +1,6 @@
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { NativeSheet } from '@/components/sheets/native-sheet';
 import React, { useState, useCallback, useEffect } from 'react';
-import {
-  Modal,
-  View,
-  Text,
-  TouchableOpacity,
-  ScrollView,
-  StyleSheet,
-  TouchableWithoutFeedback,
-} from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import {
   Clock3,
@@ -20,6 +12,7 @@ import {
 } from 'lucide-react-native';
 import { useTheme } from '@/providers/theme-provider';
 import type { AppColors } from '@/lib/theme';
+import { SheetHeader } from '@/components/sheets/option-sheet';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -156,6 +149,7 @@ type ActiveTab = 'recent' | number;
 
 type EmojiPickerProps = {
   visible: boolean;
+  embedded?: boolean;
   onClose: () => void;
   onEmojiSelect: (emoji: string) => void;
 };
@@ -164,23 +158,6 @@ type EmojiPickerProps = {
 
 function makeStyles(C: AppColors) {
   return StyleSheet.create({
-    overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.4)' },
-    sheet: {
-      backgroundColor: C.pageBg,
-      borderTopLeftRadius: 32,
-      borderTopRightRadius: 32,
-      paddingTop: 8,
-      maxHeight: '70%',
-    },
-    handle: {
-      width: 36,
-      height: 4,
-      borderRadius: 2,
-      backgroundColor: C.border,
-      alignSelf: 'center',
-      marginBottom: 4,
-    },
-
     // Category tab bar
     tabBarWrapper: {
       borderBottomWidth: StyleSheet.hairlineWidth,
@@ -220,14 +197,16 @@ function makeStyles(C: AppColors) {
       letterSpacing: 0.5,
     },
 
+    // About five rows of emoji; categories scroll inside it.
+    compactGrid: { height: 260 },
+
     // Emoji grid
     emojiGrid: {
       flexDirection: 'row',
       flexWrap: 'wrap',
       paddingHorizontal: 8,
       paddingTop: 8,
-      paddingBottom: 32,
-      minHeight: 240,
+      paddingBottom: 16,
     },
     emojiBtn: {
       width: '12.5%',
@@ -240,7 +219,7 @@ function makeStyles(C: AppColors) {
     emptyRecent: {
       paddingVertical: 32,
       alignItems: 'center',
-      minHeight: 240,
+      minHeight: 200,
       justifyContent: 'center',
     },
     emptyRecentTxt: {
@@ -254,11 +233,11 @@ function makeStyles(C: AppColors) {
 
 export const EmojiPicker: React.FC<EmojiPickerProps> = ({
   visible,
+  embedded = false,
   onClose,
   onEmojiSelect,
 }) => {
   const { colors } = useTheme();
-  const popupInsets = useSafeAreaInsets();
   const s = React.useMemo(() => makeStyles(colors), [colors]);
   const [activeTab, setActiveTab] = useState<ActiveTab>(0);
   const [recentEmojis, setRecentEmojis] = useState<string[]>([]);
@@ -292,95 +271,99 @@ export const EmojiPicker: React.FC<EmojiPickerProps> = ({
       ? recentEmojis
       : (EMOJI_CATEGORIES[activeTab as number]?.emojis ?? []);
 
-  return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
-      statusBarTranslucent
-    >
-      <TouchableWithoutFeedback onPress={onClose}>
-        <View style={[s.overlay, { paddingTop: popupInsets.top + 16 }]}>
-          <TouchableWithoutFeedback>
-            <View
-              style={[
-                s.sheet,
-                {
-                  paddingBottom: 16 + popupInsets.bottom,
-                  paddingLeft: popupInsets.left,
-                  paddingRight: popupInsets.right,
-                },
-              ]}
-            >
-              <View style={s.handle} />
+  function renderPicker() {
+    return (
+      <>
+        {/* Category tab bar */}
+        <View style={s.tabBarWrapper}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={s.tabBarInner}
+          >
+            {/* Recent tab — only shown once at least one emoji has been used */}
+            {recentEmojis.length > 0 && (
+              <TouchableOpacity
+                style={[s.tab, activeTab === 'recent' && s.tabActive]}
+                onPress={() => setActiveTab('recent')}
+                accessibilityLabel="Recently used"
+              >
+                <View style={s.tabIconWrap}>
+                  <Clock3
+                    size={18}
+                    color={activeTab === 'recent' ? colors.teal : colors.textMuted}
+                  />
+                </View>
+              </TouchableOpacity>
+            )}
 
-              {/* Category tab bar */}
-              <View style={s.tabBarWrapper}>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={s.tabBarInner}
-                >
-                  {/* Recent tab — only shown once at least one emoji has been used */}
-                  {recentEmojis.length > 0 && (
-                    <TouchableOpacity
-                      style={[s.tab, activeTab === 'recent' && s.tabActive]}
-                      onPress={() => setActiveTab('recent')}
-                      accessibilityLabel="Recently used"
-                    >
-                      <View style={s.tabIconWrap}>
-                        <Clock3
-                          size={18}
-                          color={activeTab === 'recent' ? colors.teal : colors.textMuted}
-                        />
-                      </View>
-                    </TouchableOpacity>
-                  )}
-
-                  {EMOJI_CATEGORIES.map((cat, i) => (
-                    <TouchableOpacity
-                      key={cat.label}
-                      style={[s.tab, i === activeTab && s.tabActive]}
-                      onPress={() => setActiveTab(i)}
-                      accessibilityLabel={cat.label}
-                    >
-                      <View style={s.tabIconWrap}>
-                        <cat.icon
-                          size={18}
-                          color={i === activeTab ? colors.teal : colors.textMuted}
-                        />
-                      </View>
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
-              </View>
-
-              {/* Emoji grid */}
-              <ScrollView showsVerticalScrollIndicator={false}>
-                {activeTab === 'recent' && recentEmojis.length === 0 ? (
-                  <View style={s.emptyRecent}>
-                    <Text style={s.emptyRecentTxt}>No recently used emoji yet</Text>
-                  </View>
-                ) : (
-                  <View style={s.emojiGrid}>
-                    {activeEmojis.map((e, idx) => (
-                      <TouchableOpacity
-                        key={`${e}-${idx}`}
-                        style={s.emojiBtn}
-                        onPress={() => handleEmoji(e)}
-                        activeOpacity={0.6}
-                      >
-                        <Text style={s.emojiTxt}>{e}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                )}
-              </ScrollView>
-            </View>
-          </TouchableWithoutFeedback>
+            {EMOJI_CATEGORIES.map((cat, i) => (
+              <TouchableOpacity
+                key={cat.label}
+                style={[s.tab, i === activeTab && s.tabActive]}
+                onPress={() => setActiveTab(i)}
+                accessibilityLabel={cat.label}
+              >
+                <View style={s.tabIconWrap}>
+                  <cat.icon
+                    size={18}
+                    color={i === activeTab ? colors.teal : colors.textMuted}
+                  />
+                </View>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
         </View>
-      </TouchableWithoutFeedback>
-    </Modal>
+
+        {/* Emoji grid — fixed height in the compact sheet, fills when embedded */}
+        <ScrollView
+          testID="emoji-picker-grid"
+          style={embedded ? { flex: 1 } : s.compactGrid}
+          showsVerticalScrollIndicator={false}
+        >
+          {activeTab === 'recent' && recentEmojis.length === 0 ? (
+            <View style={s.emptyRecent}>
+              <Text style={s.emptyRecentTxt}>No recently used emoji yet</Text>
+            </View>
+          ) : (
+            <View style={s.emojiGrid}>
+              {activeEmojis.map((e, idx) => (
+                <TouchableOpacity
+                  key={`${e}-${idx}`}
+                  style={s.emojiBtn}
+                  onPress={() => handleEmoji(e)}
+                  activeOpacity={0.6}
+                >
+                  <Text style={s.emojiTxt}>{e}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
+        </ScrollView>
+      </>
+    );
+  }
+  if (embedded) {
+    return visible ? (
+      <View style={{ flex: 1, backgroundColor: colors.pageBg }}>
+        <SheetHeader title="Choose a reaction" onBack={onClose} colors={colors} />
+        {renderPicker()}
+      </View>
+    ) : null;
+  }
+
+  return (
+    // Content-sized sheet (not fullScreen): header + tabs + a short grid.
+    <NativeSheet visible={visible} onClose={onClose}>
+      <View>
+        <SheetHeader
+          title="Choose an emoji"
+          onClose={onClose}
+          closeAccessibilityLabel="Close emoji picker"
+          colors={colors}
+        />
+        {renderPicker()}
+      </View>
+    </NativeSheet>
   );
 };

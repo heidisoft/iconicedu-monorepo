@@ -1,3 +1,5 @@
+import { NativeSheet } from '@/components/sheets/native-sheet';
+import { SheetHeader } from '@/components/sheets/option-sheet';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
@@ -8,9 +10,7 @@ import {
   ActivityIndicator,
   ScrollView,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronLeft, AlertTriangle } from 'lucide-react-native';
-import { BottomSheet } from '@iconicedu/ui-native';
+import { AlertTriangle } from 'lucide-react-native';
 import type { AiRefineDraftResult, AiRefineInstruction } from '@iconicedu/shared-types';
 import { useTheme } from '@/providers/theme-provider';
 import type { AppColors } from '@/lib/theme';
@@ -65,33 +65,11 @@ type AiRefineSheetProps = {
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
-function makeStyles(C: AppColors, bottomInset: number) {
+function makeStyles(C: AppColors) {
   return StyleSheet.create({
     content: {
       paddingHorizontal: 20,
-      paddingBottom: bottomInset + 16,
-    },
-    header: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-      marginBottom: 14,
-    },
-    title: {
-      fontSize: 17,
-      fontWeight: '700',
-      color: C.text,
-    },
-    backRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      marginBottom: 10,
-      paddingVertical: 4,
-    },
-    backLabel: {
-      fontSize: 14,
-      color: C.textMuted,
+      paddingBottom: 16,
     },
 
     // ── Picker menu ──
@@ -245,8 +223,7 @@ export const AiRefineSheet: React.FC<AiRefineSheetProps> = ({
   onReplace,
 }) => {
   const { colors } = useTheme();
-  const insets = useSafeAreaInsets();
-  const s = useMemo(() => makeStyles(colors, insets.bottom), [colors, insets.bottom]);
+  const s = useMemo(() => makeStyles(colors), [colors]);
 
   const [stage, setStage] = useState<Stage>('picker');
   const [instruction, setInstruction] = useState<AiRefineInstruction | null>(null);
@@ -362,23 +339,18 @@ export const AiRefineSheet: React.FC<AiRefineSheetProps> = ({
     result?.factsPreserved === false && !!result.flaggedNotes?.length;
 
   return (
-    <BottomSheet
-      visible={visible}
-      onClose={onClose}
-      allowExpand
-      topInset={insets.top}
-      backdropColor={colors.modalOverlay}
-      sheetStyle={{ backgroundColor: colors.pageBg }}
-      dragHandleStyle={{ backgroundColor: colors.border }}
-      testID="ai-refine-sheet"
-    >
+    <NativeSheet fullScreen visible={visible} onClose={onClose} testID="ai-refine-sheet">
       <ScrollView style={s.content} keyboardShouldPersistTaps="handled">
         {stage === 'picker' && (
           <>
-            <View style={s.header}>
-              <AiBadge />
-              <Text style={s.title}>Refine with AI</Text>
-            </View>
+            <SheetHeader
+              title="Refine with AI"
+              badge={<AiBadge />}
+              onClose={onClose}
+              closeAccessibilityLabel="Close refine with AI"
+              flush
+              colors={colors}
+            />
             {INSTRUCTION_OPTIONS.map((opt) => (
               <TouchableOpacity
                 key={opt.key}
@@ -396,15 +368,13 @@ export const AiRefineSheet: React.FC<AiRefineSheetProps> = ({
 
         {stage === 'translate-input' && (
           <>
-            <TouchableOpacity
-              style={s.backRow}
-              onPress={handleBackToPicker}
-              accessibilityLabel="Back to instructions"
-            >
-              <ChevronLeft size={18} color={colors.textMuted} />
-              <Text style={s.backLabel}>Back</Text>
-            </TouchableOpacity>
-            <Text style={s.title}>Translate to…</Text>
+            <SheetHeader
+              title="Translate to…"
+              onBack={handleBackToPicker}
+              backAccessibilityLabel="Back to instructions"
+              flush
+              colors={colors}
+            />
             <View style={{ height: 12 }} />
             <TextInput
               style={s.input}
@@ -431,15 +401,13 @@ export const AiRefineSheet: React.FC<AiRefineSheetProps> = ({
 
         {stage === 'custom-input' && (
           <>
-            <TouchableOpacity
-              style={s.backRow}
-              onPress={handleBackToPicker}
-              accessibilityLabel="Back to instructions"
-            >
-              <ChevronLeft size={18} color={colors.textMuted} />
-              <Text style={s.backLabel}>Back</Text>
-            </TouchableOpacity>
-            <Text style={s.title}>Custom instructions</Text>
+            <SheetHeader
+              title="Custom instructions"
+              onBack={handleBackToPicker}
+              backAccessibilityLabel="Back to instructions"
+              flush
+              colors={colors}
+            />
             <View style={{ height: 12 }} />
             <TextInput
               style={[s.input, s.multilineInput]}
@@ -479,9 +447,14 @@ export const AiRefineSheet: React.FC<AiRefineSheetProps> = ({
 
         {stage === 'preview' && result && (
           <>
-            <View style={s.header}>
-              <AiBadge label="AI suggestion" />
-            </View>
+            <SheetHeader
+              title="AI suggestion"
+              badge={<AiBadge />}
+              onClose={onClose}
+              closeAccessibilityLabel="Close refine with AI"
+              flush
+              colors={colors}
+            />
             <ScrollView style={s.previewScroll}>
               <Text style={s.previewText} selectable>
                 {result.refinedText}
@@ -528,10 +501,14 @@ export const AiRefineSheet: React.FC<AiRefineSheetProps> = ({
 
         {stage === 'error' && (
           <>
-            <View style={s.header}>
-              <AiBadge />
-              <Text style={s.title}>Refine with AI</Text>
-            </View>
+            <SheetHeader
+              title="Refine with AI"
+              badge={<AiBadge />}
+              onClose={onClose}
+              closeAccessibilityLabel="Close refine with AI"
+              flush
+              colors={colors}
+            />
             <Text style={s.errorText}>{errorMessage}</Text>
             <View style={s.actionsRow}>
               <TouchableOpacity
@@ -552,6 +529,6 @@ export const AiRefineSheet: React.FC<AiRefineSheetProps> = ({
           </>
         )}
       </ScrollView>
-    </BottomSheet>
+    </NativeSheet>
   );
 };

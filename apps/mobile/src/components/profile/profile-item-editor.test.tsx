@@ -1,6 +1,7 @@
 import React from 'react';
-import { Alert, Modal } from 'react-native';
+import { Alert } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { NativeSheet } from '@/components/sheets/native-sheet';
 import { ProfileItemEditor } from './profile-item-editor';
 import type { ProfileSettingsResult } from '@/lib/api/profile-settings';
 const mockSave = jest.fn();
@@ -226,7 +227,7 @@ it('opens the complete address draft after a country change without writing earl
 it('discards unsaved input when closed with the native back action', () => {
   const view = render(<ProfileItemEditor data={data} field="bio" onClose={mockClose} />);
   fireEvent.changeText(screen.getByLabelText('Bio'), 'Draft');
-  fireEvent(view.UNSAFE_getByType(Modal), 'requestClose');
+  fireEvent(view.UNSAFE_getByType(NativeSheet), 'close');
   expect(mockClose).toHaveBeenCalled();
   expect(mockSave).not.toHaveBeenCalled();
 });

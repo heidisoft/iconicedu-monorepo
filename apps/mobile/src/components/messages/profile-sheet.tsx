@@ -1,6 +1,5 @@
 import React from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import {
   Users,
@@ -30,7 +29,7 @@ import {
   MessageCircle,
 } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
-import { BottomSheet } from '@iconicedu/ui-native';
+import { NativeSheet } from '@/components/sheets/native-sheet';
 import type { UserProfileVM, ChildProfileVM, GradeLevel } from '@iconicedu/shared-types';
 import { gradeLabel, normalizeCountryCode } from '@iconicedu/shared-types';
 import { useTheme } from '@/providers/theme-provider';
@@ -285,21 +284,25 @@ function buildAboutFields(
 
 const LARGE_AVATAR_SIZE = 80;
 
-function LargeAvatar({ user }: { user: UserProfileVM }) {
+function LargeAvatar({
+  user,
+  avatarUrl,
+}: {
+  user: UserProfileVM;
+  avatarUrl?: string | null;
+}) {
   const avatar = user.profile.avatar;
   const name = user.profile.displayName;
   const url =
-    avatar?.source === 'upload' || avatar?.source === 'external'
-      ? (avatar.url ?? null)
-      : null;
+    avatarUrl !== undefined
+      ? avatarUrl
+      : avatar?.source === 'upload' || avatar?.source === 'external'
+        ? (avatar.url ?? null)
+        : null;
   const seed = avatar?.source === 'seed' ? (avatar.seed ?? user.ids.id) : user.ids.id;
   const avatarColors = profileAvatarColors({ seed, themeKey: user.ui?.themeKey });
 
-  if (url) {
-    return <AvatarImage uri={url} style={s.largeAvatar} accessibilityLabel={name} />;
-  }
-
-  return (
+  const fallback = (
     <View
       style={[s.largeAvatar, { backgroundColor: avatarBgColor(seed, user.ui?.themeKey) }]}
     >
@@ -307,6 +310,16 @@ function LargeAvatar({ user }: { user: UserProfileVM }) {
         {getInitials(name)}
       </Text>
     </View>
+  );
+  return url ? (
+    <AvatarImage
+      uri={url}
+      style={s.largeAvatar}
+      accessibilityLabel={name}
+      fallback={fallback}
+    />
+  ) : (
+    fallback
   );
 }
 
@@ -326,13 +339,14 @@ export function ProfileSheet({
   onMessagePress,
 }: ProfileSheetProps) {
   const { colors } = useTheme();
-  const insets = useSafeAreaInsets();
   const profileId = user?.ids.id ?? '';
   const orgId = user?.ids.orgId ?? '';
   const visibilityQuery = useQuery({
     queryKey: ['profile-visibility', profileId],
     queryFn: () =>
-      apiGet<{ hide_role?: boolean; hide_status?: boolean }>(`/profiles/${profileId}`),
+      apiGet<{ hide_role?: boolean; hide_status?: boolean; avatar_url?: string | null }>(
+        `/profiles/${profileId}`,
+      ),
     enabled: visible && Boolean(profileId),
   });
   const hideRole = visibilityQuery.data?.hide_role !== false;
@@ -367,22 +381,15 @@ export function ProfileSheet({
   const hasPresence = user.presence?.state?.emoji || user.presence?.state?.text;
 
   return (
-    <BottomSheet
-      visible={visible}
-      onClose={onClose}
-      allowExpand
-      topInset={insets.top}
-      backdropColor={colors.modalOverlay}
-      sheetStyle={{ backgroundColor: colors.bg }}
-      dragHandleStyle={{ backgroundColor: colors.border }}
-    >
+    <NativeSheet visible={visible} onClose={onClose} fullScreen>
       <ScrollView
-        contentContainerStyle={[s.scrollContent, { paddingBottom: insets.bottom + 16 }]}
+        contentContainerStyle={[s.scrollContent, { paddingBottom: 16 }]}
+        contentInsetAdjustmentBehavior="never"
         showsVerticalScrollIndicator={false}
       >
         {/* Header */}
         <View style={s.header}>
-          <LargeAvatar user={user} />
+          <LargeAvatar user={user} avatarUrl={visibilityQuery.data?.avatar_url} />
           <RoleNameIndicator
             name={displayName}
             role={hideRole ? null : user.kind}
@@ -458,7 +465,7 @@ export function ProfileSheet({
           </View>
         )}
       </ScrollView>
-    </BottomSheet>
+    </NativeSheet>
   );
 }
 

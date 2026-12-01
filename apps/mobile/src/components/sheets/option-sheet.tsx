@@ -9,7 +9,19 @@ import {
   type AccessibilityRole,
   type AccessibilityState,
 } from 'react-native';
-import { Check, ChevronLeft, ChevronRight, type LucideIcon } from 'lucide-react-native';
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  X,
+  type LucideIcon,
+} from 'lucide-react-native';
+import {
+  SHEET_HEADER_BUTTON_SIZE,
+  SHEET_HEADER_SPACING,
+  SHEET_SUBTITLE_TEXT,
+  SHEET_TITLE_TEXT,
+} from '@/lib/sheets/sheet-typography';
 import type { AppColors } from '@/lib/theme';
 
 /**
@@ -48,47 +60,121 @@ export function optionToneColors(
   }
 }
 
+/**
+ * The one header for every sheet: a round 44pt button on the left (back
+ * chevron or close ✕), a centred title in the app's title type
+ * (SHEET_TITLE_TEXT), and a balancing slot on the right for a busy spinner or
+ * a trailing action such as "Save". Use it instead of hand-rolled headers so
+ * sizes, weights and spacing match across sheets.
+ */
 export function SheetHeader({
   title,
   subtitle,
   onBack,
+  onClose,
+  backAccessibilityLabel = 'Back',
+  closeAccessibilityLabel = 'Close',
+  badge,
+  trailing,
   busy,
+  divider = false,
+  buttonDisabled = false,
+  flush = false,
   colors,
 }: {
   title: string;
   subtitle?: string | null;
+  /** Shows a back chevron (takes precedence over onClose). */
   onBack?: () => void;
+  /** Shows a close ✕ when there is no onBack. */
+  onClose?: () => void;
+  backAccessibilityLabel?: string;
+  closeAccessibilityLabel?: string;
+  /** Small marker next to the title, e.g. the AI badge. */
+  badge?: React.ReactNode;
+  /** Right-hand action, e.g. a "Save" button. Replaces the spacer. */
+  trailing?: React.ReactNode;
   busy?: boolean;
+  /** Hairline under the header, for sheets whose body scrolls under it. */
+  divider?: boolean;
+  /** Disables the back/close button, e.g. while saving. */
+  buttonDisabled?: boolean;
+  /** Drops the side padding when the sheet body already pads its content. */
+  flush?: boolean;
   colors: AppColors;
 }) {
+  const leading = onBack ? (
+    <TouchableOpacity
+      onPress={onBack}
+      hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel={backAccessibilityLabel}
+      accessibilityState={{ disabled: buttonDisabled }}
+      disabled={buttonDisabled}
+      style={[
+        styles.headerButton,
+        { backgroundColor: colors.inputBg },
+        buttonDisabled && styles.disabled,
+      ]}
+    >
+      <ChevronLeft size={20} color={colors.text} />
+    </TouchableOpacity>
+  ) : onClose ? (
+    <TouchableOpacity
+      onPress={onClose}
+      hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel={closeAccessibilityLabel}
+      accessibilityState={{ disabled: buttonDisabled }}
+      disabled={buttonDisabled}
+      style={[
+        styles.headerButton,
+        { backgroundColor: colors.inputBg },
+        buttonDisabled && styles.disabled,
+      ]}
+    >
+      <X size={18} color={colors.text} />
+    </TouchableOpacity>
+  ) : (
+    <View style={styles.headerSlot} />
+  );
+
   return (
-    <View style={styles.header}>
-      {onBack ? (
-        <TouchableOpacity
-          onPress={onBack}
-          hitSlop={12}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          style={styles.back}
-        >
-          <ChevronLeft size={24} color={colors.text} />
-        </TouchableOpacity>
-      ) : null}
+    <View
+      testID="sheet-header"
+      style={[
+        styles.header,
+        flush && styles.headerFlush,
+        divider && {
+          borderBottomWidth: StyleSheet.hairlineWidth,
+          borderBottomColor: colors.border,
+        },
+      ]}
+    >
+      {leading}
       <View style={styles.headerText}>
-        <Text
-          accessibilityRole="header"
-          style={[styles.title, { color: colors.text }]}
-          numberOfLines={1}
-        >
-          {title}
-        </Text>
+        <View style={styles.titleRow}>
+          {badge}
+          <Text
+            accessibilityRole="header"
+            style={[SHEET_TITLE_TEXT, { color: colors.text }]}
+            numberOfLines={1}
+          >
+            {title}
+          </Text>
+        </View>
         {subtitle ? (
-          <Text style={[styles.subtitle, { color: colors.textMuted }]} numberOfLines={2}>
+          <Text
+            style={[SHEET_SUBTITLE_TEXT, styles.subtitle, { color: colors.textMuted }]}
+            numberOfLines={2}
+          >
             {subtitle}
           </Text>
         ) : null}
       </View>
-      {busy ? <ActivityIndicator size="small" color={colors.action} /> : null}
+      <View style={styles.headerSlot}>
+        {busy ? <ActivityIndicator size="small" color={colors.action} /> : trailing}
+      </View>
     </View>
   );
 }
@@ -307,13 +393,30 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 20,
-    paddingBottom: 10,
+    paddingHorizontal: SHEET_HEADER_SPACING.horizontal,
+    paddingTop: SHEET_HEADER_SPACING.top,
+    paddingBottom: SHEET_HEADER_SPACING.bottom,
   },
-  back: { marginLeft: -6 },
-  headerText: { flex: 1, minWidth: 0 },
-  title: { fontSize: 20, fontWeight: '700' },
-  subtitle: { fontSize: 14, marginTop: 2 },
+  headerFlush: { paddingHorizontal: 0 },
+  headerButton: {
+    width: SHEET_HEADER_BUTTON_SIZE,
+    height: SHEET_HEADER_BUTTON_SIZE,
+    // Minimum touch target, kept explicit so it survives style overrides.
+    minWidth: SHEET_HEADER_BUTTON_SIZE,
+    minHeight: SHEET_HEADER_BUTTON_SIZE,
+    borderRadius: SHEET_HEADER_BUTTON_SIZE / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerSlot: {
+    minWidth: SHEET_HEADER_BUTTON_SIZE,
+    minHeight: SHEET_HEADER_BUTTON_SIZE,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+  },
+  headerText: { flex: 1, minWidth: 0, alignItems: 'center' },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '100%' },
+  subtitle: { marginTop: 2, textAlign: 'center' },
   icon: { alignItems: 'center', justifyContent: 'center' },
   row: {
     flexDirection: 'row',

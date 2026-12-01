@@ -53,12 +53,14 @@ afterEach(() => {
 });
 
 describe('MessageInput — quote reply preview', () => {
-  it('renders a quote-reply banner with the original sender and snippet', () => {
+  it('renders a compact reply context with the original sender and Cancel', () => {
     render(<MessageInput onSend={jest.fn()} quoteReplyTo={originalMessage} />);
 
     expect(screen.getByText('Replying to')).toBeTruthy();
     expect(screen.getByText('Jamie Lee')).toBeTruthy();
-    expect(screen.getByText('Sounds good, see you then!')).toBeTruthy();
+    expect(screen.getByText('Cancel')).toBeTruthy();
+    expect(screen.queryByText('Sounds good, see you then!')).toBeNull();
+    expect(screen.getByTestId('message-reply-context')).toBeTruthy();
   });
 
   it('calls onCancelQuoteReply when the dismiss button is pressed', () => {
@@ -78,6 +80,26 @@ describe('MessageInput — quote reply preview', () => {
   it('does not render a quote-reply banner when quoteReplyTo is not set', () => {
     render(<MessageInput onSend={jest.fn()} />);
     expect(screen.queryByText('Replying to')).toBeNull();
+  });
+});
+
+describe('MessageInput — thread reply context', () => {
+  it('uses the same compact context and closes it from the Cancel action', () => {
+    const onCancelReply = jest.fn();
+    render(
+      <MessageInput
+        onSend={jest.fn()}
+        replyTo={originalMessage}
+        onCancelReply={onCancelReply}
+      />,
+    );
+
+    expect(screen.getByText('Replying to')).toBeTruthy();
+    expect(screen.getByText('Jamie Lee')).toBeTruthy();
+    expect(screen.queryByText('Sounds good, see you then!')).toBeNull();
+
+    fireEvent.press(screen.getByLabelText('Cancel reply'));
+    expect(onCancelReply).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react-native';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import type { MessageVM } from '@iconicedu/shared-types';
 import { isMessageEditEligible, MessageActionsSheet } from './message-actions-sheet';
 
@@ -268,4 +268,55 @@ describe('MessageActionsSheet — Edit row', () => {
     );
     expect(screen.queryByText('Edit message')).toBeNull();
   });
+});
+
+it('expands to the picker in place, returns to actions, and reacts to the same message', async () => {
+  const onReact = jest.fn();
+  const onClose = jest.fn();
+  render(
+    <MessageActionsSheet
+      visible
+      message={baseMessage}
+      isOwn={false}
+      onClose={onClose}
+      onReact={onReact}
+      onThread={noop}
+      onDelete={noop}
+    />,
+  );
+  fireEvent.press(screen.getByLabelText('More reactions'));
+  await waitFor(() => expect(screen.getByText('Choose a reaction')).toBeTruthy());
+  expect(screen.queryByText('Reply in thread')).toBeNull();
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.press(screen.getByLabelText('Back'));
+  expect(screen.getByText('Reply in thread')).toBeTruthy();
+  fireEvent.press(screen.getByLabelText('More reactions'));
+  fireEvent.press(screen.getByLabelText('Education'));
+  fireEvent.press(screen.getByText('🎓'));
+  expect(onReact).toHaveBeenCalledWith('msg-1', '🎓');
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it('resets the picker when reopened for another message', async () => {
+  const props = {
+    visible: true,
+    message: baseMessage,
+    isOwn: false,
+    onClose: noop,
+    onReact: noop,
+    onThread: noop,
+    onDelete: noop,
+  };
+  const view = render(<MessageActionsSheet {...props} />);
+  fireEvent.press(screen.getByLabelText('More reactions'));
+  await waitFor(() => expect(screen.getByText('Choose a reaction')).toBeTruthy());
+  view.rerender(<MessageActionsSheet {...props} visible={false} />);
+  view.rerender(
+    <MessageActionsSheet
+      {...props}
+      message={{ ...baseMessage, ids: { ...baseMessage.ids, id: 'msg-2' } }}
+    />,
+  );
+  expect(screen.getByText('Reply in thread')).toBeTruthy();
+  expect(screen.queryByText('Choose a reaction')).toBeNull();
 });

@@ -1,7 +1,8 @@
+import { NativeSheet } from '@/components/sheets/native-sheet';
+import { SheetHeader } from '@/components/sheets/option-sheet';
 import React, { useState } from 'react';
 import {
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -9,8 +10,7 @@ import {
   View,
   type TextInputProps,
 } from 'react-native';
-import { ChevronDown, X } from 'lucide-react-native';
-import { SheetContent } from '@iconicedu/ui-native/components/sheet-content';
+import { ChevronDown } from 'lucide-react-native';
 import { useTheme } from '@/providers/theme-provider';
 import { ProfileTextInput, profileFieldStyles } from './profile-text-input';
 
@@ -53,54 +53,18 @@ export function ProfileFieldEditor({
         <ChevronDown size={20} color={colors.textMuted} />
       </Pressable>
       {open && (
-        <Modal
-          visible
-          presentationStyle="pageSheet"
-          animationType="slide"
-          onRequestClose={() => setOpen(false)}
-        >
-          <SheetContent backgroundColor={colors.pageBg}>
+        <NativeSheet fullScreen visible onClose={() => setOpen(false)}>
+          <View style={{ flex: 1 }}>
             <KeyboardAvoidingView
               style={{ flex: 1 }}
               behavior={Platform.OS === 'ios' ? 'padding' : undefined}
             >
-              <View
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  paddingHorizontal: 20,
-                  paddingBottom: 16,
-                }}
-              >
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Close ${label} editor`}
-                  onPress={() => setOpen(false)}
-                  style={{
-                    width: 44,
-                    height: 44,
-                    borderRadius: 22,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: colors.inputBg,
-                  }}
-                >
-                  <X size={22} color={colors.text} />
-                </Pressable>
-                <Text
-                  accessibilityRole="header"
-                  style={{
-                    flex: 1,
-                    textAlign: 'center',
-                    fontSize: 20,
-                    fontWeight: '600',
-                    color: colors.text,
-                  }}
-                >
-                  {label}
-                </Text>
-                <View style={{ width: 44 }} />
-              </View>
+              <SheetHeader
+                title={label}
+                onClose={() => setOpen(false)}
+                closeAccessibilityLabel={`Close ${label} editor`}
+                colors={colors}
+              />
               <ScrollView
                 keyboardShouldPersistTaps="handled"
                 keyboardDismissMode="on-drag"
@@ -109,8 +73,8 @@ export function ProfileFieldEditor({
                 {children(() => setOpen(false))}
               </ScrollView>
             </KeyboardAvoidingView>
-          </SheetContent>
-        </Modal>
+          </View>
+        </NativeSheet>
       )}
     </>
   );

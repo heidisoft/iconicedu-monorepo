@@ -1,6 +1,6 @@
-import { SheetContent } from '@iconicedu/ui-native/components/sheet-content';
+import { NativeSheet } from '@/components/sheets/native-sheet';
 import React, { useState } from 'react';
-import { Alert, Modal, Pressable, Text, View } from 'react-native';
+import { Alert, Pressable, Text, View } from 'react-native';
 import { ChevronLeft } from 'lucide-react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
@@ -171,13 +171,8 @@ export function ProfileEditor({
         />
       )}
       {editingSection && query.data?.canEdit && (
-        <Modal
-          visible
-          animationType="slide"
-          presentationStyle="pageSheet"
-          onRequestClose={() => setEditingSection(null)}
-        >
-          <SheetContent backgroundColor={colors.pageBg}>
+        <NativeSheet visible fullScreen onClose={() => setEditingSection(null)}>
+          <View style={{ flex: 1, backgroundColor: colors.pageBg }}>
             <ProfileSectionForm
               key={editingSection}
               profile={profile}
@@ -185,8 +180,8 @@ export function ProfileEditor({
               initialPhoto={editingSection === 'photo' ? initialPhoto : null}
               onClose={() => setEditingSection(null)}
             />
-          </SheetContent>
-        </Modal>
+          </View>
+        </NativeSheet>
       )}
     </SafeAreaView>
   );

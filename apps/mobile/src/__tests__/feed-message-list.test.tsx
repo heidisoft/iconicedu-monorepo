@@ -486,8 +486,14 @@ describe('FeedMessageList', () => {
 
     await waitFor(() => {
       const commentCard = within(screen.getByTestId('feed-comment-card'));
+      const metadata = within(screen.getByTestId('feed-comment-metadata'));
+      const bubble = within(screen.getByTestId('feed-comment-bubble'));
       expect(commentCard.getByLabelText('Reply to thread')).toBeTruthy();
       expect(commentCard.queryByText('Reply')).toBeNull();
+      expect(commentCard.queryByText('Tutor')).toBeNull();
+      expect(metadata.getByText('Taras H')).toBeTruthy();
+      expect(bubble.getByText('Thread reply.')).toBeTruthy();
+      expect(bubble.queryByText('Taras H')).toBeNull();
     });
   });
 
@@ -596,6 +602,56 @@ describe('FeedMessageList', () => {
     expect(screen.getByText('Audio caption text.')).toBeTruthy();
     expect(screen.getByLabelText('Open worksheet.pdf')).toBeTruthy();
     expect(screen.getByLabelText('Play audio')).toBeTruthy();
+  });
+
+  it('collapses consecutive thread replies from the same person under one header', async () => {
+    const thread = {
+      ids: { id: 'thread-1', orgId: 'org-1' },
+      parent: { messageId: 'msg-1' },
+      stats: { messageCount: 3, lastReplyAt: '2025-01-15T10:40:00Z' },
+      participants: [],
+    } as unknown as ThreadVM;
+    mockFetchThreadMessages.mockResolvedValue([
+      makeTextMessage('reply-1', 'Looks better now', {
+        senderId: 'profile-2',
+        senderName: 'Lura H',
+        createdAt: '2025-01-15T10:36:00Z',
+      }),
+      makeTextMessage('reply-2', 'Ok sir', {
+        senderId: 'profile-2',
+        senderName: 'Lura H',
+        createdAt: '2025-01-15T10:38:00Z',
+      }),
+      makeTextMessage('reply-3', 'Thanks!', {
+        senderId: 'profile-3',
+        senderName: 'Taras H',
+        createdAt: '2025-01-15T10:39:00Z',
+      }),
+    ]);
+
+    render(
+      <FeedMessageList
+        messages={[makeTextMessage('msg-1', 'Hello how are you?', { thread })]}
+        channelId="channel-1"
+        currentProfileId="profile-current"
+        currentAccountId="account-1"
+      />,
+    );
+
+    fireEvent.press(screen.getByText('3 replies'));
+
+    await waitFor(() => expect(screen.getByText('Ok sir')).toBeTruthy());
+
+    // Lura's two replies share one header; Taras starts a new one.
+    expect(screen.getAllByTestId('feed-comment-metadata')).toHaveLength(2);
+    expect(screen.getAllByTestId('feed-comment-avatar-spacer')).toHaveLength(1);
+    expect(screen.getAllByText('Lura H')).toHaveLength(1);
+
+    // Only the last reply of each run shows the reaction/reply controls.
+    const cards = screen.getAllByTestId('feed-comment-card');
+    expect(within(cards[0]!).queryByLabelText('Add emoji reaction')).toBeNull();
+    expect(within(cards[1]!).getByLabelText('Add emoji reaction')).toBeTruthy();
+    expect(within(cards[2]!).getByLabelText('Add emoji reaction')).toBeTruthy();
   });
 
   it('renders fetched thread replies as comment cards', async () => {

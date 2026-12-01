@@ -28,7 +28,6 @@ import {
   Paperclip,
   Lock,
   ArrowUp,
-  X,
   FileText,
   Play,
   Pause,
@@ -40,6 +39,7 @@ import {
   Bold,
   Italic,
   Check,
+  X,
 } from 'lucide-react-native';
 import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
 import { useAiAssistEligibility } from '@/hooks/use-ai-assist-eligibility';
@@ -73,6 +73,7 @@ import {
 } from '@iconicedu/utils';
 import { AudienceAvatar, type AudienceAvatarContent } from './audience-avatar';
 import { MessageAudienceSheet } from './message-audience-sheet';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@iconicedu/ui-native';
 
 // Minimum non-whitespace characters typed before "Refine with AI" appears —
 // picked within the 10-20 char range called out in issue #264 so the
@@ -82,16 +83,6 @@ const AI_REFINE_MIN_CHARS = 15;
 const AI_REPLACE_UNDO_DURATION_MS = 6000;
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-
-function getMessagePreviewText(message: MessageVM): string {
-  const text = (message as { content?: { text?: string } }).content?.text;
-  if (text) return text;
-  const type = message.core?.type;
-  if (type === 'image') return 'Image';
-  if (type === 'audio-recording') return 'Voice message';
-  if (type === 'file') return 'File';
-  return 'Message';
-}
 
 function fmtFileSize(bytes?: number): string {
   if (!bytes) return '';
@@ -212,55 +203,63 @@ type MessageInputProps = {
 
 function makeStyles(C: AppColors, bottomInset: number, keyboardVisible: boolean) {
   return StyleSheet.create({
-    // Reply-in-thread preview banner (sits above the bar)
+    // Compact reply context above the composer.
     replyPreview: {
       flexDirection: 'row',
       alignItems: 'center',
-      paddingHorizontal: 16,
-      paddingVertical: 7,
+      flexWrap: 'wrap',
+      paddingHorizontal: 20,
+      paddingTop: 10,
+      paddingBottom: 2,
       backgroundColor: C.bg,
-      borderTopWidth: 1,
-      borderTopColor: C.border,
-      gap: 8,
-    },
-    replyAccent: {
-      width: 3,
-      borderRadius: 2,
-      alignSelf: 'stretch',
-      minHeight: 24,
-      backgroundColor: C.teal,
-    },
-    replyInfo: { flex: 1 },
-    replyHeaderRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      marginBottom: 2,
-    },
-    replyKindLabel: {
-      fontSize: 12,
-      fontWeight: '700',
-      color: C.textFaint,
-    },
-    replyAudience: {
-      fontSize: 11,
-      fontWeight: '600',
-      color: C.teal,
-    },
-    replySender: {
-      fontSize: 13,
-      fontWeight: '600',
-      color: C.teal,
-    },
-    replyMessageRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      minWidth: 0,
       gap: 4,
     },
-    replyText: {
-      flex: 1,
-      fontSize: 13,
+    replyKindLabel: {
+      fontSize: 15,
+      color: C.text,
+    },
+    replyPrivacyButton: {
+      width: 32,
+      height: 32,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: 16,
+    },
+    replyPrivacyTooltip: {
+      maxWidth: 240,
+      borderRadius: 12,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+    },
+    replyPrivacyTooltipTitle: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: '#f8fafc',
+    },
+    replyPrivacyTooltipText: {
+      marginTop: 2,
+      fontSize: 12,
+      fontWeight: '500',
+      color: '#f8fafc',
+    },
+    replySender: {
+      maxWidth: '48%',
+      fontSize: 15,
+      fontWeight: '700',
+      color: C.text,
+    },
+    replySeparator: {
+      fontSize: 15,
+      color: C.textMuted,
+    },
+    replyCancel: {
+      minHeight: 32,
+      justifyContent: 'center',
+      paddingHorizontal: 4,
+    },
+    replyCancelText: {
+      fontSize: 15,
+      fontWeight: '600',
       color: C.textMuted,
     },
 
@@ -1366,43 +1365,53 @@ export const MessageInput: React.FC<MessageInputProps> = ({
           </View>
         </TouchableOpacity>
       ) : null}
-      {/* Reply preview banner — either a thread reply or a quote reply (mutually exclusive) */}
+      {/* Reply context — either a thread reply or a quote reply (mutually exclusive). */}
       {(quoteReplyTo ?? replyTo) && (
-        <View style={s.replyPreview}>
-          <View style={s.replyAccent} />
-          <View style={s.replyInfo}>
-            <View style={s.replyHeaderRow}>
-              <Text style={s.replyKindLabel}>
-                {quoteReplyTo ? 'Replying to' : 'Reply in thread'}
-              </Text>
-              {!quoteReplyTo && replyTo?.core.visibility.type === 'specific-users' ? (
-                <Text
-                  style={s.replyAudience}
-                  numberOfLines={1}
-                  testID="reply-private-audience"
-                >
+        <View style={s.replyPreview} testID="message-reply-context">
+          <Text style={s.replyKindLabel}>Replying to</Text>
+          <Text style={s.replySender} numberOfLines={1}>
+            {(quoteReplyTo ?? replyTo)!.core.sender.profile.displayName}
+          </Text>
+          {!quoteReplyTo && replyTo?.core.visibility.type === 'specific-users' ? (
+            <Tooltip delayDuration={0}>
+              <TooltipTrigger
+                accessibilityRole="button"
+                accessibilityLabel="Private reply. Show who can see it"
+                accessibilityHint={
+                  inheritedAudienceNames.length
+                    ? `Visible to ${inheritedAudienceNames.join(', ')}`
+                    : 'Visible to a private audience'
+                }
+                hitSlop={6}
+              >
+                <View style={s.replyPrivacyButton} testID="reply-private-audience-lock">
+                  <Lock size={15} color={colors.textMuted} strokeWidth={2.25} />
+                </View>
+              </TooltipTrigger>
+              <TooltipContent
+                side="top"
+                sideOffset={6}
+                style={s.replyPrivacyTooltip}
+                testID="reply-private-audience-tooltip"
+              >
+                <Text style={s.replyPrivacyTooltipTitle}>Visible to</Text>
+                <Text style={s.replyPrivacyTooltipText} testID="reply-private-audience">
                   {inheritedAudienceNames.length
-                    ? `· Private · ${inheritedAudienceNames.join(', ')}`
-                    : '· Private audience'}
+                    ? inheritedAudienceNames.join(', ')
+                    : 'Private audience'}
                 </Text>
-              ) : null}
-            </View>
-            <View style={s.replyMessageRow}>
-              <Text style={s.replySender} numberOfLines={1}>
-                {(quoteReplyTo ?? replyTo)!.core.sender.profile.displayName}
-              </Text>
-              <Text style={s.replyText}>:</Text>
-              <Text style={s.replyText} numberOfLines={1}>
-                {getMessagePreviewText((quoteReplyTo ?? replyTo)!)}
-              </Text>
-            </View>
-          </View>
+              </TooltipContent>
+            </Tooltip>
+          ) : null}
+          <Text style={s.replySeparator}>·</Text>
           <TouchableOpacity
+            style={s.replyCancel}
             onPress={quoteReplyTo ? onCancelQuoteReply : onCancelReply}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            accessibilityRole="button"
             accessibilityLabel={quoteReplyTo ? 'Cancel quote reply' : 'Cancel reply'}
           >
-            <X size={18} color={colors.textMuted} />
+            <Text style={s.replyCancelText}>Cancel</Text>
           </TouchableOpacity>
         </View>
       )}

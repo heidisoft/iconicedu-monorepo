@@ -1,3 +1,4 @@
+import { NativeSheet } from '@/components/sheets/native-sheet';
 import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
 import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import { queryKeys } from '@/lib/api/query-keys';
@@ -5,7 +6,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -15,7 +15,6 @@ import {
 } from 'react-native';
 import { Gift, Send, ShieldCheck, Users, X } from 'lucide-react-native';
 import { useQuery } from '@tanstack/react-query';
-import { SheetContent } from '@iconicedu/ui-native/components/sheet-content';
 import { useTheme } from '@/providers/theme-provider';
 import {
   fetchParentReferralOffer,
@@ -71,13 +70,8 @@ export function ParentReferralExplainer({
   }
   if (!enabled) return null;
   return (
-    <Modal
-      visible
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={onClose}
-    >
-      <SheetContent backgroundColor={colors.pageBg}>
+    <NativeSheet fullScreen visible onClose={onClose}>
+      <View style={{ flex: 1 }}>
         <View
           style={{
             flexDirection: 'row',
@@ -266,7 +260,7 @@ export function ParentReferralExplainer({
             </Text>
           </Pressable>
         </View>
-      </SheetContent>
-    </Modal>
+      </View>
+    </NativeSheet>
   );
 }

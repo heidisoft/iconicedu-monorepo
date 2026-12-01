@@ -1,7 +1,17 @@
+import { NativeSheet } from '@/components/sheets/native-sheet';
 import React from 'react';
-import { Modal, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { FamilyActionsTile } from './family-actions-tile';
+jest.mock('@/components/sheets/native-sheet', () => ({
+  NativeSheet: ({
+    visible,
+    children,
+  }: {
+    visible: boolean;
+    children: React.ReactNode;
+  }) => (visible ? <>{children}</> : null),
+}));
 jest.mock('@/providers/theme-provider', () => ({
   useTheme: () => ({ colors: require('@/lib/theme').lightColors }),
 }));
@@ -28,7 +38,7 @@ it('keeps all eligible actions accessible and waits for iOS dismissal before ope
   expect(screen.getByLabelText('Request a class')).toBeTruthy();
   fireEvent.press(screen.getByLabelText('Add a child'));
   expect(add).not.toHaveBeenCalled();
-  fireEvent(view.UNSAFE_getByType(Modal), 'dismiss');
+  fireEvent(view.UNSAFE_getByType(NativeSheet), 'didDismiss');
   expect(add).toHaveBeenCalledTimes(1);
   expect(refer).not.toHaveBeenCalled();
   expect(request).not.toHaveBeenCalled();
@@ -44,12 +54,14 @@ it('respects the referral flag and student eligibility without removing Add chil
 it('can close and reopen the action list without performing an action', () => {
   const platform = jest.replaceProperty(Platform, 'OS', 'android');
   const add = jest.fn();
-  render(<FamilyActionsTile onAddChild={add} />);
+  const view = render(<FamilyActionsTile onAddChild={add} />);
   fireEvent.press(screen.getByLabelText('More for your family'));
   fireEvent.press(screen.getByLabelText('Close family actions'));
+  fireEvent(view.UNSAFE_getByType(NativeSheet), 'didDismiss');
   expect(add).not.toHaveBeenCalled();
   fireEvent.press(screen.getByLabelText('More for your family'));
   fireEvent.press(screen.getByLabelText('Add a child'));
+  fireEvent(view.UNSAFE_getByType(NativeSheet), 'didDismiss');
   expect(add).toHaveBeenCalledTimes(1);
   platform.restore();
 });
@@ -65,7 +77,7 @@ it('does not open an action that becomes unavailable during native dismissal', (
   view.rerender(
     <FamilyActionsTile referralsEnabled={false} onAddChild={add} onRefer={refer} />,
   );
-  fireEvent(view.UNSAFE_getByType(Modal), 'dismiss');
+  fireEvent(view.UNSAFE_getByType(NativeSheet), 'didDismiss');
   expect(refer).not.toHaveBeenCalled();
   platform.restore();
 });

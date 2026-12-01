@@ -22,6 +22,8 @@ import type { MessageAudienceParticipant } from './message-visibility';
 import { useTheme } from '@/providers/theme-provider';
 import type { AppColors } from '@/lib/theme';
 import { MessageItem } from './message-item';
+import { usePullToRefreshIndicator } from '@/hooks/use-pull-to-refresh-indicator';
+import { computeMessageGroupPositions } from './message-grouping';
 import { PendingMessageRow, type PendingUpload } from './pending-message-row';
 
 // ─── Date grouping helpers ────────────────────────────────────────────────────
@@ -53,33 +55,12 @@ function formatDateHeader(iso: string): string {
 type DateSeparatorItem = { _type: 'date-separator'; dateKey: string; label: string };
 type UnreadSeparatorItem = { _type: 'unread-separator'; count?: number };
 type MessageListItem = MessageVM | DateSeparatorItem | UnreadSeparatorItem;
-export const MESSAGE_GROUP_WINDOW_MINUTES = 5;
-
-function getVisibilityGroupKey(message: MessageVM): string {
-  const visibility = message.core.visibility;
-  if (!visibility) return 'none';
-  if (visibility.type === 'specific-users') {
-    return `${visibility.type}:${[...visibility.userIds].sort().join(',')}`;
-  }
-  return visibility.type;
-}
-
-export function areMessagesInSameVisualGroup(
-  olderMessage: MessageVM,
-  newerMessage: MessageVM,
-): boolean {
-  const timeDiffMinutes =
-    (new Date(newerMessage.core.createdAt).getTime() -
-      new Date(olderMessage.core.createdAt).getTime()) /
-    60_000;
-
-  return (
-    olderMessage.core.sender.ids.id === newerMessage.core.sender.ids.id &&
-    timeDiffMinutes >= 0 &&
-    timeDiffMinutes <= MESSAGE_GROUP_WINDOW_MINUTES &&
-    getVisibilityGroupKey(olderMessage) === getVisibilityGroupKey(newerMessage)
-  );
-}
+export {
+  MESSAGE_GROUP_MAX_SPAN_MINUTES,
+  MESSAGE_GROUP_WINDOW_MINUTES,
+  areMessagesInSameVisualGroup,
+  computeMessageGroupPositions,
+} from './message-grouping';
 
 function findUnreadStartMessageId(input: {
   messages: MessageVM[];
@@ -445,7 +426,7 @@ export type MessageListProps = {
   onLoadMore?: () => boolean | void | Promise<boolean | void>;
   loading?: boolean;
   refreshing?: boolean;
-  onRefresh?: () => void;
+  onRefresh?: () => void | Promise<unknown>;
   onMessageLongPress?: (message: MessageVM) => void;
   onReactionToggle?: (messageId: string, emoji: string) => void;
   onThreadOpen?: (message: MessageVM) => void;
@@ -552,6 +533,9 @@ export const MessageList: React.FC<MessageListProps> = ({
   const { colors } = useTheme();
   const isNearBottomRef = useRef(true);
   const lastNotifiedReadIdRef = useRef<string | null>(null);
+  // Background refetches (realtime reactions, sends, replies) must not show the
+  // pull-to-refresh spinner or the list jumps on every event.
+  const pullToRefresh = usePullToRefreshIndicator(refreshing, onRefresh);
   const scrollOffsetRef = useRef(0);
   const contentHeightRef = useRef(0);
   const reactionStartContentHeightRef = useRef(0);
@@ -588,6 +572,14 @@ export const MessageList: React.FC<MessageListProps> = ({
         }),
       ].reverse(),
     [messages, unreadAnchorMessageId, unreadCount],
+  );
+  const groupPositions = useMemo(
+    () =>
+      computeMessageGroupPositions(messages, {
+        breakBeforeMessageId: unreadAnchorMessageId,
+        breakAfterThreadParents: true,
+      }),
+    [messages, unreadAnchorMessageId],
   );
   const latestIncomingMessageId = useMemo(
     () =>
@@ -631,15 +623,25 @@ export const MessageList: React.FC<MessageListProps> = ({
   // and leaves messages[last].id unchanged, so those don't trigger a scroll.
   const lastMessageIdRef = useRef<string | undefined>(undefined);
   useEffect(() => {
-    const newLastId = messages[messages.length - 1]?.ids.id;
-    if (newLastId && newLastId !== lastMessageIdRef.current) {
+    const newLast = messages[messages.length - 1];
+    const newLastId = newLast?.ids.id;
+    // Follow new messages only when already at the bottom or when it's the
+    // viewer's own send; someone else's message must not yank a reader who
+    // has scrolled up.
+    const isOwnSend =
+      !!currentProfileId && newLast?.core.sender.ids.id === currentProfileId;
+    if (
+      newLastId &&
+      newLastId !== lastMessageIdRef.current &&
+      (isNearBottomRef.current || isOwnSend)
+    ) {
       requestAnimationFrame(() => {
         flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
       });
     }
     lastMessageIdRef.current = newLastId;
     maybeMarkUnreadAsViewed();
-  }, [messages, maybeMarkUnreadAsViewed]);
+  }, [messages, maybeMarkUnreadAsViewed, currentProfileId]);
 
   useEffect(() => {
     maybeMarkUnreadAsViewed();
@@ -758,33 +760,12 @@ export const MessageList: React.FC<MessageListProps> = ({
   );
 
   const renderItem = useCallback(
-    ({ item, index }: { item: MessageListItem; index: number }) => {
+    ({ item }: { item: MessageListItem }) => {
       if (isDateSeparator(item)) {
         return <DateSeparator label={item.label} colors={colors} />;
       }
       if (isUnreadSeparator(item)) {
         return <UnreadSeparator count={item.count} colors={colors} />;
-      }
-
-      // For inverted FlatList, index 0 = newest. We need to find the prev message
-      // (which is index-1, i.e. the next-newer message) to check sender continuity.
-      // Walk forward in listData to find previous message item (skip separators).
-      let prevMsg: MessageVM | null = null;
-      for (let i = index + 1; i < listData.length; i++) {
-        const candidate = listData[i];
-        if (!isDateSeparator(candidate) && !isUnreadSeparator(candidate)) {
-          prevMsg = candidate;
-          break;
-        }
-      }
-
-      let nextMsg: MessageVM | null = null;
-      for (let i = index - 1; i >= 0; i--) {
-        const candidate = listData[i];
-        if (!isDateSeparator(candidate) && !isUnreadSeparator(candidate)) {
-          nextMsg = candidate;
-          break;
-        }
       }
 
       const isOwn = item.core.sender.ids.id === currentProfileId;
@@ -794,9 +775,11 @@ export const MessageList: React.FC<MessageListProps> = ({
         viewerProfileId: currentProfileId,
       });
 
-      // A new group starts if: different sender, no prev message, or >5 min gap
-      const isGroupStart = !prevMsg || !areMessagesInSameVisualGroup(prevMsg, item);
-      const isGroupEnd = !nextMsg || !areMessagesInSameVisualGroup(item, nextMsg);
+      // Grouping rules live in message-grouping.ts (sender + time window +
+      // max span + same day + no quote, and the unread divider breaks groups).
+      const groupPosition = groupPositions.get(item.ids.id);
+      const isGroupStart = groupPosition?.isGroupStart ?? true;
+      const isGroupEnd = groupPosition?.isGroupEnd ?? true;
       return (
         <MessageItem
           message={item}
@@ -832,7 +815,7 @@ export const MessageList: React.FC<MessageListProps> = ({
       currentAccountId,
       audienceParticipants,
       channelId,
-      listData,
+      groupPositions,
       colors,
       onMessageLongPress,
       handleReactionToggle,
@@ -902,8 +885,8 @@ export const MessageList: React.FC<MessageListProps> = ({
       inverted
       style={{ flex: 1 }}
       contentContainerStyle={{ paddingVertical: 8, flexGrow: 1 }}
-      onRefresh={onRefresh}
-      refreshing={refreshing}
+      onRefresh={pullToRefresh.onRefresh}
+      refreshing={pullToRefresh.refreshing}
       onEndReached={onLoadMore}
       onEndReachedThreshold={0.3}
       onScrollToIndexFailed={handleScrollToIndexFailed}

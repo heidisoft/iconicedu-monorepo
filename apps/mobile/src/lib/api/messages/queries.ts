@@ -41,6 +41,8 @@ export async function fetchThreadMessages(
   parentMessageId: string,
   currentProfileId = '',
   currentAccountId = '',
+  /** Omit for the whole thread; pass a limit (and `before` cursor) to page backwards. */
+  page?: { limit: number; before?: string },
 ): Promise<MessageVM[]> {
   return apiGet('/messages/thread', {
     orgId,
@@ -49,6 +51,8 @@ export async function fetchThreadMessages(
     parentMessageId,
     profileId: currentProfileId,
     accountId: currentAccountId,
+    limit: page?.limit,
+    before: page?.before,
   });
 }
 

@@ -6,8 +6,9 @@ import { nativeSheetStore } from '@/lib/sheets/native-sheet-store';
 jest.unmock('@/components/sheets/native-sheet');
 const mockPush = jest.fn();
 const mockBack = jest.fn();
+const mockDismiss = jest.fn();
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: mockPush, back: mockBack }),
+  useRouter: () => ({ push: mockPush, back: mockBack, dismiss: mockDismiss }),
 }));
 
 const { NativeSheet } = require('./native-sheet') as typeof import('./native-sheet');
@@ -38,13 +39,14 @@ beforeEach(() => {
   nativeSheetStore.reset();
   mockPush.mockReset();
   mockBack.mockReset();
+  mockDismiss.mockReset();
 });
 
 it('presents the sheet route and keeps its content live', () => {
   const view = render(<Owner visible={false} />);
   expect(mockPush).not.toHaveBeenCalled();
   view.rerender(<Owner visible />);
-  expect(mockPush).toHaveBeenCalledWith('/sheet');
+  expect(mockPush).toHaveBeenCalledWith(expect.objectContaining({ pathname: '/sheet' }));
   act(() => {
     nativeSheetStore.routeDidMount();
   });
@@ -104,18 +106,23 @@ it('unmounting the owner closes its sheet', () => {
   expect(mockBack).toHaveBeenCalledTimes(1);
 });
 
-it('a second sheet replaces the first in place without stacking routes', () => {
-  const firstClose = jest.fn();
+it('a nested sheet preserves its parent and restores it on dismissal', () => {
   const firstGone = jest.fn();
-  render(<Owner visible label="First" onClose={firstClose} onDidDismiss={firstGone} />);
+  render(<Owner visible label="First" onDidDismiss={firstGone} />);
   act(() => {
     nativeSheetStore.routeDidMount();
   });
+  const parentKey = nativeSheetStore.getEntry()?.key;
   render(<Owner visible label="Second" />);
-  expect(mockPush).toHaveBeenCalledTimes(1);
+  expect(mockPush).toHaveBeenCalledTimes(2);
   expect(shownText()).toBe('Second');
-  expect(firstGone).toHaveBeenCalledTimes(1);
-  expect(firstClose).not.toHaveBeenCalled();
+  expect(firstGone).not.toHaveBeenCalled();
+  act(() => {
+    nativeSheetStore.routeDidMount();
+    nativeSheetStore.routeDidUnmount();
+  });
+  expect(nativeSheetStore.getEntry()?.key).toBe(parentKey);
+  expect(shownText()).toBe('First');
 });
 
 it('the route closes itself when opened with nothing to show', () => {
@@ -124,4 +131,87 @@ it('the route closes itself when opened with nothing to show', () => {
     shown = nativeSheetStore.routeDidMount();
   });
   expect(shown).toBe(false);
+});
+
+it('expands an existing sheet without navigating or dismissing it', () => {
+  const onClose = jest.fn();
+  const view = render(
+    <NativeSheet visible onClose={onClose}>
+      <Text>Actions</Text>
+    </NativeSheet>,
+  );
+  act(() => {
+    nativeSheetStore.routeDidMount();
+  });
+  const key = nativeSheetStore.getEntry()?.key;
+  view.rerender(
+    <NativeSheet visible fullScreen onClose={onClose}>
+      <Text>Picker</Text>
+    </NativeSheet>,
+  );
+  expect(nativeSheetStore.getEntry()).toMatchObject({ key, fullScreen: true });
+  expect(mockPush).toHaveBeenCalledTimes(1);
+  expect(mockBack).not.toHaveBeenCalled();
+  view.rerender(
+    <NativeSheet visible onClose={onClose}>
+      <Text>Actions</Text>
+    </NativeSheet>,
+  );
+  expect(nativeSheetStore.getEntry()).toMatchObject({ key, fullScreen: false });
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it('keeps parent updates addressed to their own route while a picker is open', () => {
+  const parent = render(<Owner visible label="Parent" />);
+  act(() => {
+    nativeSheetStore.routeDidMount();
+  });
+  const parentKey = nativeSheetStore.getEntry()!.key;
+  render(<Owner visible label="Picker" />);
+  act(() => {
+    nativeSheetStore.routeDidMount();
+  });
+  const childKey = nativeSheetStore.getEntry()!.key;
+  parent.rerender(<Owner visible label="Updated parent" />);
+  expect(nativeSheetStore.getEntry()?.key).toBe(childKey);
+  expect(
+    (
+      nativeSheetStore.getEntry(parentKey)?.node as React.ReactElement<{
+        children: string;
+      }>
+    ).props.children,
+  ).toBe('Updated parent');
+  act(() => {
+    nativeSheetStore.routeDidUnmount(childKey);
+  });
+  expect(shownText()).toBe('Updated parent');
+});
+
+it('closes the parent and its child together without leaving an orphan route', () => {
+  const parent = render(<Owner visible label="Parent" />);
+  act(() => {
+    nativeSheetStore.routeDidMount();
+  });
+  render(<Owner visible label="Picker" />);
+  act(() => {
+    nativeSheetStore.routeDidMount();
+  });
+  parent.rerender(<Owner visible={false} />);
+  expect(mockDismiss).toHaveBeenCalledWith(2);
+  expect(mockBack).not.toHaveBeenCalled();
+});
+
+it('presents full-screen sheets on the large-detent route from the start', () => {
+  function FullOwner({ visible }: { visible: boolean }) {
+    return (
+      <NativeSheet visible={visible} onClose={jest.fn()} fullScreen>
+        <Text>Form</Text>
+      </NativeSheet>
+    );
+  }
+  const view = render(<FullOwner visible={false} />);
+  view.rerender(<FullOwner visible />);
+  expect(mockPush).toHaveBeenCalledWith(
+    expect.objectContaining({ pathname: '/sheet-full' }),
+  );
 });
