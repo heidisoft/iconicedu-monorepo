@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect, useRef } from 'react';
+import React, { useCallback, useMemo, useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -16,6 +16,10 @@ import type {
   ClassScheduleVM,
 } from '@iconicedu/shared-types';
 import { applyArchiveCutoffToDisplaySchedules } from '@iconicedu/shared-types';
+import {
+  useCollapsibleHeaderScroll,
+  type CollapsibleHeaderController,
+} from '@/hooks/use-collapsible-header';
 import {
   ClassSession,
   SessionCard,
@@ -441,15 +445,43 @@ export function SpaceSessionsTab({
   disputedSessions,
   isLoading,
   error,
+  contentInsetTop,
+  collapsibleHeader,
 }: {
   schedules: ClassScheduleVM[];
   sessionCompletions?: ChannelSessionCompletionVM[];
   disputedSessions?: ChannelSessionCompletionVM[];
   isLoading?: boolean;
   error?: string | null;
+  /**
+   * Set when a header overlays this tab (classroom hero header): the sub-tabs
+   * and sessions then scroll together beneath it, starting this far down.
+   */
+  contentInsetTop?: number;
+  /** Collapsible overlay header this tab drives while scrolling (see useCollapsibleHeaderScroll). */
+  collapsibleHeader?: CollapsibleHeaderController;
 }) {
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
+  const headerScroll = useCollapsibleHeaderScroll(collapsibleHeader);
+  const attachHeaderScroll = headerScroll.attach;
+  const scrollRef = useRef<ScrollView | null>(null);
+  const setScrollRef = useCallback(
+    (node: ScrollView | null) => {
+      scrollRef.current = node;
+      attachHeaderScroll(node);
+    },
+    [attachHeaderScroll],
+  );
+  // Tapping the collapsed header scrolls this tab back to its top.
+  useEffect(() => {
+    if (!collapsibleHeader) return;
+    collapsibleHeader.setScrollToTop(() =>
+      scrollRef.current?.scrollTo({ y: 0, animated: true }),
+    );
+    return () => collapsibleHeader.setScrollToTop(null);
+  }, [collapsibleHeader]);
+  const underHeader = contentInsetTop != null;
 
   const [activeSubTab, setActiveSubTab] = useState<SessionSubTab>('upcoming');
   const [expandedMonths, setExpandedMonths] = useState<Set<string>>(new Set());
@@ -503,7 +535,7 @@ export function SpaceSessionsTab({
 
   if (isLoading) {
     return (
-      <View style={s.emptyState}>
+      <View style={[s.emptyState, underHeader && { paddingTop: contentInsetTop }]}>
         <ActivityIndicator size="large" color={colors.teal} />
         <Text style={s.emptySubtitle}>Loading sessions…</Text>
       </View>
@@ -512,7 +544,7 @@ export function SpaceSessionsTab({
 
   if (error) {
     return (
-      <View style={s.emptyState}>
+      <View style={[s.emptyState, underHeader && { paddingTop: contentInsetTop }]}>
         <Text style={s.emptySubtitle}>{error}</Text>
       </View>
     );
@@ -520,135 +552,165 @@ export function SpaceSessionsTab({
 
   const groups = activeSubTab === 'upcoming' ? upcoming.slice(0, 4) : past;
 
+  const subTabBar = (
+    <View style={s.subTabBar}>
+      {(['upcoming', 'past'] as SessionSubTab[]).map((key) => (
+        <TouchableOpacity
+          key={key}
+          style={[s.subTabBtn, activeSubTab === key && s.subTabBtnActive]}
+          onPress={() => setActiveSubTab(key)}
+          activeOpacity={0.7}
+        >
+          <Text style={[s.subTabLabel, activeSubTab === key && s.subTabLabelActive]}>
+            {key === 'upcoming' ? 'Upcoming' : 'Past'}
+          </Text>
+        </TouchableOpacity>
+      ))}
+    </View>
+  );
+
+  const emptyState = (
+    <View style={s.emptyState}>
+      <CalendarDays size={40} color={colors.textMuted} style={{ opacity: 0.4 }} />
+      <Text style={s.emptyTitle}>
+        {activeSubTab === 'upcoming' ? 'No upcoming sessions' : 'No past sessions yet'}
+      </Text>
+      {activeSubTab === 'upcoming' && past.length > 0 && (
+        <TouchableOpacity onPress={() => setActiveSubTab('past')} activeOpacity={0.7}>
+          <Text style={[s.emptySubtitle, { color: colors.action }]}>
+            View {past.reduce((n, g) => n + g.totalCount, 0)} past sessions →
+          </Text>
+        </TouchableOpacity>
+      )}
+      {activeSubTab === 'past' && upcoming.length > 0 && (
+        <TouchableOpacity onPress={() => setActiveSubTab('upcoming')} activeOpacity={0.7}>
+          <Text style={[s.emptySubtitle, { color: colors.action }]}>
+            View {upcoming.reduce((n, g) => n + g.totalCount, 0)} upcoming sessions →
+          </Text>
+        </TouchableOpacity>
+      )}
+      {schedules.length === 0 && !isLoading && (
+        <Text style={s.emptySubtitle}>No sessions scheduled for this space yet</Text>
+      )}
+    </View>
+  );
+
+  const sessionGroups = (
+    <>
+      {groups.map((group) => {
+        const isOpen = expandedMonths.has(group.monthKey);
+        const progressStats = monthProgressStatsByKey.get(group.monthKey);
+        const scheduledCount = progressStats?.scheduledCount ?? group.totalCount;
+        const completedCount = progressStats?.completedCount ?? group.completedCount;
+        const progressPercent =
+          scheduledCount > 0 ? Math.round((completedCount / scheduledCount) * 100) : 0;
+        const allComplete = completedCount === scheduledCount && scheduledCount > 0;
+        return (
+          <View
+            key={group.monthKey}
+            style={[s.monthSection, group.isCurrentMonth && s.monthSectionCurrent]}
+          >
+            {/* Month header - collapsible */}
+            <TouchableOpacity
+              style={[s.monthHeader, group.isCurrentMonth && s.monthHeaderCurrent]}
+              onPress={() => toggleMonth(group.monthKey)}
+              activeOpacity={0.7}
+            >
+              <View style={{ flex: 1 }}>
+                <View style={s.monthTitleRow}>
+                  <Text style={s.monthTitle}>
+                    {group.month} {group.year}
+                  </Text>
+                  {group.isCurrentMonth && (
+                    <View style={s.currentMonthBadge}>
+                      <Text style={s.currentMonthBadgeTxt}>Current</Text>
+                    </View>
+                  )}
+                  {allComplete && <CheckCircle2 size={14} color={colors.success} />}
+                </View>
+                <Text style={s.monthMeta}>
+                  {scheduledCount} {scheduledCount === 1 ? 'session' : 'sessions'}
+                  {completedCount > 0 ? ` · ${completedCount} completed` : ''}
+                </Text>
+              </View>
+
+              {/* Progress bar */}
+              <View style={s.progressBarWrap}>
+                <View style={s.progressBarTrack}>
+                  <View
+                    style={[
+                      s.progressBarFill,
+                      { width: `${Math.max(0, Math.min(100, progressPercent))}%` },
+                    ]}
+                  />
+                </View>
+                <Text style={s.progressPct}>{progressPercent}%</Text>
+              </View>
+
+              <ChevronDown
+                size={18}
+                color={colors.textMuted}
+                style={{ transform: [{ rotate: isOpen ? '180deg' : '0deg' }] }}
+              />
+            </TouchableOpacity>
+
+            {/* Session cards */}
+            {isOpen &&
+              group.sessions.map((session) => (
+                <SessionCard
+                  key={session.id}
+                  session={session}
+                  style={s.sessionCardItem}
+                  enableCardPress={false}
+                  joinEnabled={
+                    activeSubTab !== 'upcoming'
+                      ? false
+                      : session.id === activeJoinSessionId
+                  }
+                />
+              ))}
+          </View>
+        );
+      })}
+    </>
+  );
+
+  if (underHeader) {
+    return (
+      <ScrollView
+        testID="space-sessions-scroll"
+        style={s.container}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{
+          paddingTop: contentInsetTop,
+          paddingBottom: 12,
+          flexGrow: 1,
+        }}
+        ref={setScrollRef}
+        scrollEventThrottle={16}
+      >
+        {subTabBar}
+        {groups.length === 0 ? (
+          emptyState
+        ) : (
+          <View style={{ paddingTop: 12 }}>{sessionGroups}</View>
+        )}
+      </ScrollView>
+    );
+  }
+
   return (
     <View style={s.container}>
       {/* Sub-tabs: Upcoming | Past */}
-      <View style={s.subTabBar}>
-        {(['upcoming', 'past'] as SessionSubTab[]).map((key) => (
-          <TouchableOpacity
-            key={key}
-            style={[s.subTabBtn, activeSubTab === key && s.subTabBtnActive]}
-            onPress={() => setActiveSubTab(key)}
-            activeOpacity={0.7}
-          >
-            <Text style={[s.subTabLabel, activeSubTab === key && s.subTabLabelActive]}>
-              {key === 'upcoming' ? 'Upcoming' : 'Past'}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-
+      {subTabBar}
       {groups.length === 0 ? (
-        <View style={s.emptyState}>
-          <CalendarDays size={40} color={colors.textMuted} style={{ opacity: 0.4 }} />
-          <Text style={s.emptyTitle}>
-            {activeSubTab === 'upcoming'
-              ? 'No upcoming sessions'
-              : 'No past sessions yet'}
-          </Text>
-          {activeSubTab === 'upcoming' && past.length > 0 && (
-            <TouchableOpacity onPress={() => setActiveSubTab('past')} activeOpacity={0.7}>
-              <Text style={[s.emptySubtitle, { color: colors.action }]}>
-                View {past.reduce((n, g) => n + g.totalCount, 0)} past sessions →
-              </Text>
-            </TouchableOpacity>
-          )}
-          {activeSubTab === 'past' && upcoming.length > 0 && (
-            <TouchableOpacity
-              onPress={() => setActiveSubTab('upcoming')}
-              activeOpacity={0.7}
-            >
-              <Text style={[s.emptySubtitle, { color: colors.action }]}>
-                View {upcoming.reduce((n, g) => n + g.totalCount, 0)} upcoming sessions →
-              </Text>
-            </TouchableOpacity>
-          )}
-          {schedules.length === 0 && !isLoading && (
-            <Text style={s.emptySubtitle}>No sessions scheduled for this space yet</Text>
-          )}
-        </View>
+        emptyState
       ) : (
         <ScrollView
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingVertical: 12 }}
         >
-          {groups.map((group) => {
-            const isOpen = expandedMonths.has(group.monthKey);
-            const progressStats = monthProgressStatsByKey.get(group.monthKey);
-            const scheduledCount = progressStats?.scheduledCount ?? group.totalCount;
-            const completedCount = progressStats?.completedCount ?? group.completedCount;
-            const progressPercent =
-              scheduledCount > 0
-                ? Math.round((completedCount / scheduledCount) * 100)
-                : 0;
-            const allComplete = completedCount === scheduledCount && scheduledCount > 0;
-            return (
-              <View
-                key={group.monthKey}
-                style={[s.monthSection, group.isCurrentMonth && s.monthSectionCurrent]}
-              >
-                {/* Month header - collapsible */}
-                <TouchableOpacity
-                  style={[s.monthHeader, group.isCurrentMonth && s.monthHeaderCurrent]}
-                  onPress={() => toggleMonth(group.monthKey)}
-                  activeOpacity={0.7}
-                >
-                  <View style={{ flex: 1 }}>
-                    <View style={s.monthTitleRow}>
-                      <Text style={s.monthTitle}>
-                        {group.month} {group.year}
-                      </Text>
-                      {group.isCurrentMonth && (
-                        <View style={s.currentMonthBadge}>
-                          <Text style={s.currentMonthBadgeTxt}>Current</Text>
-                        </View>
-                      )}
-                      {allComplete && <CheckCircle2 size={14} color={colors.success} />}
-                    </View>
-                    <Text style={s.monthMeta}>
-                      {scheduledCount} {scheduledCount === 1 ? 'session' : 'sessions'}
-                      {completedCount > 0 ? ` · ${completedCount} completed` : ''}
-                    </Text>
-                  </View>
-
-                  {/* Progress bar */}
-                  <View style={s.progressBarWrap}>
-                    <View style={s.progressBarTrack}>
-                      <View
-                        style={[
-                          s.progressBarFill,
-                          { width: `${Math.max(0, Math.min(100, progressPercent))}%` },
-                        ]}
-                      />
-                    </View>
-                    <Text style={s.progressPct}>{progressPercent}%</Text>
-                  </View>
-
-                  <ChevronDown
-                    size={18}
-                    color={colors.textMuted}
-                    style={{ transform: [{ rotate: isOpen ? '180deg' : '0deg' }] }}
-                  />
-                </TouchableOpacity>
-
-                {/* Session cards */}
-                {isOpen &&
-                  group.sessions.map((session) => (
-                    <SessionCard
-                      key={session.id}
-                      session={session}
-                      style={s.sessionCardItem}
-                      enableCardPress={false}
-                      joinEnabled={
-                        activeSubTab !== 'upcoming'
-                          ? false
-                          : session.id === activeJoinSessionId
-                      }
-                    />
-                  ))}
-              </View>
-            );
-          })}
+          {sessionGroups}
         </ScrollView>
       )}
     </View>

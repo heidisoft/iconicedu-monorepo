@@ -4,6 +4,7 @@ import { Stack, useRouter, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/providers/theme-provider';
 import { nativeSheetStore } from '@/lib/sheets/native-sheet-store';
+import { EXPANDABLE_SHEET_MEDIUM_DETENT } from '@/components/sheets/native-sheet';
 
 /**
  * A keyed native form-sheet route. Each presentation renders only its owning
@@ -34,7 +35,11 @@ export default function NativeSheetRoute() {
       <Stack.Screen
         options={{
           gestureEnabled: entry?.dismissible ?? true,
-          sheetAllowedDetents: entry?.fullScreen ? [1] : 'fitToContents',
+          sheetAllowedDetents: entry?.fullScreen
+            ? [1]
+            : entry?.expandable
+              ? [EXPANDABLE_SHEET_MEDIUM_DETENT, 1]
+              : 'fitToContents',
           // iOS owns the complete sheet silhouette, including floating bottom
           // corners. Android's native sheet needs an explicit Material radius.
           sheetCornerRadius: Platform.OS === 'android' ? 28 : undefined,
@@ -45,7 +50,7 @@ export default function NativeSheetRoute() {
         collapsable={false}
         testID="native-sheet-route"
         style={{
-          flex: entry?.fullScreen ? 1 : undefined,
+          flex: entry?.fullScreen || entry?.expandable ? 1 : undefined,
           // Paint the surface on the native screen (contentStyle), not this
           // measured content view: its frame ends above iOS's bottom safe area.
           paddingTop: Platform.OS === 'android' ? 8 : 20,
@@ -54,7 +59,7 @@ export default function NativeSheetRoute() {
           // iOS sizes a fit-to-content sheet above the home indicator itself;
           // adding the inset again left a large gap under the last button.
           paddingBottom:
-            Platform.OS === 'ios' && !entry?.fullScreen
+            Platform.OS === 'ios' && !entry?.fullScreen && !entry?.expandable
               ? 12
               : Math.max(insets.bottom, 12),
         }}

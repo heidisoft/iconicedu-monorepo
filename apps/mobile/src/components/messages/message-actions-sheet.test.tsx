@@ -1,7 +1,21 @@
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import type { MessageVM } from '@iconicedu/shared-types';
 import { isMessageEditEligible, MessageActionsSheet } from './message-actions-sheet';
+
+const mockNativeSheet = jest.fn();
+jest.mock('@/components/sheets/native-sheet', () => ({
+  NativeSheet: (props: {
+    visible: boolean;
+    fullScreen?: boolean;
+    expandable?: boolean;
+    children: React.ReactNode;
+  }) => {
+    mockNativeSheet(props);
+    return props.visible ? props.children : null;
+  },
+}));
 
 const sender = {
   kind: 'educator',
@@ -319,4 +333,26 @@ it('resets the picker when reopened for another message', async () => {
   );
   expect(screen.getByText('Reply in thread')).toBeTruthy();
   expect(screen.queryByText('Choose a reaction')).toBeNull();
+});
+
+it('swaps in the same compact emoji picker without growing the sheet', () => {
+  render(
+    <MessageActionsSheet
+      visible
+      message={baseMessage}
+      isOwn={false}
+      onClose={noop}
+      onReact={noop}
+      onThread={noop}
+      onDelete={noop}
+    />,
+  );
+  fireEvent.press(screen.getByLabelText('More reactions'));
+
+  expect(screen.getByText('Choose a reaction')).toBeTruthy();
+  const grid = StyleSheet.flatten(screen.getByTestId('emoji-picker-grid').props.style);
+  expect(grid.height).toBe(260);
+  expect(mockNativeSheet).toHaveBeenLastCalledWith(
+    expect.not.objectContaining({ fullScreen: true }),
+  );
 });

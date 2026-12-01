@@ -1,5 +1,12 @@
 import React from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  useWindowDimensions,
+} from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import {
   Users,
@@ -339,6 +346,7 @@ export function ProfileSheet({
   onMessagePress,
 }: ProfileSheetProps) {
   const { colors } = useTheme();
+  const { height: windowHeight } = useWindowDimensions();
   const profileId = user?.ids.id ?? '';
   const orgId = user?.ids.orgId ?? '';
   const visibilityQuery = useQuery({
@@ -381,10 +389,15 @@ export function ProfileSheet({
   const hasPresence = user.presence?.state?.emoji || user.presence?.state?.text;
 
   return (
-    <NativeSheet visible={visible} onClose={onClose} fullScreen>
+    // A preview, not a page: sized to its content (avatar, name, a few About
+    // rows) and only scrolls if that ever outgrows most of the screen.
+    <NativeSheet visible={visible} onClose={onClose}>
       <ScrollView
+        style={{ maxHeight: windowHeight * 0.85 }}
         contentContainerStyle={[s.scrollContent, { paddingBottom: 16 }]}
         contentInsetAdjustmentBehavior="never"
+        automaticallyAdjustContentInsets={false}
+        bounces={false}
         showsVerticalScrollIndicator={false}
       >
         {/* Header */}

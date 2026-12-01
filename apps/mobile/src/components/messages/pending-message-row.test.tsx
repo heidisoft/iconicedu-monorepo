@@ -20,11 +20,29 @@ function makeTextPending(overrides: Partial<PendingUpload> = {}): PendingUpload 
 }
 
 describe('PendingMessageRow — text sends (send-failure recovery)', () => {
-  it('renders the message text with a "Sending…" status while in flight', () => {
+  it('renders in-flight text like a confirmed own bubble, with no status label', () => {
     render(<PendingMessageRow pending={makeTextPending()} colors={colors} />);
-    expect(screen.getByText('Hello, not sent yet')).toBeTruthy();
-    expect(screen.getByText('Sending…')).toBeTruthy();
+    const text = screen.getByText('Hello, not sent yet');
+    expect(text).toHaveStyle({ color: colors.text });
+    expect(text.parent?.parent).toHaveStyle({ backgroundColor: colors.bubbleOwn });
+    expect(screen.queryByText('Sending…')).toBeNull();
     expect(screen.queryByText(/tap to retry/)).toBeNull();
+  });
+
+  it('keeps the "Sending…" label for uploads', () => {
+    render(
+      <PendingMessageRow
+        pending={makeTextPending({
+          type: 'file',
+          caption: undefined,
+          attachments: [
+            { uri: 'file://a.pdf', name: 'a.pdf', mimeType: 'application/pdf' },
+          ],
+        })}
+        colors={colors}
+      />,
+    );
+    expect(screen.getByText('Sending…')).toBeTruthy();
   });
 
   it('shows a retry affordance and calls onRetry when failed', () => {

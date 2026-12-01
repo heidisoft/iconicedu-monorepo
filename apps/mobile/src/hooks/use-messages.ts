@@ -6,6 +6,7 @@ import {
   toggleReaction as apiToggleReaction,
 } from '@/lib/api/queries';
 import { supabase } from '@/lib/supabase/client';
+import { mergeOptimisticMessages } from '@/lib/messages/optimistic-message';
 import type { MessageVM, ReactionVM } from '@iconicedu/shared-types';
 
 // ─── Typing constants ─────────────────────────────────────────────────────────
@@ -39,6 +40,40 @@ export function useMessages(
       fetchChannelMessages(orgId, channelId, currentProfileId, currentAccountId),
     enabled: !!channelId && !!orgId,
   });
+
+  // ── Instant send (enable-mobile-instant-send) ─────────────────────────────
+  // In-flight messages live outside the query cache so a realtime refetch that
+  // lands mid-send can't wipe them; each drops out once the server returns a
+  // message with the same id (the server stores clientMessageId as the id).
+  const [optimisticMessages, setOptimisticMessages] = useState<MessageVM[]>([]);
+  useEffect(() => {
+    setOptimisticMessages([]);
+  }, [channelId]);
+  useEffect(() => {
+    if (!query.data || !optimisticMessages.length) return;
+    const confirmed = new Set(query.data.map((message) => message.ids.id));
+    if (optimisticMessages.some((message) => confirmed.has(message.ids.id))) {
+      setOptimisticMessages((current) =>
+        current.filter((message) => !confirmed.has(message.ids.id)),
+      );
+    }
+  }, [query.data, optimisticMessages]);
+  const addOptimisticMessage = useCallback((message: MessageVM) => {
+    setOptimisticMessages((current) => [...current, message]);
+  }, []);
+  const dropOptimisticMessage = useCallback((messageId: string) => {
+    setOptimisticMessages((current) =>
+      current.filter((message) => message.ids.id !== messageId),
+    );
+  }, []);
+  const mergedMessages = useMemo(
+    () => mergeOptimisticMessages(query.data, optimisticMessages),
+    [query.data, optimisticMessages],
+  );
+  const sendingMessageIds = useMemo(
+    () => new Set(optimisticMessages.map((message) => message.ids.id)),
+    [optimisticMessages],
+  );
 
   // ── Typing state ──────────────────────────────────────────────────────────
 
@@ -423,6 +458,10 @@ export function useMessages(
 
   return {
     ...query,
+    data: mergedMessages,
+    addOptimisticMessage,
+    dropOptimisticMessage,
+    sendingMessageIds,
     loadMore,
     toggleReaction,
     typingUsers,

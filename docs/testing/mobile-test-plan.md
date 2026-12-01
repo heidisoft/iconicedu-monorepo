@@ -94,7 +94,7 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 - [ ] Marking a classroom you aren't a member of as unread shows a clear message instead of failing silently
 - [ ] Option sheets open as the system sheet (iOS sheet / Android bottom sheet): sized to their content, grabber, dimmed background fades in, drag down to dismiss — conversation actions, message long-press actions, attachment menu and the composer audience picker
 - [ ] Recording a voice message can't be swiped away; Cancel stops the recording
-- [ ] Message actions → the smiley opens the full emoji picker only after the sheet has closed
+- [ ] Message actions → "More reactions" swaps the compact emoji picker into the same sheet (no full-screen picker); the back arrow returns to the actions
 - [ ] Conversation info → Notifications expands its choices in place (no second popup)
 - [ ] Search is hidden on open with no flash — the list starts at the first conversation; pulling the list down reveals it below the tabs, and pulling further still refreshes (iOS and Android)
 - [ ] Releasing halfway snaps the bar fully open or closed; a quick fling up from the top scrolls normally
@@ -131,7 +131,7 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 ### 5.2 Sending Messages
 
 - [ ] Text message sends successfully and appears in the list
-- [ ] Pending indicator shows while the message is in flight
+- [ ] An in-flight text message looks exactly like a sent one (pale leaf bubble, no "Sending…" label) and is replaced by the confirmed message without disappearing or blinking; uploads still show "Sending…"
 - [ ] Failed-send state is shown on network error
 - [ ] Composer layout: audience avatar on the left (classrooms and channels only), paperclip inside the field on the right, send button only once there is text or an attachment; no quick-emoji button
 - [ ] Audience avatar is colour-coded — Everyone (leaf), Staff (periwinkle), Parents (peach), Tutors (lime), Students (pink); a person shows initials, several show "+N"
@@ -142,6 +142,16 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 - [ ] Multiple file upload completes
 - [ ] Typing indicator is broadcast to the other participant while typing
 - [ ] Typing indicator clears after ~4 seconds of no input
+
+### 5.2.1 Instant Send (`enable-mobile-instant-send` on)
+
+- [ ] A sent text message appears in the list the moment Send is tapped, looking exactly like your other messages (no dark-green pending bubble), in DMs, channels and classrooms (classic and feed themes)
+- [ ] When the server confirms it, the message stays put — no flash, jump or duplicate
+- [ ] Quote replies show the quoted message inline straight away; private (audience) messages show their audience label straight away
+- [ ] Long-press and reactions do nothing until the message is confirmed
+- [ ] On a network failure the message leaves the list: with `enable-message-send-reliability` on a "Not sent" row offers Retry (which sends it instantly again); with it off a "Failed to send" alert shows
+- [ ] Thread replies are unchanged (they appear in the thread after sending)
+- [ ] With the flag off, sending behaves as before
 
 ### 5.3 Receiving Real-Time Messages
 
@@ -154,6 +164,10 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 
 - [ ] Long-press (or action button) opens the message actions sheet
 - [ ] Emoji reaction can be toggled on/off
+- [ ] The emoji picker is the same compact sheet everywhere: from the smiley under a message and from "More reactions" in the long-press menu (the menu stays its size and shows a back arrow)
+- [ ] Tapping a person opens their profile as a compact preview sheet sized to its content, not a full-screen page
+- [ ] "Session ready to join" (external providers, from the header Join, classroom info and session cards) is a native bottom sheet with a grabber; Join opens the meeting only after it has slid away, and dragging it down cancels
+- [ ] iOS: Schedule send opens the date and time spinners in a native bottom sheet, including when opened from Scheduled messages
 - [ ] Delete option removes the message (shows placeholder)
 - [ ] Reply/thread option opens thread view (if implemented)
 
@@ -174,6 +188,7 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 
 ### 5.6 Channel Info Sheet
 
+- [ ] Tapping the conversation or classroom header opens the info panel as a native sheet at about 60% height; dragging it (or scrolling its content) expands it to full height, and dragging down dismisses it
 - [ ] Member list loads
 - [ ] Channel name and description display correctly
 - [ ] Per-channel notification preference is accessible
@@ -262,6 +277,18 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 - [ ] Channels within a space load with correct subject badges
 - [ ] Unread counts are shown per channel
 - [ ] Sessions tab within a space channel shows upcoming / past sessions
+
+### 9.1 Classroom Hero Header (`enable-mobile-classroom-hero-header` on)
+
+- [ ] The header is a soft solid tint of the classroom's theme colour (pale in light mode, deep and muted in dark mode) running under the status bar, with rounded bottom corners and normal page text colours; no gradient
+- [ ] It shows the subject (with the class icon in the class colour) above a large title, overlapping participant initials (up to five, then "+N") and a role summary such as "1 educator · 2 students"; you are not counted
+- [ ] Back, Join (when a live session is set up) and the options button work; tapping the title opens classroom details
+- [ ] On both Messages and Sessions, a short swipe up slides the title area away under a compact top bar (back, class icon and name, actions) with the Messages/Sessions tabs pinned below it
+- [ ] Scrolling back down keeps the header small; it only slides back once you reach the top and pull down (iOS: pull past the top; Android: release a drag at the top)
+- [ ] Scrolling stays smooth while the header moves (the list does not jump or resize); the header ignores automatic scrolling such as jumping to a new message
+- [ ] Opening the keyboard folds the header; closing it brings the header back
+- [ ] The top of the history, the empty state, the loading state and the Upcoming/Past sub-tabs start below the header, not under it
+- [ ] With the flag off, the classroom keeps the compact header
 
 ---
 

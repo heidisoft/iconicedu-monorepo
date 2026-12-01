@@ -1,9 +1,5 @@
-import { useMeetingDialogLaunch } from '@/hooks/use-meeting-dialog-launch';
-import {
-  openLiveSession,
-  getLiveSessionShareUrl,
-} from '@/lib/messages/open-live-session';
-import { MeetingPasscode } from '@iconicedu/ui-native/components/MeetingPasscode';
+import { openLiveSession } from '@/lib/messages/open-live-session';
+import { LiveSessionJoinDialog } from '@/components/messages/live-session-join-dialog';
 import React, { useMemo, useState, useEffect, useCallback } from 'react';
 import {
   View,
@@ -14,15 +10,11 @@ import {
   Linking,
   ActivityIndicator,
   Alert,
-  Modal,
-  Pressable,
-  Share,
 } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import { useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase/client';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   FileText,
   Bookmark,
@@ -31,9 +23,7 @@ import {
   Download,
   File,
   MessageCircle,
-  Share2,
   Video,
-  X,
   Pin,
   Search,
   CalendarClock,
@@ -1252,7 +1242,6 @@ export function ChannelInfoSheet({
   onOpenScheduled,
 }: ChannelInfoSheetProps) {
   const { colors } = useTheme();
-  const popupInsets = useSafeAreaInsets();
   const router = useRouter();
   const queryClient = useQueryClient();
   const { data: account } = useAccount();
@@ -1356,23 +1345,10 @@ export function ChannelInfoSheet({
     },
     [channelId, joinLiveSession, liveJoinUrl, liveSessionEnabled, onClose, onJoinPress],
   );
-  const meetingDialogLaunch = useMeetingDialogLaunch(Boolean(externalJoinTarget));
 
   const handleOpenJoinHref = useCallback((joinHref: string) => {
     void openLiveSession(joinHref);
   }, []);
-  const handleShareJoinHref = useCallback(async () => {
-    if (!externalJoinTarget?.joinHref) return;
-    try {
-      const shareUrl = await getLiveSessionShareUrl(externalJoinTarget.joinHref);
-      await Share.share({
-        message: shareUrl,
-        url: shareUrl,
-      });
-    } catch {
-      Alert.alert('Unable to share meeting', 'Please try again.');
-    }
-  }, [externalJoinTarget?.joinHref]);
 
   // ── Files: fetch directly from channel_files + channel_media tables ─────────
   // Messages are paginated (last ~40), so we can't extract files from them reliably.
@@ -1585,7 +1561,8 @@ export function ChannelInfoSheet({
 
   return (
     <>
-      <NativeSheet visible={visible} onClose={onClose} fullScreen>
+      {/* Opens at the medium detent; drag (or scroll) up for the full panel. */}
+      <NativeSheet visible={visible} onClose={onClose} expandable>
         {isDm ? (
           /* ── DM: hero + static info rows ── */
           <ScrollView showsVerticalScrollIndicator={false} scrollEnabled={true}>
@@ -1766,88 +1743,10 @@ export function ChannelInfoSheet({
         )}
       </NativeSheet>
 
-      <Modal
-        animationType="fade"
-        transparent={true}
-        visible={Boolean(externalJoinTarget)}
-        onDismiss={meetingDialogLaunch.onDismiss}
-        onRequestClose={() => setExternalJoinTarget(null)}
-      >
-        <Pressable
-          style={[
-            s.modalBackdrop,
-            {
-              paddingTop: popupInsets.top + 24,
-              paddingBottom: popupInsets.bottom + 24,
-              paddingLeft: popupInsets.left + 20,
-              paddingRight: popupInsets.right + 20,
-            },
-          ]}
-          onPress={() => setExternalJoinTarget(null)}
-        >
-          <Pressable style={s.modalCard} onPress={(event) => event.stopPropagation()}>
-            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
-              <TouchableOpacity
-                style={s.modalCloseIconButton}
-                onPress={() => setExternalJoinTarget(null)}
-                activeOpacity={0.85}
-                accessibilityLabel="Close join dialog"
-              >
-                <X size={16} color={colors.text} />
-              </TouchableOpacity>
-              <View style={s.modalHeading}>
-                <Text style={s.modalTitle}>Session ready to join</Text>
-                <Text style={s.modalDescription}>
-                  This session opens in an external provider. Stay here until you are
-                  ready, then use the link below to join.
-                </Text>
-              </View>
-            </View>
-            <View style={s.modalLinkBox}>
-              <Text style={s.modalLinkLabel}>Join link</Text>
-              <Text style={s.modalLinkValue}>{externalJoinTarget?.joinHref}</Text>
-            </View>
-            <MeetingPasscode
-              passcode={externalJoinTarget?.passcode}
-              color={colors.text}
-              mutedColor={colors.textMuted}
-            />
-            <View style={s.modalFooter}>
-              <TouchableOpacity
-                style={[s.modalButton, s.modalButtonSecondary]}
-                onPress={() => void handleShareJoinHref()}
-                activeOpacity={0.85}
-                accessibilityLabel="Share join link"
-              >
-                <Share2 size={16} color={colors.text} />
-                <Text style={s.modalButtonSecondaryText}>Share</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[s.modalButton, s.modalButtonPrimary]}
-                onPress={() => {
-                  if (externalJoinTarget?.joinHref) {
-                    meetingDialogLaunch.queueLaunch(externalJoinTarget.joinHref);
-                  }
-                  setExternalJoinTarget(null);
-                }}
-                activeOpacity={0.85}
-                accessibilityLabel={
-                  externalJoinTarget?.providerLabel
-                    ? `Open ${externalJoinTarget.providerLabel}`
-                    : 'Open session'
-                }
-              >
-                <Video size={16} color={colors.tealFg} />
-                <Text style={s.modalButtonPrimaryText}>
-                  {externalJoinTarget?.providerLabel
-                    ? `Join ${externalJoinTarget.providerLabel}`
-                    : 'Join session'}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </Pressable>
-        </Pressable>
-      </Modal>
+      <LiveSessionJoinDialog
+        target={externalJoinTarget}
+        onClose={() => setExternalJoinTarget(null)}
+      />
     </>
   );
 }

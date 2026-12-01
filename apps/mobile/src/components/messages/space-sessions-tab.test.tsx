@@ -156,3 +156,67 @@ describe('SpaceSessionsTab month progress', () => {
     expect(screen.getAllByTestId('icon-CheckCircle2')).toHaveLength(1);
   });
 });
+
+describe('SpaceSessionsTab under the classroom hero header', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(NOW);
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('scrolls the sub-tabs with the sessions below the header inset', () => {
+    render(
+      <SpaceSessionsTab
+        schedules={SEPTEMBER}
+        sessionCompletions={SEPTEMBER_COMPLETIONS}
+        contentInsetTop={220}
+      />,
+    );
+    const scroll = screen.getByTestId('space-sessions-scroll');
+    expect(scroll.props.contentContainerStyle).toMatchObject({ paddingTop: 220 });
+    expect(screen.getByText('Upcoming')).toBeTruthy();
+  });
+
+  function fakeHeader() {
+    return {
+      progress: { value: 1 },
+      range: { value: 0 },
+      locked: { value: false },
+      reduceMotion: false,
+      expand: jest.fn(),
+      animateTo: jest.fn(),
+      setScrollToTop: jest.fn(),
+      requestExpand: jest.fn(),
+    };
+  }
+
+  it('streams scroll events every frame so the header can follow the finger', () => {
+    render(
+      <SpaceSessionsTab
+        schedules={SEPTEMBER}
+        contentInsetTop={220}
+        collapsibleHeader={fakeHeader()}
+      />,
+    );
+    expect(screen.getByTestId('space-sessions-scroll').props.scrollEventThrottle).toBe(
+      16,
+    );
+  });
+
+  it('lets a tap on the collapsed header scroll this tab back to its top', () => {
+    const header = fakeHeader();
+    const { unmount } = render(
+      <SpaceSessionsTab
+        schedules={SEPTEMBER}
+        contentInsetTop={220}
+        collapsibleHeader={header}
+      />,
+    );
+    expect(header.setScrollToTop).toHaveBeenLastCalledWith(expect.any(Function));
+    unmount();
+    expect(header.setScrollToTop).toHaveBeenLastCalledWith(null);
+  });
+});

@@ -1,10 +1,3 @@
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useMeetingDialogLaunch } from '@/hooks/use-meeting-dialog-launch';
-import {
-  openLiveSession,
-  getLiveSessionShareUrl,
-} from '@/lib/messages/open-live-session';
-import { MeetingPasscode } from '@iconicedu/ui-native/components/MeetingPasscode';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
@@ -14,18 +7,12 @@ import {
   TouchableOpacity,
   StyleSheet,
   Platform,
-  Modal,
-  Pressable,
-  Share,
-  Alert,
   type LayoutChangeEvent,
 } from 'react-native';
 import {
   ChevronLeft,
   Video,
   MoreVertical,
-  Share2,
-  X,
   Clock3,
   Sunrise,
   Sun,
@@ -51,35 +38,12 @@ import { RoleNameIndicator } from '@/components/profile/role-name-indicator';
 import type { PresenceDisplayStatus } from '@/hooks/use-online-profile-ids';
 import { profileAvatarColors } from '@/lib/profile-avatar-colors';
 import {
-  isExternalJoinHref,
-  resolveExternalJoinProviderLabel,
-} from '@/lib/messages/live-session-join';
+  useLiveSessionJoin,
+  type ResolveJoinHref,
+} from '@/components/messages/live-session-join-dialog';
 
 import { AvatarImage } from '@/components/profile/avatar-image';
-const THEME_KEY_COLORS: Record<string, { bg: string; fg: string }> = {
-  slate: { bg: '#667487', fg: '#ffffff' },
-  gray: { bg: '#6e737a', fg: '#ffffff' },
-  zinc: { bg: '#73737a', fg: '#ffffff' },
-  neutral: { bg: '#75726e', fg: '#ffffff' },
-  stone: { bg: '#7c756b', fg: '#ffffff' },
-  red: { bg: '#cc5b52', fg: '#ffffff' },
-  orange: { bg: '#cf7a4e', fg: '#1f2a26' },
-  amber: { bg: '#c08a3e', fg: '#1f2a26' },
-  yellow: { bg: '#b09a44', fg: '#1f2a26' },
-  lime: { bg: '#86a049', fg: '#1f2a26' },
-  green: { bg: '#4f9d62', fg: '#ffffff' },
-  emerald: { bg: '#3a9375', fg: '#ffffff' },
-  teal: { bg: '#3f978f', fg: '#ffffff' },
-  cyan: { bg: '#43919e', fg: '#ffffff' },
-  sky: { bg: '#5090bb', fg: '#ffffff' },
-  blue: { bg: '#547fb4', fg: '#ffffff' },
-  indigo: { bg: '#6266a8', fg: '#ffffff' },
-  violet: { bg: '#7a6aac', fg: '#ffffff' },
-  purple: { bg: '#8767a6', fg: '#ffffff' },
-  fuchsia: { bg: '#a5629a', fg: '#ffffff' },
-  pink: { bg: '#bd6a8c', fg: '#ffffff' },
-  rose: { bg: '#c56370', fg: '#ffffff' },
-};
+import { THEME_KEY_COLORS } from '@/lib/classroom-theme-colors';
 
 function getInitials(name: string): string {
   const words = name.trim().split(/\s+/);
@@ -121,11 +85,7 @@ export type ConversationHeaderProps = {
   liveJoinUrl?: string | null;
   onJoinPress?: () => void;
   /** Called to create/fetch a join href when no static `liveJoinUrl` is available. */
-  onResolveJoinHref?: () => Promise<{
-    href: string;
-    provider?: string;
-    passcode?: string | null;
-  } | null>;
+  onResolveJoinHref?: ResolveJoinHref;
   secondaryAvatarSeed?: string | null;
   secondaryAvatarThemeKey?: string | null;
   secondaryAvatarRole?: string | null;
@@ -393,95 +353,6 @@ function makeStyles(C: AppColors) {
       borderColor: C.teal,
     },
     joinPillTxt: { fontSize: 14, fontWeight: '700', color: C.teal },
-    modalBackdrop: {
-      flex: 1,
-      justifyContent: 'center',
-      paddingHorizontal: 20,
-      backgroundColor: C.modalOverlay,
-    },
-    modalCard: {
-      gap: 16,
-      borderRadius: 24,
-      borderWidth: 1,
-      borderColor: C.border,
-      backgroundColor: C.card,
-      padding: 20,
-    },
-    modalHeading: { flex: 1, gap: 8 },
-    modalTitle: {
-      fontSize: 20,
-      fontWeight: '700',
-      color: C.text,
-    },
-    modalDescription: {
-      fontSize: 15,
-      lineHeight: 20,
-      color: C.textMuted,
-    },
-    modalLinkBox: {
-      gap: 6,
-      borderRadius: 18,
-      borderWidth: 1,
-      borderColor: C.border,
-      backgroundColor: C.inputBg,
-      padding: 14,
-    },
-    modalLinkLabel: {
-      fontSize: 12,
-      fontWeight: '700',
-      letterSpacing: 0.5,
-      textTransform: 'uppercase',
-      color: C.textMuted,
-    },
-    modalLinkValue: {
-      fontSize: 14,
-      lineHeight: 19,
-      color: C.text,
-    },
-    modalFooter: {
-      flexDirection: 'row',
-      justifyContent: 'flex-end',
-      flexWrap: 'wrap',
-      gap: 10,
-    },
-    modalButton: {
-      minWidth: 104,
-      alignItems: 'center',
-      justifyContent: 'center',
-      flexDirection: 'row',
-      gap: 8,
-      borderRadius: 18,
-      paddingHorizontal: 14,
-      paddingVertical: 10,
-    },
-    modalButtonSecondary: {
-      borderWidth: 1,
-      borderColor: C.border,
-      backgroundColor: C.inputBg,
-    },
-    modalButtonPrimary: {
-      backgroundColor: C.teal,
-    },
-    modalButtonSecondaryText: {
-      fontSize: 15,
-      fontWeight: '600',
-      color: C.text,
-    },
-    modalButtonPrimaryText: {
-      fontSize: 15,
-      fontWeight: '700',
-      color: C.tealFg,
-    },
-    modalCloseIconButton: {
-      width: 44,
-      height: 44,
-      alignItems: 'center',
-      justifyContent: 'center',
-      borderRadius: 21,
-      borderWidth: 1,
-      borderColor: C.border,
-      backgroundColor: C.inputBg,
-    },
   });
 }
 
@@ -622,14 +493,12 @@ export function ConversationHeader({
   loading = false,
 }: ConversationHeaderProps) {
   const { colors } = useTheme();
-  const popupInsets = useSafeAreaInsets();
   const s = useMemo(() => makeStyles(colors), [colors]);
-  const [externalJoinTarget, setExternalJoinTarget] = useState<{
-    joinHref: string;
-    providerLabel: string | null;
-    passcode?: string | null;
-  } | null>(null);
-  const [isResolvingJoin, setIsResolvingJoin] = useState(false);
+  const {
+    handleJoinPress,
+    isResolvingJoin,
+    dialog: joinDialog,
+  } = useLiveSessionJoin({ liveJoinUrl, onResolveJoinHref, onJoinPress });
 
   const isDm = kind === 'dm';
   const useElevatedHeader = kind !== 'space';
@@ -693,63 +562,6 @@ export function ConversationHeader({
         return Clock3;
     }
   }, [localTimeIcon]);
-
-  const meetingDialogLaunch = useMeetingDialogLaunch(Boolean(externalJoinTarget));
-
-  const handleOpenJoinHref = useCallback((joinHref: string) => {
-    void openLiveSession(joinHref);
-  }, []);
-
-  const handleJoinPress = useCallback(async () => {
-    if (!liveJoinUrl && !onResolveJoinHref) return;
-    if (isResolvingJoin) return;
-    onJoinPress?.();
-
-    // Precedence matches web's header pill: prefer the server join handler
-    // (creates/reuses the live session and records attendance) over the
-    // static channel-level link, which is only a fallback for when the
-    // dynamic handler isn't wired or fails.
-    let joinHref: string | null = null;
-    let providerHint: string | undefined;
-    let passcode: string | null | undefined;
-    if (onResolveJoinHref) {
-      setIsResolvingJoin(true);
-      try {
-        const resolved = await onResolveJoinHref();
-        joinHref = resolved?.href ?? null;
-        providerHint = resolved?.provider;
-        passcode = resolved?.passcode;
-      } catch {
-        joinHref = null;
-      } finally {
-        setIsResolvingJoin(false);
-      }
-    }
-    joinHref ??= liveJoinUrl ?? null;
-    if (!joinHref) return;
-
-    if (isExternalJoinHref(joinHref)) {
-      setExternalJoinTarget({
-        joinHref,
-        passcode,
-        providerLabel: resolveExternalJoinProviderLabel(joinHref, providerHint),
-      });
-      return;
-    }
-    handleOpenJoinHref(joinHref);
-  }, [handleOpenJoinHref, isResolvingJoin, liveJoinUrl, onJoinPress, onResolveJoinHref]);
-  const handleShareJoinHref = useCallback(async () => {
-    if (!externalJoinTarget?.joinHref) return;
-    try {
-      const shareUrl = await getLiveSessionShareUrl(externalJoinTarget.joinHref);
-      await Share.share({
-        message: shareUrl,
-        url: shareUrl,
-      });
-    } catch {
-      Alert.alert('Unable to share meeting', 'Please try again.');
-    }
-  }, [externalJoinTarget?.joinHref]);
 
   const subtitleContent = (
     <View style={s.subtitleRow}>
@@ -987,88 +799,7 @@ export function ConversationHeader({
         )}
       </View>
 
-      <Modal
-        animationType="fade"
-        transparent={true}
-        visible={Boolean(externalJoinTarget)}
-        onDismiss={meetingDialogLaunch.onDismiss}
-        onRequestClose={() => setExternalJoinTarget(null)}
-      >
-        <Pressable
-          style={[
-            s.modalBackdrop,
-            {
-              paddingTop: popupInsets.top + 24,
-              paddingBottom: popupInsets.bottom + 24,
-              paddingLeft: popupInsets.left + 20,
-              paddingRight: popupInsets.right + 20,
-            },
-          ]}
-          onPress={() => setExternalJoinTarget(null)}
-        >
-          <Pressable style={s.modalCard} onPress={(event) => event.stopPropagation()}>
-            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
-              <TouchableOpacity
-                style={s.modalCloseIconButton}
-                onPress={() => setExternalJoinTarget(null)}
-                activeOpacity={0.85}
-                accessibilityLabel="Close join dialog"
-              >
-                <X size={16} color={colors.text} />
-              </TouchableOpacity>
-              <View style={s.modalHeading}>
-                <Text style={s.modalTitle}>Session ready to join</Text>
-                <Text style={s.modalDescription}>
-                  This session opens in an external provider. Stay here until you are
-                  ready, then use the link below to join.
-                </Text>
-              </View>
-            </View>
-            <View style={s.modalLinkBox}>
-              <Text style={s.modalLinkLabel}>Join link</Text>
-              <Text style={s.modalLinkValue}>{externalJoinTarget?.joinHref}</Text>
-            </View>
-            <MeetingPasscode
-              passcode={externalJoinTarget?.passcode}
-              color={colors.text}
-              mutedColor={colors.textMuted}
-            />
-            <View style={s.modalFooter}>
-              <TouchableOpacity
-                style={[s.modalButton, s.modalButtonSecondary]}
-                onPress={() => void handleShareJoinHref()}
-                activeOpacity={0.85}
-                accessibilityLabel="Share join link"
-              >
-                <Share2 size={16} color={colors.text} />
-                <Text style={s.modalButtonSecondaryText}>Share</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[s.modalButton, s.modalButtonPrimary]}
-                onPress={() => {
-                  if (externalJoinTarget?.joinHref) {
-                    meetingDialogLaunch.queueLaunch(externalJoinTarget.joinHref);
-                  }
-                  setExternalJoinTarget(null);
-                }}
-                activeOpacity={0.85}
-                accessibilityLabel={
-                  externalJoinTarget?.providerLabel
-                    ? `Open ${externalJoinTarget.providerLabel}`
-                    : 'Open session'
-                }
-              >
-                <Video size={16} color={colors.tealFg} />
-                <Text style={s.modalButtonPrimaryText}>
-                  {externalJoinTarget?.providerLabel
-                    ? `Join ${externalJoinTarget.providerLabel}`
-                    : 'Join session'}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </Pressable>
-        </Pressable>
-      </Modal>
+      {joinDialog}
     </>
   );
 }

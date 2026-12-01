@@ -7,7 +7,7 @@ jest.mock('@/lib/messages/open-live-session', () => ({
   getLiveSessionShareUrl: jest.fn(async (href: string) => href),
 }));
 import React from 'react';
-import { Linking, Share, StyleSheet, Modal, Platform } from 'react-native';
+import { Linking, Share, StyleSheet, Platform } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { SessionCard, type ClassSession } from './session-card';
 
@@ -257,13 +257,13 @@ describe('SessionCard', () => {
         />,
       );
       fireEvent.press(screen.getByLabelText('Join session'));
-      const onDismiss = screen.UNSAFE_getByType(Modal).props.onDismiss;
-      fireEvent.press(screen.getByLabelText('Open session'));
+      expect(screen.getByTestId('native-sheet')).toBeTruthy();
       expect(mockOpenURL).not.toHaveBeenCalled();
-      expect(screen.UNSAFE_getByType(Modal).props.visible).toBe(false);
-      act(() => onDismiss());
+      // Tapping Open closes the native sheet; the meeting opens from the
+      // sheet's onDidDismiss, exactly once.
+      fireEvent.press(screen.getByLabelText('Open session'));
+      expect(screen.queryByTestId('native-sheet')).toBeNull();
       expect(mockOpenURL).toHaveBeenCalledWith('https://app.invalid/live/aaaa-bbbb-cccc');
-      act(() => onDismiss());
       expect(mockOpenURL).toHaveBeenCalledTimes(1);
     } finally {
       Platform.OS = originalOS;

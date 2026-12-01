@@ -20,6 +20,7 @@ import { useAiAssistEligibility } from '@/hooks/use-ai-assist-eligibility';
 import { useAppUpdate } from '@/hooks/use-app-update';
 import { useMobileAppUpdateRequired } from '@/hooks/use-mobile-app-update-required';
 import { useWhatsNewReleaseNotes } from '@/hooks/use-whats-new-release-notes';
+import { EXPANDABLE_SHEET_MEDIUM_DETENT } from '@/components/sheets/native-sheet';
 
 export const unstable_settings = { initialRouteName: 'index' };
 
@@ -96,6 +97,19 @@ function RootContent() {
             sheetAllowedDetents: [1],
             sheetGrabberVisible: true,
             sheetExpandsWhenScrolledToEdge: false,
+            contentStyle: { backgroundColor: colors.card },
+          }}
+        />
+        {/* Expandable sheets: open at the medium detent, drag up to full (see NATIVE_SHEET_EXPANDABLE_ROUTE). */}
+        <Stack.Screen
+          name="sheet-expandable"
+          options={{
+            presentation: 'formSheet',
+            sheetAllowedDetents: [EXPANDABLE_SHEET_MEDIUM_DETENT, 1],
+            sheetInitialDetentIndex: 0,
+            sheetGrabberVisible: true,
+            // Scrolling the panel's content at the medium detent grows the sheet first.
+            sheetExpandsWhenScrolledToEdge: true,
             contentStyle: { backgroundColor: colors.card },
           }}
         />

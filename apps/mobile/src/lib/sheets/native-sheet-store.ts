@@ -6,6 +6,8 @@ export type NativeSheetEntry = {
   node: ReactNode;
   dismissible: boolean;
   fullScreen?: boolean;
+  /** Medium detent first, large on drag (see NATIVE_SHEET_EXPANDABLE_ROUTE). */
+  expandable?: boolean;
   onUserDismiss?: () => void;
   onDidDismiss?: () => void;
   onGone?: () => void;

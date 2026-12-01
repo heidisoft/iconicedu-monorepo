@@ -1,27 +1,10 @@
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useMeetingDialogLaunch } from '@/hooks/use-meeting-dialog-launch';
-import {
-  openLiveSession,
-  getLiveSessionShareUrl,
-} from '@/lib/messages/open-live-session';
-import { MeetingPasscode } from '@iconicedu/ui-native/components/MeetingPasscode';
+import { openLiveSession } from '@/lib/messages/open-live-session';
+import { LiveSessionJoinDialog } from '@/components/messages/live-session-join-dialog';
 import React, { useCallback, useMemo, useState } from 'react';
-import {
-  View,
-  Text,
-  TouchableOpacity,
-  StyleSheet,
-  Modal,
-  Pressable,
-  Share,
-  Alert,
-  type ViewStyle,
-} from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, type ViewStyle } from 'react-native';
 import {
   Video,
   Clock3,
-  Share2,
-  X,
   Presentation,
   ShieldUser,
   User,
@@ -180,7 +163,6 @@ export function SessionCard({
   } | null;
 }) {
   const { colors } = useTheme();
-  const popupInsets = useSafeAreaInsets();
   const s = useMemo(() => makeStyles(colors), [colors]);
   const joinLiveSession = useJoinLiveSession();
   const router = useRouter();
@@ -225,23 +207,10 @@ export function SessionCard({
             params: { channelId: session.channelId!, tab: pressTarget },
           } as never)
       : undefined;
-  const meetingDialogLaunch = useMeetingDialogLaunch(Boolean(externalJoinTarget));
 
   const handleOpenJoinHref = useCallback((joinHref: string) => {
     void openLiveSession(joinHref);
   }, []);
-  const handleShareJoinHref = useCallback(async () => {
-    if (!externalJoinTarget?.joinHref) return;
-    try {
-      const shareUrl = await getLiveSessionShareUrl(externalJoinTarget.joinHref);
-      await Share.share({
-        message: shareUrl,
-        url: shareUrl,
-      });
-    } catch {
-      Alert.alert('Unable to share meeting', 'Please try again.');
-    }
-  }, [externalJoinTarget?.joinHref]);
   const handleJoin =
     !isPast && !isDisabled
       ? async () => {
@@ -603,116 +572,10 @@ export function SessionCard({
           ) : null}
         </View>
       </TouchableOpacity>
-      <Modal
-        animationType="fade"
-        transparent={true}
-        visible={Boolean(externalJoinTarget)}
-        onDismiss={meetingDialogLaunch.onDismiss}
-        onRequestClose={() => setExternalJoinTarget(null)}
-      >
-        <Pressable
-          style={[
-            s.modalBackdrop,
-            {
-              paddingTop: popupInsets.top + 24,
-              paddingBottom: popupInsets.bottom + 24,
-              paddingLeft: popupInsets.left + 20,
-              paddingRight: popupInsets.right + 20,
-            },
-          ]}
-          onPress={() => setExternalJoinTarget(null)}
-        >
-          <Pressable
-            style={[
-              s.modalCard,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-            onPress={(event) => event.stopPropagation()}
-          >
-            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
-              <TouchableOpacity
-                style={[
-                  s.modalCloseIconButton,
-                  { backgroundColor: colors.inputBg, borderColor: colors.border },
-                ]}
-                onPress={() => setExternalJoinTarget(null)}
-                activeOpacity={0.85}
-                accessibilityLabel="Close join dialog"
-              >
-                <X size={16} color={colors.text} />
-              </TouchableOpacity>
-              <View style={s.modalHeading}>
-                <Text style={[s.modalTitle, { color: colors.text }]}>
-                  Session ready to join
-                </Text>
-                <Text style={[s.modalDescription, { color: colors.textMuted }]}>
-                  This session opens in an external provider. Stay here until you are
-                  ready, then use the link below to join.
-                </Text>
-              </View>
-            </View>
-            <View
-              style={[
-                s.modalLinkBox,
-                { backgroundColor: colors.inputBg, borderColor: colors.border },
-              ]}
-            >
-              <Text style={[s.modalLinkLabel, { color: colors.textMuted }]}>
-                Join link
-              </Text>
-              <Text style={[s.modalLinkValue, { color: colors.text }]}>
-                {externalJoinTarget?.joinHref}
-              </Text>
-            </View>
-            <MeetingPasscode
-              passcode={externalJoinTarget?.passcode}
-              color={colors.text}
-              mutedColor={colors.textMuted}
-            />
-            <View style={s.modalFooter}>
-              <TouchableOpacity
-                style={[
-                  s.modalButton,
-                  s.modalButtonSecondary,
-                  { backgroundColor: colors.inputBg, borderColor: colors.border },
-                ]}
-                onPress={() => void handleShareJoinHref()}
-                activeOpacity={0.85}
-                accessibilityLabel="Share join link"
-              >
-                <Share2 size={16} color={colors.text} />
-                <Text style={[s.modalButtonSecondaryText, { color: colors.text }]}>
-                  Share
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[s.modalButton, { backgroundColor: colors.action }]}
-                onPress={() => {
-                  if (externalJoinTarget?.joinHref) {
-                    meetingDialogLaunch.queueLaunch(externalJoinTarget.joinHref);
-                  }
-                  setExternalJoinTarget(null);
-                }}
-                activeOpacity={0.85}
-                accessibilityLabel={
-                  externalJoinTarget?.providerLabel
-                    ? `Open ${externalJoinTarget.providerLabel}`
-                    : 'Open session'
-                }
-              >
-                <Video size={16} color={colors.actionForeground} />
-                <Text
-                  style={[s.modalButtonPrimaryText, { color: colors.actionForeground }]}
-                >
-                  {externalJoinTarget?.providerLabel
-                    ? `Join ${externalJoinTarget.providerLabel}`
-                    : 'Join session'}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </Pressable>
-        </Pressable>
-      </Modal>
+      <LiveSessionJoinDialog
+        target={externalJoinTarget}
+        onClose={() => setExternalJoinTarget(null)}
+      />
     </>
   );
 }

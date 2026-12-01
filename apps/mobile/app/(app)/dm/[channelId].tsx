@@ -55,6 +55,9 @@ import { applyOptimisticChannelManualUnread } from '@/lib/messages/apply-optimis
 import type { ChannelListItem, DmParticipant } from '@/lib/api/types';
 import { useThreadReplyFocus } from '@/hooks/use-thread-reply-focus';
 import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
+import { useInstantSend } from '@/hooks/use-instant-send';
+import { usePendingMessageHandoff } from '@/hooks/use-pending-message-handoff';
+import { buildReplyReference } from '@/lib/messages/optimistic-message';
 import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import { buildLocalTimeContext, formatLocalTimeText } from '@/lib/local-time-context';
 import { usePushNudge } from '@/hooks/use-push-nudge';
@@ -240,7 +243,20 @@ export default function DmConversationScreen() {
     broadcastTypingStop,
     removeMessage,
     restoreMessage,
+    addOptimisticMessage,
+    dropOptimisticMessage,
+    sendingMessageIds,
   } = useMessages(channelId ?? '', profileId, accountId, senderName, orgId);
+  const instantSend = useInstantSend({
+    orgId,
+    profileId,
+    senderName,
+    senderKind: (profileRecord?.kind as string | undefined) ?? null,
+    messages,
+    addOptimisticMessage,
+    dropOptimisticMessage,
+    sendingMessageIds,
+  });
   const { data: channelReadState } = useQuery({
     queryKey: queryKeys.channelReadState(channelId ?? '', accountId),
     queryFn: () => fetchChannelReadState(channelId ?? '', accountId),
@@ -290,6 +306,11 @@ export default function DmConversationScreen() {
   // ── Profile sheet state ──
   const [profileUser, setProfileUser] = useState<UserProfileVM | null>(null);
   const [pendingUploads, setPendingUploads] = useState<PendingUpload[]>([]);
+  const visiblePendingUploads = usePendingMessageHandoff(
+    messages,
+    pendingUploads,
+    setPendingUploads,
+  );
 
   const handleProfileMessagePress = useCallback(
     async (user: UserProfileVM) => {
@@ -337,10 +358,15 @@ export default function DmConversationScreen() {
   const [actionsMessage, setActionsMessage] = useState<MessageVM | null>(null);
   const [actionsVisible, setActionsVisible] = useState(false);
 
-  const handleLongPress = useCallback((msg: MessageVM) => {
-    setActionsMessage(msg);
-    setActionsVisible(true);
-  }, []);
+  const handleLongPress = useCallback(
+    (msg: MessageVM) => {
+      // Still on its way to the server — nothing to edit, react to or delete yet.
+      if (instantSend.isSending(msg.ids.id)) return;
+      setActionsMessage(msg);
+      setActionsVisible(true);
+    },
+    [instantSend],
+  );
 
   // ── Thread reply target — drives the reply preview above the input ──
   const [threadReplyTarget, setThreadReplyTarget] = useState<MessageVM | null>(null);
@@ -501,21 +527,24 @@ export default function DmConversationScreen() {
       const threadId = threadReplyTarget?.social?.thread?.ids.id;
 
       if (enableMessageSendReliability && clientMessageId) {
-        setPendingUploads((prev) => [
-          ...prev,
-          {
-            id: clientMessageId,
-            type: 'text',
-            attachments: [],
-            senderName,
-            createdAt: new Date().toISOString(),
-            caption: text,
-            clientMessageId,
-            mentions,
-            threadParentId,
-            threadId,
-          },
-        ]);
+        const pendingRow: PendingUpload = {
+          id: clientMessageId,
+          type: 'text',
+          attachments: [],
+          senderName,
+          createdAt: new Date().toISOString(),
+          caption: text,
+          clientMessageId,
+          mentions,
+          threadParentId,
+          threadId,
+        };
+        // Instant send puts the message straight into the list; the pending
+        // row is then only the "Not sent" affordance after a failure.
+        const instant = threadParentId
+          ? null
+          : instantSend.begin({ text, clientMessageId, mentions });
+        if (!instant) setPendingUploads((prev) => [...prev, pendingRow]);
         try {
           await sendTextMessage(
             channelId,
@@ -529,9 +558,14 @@ export default function DmConversationScreen() {
               mentions,
             },
           );
-          setPendingUploads((prev) => prev.filter((p) => p.id !== clientMessageId));
           if (threadReplyTarget) {
+            // Thread replies show in the thread, not this list: clear now.
+            setPendingUploads((prev) => prev.filter((p) => p.id !== clientMessageId));
             setThreadReplyTarget(null);
+            void refetch();
+          } else if (!instant) {
+            // Keep the row until the confirmed message replaces it (see
+            // usePendingMessageHandoff); fetch now rather than wait for realtime.
             void refetch();
           }
         } catch (error) {
@@ -541,8 +575,11 @@ export default function DmConversationScreen() {
             message: 'Failed to send DM',
             context: { channelId, orgId, profileId },
           });
+          instant?.rollback();
           setPendingUploads((prev) =>
-            prev.map((p) => (p.id === clientMessageId ? { ...p, failed: true } : p)),
+            instant
+              ? [...prev, { ...pendingRow, failed: true }]
+              : prev.map((p) => (p.id === clientMessageId ? { ...p, failed: true } : p)),
           );
           throw error;
         }
@@ -550,6 +587,14 @@ export default function DmConversationScreen() {
         return;
       }
 
+      const instant = threadReplyTarget
+        ? null
+        : instantSend.begin({
+            text,
+            mentions,
+            replyTo: quoteReplyTarget ? buildReplyReference(quoteReplyTarget) : undefined,
+          });
+      const instantMessageId = instant?.clientMessageId;
       try {
         if (threadReplyTarget) {
           await sendTextMessage(
@@ -565,15 +610,10 @@ export default function DmConversationScreen() {
           // Refresh so the parent message's thread stats (reply count) update
           void refetch();
         } else if (quoteReplyTarget) {
-          await sendTextMessage(
-            channelId,
-            profileId,
-            orgId,
-            text,
-            undefined,
-            undefined,
-            quoteReplyTarget.ids.id,
-          );
+          await sendTextMessage(channelId, profileId, orgId, text, undefined, undefined, {
+            replyToMessageId: quoteReplyTarget.ids.id,
+            clientMessageId: instantMessageId,
+          });
           setQuoteReplyTarget(null);
         } else {
           await sendTextMessage(
@@ -583,10 +623,13 @@ export default function DmConversationScreen() {
             text,
             undefined,
             undefined,
-            mentions?.length ? { mentions } : undefined,
+            mentions?.length || instantMessageId
+              ? { mentions, clientMessageId: instantMessageId }
+              : undefined,
           );
         }
       } catch (error) {
+        instant?.rollback();
         reportMobileObservedError({
           error,
           source: 'mobile.messages.dm.send_text',
@@ -614,6 +657,7 @@ export default function DmConversationScreen() {
       refetch,
       handlePushNotificationMoment,
       enableMessageSendReliability,
+      instantSend,
     ],
   );
 
@@ -624,8 +668,20 @@ export default function DmConversationScreen() {
       if (!pending || pending.type !== 'text' || !channelId || !profileId || !orgId)
         return;
 
+      // Instant send: the retried message goes back into the list as a normal
+      // message instead of the pending row.
+      const instant = pending.threadParentId
+        ? null
+        : instantSend.begin({
+            text: pending.caption ?? '',
+            clientMessageId: pending.clientMessageId,
+            mentions: pending.mentions,
+            audienceProfileIds: pending.audienceProfileIds,
+          });
       setPendingUploads((prev) =>
-        prev.map((p) => (p.id === pendingId ? { ...p, failed: false } : p)),
+        instant
+          ? prev.filter((p) => p.id !== pendingId)
+          : prev.map((p) => (p.id === pendingId ? { ...p, failed: false } : p)),
       );
 
       try {
@@ -638,10 +694,11 @@ export default function DmConversationScreen() {
           pending.threadId,
           { clientMessageId: pending.clientMessageId, mentions: pending.mentions },
         );
-        setPendingUploads((prev) => prev.filter((p) => p.id !== pendingId));
         if (pending.threadParentId) {
-          void refetch();
+          setPendingUploads((prev) => prev.filter((p) => p.id !== pendingId));
         }
+        // Main-list rows hand off to the confirmed message (usePendingMessageHandoff).
+        void refetch();
       } catch (error) {
         reportMobileObservedError({
           error,
@@ -649,12 +706,15 @@ export default function DmConversationScreen() {
           message: 'Failed to retry DM send',
           context: { channelId, orgId, profileId, pendingId },
         });
+        instant?.rollback();
         setPendingUploads((prev) =>
-          prev.map((p) => (p.id === pendingId ? { ...p, failed: true } : p)),
+          instant
+            ? [...prev, { ...pending, failed: true }]
+            : prev.map((p) => (p.id === pendingId ? { ...p, failed: true } : p)),
         );
       }
     },
-    [pendingUploads, channelId, profileId, orgId, refetch],
+    [pendingUploads, channelId, profileId, orgId, refetch, instantSend],
   );
 
   const handleSendAttachment = useCallback(
@@ -896,9 +956,10 @@ export default function DmConversationScreen() {
   // ── Reaction toggle ──
   const handleReactionToggle = useCallback(
     async (messageId: string, emoji: string) => {
+      if (instantSend.isSending(messageId)) return;
       await toggleReaction(messageId, emoji);
     },
-    [toggleReaction],
+    [instantSend, toggleReaction],
   );
 
   const handleUnreadViewed = markChannelRead;
@@ -950,7 +1011,7 @@ export default function DmConversationScreen() {
             channelId={channelId ?? ''}
             currentProfileId={profileId}
             currentAccountId={accountId}
-            pendingUploads={pendingUploads}
+            pendingUploads={visiblePendingUploads}
             onRetryUpload={handleRetryUpload}
             lastReadMessageId={channelReadState?.lastReadMessageId ?? null}
             lastReadAt={channelReadState?.lastReadAt ?? null}

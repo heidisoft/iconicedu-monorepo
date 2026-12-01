@@ -143,3 +143,15 @@ it('recovers an empty sheet opened without any navigation history', () => {
   expect(mockRouter.replace).toHaveBeenCalledWith('/');
   expect(mockBack).not.toHaveBeenCalled();
 });
+
+it('offers the medium and large detents for an expandable sheet', () => {
+  openSheet(
+    { node: <Text>Classroom info</Text>, dismissible: true, expandable: true },
+    { push: jest.fn(), back: jest.fn() },
+  );
+  render(<NativeSheetRoute />);
+  const options = (Stack.Screen as unknown as jest.Mock).mock.calls.at(-1)[0].options;
+  expect(options.sheetAllowedDetents).toEqual([0.6, 1]);
+  // The panel fills whichever detent it is at.
+  expect(screen.getByTestId('native-sheet-route').props.style.flex).toBe(1);
+});

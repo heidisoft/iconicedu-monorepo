@@ -68,6 +68,9 @@ jest.mock('@/hooks/use-messages', () => ({
     typingUsers: [],
     broadcastTyping: jest.fn(),
     broadcastTypingStop: jest.fn(),
+    addOptimisticMessage: jest.fn(),
+    dropOptimisticMessage: jest.fn(),
+    sendingMessageIds: new Set<string>(),
   }),
 }));
 
