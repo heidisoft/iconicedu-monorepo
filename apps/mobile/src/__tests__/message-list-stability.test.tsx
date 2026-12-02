@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { FlatList } from 'react-native';
 import { MessageList } from '@/components/messages/message-list';
 import type { MessageVM } from '@iconicedu/shared-types';
@@ -126,5 +126,44 @@ describe('MessageList stability', () => {
     await waitFor(() =>
       expect(scrollSpy).toHaveBeenCalledWith({ offset: 0, animated: true }),
     );
+  });
+
+  it('shows older-message skeletons only when loading takes a moment', () => {
+    jest.useFakeTimers();
+    try {
+      render(<MessageList messages={base} currentProfileId="me" loadingOlder />);
+      expect(screen.queryByTestId('older-messages-skeleton')).toBeNull();
+      act(() => {
+        jest.advanceTimersByTime(300);
+      });
+      expect(screen.getByTestId('older-messages-skeleton')).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('keeps a sending thread reply out of the main list unless it fails', () => {
+    const pending = {
+      id: 'p1',
+      type: 'text' as const,
+      attachments: [],
+      senderName: 'Me',
+      createdAt: '2025-12-17T10:20:00Z',
+      caption: 'Thread reply text',
+      threadParentId: 'a',
+    };
+    const { rerender } = render(
+      <MessageList messages={base} currentProfileId="me" pendingUploads={[pending]} />,
+    );
+    expect(screen.queryByText('Thread reply text')).toBeNull();
+
+    rerender(
+      <MessageList
+        messages={base}
+        currentProfileId="me"
+        pendingUploads={[{ ...pending, failed: true }]}
+      />,
+    );
+    expect(screen.getByText('Thread reply text')).toBeTruthy();
   });
 });

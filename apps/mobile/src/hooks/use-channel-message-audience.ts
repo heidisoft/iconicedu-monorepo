@@ -31,11 +31,7 @@ export function useChannelMessageAudience(input: {
   const { data: channelMembers } = useQuery({
     queryKey: ['channelMembers', orgId, channelId, profileId] as const,
     queryFn: () => fetchChannelMembers(orgId, channelId, profileId),
-    enabled:
-      (enableMentions || canChooseMessageAudience) &&
-      !!orgId &&
-      !!channelId &&
-      !!profileId,
+    enabled: !!orgId && !!channelId && !!profileId,
     staleTime: 60_000,
   });
 

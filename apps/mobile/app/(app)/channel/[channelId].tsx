@@ -59,12 +59,16 @@ import { useMarkRead } from '@/hooks/use-mark-read';
 import { useJoinLiveSession } from '@/hooks/use-join-live-session';
 import { applyOptimisticChannelManualUnread } from '@/lib/messages/apply-optimistic-channel-read-state';
 import { useThreadReplyFocus } from '@/hooks/use-thread-reply-focus';
+import { useThreadReplyReveal } from '@/hooks/use-thread-reply-reveal';
+import { emitThreadReplyEvent } from '@/lib/messages/thread-reply-events';
 import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
 import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import { usePushNudge } from '@/hooks/use-push-nudge';
 import { PushNudgeSheet } from '@/components/notifications/push-nudge-sheet';
 import { usePushConsent } from '@/providers/push-consent-provider';
 import { useMessageP2Features } from '@/hooks/use-message-p2-features';
+import { useOnlineProfileIds } from '@/hooks/use-online-profile-ids';
+import { useNextClass } from '@/hooks/use-next-class';
 import { PinnedMessagesSheet } from '@/components/messages/pinned-messages-sheet';
 import { MessageSearchSheet } from '@/components/messages/message-search-sheet';
 import { ScheduledMessagesSheet } from '@/components/messages/scheduled-messages-sheet';
@@ -85,6 +89,8 @@ export default function ChannelConversationScreen() {
     mobileFeatureFlagKeys.enableMessageReplyReference,
   );
   const threadReplyFocus = useThreadReplyFocus();
+  const { revealedThreadReply, threadReplySending, threadReplySent, threadReplyFailed } =
+    useThreadReplyReveal();
   const enableMessageMarkUnread = useMobileFeatureFlag(
     mobileFeatureFlagKeys.enableMessageMarkUnread,
   );
@@ -126,7 +132,10 @@ export default function ChannelConversationScreen() {
   const isSpaceChannel = channelMeta?.is_learning_space === true;
   const isSupportChannel = channelMeta?.is_support === true;
   const headerStudentProfiles = channelMeta?.student_profiles ?? [];
-  const headerParticipantProfiles = channelMeta?.participant_profiles ?? [];
+  const headerParticipantProfiles = useMemo(
+    () => channelMeta?.participant_profiles ?? [],
+    [channelMeta?.participant_profiles],
+  );
   const resolvedIconKey = isSupportChannel
     ? resolveChannelTopicIconKey(channelMeta?.icon_key ?? 'life-buoy')
     : (channelMeta?.icon_key ?? null);
@@ -145,6 +154,39 @@ export default function ChannelConversationScreen() {
     profileId,
     isSupportChannel,
   });
+  const resolvedHeaderParticipantProfiles = useMemo(() => {
+    if (headerParticipantProfiles.length) return headerParticipantProfiles;
+    return (channelMembers ?? [])
+      .filter(
+        (member) =>
+          member.role === 'educator' ||
+          member.role === 'guardian' ||
+          member.role === 'child' ||
+          member.role === 'staff' ||
+          member.role === 'system',
+      )
+      .map((member) => ({
+        id: member.id,
+        name: member.name,
+        kind: member.role as 'educator' | 'guardian' | 'child' | 'staff' | 'system',
+        themeKey: member.themeKey,
+      }));
+  }, [channelMembers, headerParticipantProfiles]);
+  const supportStaffProfileIds = useMemo(
+    () =>
+      (channelMembers ?? [])
+        .filter((member) => member.role === 'staff')
+        .map((member) => member.id),
+    [channelMembers],
+  );
+  const supportPresence = useOnlineProfileIds(
+    orgId,
+    profileId,
+    isSupportChannel ? supportStaffProfileIds : [],
+  );
+  const isSupportLive = supportStaffProfileIds.some(
+    (staffProfileId) => supportPresence.get(staffProfileId) === 'online',
+  );
 
   const {
     data: messages,
@@ -152,6 +194,7 @@ export default function ChannelConversationScreen() {
     isRefetching,
     refetch,
     loadMore,
+    isLoadingOlder,
     toggleReaction,
     typingUsers,
     broadcastTyping,
@@ -178,6 +221,7 @@ export default function ChannelConversationScreen() {
     isLoading: isLoadingSessions,
     error: sessionsError,
   } = useSpaceSessions(channelId ?? '', orgId);
+  const nextClass = useNextClass(schedules);
   const liveSession = useMemo(() => {
     if (!schedules?.length) return null;
     const now = Date.now();
@@ -361,12 +405,21 @@ export default function ChannelConversationScreen() {
         ),
       );
 
+      // Open inline threads hold their replies outside this cache.
+      emitThreadReplyEvent({
+        type: 'edited',
+        messageId: input.messageId,
+        text: input.content,
+        mentions: input.mentions,
+      });
+
       try {
         await editTextMessage(input.messageId, orgId, input.content, input.mentions);
         void queryClient.invalidateQueries({ queryKey: key });
         return true;
       } catch (error) {
         queryClient.setQueryData(key, previous);
+        emitThreadReplyEvent({ type: 'reload' });
         reportMobileObservedError({
           error,
           source: 'mobile.messages.channel.edit_text',
@@ -439,6 +492,8 @@ export default function ChannelConversationScreen() {
   const handleSend = useCallback(
     async (text: string, meta?: MessageSendMeta) => {
       if (!channelId || !profileId || !orgId) return;
+      // Open the thread now and show the reply there while it sends.
+      if (threadReplyTarget) threadReplySending(threadReplyTarget.ids.id, text.trim());
       const mentions = meta?.mentions;
       const clientMessageId = meta?.clientMessageId;
       const audienceProfileIds = threadReplyTarget ? undefined : meta?.audienceProfileIds;
@@ -482,6 +537,8 @@ export default function ChannelConversationScreen() {
           if (threadReplyTarget) {
             // Thread replies show in the thread, not this list: clear now.
             setPendingUploads((prev) => prev.filter((p) => p.id !== clientMessageId));
+            // Keep the thread open so they see the reply they sent.
+            threadReplySent(threadReplyTarget.ids.id);
             setThreadReplyTarget(null);
             void refetch();
           } else if (!instant) {
@@ -490,6 +547,7 @@ export default function ChannelConversationScreen() {
             void refetch();
           }
         } catch (error) {
+          if (threadReplyTarget) threadReplyFailed(threadReplyTarget.ids.id);
           instant?.rollback();
           const refusal = getMessageSendRefusal(error);
           if (refusal) {
@@ -540,6 +598,8 @@ export default function ChannelConversationScreen() {
             threadId,
             mentions?.length ? { mentions } : undefined,
           );
+          // Keep the thread open so they see the reply they sent.
+          threadReplySent(threadReplyTarget.ids.id);
           setThreadReplyTarget(null);
           // Thread reply count lives in the threads table — refetch to update the pill.
           void refetch();
@@ -569,6 +629,7 @@ export default function ChannelConversationScreen() {
           // Realtime subscription handles cache invalidation for non-thread messages.
         }
       } catch (error) {
+        if (threadReplyTarget) threadReplyFailed(threadReplyTarget.ids.id);
         instant?.rollback();
         reportMobileObservedError({
           error,
@@ -592,6 +653,9 @@ export default function ChannelConversationScreen() {
       orgId,
       senderName,
       threadReplyTarget,
+      threadReplySending,
+      threadReplySent,
+      threadReplyFailed,
       quoteReplyTarget,
       refetch,
       handlePushNotificationMoment,
@@ -623,6 +687,10 @@ export default function ChannelConversationScreen() {
           : prev.map((p) => (p.id === pendingId ? { ...p, failed: false } : p)),
       );
 
+      // A retried thread reply shows in its thread again while it sends.
+      if (pending.threadParentId) {
+        threadReplySending(pending.threadParentId, pending.caption ?? '');
+      }
       try {
         await sendTextMessage(
           channelId,
@@ -639,10 +707,12 @@ export default function ChannelConversationScreen() {
         );
         if (pending.threadParentId) {
           setPendingUploads((prev) => prev.filter((p) => p.id !== pendingId));
+          threadReplySent(pending.threadParentId);
         }
         // Main-list rows hand off to the confirmed message (usePendingMessageHandoff).
         void refetch();
       } catch (error) {
+        if (pending.threadParentId) threadReplyFailed(pending.threadParentId);
         reportMobileObservedError({
           error,
           source: 'mobile.messages.channel.retry_text',
@@ -657,7 +727,17 @@ export default function ChannelConversationScreen() {
         );
       }
     },
-    [pendingUploads, channelId, profileId, orgId, refetch, instantSend],
+    [
+      pendingUploads,
+      channelId,
+      profileId,
+      orgId,
+      refetch,
+      instantSend,
+      threadReplySending,
+      threadReplySent,
+      threadReplyFailed,
+    ],
   );
 
   // ── Send attachment (WhatsApp-style: show locally first, upload in background) ──
@@ -791,12 +871,14 @@ export default function ChannelConversationScreen() {
   const handleDelete = useCallback(
     async (messageId: string) => {
       const removedMessage = removeMessage(messageId);
+      emitThreadReplyEvent({ type: 'removed', messageId });
       try {
         await deleteMessage(messageId, orgId, profileId);
       } catch {
         if (removedMessage) {
           restoreMessage(removedMessage);
         }
+        emitThreadReplyEvent({ type: 'reload' });
         Alert.alert('Unable to delete message', 'Please try again.');
       }
     },
@@ -975,9 +1057,12 @@ export default function ChannelConversationScreen() {
         title={resolvedTitle}
         subtitle={resolvedSubtitle}
         studentProfiles={headerStudentProfiles}
-        participantProfiles={headerParticipantProfiles}
+        participantProfiles={resolvedHeaderParticipantProfiles}
         currentProfileName={currentProfileName}
         currentProfileKind={profileKind}
+        isSupportChannel={isSupportChannel}
+        supportIsLive={isSupportLive}
+        nextClass={nextClass}
         kind={isSpaceChannel ? 'space' : 'channel'}
         iconKey={resolvedIconKey}
         themeKey={resolvedThemeKey}
@@ -1046,6 +1131,7 @@ export default function ChannelConversationScreen() {
             }
             onLoadMore={loadMore}
             loading={isLoading}
+            loadingOlder={isLoadingOlder}
             refreshing={isRefetching}
             onRefresh={refreshConversation}
             onMessageLongPress={isStaffReadOnly ? undefined : handleLongPress}
@@ -1069,6 +1155,7 @@ export default function ChannelConversationScreen() {
             enableThreadReplyFocus={threadReplyFocus.enableThreadReplyFocus}
             focusThreadId={threadReplyFocus.focusThreadId}
             focusReplyId={threadReplyFocus.focusReplyId}
+            revealThreadReply={revealedThreadReply}
           />
           <TypingIndicator typingUsers={typingUsers} />
           <MessageInput

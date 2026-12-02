@@ -101,6 +101,11 @@ import { useTheme } from '@/providers/theme-provider';
 import { profileAvatarColors } from '@/lib/profile-avatar-colors';
 import { ChatImageViewer, type ChatImageViewerItem } from './chat-image-viewer';
 import { ChatPdfViewer } from './chat-pdf-viewer';
+import { AnimatedCollapsible } from './animated-collapsible';
+import { PendingThreadReplyRow, ThreadRepliesSkeleton } from './message-skeletons';
+import type { ThreadReplyReveal } from '@/hooks/use-thread-reply-reveal';
+import { subscribeThreadReplyEvents } from '@/lib/messages/thread-reply-events';
+import { useDelayedFlag } from '@/hooks/use-delayed-flag';
 import type { AttachmentPayload } from './attachment-sheet';
 import { isOutsideMessageAudience } from '@iconicedu/utils';
 
@@ -732,10 +737,17 @@ function ThreadPill({
   const resolvedUnreadCount = unreadCount ?? thread.readState?.unreadCount ?? 0;
   const hasUnread = resolvedUnreadCount > 0;
 
+  const replyLabel = `${count} ${count === 1 ? 'reply' : 'replies'}`;
   return (
     <TouchableOpacity
       onPress={onPress}
       activeOpacity={0.75}
+      accessibilityRole="button"
+      accessibilityLabel={`${expanded ? 'Hide' : 'Show'} ${replyLabel}${
+        hasUnread ? `, ${resolvedUnreadCount} new` : ''
+      }`}
+      accessibilityState={{ expanded: expanded ?? false }}
+      hitSlop={4}
       style={{
         flexDirection: 'row',
         alignItems: 'center',
@@ -1079,6 +1091,10 @@ export function PinnedIndicator({ colors }: { colors: AppColors }) {
 // long threads collapse to the latest few with "View N earlier replies".
 
 const THREAD_COMMENT_AVATAR = 28;
+/** How long a sent reply's placeholder may wait for the real reply to load. */
+const PENDING_REPLY_BACKSTOP_MS = 10_000;
+/** A thread load shorter than this opens straight onto the replies, no skeleton. */
+const THREAD_SKELETON_DELAY_MS = 180;
 
 function ThreadCommentRow({
   message,
@@ -1318,7 +1334,9 @@ function ThreadComments({
 
   return (
     <View testID="thread-comments">
-      {earlierCount > 0 || canLoadOlder ? (
+      {loadingOlderReplies ? (
+        <ThreadRepliesSkeleton rows={1} colors={colors} />
+      ) : earlierCount > 0 || canLoadOlder ? (
         <TouchableOpacity
           testID="thread-view-earlier"
           onPress={handleViewEarlier}
@@ -1329,13 +1347,9 @@ function ThreadComments({
           accessibilityState={{ busy: loadingOlderReplies }}
           style={{ paddingTop: 6, alignSelf: 'flex-start', minHeight: 24 }}
         >
-          {loadingOlderReplies ? (
-            <ActivityIndicator size="small" color={colors.textMuted} />
-          ) : (
-            <Text style={{ fontSize: 13, fontWeight: '600', color: colors.textMuted }}>
-              {earlierLabel}
-            </Text>
-          )}
+          <Text style={{ fontSize: 13, fontWeight: '600', color: colors.textMuted }}>
+            {earlierLabel}
+          </Text>
         </TouchableOpacity>
       ) : null}
       {visible.map((reply) => {
@@ -2491,6 +2505,12 @@ export type MessageItemProps = {
   isFocusedThread?: boolean;
   /** The reply a notification pointed at, highlighted briefly once the thread opens. */
   focusReplyId?: string | null;
+  /** The list remembers this thread open (it was open before scrolling away). */
+  threadInitiallyExpanded?: boolean;
+  /** The viewer is replying in this thread from the composer: open it and show the reply. */
+  threadReveal?: ThreadReplyReveal | null;
+  /** Lets the list remember which threads are open across cell remounts. */
+  onThreadExpandedChange?: (messageId: string, expanded: boolean) => void;
 };
 
 export const MessageItem: React.FC<MessageItemProps> = ({
@@ -2518,6 +2538,9 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   enableThreadReplyFocus = false,
   isFocusedThread = false,
   focusReplyId = null,
+  threadInitiallyExpanded = false,
+  threadReveal = null,
+  onThreadExpandedChange,
 }) => {
   const { markThreadRead } = useMarkRead({
     orgId: message.ids.orgId,
@@ -2531,14 +2554,74 @@ export const MessageItem: React.FC<MessageItemProps> = ({
     setThreadExpanded,
     newReplyIds,
     highlightedReplyId,
+    highlightReply,
     rememberNewReplies,
   } = useThreadReplyFocusState({
     enabled: enableThreadReplyFocus,
     thread: message.social?.thread,
     isFocusedThread,
     focusReplyId,
+    initialExpanded: threadInitiallyExpanded,
+    revealKey: threadReveal && threadReveal.status !== 'failed' ? threadReveal.key : null,
+    onExpandedChange: onThreadExpandedChange
+      ? (expanded) => onThreadExpandedChange(message.ids.id, expanded)
+      : undefined,
   });
   const [threadReplies, setThreadReplies] = useState<MessageVM[]>([]);
+  const threadRepliesRef = useRef(threadReplies);
+  threadRepliesRef.current = threadReplies;
+  // Replies loaded when the viewer sent theirs; the first own reply outside
+  // this set is the one they just sent, highlighted once it loads.
+  const revealBaselineRef = useRef<ReadonlySet<string> | null>(null);
+  // The viewer's reply shown in the thread from send until the real one loads.
+  const [pendingReplyText, setPendingReplyText] = useState<string | null>(null);
+  useEffect(() => {
+    if (!threadReveal) return;
+    if (threadReveal.status === 'failed') {
+      // The screen keeps the draft / "Not sent" row; drop the placeholder.
+      revealBaselineRef.current = null;
+      setPendingReplyText(null);
+      return;
+    }
+    revealBaselineRef.current ??= new Set(threadRepliesRef.current.map((r) => r.ids.id));
+    if (threadReveal.status === 'sending') {
+      setPendingReplyText(threadReveal.pendingText ?? null);
+      return;
+    }
+    // Sent: the placeholder gives way once the reply loads; this is a backstop.
+    const timer = setTimeout(() => setPendingReplyText(null), PENDING_REPLY_BACKSTOP_MS);
+    return () => clearTimeout(timer);
+  }, [threadReveal]);
+
+  // Edits and deletes of replies come from the screen, outside this state.
+  const [repliesReloadNonce, setRepliesReloadNonce] = useState(0);
+  useEffect(() => {
+    if (isThreadMessage) return;
+    return subscribeThreadReplyEvents((event) => {
+      if (event.type === 'reload') {
+        if (hasLoadedRepliesRef.current) setRepliesReloadNonce((n) => n + 1);
+        return;
+      }
+      if (!threadRepliesRef.current.some((r) => r.ids.id === event.messageId)) return;
+      setThreadReplies((replies) =>
+        event.type === 'removed'
+          ? replies.filter((reply) => reply.ids.id !== event.messageId)
+          : replies.map((reply) =>
+              reply.ids.id === event.messageId
+                ? ({
+                    ...reply,
+                    content: { text: event.text, mentions: event.mentions },
+                    state: {
+                      ...reply.state,
+                      isEdited: true,
+                      editedAt: new Date().toISOString(),
+                    },
+                  } as MessageVM)
+                : reply,
+            ),
+      );
+    });
+  }, [isThreadMessage]);
   // After the first load, refetches (realtime reply/reaction events) keep the
   // current replies on screen instead of swapping them for a spinner, so an
   // open thread doesn't collapse and re-expand.
@@ -2547,6 +2630,14 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   const [hasOlderReplies, setHasOlderReplies] = useState(false);
   const [loadingOlderReplies, setLoadingOlderReplies] = useState(false);
   const [threadLoading, setThreadLoading] = useState(false);
+  const [hasLoadedReplies, setHasLoadedReplies] = useState(false);
+  // Where "New messages" sits, captured when the replies load. Marking the
+  // thread read moments later must not pull the divider out mid-expand.
+  const [frozenUnreadStart, setFrozenUnreadStart] = useState<{
+    replyId: string;
+    count: number;
+  } | null>(null);
+  const unreadStartCapturedRef = useRef(false);
   const [threadLoadFailed, setThreadLoadFailed] = useState(false);
   const [threadUnreadCount, setThreadUnreadCount] = useState(
     message.social?.thread?.readState?.unreadCount ?? 0,
@@ -2650,12 +2741,6 @@ export const MessageItem: React.FC<MessageItemProps> = ({
     type === 'audio-recording'
       ? ((message as AudioRecordingMessageVM).audio?.mimeType ?? '')
       : '';
-  const inlineUnreadStartIndex = findInlineUnreadStartIndex({
-    replies: threadReplies,
-    lastReadMessageId: thread?.readState?.lastReadMessageId,
-    unreadCount: threadUnreadCount,
-    currentUserId: currentProfileId,
-  });
 
   useEffect(() => {
     setThreadUnreadCount(thread?.readState?.unreadCount ?? 0);
@@ -2666,6 +2751,11 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   }, [markThreadRead]);
 
   useEffect(() => {
+    if (!threadExpanded) {
+      // Each opening shows the divider as it was when that opening loaded.
+      unreadStartCapturedRef.current = false;
+      setFrozenUnreadStart(null);
+    }
     if (!threadExpanded || !thread) {
       return;
     }
@@ -2696,6 +2786,41 @@ export const MessageItem: React.FC<MessageItemProps> = ({
           setThreadReplies((loaded) => mergeLatestThreadPage(loaded, replies));
         }
         hasLoadedRepliesRef.current = true;
+        setHasLoadedReplies(true);
+        if (!unreadStartCapturedRef.current) {
+          unreadStartCapturedRef.current = true;
+          const unreadIndex = findInlineUnreadStartIndex({
+            replies,
+            lastReadMessageId: thread.readState?.lastReadMessageId,
+            unreadCount: thread.readState?.unreadCount,
+            currentUserId: currentProfileId,
+          });
+          const unreadReplyId =
+            unreadIndex >= 0 ? replies[unreadIndex]?.ids.id : undefined;
+          setFrozenUnreadStart(
+            unreadReplyId
+              ? {
+                  replyId: unreadReplyId,
+                  count: thread.readState?.unreadCount ?? replies.length - unreadIndex,
+                }
+              : null,
+          );
+        }
+        const baseline = revealBaselineRef.current;
+        if (baseline && currentProfileId) {
+          const sent = [...replies]
+            .reverse()
+            .find(
+              (reply) =>
+                reply.core.sender.ids.id === currentProfileId &&
+                !baseline.has(reply.ids.id),
+            );
+          if (sent) {
+            revealBaselineRef.current = null;
+            setPendingReplyText(null);
+            highlightReply(sent.ids.id);
+          }
+        }
         // Before marking the thread read, so the "New" tags stay while it is open.
         rememberNewReplies({
           replies,
@@ -2756,6 +2881,8 @@ export const MessageItem: React.FC<MessageItemProps> = ({
     currentProfileId,
     currentAccountId,
     rememberNewReplies,
+    highlightReply,
+    repliesReloadNonce,
   ]);
 
   const handleAudioPress = useCallback(
@@ -2937,44 +3064,71 @@ export const MessageItem: React.FC<MessageItemProps> = ({
 
   // Inline thread under the parent bubble: comment-style replies, always
   // left-aligned across the content column (also under the viewer's own messages).
+  // First opening: the replies aren't here yet (including the render before
+  // the load effect starts). Reopening shows the replies already loaded.
+  const awaitingFirstReplies =
+    threadLoading ||
+    (threadExpanded && !!thread && !hasLoadedReplies && !threadLoadFailed);
+  // A quick load opens straight onto the replies (one smooth expand); only a
+  // slow one opens onto the skeleton first.
+  const showThreadSkeleton = useDelayedFlag(
+    awaitingFirstReplies,
+    THREAD_SKELETON_DELAY_MS,
+  );
   const renderInlineThread = () => {
-    if (isThreadMessage || !threadExpanded) return null;
+    if (isThreadMessage) return null;
     return (
-      <View testID="inline-thread" style={s.inlineThread}>
-        {threadLoading ? (
-          <View style={{ paddingVertical: 8, alignItems: 'center' }}>
-            <ActivityIndicator size="small" color={colors.teal} />
-          </View>
-        ) : (
-          <>
-            {threadLoadFailed ? (
-              <Text style={s.threadLoadError}>Could not load replies.</Text>
-            ) : null}
-            <ThreadComments
-              replies={threadReplies}
+      // Height animates open/closed (and through the skeleton → replies swap)
+      // so the surrounding messages glide instead of jumping. A reply being
+      // sent opens it too, even before the thread exists (first reply).
+      // anchorTop: the message stays put and the replies open downward.
+      <AnimatedCollapsible
+        anchorTop
+        open={
+          (threadExpanded && (!awaitingFirstReplies || showThreadSkeleton)) ||
+          !!pendingReplyText
+        }
+      >
+        <View testID="inline-thread" style={s.inlineThread}>
+          {awaitingFirstReplies ? (
+            <ThreadRepliesSkeleton
+              rows={thread?.stats.messageCount ?? 1}
               colors={colors}
-              currentProfileId={currentProfileId}
-              isReadOnly={isReadOnly ?? false}
-              newReplyIds={newReplyIds}
-              highlightedReplyId={highlightedReplyId}
-              unreadStartReplyId={
-                !enableThreadReplyFocus && inlineUnreadStartIndex >= 0
-                  ? (threadReplies[inlineUnreadStartIndex]?.ids.id ?? null)
-                  : null
-              }
-              unreadCount={threadUnreadCount}
-              onReply={onThreadOpen ? handleThreadReplyPress : undefined}
-              onReactionToggle={isReadOnly ? undefined : handleThreadReplyReactionToggle}
-              totalReplyCount={thread?.stats.messageCount}
-              hasOlderReplies={hasOlderReplies}
-              loadingOlderReplies={loadingOlderReplies}
-              onLoadOlderReplies={loadOlderThreadReplies}
-              onLongPress={onLongPress}
-              onProfilePress={onProfilePress}
             />
-          </>
-        )}
-      </View>
+          ) : (
+            <>
+              {threadLoadFailed ? (
+                <Text style={s.threadLoadError}>Could not load replies.</Text>
+              ) : null}
+              <ThreadComments
+                replies={threadReplies}
+                colors={colors}
+                currentProfileId={currentProfileId}
+                isReadOnly={isReadOnly ?? false}
+                newReplyIds={newReplyIds}
+                highlightedReplyId={highlightedReplyId}
+                unreadStartReplyId={
+                  !enableThreadReplyFocus ? (frozenUnreadStart?.replyId ?? null) : null
+                }
+                unreadCount={frozenUnreadStart?.count ?? threadUnreadCount}
+                onReply={onThreadOpen ? handleThreadReplyPress : undefined}
+                onReactionToggle={
+                  isReadOnly ? undefined : handleThreadReplyReactionToggle
+                }
+                totalReplyCount={thread?.stats.messageCount}
+                hasOlderReplies={hasOlderReplies}
+                loadingOlderReplies={loadingOlderReplies}
+                onLoadOlderReplies={loadOlderThreadReplies}
+                onLongPress={onLongPress}
+                onProfilePress={onProfilePress}
+              />
+            </>
+          )}
+          {pendingReplyText ? (
+            <PendingThreadReplyRow text={pendingReplyText} colors={colors} />
+          ) : null}
+        </View>
+      </AnimatedCollapsible>
     );
   };
 

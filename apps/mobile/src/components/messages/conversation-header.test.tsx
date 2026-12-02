@@ -36,6 +36,7 @@ jest.mock('@/providers/theme-provider', () => ({
 
 jest.mock('lucide-react-native', () => ({
   ChevronLeft: () => null,
+  CalendarDays: () => null,
   Video: ({ testID }: { testID?: string }) => {
     const { View } = require('react-native');
     return <View testID={testID ?? 'video-icon'} />;
@@ -196,7 +197,7 @@ describe('ConversationHeader', () => {
     expect(screen.queryByText(/Noah Cruz/)).toBeNull();
   });
 
-  it('renders grouped classroom participants like web headers when provided', () => {
+  it('expands the rightmost participant avatar and one avatar at a time', () => {
     render(
       <ConversationHeader
         {...baseProps}
@@ -212,10 +213,78 @@ describe('ConversationHeader', () => {
       />,
     );
 
-    expect(screen.getByText('Priya Patel')).toBeTruthy();
-    expect(screen.getByText('Noah Cruz')).toBeTruthy();
     expect(screen.queryByText('Ava Lee')).toBeNull();
     expect(screen.queryByText('Mathematics')).toBeNull();
+    // The avatars stay plain circles; the rightmost one's name sits beside it.
+    expect(screen.getByText('PP')).toBeTruthy();
+    expect(screen.getByText('NC')).toBeTruthy();
+    expect(screen.getByLabelText('Hide Noah Cruz')).toBeTruthy();
+    expect(screen.getByTestId('conversation-header-participant-name')).toHaveTextContent(
+      'Noah Cruz',
+    );
+
+    fireEvent.press(screen.getByLabelText('Show Priya Patel'));
+
+    expect(screen.getAllByTestId('conversation-header-participant-name')).toHaveLength(1);
+    expect(screen.getByTestId('conversation-header-participant-name')).toHaveTextContent(
+      'Priya Patel',
+    );
+    expect(screen.getByLabelText('Show Noah Cruz')).toBeTruthy();
+
+    fireEvent.press(screen.getByLabelText('Hide Priya Patel'));
+
+    expect(screen.queryByTestId('conversation-header-participant-name')).toBeNull();
+  });
+
+  it('shows the next class in the subtitle, or Live now while it runs', () => {
+    const view = render(
+      <ConversationHeader
+        {...baseProps}
+        kind="space"
+        participantProfiles={[{ name: 'Priya Patel', kind: 'educator' }]}
+        nextClass={{ label: 'Thu 4:00 PM', isLive: false }}
+      />,
+    );
+    expect(screen.getByText('Next · Thu 4:00 PM')).toBeTruthy();
+
+    view.rerender(
+      <ConversationHeader
+        {...baseProps}
+        kind="space"
+        participantProfiles={[{ name: 'Priya Patel', kind: 'educator' }]}
+        nextClass={{ label: 'Today 9:00 AM', isLive: true }}
+      />,
+    );
+    expect(screen.getByText('Live now')).toBeTruthy();
+  });
+
+  it('leaves the next class out of DMs', () => {
+    render(
+      <ConversationHeader
+        {...baseProps}
+        kind="dm"
+        nextClass={{ label: 'Thu 4:00 PM', isLive: false }}
+      />,
+    );
+    expect(screen.queryByTestId('conversation-header-next-class')).toBeNull();
+  });
+
+  it('shows Support availability without participant avatars', () => {
+    render(
+      <ConversationHeader
+        {...baseProps}
+        kind="channel"
+        title="Support"
+        isSupportChannel
+        supportIsLive
+        supportHoursLabel="Support hours: 9 AM–5 PM"
+        participantProfiles={[{ name: 'Support Agent', kind: 'staff' }]}
+      />,
+    );
+
+    expect(screen.getByText('Support is live now')).toBeTruthy();
+    expect(screen.getByText('Support hours: 9 AM–5 PM')).toBeTruthy();
+    expect(screen.queryByLabelText('Channel participants')).toBeNull();
   });
 
   it('renders supervised subtitle when isReadOnly is true', () => {

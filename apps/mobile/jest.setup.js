@@ -142,11 +142,17 @@ jest.mock('react-native-reanimated', () => {
     useAnimatedReaction: () => undefined,
     useReducedMotion: () => false,
     runOnJS: (fn) => fn,
+    scrollTo: () => undefined,
     cancelAnimation: () => undefined,
     withSpring: (value) => value,
     useDerivedValue: (updater) => ({ value: updater() }),
     useAnimatedStyle: (updater) => updater(),
-    withTiming: (value) => value,
+    // Snaps to the target and reports the animation finished, so completion
+    // callbacks (e.g. unmounting after a collapse) run in tests.
+    withTiming: (value, _config, callback) => {
+      if (callback) callback(true);
+      return value;
+    },
     // Real Reanimated wraps these as worklets; tests never actually run the
     // easing curve (withTiming above just snaps to the target value), so an
     // identity stand-in is enough to satisfy call sites like

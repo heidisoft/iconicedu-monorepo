@@ -82,7 +82,7 @@ describe('ClassroomHeroHeader', () => {
 
   beforeEach(() => jest.clearAllMocks());
 
-  it('renders the subject, title and a role summary of everyone else', () => {
+  it('expands the rightmost avatar by default and one avatar at a time', () => {
     render(
       <ClassroomHeroHeader
         {...baseProps}
@@ -93,11 +93,69 @@ describe('ClassroomHeroHeader', () => {
 
     expect(screen.getByText('Mathematics')).toBeTruthy();
     expect(screen.getAllByText('Algebra Club').length).toBeGreaterThan(0);
-    expect(screen.getByTestId('classroom-hero-role-summary')).toHaveTextContent(
-      '1 educator · 2 students',
-    );
     expect(screen.getByLabelText('3 people in this classroom')).toBeTruthy();
     expect(screen.getByText('MR')).toBeTruthy();
+    // The rightmost avatar (Leo) shows its name beside it.
+    expect(screen.getByLabelText('Hide Leo Chen')).toBeTruthy();
+    expect(screen.getByTestId('classroom-hero-participant-name')).toHaveTextContent(
+      'Leo Chen',
+    );
+
+    fireEvent.press(screen.getByLabelText('Show Ava Chen'));
+
+    expect(screen.getAllByTestId('classroom-hero-participant-name')).toHaveLength(1);
+    expect(screen.getByTestId('classroom-hero-participant-name')).toHaveTextContent(
+      'Ava Chen',
+    );
+    expect(screen.getByLabelText('Show Leo Chen')).toBeTruthy();
+
+    fireEvent.press(screen.getByLabelText('Hide Ava Chen'));
+
+    expect(screen.queryByTestId('classroom-hero-participant-name')).toBeNull();
+  });
+
+  it('expands the rightmost avatar whoever is viewing', () => {
+    render(
+      <ClassroomHeroHeader
+        {...baseProps}
+        currentProfileName="Ms Rivera"
+        currentProfileKind="educator"
+      />,
+    );
+
+    expect(screen.getByTestId('classroom-hero-participant-name')).toHaveTextContent(
+      'Mei Chen',
+    );
+  });
+
+  it('shows the next class beside the avatars and opens sessions on press', () => {
+    const onNextClassPress = jest.fn();
+    render(
+      <ClassroomHeroHeader
+        {...baseProps}
+        nextClass={{ label: 'Thu 4:00 PM', isLive: false }}
+        onNextClassPress={onNextClassPress}
+      />,
+    );
+
+    expect(screen.getByText('Next · Thu 4:00 PM')).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('Next class Thu 4:00 PM'));
+    expect(onNextClassPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('says the class is live now while it is running', () => {
+    render(
+      <ClassroomHeroHeader
+        {...baseProps}
+        nextClass={{ label: 'Today 9:00 AM', isLive: true }}
+      />,
+    );
+    expect(screen.getByText('Live now')).toBeTruthy();
+  });
+
+  it('hides the next-class chip when nothing is upcoming', () => {
+    render(<ClassroomHeroHeader {...baseProps} nextClass={null} />);
+    expect(screen.queryByTestId('classroom-hero-next-class')).toBeNull();
   });
 
   it('falls back to "Classroom" when there is no subject', () => {

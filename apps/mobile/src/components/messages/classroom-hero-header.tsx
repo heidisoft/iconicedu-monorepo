@@ -19,6 +19,11 @@ import { ChannelTopicIconBadge } from '@/lib/learning-space-icons';
 import { classroomHeaderTint } from '@/lib/classroom-theme-colors';
 import { ClassroomHeaderPattern } from '@/components/messages/classroom-header-pattern';
 import { profileAvatarColors } from '@/lib/profile-avatar-colors';
+import {
+  defaultExpandedParticipant,
+  headerParticipantKey,
+} from '@/lib/messages/header-participants';
+import { ExpandableParticipantAvatar } from '@/components/messages/expandable-participant-avatar';
 import { PulseBox } from '@/components/skeletons/pulse-box';
 import {
   useLiveSessionJoin,
@@ -68,6 +73,13 @@ export type ClassroomHeroHeaderProps = {
    * space at the top of their scroll content.
    */
   onExpandedHeightChange?: (height: number) => void;
+  /**
+   * The class happening now or the next one, shown beside the avatars.
+   * `label` is the formatted start ("Thu 4:00 PM"); hidden when null.
+   */
+  nextClass?: { label: string; isLive: boolean } | null;
+  /** Opens the sessions list when the next-class chip is pressed. */
+  onNextClassPress?: () => void;
   /** Rendered under the title area and pinned with it, e.g. the tab bar. */
   children?: React.ReactNode;
 };
@@ -153,6 +165,8 @@ export function ClassroomHeroHeader({
   onJoinPress,
   onResolveJoinHref,
   onExpandedHeightChange,
+  nextClass,
+  onNextClassPress,
   children,
 }: ClassroomHeroHeaderProps) {
   const { colors, isDark } = useTheme();
@@ -179,7 +193,17 @@ export function ClassroomHeroHeader({
   );
   const stacked = participants.slice(0, MAX_STACKED_AVATARS);
   const overflowCount = participants.length - stacked.length;
-  const roleSummary = summarizeClassroomRoles(participants);
+  // One avatar at a time shows its name. `undefined` keeps the rightmost
+  // avatar expanded; `null` means the person collapsed it.
+  const [expandedParticipantKey, setExpandedParticipantKey] = useState<
+    string | null | undefined
+  >(undefined);
+  const expandedParticipant =
+    expandedParticipantKey === undefined
+      ? defaultExpandedParticipant(stacked)
+      : (stacked.find(
+          (participant) => headerParticipantKey(participant) === expandedParticipantKey,
+        ) ?? null);
 
   const ownController = useCollapsibleHeader();
   const header = controller ?? ownController;
@@ -327,58 +351,88 @@ export function ClassroomHeroHeader({
                   )}
                 </TouchableOpacity>
 
-                {participants.length > 0 ? (
+                {participants.length > 0 || nextClass ? (
                   <View style={styles.metaRow}>
-                    <View
-                      style={[styles.avatarTray, { backgroundColor: tint.control }]}
-                      accessible
-                      accessibilityLabel={`${participants.length} people in this classroom`}
-                    >
-                      {stacked.map((participant, index) => {
-                        const avatar = profileAvatarColors({
-                          seed: participant.name,
-                          themeKey: participant.themeKey,
-                        });
-                        return (
+                    {participants.length > 0 ? (
+                      <View
+                        style={[styles.avatarTray, { backgroundColor: tint.control }]}
+                        accessibilityLabel={`${participants.length} people in this classroom`}
+                      >
+                        {stacked.map((participant, index) => {
+                          const avatar = profileAvatarColors({
+                            seed: participant.name,
+                            themeKey: participant.themeKey,
+                          });
+                          const participantKey = headerParticipantKey(participant);
+                          const isExpanded = expandedParticipant === participant;
+                          return (
+                            <ExpandableParticipantAvatar
+                              key={participantKey}
+                              name={participant.name}
+                              initials={getInitials(participant.name)}
+                              size={AVATAR_SIZE}
+                              backgroundColor={avatar.bg}
+                              foregroundColor={avatar.fg}
+                              borderColor={tint.surface}
+                              nameStyle={[styles.avatarName, { color: colors.text }]}
+                              nameMaxWidth={140}
+                              expanded={isExpanded}
+                              onPress={() =>
+                                setExpandedParticipantKey(
+                                  isExpanded ? null : participantKey,
+                                )
+                              }
+                              marginLeft={index === 0 ? 0 : -9}
+                              zIndex={stacked.length - index}
+                              nameTestID="classroom-hero-participant-name"
+                            />
+                          );
+                        })}
+                        {overflowCount > 0 ? (
                           <View
-                            key={`${participant.kind}-${participant.name}`}
                             style={[
                               styles.avatar,
-                              {
-                                backgroundColor: avatar.bg,
-                                borderColor: tint.surface,
-                                marginLeft: index === 0 ? 0 : -9,
-                                zIndex: stacked.length - index,
-                              },
+                              styles.avatarMore,
+                              { backgroundColor: colors.card, borderColor: tint.surface },
                             ]}
                           >
-                            <Text style={[styles.avatarTxt, { color: avatar.fg }]}>
-                              {getInitials(participant.name)}
+                            <Text style={[styles.avatarMoreTxt, { color: colors.text }]}>
+                              +{overflowCount}
                             </Text>
                           </View>
-                        );
-                      })}
-                      {overflowCount > 0 ? (
-                        <View
-                          style={[
-                            styles.avatar,
-                            styles.avatarMore,
-                            { backgroundColor: colors.card, borderColor: tint.surface },
-                          ]}
+                        ) : null}
+                      </View>
+                    ) : null}
+                    {nextClass ? (
+                      <TouchableOpacity
+                        onPress={onNextClassPress}
+                        disabled={!onNextClassPress}
+                        activeOpacity={0.75}
+                        accessibilityRole={onNextClassPress ? 'button' : undefined}
+                        accessibilityLabel={
+                          nextClass.isLive
+                            ? 'Class is live now'
+                            : `Next class ${nextClass.label}`
+                        }
+                        accessibilityHint={
+                          onNextClassPress ? 'Opens the sessions list' : undefined
+                        }
+                        style={styles.nextClassChip}
+                        testID="classroom-hero-next-class"
+                      >
+                        {nextClass.isLive ? (
+                          <View
+                            style={[styles.liveDot, { backgroundColor: colors.success }]}
+                          />
+                        ) : null}
+                        <Text
+                          style={[styles.nextClassText, { color: colors.textMuted }]}
+                          numberOfLines={1}
                         >
-                          <Text style={[styles.avatarMoreTxt, { color: colors.text }]}>
-                            +{overflowCount}
-                          </Text>
-                        </View>
-                      ) : null}
-                    </View>
-                    <Text
-                      style={[styles.metaText, { color: colors.textMuted }]}
-                      numberOfLines={1}
-                      testID="classroom-hero-role-summary"
-                    >
-                      {roleSummary}
-                    </Text>
+                          {nextClass.isLive ? 'Live now' : `Next · ${nextClass.label}`}
+                        </Text>
+                      </TouchableOpacity>
+                    ) : null}
                   </View>
                 ) : null}
               </Animated.View>
@@ -538,8 +592,23 @@ const styles = StyleSheet.create({
   eyebrowRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 },
   eyebrow: { flexShrink: 1, fontSize: 14, fontWeight: '600', letterSpacing: 0.2 },
   title: { fontSize: 28, lineHeight: 33, fontWeight: '800', letterSpacing: -0.4 },
-  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  // Plain text pushed to the right end of the row (no pill); shrinks and
+  // truncates before the avatar tray on narrow screens.
+  nextClassChip: {
+    marginLeft: 'auto',
+    flexShrink: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    height: AVATAR_SIZE + 6,
+    paddingHorizontal: 4,
+  },
+  nextClassText: { flexShrink: 1, fontSize: 13, fontWeight: '500' },
+  liveDot: { width: 8, height: 8, borderRadius: 4 },
   avatarTray: {
+    flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
     padding: 3,
@@ -553,8 +622,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderWidth: 2,
   },
-  avatarTxt: { fontSize: 11, fontWeight: '700' },
+  avatarName: { fontSize: 13, fontWeight: '600' },
   avatarMore: { marginLeft: -9 },
   avatarMoreTxt: { fontSize: 11, fontWeight: '700' },
-  metaText: { flexShrink: 1, fontSize: 14, fontWeight: '600' },
 });

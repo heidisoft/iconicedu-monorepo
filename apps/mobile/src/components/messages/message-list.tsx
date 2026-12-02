@@ -6,19 +6,15 @@ import React, {
   useState,
   type ReactNode,
 } from 'react';
+import { ListScrollAnchorContext, type ListScrollAnchor } from './list-scroll-anchor';
+import { useDelayedFlag } from '@/hooks/use-delayed-flag';
+import { OlderMessagesSkeleton } from './message-skeletons';
+import type { ThreadReplyReveal } from '@/hooks/use-thread-reply-reveal';
 import {
   useCollapsibleHeaderScroll,
   type CollapsibleHeaderController,
 } from '@/hooks/use-collapsible-header';
-import {
-  View,
-  Text,
-  FlatList,
-  Animated,
-  ActivityIndicator,
-  StyleSheet,
-  AppState,
-} from 'react-native';
+import { View, Text, FlatList, Animated, StyleSheet, AppState } from 'react-native';
 import { GraduationCap, LifeBuoy, MessageSquare } from 'lucide-react-native';
 import { isOutsideMessageAudience } from '@iconicedu/utils';
 import type { MessageVM } from '@iconicedu/shared-types';
@@ -429,6 +425,8 @@ export type MessageListProps = {
   audienceParticipants?: MessageAudienceParticipant[];
   onLoadMore?: () => boolean | void | Promise<boolean | void>;
   loading?: boolean;
+  /** Older messages are loading (scrolled to the top). */
+  loadingOlder?: boolean;
   refreshing?: boolean;
   onRefresh?: () => void | Promise<unknown>;
   onMessageLongPress?: (message: MessageVM) => void;
@@ -471,6 +469,8 @@ export type MessageListProps = {
   focusThreadId?: string | null;
   /** From a thread-reply notification: the reply to highlight in that thread. */
   focusReplyId?: string | null;
+  /** The thread the viewer is replying to: open it and bring it into view. */
+  revealThreadReply?: ThreadReplyReveal | null;
   /**
    * Collapsible overlay header (classroom hero header): the list drives its
    * collapse on the UI thread while the user scrolls.
@@ -513,7 +513,8 @@ export const MessageList: React.FC<MessageListProps> = ({
   onReactionToggle,
   onThreadOpen,
   onProfilePress,
-  pendingUploads,
+  pendingUploads: allPendingUploads,
+  loadingOlder = false,
   onRetryUpload,
   isReadOnly,
   onUnreadViewed,
@@ -533,6 +534,7 @@ export const MessageList: React.FC<MessageListProps> = ({
   enableThreadReplyFocus = false,
   focusThreadId = null,
   focusReplyId = null,
+  revealThreadReply = null,
   collapsibleHeader,
   contentInsetTop = 0,
 }) => {
@@ -552,6 +554,29 @@ export const MessageList: React.FC<MessageListProps> = ({
     [enableThreadReplyFocus, messages, focusThreadId],
   );
   const scrolledFocusKeyRef = useRef<string | null>(null);
+  // A thread reply shows in its thread while it sends (pending row there), so
+  // only a failed one — which needs the retry affordance — appears here.
+  const pendingUploads = useMemo(
+    () =>
+      allPendingUploads?.filter((pending) => !pending.threadParentId || pending.failed),
+    [allPendingUploads],
+  );
+  // Skeleton (not a spinner), and only for loads slow enough to notice: a
+  // short conversation asks for older messages at once and gets none back.
+  const showOlderSkeleton = useDelayedFlag(loadingOlder);
+  // Threads the reader has open. Cells unmount when scrolled far away, so the
+  // list remembers them and they reopen when scrolled back into view.
+  const expandedThreadIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    expandedThreadIdsRef.current = new Set();
+  }, [channelId]);
+  const handleThreadExpandedChange = useCallback(
+    (messageId: string, expanded: boolean) => {
+      if (expanded) expandedThreadIdsRef.current.add(messageId);
+      else expandedThreadIdsRef.current.delete(messageId);
+    },
+    [],
+  );
   const { colors } = useTheme();
   const isNearBottomRef = useRef(true);
   const lastNotifiedReadIdRef = useRef<string | null>(null);
@@ -562,6 +587,26 @@ export const MessageList: React.FC<MessageListProps> = ({
   const contentHeightRef = useRef(0);
   const reactionStartContentHeightRef = useRef(0);
   const preserveOffsetAfterReactionRef = useRef(false);
+  const headerScrollRef = headerScroll.animatedRef;
+  const scrollAnchor = useMemo<ListScrollAnchor>(
+    () => ({
+      scrollRef: headerScrollRef,
+      getScrollOffset: () => scrollOffsetRef.current,
+      measureViewportBottom: (callback) => {
+        const list = flatListRef.current as unknown as {
+          getNativeScrollRef?: () => {
+            measureInWindow?: (
+              cb: (x: number, y: number, width: number, height: number) => void,
+            ) => void;
+          } | null;
+        } | null;
+        const native = list?.getNativeScrollRef?.();
+        if (!native?.measureInWindow) return;
+        native.measureInWindow((_x, y, _width, height) => callback(y + height, height));
+      },
+    }),
+    [headerScrollRef],
+  );
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
   const highlightTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -595,6 +640,13 @@ export const MessageList: React.FC<MessageListProps> = ({
       ].reverse(),
     [messages, unreadAnchorMessageId, unreadCount],
   );
+  // What sits at the visual bottom. Only a change here (a new message or
+  // pending row) should pull the list down; a thread expanding or a reaction
+  // pill appearing also grows the content but must not move the list.
+  const bottomContentKey = `${messages[messages.length - 1]?.ids.id ?? ''}:${
+    pendingUploads?.length ?? 0
+  }`;
+  const bottomContentKeyRef = useRef(bottomContentKey);
   const groupPositions = useMemo(
     () =>
       computeMessageGroupPositions(messages, {
@@ -719,6 +771,30 @@ export const MessageList: React.FC<MessageListProps> = ({
     });
   }, [focusParentMessageId, focusThreadId, focusReplyId, listData]);
 
+  // After replying in a thread, keep it open and scroll so its newest replies
+  // sit just above the composer (offset 0 is the visual bottom when inverted).
+  const scrolledRevealKeyRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!revealThreadReply || revealThreadReply.status === 'failed') return;
+    expandedThreadIdsRef.current.add(revealThreadReply.messageId);
+    if (scrolledRevealKeyRef.current === revealThreadReply.key) return;
+    const index = listData.findIndex(
+      (item) =>
+        !isDateSeparator(item) &&
+        !isUnreadSeparator(item) &&
+        item.ids.id === revealThreadReply.messageId,
+    );
+    if (index < 0) return;
+    scrolledRevealKeyRef.current = revealThreadReply.key;
+    requestAnimationFrame(() => {
+      try {
+        flatListRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0 });
+      } catch {
+        // handled by onScrollToIndexFailed
+      }
+    });
+  }, [revealThreadReply, listData]);
+
   const handleScrollToIndexFailed = useCallback(
     (info: { index: number; averageItemLength: number }) => {
       // Standard FlatList workaround: scroll to an estimated offset first,
@@ -829,6 +905,11 @@ export const MessageList: React.FC<MessageListProps> = ({
           enableThreadReplyFocus={enableThreadReplyFocus}
           isFocusedThread={focusParentMessageId === item.ids.id}
           focusReplyId={focusParentMessageId === item.ids.id ? focusReplyId : null}
+          threadInitiallyExpanded={expandedThreadIdsRef.current.has(item.ids.id)}
+          threadReveal={
+            revealThreadReply?.messageId === item.ids.id ? revealThreadReply : null
+          }
+          onThreadExpandedChange={handleThreadExpandedChange}
         />
       );
     },
@@ -853,6 +934,8 @@ export const MessageList: React.FC<MessageListProps> = ({
       enableThreadReplyFocus,
       focusParentMessageId,
       focusReplyId,
+      revealThreadReply,
+      handleThreadExpandedChange,
     ],
   );
 
@@ -903,84 +986,88 @@ export const MessageList: React.FC<MessageListProps> = ({
   }
 
   return (
-    <FlatList
-      ref={setListRef}
-      data={listData}
-      renderItem={renderItem}
-      keyExtractor={keyExtractor}
-      inverted
-      style={{ flex: 1 }}
-      contentContainerStyle={{ paddingVertical: 8, flexGrow: 1 }}
-      onRefresh={pullToRefresh.onRefresh}
-      refreshing={pullToRefresh.refreshing}
-      onEndReached={onLoadMore}
-      onEndReachedThreshold={0.3}
-      onScrollToIndexFailed={handleScrollToIndexFailed}
-      onScroll={(event) => {
-        const offsetY = event.nativeEvent.contentOffset.y;
-        scrollOffsetRef.current = offsetY;
-        isNearBottomRef.current = offsetY <= 40;
-        maybeMarkUnreadAsViewed();
-      }}
-      // Every frame while the header follows the scroll (its UI-thread listener uses the same events).
-      scrollEventThrottle={headerScroll.enabled ? 16 : 120}
-      onContentSizeChange={(_, contentHeight) => {
-        if (preserveOffsetAfterReactionRef.current) {
-          preserveOffsetAfterReactionRef.current = false;
-          const offset = scrollOffsetRef.current;
-          const previousContentHeight = reactionStartContentHeightRef.current;
-          contentHeightRef.current = contentHeight;
-          requestAnimationFrame(() => {
-            flatListRef.current?.scrollToOffset({
-              offset: Math.max(0, offset),
-              animated: false,
+    <ListScrollAnchorContext.Provider value={scrollAnchor}>
+      <FlatList
+        ref={setListRef}
+        data={listData}
+        renderItem={renderItem}
+        keyExtractor={keyExtractor}
+        inverted
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingVertical: 8, flexGrow: 1 }}
+        onRefresh={pullToRefresh.onRefresh}
+        refreshing={pullToRefresh.refreshing}
+        onEndReached={onLoadMore}
+        onEndReachedThreshold={0.3}
+        onScrollToIndexFailed={handleScrollToIndexFailed}
+        onScroll={(event) => {
+          const offsetY = event.nativeEvent.contentOffset.y;
+          scrollOffsetRef.current = offsetY;
+          isNearBottomRef.current = offsetY <= 40;
+          maybeMarkUnreadAsViewed();
+        }}
+        // Every frame while the header follows the scroll (its UI-thread listener uses the same events).
+        scrollEventThrottle={headerScroll.enabled ? 16 : 120}
+        onContentSizeChange={(_, contentHeight) => {
+          if (preserveOffsetAfterReactionRef.current) {
+            preserveOffsetAfterReactionRef.current = false;
+            const offset = scrollOffsetRef.current;
+            const previousContentHeight = reactionStartContentHeightRef.current;
+            contentHeightRef.current = contentHeight;
+            requestAnimationFrame(() => {
+              flatListRef.current?.scrollToOffset({
+                offset: Math.max(0, offset),
+                animated: false,
+              });
             });
-          });
-          if (isNearBottomRef.current && contentHeight > previousContentHeight) {
+            if (isNearBottomRef.current && contentHeight > previousContentHeight) {
+              requestAnimationFrame(() => {
+                flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
+              });
+            }
+            return;
+          }
+
+          const previousContentHeight = contentHeightRef.current;
+          contentHeightRef.current = contentHeight;
+          const bottomChanged = bottomContentKeyRef.current !== bottomContentKey;
+          bottomContentKeyRef.current = bottomContentKey;
+          if (
+            bottomChanged &&
+            isNearBottomRef.current &&
+            contentHeight > previousContentHeight
+          ) {
             requestAnimationFrame(() => {
               flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
             });
           }
-          return;
+        }}
+        // In an inverted FlatList, ListHeaderComponent renders at the VISUAL BOTTOM —
+        // perfect for pending uploads that appear just above the input bar.
+        ListHeaderComponent={
+          pendingUploads && pendingUploads.length > 0 ? (
+            <View>
+              {pendingUploads.map((p) => (
+                <PendingMessageRow
+                  key={p.id}
+                  pending={p}
+                  colors={colors}
+                  onRetry={() => onRetryUpload?.(p.id)}
+                />
+              ))}
+            </View>
+          ) : null
         }
-
-        const previousContentHeight = contentHeightRef.current;
-        contentHeightRef.current = contentHeight;
-        if (isNearBottomRef.current && contentHeight > previousContentHeight) {
-          requestAnimationFrame(() => {
-            flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
-          });
+        // …and ListFooterComponent at the VISUAL TOP: reserve the overlay header's space there.
+        ListFooterComponent={
+          showOlderSkeleton || contentInsetTop ? (
+            <View style={{ paddingTop: contentInsetTop }}>
+              {showOlderSkeleton ? <OlderMessagesSkeleton colors={colors} /> : null}
+            </View>
+          ) : null
         }
-      }}
-      // In an inverted FlatList, ListHeaderComponent renders at the VISUAL BOTTOM —
-      // perfect for pending uploads that appear just above the input bar.
-      ListHeaderComponent={
-        pendingUploads && pendingUploads.length > 0 ? (
-          <View>
-            {pendingUploads.map((p) => (
-              <PendingMessageRow
-                key={p.id}
-                pending={p}
-                colors={colors}
-                onRetry={() => onRetryUpload?.(p.id)}
-              />
-            ))}
-          </View>
-        ) : null
-      }
-      // …and ListFooterComponent at the VISUAL TOP: reserve the overlay header's space there.
-      ListFooterComponent={
-        loading || contentInsetTop ? (
-          <View style={{ paddingTop: contentInsetTop }}>
-            {loading ? (
-              <View style={{ alignItems: 'center', paddingVertical: 16 }}>
-                <ActivityIndicator size="small" color={colors.teal} />
-              </View>
-            ) : null}
-          </View>
-        ) : null
-      }
-    />
+      />
+    </ListScrollAnchorContext.Provider>
   );
 };
 
