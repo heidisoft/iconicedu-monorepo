@@ -15,6 +15,9 @@ const TYPING_REMOTE_TIMEOUT_MS = 4000; // remove user from list after this long 
 const TYPING_THROTTLE_MS = 1500; // min interval between start broadcasts
 const TYPING_STOP_DELAY_MS = 2500; // auto-send stop after this much inactivity
 
+/** Messages per page: the newest page opens the conversation, older pages load on scroll up. */
+export const MESSAGE_PAGE_SIZE = 40;
+
 type TypingPayload = {
   profileId?: string;
   name?: string; // included by mobile; absent in web payloads
@@ -34,10 +37,22 @@ export function useMessages(
 ) {
   const queryClient = useQueryClient();
 
+  // Pages loaded so far. Refetches (realtime events, mark-read, pull to
+  // refresh) reload the same window, so older pages the user scrolled back to
+  // are not dropped and the list does not jump.
+  const loadedPagesRef = useRef(1);
+  const [isLoadingOlder, setIsLoadingOlder] = useState(false);
+
   const query = useQuery({
     queryKey: queryKeys.messages(channelId, currentProfileId),
     queryFn: () =>
-      fetchChannelMessages(orgId, channelId, currentProfileId, currentAccountId),
+      fetchChannelMessages(
+        orgId,
+        channelId,
+        currentProfileId,
+        currentAccountId,
+        loadedPagesRef.current * MESSAGE_PAGE_SIZE,
+      ),
     enabled: !!channelId && !!orgId,
   });
 
@@ -302,6 +317,8 @@ export function useMessages(
   useEffect(() => {
     hasMoreOlderMessagesRef.current = true;
     isLoadingOlderRef.current = false;
+    loadedPagesRef.current = 1;
+    setIsLoadingOlder(false);
   }, [channelId]);
 
   const loadMore = useCallback(async () => {
@@ -316,13 +333,14 @@ export function useMessages(
     if (!oldest) return false;
 
     isLoadingOlderRef.current = true;
+    setIsLoadingOlder(true);
     try {
       const olderMessages = await fetchChannelMessages(
         orgId,
         channelId,
         currentProfileId,
         currentAccountId,
-        40,
+        MESSAGE_PAGE_SIZE,
         oldest.core.createdAt,
       );
 
@@ -331,6 +349,7 @@ export function useMessages(
         return false;
       }
 
+      loadedPagesRef.current += 1;
       queryClient.setQueryData(
         queryKeys.messages(channelId, currentProfileId),
         (prev: typeof messages) => {
@@ -344,6 +363,7 @@ export function useMessages(
       return true;
     } finally {
       isLoadingOlderRef.current = false;
+      setIsLoadingOlder(false);
     }
   }, [channelId, currentProfileId, currentAccountId, messages, orgId, queryClient]);
 
@@ -463,6 +483,7 @@ export function useMessages(
     dropOptimisticMessage,
     sendingMessageIds,
     loadMore,
+    isLoadingOlder,
     toggleReaction,
     typingUsers,
     broadcastTyping,
