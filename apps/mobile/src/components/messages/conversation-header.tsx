@@ -20,11 +20,7 @@ import {
   Sunset,
   MoonStar,
   CircleOff,
-  Presentation,
-  ShieldUser,
-  User,
-  BriefcaseBusiness,
-  Sparkles,
+  CalendarDays,
 } from 'lucide-react-native';
 import { useTheme } from '@/providers/theme-provider';
 import type { AppColors } from '@/lib/theme';
@@ -38,6 +34,11 @@ import { RoleAvatarBadge } from '@/components/profile/role-avatar-badge';
 import { RoleNameIndicator } from '@/components/profile/role-name-indicator';
 import type { PresenceDisplayStatus } from '@/hooks/use-online-profile-ids';
 import { profileAvatarColors } from '@/lib/profile-avatar-colors';
+import {
+  defaultExpandedParticipant,
+  headerParticipantKey,
+} from '@/lib/messages/header-participants';
+import { ExpandableParticipantAvatar } from '@/components/messages/expandable-participant-avatar';
 import {
   useLiveSessionJoin,
   type ResolveJoinHref,
@@ -57,6 +58,7 @@ export type ConversationHeaderProps = {
   subtitle?: string | null;
   studentProfiles?: Array<{ name: string; themeKey?: string | null }> | null;
   participantProfiles?: Array<{
+    id?: string | null;
     name: string;
     kind: 'educator' | 'guardian' | 'child' | 'staff' | 'system';
     themeKey?: string | null;
@@ -91,8 +93,13 @@ export type ConversationHeaderProps = {
   secondaryAvatarThemeKey?: string | null;
   secondaryAvatarRole?: string | null;
   presenceStatus?: PresenceDisplayStatus | null;
+  isSupportChannel?: boolean;
+  supportIsLive?: boolean;
+  supportHoursLabel?: string | null;
   isReadOnly?: boolean;
   loading?: boolean;
+  /** The class happening now or the next one (`label`: "Thu 4:00 PM"). */
+  nextClass?: { label: string; isLive: boolean } | null;
 };
 
 type AutoScrollingInlineTextProps = {
@@ -136,6 +143,8 @@ function buildCompactStudentMeta(input: {
   };
 }
 
+const MAX_HEADER_STACKED_AVATARS = 3;
+
 const CLASSROOM_PARTICIPANT_GROUP_ORDER: ParticipantGroupKind[] = [
   'educator',
   'guardian',
@@ -143,15 +152,6 @@ const CLASSROOM_PARTICIPANT_GROUP_ORDER: ParticipantGroupKind[] = [
   'staff',
   'system',
 ];
-
-const CLASSROOM_PARTICIPANT_ICON_MAP: Record<ParticipantGroupKind, typeof Presentation> =
-  {
-    educator: Presentation,
-    guardian: ShieldUser,
-    child: User,
-    staff: BriefcaseBusiness,
-    system: Sparkles,
-  };
 
 function buildClassroomParticipantGroups(input: {
   participantProfiles?: ConversationHeaderProps['participantProfiles'];
@@ -265,6 +265,13 @@ function makeStyles(C: AppColors) {
     groupTxt: { color: '#fff', fontWeight: '700', fontSize: 14 },
     groupBadgeFront: {},
     groupBadgeBack: {},
+    channelAvatarStack: {
+      height: 42,
+      flexShrink: 0,
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
+    channelAvatarName: { fontSize: 13, fontWeight: '600', color: C.text },
     iconBox: {
       flexShrink: 0,
     },
@@ -288,24 +295,8 @@ function makeStyles(C: AppColors) {
     },
     subtitleText: { fontSize: 13, lineHeight: 17, color: C.textMuted },
     subtitleSeparator: { fontSize: 13, lineHeight: 17, color: C.textMuted },
-    subtitleGroup: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 5,
-      marginRight: 10,
-    },
-    subtitleGroupNames: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      flexShrink: 1,
-    },
-    subtitleGroupName: {
-      fontSize: 13,
-      lineHeight: 17,
-      color: C.textMuted,
-      flexShrink: 1,
-    },
     localTimeText: { fontSize: 13, lineHeight: 17, color: C.textMuted },
+    nextClassLiveDot: { width: 7, height: 7, borderRadius: 4 },
     localTimeWrap: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -490,8 +481,12 @@ export function ConversationHeader({
   secondaryAvatarThemeKey,
   secondaryAvatarRole,
   presenceStatus,
+  isSupportChannel = false,
+  supportIsLive = false,
+  supportHoursLabel,
   isReadOnly = false,
   loading = false,
+  nextClass = null,
 }: ConversationHeaderProps) {
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
@@ -540,11 +535,29 @@ export function ConversationHeader({
     currentProfileName,
     currentProfileKind,
   });
+  const stackedParticipants = classroomParticipantGroups
+    .flatMap((group) => group.participants)
+    .slice(0, MAX_HEADER_STACKED_AVATARS);
+  const defaultParticipant = defaultExpandedParticipant(stackedParticipants);
+  // One avatar at a time shows its name. `undefined` keeps the rightmost
+  // avatar expanded; `null` means the person collapsed it.
+  const [expandedParticipantKey, setExpandedParticipantKey] = useState<
+    string | null | undefined
+  >(undefined);
+  const expandedParticipant =
+    expandedParticipantKey === undefined
+      ? defaultParticipant
+      : (stackedParticipants.find(
+          (participant) => headerParticipantKey(participant) === expandedParticipantKey,
+        ) ?? null);
   const hasClassroomParticipantGroups = !isDm && classroomParticipantGroups.length > 0;
   const hasSubtitleStudents = !isDm && compactStudentMeta.hasVisibleStudents;
-  const hasSubtitleMeta = Boolean(
-    subtitle || hasSubtitleStudents || localTimeLabel || hasClassroomParticipantGroups,
+  const hasOtherSubtitleMeta = Boolean(
+    (!hasClassroomParticipantGroups && (subtitle || hasSubtitleStudents)) ||
+    localTimeLabel,
   );
+  const showNextClass = !isDm && !isSupportChannel && !!nextClass;
+  const hasSubtitleMeta = hasOtherSubtitleMeta || isSupportChannel || showNextClass;
 
   const LocalTimeIcon = useMemo(() => {
     switch (localTimeIcon) {
@@ -564,7 +577,29 @@ export function ConversationHeader({
     }
   }, [localTimeIcon]);
 
-  const subtitleContent = (
+  const subtitleContent = isSupportChannel ? (
+    <View style={s.subtitleInlineContent}>
+      <View
+        style={[
+          s.onlineDot,
+          {
+            position: 'relative',
+            bottom: undefined,
+            right: undefined,
+            borderWidth: 0,
+            backgroundColor: supportIsLive ? colors.success : colors.textMuted,
+          },
+        ]}
+      />
+      <Text style={s.subtitleText}>
+        {supportIsLive ? 'Support is live now' : 'Support is not live right now'}
+      </Text>
+      <Text style={s.subtitleSeparator}>{' · '}</Text>
+      <Text style={s.subtitleText}>
+        {supportHoursLabel ?? 'Support hours vary by team availability'}
+      </Text>
+    </View>
+  ) : (
     <View style={s.subtitleRow}>
       <AutoScrollingInlineText
         viewportStyle={s.subtitleViewport}
@@ -572,43 +607,21 @@ export function ConversationHeader({
         contentStyle={s.subtitleInlineContent}
         testIDPrefix="conversation-subtitle"
       >
-        {hasClassroomParticipantGroups
-          ? classroomParticipantGroups.map((group) => {
-              const GroupIcon = CLASSROOM_PARTICIPANT_ICON_MAP[group.kind];
-
-              return (
-                <View key={group.kind} style={s.subtitleGroup}>
-                  <GroupIcon size={12} color={colors.textMuted} strokeWidth={2} />
-                  <View style={s.subtitleGroupNames}>
-                    {group.participants.map((participant, index) => (
-                      <React.Fragment key={`${participant.kind}-${participant.name}`}>
-                        {index > 0 ? (
-                          <Text style={s.subtitleGroupName}>{', '}</Text>
-                        ) : null}
-                        <RoleNameIndicator
-                          name={participant.name}
-                          role={participant.kind}
-                          textStyle={[
-                            s.subtitleGroupName,
-                            participant.kind === 'child'
-                              ? {
-                                  color: themeTextColor(
-                                    participant.themeKey,
-                                    colors.textMuted,
-                                  ),
-                                }
-                              : null,
-                          ]}
-                          iconSize={12}
-                          numberOfLines={1}
-                        />
-                      </React.Fragment>
-                    ))}
-                  </View>
-                </View>
-              );
-            })
-          : null}
+        {showNextClass && nextClass ? (
+          <View style={s.localTimeWrap} testID="conversation-header-next-class">
+            {nextClass.isLive ? (
+              <View style={[s.nextClassLiveDot, { backgroundColor: colors.success }]} />
+            ) : (
+              <CalendarDays size={12} color={colors.textMuted} strokeWidth={2} />
+            )}
+            <Text style={s.localTimeText}>
+              {nextClass.isLive ? 'Live now' : `Next · ${nextClass.label}`}
+            </Text>
+            {hasOtherSubtitleMeta ? (
+              <Text style={s.subtitleSeparator}>{' \u00b7 '}</Text>
+            ) : null}
+          </View>
+        ) : null}
         {!hasClassroomParticipantGroups && hasSubtitleStudents ? (
           <>
             <Text
@@ -631,13 +644,14 @@ export function ConversationHeader({
             ) : null}
           </>
         ) : null}
-        {!!subtitle && (hasSubtitleStudents || hasClassroomParticipantGroups) && (
+        {!!subtitle && !hasClassroomParticipantGroups && hasSubtitleStudents && (
           <Text style={s.subtitleSeparator}>{' \u00b7 '}</Text>
         )}
         {!!subtitle && !hasClassroomParticipantGroups ? (
           <Text style={s.subtitleText}>{subtitle}</Text>
         ) : null}
-        {!!(subtitle || hasSubtitleStudents || hasClassroomParticipantGroups) &&
+        {!hasClassroomParticipantGroups &&
+        !!(subtitle || hasSubtitleStudents) &&
         !!localTimeLabel ? (
           <Text style={s.subtitleSeparator}>{' \u00b7 '}</Text>
         ) : null}
@@ -739,6 +753,37 @@ export function ConversationHeader({
             {presenceBadge}
             <RoleAvatarBadge role={avatarRole} size={16} />
           </TouchableOpacity>
+        ) : !isSupportChannel && hasClassroomParticipantGroups ? (
+          <View style={s.channelAvatarStack} accessibilityLabel="Channel participants">
+            {stackedParticipants.map((participant, index) => {
+              const participantColors = profileAvatarColors({
+                seed: participant.name,
+                themeKey: participant.themeKey,
+              });
+              const participantKey = headerParticipantKey(participant);
+              const isExpanded = expandedParticipant === participant;
+              return (
+                <ExpandableParticipantAvatar
+                  key={participantKey}
+                  name={participant.name}
+                  initials={getInitials(participant.name)}
+                  size={34}
+                  backgroundColor={participantColors.bg}
+                  foregroundColor={participantColors.fg}
+                  borderColor={colors.pageBg}
+                  nameStyle={s.channelAvatarName}
+                  nameMaxWidth={96}
+                  expanded={isExpanded}
+                  onPress={() =>
+                    setExpandedParticipantKey(isExpanded ? null : participantKey)
+                  }
+                  marginLeft={index ? -8 : 0}
+                  zIndex={stackedParticipants.length - index}
+                  nameTestID="conversation-header-participant-name"
+                />
+              );
+            })}
+          </View>
         ) : (
           <TouchableOpacity
             onPress={identityPress}
