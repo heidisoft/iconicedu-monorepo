@@ -16,7 +16,7 @@ const TYPING_THROTTLE_MS = 1500; // min interval between start broadcasts
 const TYPING_STOP_DELAY_MS = 2500; // auto-send stop after this much inactivity
 
 /** Messages per page: the newest page opens the conversation, older pages load on scroll up. */
-export const MESSAGE_PAGE_SIZE = 40;
+export const MESSAGE_PAGE_SIZE = 10;
 
 type TypingPayload = {
   profileId?: string;
