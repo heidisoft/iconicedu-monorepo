@@ -78,26 +78,63 @@ export function collectNewReplyIds(input: {
  * unread replies or a notification points at it, remembers which replies were
  * new so their "New" tags survive the thread being marked read, and briefly
  * highlights the reply a notification pointed at.
+ *
+ * Not gated: it starts open when the list remembers it open
+ * (`initialExpanded`, e.g. after scrolling it out of view and back), reports
+ * open/close via `onExpandedChange`, and opens on each new `revealKey` (the
+ * viewer just replied) once the thread exists.
  */
 export function useThreadReplyFocusState({
   enabled,
   thread,
   isFocusedThread = false,
   focusReplyId = null,
+  initialExpanded = false,
+  revealKey = null,
+  onExpandedChange,
 }: {
   enabled: boolean;
   thread: ThreadVM | null | undefined;
   isFocusedThread?: boolean;
   focusReplyId?: string | null;
+  initialExpanded?: boolean;
+  revealKey?: number | null;
+  onExpandedChange?: (expanded: boolean) => void;
 }) {
+  const hasThread = !!thread && thread.stats.messageCount > 0;
   const autoExpandKey = resolveThreadAutoExpandKey({
     enabled,
-    hasThread: !!thread && thread.stats.messageCount > 0,
+    hasThread,
     unreadCount: thread?.readState?.unreadCount ?? 0,
     isFocusedThread,
     focusReplyId,
   });
-  const [threadExpanded, setThreadExpanded] = useState(autoExpandKey !== null);
+  const [threadExpanded, setThreadExpanded] = useState(
+    autoExpandKey !== null || (initialExpanded && hasThread),
+  );
+  // A reveal present at mount is already reflected by `initialExpanded`.
+  const handledRevealKeyRef = useRef<number | null>(revealKey);
+
+  // Open once per reply; for a first reply, wait until the thread exists.
+  useEffect(() => {
+    if (revealKey === null || handledRevealKeyRef.current === revealKey) return;
+    if (!hasThread) return;
+    handledRevealKeyRef.current = revealKey;
+    setThreadExpanded(true);
+  }, [revealKey, hasThread]);
+
+  const onExpandedChangeRef = useRef(onExpandedChange);
+  useEffect(() => {
+    onExpandedChangeRef.current = onExpandedChange;
+  }, [onExpandedChange]);
+  // Compared with what the list already knows, so a thread that opened on its
+  // own at mount (unread replies) is remembered too.
+  const reportedExpandedRef = useRef(initialExpanded);
+  useEffect(() => {
+    if (reportedExpandedRef.current === threadExpanded) return;
+    reportedExpandedRef.current = threadExpanded;
+    onExpandedChangeRef.current?.(threadExpanded);
+  }, [threadExpanded]);
   const handledKeyRef = useRef<string | null>(autoExpandKey);
   const [newReplyIds, setNewReplyIds] = useState<ReadonlySet<string>>(EMPTY_ID_SET);
   const [highlightedReplyId, setHighlightedReplyId] = useState<string | null>(
@@ -144,6 +181,8 @@ export function useThreadReplyFocusState({
     setThreadExpanded,
     newReplyIds,
     highlightedReplyId,
+    /** Briefly highlight a reply (e.g. the one the viewer just sent). */
+    highlightReply: setHighlightedReplyId,
     rememberNewReplies,
   };
 }

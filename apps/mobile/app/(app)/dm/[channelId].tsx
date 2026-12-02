@@ -54,6 +54,8 @@ import { useMarkRead } from '@/hooks/use-mark-read';
 import { applyOptimisticChannelManualUnread } from '@/lib/messages/apply-optimistic-channel-read-state';
 import type { ChannelListItem, DmParticipant } from '@/lib/api/types';
 import { useThreadReplyFocus } from '@/hooks/use-thread-reply-focus';
+import { useThreadReplyReveal } from '@/hooks/use-thread-reply-reveal';
+import { emitThreadReplyEvent } from '@/lib/messages/thread-reply-events';
 import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
 import { useInstantSend } from '@/hooks/use-instant-send';
 import { usePendingMessageHandoff } from '@/hooks/use-pending-message-handoff';
@@ -109,6 +111,8 @@ export default function DmConversationScreen() {
     mobileFeatureFlagKeys.enableMessageReplyReference,
   );
   const threadReplyFocus = useThreadReplyFocus();
+  const { revealedThreadReply, threadReplySending, threadReplySent, threadReplyFailed } =
+    useThreadReplyReveal();
   const enableMessageMarkUnread = useMobileFeatureFlag(
     mobileFeatureFlagKeys.enableMessageMarkUnread,
   );
@@ -270,6 +274,7 @@ export default function DmConversationScreen() {
     isRefetching,
     refetch,
     loadMore,
+    isLoadingOlder,
     toggleReaction,
     typingUsers,
     broadcastTyping,
@@ -491,12 +496,21 @@ export default function DmConversationScreen() {
         ),
       );
 
+      // Open inline threads hold their replies outside this cache.
+      emitThreadReplyEvent({
+        type: 'edited',
+        messageId: input.messageId,
+        text: input.content,
+        mentions: input.mentions,
+      });
+
       try {
         await editTextMessage(input.messageId, orgId, input.content, input.mentions);
         void queryClient.invalidateQueries({ queryKey: key });
         return true;
       } catch (error) {
         queryClient.setQueryData(key, previous);
+        emitThreadReplyEvent({ type: 'reload' });
         reportMobileObservedError({
           error,
           source: 'mobile.messages.dm.edit_text',
@@ -554,6 +568,8 @@ export default function DmConversationScreen() {
       meta?: { mentions?: MessageMentionVM[]; clientMessageId?: string },
     ) => {
       if (!channelId || !profileId || !orgId) return;
+      // Open the thread now and show the reply there while it sends.
+      if (threadReplyTarget) threadReplySending(threadReplyTarget.ids.id, text.trim());
       const mentions = meta?.mentions;
       const clientMessageId = meta?.clientMessageId;
       const threadParentId = threadReplyTarget?.ids.id;
@@ -594,6 +610,8 @@ export default function DmConversationScreen() {
           if (threadReplyTarget) {
             // Thread replies show in the thread, not this list: clear now.
             setPendingUploads((prev) => prev.filter((p) => p.id !== clientMessageId));
+            // Keep the thread open so they see the reply they sent.
+            threadReplySent(threadReplyTarget.ids.id);
             setThreadReplyTarget(null);
             void refetch();
           } else if (!instant) {
@@ -602,6 +620,7 @@ export default function DmConversationScreen() {
             void refetch();
           }
         } catch (error) {
+          if (threadReplyTarget) threadReplyFailed(threadReplyTarget.ids.id);
           reportMobileObservedError({
             error,
             source: 'mobile.messages.dm.send_text',
@@ -639,6 +658,8 @@ export default function DmConversationScreen() {
             threadId,
             mentions?.length ? { mentions } : undefined,
           );
+          // Keep the thread open so they see the reply they sent.
+          threadReplySent(threadReplyTarget.ids.id);
           setThreadReplyTarget(null);
           // Refresh so the parent message's thread stats (reply count) update
           void refetch();
@@ -662,6 +683,7 @@ export default function DmConversationScreen() {
           );
         }
       } catch (error) {
+        if (threadReplyTarget) threadReplyFailed(threadReplyTarget.ids.id);
         instant?.rollback();
         reportMobileObservedError({
           error,
@@ -686,6 +708,9 @@ export default function DmConversationScreen() {
       orgId,
       senderName,
       threadReplyTarget,
+      threadReplySending,
+      threadReplySent,
+      threadReplyFailed,
       quoteReplyTarget,
       refetch,
       handlePushNotificationMoment,
@@ -717,6 +742,10 @@ export default function DmConversationScreen() {
           : prev.map((p) => (p.id === pendingId ? { ...p, failed: false } : p)),
       );
 
+      // A retried thread reply shows in its thread again while it sends.
+      if (pending.threadParentId) {
+        threadReplySending(pending.threadParentId, pending.caption ?? '');
+      }
       try {
         await sendTextMessage(
           channelId,
@@ -729,10 +758,12 @@ export default function DmConversationScreen() {
         );
         if (pending.threadParentId) {
           setPendingUploads((prev) => prev.filter((p) => p.id !== pendingId));
+          threadReplySent(pending.threadParentId);
         }
         // Main-list rows hand off to the confirmed message (usePendingMessageHandoff).
         void refetch();
       } catch (error) {
+        if (pending.threadParentId) threadReplyFailed(pending.threadParentId);
         reportMobileObservedError({
           error,
           source: 'mobile.messages.dm.retry_text',
@@ -747,7 +778,17 @@ export default function DmConversationScreen() {
         );
       }
     },
-    [pendingUploads, channelId, profileId, orgId, refetch, instantSend],
+    [
+      pendingUploads,
+      channelId,
+      profileId,
+      orgId,
+      refetch,
+      instantSend,
+      threadReplySending,
+      threadReplySent,
+      threadReplyFailed,
+    ],
   );
 
   const handleSendAttachment = useCallback(
@@ -974,12 +1015,14 @@ export default function DmConversationScreen() {
   const handleDelete = useCallback(
     async (messageId: string) => {
       const removedMessage = removeMessage(messageId);
+      emitThreadReplyEvent({ type: 'removed', messageId });
       try {
         await deleteMessage(messageId, orgId, profileId);
       } catch {
         if (removedMessage) {
           restoreMessage(removedMessage);
         }
+        emitThreadReplyEvent({ type: 'reload' });
         Alert.alert('Unable to delete message', 'Please try again.');
       }
     },
@@ -1054,6 +1097,7 @@ export default function DmConversationScreen() {
             }
             onLoadMore={loadMore}
             loading={false}
+            loadingOlder={isLoadingOlder}
             refreshing={isRefetching}
             onRefresh={refreshConversation}
             onMessageLongPress={resolvedIsSupervised ? undefined : handleLongPress}
@@ -1072,6 +1116,7 @@ export default function DmConversationScreen() {
             enableThreadReplyFocus={threadReplyFocus.enableThreadReplyFocus}
             focusThreadId={threadReplyFocus.focusThreadId}
             focusReplyId={threadReplyFocus.focusReplyId}
+            revealThreadReply={revealedThreadReply}
           />
         )}
         <TypingIndicator typingUsers={typingUsers} />

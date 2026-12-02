@@ -209,5 +209,6 @@ export function useCollapsibleHeaderScroll(
     [animatedRef],
   );
 
-  return { enabled, attach };
+  /** `animatedRef` targets the native scroll view, for UI-thread `scrollTo`. */
+  return { enabled, attach, animatedRef };
 }

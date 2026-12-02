@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -14,6 +15,7 @@ import {
 } from '@/components/messages/thread-reply-focus';
 import type { MessageVM } from '@iconicedu/shared-types';
 import { lightColors as LIGHT } from '@/lib/theme';
+import { emitThreadReplyEvent } from '@/lib/messages/thread-reply-events';
 
 const mockOpenLiveSession = jest.fn();
 jest.mock('@/lib/messages/open-live-session', () => ({
@@ -1186,5 +1188,187 @@ describe('MessageItem inline thread paging', () => {
     );
     // The short page means the start of the thread was reached.
     expect(screen.queryByTestId('thread-view-earlier')).toBeNull();
+  });
+});
+
+describe('MessageItem inline thread reveal and memory', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockMarkThreadReadState.mockResolvedValue(0);
+  });
+
+  const props = {
+    channelId: 'channel-1',
+    isOwn: false,
+    isGroupStart: true,
+    colors,
+    currentProfileId: 'viewer-1',
+    currentAccountId: 'acc-1',
+  };
+
+  function withReplyCount(count: number): MessageVM {
+    const message = threadMessage(0);
+    return {
+      ...message,
+      social: {
+        ...message.social,
+        thread: {
+          ...message.social.thread!,
+          stats: { messageCount: count, lastReplyAt: '2025-01-15T12:00:00Z' },
+        },
+      },
+    };
+  }
+
+  it('opens the thread after the viewer replies and highlights their reply', async () => {
+    const { rerender } = render(<MessageItem message={withReplyCount(3)} {...props} />);
+    expect(screen.queryByTestId('inline-thread')).toBeNull();
+
+    mockFetchThreadMessages.mockResolvedValue([
+      reply('reply-a'),
+      reply('reply-mine', 'viewer-1'),
+    ]);
+    rerender(
+      <MessageItem
+        message={withReplyCount(4)}
+        threadReveal={{ messageId: 'msg-1', key: 1, status: 'sent' }}
+        {...props}
+      />,
+    );
+
+    const highlighted = await screen.findByTestId('inline-reply-highlighted');
+    expect(highlighted).toHaveTextContent(/Reply reply-mine/);
+  });
+
+  it('starts open when the list remembers it open', async () => {
+    mockFetchThreadMessages.mockResolvedValue([reply('reply-a')]);
+    render(
+      <MessageItem message={withReplyCount(1)} threadInitiallyExpanded {...props} />,
+    );
+
+    expect(await screen.findByText('Reply reply-a')).toBeTruthy();
+  });
+
+  it('reports opening and closing so the list can remember it', async () => {
+    mockFetchThreadMessages.mockResolvedValue([reply('reply-a')]);
+    const onThreadExpandedChange = jest.fn();
+    render(
+      <MessageItem
+        message={withReplyCount(1)}
+        onThreadExpandedChange={onThreadExpandedChange}
+        {...props}
+      />,
+    );
+
+    fireEvent.press(screen.getByLabelText('Show 1 reply'));
+    await screen.findByText('Reply reply-a');
+    expect(onThreadExpandedChange).toHaveBeenLastCalledWith(
+      threadMessage(0).ids.id,
+      true,
+    );
+
+    fireEvent.press(screen.getByLabelText('Hide 1 reply'));
+    await waitFor(() => expect(screen.queryByTestId('inline-thread')).toBeNull());
+    expect(onThreadExpandedChange).toHaveBeenLastCalledWith(
+      threadMessage(0).ids.id,
+      false,
+    );
+  });
+});
+
+describe('MessageItem inline thread loading and pending states', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockMarkThreadReadState.mockResolvedValue(0);
+  });
+
+  const props = {
+    channelId: 'channel-1',
+    isOwn: false,
+    isGroupStart: true,
+    colors,
+    currentProfileId: 'viewer-1',
+    currentAccountId: 'acc-1',
+  };
+
+  it('opens onto reply skeletons only when the thread is slow to load', async () => {
+    let resolve: (replies: MessageVM[]) => void = () => {};
+    mockFetchThreadMessages.mockReturnValueOnce(
+      new Promise<MessageVM[]>((r) => {
+        resolve = r;
+      }),
+    );
+    render(<MessageItem message={threadMessage(0)} {...props} />);
+
+    fireEvent.press(screen.getByText('3 replies'));
+    // Not straight away: a quick load opens directly onto the replies.
+    expect(screen.queryByTestId('thread-replies-skeleton')).toBeNull();
+    expect(await screen.findByTestId('thread-replies-skeleton')).toBeTruthy();
+
+    await act(async () => resolve([reply('reply-a')]));
+    expect(screen.queryByTestId('thread-replies-skeleton')).toBeNull();
+    expect(screen.getByText('Reply reply-a')).toBeTruthy();
+  });
+
+  it('keeps the new-replies divider while the thread is marked read', async () => {
+    mockFetchThreadMessages.mockResolvedValue([
+      reply('reply-a'),
+      reply('reply-b'),
+      reply('reply-c'),
+    ]);
+    render(<MessageItem message={threadMessage(2, 'reply-a')} {...props} />);
+
+    fireEvent.press(screen.getByText('3 replies'));
+    await screen.findByText('Reply reply-c');
+    await waitFor(() => expect(mockMarkThreadReadState).toHaveBeenCalled());
+
+    expect(screen.getByText(/^New messages/)).toBeTruthy();
+  });
+
+  it('shows the reply in the thread while it sends, even as the first reply', () => {
+    const base = threadMessage(0);
+    const noThread = { ...base, social: { ...base.social, thread: null } } as MessageVM;
+    const { rerender } = render(<MessageItem message={noThread} {...props} />);
+
+    rerender(
+      <MessageItem
+        message={noThread}
+        threadReveal={{
+          messageId: noThread.ids.id,
+          key: 1,
+          status: 'sending',
+          pendingText: 'On my way',
+        }}
+        {...props}
+      />,
+    );
+    expect(screen.getByTestId('thread-pending-reply')).toHaveTextContent(/On my way/);
+
+    rerender(
+      <MessageItem
+        message={noThread}
+        threadReveal={{ messageId: noThread.ids.id, key: 1, status: 'failed' }}
+        {...props}
+      />,
+    );
+    expect(screen.queryByTestId('thread-pending-reply')).toBeNull();
+  });
+
+  it('applies an edit made from the composer to the open thread', async () => {
+    mockFetchThreadMessages.mockResolvedValue([reply('reply-a', 'viewer-1')]);
+    render(<MessageItem message={threadMessage(0)} {...props} />);
+    fireEvent.press(screen.getByText('3 replies'));
+    await screen.findByText('Reply reply-a');
+
+    act(() => {
+      emitThreadReplyEvent({ type: 'edited', messageId: 'reply-a', text: 'Fixed typo' });
+    });
+    expect(screen.getByText('Fixed typo')).toBeTruthy();
+    expect(screen.getByLabelText('Edited')).toBeTruthy();
+
+    act(() => {
+      emitThreadReplyEvent({ type: 'removed', messageId: 'reply-a' });
+    });
+    expect(screen.queryByText('Fixed typo')).toBeNull();
   });
 });

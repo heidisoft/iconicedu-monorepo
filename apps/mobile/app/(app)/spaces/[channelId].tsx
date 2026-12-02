@@ -18,6 +18,7 @@ import { useAccount } from '@/hooks/use-account';
 import { useProfile } from '@/hooks/use-profile';
 import { useMessages } from '@/hooks/use-messages';
 import { useSpaceSessions } from '@/hooks/use-space-sessions';
+import { useNextClass } from '@/hooks/use-next-class';
 import {
   sendTextMessage,
   sendFileMessage,
@@ -59,6 +60,8 @@ import { useMarkRead } from '@/hooks/use-mark-read';
 import { useJoinLiveSession } from '@/hooks/use-join-live-session';
 import { applyOptimisticChannelManualUnread } from '@/lib/messages/apply-optimistic-channel-read-state';
 import { useThreadReplyFocus } from '@/hooks/use-thread-reply-focus';
+import { useThreadReplyReveal } from '@/hooks/use-thread-reply-reveal';
+import { emitThreadReplyEvent } from '@/lib/messages/thread-reply-events';
 import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
 import { usePushNudge } from '@/hooks/use-push-nudge';
 import { PushNudgeSheet } from '@/components/notifications/push-nudge-sheet';
@@ -104,6 +107,8 @@ export default function SpaceDetailScreen() {
     mobileFeatureFlagKeys.enableMessageReplyReference,
   );
   const threadReplyFocus = useThreadReplyFocus();
+  const { revealedThreadReply, threadReplySending, threadReplySent, threadReplyFailed } =
+    useThreadReplyReveal();
   const enableMessageMarkUnread = useMobileFeatureFlag(
     mobileFeatureFlagKeys.enableMessageMarkUnread,
   );
@@ -142,6 +147,7 @@ export default function SpaceDetailScreen() {
     isRefetching,
     refetch,
     loadMore,
+    isLoadingOlder,
     toggleReaction,
     typingUsers,
     broadcastTyping,
@@ -238,6 +244,8 @@ export default function SpaceDetailScreen() {
       }) ?? null
     );
   }, [schedules]);
+
+  const nextClass = useNextClass(schedules);
 
   // ── Tab state ──
   const [activeTab, setActiveTab] = useState<SpaceTab>(
@@ -405,12 +413,14 @@ export default function SpaceDetailScreen() {
   const handleDelete = useCallback(
     async (messageId: string) => {
       const removedMessage = removeMessage(messageId);
+      emitThreadReplyEvent({ type: 'removed', messageId });
       try {
         await deleteMessage(messageId, orgId, profileId);
       } catch {
         if (removedMessage) {
           restoreMessage(removedMessage);
         }
+        emitThreadReplyEvent({ type: 'reload' });
         Alert.alert('Unable to delete message', 'Please try again.');
       }
     },
@@ -458,12 +468,21 @@ export default function SpaceDetailScreen() {
         ),
       );
 
+      // Open inline threads hold their replies outside this cache.
+      emitThreadReplyEvent({
+        type: 'edited',
+        messageId: input.messageId,
+        text: input.content,
+        mentions: input.mentions,
+      });
+
       try {
         await editTextMessage(input.messageId, orgId, input.content, input.mentions);
         void queryClient.invalidateQueries({ queryKey: key });
         return true;
       } catch (error) {
         queryClient.setQueryData(key, previous);
+        emitThreadReplyEvent({ type: 'reload' });
         reportMobileObservedError({
           error,
           source: 'mobile.messages.spaces.edit_text',
@@ -522,6 +541,8 @@ export default function SpaceDetailScreen() {
   const handleSend = useCallback(
     async (text: string, meta?: MessageSendMeta) => {
       if (!channelId || !profileId || !orgId) return;
+      // Open the thread now and show the reply there while it sends.
+      if (threadReplyTarget) threadReplySending(threadReplyTarget.ids.id, text.trim());
       const mentions = meta?.mentions?.length ? meta.mentions : undefined;
       const audienceProfileIds =
         !threadReplyTarget && !quoteReplyTarget && meta?.audienceProfileIds?.length
@@ -550,6 +571,8 @@ export default function SpaceDetailScreen() {
             threadId,
             mentions ? { mentions } : undefined,
           );
+          // Keep the thread open so they see the reply they sent.
+          threadReplySent(threadReplyTarget.ids.id);
           setThreadReplyTarget(null);
           void refetch();
         } else if (quoteReplyTarget) {
@@ -575,6 +598,7 @@ export default function SpaceDetailScreen() {
           );
         }
       } catch (error) {
+        if (threadReplyTarget) threadReplyFailed(threadReplyTarget.ids.id);
         instant?.rollback();
         const refusal = getMessageSendRefusal(error);
         if (refusal) {
@@ -602,6 +626,9 @@ export default function SpaceDetailScreen() {
       profileId,
       orgId,
       threadReplyTarget,
+      threadReplySending,
+      threadReplySent,
+      threadReplyFailed,
       quoteReplyTarget,
       refetch,
       handlePushNotificationMoment,
@@ -913,6 +940,8 @@ export default function SpaceDetailScreen() {
           onResolveJoinHref={liveSessionEnabled ? handleResolveJoinHref : undefined}
           onJoinPress={() => void handlePushNotificationMoment()}
           onExpandedHeightChange={setHeroHeaderHeight}
+          nextClass={nextClass}
+          onNextClassPress={() => setActiveTab('sessions')}
         >
           {tabBar}
         </ClassroomHeroHeader>
@@ -934,6 +963,7 @@ export default function SpaceDetailScreen() {
           liveJoinUrl={resolvedLiveJoinUrl}
           onResolveJoinHref={liveSessionEnabled ? handleResolveJoinHref : undefined}
           onJoinPress={() => void handlePushNotificationMoment()}
+          nextClass={nextClass}
         />
       )}
 
@@ -959,6 +989,7 @@ export default function SpaceDetailScreen() {
             }
             onLoadMore={loadMore}
             loading={isLoading}
+            loadingOlder={isLoadingOlder}
             refreshing={isRefetching}
             onRefresh={refreshConversation}
             onMessageLongPress={isStaffReadOnly ? undefined : handleLongPress}
@@ -982,6 +1013,7 @@ export default function SpaceDetailScreen() {
             contentInsetTop={enableClassroomHeroHeader ? heroHeaderHeight : undefined}
             focusThreadId={threadReplyFocus.focusThreadId}
             focusReplyId={threadReplyFocus.focusReplyId}
+            revealThreadReply={revealedThreadReply}
           />
           <TypingIndicator typingUsers={typingUsers} />
           <MessageInput
