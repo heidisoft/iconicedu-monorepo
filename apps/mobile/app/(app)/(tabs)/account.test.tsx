@@ -5,6 +5,8 @@ const mockPush = jest.fn();
 const mockNavigate = jest.fn();
 const mockReplayTour = jest.fn();
 let mockTourAvailable = false;
+const mockReplayClassroomTour = jest.fn();
+let mockClassroomTourAvailable = false;
 const mockSignOut = jest.fn();
 const mockSwitchFamilyView = jest.fn();
 
@@ -39,6 +41,13 @@ jest.mock('expo-router', () => ({
 
 jest.mock('@/components/tour/use-welcome-tour', () => ({
   useWelcomeTourReplay: () => ({ available: mockTourAvailable, replay: mockReplayTour }),
+}));
+
+jest.mock('@/components/tour/use-classroom-tour', () => ({
+  useClassroomTourReplay: () => ({
+    available: mockClassroomTourAvailable,
+    replay: mockReplayClassroomTour,
+  }),
 }));
 
 jest.mock('@/providers/auth-provider', () => ({
@@ -173,6 +182,7 @@ jest.mock('lucide-react-native', () => {
     ArrowRightLeft: Icon,
     Check: Icon,
     Compass: Icon,
+    GraduationCap: Icon,
   };
 });
 
@@ -182,6 +192,7 @@ describe('AccountScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockTourAvailable = false;
+    mockClassroomTourAvailable = false;
   });
 
   it('renders the family switch row above personal and opens the same switch drawer as home', () => {
@@ -224,5 +235,16 @@ describe('AccountScreen', () => {
 
     expect(mockNavigate).toHaveBeenCalledWith('/(app)/(tabs)');
     expect(mockReplayTour).toHaveBeenCalledTimes(1);
+  });
+
+  it('replays the classroom tour when a classroom exists', () => {
+    mockTourAvailable = true;
+    mockClassroomTourAvailable = true;
+    render(<AccountScreen />);
+
+    fireEvent.press(screen.getByText('How classrooms work'));
+
+    expect(mockReplayClassroomTour).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Take the app tour')).toBeTruthy();
   });
 });

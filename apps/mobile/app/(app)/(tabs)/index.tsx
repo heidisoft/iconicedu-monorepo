@@ -66,6 +66,7 @@ import { profileAvatarColors } from '@/lib/profile-avatar-colors';
 import { AvatarImage } from '@/components/profile/avatar-image';
 import { useTourAnchor } from '@/components/tour/use-tour-anchor';
 import { useWelcomeTour } from '@/components/tour/use-welcome-tour';
+import { ClassroomTourCard } from '@/components/tour/classroom-tour-card';
 import { TOUR_ANCHORS } from '@/lib/tour/tour-anchors';
 // ---------------------------------------------------------------------------
 // Avatar color helpers — ui_theme_key → hex, fallback to seed palette
@@ -1024,6 +1025,10 @@ export default function HomeScreen() {
             </View>
           </View>
         )}
+
+        <ClassroomTourCard
+          channelId={sessions.find((session) => session.channelId)?.channelId}
+        />
 
         <View {...overviewTourAnchor} style={{ gap: 10 }}>
           <Text style={s.sectionLabel}>Overview</Text>

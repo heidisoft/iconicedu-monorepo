@@ -23,6 +23,7 @@ import {
   ArrowRightLeft,
   Check,
   Compass,
+  GraduationCap,
 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { Card, SettingsRow } from '@iconicedu/ui-native';
@@ -40,6 +41,7 @@ import { formatBuildFingerprint, getMobileBuildInfo } from '@/lib/build-info';
 
 import { AvatarImage } from '@/components/profile/avatar-image';
 import { useWelcomeTourReplay } from '@/components/tour/use-welcome-tour';
+import { useClassroomTourReplay } from '@/components/tour/use-classroom-tour';
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function resolveAvatarColor(
@@ -202,6 +204,7 @@ export default function AccountScreen() {
   const { familySwitchOptions, switchFamilyView, isViewingAsChild } = useFamilyView();
   const { colors } = useTheme();
   const welcomeTour = useWelcomeTourReplay();
+  const classroomTour = useClassroomTourReplay();
   const { height: windowHeight } = useWindowDimensions();
   const {
     data: account,
@@ -428,21 +431,35 @@ export default function AccountScreen() {
           </>
         )}
 
-        {welcomeTour.available ? (
+        {welcomeTour.available || classroomTour.available ? (
           <>
             <Text style={s.sectionLabel}>Help</Text>
             <View style={s.card}>
-              <SettingsRow
-                icon={<Compass size={20} color={colors.textMuted} />}
-                label="Take the app tour"
-                labelColor={colors.text}
-                chevronColor={colors.textFaint}
-                onPress={() => {
-                  // The tour points at Home and the tab bar, so start from Home.
-                  router.navigate('/(app)/(tabs)');
-                  void welcomeTour.replay();
-                }}
-              />
+              {welcomeTour.available ? (
+                <SettingsRow
+                  icon={<Compass size={20} color={colors.textMuted} />}
+                  label="Take the app tour"
+                  labelColor={colors.text}
+                  chevronColor={colors.textFaint}
+                  onPress={() => {
+                    // The tour points at Home and the tab bar, so start from Home.
+                    router.navigate('/(app)/(tabs)');
+                    void welcomeTour.replay();
+                  }}
+                />
+              ) : null}
+              {welcomeTour.available && classroomTour.available ? (
+                <View style={s.divider} />
+              ) : null}
+              {classroomTour.available ? (
+                <SettingsRow
+                  icon={<GraduationCap size={20} color={colors.textMuted} />}
+                  label="How classrooms work"
+                  labelColor={colors.text}
+                  chevronColor={colors.textFaint}
+                  onPress={classroomTour.replay}
+                />
+              ) : null}
             </View>
           </>
         ) : null}

@@ -312,6 +312,21 @@ Test once per role (parent, student, tutor, staff) on a fresh install or after c
 - [ ] The tour never appears on top of What's New, the update banner or a push sheet; whichever is showing finishes first
 - [ ] With the flag off: no tour and no Help section
 
+### 9.3 Classroom Tour (`enable-mobile-app-tour` on)
+
+Test once per role (parent, student, tutor, staff).
+
+- [ ] Parent, student or tutor with a booked class: Home shows "Get to know your classroom"; staff never see it
+- [ ] "Show me" opens the class's classroom and the tour starts within about a second; "Not now" hides the card for good and the tour does not start on the next classroom visit
+- [ ] Opening any classroom for the first time starts the tour once; later visits do not
+- [ ] Steps: welcome card → Messages tab → paperclip → Sessions tab → going live → after-class card (staff: welcome → Sessions → going live → closing card)
+- [ ] Going live highlights Join when a live session is ready; otherwise the "Next" chip (hero header on) or the Sessions tab
+- [ ] Opening the classroom on the Sessions tab skips the paperclip step
+- [ ] After finishing or skipping, the Home card disappears
+- [ ] Account → Help → "How classrooms work" opens a classroom and replays the tour; it is hidden with no classrooms
+- [ ] Opening a DM or channel never shows the classroom tour, and a DM underneath the classroom is never highlighted
+- [ ] With the classroom hero header flag on and off, the Join and tab highlights line up
+
 ---
 
 ## 10. Family / Parental Controls

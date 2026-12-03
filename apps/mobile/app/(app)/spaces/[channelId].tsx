@@ -71,6 +71,9 @@ import { useMessageP2Features } from '@/hooks/use-message-p2-features';
 import { PinnedMessagesSheet } from '@/components/messages/pinned-messages-sheet';
 import { MessageSearchSheet } from '@/components/messages/message-search-sheet';
 import { ScheduledMessagesSheet } from '@/components/messages/scheduled-messages-sheet';
+import { useTourAnchor } from '@/components/tour/use-tour-anchor';
+import { useClassroomTour } from '@/components/tour/use-classroom-tour';
+import { TOUR_ANCHORS } from '@/lib/tour/tour-anchors';
 
 type PendingUpload = {
   id: string;
@@ -87,16 +90,26 @@ type PendingUpload = {
 type SpaceTab = 'messages' | 'sessions';
 
 export default function SpaceDetailScreen() {
-  const { channelId, topic, iconKey, themeKey, subtitle, tab, messageUiThemeKey } =
-    useLocalSearchParams<{
-      channelId: string;
-      topic?: string;
-      iconKey?: string;
-      themeKey?: string;
-      subtitle?: string;
-      tab?: string;
-      messageUiThemeKey?: string;
-    }>();
+  const {
+    channelId,
+    topic,
+    iconKey,
+    themeKey,
+    subtitle,
+    tab,
+    messageUiThemeKey,
+    tour: tourParam,
+  } = useLocalSearchParams<{
+    channelId: string;
+    topic?: string;
+    iconKey?: string;
+    themeKey?: string;
+    subtitle?: string;
+    tab?: string;
+    messageUiThemeKey?: string;
+    /** `replay` restarts the classroom tour (Account → Help). */
+    tour?: string;
+  }>();
   const router = useRouter();
   const isFocused = useIsFocused();
   const queryClient = useQueryClient();
@@ -256,6 +269,13 @@ export default function SpaceDetailScreen() {
   const enableClassroomHeroHeader = useMobileFeatureFlag(
     mobileFeatureFlagKeys.enableMobileClassroomHeroHeader,
   );
+  // ── Classroom tour (enable-mobile-app-tour) ──
+  const messagesTabTourAnchor = useTourAnchor(TOUR_ANCHORS.classroomMessagesTab);
+  const sessionsTabTourAnchor = useTourAnchor(TOUR_ANCHORS.classroomSessionsTab);
+  useClassroomTour({
+    ready: isFocused && Boolean(channelId) && !(isLoadingMeta && !spaceMeta),
+    tourParam,
+  });
   // Scroll-linked collapse: the lists drive the header's shared progress on
   // the UI thread. The header overlays the content, so each tab reserves its
   // expanded height at the top of its scroll content.
@@ -897,6 +917,7 @@ export default function SpaceDetailScreen() {
         return (
           <TouchableOpacity
             key={tab}
+            {...(tab === 'messages' ? messagesTabTourAnchor : sessionsTabTourAnchor)}
             style={[s.tabItem, isActive && { borderBottomColor: colors.teal }]}
             onPress={() => setActiveTab(tab)}
             activeOpacity={0.7}
@@ -942,6 +963,7 @@ export default function SpaceDetailScreen() {
           onExpandedHeightChange={setHeroHeaderHeight}
           nextClass={nextClass}
           onNextClassPress={() => setActiveTab('sessions')}
+          tourAnchors
         >
           {tabBar}
         </ClassroomHeroHeader>
@@ -964,6 +986,7 @@ export default function SpaceDetailScreen() {
           onResolveJoinHref={liveSessionEnabled ? handleResolveJoinHref : undefined}
           onJoinPress={() => void handlePushNotificationMoment()}
           nextClass={nextClass}
+          tourAnchors
         />
       )}
 
@@ -1047,6 +1070,7 @@ export default function SpaceDetailScreen() {
             }
             enableMentions={enableMentions}
             mentionCandidates={mentionCandidates}
+            attachTourAnchor
           />
         </KeyboardAvoidingView>
       ) : (

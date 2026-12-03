@@ -92,6 +92,12 @@ export type TourContextValue = {
   stopTour: () => void;
   registerAnchor: (id: string, ref: RefObject<MeasurableAnchor | null>) => () => void;
   notifyAnchorLayout: (id: string) => void;
+  /** The saved outcome for this profile, or null when the tour was never finished. */
+  getTourOutcome: (definition: TourDefinition) => Promise<TourOutcome | null>;
+  /** Records a tour as skipped without showing it, for "Not now" invitations. */
+  dismissTour: (definition: TourDefinition) => Promise<void>;
+  /** Increments whenever a saved outcome changes, so readers can refresh. */
+  outcomeRevision: number;
 };
 
 const noop = () => {};
@@ -103,7 +109,16 @@ const DISABLED_CONTEXT: TourContextValue = {
   stopTour: noop,
   registerAnchor: () => noop,
   notifyAnchorLayout: noop,
+  getTourOutcome: async () => null,
+  dismissTour: async () => {},
+  outcomeRevision: 0,
 };
+
+/** Anchor ids a step accepts, in order of preference. */
+function stepAnchorIds(step: TourDefinition['steps'][number] | undefined): string[] {
+  if (!step?.anchor) return [];
+  return typeof step.anchor === 'string' ? [step.anchor] : [...step.anchor];
+}
 
 const TourContext = createContext<TourContextValue | null>(null);
 
@@ -132,7 +147,9 @@ export function TourProvider({
   const profileId = (profile?.id as string | undefined) ?? '';
   const role = resolveTourRole(profile?.kind as string | undefined, { isViewingAsChild });
 
-  const anchors = useRef(new Map<string, RefObject<MeasurableAnchor | null>>());
+  /** Per id, every mounted registration; the newest (topmost screen) is tried first. */
+  const anchors = useRef(new Map<string, RefObject<MeasurableAnchor | null>[]>());
+  const [outcomeRevision, setOutcomeRevision] = useState(0);
   const [active, setActive] = useState<ActiveTour | null>(null);
   const activeRef = useRef<ActiveTour | null>(null);
   activeRef.current = active;
@@ -182,9 +199,11 @@ export function TourProvider({
         current.definition.id,
         current.definition.version,
         outcome,
-      ).catch(() => {
-        /* Storage unavailable: the tour may show again, which is harmless. */
-      });
+      )
+        .catch(() => {
+          /* Storage unavailable: the tour may show again, which is harmless. */
+        })
+        .finally(() => setOutcomeRevision((revision) => revision + 1));
       current.onFinish?.(outcome);
     },
     [analytics, trackProps],
@@ -237,21 +256,31 @@ export function TourProvider({
       setReady(true);
       return;
     }
-    const anchorId = step.anchor;
+    const anchorIds = stepAnchorIds(step);
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let attemptCount = 0;
     const startedAt = Date.now();
 
-    const attempt = () => {
-      if (cancelled) return;
-      if (Date.now() - startedAt >= anchorTimeoutMs) {
-        skipMissingStep();
+    // Try each candidate in preference order (and, per id, the newest
+    // registration first); the first one on screen wins.
+    const measureFrom = (
+      candidates: RefObject<MeasurableAnchor | null>[],
+      index: number,
+      attemptId: number,
+    ) => {
+      if (cancelled || attemptId !== attemptCount || index >= candidates.length) return;
+      const node = candidates[index]?.current;
+      if (!node) {
+        measureFrom(candidates, index + 1, attemptId);
         return;
       }
-      timer = setTimeout(attempt, pollIntervalMs);
-      const anchor = anchors.current.get(anchorId)?.current;
-      anchor?.measureInWindow((x, y, width, height) => {
-        if (cancelled || !isRectOnScreen({ x, y, width, height }, window)) return;
+      node.measureInWindow((x, y, width, height) => {
+        if (cancelled || attemptId !== attemptCount) return;
+        if (!isRectOnScreen({ x, y, width, height }, window)) {
+          measureFrom(candidates, index + 1, attemptId);
+          return;
+        }
         if (timer) clearTimeout(timer);
         setTarget((previous) =>
           previous &&
@@ -264,6 +293,20 @@ export function TourProvider({
         );
         setReady(true);
       });
+    };
+
+    const attempt = () => {
+      if (cancelled) return;
+      if (Date.now() - startedAt >= anchorTimeoutMs) {
+        skipMissingStep();
+        return;
+      }
+      timer = setTimeout(attempt, pollIntervalMs);
+      attemptCount += 1;
+      const candidates = anchorIds.flatMap((id) =>
+        [...(anchors.current.get(id) ?? [])].reverse(),
+      );
+      measureFrom(candidates, 0, attemptCount);
     };
     attempt();
 
@@ -345,9 +388,11 @@ export function TourProvider({
 
   const registerAnchor = useCallback(
     (id: string, ref: RefObject<MeasurableAnchor | null>) => {
-      anchors.current.set(id, ref);
+      anchors.current.set(id, [...(anchors.current.get(id) ?? []), ref]);
       return () => {
-        if (anchors.current.get(id) === ref) anchors.current.delete(id);
+        const remaining = (anchors.current.get(id) ?? []).filter((item) => item !== ref);
+        if (remaining.length) anchors.current.set(id, remaining);
+        else anchors.current.delete(id);
       };
     },
     [],
@@ -355,10 +400,45 @@ export function TourProvider({
 
   const notifyAnchorLayout = useCallback((id: string) => {
     const current = activeRef.current;
-    if (current?.definition.steps[current.index]?.anchor === id) {
+    if (stepAnchorIds(current?.definition.steps[current.index]).includes(id)) {
       setLayoutTick((tick) => tick + 1);
     }
   }, []);
+
+  const getTourOutcome = useCallback(
+    async (definition: TourDefinition) => {
+      if (!orgId || !profileId) return null;
+      return readTourOutcome(
+        { orgId, profileId },
+        definition.id,
+        definition.version,
+      ).catch(() => null);
+    },
+    [orgId, profileId],
+  );
+
+  const dismissTour = useCallback(
+    async (definition: TourDefinition) => {
+      if (!orgId || !profileId) return;
+      analytics.capture(AnalyticsEvent.TOUR_SKIPPED, {
+        tour_id: definition.id,
+        tour_version: definition.version,
+        step_id: null,
+        step_index: -1,
+        step_count: definition.steps.length,
+        source: 'invite',
+        mode: null,
+      });
+      await writeTourOutcome(
+        { orgId, profileId },
+        definition.id,
+        definition.version,
+        'skipped',
+      ).catch(() => {});
+      setOutcomeRevision((revision) => revision + 1);
+    },
+    [analytics, orgId, profileId],
+  );
 
   const stopTour = useCallback(() => finish('skipped'), [finish]);
 
@@ -371,8 +451,22 @@ export function TourProvider({
       stopTour,
       registerAnchor,
       notifyAnchorLayout,
+      getTourOutcome,
+      dismissTour,
+      outcomeRevision,
     }),
-    [active, isEnabled, notifyAnchorLayout, registerAnchor, role, startTour, stopTour],
+    [
+      active,
+      dismissTour,
+      getTourOutcome,
+      isEnabled,
+      notifyAnchorLayout,
+      outcomeRevision,
+      registerAnchor,
+      role,
+      startTour,
+      stopTour,
+    ],
   );
 
   const step = active?.definition.steps[active.index];

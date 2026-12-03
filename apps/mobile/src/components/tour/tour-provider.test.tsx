@@ -298,3 +298,93 @@ describe('isRectOnScreen', () => {
     expect(isRectOnScreen({ x: 10, y: 10, width: 0, height: 0 }, window)).toBe(false);
   });
 });
+
+describe('anchor resolution', () => {
+  const liveTour: TourDefinition = {
+    id: 'classroom.guardian',
+    version: 1,
+    steps: [
+      {
+        id: 'going-live',
+        anchor: ['classroom.join', 'classroom.next-class'],
+        title: 'Joining class',
+        body: 'Join here.',
+      },
+      { id: 'done', title: 'Done card', body: 'Bye.' },
+    ],
+  };
+
+  function Registrar({ id, rect }: { id: string; rect: Rect }) {
+    const { registerAnchor } = useTour();
+    useEffect(() => registerAnchor(id, measurable(rect)), [id, rect, registerAnchor]);
+    return null;
+  }
+
+  async function startLive() {
+    await act(async () => {
+      await tour.startTour(liveTour);
+    });
+  }
+
+  const ringX = () => screen.getByTestId('tour-spotlight-ring').props.x;
+
+  it('uses the first listed anchor that is on screen', async () => {
+    render(
+      <TourProvider anchorTimeoutMs={60} pollIntervalMs={10}>
+        <Harness anchors={[]} />
+        <Registrar id="classroom.join" rect={{ x: 900, y: 40, width: 60, height: 30 }} />
+        <Registrar
+          id="classroom.next-class"
+          rect={{ x: 100, y: 200, width: 120, height: 30 }}
+        />
+      </TourProvider>,
+    );
+    await startLive();
+    await screen.findByText('Joining class');
+    expect(ringX()).toBe(92);
+  });
+
+  it('prefers the newest registration of an id, then falls back when it unmounts', async () => {
+    const older = { x: 20, y: 200, width: 60, height: 30 };
+    const newer = { x: 200, y: 200, width: 60, height: 30 };
+    const view = render(
+      <TourProvider anchorTimeoutMs={60} pollIntervalMs={10}>
+        <Harness anchors={[]} />
+        <Registrar id="classroom.join" rect={older} />
+        <Registrar id="classroom.join" rect={newer} />
+      </TourProvider>,
+    );
+    await startLive();
+    await screen.findByText('Joining class');
+    expect(ringX()).toBe(192);
+
+    fireEvent.press(screen.getByText('Skip tour'));
+    view.rerender(
+      <TourProvider anchorTimeoutMs={60} pollIntervalMs={10}>
+        <Harness anchors={[]} />
+        <Registrar id="classroom.join" rect={older} />
+      </TourProvider>,
+    );
+    await startLive();
+    expect(await screen.findByText('Joining class')).toBeTruthy();
+  });
+});
+
+it('saves a "Not now" dismissal and reports it as the outcome', async () => {
+  renderTour();
+  expect(await tour.getTourOutcome(welcome)).toBeNull();
+  const revision = tour.outcomeRevision;
+
+  await act(async () => {
+    await tour.dismissTour(welcome);
+  });
+  expect(mockSet).toHaveBeenCalledWith(
+    'tour:welcome.guardian:v1:org-1:parent-1',
+    'skipped',
+  );
+  expect(tour.outcomeRevision).toBe(revision + 1);
+  expect(eventsNamed(AnalyticsEvent.TOUR_SKIPPED)[0]).toMatchObject({ source: 'invite' });
+
+  mockGet.mockResolvedValueOnce('skipped');
+  await expect(tour.getTourOutcome(welcome)).resolves.toBe('skipped');
+});

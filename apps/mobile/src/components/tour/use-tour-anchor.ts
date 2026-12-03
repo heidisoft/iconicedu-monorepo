@@ -9,16 +9,21 @@ import { useTour } from './tour-provider';
  *   const supportAnchor = useTourAnchor(TOUR_ANCHORS.homeSupport);
  *   <View {...supportAnchor}>…</View>
  *
+ * Pass `null` to opt out, for shared components (headers, the message box)
+ * that should only be a tour target on the screen the tour describes.
+ *
  * `collapsable={false}` keeps Android from flattening the view away, which
  * would make it impossible to measure.
  */
-export function useTourAnchor(id: TourAnchorId) {
+export function useTourAnchor(id: TourAnchorId | null) {
   const { registerAnchor, notifyAnchorLayout } = useTour();
   const ref = useRef<View>(null);
 
-  useEffect(() => registerAnchor(id, ref), [id, registerAnchor]);
+  useEffect(() => (id ? registerAnchor(id, ref) : undefined), [id, registerAnchor]);
 
-  const onLayout = useCallback(() => notifyAnchorLayout(id), [id, notifyAnchorLayout]);
+  const onLayout = useCallback(() => {
+    if (id) notifyAnchorLayout(id);
+  }, [id, notifyAnchorLayout]);
 
   return { ref, onLayout, collapsable: false as const };
 }

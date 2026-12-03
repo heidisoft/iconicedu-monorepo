@@ -64,6 +64,8 @@ import {
 import { AudienceAvatar, type AudienceAvatarContent } from './audience-avatar';
 import { MessageAudienceSheet } from './message-audience-sheet';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@iconicedu/ui-native';
+import { useTourAnchor } from '@/components/tour/use-tour-anchor';
+import { TOUR_ANCHORS } from '@/lib/tour/tour-anchors';
 
 // Minimum non-whitespace characters typed before "Refine with AI" appears —
 // picked within the 10-20 char range called out in issue #264 so the
@@ -179,6 +181,8 @@ type MessageInputProps = {
   enableMentions?: boolean;
   /** Channel/DM participants eligible to be @mentioned (current user already excluded). */
   mentionCandidates?: MentionCandidate[];
+  /** Registers the attachment button as a classroom tour target (classroom screen only). */
+  attachTourAnchor?: boolean;
 
   // ── Send-failure recovery (capability #2) — gate with enableMessageSendReliability ──
   /** When true, onSend receives a fresh clientMessageId in `meta` on every attempt. */
@@ -598,7 +602,11 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   enableSendReliability = false,
   audienceParticipants = [],
   currentProfileKind,
+  attachTourAnchor = false,
 }) => {
+  const attachAnchor = useTourAnchor(
+    attachTourAnchor ? TOUR_ANCHORS.classroomAttach : null,
+  );
   const [text, setText] = useState('');
   const [audienceProfileIds, setAudienceProfileIds] = useState<string[]>([]);
   // The composer shows one colour-coded audience avatar; tapping it opens the
@@ -1595,6 +1603,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
           {/* Attachments live inside the field (photos, files, voice); hidden while editing */}
           {!isEditing && (
             <TouchableOpacity
+              {...attachAnchor}
               style={s.attachBtn}
               disabled={disabled || uploading}
               activeOpacity={0.7}

@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { JoinButtonIcon } from '@/components/messages/join-button-icon';
+import { useTourAnchor } from '@/components/tour/use-tour-anchor';
+import { TOUR_ANCHORS } from '@/lib/tour/tour-anchors';
 import {
   Animated,
   Easing,
@@ -100,6 +102,8 @@ export type ConversationHeaderProps = {
   loading?: boolean;
   /** The class happening now or the next one (`label`: "Thu 4:00 PM"). */
   nextClass?: { label: string; isLive: boolean } | null;
+  /** Registers Join as a classroom tour target. */
+  tourAnchors?: boolean;
 };
 
 type AutoScrollingInlineTextProps = {
@@ -487,8 +491,10 @@ export function ConversationHeader({
   isReadOnly = false,
   loading = false,
   nextClass = null,
+  tourAnchors = false,
 }: ConversationHeaderProps) {
   const { colors } = useTheme();
+  const joinTourAnchor = useTourAnchor(tourAnchors ? TOUR_ANCHORS.classroomJoin : null);
   const s = useMemo(() => makeStyles(colors), [colors]);
   const {
     handleJoinPress,
@@ -822,6 +828,7 @@ export function ConversationHeader({
           <View style={s.actions}>
             {liveJoinUrl || onResolveJoinHref ? (
               <TouchableOpacity
+                {...joinTourAnchor}
                 style={s.joinPill}
                 onPress={handleJoinPress}
                 disabled={isResolvingJoin}

@@ -10,13 +10,14 @@ export type TourId = `${TourKind}.${TourRole}`;
 
 /**
  * One card in a tour. Steps with an `anchor` spotlight the element registered
- * with `useTourAnchor(anchor)`; a step whose anchor never appears (missing
- * data, feature flag off, role-specific UI) is skipped automatically. Steps
- * without an anchor show a centred card.
+ * with `useTourAnchor(anchor)`; a list means "the first of these that is on
+ * screen", for controls that only exist some of the time. A step whose anchor
+ * never appears (missing data, feature flag off, role-specific UI) is skipped
+ * automatically. Steps without an anchor show a centred card.
  */
 export type TourStep = {
   id: string;
-  anchor?: TourAnchorId;
+  anchor?: TourAnchorId | readonly TourAnchorId[];
   title: string;
   body: string;
 };

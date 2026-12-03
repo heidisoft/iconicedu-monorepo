@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { JoinButtonIcon } from '@/components/messages/join-button-icon';
+import { useTourAnchor } from '@/components/tour/use-tour-anchor';
+import { TOUR_ANCHORS } from '@/lib/tour/tour-anchors';
 import Animated, {
   runOnJS,
   useAnimatedReaction,
@@ -83,6 +85,8 @@ export type ClassroomHeroHeaderProps = {
   nextClass?: { label: string; isLive: boolean } | null;
   /** Opens the sessions list when the next-class chip is pressed. */
   onNextClassPress?: () => void;
+  /** Registers Join and the next-class chip as classroom tour targets. */
+  tourAnchors?: boolean;
   /** Rendered under the title area and pinned with it, e.g. the tab bar. */
   children?: React.ReactNode;
 };
@@ -172,9 +176,14 @@ export function ClassroomHeroHeader({
   onExpandedHeightChange,
   nextClass,
   onNextClassPress,
+  tourAnchors = false,
   children,
 }: ClassroomHeroHeaderProps) {
   const { colors, isDark } = useTheme();
+  const joinTourAnchor = useTourAnchor(tourAnchors ? TOUR_ANCHORS.classroomJoin : null);
+  const nextClassTourAnchor = useTourAnchor(
+    tourAnchors ? TOUR_ANCHORS.classroomNextClass : null,
+  );
   const insets = useSafeAreaInsets();
   const tint = useMemo(
     () => classroomHeaderTint(themeKey, { isDark, pageBg: colors.pageBg }),
@@ -419,6 +428,7 @@ export function ClassroomHeroHeader({
                     ) : null}
                     {nextClass ? (
                       <TouchableOpacity
+                        {...nextClassTourAnchor}
                         onPress={onNextClassPress}
                         disabled={!onNextClassPress}
                         activeOpacity={0.75}
@@ -519,6 +529,7 @@ export function ClassroomHeroHeader({
 
           {canJoin ? (
             <TouchableOpacity
+              {...joinTourAnchor}
               style={[styles.joinPill, { backgroundColor: colors.action }]}
               onPress={handleJoinPress}
               disabled={isResolvingJoin}

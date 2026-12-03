@@ -13,6 +13,7 @@ All tour behavior is behind the `enable-mobile-app-tour` PostHog flag (default o
 | `useTourAnchor`, `TourAnchorView` | `apps/mobile/src/components/tour/`                       | Mark an element a step can spotlight (`TourAnchorView` for render props such as tab bar icons).                                                                       |
 | Anchor ids                        | `apps/mobile/src/lib/tour/tour-anchors.ts`               | The single list of spotlightable elements; steps and screens both reference it.                                                                                       |
 | Welcome tours                     | `apps/mobile/src/lib/tour/welcome-tours.ts`              | One tour per role, with its copy. Started by `useWelcomeTour` on Home, replayed from Account → Help.                                                                  |
+| Classroom tours                   | `apps/mobile/src/lib/tour/classroom-tours.ts`            | One tour per role, started the first time someone opens a classroom (`useClassroomTour`), invited from Home (`ClassroomTourCard`), replayed from Account → Help.      |
 | Tour types, role, storage         | `apps/mobile/src/lib/tour/`                              | `TourDefinition`/`TourStep`, `resolveTourRole`, device-local outcome storage.                                                                                         |
 | Presentation slot                 | `apps/mobile/src/lib/presentation-slot.ts`               | Makes sure full-screen prompts never stack.                                                                                                                           |
 
@@ -29,9 +30,9 @@ Each profile kind has its own tours: `guardian`, `child`, `educator` and `staff`
    return <View {...supportAnchor}>{/* the Support button */}</View>;
    ```
 
-2. Add a step to the tour definition: `{ id: 'support', anchor: TOUR_ANCHORS.homeSupport, title, body }`. Omit `anchor` for a centred card. New anchor ids go in `tour-anchors.ts`.
+2. Add a step to the tour definition: `{ id: 'support', anchor: TOUR_ANCHORS.homeSupport, title, body }`. Omit `anchor` for a centred card, or pass a list of anchors to use the first one on screen. New anchor ids go in `tour-anchors.ts`.
 
-A step whose anchor is not mounted, laid out and on screen (centre inside the window) within 1.5 seconds is skipped, so steps for role-specific, data-dependent or flag-gated UI need no extra conditions, and copy must make sense when any step is missing. `welcome-tours.test.ts` enforces titles of at most 28 characters and bodies of at most 25 words.
+A step whose anchor is not mounted, laid out and on screen (centre inside the window) within 1.5 seconds is skipped, so steps for role-specific, data-dependent or flag-gated UI need no extra conditions, and copy must make sense when any step is missing. `welcome-tours.test.ts` and `classroom-tours.test.ts` enforce titles of at most 28 characters and bodies of at most 25 words.
 
 ## Welcome Tours
 
@@ -46,6 +47,27 @@ A step whose anchor is not mounted, laid out and on screen (centre inside the wi
 | `tabs.inbox`    | Notifications tab icon (bottom bar and tablet side rail) |
 
 Account → Help → "Take the app tour" (shown only when a tour applies) navigates to Home and replays the role's welcome tour.
+
+## Classroom Tours
+
+`useClassroomTour` runs on the classroom screen (`app/(app)/spaces/[channelId].tsx`): once the classroom has loaded it starts the role's classroom tour, once ever per profile. Opening the screen with `tour=replay` replays it.
+
+- **Home invitation:** while a parent, student or tutor has a booked session and has not finished or dismissed the classroom tour, Home shows "Get to know your classroom" for that session's classroom. "Show me" opens the classroom (where the tour starts); "Not now" records the tour as skipped (`dismissTour`, analytics `source: 'invite'`).
+- **Replay:** Account → Help → "How classrooms work" opens the first classroom in the person's list with `tour=replay`. It is hidden when the person has no classroom.
+- **Going live:** the Join button only exists near class time, so that step lists `classroom.join`, then `classroom.next-class`, then `classroom.tab.sessions`, and spotlights the first one on screen.
+- **After class:** the closing cards describe the completion check-in, which the API sends to every participant (tutors, students and staff individually; parents batched).
+
+| Anchor                   | Element                                                                      |
+| ------------------------ | ---------------------------------------------------------------------------- |
+| `classroom.tab.messages` | Classroom Messages tab                                                       |
+| `classroom.tab.sessions` | Classroom Sessions tab                                                       |
+| `classroom.join`         | Join button in `ClassroomHeroHeader` or `ConversationHeader` (`tourAnchors`) |
+| `classroom.next-class`   | Next-class chip in `ClassroomHeroHeader` (`tourAnchors`)                     |
+| `classroom.attach`       | Paperclip in `MessageInput` (`attachTourAnchor`)                             |
+
+### Shared Components
+
+Headers and the message box are used by DMs and channels too. Screens deeper in a stack stay laid out under the top screen, so an anchor registered there could be measured "on screen" while hidden. Shared components therefore register their anchors only when the screen opts in (`tourAnchors`, `attachTourAnchor`); `useTourAnchor(null)` registers nothing. When the same id is registered more than once, the newest registration (the topmost screen) is tried first.
 
 ## Starting And Replaying
 
