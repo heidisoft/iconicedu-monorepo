@@ -1,6 +1,12 @@
 import React from 'react';
 import { Alert } from 'react-native';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import {
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  within,
+} from '@testing-library/react-native';
 import { MessageInput } from '@/components/messages/message-input';
 
 describe('MessageInput', () => {
@@ -422,15 +428,70 @@ describe('MessageInput', () => {
           audienceParticipants={channel}
         />,
       );
-      // Everyone: the group icon, no initials.
-      expect(screen.queryByText('AP')).toBeNull();
+      const picker = () => within(screen.getByTestId('message-audience-picker'));
+      // Everyone: the group icon.
+      expect(picker().queryAllByTestId('audience-icon-everyone').length).toBeGreaterThan(
+        0,
+      );
       fireEvent.press(screen.getByTestId('message-audience-toggle'));
       fireEvent.press(screen.getByLabelText('Message audience Alex Parent'));
       fireEvent.press(screen.getByLabelText('Message audience Taylor Tutor'));
       fireEvent.press(screen.getByLabelText('Hide audience options'));
-      // First person's initials with a badge for the rest.
-      expect(screen.getByText('AP')).toBeTruthy();
+      // First person (no photo): the locked-user icon, with a badge for the rest.
+      expect(picker().queryAllByTestId('audience-icon-private').length).toBeGreaterThan(
+        0,
+      );
+      expect(picker().queryAllByTestId('audience-icon-everyone')).toHaveLength(0);
       expect(screen.getByText('+1')).toBeTruthy();
+    });
+
+    it('lists specific people with their own avatar', () => {
+      render(
+        <MessageInput
+          onSend={jest.fn()}
+          profileId="staff-1"
+          audienceParticipants={channel.map((person) =>
+            person.id === 'parent-1'
+              ? { ...person, avatarUrl: 'https://example.test/alex.png' }
+              : person,
+          )}
+        />,
+      );
+      fireEvent.press(screen.getByTestId('message-audience-toggle'));
+      // With a photo: the photo.
+      expect(
+        within(
+          screen.getByTestId('message-audience-person-avatar-parent-1'),
+        ).getByLabelText('Alex Parent').props.source,
+      ).toEqual({ uri: 'https://example.test/alex.png' });
+      // Without one: their initials, as in the conversation.
+      expect(
+        within(screen.getByTestId('message-audience-person-avatar-tutor-1')).getByText(
+          'TT',
+        ),
+      ).toBeTruthy();
+    });
+
+    it("shows the chosen person's photo when they have one", () => {
+      render(
+        <MessageInput
+          onSend={jest.fn()}
+          profileId="staff-1"
+          audienceParticipants={channel.map((person) =>
+            person.id === 'parent-1'
+              ? { ...person, avatarUrl: 'https://example.test/alex.png' }
+              : person,
+          )}
+        />,
+      );
+      fireEvent.press(screen.getByTestId('message-audience-toggle'));
+      fireEvent.press(screen.getByLabelText('Message audience Alex Parent'));
+      fireEvent.press(screen.getByLabelText('Hide audience options'));
+      expect(
+        within(screen.getByTestId('message-audience-picker')).getByTestId(
+          'audience-photo',
+        ).props.source,
+      ).toEqual({ uri: 'https://example.test/alex.png' });
     });
 
     it('keeps attachments inside the field and has no quick-emoji button', () => {

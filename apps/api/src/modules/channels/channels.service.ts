@@ -80,6 +80,7 @@ type ChannelMemberProfileItem = {
   id: string;
   name: string;
   avatarSeed: string | null;
+  avatarUrl: string | null;
   themeKey: string | null;
   role: string | null;
   accountId: string | null;
@@ -96,6 +97,7 @@ type ChannelMemberProfileRow = {
         display_name?: string | null;
         first_name?: string | null;
         last_name?: string | null;
+        avatar_url?: string | null;
         avatar_seed?: string | null;
         kind?: string | null;
         bio?: string | null;
@@ -107,6 +109,7 @@ type ChannelMemberProfileRow = {
         display_name?: string | null;
         first_name?: string | null;
         last_name?: string | null;
+        avatar_url?: string | null;
         avatar_seed?: string | null;
         kind?: string | null;
         bio?: string | null;
@@ -203,6 +206,7 @@ function addChannelMemberProfileRows(
       id: String(row.profile_id),
       name,
       avatarSeed: profile.avatar_seed ? String(profile.avatar_seed) : name,
+      avatarUrl: profile.avatar_url ? String(profile.avatar_url) : null,
       role: profile.kind ? String(profile.kind) : null,
       accountId: profile.account_id ? String(profile.account_id) : null,
       bio: profile.bio ? String(profile.bio) : null,
@@ -1442,6 +1446,7 @@ export class ChannelsService {
           display_name,
           first_name,
           last_name,
+          avatar_url,
           avatar_seed,
           kind,
           bio,
@@ -1473,6 +1478,7 @@ export class ChannelsService {
               display_name,
               first_name,
               last_name,
+              avatar_url,
               avatar_seed,
               kind,
               bio,

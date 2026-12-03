@@ -134,6 +134,7 @@ export type ChannelMemberProfileItem = {
   id: string;
   name: string;
   avatarSeed: string | null;
+  avatarUrl?: string | null;
   themeKey: string | null;
   role: string | null;
   accountId: string | null;
