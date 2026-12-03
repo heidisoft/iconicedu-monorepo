@@ -34,6 +34,9 @@ jest.mock('@/hooks/use-notification-handler', () => ({
 jest.mock('@/providers/push-consent-provider', () => ({
   PushConsentProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
+jest.mock('@/components/tour/tour-provider', () => ({
+  TourProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
 jest.mock('@/lib/api/queries', () => ({ fetchOnboardingStatus: jest.fn() }));
 jest.mock('@/lib/referrals/pending-referral', () => ({
   readPendingParentReferral: (...args: unknown[]) => mockRead(...args),

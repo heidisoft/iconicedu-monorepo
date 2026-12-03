@@ -12,6 +12,7 @@ import { fetchOnboardingStatus } from '@/lib/api/queries';
 import { queryKeys } from '@/lib/api/query-keys';
 import { useNotificationHandler } from '@/hooks/use-notification-handler';
 import { PushConsentProvider } from '@/providers/push-consent-provider';
+import { TourProvider } from '@/components/tour/tour-provider';
 import {
   cacheOnboardingCompletion,
   hasCachedOnboardingCompletion,
@@ -125,12 +126,14 @@ export default function AppLayout() {
 
   return (
     <PushConsentProvider>
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: { backgroundColor: colors.pageBg },
-        }}
-      ></Stack>
+      <TourProvider>
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            contentStyle: { backgroundColor: colors.pageBg },
+          }}
+        ></Stack>
+      </TourProvider>
     </PushConsentProvider>
   );
 }

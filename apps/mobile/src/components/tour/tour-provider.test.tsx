@@ -1,0 +1,250 @@
+import React, { useEffect } from 'react';
+import { AccessibilityInfo, Text } from 'react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { AnalyticsEvent } from '@iconicedu/utils';
+import { TourProvider, useTour, type TourContextValue } from './tour-provider';
+import type { TourDefinition } from '@/lib/tour/tour-types';
+
+const mockCapture = jest.fn();
+const mockGet = jest.fn();
+const mockSet = jest.fn();
+let mockFlag = true;
+let mockFamily: {
+  account: Record<string, unknown> | null;
+  profile: Record<string, unknown> | null;
+  isViewingAsChild: boolean;
+};
+
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  getItem: (...args: unknown[]) => mockGet(...args),
+  setItem: (...args: unknown[]) => mockSet(...args),
+}));
+jest.mock('@/hooks/use-mobile-feature-flag', () => ({
+  useMobileFeatureFlag: () => mockFlag,
+}));
+jest.mock('@/providers/family-view-provider', () => ({
+  useFamilyView: () => mockFamily,
+}));
+jest.mock('@/providers/analytics-provider', () => ({
+  useAnalytics: () => ({ capture: mockCapture }),
+}));
+jest.mock('@/providers/theme-provider', () => ({
+  useTheme: () => ({
+    colors: {
+      card: '#fff',
+      text: '#111',
+      textMuted: '#666',
+      action: '#254',
+      actionForeground: '#fff',
+      border: '#ddd',
+    },
+  }),
+}));
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+jest.mock('@/components/sheets/native-sheet', () => ({
+  NativeSheet: ({
+    visible,
+    children,
+  }: {
+    visible: boolean;
+    children: React.ReactNode;
+  }) => (visible ? children : null),
+}));
+
+const welcome: TourDefinition = {
+  id: 'welcome.guardian',
+  version: 1,
+  steps: [
+    {
+      id: 'home',
+      anchor: 'home.next-class',
+      title: 'Your week at a glance',
+      body: 'Classes.',
+    },
+    {
+      id: 'support',
+      anchor: 'home.support',
+      title: "We're here to help",
+      body: 'Support.',
+    },
+    { id: 'inbox', anchor: 'tabs.inbox', title: 'Never miss an update', body: 'Alerts.' },
+    { id: 'done', title: "You're all set!", body: 'Enjoy.' },
+  ],
+};
+
+function measurable(rect = { x: 10, y: 100, width: 80, height: 40 }) {
+  return {
+    current: {
+      measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) =>
+        cb(rect.x, rect.y, rect.width, rect.height),
+    },
+  };
+}
+
+let tour: TourContextValue;
+function Harness({ anchors }: { anchors: string[] }) {
+  tour = useTour();
+  const { registerAnchor } = tour;
+  useEffect(() => {
+    const cleanups = anchors.map((id) => registerAnchor(id, measurable()));
+    return () => cleanups.forEach((cleanup) => cleanup());
+  }, [anchors, registerAnchor]);
+  return <Text>{tour.activeTourId ?? 'idle'}</Text>;
+}
+
+function renderTour(anchors = ['home.next-class', 'home.support', 'tabs.inbox']) {
+  return render(
+    <TourProvider anchorTimeoutMs={60} pollIntervalMs={10}>
+      <Harness anchors={anchors} />
+    </TourProvider>,
+  );
+}
+
+async function start(options?: Parameters<TourContextValue['startTour']>[1]) {
+  let started = false;
+  await act(async () => {
+    started = await tour.startTour(welcome, options);
+  });
+  return started;
+}
+
+const eventsNamed = (name: string) =>
+  mockCapture.mock.calls.filter(([event]) => event === name).map(([, props]) => props);
+
+beforeEach(() => {
+  mockFlag = true;
+  mockFamily = {
+    account: { org_id: 'org-1' },
+    profile: { id: 'parent-1', kind: 'guardian' },
+    isViewingAsChild: false,
+  };
+  mockCapture.mockReset();
+  mockGet.mockReset().mockResolvedValue(null);
+  mockSet.mockReset().mockResolvedValue(undefined);
+  jest.spyOn(AccessibilityInfo, 'isScreenReaderEnabled').mockResolvedValue(false);
+  jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
+});
+
+it('walks every step, then saves the tour as completed', async () => {
+  renderTour();
+  expect(await start()).toBe(true);
+
+  expect(await screen.findByText('Your week at a glance')).toBeTruthy();
+  expect(screen.getByText('1 of 4')).toBeTruthy();
+  expect(screen.queryByText('Back')).toBeNull();
+
+  fireEvent.press(screen.getByText('Next'));
+  expect(await screen.findByText("We're here to help")).toBeTruthy();
+  expect(screen.getByText('2 of 4')).toBeTruthy();
+
+  fireEvent.press(screen.getByText('Back'));
+  expect(await screen.findByText('Your week at a glance')).toBeTruthy();
+
+  fireEvent.press(screen.getByText('Next'));
+  await screen.findByText("We're here to help");
+  fireEvent.press(screen.getByText('Next'));
+  await screen.findByText('Never miss an update');
+  fireEvent.press(screen.getByText('Next'));
+  expect(await screen.findByText("You're all set!")).toBeTruthy();
+  expect(screen.queryByText('Skip tour')).toBeNull();
+
+  fireEvent.press(screen.getByText('Done'));
+  await waitFor(() => expect(screen.getByText('idle')).toBeTruthy());
+
+  expect(mockSet).toHaveBeenCalledWith(
+    'tour:welcome.guardian:v1:org-1:parent-1',
+    'completed',
+  );
+  expect(eventsNamed(AnalyticsEvent.TOUR_STARTED)).toHaveLength(1);
+  expect(eventsNamed(AnalyticsEvent.TOUR_COMPLETED)[0]).toMatchObject({
+    tour_id: 'welcome.guardian',
+    step_id: 'done',
+    source: 'auto',
+    mode: 'spotlight',
+  });
+});
+
+it('skips a step whose anchor never appears', async () => {
+  renderTour(['home.next-class', 'tabs.inbox']);
+  await start();
+  await screen.findByText('Your week at a glance');
+
+  fireEvent.press(screen.getByText('Next'));
+  expect(await screen.findByText('Never miss an update')).toBeTruthy();
+  expect(screen.getByText('2 of 3')).toBeTruthy();
+  expect(eventsNamed(AnalyticsEvent.TOUR_STEP_VIEWED).map((p) => p.step_id)).toEqual([
+    'home',
+    'inbox',
+  ]);
+});
+
+it('records a skip with the step it happened on', async () => {
+  renderTour();
+  await start();
+  await screen.findByText('Your week at a glance');
+
+  fireEvent.press(screen.getByText('Skip tour'));
+  await waitFor(() => expect(screen.getByText('idle')).toBeTruthy());
+  expect(mockSet).toHaveBeenCalledWith(
+    'tour:welcome.guardian:v1:org-1:parent-1',
+    'skipped',
+  );
+  expect(eventsNamed(AnalyticsEvent.TOUR_SKIPPED)[0]).toMatchObject({ step_id: 'home' });
+});
+
+it('does not repeat a tour that was already seen, but replays on request', async () => {
+  mockGet.mockResolvedValue('completed');
+  renderTour();
+  expect(await start()).toBe(false);
+  expect(await start({ source: 'replay' })).toBe(true);
+  expect(eventsNamed(AnalyticsEvent.TOUR_STARTED)[0]).toMatchObject({ source: 'replay' });
+});
+
+it('stays off while the feature flag is off', async () => {
+  mockFlag = false;
+  renderTour();
+  expect(await start()).toBe(false);
+  expect(screen.getByText('idle')).toBeTruthy();
+});
+
+it('refuses another role’s tour and any tour while viewing as a child', async () => {
+  mockFamily.profile = { id: 'tutor-1', kind: 'educator' };
+  const view = renderTour();
+  expect(await start()).toBe(false);
+
+  mockFamily = {
+    ...mockFamily,
+    profile: { id: 'kid-1', kind: 'child' },
+    isViewingAsChild: true,
+  };
+  view.rerender(
+    <TourProvider anchorTimeoutMs={60} pollIntervalMs={10}>
+      <Harness anchors={[]} />
+    </TourProvider>,
+  );
+  expect(tour.role).toBeNull();
+  expect(await start()).toBe(false);
+});
+
+it('shows a readable list instead of a spotlight for screen reader users', async () => {
+  jest.spyOn(AccessibilityInfo, 'isScreenReaderEnabled').mockResolvedValue(true);
+  renderTour();
+  await start();
+
+  expect(await screen.findByText('Got it')).toBeTruthy();
+  expect(screen.getByText('Your week at a glance')).toBeTruthy();
+  expect(screen.getByText('Never miss an update')).toBeTruthy();
+  expect(screen.queryByText('Next')).toBeNull();
+
+  fireEvent.press(screen.getByText('Got it'));
+  await waitFor(() => expect(screen.getByText('idle')).toBeTruthy());
+  expect(eventsNamed(AnalyticsEvent.TOUR_COMPLETED)[0]).toMatchObject({ mode: 'list' });
+});
+
+it('is a no-op outside the provider', async () => {
+  render(<Harness anchors={['home.support']} />);
+  expect(tour.isEnabled).toBe(false);
+  await expect(tour.startTour(welcome)).resolves.toBe(false);
+});
