@@ -7,6 +7,8 @@ const mockRead = jest.fn();
 const mockClear = jest.fn();
 const mockReplace = jest.fn();
 const mockSetComplete = jest.fn();
+const mockHasCachedCompletion = jest.fn();
+const mockCacheCompletion = jest.fn();
 const mockSession = { user: { id: 'signed-in-parent' } };
 const mockClient = { fetchQuery: mockFetch };
 const mockRouter = { replace: mockReplace };
@@ -37,10 +39,16 @@ jest.mock('@/lib/referrals/pending-referral', () => ({
   readPendingParentReferral: (...args: unknown[]) => mockRead(...args),
   clearPendingParentReferral: (...args: unknown[]) => mockClear(...args),
 }));
+jest.mock('@/lib/onboarding-completion-cache', () => ({
+  hasCachedOnboardingCompletion: (...args: unknown[]) => mockHasCachedCompletion(...args),
+  cacheOnboardingCompletion: (...args: unknown[]) => mockCacheCompletion(...args),
+}));
 beforeEach(() => {
   jest.clearAllMocks();
   mockRead.mockResolvedValue({ code: 'a'.repeat(48), ownerId: 'signed-in-parent' });
   mockClear.mockResolvedValue(undefined);
+  mockHasCachedCompletion.mockResolvedValue(false);
+  mockCacheCompletion.mockResolvedValue(undefined);
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 });
 afterEach(() => jest.restoreAllMocks());
@@ -70,4 +78,16 @@ it('preserves the invitation when a new parent has no account yet', async () => 
   await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/(auth)/profile-setup'));
   expect(mockRead).toHaveBeenCalledWith('signed-in-parent');
   expect(mockClear).not.toHaveBeenCalled();
+});
+
+it('uses a user-scoped completed marker instead of blocking on the API', async () => {
+  mockRead.mockResolvedValueOnce(null);
+  mockHasCachedCompletion.mockResolvedValueOnce(true);
+
+  render(<AppLayout />);
+
+  await screen.findByText('App content');
+  expect(mockHasCachedCompletion).toHaveBeenCalledWith('signed-in-parent');
+  expect(mockFetch).not.toHaveBeenCalled();
+  expect(mockSetComplete).toHaveBeenCalledWith(true);
 });

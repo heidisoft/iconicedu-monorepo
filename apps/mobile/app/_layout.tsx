@@ -21,6 +21,7 @@ import { useAppUpdate } from '@/hooks/use-app-update';
 import { useMobileAppUpdateRequired } from '@/hooks/use-mobile-app-update-required';
 import { useWhatsNewReleaseNotes } from '@/hooks/use-whats-new-release-notes';
 import { EXPANDABLE_SHEET_MEDIUM_DETENT } from '@/components/sheets/native-sheet';
+import { useAfterInteractions } from '@/hooks/use-after-interactions';
 
 export const unstable_settings = { initialRouteName: 'index' };
 
@@ -38,9 +39,15 @@ const styles = StyleSheet.create({
 });
 
 // StatusBar and navigation bar appearance must be inside AppProviders to access ThemeContext.
-function RootContent() {
-  const { isDark, colors } = useTheme();
-  const { loading } = useAuth();
+function DeferredRootEffects() {
+  const ready = useAfterInteractions();
+
+  if (!ready) return null;
+
+  return <RootEffects />;
+}
+
+function RootEffects() {
   const familyView = useFamilyView();
   const whatsNew = useWhatsNewReleaseNotes();
   const appUpdateRequired = useMobileAppUpdateRequired();
@@ -58,6 +65,27 @@ function RootContent() {
     !whatsNew.releaseNotes.requiresAiAssistEligibility ||
     aiAssistEligibility.enableAiRefine ||
     aiAssistEligibility.enableAiSuggestedReplies;
+
+  return (
+    <>
+      <WhatsNewModal
+        visible={whatsNew.shouldShow && isWhatsNewEligible}
+        releaseNotes={whatsNew.releaseNotes}
+        onDismiss={whatsNew.dismiss}
+      />
+      <UpdateRequiredBanner
+        visible={appUpdateRequired.shouldShow}
+        message={appUpdateRequired.message}
+        storeUrl={appUpdateRequired.storeUrl}
+        onDismiss={appUpdateRequired.dismiss}
+      />
+    </>
+  );
+}
+
+function RootContent() {
+  const { isDark, colors } = useTheme();
+  const { loading } = useAuth();
 
   if (loading) {
     return <SpinnerScreen />;
@@ -79,6 +107,9 @@ function RootContent() {
       <AppLifecycleTracker />
       <PresenceTracker />
       <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="index" options={{ animation: 'none' }} />
+        <Stack.Screen name="(app)" options={{ animation: 'none' }} />
+        <Stack.Screen name="(auth)" options={{ animation: 'none' }} />
         <Stack.Screen
           name="sheet"
           options={{
@@ -114,17 +145,7 @@ function RootContent() {
           }}
         />
       </Stack>
-      <WhatsNewModal
-        visible={whatsNew.shouldShow && isWhatsNewEligible}
-        releaseNotes={whatsNew.releaseNotes}
-        onDismiss={whatsNew.dismiss}
-      />
-      <UpdateRequiredBanner
-        visible={appUpdateRequired.shouldShow}
-        message={appUpdateRequired.message}
-        storeUrl={appUpdateRequired.storeUrl}
-        onDismiss={appUpdateRequired.dismiss}
-      />
+      <DeferredRootEffects />
       <PortalHost />
     </>
   );

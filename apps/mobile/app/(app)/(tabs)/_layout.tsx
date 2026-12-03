@@ -13,6 +13,7 @@ import { useLearningSpaceChannels } from '@/hooks/use-learning-space-channels';
 import { useSupervisedDirectMessages } from '@/hooks/use-supervised-direct-messages';
 import { useUnreadSync } from '@/hooks/use-unread-sync';
 import { useFamilyView } from '@/providers/family-view-provider';
+import { useAfterInteractions } from '@/hooks/use-after-interactions';
 
 // Fixed height for the icon + label content area.
 const TAB_CONTENT_HEIGHT = 57;
@@ -125,6 +126,7 @@ export default function TabsLayout() {
   const { data: profile } = useProfile();
   const { data: feed } = useActivityFeed();
   const { guardianAccountId, guardianProfileId } = useFamilyView();
+  const canLoadBackgroundBadges = useAfterInteractions();
   const orgId = account?.org_id ?? '';
   const accountId =
     ((account as Record<string, unknown> | undefined)?.id as string) ?? '';
@@ -133,17 +135,24 @@ export default function TabsLayout() {
   const profileKind =
     ((profile as Record<string, unknown> | undefined)?.kind as string | undefined) ??
     null;
-  const { data: dms } = useDirectMessages(orgId, profileId, accountId);
+  const { data: dms } = useDirectMessages(
+    orgId,
+    profileId,
+    accountId,
+    canLoadBackgroundBadges,
+  );
   const { data: channels } = useLearningSpaceChannels(
     orgId,
     profileId,
     accountId,
     profileKind,
+    canLoadBackgroundBadges,
   );
   const { data: supervisedDms } = useSupervisedDirectMessages(
     orgId,
     guardianAccountId,
     guardianProfileId,
+    canLoadBackgroundBadges,
   );
 
   // Keep channel list queries (and therefore the tab badge) up to date

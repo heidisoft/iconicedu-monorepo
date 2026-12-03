@@ -5,11 +5,12 @@ export function useSupervisedDirectMessages(
   orgId: string,
   guardianAccountId: string,
   guardianProfileId: string,
+  enabled = true,
 ) {
   return useQuery({
     queryKey: queryKeys.supervisedDirectMessages(orgId, guardianAccountId),
     queryFn: () =>
       fetchSupervisedDirectMessages(orgId, guardianAccountId, guardianProfileId),
-    enabled: !!orgId && !!guardianAccountId && !!guardianProfileId,
+    enabled: enabled && !!orgId && !!guardianAccountId && !!guardianProfileId,
   });
 }
