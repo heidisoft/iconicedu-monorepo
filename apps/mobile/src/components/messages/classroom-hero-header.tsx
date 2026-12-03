@@ -50,6 +50,9 @@ export type ClassroomHeroHeaderProps = {
   currentProfileKind?: string | null;
   iconKey?: string | null;
   themeKey?: string | null;
+  /** Uses the classroom hero treatment for the managed Support conversation. */
+  isSupportChannel?: boolean;
+  supportIsLive?: boolean;
   /**
    * Holds the title area collapsed (e.g. while the keyboard is open). Scroll
    * collapse is driven through `controller` instead.
@@ -155,6 +158,8 @@ export function ClassroomHeroHeader({
   currentProfileKind,
   iconKey,
   themeKey,
+  isSupportChannel = false,
+  supportIsLive = false,
   collapsed = false,
   controller,
   isReadOnly = false,
@@ -338,7 +343,11 @@ export function ClassroomHeroHeader({
                           style={[styles.eyebrow, { color: colors.textMuted }]}
                           numberOfLines={1}
                         >
-                          {subtitle?.trim() || 'Classroom'}
+                          {isSupportChannel
+                            ? supportIsLive
+                              ? 'Support is live now'
+                              : 'Support is not live right now'
+                            : subtitle?.trim() || 'Classroom'}
                         </Text>
                       </View>
                       <Text
@@ -351,7 +360,28 @@ export function ClassroomHeroHeader({
                   )}
                 </TouchableOpacity>
 
-                {participants.length > 0 || nextClass ? (
+                {isSupportChannel ? (
+                  <View style={styles.metaRow}>
+                    <View
+                      style={[styles.supportStatus, { backgroundColor: tint.control }]}
+                    >
+                      <View
+                        style={[
+                          styles.liveDot,
+                          {
+                            backgroundColor: supportIsLive
+                              ? colors.success
+                              : colors.textMuted,
+                          },
+                        ]}
+                      />
+                      <Text style={[styles.nextClassText, { color: colors.textMuted }]}>
+                        Ask us about payments, scheduling, or anything else. We’re here to
+                        help.
+                      </Text>
+                    </View>
+                  </View>
+                ) : participants.length > 0 || nextClass ? (
                   <View style={styles.metaRow}>
                     {participants.length > 0 ? (
                       <View
@@ -530,7 +560,9 @@ export function ClassroomHeroHeader({
               onPress={onMore}
               hitSlop={8}
               accessibilityRole="button"
-              accessibilityLabel="Classroom options"
+              accessibilityLabel={
+                isSupportChannel ? 'Support options' : 'Classroom options'
+              }
             >
               <MoreVertical size={20} color={colors.text} />
             </TouchableOpacity>
@@ -604,6 +636,15 @@ const styles = StyleSheet.create({
     gap: 5,
     height: AVATAR_SIZE + 6,
     paddingHorizontal: 4,
+  },
+  supportStatus: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 999,
   },
   nextClassText: { flexShrink: 1, fontSize: 13, fontWeight: '500' },
   liveDot: { width: 8, height: 8, borderRadius: 4 },

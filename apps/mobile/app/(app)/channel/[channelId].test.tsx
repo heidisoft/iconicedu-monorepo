@@ -8,6 +8,8 @@ const mockEnsureDirectMessageChannelForProfiles = jest.fn();
 const mockUseIsFocused = jest.fn(() => true);
 const mockFetchIsChannelMember = jest.fn();
 const mockConversationHeader = jest.fn(() => null);
+const mockClassroomHeroHeader = jest.fn(() => null);
+const mockUseMobileFeatureFlag = jest.fn(() => false);
 const mockUseQuery = jest.fn();
 const mockRefetch = jest.fn();
 const mockQueryClient = {
@@ -161,6 +163,26 @@ jest.mock('@/components/messages/conversation-header', () => ({
   ConversationHeader: (props: unknown) => mockConversationHeader(props),
 }));
 
+jest.mock('@/components/messages/classroom-hero-header', () => ({
+  ClassroomHeroHeader: (props: unknown) => mockClassroomHeroHeader(props),
+}));
+
+jest.mock('@/hooks/use-mobile-feature-flag', () => ({
+  useMobileFeatureFlag: (...args: unknown[]) => mockUseMobileFeatureFlag(...args),
+}));
+
+jest.mock('@/hooks/use-collapsible-header', () => ({
+  ...jest.requireActual('@/hooks/use-collapsible-header'),
+  useCollapsibleHeader: () => ({
+    progress: { value: 1 },
+    range: { value: 0 },
+    locked: { value: false },
+    expand: jest.fn(),
+    animateTo: jest.fn(),
+    requestExpand: jest.fn(),
+  }),
+}));
+
 jest.mock('@/components/messages/message-actions-sheet', () => ({
   MessageActionsSheet: () => null,
 }));
@@ -211,6 +233,7 @@ function renderScreen() {
 describe('ChannelConversationScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockUseMobileFeatureFlag.mockReturnValue(false);
     mockUseQuery.mockImplementation(
       ({ queryKey }: { queryKey: [string, ...string[]] }) => {
         switch (queryKey[0]) {
@@ -318,6 +341,44 @@ describe('ChannelConversationScreen', () => {
     expect(mockConversationHeader).toHaveBeenCalledWith(
       expect.objectContaining({ isReadOnly: false }),
     );
+  });
+
+  it('uses the classroom hero header for Support when the hero flag is enabled', () => {
+    mockUseMobileFeatureFlag.mockImplementation(
+      (key) => key === 'enable-mobile-classroom-hero-header',
+    );
+    mockUseQuery.mockImplementation(
+      ({ queryKey }: { queryKey: [string, ...string[]] }) => ({
+        data:
+          queryKey[0] === 'channelMeta'
+            ? {
+                id: 'channel-1',
+                topic: 'Support',
+                description: 'Help desk',
+                kind: 'channel',
+                icon_key: 'life-buoy',
+                themeKey: null,
+                messageUiThemeKey: 'feed',
+                is_learning_space: false,
+                is_support: true,
+                student_profiles: [],
+                participant_profiles: [],
+              }
+            : undefined,
+        isLoading: false,
+      }),
+    );
+
+    renderScreen();
+
+    expect(mockClassroomHeroHeader).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Support',
+        isSupportChannel: true,
+        supportIsLive: false,
+      }),
+    );
+    expect(mockConversationHeader).not.toHaveBeenCalled();
   });
 
   it('opens a direct message from a member profile preview', async () => {
