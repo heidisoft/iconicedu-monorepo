@@ -163,6 +163,26 @@ describe('ClassroomHeroHeader', () => {
     expect(screen.getByText('Classroom')).toBeTruthy();
   });
 
+  it('shows friendly help copy instead of the internal Support description', () => {
+    render(
+      <ClassroomHeroHeader
+        {...baseProps}
+        title="Live Support"
+        subtitle="ICONIC support channel for questions and threaded replies."
+        isSupportChannel
+      />,
+    );
+
+    expect(
+      screen.getByText(
+        'Ask us about payments, scheduling, or anything else. We’re here to help.',
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText('ICONIC support channel for questions and threaded replies.'),
+    ).toBeNull();
+  });
+
   it('opens classroom details and goes back from the hero controls', () => {
     render(<ClassroomHeroHeader {...baseProps} />);
 

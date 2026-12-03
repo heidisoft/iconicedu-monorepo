@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   StyleSheet,
   KeyboardAvoidingView,
+  Keyboard,
   Platform,
 } from 'react-native';
 import { MessageCircle, CalendarDays } from 'lucide-react-native';
@@ -48,6 +49,7 @@ import {
 } from '@/components/messages/message-input';
 import { TypingIndicator } from '@/components/messages/typing-indicator';
 import { ConversationHeader } from '@/components/messages/conversation-header';
+import { ClassroomHeroHeader } from '@/components/messages/classroom-hero-header';
 import { MessageActionsSheet } from '@/components/messages/message-actions-sheet';
 import { ChannelInfoSheet } from '@/components/messages/channel-info-sheet';
 import { ProfileSheet } from '@/components/messages/profile-sheet';
@@ -72,6 +74,7 @@ import { useNextClass } from '@/hooks/use-next-class';
 import { PinnedMessagesSheet } from '@/components/messages/pinned-messages-sheet';
 import { MessageSearchSheet } from '@/components/messages/message-search-sheet';
 import { ScheduledMessagesSheet } from '@/components/messages/scheduled-messages-sheet';
+import { useCollapsibleHeader } from '@/hooks/use-collapsible-header';
 
 type ChannelTab = 'messages' | 'sessions';
 
@@ -99,6 +102,9 @@ export default function ChannelConversationScreen() {
   );
   const enableMessageSendReliability = useMobileFeatureFlag(
     mobileFeatureFlagKeys.enableMessageSendReliability,
+  );
+  const enableClassroomHeroHeader = useMobileFeatureFlag(
+    mobileFeatureFlagKeys.enableMobileClassroomHeroHeader,
   );
 
   const orgId = account?.org_id ?? '';
@@ -187,6 +193,21 @@ export default function ChannelConversationScreen() {
   const isSupportLive = supportStaffProfileIds.some(
     (staffProfileId) => supportPresence.get(staffProfileId) === 'online',
   );
+  const useSupportHeroHeader = enableClassroomHeroHeader && isSupportChannel;
+  const heroHeader = useCollapsibleHeader();
+  const [heroHeaderHeight, setHeroHeaderHeight] = useState(0);
+  const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+  useEffect(() => {
+    if (!useSupportHeroHeader) return;
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const show = Keyboard.addListener(showEvent, () => setIsKeyboardVisible(true));
+    const hide = Keyboard.addListener(hideEvent, () => setIsKeyboardVisible(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, [useSupportHeroHeader]);
 
   const {
     data: messages,
@@ -1052,28 +1073,49 @@ export default function ChannelConversationScreen() {
   if (!channelId) return null;
 
   return (
-    <SafeAreaView style={[s.safe, { backgroundColor: colors.pageBg }]} edges={['top']}>
-      <ConversationHeader
-        title={resolvedTitle}
-        subtitle={resolvedSubtitle}
-        studentProfiles={headerStudentProfiles}
-        participantProfiles={resolvedHeaderParticipantProfiles}
-        currentProfileName={currentProfileName}
-        currentProfileKind={profileKind}
-        isSupportChannel={isSupportChannel}
-        supportIsLive={isSupportLive}
-        nextClass={nextClass}
-        kind={isSpaceChannel ? 'space' : 'channel'}
-        iconKey={resolvedIconKey}
-        themeKey={resolvedThemeKey}
-        isReadOnly={isStaffReadOnly}
-        loading={isLoadingChannelMeta && !channelMeta}
-        onBack={() => router.back()}
-        onMore={() => setInfoVisible(true)}
-        liveJoinUrl={resolvedLiveJoinUrl}
-        onResolveJoinHref={liveSessionEnabled ? handleResolveJoinHref : undefined}
-        onJoinPress={() => void handlePushNotificationMoment()}
-      />
+    <SafeAreaView
+      style={[s.safe, { backgroundColor: colors.pageBg }]}
+      edges={useSupportHeroHeader ? [] : ['top']}
+    >
+      {useSupportHeroHeader ? (
+        <ClassroomHeroHeader
+          title={resolvedTitle}
+          subtitle={resolvedSubtitle}
+          iconKey={resolvedIconKey}
+          themeKey={resolvedThemeKey}
+          isSupportChannel
+          supportIsLive={isSupportLive}
+          collapsed={isKeyboardVisible}
+          controller={heroHeader}
+          isReadOnly={isStaffReadOnly}
+          loading={isLoadingChannelMeta && !channelMeta}
+          onBack={() => router.back()}
+          onMore={() => setInfoVisible(true)}
+          onExpandedHeightChange={setHeroHeaderHeight}
+        />
+      ) : (
+        <ConversationHeader
+          title={resolvedTitle}
+          subtitle={resolvedSubtitle}
+          studentProfiles={headerStudentProfiles}
+          participantProfiles={resolvedHeaderParticipantProfiles}
+          currentProfileName={currentProfileName}
+          currentProfileKind={profileKind}
+          isSupportChannel={isSupportChannel}
+          supportIsLive={isSupportLive}
+          nextClass={nextClass}
+          kind={isSpaceChannel ? 'space' : 'channel'}
+          iconKey={resolvedIconKey}
+          themeKey={resolvedThemeKey}
+          isReadOnly={isStaffReadOnly}
+          loading={isLoadingChannelMeta && !channelMeta}
+          onBack={() => router.back()}
+          onMore={() => setInfoVisible(true)}
+          liveJoinUrl={resolvedLiveJoinUrl}
+          onResolveJoinHref={liveSessionEnabled ? handleResolveJoinHref : undefined}
+          onJoinPress={() => void handlePushNotificationMoment()}
+        />
+      )}
 
       {/* Tab bar: Messages | Sessions — only shown for class channels */}
       {isSpaceChannel && (
@@ -1156,6 +1198,8 @@ export default function ChannelConversationScreen() {
             focusThreadId={threadReplyFocus.focusThreadId}
             focusReplyId={threadReplyFocus.focusReplyId}
             revealThreadReply={revealedThreadReply}
+            collapsibleHeader={useSupportHeroHeader ? heroHeader : undefined}
+            contentInsetTop={useSupportHeroHeader ? heroHeaderHeight : undefined}
           />
           <TypingIndicator typingUsers={typingUsers} />
           <MessageInput
