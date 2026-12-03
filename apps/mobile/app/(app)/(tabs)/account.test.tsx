@@ -2,6 +2,9 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 const mockPush = jest.fn();
+const mockNavigate = jest.fn();
+const mockReplayTour = jest.fn();
+let mockTourAvailable = false;
 const mockSignOut = jest.fn();
 const mockSwitchFamilyView = jest.fn();
 
@@ -30,7 +33,12 @@ jest.mock('expo-updates', () => ({
 jest.mock('expo-router', () => ({
   useRouter: () => ({
     push: mockPush,
+    navigate: mockNavigate,
   }),
+}));
+
+jest.mock('@/components/tour/use-welcome-tour', () => ({
+  useWelcomeTourReplay: () => ({ available: mockTourAvailable, replay: mockReplayTour }),
 }));
 
 jest.mock('@/providers/auth-provider', () => ({
@@ -164,6 +172,7 @@ jest.mock('lucide-react-native', () => {
     LogOut: Icon,
     ArrowRightLeft: Icon,
     Check: Icon,
+    Compass: Icon,
   };
 });
 
@@ -172,6 +181,7 @@ import AccountScreen from './account';
 describe('AccountScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockTourAvailable = false;
   });
 
   it('renders the family switch row above personal and opens the same switch drawer as home', () => {
@@ -199,5 +209,20 @@ describe('AccountScreen', () => {
     fireEvent.press(screen.getByText('Privacy & Data'));
 
     expect(mockPush).toHaveBeenCalledWith('/(app)/settings/privacy-data');
+  });
+
+  it('hides Help when no app tour applies', () => {
+    render(<AccountScreen />);
+    expect(screen.queryByText('Take the app tour')).toBeNull();
+  });
+
+  it('replays the app tour from Home', () => {
+    mockTourAvailable = true;
+    render(<AccountScreen />);
+
+    fireEvent.press(screen.getByText('Take the app tour'));
+
+    expect(mockNavigate).toHaveBeenCalledWith('/(app)/(tabs)');
+    expect(mockReplayTour).toHaveBeenCalledTimes(1);
   });
 });

@@ -6,20 +6,27 @@ import {
 } from './presentation-slot';
 
 describe('createPresentationSlotStore', () => {
-  it('gives the slot to the highest priority claim', () => {
+  it('never preempts the prompt on screen, then serves the highest waiting claim', () => {
     const store = createPresentationSlotStore();
     store.claim('push', PRESENTATION_PRIORITY.pushPermission);
     expect(store.holder()).toBe('push');
     store.claim('tour', PRESENTATION_PRIORITY.tour);
-    expect(store.holder()).toBe('tour');
     store.claim('update', PRESENTATION_PRIORITY.updateRequired);
+    expect(store.holder()).toBe('push');
+    store.release('push');
     expect(store.holder()).toBe('update');
     store.release('update');
     expect(store.holder()).toBe('tour');
     store.release('tour');
-    expect(store.holder()).toBe('push');
-    store.release('push');
     expect(store.holder()).toBeNull();
+  });
+
+  it('lets a waiting claim leave without disturbing the holder', () => {
+    const store = createPresentationSlotStore();
+    store.claim('tour', PRESENTATION_PRIORITY.tour);
+    store.claim('whats-new', PRESENTATION_PRIORITY.whatsNew);
+    store.release('whats-new');
+    expect(store.holder()).toBe('tour');
   });
 
   it('serves equal priorities first come, first served', () => {

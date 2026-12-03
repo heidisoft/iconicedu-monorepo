@@ -1,3 +1,5 @@
+import type { TourAnchorId } from './tour-anchors';
+
 export const TOUR_ROLES = ['guardian', 'child', 'educator', 'staff'] as const;
 export type TourRole = (typeof TOUR_ROLES)[number];
 
@@ -14,7 +16,7 @@ export type TourId = `${TourKind}.${TourRole}`;
  */
 export type TourStep = {
   id: string;
-  anchor?: string;
+  anchor?: TourAnchorId;
   title: string;
   body: string;
 };

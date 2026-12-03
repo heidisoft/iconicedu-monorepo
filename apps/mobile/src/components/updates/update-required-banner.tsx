@@ -2,6 +2,7 @@ import React from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/providers/theme-provider';
+import { PRESENTATION_PRIORITY, usePresentationSlot } from '@/lib/presentation-slot';
 
 type UpdateRequiredBannerProps = {
   visible: boolean;
@@ -18,8 +19,13 @@ export function UpdateRequiredBanner({
 }: UpdateRequiredBannerProps) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const hasSlot = usePresentationSlot(
+    'update-required',
+    PRESENTATION_PRIORITY.updateRequired,
+    visible,
+  );
 
-  if (!visible) return null;
+  if (!hasSlot) return null;
 
   return (
     <View

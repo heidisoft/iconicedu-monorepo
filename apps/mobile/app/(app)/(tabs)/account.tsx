@@ -22,6 +22,7 @@ import {
   LogOut,
   ArrowRightLeft,
   Check,
+  Compass,
 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { Card, SettingsRow } from '@iconicedu/ui-native';
@@ -38,6 +39,7 @@ import { profileAvatarColors } from '@/lib/profile-avatar-colors';
 import { formatBuildFingerprint, getMobileBuildInfo } from '@/lib/build-info';
 
 import { AvatarImage } from '@/components/profile/avatar-image';
+import { useWelcomeTourReplay } from '@/components/tour/use-welcome-tour';
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function resolveAvatarColor(
@@ -199,6 +201,7 @@ export default function AccountScreen() {
   const { user, signOut } = useAuth();
   const { familySwitchOptions, switchFamilyView, isViewingAsChild } = useFamilyView();
   const { colors } = useTheme();
+  const welcomeTour = useWelcomeTourReplay();
   const { height: windowHeight } = useWindowDimensions();
   const {
     data: account,
@@ -424,6 +427,25 @@ export default function AccountScreen() {
             </View>
           </>
         )}
+
+        {welcomeTour.available ? (
+          <>
+            <Text style={s.sectionLabel}>Help</Text>
+            <View style={s.card}>
+              <SettingsRow
+                icon={<Compass size={20} color={colors.textMuted} />}
+                label="Take the app tour"
+                labelColor={colors.text}
+                chevronColor={colors.textFaint}
+                onPress={() => {
+                  // The tour points at Home and the tab bar, so start from Home.
+                  router.navigate('/(app)/(tabs)');
+                  void welcomeTour.replay();
+                }}
+              />
+            </View>
+          </>
+        ) : null}
 
         {/* Sign out */}
         <View style={s.card}>

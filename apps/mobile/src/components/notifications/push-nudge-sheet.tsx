@@ -3,6 +3,7 @@ import React, { useMemo } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Platform } from 'react-native';
 import { Bell, BellOff } from 'lucide-react-native';
 import { useTheme } from '@/providers/theme-provider';
+import { PRESENTATION_PRIORITY, usePresentationSlot } from '@/lib/presentation-slot';
 import type { AppColors } from '@/lib/theme';
 import type { NudgeVariant } from '@/hooks/use-push-nudge';
 
@@ -74,6 +75,11 @@ export function PushNudgeSheet({
   onDismiss,
 }: Props) {
   const { colors } = useTheme();
+  const hasSlot = usePresentationSlot(
+    'push-nudge',
+    PRESENTATION_PRIORITY.pushNudge,
+    visible,
+  );
   const s = useMemo(() => makeStyles(colors), [colors]);
 
   const isRequestVariant = variant === 'request-permission';
@@ -88,7 +94,7 @@ export function PushNudgeSheet({
     'To get class reminders, tutor messages, and schedule changes, open Settings, find ICONIC Academy under Apps, and enable Notifications.';
 
   return (
-    <NativeSheet visible={visible} onClose={onDismiss}>
+    <NativeSheet visible={hasSlot} onClose={onDismiss}>
       <View style={s.content}>
         <View style={[s.iconWrap, { backgroundColor: iconBg }]}>
           {isRequestVariant ? (

@@ -2,7 +2,12 @@ import React, { useEffect } from 'react';
 import { AccessibilityInfo, Text } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { AnalyticsEvent } from '@iconicedu/utils';
-import { TourProvider, useTour, type TourContextValue } from './tour-provider';
+import {
+  TourProvider,
+  isRectOnScreen,
+  useTour,
+  type TourContextValue,
+} from './tour-provider';
 import type { TourDefinition } from '@/lib/tour/tour-types';
 
 const mockCapture = jest.fn();
@@ -59,7 +64,7 @@ const welcome: TourDefinition = {
   steps: [
     {
       id: 'home',
-      anchor: 'home.next-class',
+      anchor: 'home.overview',
       title: 'Your week at a glance',
       body: 'Classes.',
     },
@@ -83,21 +88,32 @@ function measurable(rect = { x: 10, y: 100, width: 80, height: 40 }) {
   };
 }
 
+type Rect = { x: number; y: number; width: number; height: number };
+
 let tour: TourContextValue;
-function Harness({ anchors }: { anchors: string[] }) {
+function Harness({
+  anchors,
+  rects = {},
+}: {
+  anchors: string[];
+  rects?: Record<string, Rect>;
+}) {
   tour = useTour();
   const { registerAnchor } = tour;
   useEffect(() => {
-    const cleanups = anchors.map((id) => registerAnchor(id, measurable()));
+    const cleanups = anchors.map((id) => registerAnchor(id, measurable(rects[id])));
     return () => cleanups.forEach((cleanup) => cleanup());
-  }, [anchors, registerAnchor]);
+  }, [anchors, rects, registerAnchor]);
   return <Text>{tour.activeTourId ?? 'idle'}</Text>;
 }
 
-function renderTour(anchors = ['home.next-class', 'home.support', 'tabs.inbox']) {
+function renderTour(
+  anchors = ['home.overview', 'home.support', 'tabs.inbox'],
+  rects?: Record<string, Rect>,
+) {
   return render(
     <TourProvider anchorTimeoutMs={60} pollIntervalMs={10}>
-      <Harness anchors={anchors} />
+      <Harness anchors={anchors} rects={rects} />
     </TourProvider>,
   );
 }
@@ -167,7 +183,7 @@ it('walks every step, then saves the tour as completed', async () => {
 });
 
 it('skips a step whose anchor never appears', async () => {
-  renderTour(['home.next-class', 'tabs.inbox']);
+  renderTour(['home.overview', 'tabs.inbox']);
   await start();
   await screen.findByText('Your week at a glance');
 
@@ -247,4 +263,38 @@ it('is a no-op outside the provider', async () => {
   render(<Harness anchors={['home.support']} />);
   expect(tour.isEnabled).toBe(false);
   await expect(tour.startTour(welcome)).resolves.toBe(false);
+});
+
+it('skips a step whose anchor is scrolled off screen', async () => {
+  renderTour(undefined, { 'home.support': { x: 900, y: 100, width: 120, height: 40 } });
+  await start();
+  await screen.findByText('Your week at a glance');
+
+  fireEvent.press(screen.getByText('Next'));
+  expect(await screen.findByText('Never miss an update')).toBeTruthy();
+  expect(eventsNamed(AnalyticsEvent.TOUR_STEP_VIEWED).map((p) => p.step_id)).toEqual([
+    'home',
+    'inbox',
+  ]);
+});
+
+it('reports the outcome to the caller when the tour ends', async () => {
+  const onFinish = jest.fn();
+  renderTour();
+  await start({ onFinish });
+  await screen.findByText('Your week at a glance');
+  fireEvent.press(screen.getByText('Skip tour'));
+  await waitFor(() => expect(onFinish).toHaveBeenCalledWith('skipped'));
+});
+
+describe('isRectOnScreen', () => {
+  const window = { width: 400, height: 800 };
+  it('accepts a target whose centre is visible', () => {
+    expect(isRectOnScreen({ x: 350, y: 760, width: 80, height: 60 }, window)).toBe(true);
+  });
+  it('rejects targets scrolled away or not laid out', () => {
+    expect(isRectOnScreen({ x: 420, y: 100, width: 80, height: 40 }, window)).toBe(false);
+    expect(isRectOnScreen({ x: 10, y: -90, width: 80, height: 40 }, window)).toBe(false);
+    expect(isRectOnScreen({ x: 10, y: 10, width: 0, height: 0 }, window)).toBe(false);
+  });
 });

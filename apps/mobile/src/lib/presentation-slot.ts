@@ -1,14 +1,16 @@
 import { useEffect, useSyncExternalStore } from 'react';
 
 /**
- * Full-screen prompts that must never stack. The highest priority claim is
- * shown; equal priorities are served first come, first served. A lower
- * priority prompt keeps its claim and appears once the slot frees up.
+ * Full-screen prompts that must never stack. The prompt on screen keeps the
+ * slot until it closes; then the highest priority waiting prompt shows next
+ * (equal priorities first come, first served). Nothing is ever pulled off
+ * screen mid-read.
  */
 export const PRESENTATION_PRIORITY = {
   updateRequired: 100,
   tour: 50,
   pushPermission: 40,
+  pushNudge: 40,
   whatsNew: 30,
 } as const;
 
@@ -20,7 +22,13 @@ export function createPresentationSlotStore() {
   let order = 0;
   let holder: string | null = null;
 
-  const recompute = () => {
+  const setHolder = (next: string | null) => {
+    if (next === holder) return;
+    holder = next;
+    listeners.forEach((listener) => listener());
+  };
+
+  const pickNext = () => {
     let next: string | null = null;
     let best: Claim | null = null;
     for (const [id, claim] of claims) {
@@ -33,10 +41,7 @@ export function createPresentationSlotStore() {
         next = id;
       }
     }
-    if (next !== holder) {
-      holder = next;
-      listeners.forEach((listener) => listener());
-    }
+    setHolder(next);
   };
 
   return {
@@ -44,11 +49,11 @@ export function createPresentationSlotStore() {
       const existing = claims.get(id);
       if (existing?.priority === priority) return;
       claims.set(id, { priority, order: existing?.order ?? order++ });
-      recompute();
+      if (holder === null) pickNext();
     },
     release(id: string) {
       if (!claims.delete(id)) return;
-      recompute();
+      if (holder === id) pickNext();
     },
     holder: () => holder,
     subscribe(listener: () => void) {

@@ -3,6 +3,7 @@ import React, { useMemo } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Bell } from 'lucide-react-native';
 import { useTheme } from '@/providers/theme-provider';
+import { PRESENTATION_PRIORITY, usePresentationSlot } from '@/lib/presentation-slot';
 import type { AppColors } from '@/lib/theme';
 
 function makeStyles(C: AppColors) {
@@ -66,10 +67,15 @@ type Props = {
 
 export function PushPermissionSheet({ visible, onEnable, onDismiss }: Props) {
   const { colors } = useTheme();
+  const hasSlot = usePresentationSlot(
+    'push-permission',
+    PRESENTATION_PRIORITY.pushPermission,
+    visible,
+  );
   const s = useMemo(() => makeStyles(colors), [colors]);
 
   return (
-    <NativeSheet visible={visible} onClose={onDismiss}>
+    <NativeSheet visible={hasSlot} onClose={onDismiss}>
       <View style={s.content}>
         <View style={s.iconWrap}>
           <Bell size={32} color={colors.teal} />

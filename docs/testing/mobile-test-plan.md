@@ -294,6 +294,24 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 - [ ] The top of the history, the empty state, the loading state and the Upcoming/Past sub-tabs start below the header, not under it
 - [ ] With the flag off, the classroom keeps the compact header
 
+### 9.2 Welcome Tour (`enable-mobile-app-tour` on)
+
+Test once per role (parent, student, tutor, staff) on a fresh install or after clearing app data.
+
+- [ ] After signing up (or on first sign-in), Home loads and the tour starts within about a second
+- [ ] Each step dims the screen except the control it describes, with a light ring around it; the card sits on the side with more room and never covers the control
+- [ ] Parent: Overview → Support → Messages tab → Notifications tab → your photo → "You're all set!"; student and tutor tours follow their own order; staff starts at the Messages tab
+- [ ] Without a support channel, the Support step is skipped and the step counter still adds up
+- [ ] Back returns to the previous shown step; Skip tour ends it; Done on the last card ends it
+- [ ] After Done, the notification permission sheet appears only if notifications are not yet allowed; after Skip it does not appear
+- [ ] Relaunching the app does not show the tour again; Account → Help → "Take the app tour" goes to Home and replays it
+- [ ] "View as" a child: no tour, and no Help section in Account; signing in as that child shows the student tour
+- [ ] Tablet: the Messages and Notifications steps highlight the side rail icons
+- [ ] Android 3-button navigation and gesture navigation: the ring lines up with the tab icons
+- [ ] VoiceOver / TalkBack or Reduce Motion on: the tour appears as a list sheet with "Got it" instead of the spotlight
+- [ ] The tour never appears on top of What's New, the update banner or a push sheet; whichever is showing finishes first
+- [ ] With the flag off: no tour and no Help section
+
 ---
 
 ## 10. Family / Parental Controls

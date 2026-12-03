@@ -56,12 +56,32 @@ type ActiveTour = {
   source: TourSource;
   mode: TourMode;
   index: number;
+  onFinish?: (outcome: TourOutcome) => void;
 };
 
 export type StartTourOptions = {
   /** `replay` ignores the saved outcome, for "Take the tour again". */
   source?: TourSource;
+  /** Runs once when the tour ends, after its outcome is recorded. */
+  onFinish?: (outcome: TourOutcome) => void;
 };
+
+/**
+ * A target counts as on screen when its centre is inside the window. Anything
+ * else (a tile scrolled out of a horizontal row, a hidden tab's content) can't
+ * be spotlighted meaningfully, so its step is skipped.
+ */
+export function isRectOnScreen(
+  rect: { x: number; y: number; width: number; height: number },
+  window: { width: number; height: number },
+): boolean {
+  if (rect.width <= 0 || rect.height <= 0) return false;
+  const centerX = rect.x + rect.width / 2;
+  const centerY = rect.y + rect.height / 2;
+  return (
+    centerX >= 0 && centerX <= window.width && centerY >= 0 && centerY <= window.height
+  );
+}
 
 export type TourContextValue = {
   isEnabled: boolean;
@@ -165,6 +185,7 @@ export function TourProvider({
       ).catch(() => {
         /* Storage unavailable: the tour may show again, which is harmless. */
       });
+      current.onFinish?.(outcome);
     },
     [analytics, trackProps],
   );
@@ -230,7 +251,7 @@ export function TourProvider({
       timer = setTimeout(attempt, pollIntervalMs);
       const anchor = anchors.current.get(anchorId)?.current;
       anchor?.measureInWindow((x, y, width, height) => {
-        if (cancelled || width <= 0 || height <= 0) return;
+        if (cancelled || !isRectOnScreen({ x, y, width, height }, window)) return;
         if (timer) clearTimeout(timer);
         setTarget((previous) =>
           previous &&
@@ -250,15 +271,7 @@ export function TourProvider({
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [
-    active,
-    anchorTimeoutMs,
-    layoutTick,
-    pollIntervalMs,
-    skipMissingStep,
-    window.height,
-    window.width,
-  ]);
+  }, [active, anchorTimeoutMs, layoutTick, pollIntervalMs, skipMissingStep, window]);
 
   // Record each step once, when it is actually on screen.
   useEffect(() => {
@@ -301,6 +314,7 @@ export function TourProvider({
           source,
           mode: screenReader || reduceMotion ? 'list' : 'spotlight',
           index: 0,
+          onFinish: options.onFinish,
         };
         history.current = [];
         skippedCount.current = 0;

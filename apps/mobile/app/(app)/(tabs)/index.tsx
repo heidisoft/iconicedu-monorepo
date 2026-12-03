@@ -64,6 +64,9 @@ import type { AppColors } from '@/lib/theme';
 import { profileAvatarColors } from '@/lib/profile-avatar-colors';
 
 import { AvatarImage } from '@/components/profile/avatar-image';
+import { useTourAnchor } from '@/components/tour/use-tour-anchor';
+import { useWelcomeTour } from '@/components/tour/use-welcome-tour';
+import { TOUR_ANCHORS } from '@/lib/tour/tour-anchors';
 // ---------------------------------------------------------------------------
 // Avatar color helpers — ui_theme_key → hex, fallback to seed palette
 // ---------------------------------------------------------------------------
@@ -815,6 +818,11 @@ export default function HomeScreen() {
     [orgId, queryClient, router],
   );
 
+  const overviewTourAnchor = useTourAnchor(TOUR_ANCHORS.homeOverview);
+  const supportTourAnchor = useTourAnchor(TOUR_ANCHORS.homeSupport);
+  const profileTourAnchor = useTourAnchor(TOUR_ANCHORS.homeProfile);
+  useWelcomeTour({ ready: isHomeFocused && !homeHeaderLoading && !overviewLoading });
+
   const coreDataError = (accountError || profileError) && !account && !profile;
   if (coreDataError) {
     return (
@@ -918,6 +926,7 @@ export default function HomeScreen() {
           <View style={s.topBar}>
             <View style={s.topBarLeft}>
               <TouchableOpacity
+                {...profileTourAnchor}
                 style={s.profileTrigger}
                 onPress={() => router.push('/(app)/(tabs)/account')}
                 activeOpacity={0.8}
@@ -987,6 +996,7 @@ export default function HomeScreen() {
               <Text style={s.headline}>Welcome back</Text>
               {supportChannel?.id ? (
                 <TouchableOpacity
+                  {...supportTourAnchor}
                   style={s.supportBtn}
                   onPress={() =>
                     router.push({
@@ -1015,7 +1025,7 @@ export default function HomeScreen() {
           </View>
         )}
 
-        <View style={{ gap: 10 }}>
+        <View {...overviewTourAnchor} style={{ gap: 10 }}>
           <Text style={s.sectionLabel}>Overview</Text>
           {overviewLoading ? (
             <ScrollView

@@ -6,13 +6,15 @@ All tour behavior is behind the `enable-mobile-app-tour` PostHog flag (default o
 
 ## Pieces
 
-| Piece                     | Location                                                 | Role                                                                                                                                                                  |
-| ------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SpotlightOverlay`        | `packages/ui-native/src/components/SpotlightOverlay.tsx` | Full-screen modal that dims everything except one rectangle and shows the explanation card. Framework-neutral; takes window coordinates and colors.                   |
-| `TourProvider`, `useTour` | `apps/mobile/src/components/tour/tour-provider.tsx`      | Runs one tour at a time: role check, saved-outcome check, anchor measurement, step navigation, analytics, accessibility fallback. Mounted in `app/(app)/_layout.tsx`. |
-| `useTourAnchor`           | `apps/mobile/src/components/tour/use-tour-anchor.ts`     | Marks an element a step can spotlight.                                                                                                                                |
-| Tour types, role, storage | `apps/mobile/src/lib/tour/`                              | `TourDefinition`/`TourStep`, `resolveTourRole`, device-local outcome storage.                                                                                         |
-| Presentation slot         | `apps/mobile/src/lib/presentation-slot.ts`               | Makes sure full-screen prompts never stack.                                                                                                                           |
+| Piece                             | Location                                                 | Role                                                                                                                                                                  |
+| --------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SpotlightOverlay`                | `packages/ui-native/src/components/SpotlightOverlay.tsx` | Full-screen modal that dims everything except one rectangle and shows the explanation card. Framework-neutral; takes window coordinates and colors.                   |
+| `TourProvider`, `useTour`         | `apps/mobile/src/components/tour/tour-provider.tsx`      | Runs one tour at a time: role check, saved-outcome check, anchor measurement, step navigation, analytics, accessibility fallback. Mounted in `app/(app)/_layout.tsx`. |
+| `useTourAnchor`, `TourAnchorView` | `apps/mobile/src/components/tour/`                       | Mark an element a step can spotlight (`TourAnchorView` for render props such as tab bar icons).                                                                       |
+| Anchor ids                        | `apps/mobile/src/lib/tour/tour-anchors.ts`               | The single list of spotlightable elements; steps and screens both reference it.                                                                                       |
+| Welcome tours                     | `apps/mobile/src/lib/tour/welcome-tours.ts`              | One tour per role, with its copy. Started by `useWelcomeTour` on Home, replayed from Account → Help.                                                                  |
+| Tour types, role, storage         | `apps/mobile/src/lib/tour/`                              | `TourDefinition`/`TourStep`, `resolveTourRole`, device-local outcome storage.                                                                                         |
+| Presentation slot                 | `apps/mobile/src/lib/presentation-slot.ts`               | Makes sure full-screen prompts never stack.                                                                                                                           |
 
 ## Roles
 
@@ -23,13 +25,27 @@ Each profile kind has its own tours: `guardian`, `child`, `educator` and `staff`
 1. Tag the element on its screen:
 
    ```tsx
-   const supportAnchor = useTourAnchor('home.support');
+   const supportAnchor = useTourAnchor(TOUR_ANCHORS.homeSupport);
    return <View {...supportAnchor}>{/* the Support button */}</View>;
    ```
 
-2. Add a step to the tour definition: `{ id: 'support', anchor: 'home.support', title, body }`. Omit `anchor` for a centred card.
+2. Add a step to the tour definition: `{ id: 'support', anchor: TOUR_ANCHORS.homeSupport, title, body }`. Omit `anchor` for a centred card. New anchor ids go in `tour-anchors.ts`.
 
-A step whose anchor is not mounted and laid out within 1.5 seconds is skipped, so steps for role-specific, data-dependent or flag-gated UI need no extra conditions. Keep titles to a few words and bodies under about 25 words.
+A step whose anchor is not mounted, laid out and on screen (centre inside the window) within 1.5 seconds is skipped, so steps for role-specific, data-dependent or flag-gated UI need no extra conditions, and copy must make sense when any step is missing. `welcome-tours.test.ts` enforces titles of at most 28 characters and bodies of at most 25 words.
+
+## Welcome Tours
+
+`useWelcomeTour` runs on Home: once Home is focused and its header and overview have loaded, it waits 800ms for layout to settle and starts the signed-in role's tour. When a tour is completed (not skipped) it calls `requestPushConsent()`, which shows the push permission sheet only if that is still needed.
+
+| Anchor          | Element                                                  |
+| --------------- | -------------------------------------------------------- |
+| `home.overview` | Home "Overview" section (metric tiles)                   |
+| `home.support`  | Home Support button (only with a support channel)        |
+| `home.profile`  | Home avatar, which opens Account                         |
+| `tabs.messages` | Messages tab icon (bottom bar and tablet side rail)      |
+| `tabs.inbox`    | Notifications tab icon (bottom bar and tablet side rail) |
+
+Account → Help → "Take the app tour" (shown only when a tour applies) navigates to Home and replays the role's welcome tour.
 
 ## Starting And Replaying
 
@@ -43,14 +59,17 @@ Outcomes (`completed` or `skipped`) are stored in AsyncStorage under `tour:<tour
 
 ## Prompt Priority
 
-Full-screen prompts claim a shared slot through `usePresentationSlot`. The highest priority claim shows; others wait:
+Full-screen prompts claim a shared slot through `usePresentationSlot`. The prompt on screen keeps the slot until it closes; nothing is pulled away mid-read. When it closes, the highest priority waiting prompt shows next (equal priorities first come, first served). Each prompt component claims the slot itself, so callers keep passing `visible` as before.
 
-| Prompt              | Priority |
-| ------------------- | -------- |
-| Required app update | 100      |
-| Guided tour         | 50       |
-| Push permission     | 40       |
-| What's new          | 30       |
+| Prompt                                       | Priority |
+| -------------------------------------------- | -------- |
+| Required app update (`UpdateRequiredBanner`) | 100      |
+| Guided tour (`TourProvider`)                 | 50       |
+| Push permission (`PushPermissionSheet`)      | 40       |
+| Push nudge (`PushNudgeSheet`)                | 40       |
+| What's new (`WhatsNewModal`)                 | 30       |
+
+Any new full-screen prompt should claim the slot the same way.
 
 ## Accessibility
 
