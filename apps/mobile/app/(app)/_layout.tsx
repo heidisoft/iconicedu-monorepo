@@ -1,4 +1,4 @@
-import { Alert } from 'react-native';
+import { ActivityIndicator, Alert, StyleSheet, View } from 'react-native';
 import {
   readPendingParentReferral,
   clearPendingParentReferral,
@@ -12,6 +12,14 @@ import { fetchOnboardingStatus } from '@/lib/api/queries';
 import { queryKeys } from '@/lib/api/query-keys';
 import { useNotificationHandler } from '@/hooks/use-notification-handler';
 import { PushConsentProvider } from '@/providers/push-consent-provider';
+import {
+  cacheOnboardingCompletion,
+  hasCachedOnboardingCompletion,
+} from '@/lib/onboarding-completion-cache';
+
+const styles = StyleSheet.create({
+  loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+});
 
 export default function AppLayout() {
   const { session, loading, setOnboardingCompletionStatus } = useAuth();
@@ -48,11 +56,21 @@ export default function AppLayout() {
       .then(async () => {
         // Bind an accepted invitation to this login even when onboarding is already complete.
         const pending = await readPendingParentReferral(userId).catch(() => null);
+        const cachedComplete = await hasCachedOnboardingCompletion(userId).catch(
+          () => false,
+        );
+        if (cachedComplete && !pending) {
+          return { isComplete: true };
+        }
+
         const status = await queryClient.fetchQuery({
           queryKey: queryKeys.onboardingStatus(userId),
           queryFn: fetchOnboardingStatus,
           staleTime: 5 * 60 * 1000,
         });
+        if (status.isComplete) {
+          await cacheOnboardingCompletion(userId).catch(() => {});
+        }
         if (status.isComplete && pending) {
           await clearPendingParentReferral({ code: pending.code, ownerId: userId });
           if (!cancelled)
@@ -97,7 +115,13 @@ export default function AppLayout() {
     setOnboardingCompletionStatus,
   ]);
 
-  if (loading || !session || onboardingCheckedUserId !== session.user.id) return null;
+  if (loading || !session || onboardingCheckedUserId !== session.user.id) {
+    return (
+      <View style={[styles.loading, { backgroundColor: colors.pageBg }]}>
+        <ActivityIndicator size="large" color={colors.teal} />
+      </View>
+    );
+  }
 
   return (
     <PushConsentProvider>

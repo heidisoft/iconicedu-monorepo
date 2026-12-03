@@ -6,6 +6,7 @@ export function useLearningSpaceChannels(
   myProfileId: string,
   myAccountId: string,
   myProfileKind?: string | null,
+  enabled = true,
 ) {
   return useQuery({
     queryKey: [
@@ -16,6 +17,6 @@ export function useLearningSpaceChannels(
     ] as const,
     queryFn: () =>
       fetchLearningSpaceChannels(orgId, myProfileId, myAccountId, myProfileKind ?? null),
-    enabled: !!orgId && !!myProfileId && !!myAccountId,
+    enabled: enabled && !!orgId && !!myProfileId && !!myAccountId,
   });
 }

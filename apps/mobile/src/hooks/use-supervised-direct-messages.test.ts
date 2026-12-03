@@ -82,6 +82,15 @@ describe('useSupervisedDirectMessages', () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
+  it('does not fetch while background badge loading is deferred', () => {
+    const { result } = renderHook(() =>
+      useSupervisedDirectMessages('org-1', 'acct-1', 'prof-1', false),
+    );
+
+    expect(result.current.isLoading).toBe(false);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
   it('returns supervised channels on success', () => {
     mockFetch.mockReturnValue([fakeSupervisedChannel]);
 
