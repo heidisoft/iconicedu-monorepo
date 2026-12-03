@@ -361,26 +361,10 @@ export function ClassroomHeroHeader({
                 </TouchableOpacity>
 
                 {isSupportChannel ? (
-                  <View style={styles.metaRow}>
-                    <View
-                      style={[styles.supportStatus, { backgroundColor: tint.control }]}
-                    >
-                      <View
-                        style={[
-                          styles.liveDot,
-                          {
-                            backgroundColor: supportIsLive
-                              ? colors.success
-                              : colors.textMuted,
-                          },
-                        ]}
-                      />
-                      <Text style={[styles.nextClassText, { color: colors.textMuted }]}>
-                        Ask us about payments, scheduling, or anything else. We’re here to
-                        help.
-                      </Text>
-                    </View>
-                  </View>
+                  <Text style={[styles.supportHelp, { color: colors.textMuted }]}>
+                    Ask us about payments, scheduling, or anything else. We’re here to
+                    help.
+                  </Text>
                 ) : participants.length > 0 || nextClass ? (
                   <View style={styles.metaRow}>
                     {participants.length > 0 ? (
@@ -637,15 +621,9 @@ const styles = StyleSheet.create({
     height: AVATAR_SIZE + 6,
     paddingHorizontal: 4,
   },
-  supportStatus: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    gap: 7,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 999,
-  },
+  // Plain helper copy under the support title; the live status is already in
+  // the eyebrow, so no pill or dot here.
+  supportHelp: { fontSize: 14, lineHeight: 20, fontWeight: '400' },
   nextClassText: { flexShrink: 1, fontSize: 13, fontWeight: '500' },
   liveDot: { width: 8, height: 8, borderRadius: 4 },
   avatarTray: {
