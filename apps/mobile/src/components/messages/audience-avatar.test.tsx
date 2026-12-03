@@ -27,19 +27,18 @@ describe('audienceToneColors', () => {
 });
 
 describe('AudienceAvatar', () => {
-  it('shows initials in the tone colour with a +N badge', () => {
+  it('shows the locked-user icon for a person without a photo, with a +N badge', () => {
     render(
       <AudienceAvatar
         tone="parent"
-        content={{ kind: 'initials', initials: 'AP' }}
+        content={{ kind: 'person', avatarUrl: null }}
         extraCount={2}
         colors={lightColors}
         testID="avatar"
       />,
     );
-    expect(screen.getByText('AP').props.style).toEqual(
-      expect.arrayContaining([expect.objectContaining({ color: lightColors.peachFg })]),
-    );
+    expect(screen.getAllByTestId('audience-icon-private').length).toBeGreaterThan(0);
+    expect(screen.queryByTestId('audience-photo')).toBeNull();
     expect(screen.getByText('+2')).toBeTruthy();
     expect(screen.getByTestId('avatar').props.style).toEqual(
       expect.arrayContaining([
@@ -57,5 +56,24 @@ describe('AudienceAvatar', () => {
       />,
     );
     expect(screen.queryByText(/^\+/)).toBeNull();
+    expect(screen.getAllByTestId('audience-icon-everyone').length).toBeGreaterThan(0);
+  });
+
+  it.each(['staff', 'group'] as const)('shows the locked-user icon for %s', (kind) => {
+    render(<AudienceAvatar tone="staff" content={{ kind }} colors={lightColors} />);
+    expect(screen.getAllByTestId('audience-icon-private').length).toBeGreaterThan(0);
+  });
+
+  it("shows a person's photo when they have one", () => {
+    render(
+      <AudienceAvatar
+        tone="tutor"
+        content={{ kind: 'person', avatarUrl: 'https://example.test/jane.png' }}
+        colors={lightColors}
+      />,
+    );
+    expect(screen.getByTestId('audience-photo').props.source).toEqual({
+      uri: 'https://example.test/jane.png',
+    });
   });
 });

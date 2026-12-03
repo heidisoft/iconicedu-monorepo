@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
-import { BriefcaseBusiness, Users, UsersRound } from 'lucide-react-native';
+import { UserLock, Users } from 'lucide-react-native';
+import { AvatarImage } from '@/components/profile/avatar-image';
 import type { MessageAudienceTone } from '@iconicedu/utils';
 import type { AppColors } from '@/lib/theme';
 
@@ -27,11 +28,12 @@ export type AudienceAvatarContent =
   | { kind: 'everyone' }
   | { kind: 'staff' }
   | { kind: 'group' }
-  | { kind: 'initials'; initials: string };
+  | { kind: 'person'; avatarUrl?: string | null };
 
 /**
- * A round, colour-coded audience marker: an icon for Everyone, Staff and
- * whole groups, initials for a person, and a "+N" badge when more are picked.
+ * A round, colour-coded audience marker: a group icon for Everyone, a
+ * locked-user icon for a private audience (Staff, a group or a person), the
+ * person's photo when they have one, and a "+N" badge when more are picked.
  */
 export function AudienceAvatar({
   tone,
@@ -62,18 +64,16 @@ export function AudienceAvatar({
       ]}
     >
       {content.kind === 'everyone' ? (
-        <Users size={iconSize} color={fg} />
-      ) : content.kind === 'staff' ? (
-        <BriefcaseBusiness size={iconSize} color={fg} />
-      ) : content.kind === 'group' ? (
-        <UsersRound size={iconSize} color={fg} />
+        <Users size={iconSize} color={fg} testID="audience-icon-everyone" />
+      ) : content.kind === 'person' && content.avatarUrl ? (
+        <AvatarImage
+          uri={content.avatarUrl}
+          testID="audience-photo"
+          style={{ width: size, height: size, borderRadius: size / 2 }}
+          fallback={<UserLock size={iconSize} color={fg} />}
+        />
       ) : (
-        <Text
-          allowFontScaling={false}
-          style={[styles.initials, { color: fg, fontSize: Math.round(size * 0.38) }]}
-        >
-          {content.initials}
-        </Text>
+        <UserLock size={iconSize} color={fg} testID="audience-icon-private" />
       )}
       {extraCount > 0 ? (
         <View
@@ -93,7 +93,6 @@ export function AudienceAvatar({
 
 const styles = StyleSheet.create({
   circle: { alignItems: 'center', justifyContent: 'center' },
-  initials: { fontWeight: '700' },
   badge: {
     position: 'absolute',
     right: -4,

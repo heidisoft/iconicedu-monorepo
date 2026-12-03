@@ -11,7 +11,6 @@ import {
 } from '@/components/sheets/option-sheet';
 import {
   getMessageAudienceGroupTone,
-  getMessageAudienceInitials,
   getMessageAudienceRoleLabel,
   getMessageAudienceTone,
   isExactAudienceSelection,
@@ -19,6 +18,7 @@ import {
 } from '@iconicedu/utils';
 import type { AppColors } from '@/lib/theme';
 import { AudienceAvatar, type AudienceAvatarContent } from './audience-avatar';
+import { MessageAvatar } from './message-item';
 import type { MessageAudienceParticipant } from './message-visibility';
 import type { MessageAudienceTone } from '@iconicedu/utils';
 
@@ -32,12 +32,15 @@ type Row = {
   /** Checkbox rows toggle and keep the list open; the others pick and close. */
   multi: boolean;
   hint?: string;
+  /** Replaces the audience marker, e.g. a person's own avatar. */
+  leading?: React.ReactNode;
   onPress: () => void;
 };
 
 /**
- * "Who can see this message?" list for the composer's audience avatar. Each
- * choice carries the same colour-coded avatar as the composer button.
+ * "Who can see this message?" list for the composer's audience avatar.
+ * Everyone, Staff and groups carry the composer button's colour-coded icon;
+ * specific people show their own avatar.
  */
 export function MessageAudienceSheet({
   visible,
@@ -114,7 +117,20 @@ export function MessageAudienceSheet({
       label: person.name,
       sublabel: getMessageAudienceRoleLabel(person.role),
       tone: getMessageAudienceTone(person.role),
-      content: { kind: 'initials', initials: getMessageAudienceInitials(person.name) },
+      content: { kind: 'person', avatarUrl: person.avatarUrl },
+      // The same avatar they have in the conversation.
+      leading: (
+        <View testID={`message-audience-person-avatar-${person.id}`}>
+          <MessageAvatar
+            name={person.name}
+            src={person.avatarUrl ?? null}
+            seed={person.avatarSeed ?? person.id}
+            role={person.role}
+            themeKey={person.themeKey}
+            size={36}
+          />
+        </View>
+      ),
       selected: selectedIds.includes(person.id),
       multi: true,
       hint: getMessageAudienceRoleLabel(person.role) ?? undefined,
@@ -126,7 +142,14 @@ export function MessageAudienceSheet({
     <OptionRow
       key={row.key}
       leading={
-        <AudienceAvatar tone={row.tone} content={row.content} colors={colors} size={36} />
+        row.leading ?? (
+          <AudienceAvatar
+            tone={row.tone}
+            content={row.content}
+            colors={colors}
+            size={36}
+          />
+        )
       }
       label={row.label}
       sublabel={row.sublabel}

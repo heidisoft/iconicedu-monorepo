@@ -149,6 +149,7 @@ describe('ChannelsService.getChannelMembers', () => {
               display_name: 'Tutor Jane',
               first_name: null,
               last_name: null,
+              avatar_url: 'https://example.test/jane.png',
               avatar_seed: 'jane-seed',
               kind: 'educator',
               bio: null,
@@ -186,7 +187,9 @@ describe('ChannelsService.getChannelMembers', () => {
       id: 'student-profile-1',
       role: 'child',
       themeKey: 'coral',
+      avatarUrl: null,
     });
+    expect(result[1]).toMatchObject({ avatarUrl: 'https://example.test/jane.png' });
     expect(mockServiceClient.from).toHaveBeenCalledWith('learning_space_participants');
   });
 });

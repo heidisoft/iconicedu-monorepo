@@ -56,7 +56,6 @@ import type { MessageAudienceParticipant } from './message-visibility';
 import {
   getMessageAudienceGroupOptions,
   getMessageAudienceGroupTone,
-  getMessageAudienceInitials,
   getMessageAudienceTone,
   groupMessageAudienceCandidates,
   isExactAudienceSelection,
@@ -1206,8 +1205,9 @@ export const MessageInput: React.FC<MessageInputProps> = ({
       : selectedAudienceParts.length > 1
         ? `${selectedAudienceParts[0]} +${selectedAudienceParts.length - 1}`
         : (selectedAudienceParts[0] ?? 'Everyone');
-  // What the composer's audience avatar shows: an icon for Everyone, Staff or a
-  // whole group, otherwise the first person's initials with a "+N" badge.
+  // What the composer's audience avatar shows: a group icon for Everyone, a
+  // locked-user icon for Staff or a group, otherwise the first person's photo
+  // (locked-user icon without one) with a "+N" badge.
   const firstSelectedPerson = audienceGroups.namedPeople.find((person) =>
     audienceProfileIds.includes(person.id),
   );
@@ -1232,8 +1232,8 @@ export const MessageInput: React.FC<MessageInputProps> = ({
         : {
             tone: getMessageAudienceTone(firstSelectedPerson?.participant.role),
             content: {
-              kind: 'initials',
-              initials: getMessageAudienceInitials(firstSelectedPerson?.participant.name),
+              kind: 'person',
+              avatarUrl: firstSelectedPerson?.participant.avatarUrl,
             },
             extraCount: Math.max(0, selectedAudienceParts.length - 1),
           };

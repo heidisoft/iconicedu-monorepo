@@ -4,6 +4,11 @@ export type MessageAudienceParticipant = {
   id: string;
   name: string;
   role: string | null;
+  /** Profile photo shown in the audience picker, when the person has one. */
+  avatarUrl?: string | null;
+  /** Seed and theme for the coloured initials avatar when there is no photo. */
+  avatarSeed?: string | null;
+  themeKey?: string | null;
 };
 
 export type MessageVisibilityCopy = {
