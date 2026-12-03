@@ -32,6 +32,7 @@ const completion = { id: 'c-1', orgId: 'org-1' } as SessionCompletionVM;
 function row(overrides: Partial<Row> = {}): Row {
   return {
     id: 'c-1',
+    classroomChannelId: 'classroom-1',
     title: 'Algebra',
     startsAt: '2026-11-03T15:00:00.000Z',
     sessionEndAt: '2026-11-03T16:00:00.000Z',
@@ -47,6 +48,24 @@ function row(overrides: Partial<Row> = {}): Row {
     ...overrides,
   };
 }
+
+it('opens the classroom when the session summary is pressed', () => {
+  const onOpenClassroom = jest.fn();
+  const screen = render(
+    <CompletedSessionRow
+      row={row()}
+      colors={lightColors}
+      reportsEnabled
+      onOpenClassroom={onOpenClassroom}
+    />,
+  );
+
+  fireEvent.press(screen.getByTestId('completed-session-classroom-link'));
+
+  expect(onOpenClassroom).toHaveBeenCalledWith(
+    expect.objectContaining({ classroomChannelId: 'classroom-1' }),
+  );
+});
 
 it('shows who marked it complete and offers a report for staff-marked sessions', () => {
   const onReport = jest.fn();

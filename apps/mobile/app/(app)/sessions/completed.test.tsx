@@ -4,6 +4,7 @@ import type { CompletedSessionRow } from '@/lib/sessions/completed-sessions';
 
 const mockInvalidateQueries = jest.fn(() => Promise.resolve());
 const mockBack = jest.fn();
+const mockPush = jest.fn();
 const mockFetchNextPage = jest.fn();
 const mockRefetch = jest.fn(() => Promise.resolve());
 const mockHookCalls: Array<{ tab: string; monthKey: string }> = [];
@@ -22,7 +23,7 @@ jest.mock('@tanstack/react-query', () => ({
 }));
 
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ back: mockBack }),
+  useRouter: () => ({ back: mockBack, push: mockPush }),
 }));
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -44,11 +45,13 @@ jest.mock('@/components/sessions/completed-session-row', () => ({
     reportsEnabled,
     reportedLocally,
     onReport,
+    onOpenClassroom,
   }: {
     row: CompletedSessionRow;
     reportsEnabled: boolean;
     reportedLocally: boolean;
     onReport: (row: CompletedSessionRow) => void;
+    onOpenClassroom: (row: CompletedSessionRow) => void;
   }) => {
     const { Pressable, Text, View } = require('react-native');
     return (
@@ -60,6 +63,10 @@ jest.mock('@/components/sessions/completed-session-row', () => ({
         <Pressable
           accessibilityLabel={`Report ${row.id}`}
           onPress={() => onReport(row)}
+        />
+        <Pressable
+          accessibilityLabel={`Open classroom ${row.id}`}
+          onPress={() => onOpenClassroom(row)}
         />
       </View>
     );
@@ -140,6 +147,7 @@ import CompletedSessionsScreen from './completed';
 function row(overrides: Partial<CompletedSessionRow> = {}): CompletedSessionRow {
   return {
     id: 'row-1',
+    classroomChannelId: 'classroom-1',
     title: 'Algebra',
     startsAt: '2026-11-03T15:00:00.000Z',
     sessionEndAt: '2026-11-03T16:00:00.000Z',
@@ -178,6 +186,17 @@ it('lists completed sessions with the month counts on the tabs', () => {
   expect(screen.getByText('Completed (7)')).toBeTruthy();
   expect(screen.getByText('Awaiting confirmation (2)')).toBeTruthy();
   expect(mockHookCalls.at(-1)?.tab).toBe('completed');
+});
+
+it('opens the classroom from a completed session', () => {
+  const screen = render(<CompletedSessionsScreen />);
+
+  fireEvent.press(screen.getByLabelText('Open classroom row-1'));
+
+  expect(mockPush).toHaveBeenCalledWith({
+    pathname: '/(app)/spaces/[channelId]',
+    params: { channelId: 'classroom-1' },
+  });
 });
 
 it('switches to the awaiting tab and renders pending rows as confirm tiles', () => {
