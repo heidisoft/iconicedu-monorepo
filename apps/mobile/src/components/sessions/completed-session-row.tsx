@@ -35,6 +35,7 @@ type Props = {
   reportedLocally?: boolean;
   onReport?: (row: Row) => void;
   onRated?: () => void;
+  onOpenClassroom?: (row: Row) => void;
 };
 
 export function CompletedSessionRow({
@@ -44,6 +45,7 @@ export function CompletedSessionRow({
   reportedLocally = false,
   onReport,
   onRated,
+  onOpenClassroom,
 }: Props) {
   const s = useMemo(() => makeStyles(colors), [colors]);
   const [ratingOpen, setRatingOpen] = useState(false);
@@ -74,9 +76,16 @@ export function CompletedSessionRow({
 
   return (
     <View style={s.card}>
-      <View
+      <TouchableOpacity
+        testID="completed-session-classroom-link"
         style={s.row}
+        onPress={row.classroomChannelId ? () => onOpenClassroom?.(row) : undefined}
+        disabled={!row.classroomChannelId || !onOpenClassroom}
         accessible
+        accessibilityRole={row.classroomChannelId ? 'button' : undefined}
+        accessibilityHint={
+          row.classroomChannelId ? 'Opens this session’s classroom' : undefined
+        }
         accessibilityLabel={[
           row.title,
           `${dayName} ${dayNum} ${time}`,
@@ -127,7 +136,7 @@ export function CompletedSessionRow({
             <Text style={s.ratingText}>{Number(row.rating.toFixed(1))}</Text>
           </View>
         ) : null}
-      </View>
+      </TouchableOpacity>
 
       {canRate || canReport ? (
         <View style={s.actions}>

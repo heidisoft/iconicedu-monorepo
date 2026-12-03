@@ -43,6 +43,7 @@ function completion(overrides: Partial<SessionCompletionVM> = {}): SessionComple
 function row(c: SessionCompletionVM): Row {
   return {
     id: c.id,
+    classroomChannelId: c.channelId ?? null,
     title: 'Algebra',
     startsAt: c.occurrenceKey,
     sessionEndAt: c.sessionEndAt,

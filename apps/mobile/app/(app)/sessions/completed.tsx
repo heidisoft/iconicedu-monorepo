@@ -192,6 +192,17 @@ export default function CompletedSessionsScreen() {
   const canGoBack = !isOrgAdminView || monthOffset > ADMIN_MIN_MONTH_OFFSET;
   const canGoForward = monthOffset < 0;
 
+  const handleOpenClassroom = useCallback(
+    (row: Row) => {
+      if (!row.classroomChannelId) return;
+      router.push({
+        pathname: '/(app)/spaces/[channelId]',
+        params: { channelId: row.classroomChannelId },
+      } as never);
+    },
+    [router],
+  );
+
   const renderItem = useCallback(
     ({ item }: { item: Row }) =>
       item.awaitingConfirmation && item.completion ? (
@@ -209,9 +220,10 @@ export default function CompletedSessionsScreen() {
           reportedLocally={reportedIds.has(item.id)}
           onReport={setReportTarget}
           onRated={handleCompletionChanged}
+          onOpenClassroom={handleOpenClassroom}
         />
       ),
-    [colors, handleCompletionChanged, reportedIds, reportsEnabled],
+    [colors, handleCompletionChanged, handleOpenClassroom, reportedIds, reportsEnabled],
   );
 
   let content: React.ReactNode;

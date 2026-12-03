@@ -43,6 +43,8 @@ export function monthRange(offset: number, now = new Date()): MonthRange {
 /** One row on the screen, shared by the per-profile and the admin lists. */
 export type CompletedSessionRow = {
   id: string;
+  /** Classroom conversation opened when the completed session is pressed. */
+  classroomChannelId: string | null;
   title: string;
   /** When the session started, so sessions crossing midnight keep their start date. */
   startsAt: string;
@@ -95,6 +97,7 @@ export function fromProfileCompletion(
   const reported = Boolean(completion.report);
   return {
     id: completion.id,
+    classroomChannelId: completion.channelId ?? null,
     title: sessionTitle(completion.sessionTitle),
     startsAt: completion.occurrenceKey,
     sessionEndAt: completion.sessionEndAt,
@@ -139,6 +142,7 @@ export function adminRowsForTab(
     .sort((a, b) => Date.parse(b.sessionEndAt) - Date.parse(a.sessionEndAt))
     .map((item) => ({
       id: item.id,
+      classroomChannelId: item.channelId ?? null,
       title: sessionTitle(item.sessionTitle ?? item.learningSpaceTitle),
       startsAt: item.occurrenceKey,
       sessionEndAt: item.sessionEndAt,
