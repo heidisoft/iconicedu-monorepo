@@ -294,36 +294,32 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 - [ ] The top of the history, the empty state, the loading state and the Upcoming/Past sub-tabs start below the header, not under it
 - [ ] With the flag off, the classroom keeps the compact header
 
-### 9.2 Welcome Tour (`enable-mobile-app-tour` on)
+### 9.2 Screen Tours (`enable-mobile-app-tour` on)
 
-Test once per role (parent, student, tutor, staff) on a fresh install or after clearing app data.
+Test once per role (parent, student, tutor, staff) on a fresh install or after clearing app data. Each tour appears about a second after first landing on its screen, and never again.
 
-- [ ] After signing up (or on first sign-in), Home loads and the tour starts within about a second
-- [ ] Each step dims the screen except the control it describes, with a light ring around it; the card sits on the side with more room and never covers the control
-- [ ] Parent: Overview → Support → Messages tab → Notifications tab → your photo → "You're all set!"; student and tutor tours follow their own order; staff starts at the Messages tab
-- [ ] Without a support channel, the Support step is skipped and the step counter still adds up
-- [ ] Back returns to the previous shown step; Skip tour ends it; Done on the last card ends it
-- [ ] After Done, the notification permission sheet appears only if notifications are not yet allowed; after Skip it does not appear
-- [ ] Relaunching the app does not show the tour again; Account → Help → "Take the app tour" goes to Home and replays it
-- [ ] "View as" a child: no tour, and no Help section in Account; signing in as that child shows the student tour
-- [ ] Tablet: the Messages and Notifications steps highlight the side rail icons
-- [ ] Android 3-button navigation and gesture navigation: the ring lines up with the tab icons
-- [ ] VoiceOver / TalkBack or Reduce Motion on: the tour appears as a list sheet with "Got it" instead of the spotlight
-- [ ] The tour never appears on top of What's New, the update banner or a push sheet; whichever is showing finishes first
-- [ ] With the flag off: no tour and no Help section
+- [ ] Home: Upcoming sessions tile → Completed sessions tile → (parent with a linked child) the switch-account button → Support. A tile that starts off screen scrolls into view before it is highlighted
+- [ ] Home: tapping the Completed tile after the tour opens the completed sessions list (with `enable-mobile-completed-sessions-list` off, the Completed step is skipped)
+- [ ] Messages: Direct Messages filter → Classrooms filter, with role-specific text (parent, student, tutor, staff)
+- [ ] Notifications: the first notification → the filter tabs; with no notifications, only the tabs step shows
+- [ ] Account: Personal card → "Take a tour again" (scrolls into view)
+- [ ] Each step dims everything except its control, with a light ring around it; the card sits on the side with more room
+- [ ] Back returns to the previous shown step; Skip tour ends it; Done on the last card ends it; relaunching does not repeat it
+- [ ] Account → "Take a tour again": Home, Messages and Notifications tours switch to their tab and replay; Account tour replays in place; Classroom tour opens a classroom and replays (hidden with no classrooms)
+- [ ] "View as" a child: no tours and no "Take a tour again" section; signing in as that child shows the student tours
+- [ ] Tablet (side rail) and Android 3-button / gesture navigation: rings line up
+- [ ] VoiceOver / TalkBack or Reduce Motion on: each tour appears as a list sheet with "Got it" instead of the spotlight
+- [ ] A tour never appears on top of What's New, the update banner or a push sheet (including the Notifications push nudge); whichever is showing finishes first
+- [ ] With the flag off: no tours and no "Take a tour again" section
 
 ### 9.3 Classroom Tour (`enable-mobile-app-tour` on)
 
 Test once per role (parent, student, tutor, staff).
 
-- [ ] Parent, student or tutor with a booked class: Home shows "Get to know your classroom"; staff never see it
-- [ ] "Show me" opens the class's classroom and the tour starts within about a second; "Not now" hides the card for good and the tour does not start on the next classroom visit
 - [ ] Opening any classroom for the first time starts the tour once; later visits do not
 - [ ] Steps: welcome card → Messages tab → paperclip → Sessions tab → going live → after-class card (staff: welcome → Sessions → going live → closing card)
 - [ ] Going live highlights Join when a live session is ready; otherwise the "Next" chip (hero header on) or the Sessions tab
 - [ ] Opening the classroom on the Sessions tab skips the paperclip step
-- [ ] After finishing or skipping, the Home card disappears
-- [ ] Account → Help → "How classrooms work" opens a classroom and replays the tour; it is hidden with no classrooms
 - [ ] Opening a DM or channel never shows the classroom tour, and a DM underneath the classroom is never highlighted
 - [ ] With the classroom hero header flag on and off, the Join and tab highlights line up
 

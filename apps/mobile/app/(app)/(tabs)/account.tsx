@@ -1,5 +1,5 @@
 import { NativeSheet } from '@/components/sheets/native-sheet';
-import React, { useMemo, useState, useCallback } from 'react';
+import React, { useMemo, useState, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -22,8 +22,9 @@ import {
   LogOut,
   ArrowRightLeft,
   Check,
-  Compass,
   GraduationCap,
+  Home,
+  MessageCircle,
 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { Card, SettingsRow } from '@iconicedu/ui-native';
@@ -40,8 +41,11 @@ import { profileAvatarColors } from '@/lib/profile-avatar-colors';
 import { formatBuildFingerprint, getMobileBuildInfo } from '@/lib/build-info';
 
 import { AvatarImage } from '@/components/profile/avatar-image';
-import { useWelcomeTourReplay } from '@/components/tour/use-welcome-tour';
-import { useClassroomTourReplay } from '@/components/tour/use-classroom-tour';
+import { useScreenTour, useTourReplays } from '@/components/tour/use-screen-tour';
+import { useTourAnchor } from '@/components/tour/use-tour-anchor';
+import { TOUR_ANCHORS } from '@/lib/tour/tour-anchors';
+import type { TourKind } from '@/lib/tour/tour-types';
+import { useIsFocused } from '@react-navigation/native';
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 function resolveAvatarColor(
@@ -197,14 +201,21 @@ function makeStyles(C: AppColors) {
   });
 }
 
+const TOUR_REPLAY_ICONS: Record<TourKind, typeof User> = {
+  home: Home,
+  messages: MessageCircle,
+  notifications: Bell,
+  account: User,
+  classroom: GraduationCap,
+};
+
 // ─── Screen ───────────────────────────────────────────────────────────────────
 
 export default function AccountScreen() {
   const { user, signOut } = useAuth();
   const { familySwitchOptions, switchFamilyView, isViewingAsChild } = useFamilyView();
   const { colors } = useTheme();
-  const welcomeTour = useWelcomeTourReplay();
-  const classroomTour = useClassroomTourReplay();
+  const tourReplays = useTourReplays();
   const { height: windowHeight } = useWindowDimensions();
   const {
     data: account,
@@ -219,6 +230,21 @@ export default function AccountScreen() {
     refetch: refetchProfile,
   } = useProfile();
   const router = useRouter();
+
+  // ── Account tour (enable-mobile-app-tour) ──
+  const isFocused = useIsFocused();
+  const scrollRef = useRef<ScrollView>(null);
+  const helpSectionY = useRef(0);
+  const profileTourAnchor = useTourAnchor(TOUR_ANCHORS.accountProfile);
+  // Help sits near the bottom, so it scrolls into view for its step.
+  const helpTourAnchor = useTourAnchor(TOUR_ANCHORS.accountHelp, {
+    reveal: () =>
+      scrollRef.current?.scrollTo({
+        y: Math.max(0, helpSectionY.current - 40),
+        animated: false,
+      }),
+  });
+  useScreenTour('account', { ready: isFocused && !accountLoading && !profileLoading });
 
   const s = useMemo(() => makeStyles(colors), [colors]);
   const buildInfo = useMemo(() => getMobileBuildInfo(), []);
@@ -307,6 +333,7 @@ export default function AccountScreen() {
       </View>
 
       <ScrollView
+        ref={scrollRef}
         contentContainerStyle={s.scroll}
         showsVerticalScrollIndicator={false}
         refreshControl={
@@ -361,7 +388,7 @@ export default function AccountScreen() {
 
         {/* Personal */}
         <Text style={s.sectionLabel}>Personal</Text>
-        <View style={s.card}>
+        <View {...profileTourAnchor} style={s.card}>
           <SettingsRow
             icon={<User size={20} color={colors.textMuted} />}
             label="Profile"
@@ -431,37 +458,27 @@ export default function AccountScreen() {
           </>
         )}
 
-        {welcomeTour.available || classroomTour.available ? (
-          <>
-            <Text style={s.sectionLabel}>Help</Text>
-            <View style={s.card}>
-              {welcomeTour.available ? (
-                <SettingsRow
-                  icon={<Compass size={20} color={colors.textMuted} />}
-                  label="Take the app tour"
-                  labelColor={colors.text}
-                  chevronColor={colors.textFaint}
-                  onPress={() => {
-                    // The tour points at Home and the tab bar, so start from Home.
-                    router.navigate('/(app)/(tabs)');
-                    void welcomeTour.replay();
-                  }}
-                />
-              ) : null}
-              {welcomeTour.available && classroomTour.available ? (
-                <View style={s.divider} />
-              ) : null}
-              {classroomTour.available ? (
-                <SettingsRow
-                  icon={<GraduationCap size={20} color={colors.textMuted} />}
-                  label="How classrooms work"
-                  labelColor={colors.text}
-                  chevronColor={colors.textFaint}
-                  onPress={classroomTour.replay}
-                />
-              ) : null}
+        {tourReplays.length > 0 ? (
+          <View onLayout={(event) => (helpSectionY.current = event.nativeEvent.layout.y)}>
+            <Text style={s.sectionLabel}>Take a tour again</Text>
+            <View {...helpTourAnchor} style={s.card}>
+              {tourReplays.map((option, index) => {
+                const Icon = TOUR_REPLAY_ICONS[option.kind];
+                return (
+                  <React.Fragment key={option.kind}>
+                    {index > 0 ? <View style={s.divider} /> : null}
+                    <SettingsRow
+                      icon={<Icon size={20} color={colors.textMuted} />}
+                      label={option.label}
+                      labelColor={colors.text}
+                      chevronColor={colors.textFaint}
+                      onPress={option.run}
+                    />
+                  </React.Fragment>
+                );
+              })}
             </View>
-          </>
+          </View>
         ) : null}
 
         {/* Sign out */}

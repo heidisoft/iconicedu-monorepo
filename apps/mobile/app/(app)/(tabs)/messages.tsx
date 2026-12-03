@@ -104,6 +104,9 @@ import {
 } from '@/lib/messages/conversation-actions';
 
 import { AvatarImage } from '@/components/profile/avatar-image';
+import { useTourAnchor } from '@/components/tour/use-tour-anchor';
+import { useScreenTour } from '@/components/tour/use-screen-tour';
+import { TOUR_ANCHORS } from '@/lib/tour/tour-anchors';
 type Tab = 'all' | 'dms' | 'channels';
 
 type SectionHeaderItem = { _type: 'section-header'; title: string; id: string };
@@ -1585,6 +1588,11 @@ export default function MessagesScreen() {
     [classroomChannels],
   );
 
+  // ── Messages tour (enable-mobile-app-tour) ──
+  const directTourAnchor = useTourAnchor(TOUR_ANCHORS.messagesDirect);
+  const classroomsTourAnchor = useTourAnchor(TOUR_ANCHORS.messagesClassrooms);
+  useScreenTour('messages', { ready: isFocused });
+
   const TABS: { key: Tab; label: string; count: number }[] = [
     { key: 'all', label: 'All', count: unreadAll },
     { key: 'dms', label: 'Direct Messages', count: unreadDms },
@@ -2053,6 +2061,11 @@ export default function MessagesScreen() {
           return (
             <TouchableOpacity
               key={key}
+              {...(key === 'dms'
+                ? directTourAnchor
+                : key === 'channels'
+                  ? classroomsTourAnchor
+                  : null)}
               style={[s.tab, isActive && s.tabActive]}
               onPress={() => setActiveTab(key)}
             >

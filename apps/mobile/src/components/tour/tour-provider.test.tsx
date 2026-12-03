@@ -59,7 +59,7 @@ jest.mock('@/components/sheets/native-sheet', () => ({
 }));
 
 const welcome: TourDefinition = {
-  id: 'welcome.guardian',
+  id: 'home.guardian',
   version: 1,
   steps: [
     {
@@ -170,12 +170,12 @@ it('walks every step, then saves the tour as completed', async () => {
   await waitFor(() => expect(screen.getByText('idle')).toBeTruthy());
 
   expect(mockSet).toHaveBeenCalledWith(
-    'tour:welcome.guardian:v1:org-1:parent-1',
+    'tour:home.guardian:v1:org-1:parent-1',
     'completed',
   );
   expect(eventsNamed(AnalyticsEvent.TOUR_STARTED)).toHaveLength(1);
   expect(eventsNamed(AnalyticsEvent.TOUR_COMPLETED)[0]).toMatchObject({
-    tour_id: 'welcome.guardian',
+    tour_id: 'home.guardian',
     step_id: 'done',
     source: 'auto',
     mode: 'spotlight',
@@ -203,10 +203,7 @@ it('records a skip with the step it happened on', async () => {
 
   fireEvent.press(screen.getByText('Skip tour'));
   await waitFor(() => expect(screen.getByText('idle')).toBeTruthy());
-  expect(mockSet).toHaveBeenCalledWith(
-    'tour:welcome.guardian:v1:org-1:parent-1',
-    'skipped',
-  );
+  expect(mockSet).toHaveBeenCalledWith('tour:home.guardian:v1:org-1:parent-1', 'skipped');
   expect(eventsNamed(AnalyticsEvent.TOUR_SKIPPED)[0]).toMatchObject({ step_id: 'home' });
 });
 
@@ -370,21 +367,27 @@ describe('anchor resolution', () => {
   });
 });
 
-it('saves a "Not now" dismissal and reports it as the outcome', async () => {
-  renderTour();
-  expect(await tour.getTourOutcome(welcome)).toBeNull();
-  const revision = tour.outcomeRevision;
-
-  await act(async () => {
-    await tour.dismissTour(welcome);
-  });
-  expect(mockSet).toHaveBeenCalledWith(
-    'tour:welcome.guardian:v1:org-1:parent-1',
-    'skipped',
+it("scrolls a step's target into view once before spotlighting it", async () => {
+  const reveal = jest.fn();
+  function RevealingAnchor() {
+    const { registerAnchor } = useTour();
+    useEffect(
+      () => registerAnchor('home.support', measurable(), reveal),
+      [registerAnchor],
+    );
+    return null;
+  }
+  render(
+    <TourProvider anchorTimeoutMs={60} pollIntervalMs={10}>
+      <Harness anchors={['home.overview', 'tabs.inbox']} />
+      <RevealingAnchor />
+    </TourProvider>,
   );
-  expect(tour.outcomeRevision).toBe(revision + 1);
-  expect(eventsNamed(AnalyticsEvent.TOUR_SKIPPED)[0]).toMatchObject({ source: 'invite' });
+  await start();
+  await screen.findByText('Your week at a glance');
+  expect(reveal).not.toHaveBeenCalled();
 
-  mockGet.mockResolvedValueOnce('skipped');
-  await expect(tour.getTourOutcome(welcome)).resolves.toBe('skipped');
+  fireEvent.press(screen.getByText('Next'));
+  await screen.findByText("We're here to help");
+  expect(reveal).toHaveBeenCalledTimes(1);
 });

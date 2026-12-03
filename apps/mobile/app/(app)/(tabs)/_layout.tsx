@@ -14,8 +14,6 @@ import { useSupervisedDirectMessages } from '@/hooks/use-supervised-direct-messa
 import { useUnreadSync } from '@/hooks/use-unread-sync';
 import { useFamilyView } from '@/providers/family-view-provider';
 import { useAfterInteractions } from '@/hooks/use-after-interactions';
-import { TourAnchorView } from '@/components/tour/tour-anchor-view';
-import { TOUR_ANCHORS, type TourAnchorId } from '@/lib/tour/tour-anchors';
 
 // Fixed height for the icon + label content area.
 const TAB_CONTENT_HEIGHT = 57;
@@ -34,19 +32,6 @@ const VISIBLE_TABS = [
   { name: 'inbox', title: 'Notifications', Icon: Bell },
   { name: 'account', title: 'Account', Icon: User },
 ] as const;
-
-// Tabs a guided tour can spotlight, on both the bottom bar and the side rail.
-const TAB_TOUR_ANCHORS: Partial<Record<string, TourAnchorId>> = {
-  messages: TOUR_ANCHORS.tabMessages,
-  inbox: TOUR_ANCHORS.tabInbox,
-};
-
-/** Wraps a tab's content in a tour target when that tab has one. */
-function TabTourAnchor({ name, children }: { name: string; children: React.ReactNode }) {
-  const anchorId = TAB_TOUR_ANCHORS[name];
-  if (!anchorId) return <>{children}</>;
-  return <TourAnchorView id={anchorId}>{children}</TourAnchorView>;
-}
 
 type SideRailProps = {
   state: { routes: Array<{ name: string; key: string }>; index: number };
@@ -82,52 +67,51 @@ function SideRail({ state, navigation, inboxUnreadCount }: SideRailProps) {
         const color = isFocused ? colors.tabActive : colors.tabInactive;
 
         return (
-          <TabTourAnchor key={name} name={name}>
-            <TouchableOpacity
-              onPress={() => navigation.navigate(name)}
-              accessibilityLabel={title}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: isFocused }}
-              style={{
-                width: 52,
-                height: 52,
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderRadius: 14,
-                backgroundColor: isFocused ? colors.primarySubtle : 'transparent',
-              }}
-            >
-              <View style={{ position: 'relative' }}>
-                <Icon size={22} color={color} />
-                {name === 'inbox' && inboxUnreadCount > 0 ? (
-                  <View
+          <TouchableOpacity
+            key={name}
+            onPress={() => navigation.navigate(name)}
+            accessibilityLabel={title}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: isFocused }}
+            style={{
+              width: 52,
+              height: 52,
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: 14,
+              backgroundColor: isFocused ? colors.primarySubtle : 'transparent',
+            }}
+          >
+            <View style={{ position: 'relative' }}>
+              <Icon size={22} color={color} />
+              {name === 'inbox' && inboxUnreadCount > 0 ? (
+                <View
+                  style={{
+                    position: 'absolute',
+                    top: -6,
+                    right: -10,
+                    minWidth: 18,
+                    height: 18,
+                    paddingHorizontal: 4,
+                    borderRadius: 9,
+                    backgroundColor: colors.red,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Text
                     style={{
-                      position: 'absolute',
-                      top: -6,
-                      right: -10,
-                      minWidth: 18,
-                      height: 18,
-                      paddingHorizontal: 4,
-                      borderRadius: 9,
-                      backgroundColor: colors.red,
-                      alignItems: 'center',
-                      justifyContent: 'center',
+                      color: '#fff',
+                      fontSize: 11,
+                      fontWeight: '700',
                     }}
                   >
-                    <Text
-                      style={{
-                        color: '#fff',
-                        fontSize: 11,
-                        fontWeight: '700',
-                      }}
-                    >
-                      {inboxUnreadCount > 99 ? '99+' : inboxUnreadCount}
-                    </Text>
-                  </View>
-                ) : null}
-              </View>
-            </TouchableOpacity>
-          </TabTourAnchor>
+                    {inboxUnreadCount > 99 ? '99+' : inboxUnreadCount}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          </TouchableOpacity>
         );
       })}
     </View>
@@ -257,11 +241,7 @@ export default function TabsLayout() {
         name="messages"
         options={{
           title: 'Messages',
-          tabBarIcon: ({ color }) => (
-            <TabTourAnchor name="messages">
-              <MessageCircle size={22} color={color} />
-            </TabTourAnchor>
-          ),
+          tabBarIcon: ({ color }) => <MessageCircle size={22} color={color} />,
           tabBarBadge:
             messagesUnreadCount > 0
               ? messagesUnreadCount > 99
@@ -280,11 +260,7 @@ export default function TabsLayout() {
         name="inbox"
         options={{
           title: 'Notifications',
-          tabBarIcon: ({ color }) => (
-            <TabTourAnchor name="inbox">
-              <Bell size={22} color={color} />
-            </TabTourAnchor>
-          ),
+          tabBarIcon: ({ color }) => <Bell size={22} color={color} />,
           tabBarBadge:
             inboxUnreadCount > 0
               ? inboxUnreadCount > 99

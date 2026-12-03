@@ -4,11 +4,16 @@
  * renamed or removed anchor a type error instead of a silently skipped step.
  */
 export const TOUR_ANCHORS = {
-  homeOverview: 'home.overview',
+  homeUpcoming: 'home.upcoming',
+  homeCompleted: 'home.completed',
+  homeFamilySwitch: 'home.family-switch',
   homeSupport: 'home.support',
-  homeProfile: 'home.profile',
-  tabMessages: 'tabs.messages',
-  tabInbox: 'tabs.inbox',
+  messagesDirect: 'messages.direct',
+  messagesClassrooms: 'messages.classrooms',
+  inboxFirstItem: 'inbox.first-item',
+  inboxTabs: 'inbox.tabs',
+  accountProfile: 'account.profile',
+  accountHelp: 'account.help',
   classroomMessagesTab: 'classroom.tab.messages',
   classroomSessionsTab: 'classroom.tab.sessions',
   classroomJoin: 'classroom.join',

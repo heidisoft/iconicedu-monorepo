@@ -3,7 +3,13 @@ import type { TourAnchorId } from './tour-anchors';
 export const TOUR_ROLES = ['guardian', 'child', 'educator', 'staff'] as const;
 export type TourRole = (typeof TOUR_ROLES)[number];
 
-export const TOUR_KINDS = ['welcome', 'classroom'] as const;
+export const TOUR_KINDS = [
+  'home',
+  'messages',
+  'notifications',
+  'account',
+  'classroom',
+] as const;
 export type TourKind = (typeof TOUR_KINDS)[number];
 
 export type TourId = `${TourKind}.${TourRole}`;

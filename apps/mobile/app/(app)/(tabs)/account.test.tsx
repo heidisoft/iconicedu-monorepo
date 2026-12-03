@@ -3,10 +3,8 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 
 const mockPush = jest.fn();
 const mockNavigate = jest.fn();
-const mockReplayTour = jest.fn();
-let mockTourAvailable = false;
-const mockReplayClassroomTour = jest.fn();
-let mockClassroomTourAvailable = false;
+const mockRunReplay = jest.fn();
+let mockTourReplays: Array<{ kind: string; label: string; run: () => void }> = [];
 const mockSignOut = jest.fn();
 const mockSwitchFamilyView = jest.fn();
 
@@ -39,16 +37,12 @@ jest.mock('expo-router', () => ({
   }),
 }));
 
-jest.mock('@/components/tour/use-welcome-tour', () => ({
-  useWelcomeTourReplay: () => ({ available: mockTourAvailable, replay: mockReplayTour }),
+jest.mock('@/components/tour/use-screen-tour', () => ({
+  useScreenTour: () => {},
+  useTourReplays: () => mockTourReplays,
 }));
 
-jest.mock('@/components/tour/use-classroom-tour', () => ({
-  useClassroomTourReplay: () => ({
-    available: mockClassroomTourAvailable,
-    replay: mockReplayClassroomTour,
-  }),
-}));
+jest.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
 
 jest.mock('@/providers/auth-provider', () => ({
   useAuth: () => ({
@@ -181,8 +175,9 @@ jest.mock('lucide-react-native', () => {
     LogOut: Icon,
     ArrowRightLeft: Icon,
     Check: Icon,
-    Compass: Icon,
     GraduationCap: Icon,
+    Home: Icon,
+    MessageCircle: Icon,
   };
 });
 
@@ -191,8 +186,7 @@ import AccountScreen from './account';
 describe('AccountScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockTourAvailable = false;
-    mockClassroomTourAvailable = false;
+    mockTourReplays = [];
   });
 
   it('renders the family switch row above personal and opens the same switch drawer as home', () => {
@@ -222,29 +216,31 @@ describe('AccountScreen', () => {
     expect(mockPush).toHaveBeenCalledWith('/(app)/settings/privacy-data');
   });
 
-  it('hides Help when no app tour applies', () => {
+  it('hides "Take a tour again" when no tour applies', () => {
     render(<AccountScreen />);
-    expect(screen.queryByText('Take the app tour')).toBeNull();
+    expect(screen.queryByText('Take a tour again')).toBeNull();
   });
 
-  it('replays the app tour from Home', () => {
-    mockTourAvailable = true;
+  it('lists every tour and replays the one tapped', () => {
+    mockTourReplays = [
+      ['home', 'Home tour'],
+      ['messages', 'Messages tour'],
+      ['notifications', 'Notifications tour'],
+      ['account', 'Account tour'],
+      ['classroom', 'Classroom tour'],
+    ].map(([kind, label]) => ({ kind, label, run: () => mockRunReplay(label) }));
     render(<AccountScreen />);
 
-    fireEvent.press(screen.getByText('Take the app tour'));
-
-    expect(mockNavigate).toHaveBeenCalledWith('/(app)/(tabs)');
-    expect(mockReplayTour).toHaveBeenCalledTimes(1);
-  });
-
-  it('replays the classroom tour when a classroom exists', () => {
-    mockTourAvailable = true;
-    mockClassroomTourAvailable = true;
-    render(<AccountScreen />);
-
-    fireEvent.press(screen.getByText('How classrooms work'));
-
-    expect(mockReplayClassroomTour).toHaveBeenCalledTimes(1);
-    expect(screen.getByText('Take the app tour')).toBeTruthy();
+    expect(screen.getByText('Take a tour again')).toBeTruthy();
+    for (const label of [
+      'Home tour',
+      'Messages tour',
+      'Notifications tour',
+      'Account tour',
+    ]) {
+      expect(screen.getByText(label)).toBeTruthy();
+    }
+    fireEvent.press(screen.getByText('Classroom tour'));
+    expect(mockRunReplay).toHaveBeenCalledWith('Classroom tour');
   });
 });

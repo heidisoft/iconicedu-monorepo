@@ -90,14 +90,22 @@ export type TourContextValue = {
   activeTourId: TourId | null;
   startTour: (definition: TourDefinition, options?: StartTourOptions) => Promise<boolean>;
   stopTour: () => void;
-  registerAnchor: (id: string, ref: RefObject<MeasurableAnchor | null>) => () => void;
+  /**
+   * `reveal` scrolls the element into view; it runs once when a step that
+   * targets this anchor starts (for tiles in a horizontal row, rows far down
+   * a screen).
+   */
+  registerAnchor: (
+    id: string,
+    ref: RefObject<MeasurableAnchor | null>,
+    reveal?: () => void,
+  ) => () => void;
   notifyAnchorLayout: (id: string) => void;
-  /** The saved outcome for this profile, or null when the tour was never finished. */
-  getTourOutcome: (definition: TourDefinition) => Promise<TourOutcome | null>;
-  /** Records a tour as skipped without showing it, for "Not now" invitations. */
-  dismissTour: (definition: TourDefinition) => Promise<void>;
-  /** Increments whenever a saved outcome changes, so readers can refresh. */
-  outcomeRevision: number;
+};
+
+type AnchorRegistration = {
+  ref: RefObject<MeasurableAnchor | null>;
+  reveal?: () => void;
 };
 
 const noop = () => {};
@@ -109,9 +117,6 @@ const DISABLED_CONTEXT: TourContextValue = {
   stopTour: noop,
   registerAnchor: () => noop,
   notifyAnchorLayout: noop,
-  getTourOutcome: async () => null,
-  dismissTour: async () => {},
-  outcomeRevision: 0,
 };
 
 /** Anchor ids a step accepts, in order of preference. */
@@ -148,8 +153,8 @@ export function TourProvider({
   const role = resolveTourRole(profile?.kind as string | undefined, { isViewingAsChild });
 
   /** Per id, every mounted registration; the newest (topmost screen) is tried first. */
-  const anchors = useRef(new Map<string, RefObject<MeasurableAnchor | null>[]>());
-  const [outcomeRevision, setOutcomeRevision] = useState(0);
+  const anchors = useRef(new Map<string, AnchorRegistration[]>());
+  const revealedStep = useRef<string | null>(null);
   const [active, setActive] = useState<ActiveTour | null>(null);
   const activeRef = useRef<ActiveTour | null>(null);
   activeRef.current = active;
@@ -199,11 +204,9 @@ export function TourProvider({
         current.definition.id,
         current.definition.version,
         outcome,
-      )
-        .catch(() => {
-          /* Storage unavailable: the tour may show again, which is harmless. */
-        })
-        .finally(() => setOutcomeRevision((revision) => revision + 1));
+      ).catch(() => {
+        /* Storage unavailable: the tour may show again, which is harmless. */
+      });
       current.onFinish?.(outcome);
     },
     [analytics, trackProps],
@@ -265,12 +268,12 @@ export function TourProvider({
     // Try each candidate in preference order (and, per id, the newest
     // registration first); the first one on screen wins.
     const measureFrom = (
-      candidates: RefObject<MeasurableAnchor | null>[],
+      candidates: AnchorRegistration[],
       index: number,
       attemptId: number,
     ) => {
       if (cancelled || attemptId !== attemptCount || index >= candidates.length) return;
-      const node = candidates[index]?.current;
+      const node = candidates[index]?.ref.current;
       if (!node) {
         measureFrom(candidates, index + 1, attemptId);
         return;
@@ -306,6 +309,16 @@ export function TourProvider({
       const candidates = anchorIds.flatMap((id) =>
         [...(anchors.current.get(id) ?? [])].reverse(),
       );
+      // Scroll the preferred target into view once per step, as soon as it
+      // has registered. Re-measures after layout changes don't scroll again.
+      const stepKey = `${active.definition.id}:${active.index}`;
+      if (revealedStep.current !== stepKey) {
+        const preferred = candidates.find((candidate) => candidate.ref.current);
+        if (preferred) {
+          revealedStep.current = stepKey;
+          preferred.reveal?.();
+        }
+      }
       measureFrom(candidates, 0, attemptCount);
     };
     attempt();
@@ -387,10 +400,13 @@ export function TourProvider({
   }, [orgId, profileId, role]);
 
   const registerAnchor = useCallback(
-    (id: string, ref: RefObject<MeasurableAnchor | null>) => {
-      anchors.current.set(id, [...(anchors.current.get(id) ?? []), ref]);
+    (id: string, ref: RefObject<MeasurableAnchor | null>, reveal?: () => void) => {
+      const registration: AnchorRegistration = { ref, reveal };
+      anchors.current.set(id, [...(anchors.current.get(id) ?? []), registration]);
       return () => {
-        const remaining = (anchors.current.get(id) ?? []).filter((item) => item !== ref);
+        const remaining = (anchors.current.get(id) ?? []).filter(
+          (item) => item !== registration,
+        );
         if (remaining.length) anchors.current.set(id, remaining);
         else anchors.current.delete(id);
       };
@@ -405,41 +421,6 @@ export function TourProvider({
     }
   }, []);
 
-  const getTourOutcome = useCallback(
-    async (definition: TourDefinition) => {
-      if (!orgId || !profileId) return null;
-      return readTourOutcome(
-        { orgId, profileId },
-        definition.id,
-        definition.version,
-      ).catch(() => null);
-    },
-    [orgId, profileId],
-  );
-
-  const dismissTour = useCallback(
-    async (definition: TourDefinition) => {
-      if (!orgId || !profileId) return;
-      analytics.capture(AnalyticsEvent.TOUR_SKIPPED, {
-        tour_id: definition.id,
-        tour_version: definition.version,
-        step_id: null,
-        step_index: -1,
-        step_count: definition.steps.length,
-        source: 'invite',
-        mode: null,
-      });
-      await writeTourOutcome(
-        { orgId, profileId },
-        definition.id,
-        definition.version,
-        'skipped',
-      ).catch(() => {});
-      setOutcomeRevision((revision) => revision + 1);
-    },
-    [analytics, orgId, profileId],
-  );
-
   const stopTour = useCallback(() => finish('skipped'), [finish]);
 
   const value = useMemo<TourContextValue>(
@@ -451,22 +432,8 @@ export function TourProvider({
       stopTour,
       registerAnchor,
       notifyAnchorLayout,
-      getTourOutcome,
-      dismissTour,
-      outcomeRevision,
     }),
-    [
-      active,
-      dismissTour,
-      getTourOutcome,
-      isEnabled,
-      notifyAnchorLayout,
-      outcomeRevision,
-      registerAnchor,
-      role,
-      startTour,
-      stopTour,
-    ],
+    [active, isEnabled, notifyAnchorLayout, registerAnchor, role, startTour, stopTour],
   );
 
   const step = active?.definition.steps[active.index];

@@ -72,7 +72,10 @@ import { PinnedMessagesSheet } from '@/components/messages/pinned-messages-sheet
 import { MessageSearchSheet } from '@/components/messages/message-search-sheet';
 import { ScheduledMessagesSheet } from '@/components/messages/scheduled-messages-sheet';
 import { useTourAnchor } from '@/components/tour/use-tour-anchor';
-import { useClassroomTour } from '@/components/tour/use-classroom-tour';
+import {
+  CLASSROOM_TOUR_REPLAY_PARAM,
+  useScreenTour,
+} from '@/components/tour/use-screen-tour';
 import { TOUR_ANCHORS } from '@/lib/tour/tour-anchors';
 
 type PendingUpload = {
@@ -272,9 +275,10 @@ export default function SpaceDetailScreen() {
   // ── Classroom tour (enable-mobile-app-tour) ──
   const messagesTabTourAnchor = useTourAnchor(TOUR_ANCHORS.classroomMessagesTab);
   const sessionsTabTourAnchor = useTourAnchor(TOUR_ANCHORS.classroomSessionsTab);
-  useClassroomTour({
+  // Starts the first time someone opens any classroom; `tour=replay` replays it.
+  useScreenTour('classroom', {
     ready: isFocused && Boolean(channelId) && !(isLoadingMeta && !spaceMeta),
-    tourParam,
+    replay: tourParam === CLASSROOM_TOUR_REPLAY_PARAM,
   });
   // Scroll-linked collapse: the lists drive the header's shared progress on
   // the UI thread. The header overlays the content, so each tab reserves its

@@ -3,7 +3,7 @@ import type { TourDefinition, TourRole } from './tour-types';
 
 /*
  * Classroom tours, one per role, shown the first time someone opens a
- * classroom (Home invites them once their class is booked). The Join button
+ * classroom. The Join button
  * only exists close to class time, so the "going live" step falls back to the
  * next-class chip, then the Sessions tab. Completion checks are sent to every
  * participant after class, which the closing cards describe.
@@ -160,7 +160,7 @@ export const CLASSROOM_TOURS: Record<TourRole, TourDefinition> = {
       {
         id: 'done',
         title: "That's the classroom",
-        body: 'You can see this again any time from Account → Help.',
+        body: 'You can take this tour again any time from Account.',
       },
     ],
   },
