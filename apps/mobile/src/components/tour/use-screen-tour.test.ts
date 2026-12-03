@@ -109,20 +109,20 @@ describe('useTourReplays', () => {
   it('lists every tour, with Classrooms when the person has one', () => {
     const { result } = renderHook(() => useTourReplays());
     expect(result.current.map((option) => option.label)).toEqual([
-      'Home tour',
-      'Messages tour',
-      'Notifications tour',
-      'Account tour',
-      'Classroom tour',
+      'Your home screen',
+      'Messages',
+      'Notifications',
+      'Your account',
+      'Classrooms',
     ]);
   });
 
   it('opens each tab and replays its tour there', () => {
-    run('Home tour');
+    run('Your home screen');
     expect(mockNavigate).toHaveBeenLastCalledWith('/(app)/(tabs)');
-    run('Messages tour');
+    run('Messages');
     expect(mockNavigate).toHaveBeenLastCalledWith('/(app)/(tabs)/messages');
-    run('Notifications tour');
+    run('Notifications');
     expect(mockNavigate).toHaveBeenLastCalledWith('/(app)/(tabs)/inbox');
     expect(mockStartTour.mock.calls.map(([tour, options]) => [tour.id, options])).toEqual(
       [
@@ -134,7 +134,7 @@ describe('useTourReplays', () => {
   });
 
   it('replays the Account tour in place', () => {
-    run('Account tour');
+    run('Your account');
     expect(mockNavigate).not.toHaveBeenCalled();
     expect(mockStartTour).toHaveBeenCalledWith(getTour('account', 'guardian'), {
       source: 'replay',
@@ -142,7 +142,7 @@ describe('useTourReplays', () => {
   });
 
   it('opens the first classroom to replay the classroom tour', () => {
-    run('Classroom tour');
+    run('Classrooms');
     expect(mockPush).toHaveBeenCalledWith({
       pathname: '/(app)/spaces/[channelId]',
       params: {
@@ -160,5 +160,20 @@ describe('useTourReplays', () => {
     ).not.toContain('classroom');
     mockTour = { isEnabled: true, role: null };
     expect(renderHook(() => useTourReplays()).result.current).toEqual([]);
+  });
+
+  it('describes each guide in the person’s own terms', () => {
+    const describe = () =>
+      Object.fromEntries(
+        renderHook(() => useTourReplays()).result.current.map((o) => [
+          o.kind,
+          o.description,
+        ]),
+      );
+    expect(describe().messages).toBe("Chatting with your child's tutor and classes");
+    expect(describe().home).toMatch(/your child's account/);
+    mockTour = { isEnabled: true, role: 'educator' };
+    expect(describe().messages).toBe('Messaging parents and your classes');
+    expect(describe().home).not.toMatch(/child/);
   });
 });

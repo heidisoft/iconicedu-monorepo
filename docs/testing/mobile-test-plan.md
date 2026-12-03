@@ -302,15 +302,15 @@ Test once per role (parent, student, tutor, staff) on a fresh install or after c
 - [ ] Home: tapping the Completed tile after the tour opens the completed sessions list (with `enable-mobile-completed-sessions-list` off, the Completed step is skipped)
 - [ ] Messages: Direct Messages filter → Classrooms filter, with role-specific text (parent, student, tutor, staff)
 - [ ] Notifications: the first notification → the filter tabs; with no notifications, only the tabs step shows
-- [ ] Account: Personal card → "Take a tour again" (scrolls into view)
+- [ ] Account: Personal card → Help → "Show me around the app" (scrolls into view); the "HELP" heading is fully visible above its card
 - [ ] Each step dims everything except its control, with a light ring around it; the card sits on the side with more room
 - [ ] Back returns to the previous shown step; Skip tour ends it; Done on the last card ends it; relaunching does not repeat it
-- [ ] Account → "Take a tour again": Home, Messages and Notifications tours switch to their tab and replay; Account tour replays in place; Classroom tour opens a classroom and replays (hidden with no classrooms)
-- [ ] "View as" a child: no tours and no "Take a tour again" section; signing in as that child shows the student tours
+- [ ] Account → Help → "Show me around the app" opens a sheet: Your home screen, Messages, Notifications, Your account, Classrooms (hidden with no classrooms), each with a one-line description; picking one closes the sheet, then Home, Messages and Notifications switch to their tab and replay, Your account replays in place, Classrooms opens a classroom and replays
+- [ ] "View as" a child: no tours and no Help section; signing in as that child shows the student tours
 - [ ] Tablet (side rail) and Android 3-button / gesture navigation: rings line up
 - [ ] VoiceOver / TalkBack or Reduce Motion on: each tour appears as a list sheet with "Got it" instead of the spotlight
 - [ ] A tour never appears on top of What's New, the update banner or a push sheet (including the Notifications push nudge); whichever is showing finishes first
-- [ ] With the flag off: no tours and no "Take a tour again" section
+- [ ] With the flag off: no tours and no Help section
 
 ### 9.3 Classroom Tour (`enable-mobile-app-tour` on)
 

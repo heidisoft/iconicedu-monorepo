@@ -13,7 +13,7 @@ All tour behavior is behind the `enable-mobile-app-tour` PostHog flag (default o
 | `useTourAnchor`, `TourAnchorView` | `apps/mobile/src/components/tour/`                                                  | Mark an element a step can spotlight (`TourAnchorView` inside render props such as list rows).                                                                        |
 | Anchor ids                        | `apps/mobile/src/lib/tour/tour-anchors.ts`                                          | The single list of spotlightable elements; steps and screens both reference it.                                                                                       |
 | Tour copy                         | `apps/mobile/src/lib/tour/screen-tours.ts`, `classroom-tours.ts`, `tour-catalog.ts` | One tour per screen per role; `getTour(kind, role)` looks one up.                                                                                                     |
-| `useScreenTour`, `useTourReplays` | `apps/mobile/src/components/tour/use-screen-tour.ts`                                | Start a screen's tour the first time it is focused and loaded; list every tour for Account → "Take a tour again".                                                     |
+| `useScreenTour`, `useTourReplays` | `apps/mobile/src/components/tour/use-screen-tour.ts`                                | Start a screen's tour the first time it is focused and loaded; list every tour for Account → Help → "Show me around the app".                                         |
 | Tour types, role, storage         | `apps/mobile/src/lib/tour/`                                                         | `TourDefinition`/`TourStep`, `resolveTourRole`, device-local outcome storage.                                                                                         |
 | Presentation slot                 | `apps/mobile/src/lib/presentation-slot.ts`                                          | Makes sure full-screen prompts never stack.                                                                                                                           |
 
@@ -45,7 +45,7 @@ Each tab screen calls `useScreenTour(kind, { ready })`. Once the screen is focus
 | Home          | Upcoming sessions tile (tap jumps to the schedule) → Completed sessions tile (tap opens the completed list) → switch to a child's account (parents only) → Support |
 | Messages      | Direct Messages filter (one-to-one with a tutor, parents or anyone, by role) → Classrooms filter                                                                   |
 | Notifications | The first notification (tap to open the classroom or chat, or read the details) → the filter tabs                                                                  |
-| Account       | Profile → "Take a tour again"                                                                                                                                      |
+| Account       | Profile → Help → "Show me around the app"                                                                                                                          |
 
 | Anchor                | Element                                                                                      |
 | --------------------- | -------------------------------------------------------------------------------------------- |
@@ -58,9 +58,9 @@ Each tab screen calls `useScreenTour(kind, { ready })`. Once the screen is focus
 | `inbox.first-item`    | First notification in the list (no step when there are none)                                 |
 | `inbox.tabs`          | Notifications filter tabs                                                                    |
 | `account.profile`     | Account "Personal" card                                                                      |
-| `account.help`        | Account "Take a tour again" card (scrolls into view)                                         |
+| `account.help`        | Account Help card, "Show me around the app" (scrolls into view)                              |
 
-**Take a tour again:** Account lists Home, Messages, Notifications and Account tours, plus the Classroom tour when the person has a classroom (`useTourReplays`). Tab tours navigate to their tab and replay there; the Classroom tour opens the first classroom in the person's list with `tour=replay`.
+**Show me around the app:** Account → Help has a single row that opens a sheet listing every guide in plain language, each with a one-line description in the person's own terms (for example "Chatting with your child's tutor and classes" for parents): Your home screen, Messages, Notifications, Your account, and Classrooms when the person has a classroom (`useTourReplays`). The chosen guide starts after the sheet has fully closed (`onDidDismiss`). Tab guides navigate to their tab and replay there; Classrooms opens the first classroom in the person's list with `tour=replay`.
 
 Push permission is not requested by the tours: the Notifications screen already shows its own push nudge, and the presentation slot keeps it from overlapping a tour.
 
@@ -86,7 +86,7 @@ Headers and the message box are used by DMs and channels too. Screens deeper in 
 ## Starting And Replaying
 
 - `startTour(definition)` (source `auto`) starts only if the flag is on, the role matches, and this profile has no saved outcome for that tour version.
-- `startTour(definition, { source: 'replay' })` ignores the saved outcome, for Account → "Take a tour again".
+- `startTour(definition, { source: 'replay' })` ignores the saved outcome, for Account → Help → "Show me around the app".
 - Bump a definition's `version` when its content changes enough that people who saw it should see it again.
 
 ## Storage

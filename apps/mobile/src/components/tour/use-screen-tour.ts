@@ -4,7 +4,7 @@ import { useAccount } from '@/hooks/use-account';
 import { useLearningSpaceChannels } from '@/hooks/use-learning-space-channels';
 import { useProfile } from '@/hooks/use-profile';
 import { getTour } from '@/lib/tour/tour-catalog';
-import type { TourKind, TourOutcome } from '@/lib/tour/tour-types';
+import type { TourKind, TourOutcome, TourRole } from '@/lib/tour/tour-types';
 import { useTour } from './tour-provider';
 
 /** Long enough for a screen's first layout pass to settle before measuring. */
@@ -48,7 +48,21 @@ export function useScreenTour(
   }, [isEnabled, kind, ready, replay, role, startTour]);
 }
 
-export type TourReplayOption = { kind: TourKind; label: string; run: () => void };
+export type TourReplayOption = {
+  kind: TourKind;
+  /** Short, plain name for the part of the app the tour covers. */
+  label: string;
+  /** One line on what the tour shows, in this person's terms. */
+  description: string;
+  run: () => void;
+};
+
+const MESSAGES_DESCRIPTION: Record<TourRole, string> = {
+  guardian: "Chatting with your child's tutor and classes",
+  child: 'Chatting with your tutor and classes',
+  educator: 'Messaging parents and your classes',
+  staff: 'Messaging parents, tutors and classes',
+};
 
 const TAB_ROUTES = {
   home: '/(app)/(tabs)',
@@ -57,9 +71,9 @@ const TAB_ROUTES = {
 } as const;
 
 /**
- * Account → "Take a tour again": every tour this person can take again. Tab tours navigate
- * to their tab first (the tour waits for that screen's controls); the
- * classroom tour opens the first classroom in their list.
+ * Account → "Show me around the app": every tour this person can take again.
+ * Tab tours navigate to their tab first (the tour waits for that screen's
+ * controls); the classroom tour opens the first classroom in their list.
  */
 export function useTourReplays(): TourReplayOption[] {
   const { isEnabled, role, startTour } = useTour();
@@ -92,23 +106,39 @@ export function useTourReplays(): TourReplayOption[] {
   return useMemo(() => {
     if (!isEnabled || !role) return [];
     const options: TourReplayOption[] = [
-      { kind: 'home', label: 'Home tour', run: () => replayOnTab('home') },
-      { kind: 'messages', label: 'Messages tour', run: () => replayOnTab('messages') },
+      {
+        kind: 'home',
+        label: 'Your home screen',
+        description:
+          role === 'guardian'
+            ? "Upcoming and completed classes, your child's account, and getting help"
+            : 'Upcoming and completed classes, and getting help',
+        run: () => replayOnTab('home'),
+      },
+      {
+        kind: 'messages',
+        label: 'Messages',
+        description: MESSAGES_DESCRIPTION[role],
+        run: () => replayOnTab('messages'),
+      },
       {
         kind: 'notifications',
-        label: 'Notifications tour',
+        label: 'Notifications',
+        description: 'Opening updates and sorting them by type',
         run: () => replayOnTab('notifications'),
       },
       {
         kind: 'account',
-        label: 'Account tour',
+        label: 'Your account',
+        description: 'Updating your profile and finding these guides again',
         run: () => void startTour(getTour('account', role), { source: 'replay' }),
       },
     ];
     if (classroomId) {
       options.push({
         kind: 'classroom',
-        label: 'Classroom tour',
+        label: 'Classrooms',
+        description: 'Chatting, sharing files and joining a live class',
         run: () =>
           router.push({
             pathname: '/(app)/spaces/[channelId]',

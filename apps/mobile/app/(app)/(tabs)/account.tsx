@@ -22,6 +22,8 @@ import {
   LogOut,
   ArrowRightLeft,
   Check,
+  ChevronRight,
+  Compass,
   GraduationCap,
   Home,
   MessageCircle,
@@ -118,6 +120,21 @@ function makeStyles(C: AppColors) {
       overflow: 'hidden',
     },
     divider: { height: 1, backgroundColor: C.border, marginLeft: 60 },
+    guideSheet: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 32, gap: 6 },
+    guideTitle: { fontSize: 20, fontWeight: '700', color: C.text },
+    guideSubtitle: { fontSize: 15, lineHeight: 21, color: C.textMuted, marginBottom: 10 },
+    guideRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 20,
+      paddingVertical: 14,
+      paddingLeft: 20,
+      paddingRight: 16,
+      minHeight: 64,
+    },
+    guideText: { flex: 1, minWidth: 0, gap: 2 },
+    guideLabel: { fontSize: 16, fontWeight: '600', color: C.text },
+    guideDescription: { fontSize: 13, lineHeight: 18, color: C.textMuted },
     rowTrailingText: {
       fontSize: 14,
       fontWeight: '600',
@@ -252,6 +269,10 @@ export default function AccountScreen() {
 
   const [refreshing, setRefreshing] = useState(false);
   const [familySwitchOpen, setFamilySwitchOpen] = useState(false);
+  const [guidesOpen, setGuidesOpen] = useState(false);
+  // The chosen guide starts once the sheet has fully gone, so it never
+  // navigates or spotlights underneath a closing sheet.
+  const pendingGuide = useRef<(() => void) | null>(null);
   const [switchingProfileId, setSwitchingProfileId] = useState<string | null>(null);
   const onRefresh = useCallback(() => {
     setRefreshing(true);
@@ -458,27 +479,28 @@ export default function AccountScreen() {
           </>
         )}
 
+        {/* Help — one row; the guides live in a sheet. Label and card stay direct
+            children of the list so the section spacing matches the rest. */}
         {tourReplays.length > 0 ? (
-          <View onLayout={(event) => (helpSectionY.current = event.nativeEvent.layout.y)}>
-            <Text style={s.sectionLabel}>Take a tour again</Text>
-            <View {...helpTourAnchor} style={s.card}>
-              {tourReplays.map((option, index) => {
-                const Icon = TOUR_REPLAY_ICONS[option.kind];
-                return (
-                  <React.Fragment key={option.kind}>
-                    {index > 0 ? <View style={s.divider} /> : null}
-                    <SettingsRow
-                      icon={<Icon size={20} color={colors.textMuted} />}
-                      label={option.label}
-                      labelColor={colors.text}
-                      chevronColor={colors.textFaint}
-                      onPress={option.run}
-                    />
-                  </React.Fragment>
-                );
-              })}
+          <>
+            <Text style={s.sectionLabel}>Help</Text>
+            <View
+              {...helpTourAnchor}
+              onLayout={(event) => {
+                helpSectionY.current = event.nativeEvent.layout.y;
+                helpTourAnchor.onLayout();
+              }}
+              style={s.card}
+            >
+              <SettingsRow
+                icon={<Compass size={20} color={colors.textMuted} />}
+                label="Show me around the app"
+                labelColor={colors.text}
+                chevronColor={colors.textFaint}
+                onPress={() => setGuidesOpen(true)}
+              />
             </View>
-          </View>
+          </>
         ) : null}
 
         {/* Sign out */}
@@ -586,6 +608,51 @@ export default function AccountScreen() {
             </View>
           </Card>
         </ScrollView>
+      </NativeSheet>
+      <NativeSheet
+        visible={guidesOpen}
+        onClose={() => setGuidesOpen(false)}
+        onDidDismiss={() => {
+          const run = pendingGuide.current;
+          pendingGuide.current = null;
+          run?.();
+        }}
+      >
+        <View style={s.guideSheet}>
+          <Text accessibilityRole="header" style={s.guideTitle}>
+            Show me around
+          </Text>
+          <Text style={s.guideSubtitle}>
+            Pick a part of the app for a quick guided tour.
+          </Text>
+          <View style={s.card}>
+            {tourReplays.map((option, index) => {
+              const Icon = TOUR_REPLAY_ICONS[option.kind];
+              return (
+                <React.Fragment key={option.kind}>
+                  {index > 0 ? <View style={s.divider} /> : null}
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={`${option.label}. ${option.description}`}
+                    activeOpacity={0.7}
+                    style={s.guideRow}
+                    onPress={() => {
+                      pendingGuide.current = option.run;
+                      setGuidesOpen(false);
+                    }}
+                  >
+                    <Icon size={20} color={colors.textMuted} />
+                    <View style={s.guideText}>
+                      <Text style={s.guideLabel}>{option.label}</Text>
+                      <Text style={s.guideDescription}>{option.description}</Text>
+                    </View>
+                    <ChevronRight size={18} color={colors.textFaint} />
+                  </TouchableOpacity>
+                </React.Fragment>
+              );
+            })}
+          </View>
+        </View>
       </NativeSheet>
     </SafeAreaView>
   );

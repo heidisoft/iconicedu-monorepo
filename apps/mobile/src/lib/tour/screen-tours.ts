@@ -196,8 +196,8 @@ export const NOTIFICATIONS_TOURS = tours('notifications', {
 const accountHelpStep: TourStep = {
   id: 'help',
   anchor: TOUR_ANCHORS.accountHelp,
-  title: 'Take a tour again',
-  body: 'Forgotten where something is? Replay any of these tours from here.',
+  title: 'Show me around',
+  body: 'Forgotten where something is? Tap here for a quick guide to any part of the app.',
 };
 
 export const ACCOUNT_TOURS = tours('account', {
