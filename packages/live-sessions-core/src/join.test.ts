@@ -315,11 +315,13 @@ function createServiceSupabaseStub(input?: {
       }
 
       if (table === 'channel_live_sessions') {
+        const filters: Record<string, unknown> = {};
         return {
           select() {
             return this;
           },
-          eq() {
+          eq(column: string, value: unknown) {
+            filters[column] = value;
             return this;
           },
           in() {
@@ -334,7 +336,17 @@ function createServiceSupabaseStub(input?: {
           limit() {
             return this;
           },
-          maybeSingle: async () => ({ data: liveSessionRow, error: null }),
+          maybeSingle: async () => ({
+            data:
+              liveSessionRow &&
+              Object.entries(filters).every(
+                ([column, value]) =>
+                  !(column in liveSessionRow!) || liveSessionRow![column] === value,
+              )
+                ? liveSessionRow
+                : null,
+            error: null,
+          }),
           insert(payload: Record<string, unknown>) {
             liveSessionRow = {
               id: 'live-session-1',
@@ -577,6 +589,40 @@ describe('createOrJoinLiveSession', () => {
       status: 'live',
       created: false,
       provider: 'daily',
+    });
+  });
+
+  it("never reuses another classroom's active session when two classes are live at the same time", async () => {
+    const serviceSupabase = createServiceSupabaseStub({
+      activeLiveSessionRow: {
+        id: 'live-session-other-class',
+        org_id: 'org-1',
+        channel_id: 'channel-2',
+        provider: 'custom',
+        session_scope_key: 'channel:channel-1',
+        occurrence_key: '2026-03-02T10:00:00.000Z',
+        status: 'live',
+        started_by_profile_id: 'profile-2',
+        join_path: 'https://meet.example.com/other-class-room',
+        started_at: '2026-03-02T10:00:00.000Z',
+        app_metadata: {},
+      },
+    });
+    const scheduler = createImmediateScheduler();
+
+    const result = await createOrJoinLiveSession({
+      serviceSupabase: serviceSupabase as never,
+      actor: DEFAULT_ACTOR,
+      channelId: 'channel-1',
+      orgSlug: 'iconic-academy',
+      schedulePostJoinSideEffects: scheduler.schedule,
+    });
+    await scheduler.flush();
+
+    expect(result).toMatchObject({ sessionId: 'live-session-1', created: true });
+    expect(result.joinPath).not.toBe('https://meet.example.com/other-class-room');
+    expect(serviceSupabase.state.liveSessionRow).toMatchObject({
+      channel_id: 'channel-1',
     });
   });
 

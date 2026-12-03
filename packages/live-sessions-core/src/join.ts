@@ -346,12 +346,16 @@ function runPostJoinSideEffects(
 async function getActiveLiveSession(
   supabase: LiveSessionSupabaseClient,
   orgId: string,
+  channelId: string,
   scopeKey: string,
 ) {
+  // Always filter by channel: a session that belongs to another classroom must
+  // never be reused, even if its scope key happens to match.
   return supabase
     .from('channel_live_sessions')
     .select('*')
     .eq('org_id', orgId)
+    .eq('channel_id', channelId)
     .eq('session_scope_key', scopeKey)
     .in('status', ['starting', 'live'])
     .is('deleted_at', null)
@@ -503,7 +507,12 @@ export async function createOrJoinLiveSession(input: {
       orgId: channel.org_id,
       learningSpaceId,
     }),
-    getActiveLiveSession(input.serviceSupabase, channel.org_id, scope.scopeKey),
+    getActiveLiveSession(
+      input.serviceSupabase,
+      channel.org_id,
+      channel.id,
+      scope.scopeKey,
+    ),
   ]);
   if (activeSessionResponse.error) {
     throw new Error(activeSessionResponse.error.message);
@@ -636,6 +645,7 @@ export async function createOrJoinLiveSession(input: {
     const fallbackSessionResponse = await getActiveLiveSession(
       input.serviceSupabase,
       channel.org_id,
+      channel.id,
       scope.scopeKey,
     );
     if (fallbackSessionResponse.data) {

@@ -69,7 +69,9 @@ export async function resolveChannelLiveSessionScope(input: {
     }
 
     return {
-      scopeKey: `occurrence:${relevantOccurrence.occurrence.startAt}`,
+      // Channel-scoped: two classrooms whose occurrences start at the same
+      // instant must never resolve to the same live session (or meeting URL).
+      scopeKey: `occurrence:${input.channelId}:${relevantOccurrence.occurrence.startAt}`,
       occurrenceKey: relevantOccurrence.occurrence.startAt,
       occurrenceEndAt: relevantOccurrence.occurrence.endAt,
       occurrenceLabel: buildOccurrenceLabel(
