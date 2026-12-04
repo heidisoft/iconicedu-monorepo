@@ -301,6 +301,7 @@ jest.mock('lucide-react-native', () => {
   return {
     BookOpen: Icon,
     ChevronDown: Icon,
+    ChevronRight: Icon,
     X: Icon,
     Search: Icon,
     CalendarClock: Icon,
@@ -400,16 +401,56 @@ describe('HomeScreen', () => {
 
     fireEvent.press(screen.getByTestId('home-sessions-completed-tile'));
 
-    expect(mockRouterPush).not.toHaveBeenCalledWith('/(app)/sessions/completed');
+    expect(mockRouterPush).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('home-sessions-review-pending')).toBeNull();
   });
 
-  it('opens the completed sessions list from the tile when the flag is on', () => {
-    mockCompletedSessionsListEnabled = true;
-    const screen = render(<HomeScreen />);
+  describe('with the completed sessions list flag on', () => {
+    beforeEach(() => {
+      mockCompletedSessionsListEnabled = true;
+    });
 
-    fireEvent.press(screen.getByTestId('home-sessions-completed-tile'));
+    it('moves recently completed sessions off Home', () => {
+      const screen = render(<HomeScreen />);
 
-    expect(mockRouterPush).toHaveBeenCalledWith('/(app)/sessions/completed');
+      expect(screen.queryByText(/^completed-carousel:/)).toBeNull();
+      expect(screen.queryByText('Recently completed')).toBeNull();
+    });
+
+    it('opens the completed tab from the count', () => {
+      const screen = render(<HomeScreen />);
+
+      fireEvent.press(screen.getByTestId('home-sessions-completed-open'));
+
+      expect(mockRouterPush).toHaveBeenCalledWith('/(app)/sessions/completed');
+    });
+
+    it('opens the pending tab from the confirmation text', () => {
+      const screen = render(<HomeScreen />);
+
+      expect(screen.queryByText('Review')).toBeNull();
+      fireEvent.press(screen.getByLabelText('2 sessions need your confirmation'));
+
+      expect(mockRouterPush).toHaveBeenCalledWith({
+        pathname: '/(app)/sessions/completed',
+        params: { tab: 'pending' },
+      });
+    });
+
+    it('uses singular wording for one pending session', () => {
+      mockCompletionSummary = { completed: 3, pending: 1 };
+      const screen = render(<HomeScreen />);
+
+      expect(screen.getByLabelText('1 session needs your confirmation')).toBeTruthy();
+    });
+
+    it('shows a caught-up note instead of an action when nothing is pending', () => {
+      mockCompletionSummary = { completed: 3, pending: 0 };
+      const screen = render(<HomeScreen />);
+
+      expect(screen.queryByTestId('home-sessions-review-pending')).toBeNull();
+      expect(screen.getByText('All caught up')).toBeTruthy();
+    });
   });
 });
 
