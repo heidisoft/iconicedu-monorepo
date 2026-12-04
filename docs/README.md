@@ -77,6 +77,7 @@ Internal engineers, operators, and AI assistants.
 - [Collaborative Screen Annotations](codebase/SCREEN_ANNOTATIONS.md)
 - [Zoom Video SDK UX Parity](codebase/ZOOM_VIDEO_SDK_UX_PARITY.md)
 - [Mobile Guided Tours](codebase/MOBILE_TOURS.md)
+- [Feature Flag Inventory](codebase/FEATURE_FLAGS.md)
 - [Testing](codebase/TESTING.md)
 - [Concerns](codebase/CONCERNS.md)
 
