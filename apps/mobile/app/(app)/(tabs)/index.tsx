@@ -320,6 +320,7 @@ function makeStyles(C: AppColors) {
       fontWeight: '700',
       color: C.primary,
     },
+    metricReviewCount: { fontWeight: '800', color: C.warning },
     activityHeader: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -756,6 +757,9 @@ export default function HomeScreen() {
   const handleSessionsCompletedPress = useCallback(() => {
     router.push('/(app)/sessions/completed');
   }, [router]);
+  const handleReviewPendingPress = useCallback(() => {
+    router.push({ pathname: '/(app)/sessions/completed', params: { tab: 'pending' } });
+  }, [router]);
   const canShowFamilySwitcher =
     familySwitchOptions.length > 1 &&
     profileData?.kind &&
@@ -877,26 +881,9 @@ export default function HomeScreen() {
       </View>
     </TouchableOpacity>
   );
-  const completedTile = (
-    <TouchableOpacity
-      key="completed"
-      onLayout={(event) => {
-        completedTileX.current = event.nativeEvent.layout.x;
-      }}
-      testID="home-sessions-completed-tile"
-      accessibilityLabel={`Session completion summary. ${sessionCompletionSummary.completed} sessions completed, ${sessionCompletionSummary.pending} awaiting confirmation.`}
-      accessibilityRole={enableCompletedSessionsList ? 'button' : undefined}
-      accessibilityHint={
-        enableCompletedSessionsList ? 'Opens the completed sessions list' : undefined
-      }
-      style={[
-        s.metricCard,
-        { width: metricCardWidth, backgroundColor: colors.primarySubtle },
-      ]}
-      onPress={handleSessionsCompletedPress}
-      activeOpacity={0.85}
-      disabled={!enableCompletedSessionsList}
-    >
+  const pendingCount = sessionCompletionSummary.pending;
+  const completedTileBody = (
+    <>
       <View style={s.metricHeader}>
         <Text style={s.metricTitle}>Sessions completed</Text>
         <View style={s.metricIconWrap}>
@@ -905,14 +892,75 @@ export default function HomeScreen() {
       </View>
       <View style={s.metricBody}>
         <Text style={s.metricValue}>{sessionCompletionSummary.completed}</Text>
-        <View style={s.metricPendingRow}>
-          <Text style={s.metricLabel}>
-            <Text style={s.metricPendingCount}>{sessionCompletionSummary.pending}</Text>{' '}
-            awaiting confirmation
-          </Text>
-        </View>
       </View>
-    </TouchableOpacity>
+    </>
+  );
+  // With the completed-sessions list on, the tile is the way into it: the count
+  // opens the Completed tab, and the pending-confirmation text is its own
+  // tappable line to the Awaiting tab (replacing the old Home carousel).
+  const completedTile = enableCompletedSessionsList ? (
+    <View
+      key="completed"
+      onLayout={(event) => {
+        completedTileX.current = event.nativeEvent.layout.x;
+      }}
+      testID="home-sessions-completed-tile"
+      style={[
+        s.metricCard,
+        { width: metricCardWidth, backgroundColor: colors.primarySubtle },
+      ]}
+    >
+      <TouchableOpacity
+        testID="home-sessions-completed-open"
+        onPress={handleSessionsCompletedPress}
+        activeOpacity={0.85}
+        accessibilityRole="button"
+        accessibilityLabel={`${sessionCompletionSummary.completed} sessions completed`}
+        accessibilityHint="Opens your completed sessions"
+      >
+        {completedTileBody}
+      </TouchableOpacity>
+      {/* Sits directly under the count, like "this week" on the Upcoming tile. */}
+      {pendingCount > 0 ? (
+        <TouchableOpacity
+          testID="home-sessions-review-pending"
+          hitSlop={{ top: 8, bottom: 8 }}
+          onPress={handleReviewPendingPress}
+          activeOpacity={0.85}
+          accessibilityRole="button"
+          accessibilityLabel={`${pendingCount} ${pendingCount === 1 ? 'session needs' : 'sessions need'} your confirmation`}
+          accessibilityHint="Opens the sessions awaiting your confirmation"
+        >
+          <Text style={s.metricLabel} numberOfLines={2}>
+            <Text style={s.metricReviewCount}>{pendingCount}</Text>{' '}
+            {pendingCount === 1 ? 'session needs' : 'sessions need'} your confirmation
+          </Text>
+        </TouchableOpacity>
+      ) : (
+        <Text style={s.metricLabel}>All caught up</Text>
+      )}
+    </View>
+  ) : (
+    <View
+      key="completed"
+      onLayout={(event) => {
+        completedTileX.current = event.nativeEvent.layout.x;
+      }}
+      testID="home-sessions-completed-tile"
+      accessible
+      accessibilityLabel={`Session completion summary. ${sessionCompletionSummary.completed} sessions completed, ${pendingCount} awaiting confirmation.`}
+      style={[
+        s.metricCard,
+        { width: metricCardWidth, backgroundColor: colors.primarySubtle },
+      ]}
+    >
+      {completedTileBody}
+      <View style={s.metricPendingRow}>
+        <Text style={s.metricLabel}>
+          <Text style={s.metricPendingCount}>{pendingCount}</Text> awaiting confirmation
+        </Text>
+      </View>
+    </View>
   );
 
   return (
@@ -1151,7 +1199,7 @@ export default function HomeScreen() {
           )}
         </View>
 
-        {showRecentlyCompletedSkeleton ? (
+        {enableCompletedSessionsList ? null : showRecentlyCompletedSkeleton ? (
           <View style={{ gap: 10 }}>
             <View style={s.activityHeader}>
               <Text style={s.sectionLabel}>Recently completed</Text>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
 import type { CompletedSessionRow } from '@/lib/sessions/completed-sessions';
 
 const mockInvalidateQueries = jest.fn(() => Promise.resolve());
@@ -8,6 +8,7 @@ const mockPush = jest.fn();
 const mockFetchNextPage = jest.fn();
 const mockRefetch = jest.fn(() => Promise.resolve());
 const mockHookCalls: Array<{ tab: string; monthKey: string }> = [];
+let mockSearchParams: { tab?: string } = {};
 let mockReportsEnabled = true;
 
 let mockState: {
@@ -24,6 +25,7 @@ jest.mock('@tanstack/react-query', () => ({
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({ back: mockBack, push: mockPush }),
+  useLocalSearchParams: () => mockSearchParams,
 }));
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -113,18 +115,40 @@ jest.mock('@/components/sessions/session-completed-tile', () => ({
   SessionCompletedTile: ({
     completion,
     onCompletionSubmit,
+    onRatingSubmit,
   }: {
     completion: { id: string };
-    onCompletionSubmit: (status: 'confirmed') => void;
+    onCompletionSubmit: (status: 'confirmed' | 'disputed') => void;
+    onRatingSubmit: (result: { final: boolean }) => void;
   }) => {
-    const { Pressable, Text } = require('react-native');
+    const { Pressable, Text, View } = require('react-native');
     return (
-      <Pressable
-        accessibilityLabel={`Confirm ${completion.id}`}
-        onPress={() => onCompletionSubmit('confirmed')}
-      >
-        <Text>{`confirm-tile:${completion.id}`}</Text>
-      </Pressable>
+      <View>
+        <Pressable
+          accessibilityLabel={`Confirm ${completion.id}`}
+          onPress={() => onCompletionSubmit('confirmed')}
+        >
+          <Text>{`confirm-tile:${completion.id}`}</Text>
+        </Pressable>
+        <Pressable
+          accessibilityLabel={`Report ${completion.id}`}
+          onPress={() => onCompletionSubmit('disputed')}
+        >
+          <Text>report</Text>
+        </Pressable>
+        <Pressable
+          accessibilityLabel={`Rate ${completion.id}`}
+          onPress={() => onRatingSubmit({ final: true })}
+        >
+          <Text>rate</Text>
+        </Pressable>
+        <Pressable
+          accessibilityLabel={`Low star ${completion.id}`}
+          onPress={() => onRatingSubmit({ final: false })}
+        >
+          <Text>low-star</Text>
+        </Pressable>
+      </View>
     );
   },
 }));
@@ -167,6 +191,7 @@ function row(overrides: Partial<CompletedSessionRow> = {}): CompletedSessionRow 
 beforeEach(() => {
   jest.clearAllMocks();
   mockHookCalls.length = 0;
+  mockSearchParams = {};
   mockReportsEnabled = true;
   mockState = {
     rows: [row()],
@@ -185,6 +210,24 @@ it('lists completed sessions with the month counts on the tabs', () => {
   expect(screen.getByText('status:Confirmed')).toBeTruthy();
   expect(screen.getByText('Completed (7)')).toBeTruthy();
   expect(screen.getByText('Awaiting confirmation (2)')).toBeTruthy();
+  expect(mockHookCalls.at(-1)?.tab).toBe('completed');
+});
+
+it('opens on the awaiting tab when Home links to it', () => {
+  mockSearchParams = { tab: 'pending' };
+  const screen = render(<CompletedSessionsScreen />);
+
+  expect(mockHookCalls.at(-1)?.tab).toBe('pending');
+  expect(
+    screen.getByRole('tab', { name: 'Awaiting confirmation (2)' }).props
+      .accessibilityState,
+  ).toMatchObject({ selected: true });
+});
+
+it('falls back to the completed tab for an unknown tab param', () => {
+  mockSearchParams = { tab: 'bogus' };
+  render(<CompletedSessionsScreen />);
+
   expect(mockHookCalls.at(-1)?.tab).toBe('completed');
 });
 
@@ -214,6 +257,87 @@ it('switches to the awaiting tab and renders pending rows as confirm tiles', () 
 
   expect(mockHookCalls.at(-1)?.tab).toBe('pending');
   expect(screen.getByText('confirm-tile:pending-1')).toBeTruthy();
+});
+
+describe('after a pending session is rated', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    mockSearchParams = { tab: 'pending' };
+    mockState.rows = [
+      row({
+        id: 'pending-1',
+        awaitingConfirmation: true,
+        completion: { id: 'pending-1' } as CompletedSessionRow['completion'],
+      }),
+    ];
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('keeps the tile for the thank-you, then moves it out of Awaiting', () => {
+    const screen = render(<CompletedSessionsScreen />);
+
+    fireEvent.press(screen.getByLabelText('Confirm pending-1'));
+    fireEvent.press(screen.getByLabelText('Rate pending-1'));
+    expect(screen.getByText('confirm-tile:pending-1')).toBeTruthy();
+    expect(mockInvalidateQueries).not.toHaveBeenCalledWith({
+      queryKey: ['session-completions'],
+    });
+
+    act(() => {
+      jest.advanceTimersByTime(1400);
+    });
+
+    expect(screen.queryByText('confirm-tile:pending-1')).toBeNull();
+    expect(screen.getByText('All caught up')).toBeTruthy();
+    // Refetches both tabs and counts so it shows under Completed.
+    expect(mockInvalidateQueries).toHaveBeenCalledWith({
+      queryKey: ['session-completions'],
+    });
+  });
+
+  it('keeps the tile while a low-star comment is still being written', () => {
+    const screen = render(<CompletedSessionsScreen />);
+
+    fireEvent.press(screen.getByLabelText('Confirm pending-1'));
+    fireEvent.press(screen.getByLabelText('Low star pending-1'));
+    act(() => {
+      jest.advanceTimersByTime(5000);
+    });
+
+    expect(screen.getByText('confirm-tile:pending-1')).toBeTruthy();
+    expect(mockInvalidateQueries).not.toHaveBeenCalledWith({
+      queryKey: ['session-completions'],
+    });
+  });
+
+  it('moves a reported tile out of Awaiting after the pause', () => {
+    const screen = render(<CompletedSessionsScreen />);
+
+    fireEvent.press(screen.getByLabelText('Report pending-1'));
+    expect(screen.getByText('confirm-tile:pending-1')).toBeTruthy();
+
+    act(() => {
+      jest.advanceTimersByTime(1400);
+    });
+
+    expect(screen.queryByText('confirm-tile:pending-1')).toBeNull();
+    expect(mockInvalidateQueries).toHaveBeenCalledWith({
+      queryKey: ['session-completions'],
+    });
+  });
+
+  it('does not move a tile that was only confirmed', () => {
+    const screen = render(<CompletedSessionsScreen />);
+
+    fireEvent.press(screen.getByLabelText('Confirm pending-1'));
+    act(() => {
+      jest.advanceTimersByTime(5000);
+    });
+
+    expect(screen.getByText('confirm-tile:pending-1')).toBeTruthy();
+  });
 });
 
 it('refreshes counts right after a confirm and everything else on the next tab change', () => {

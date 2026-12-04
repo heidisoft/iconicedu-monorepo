@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import type { RatingSubmitResult } from '@/components/activity/activity-feedback-request';
 import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Check, CheckCircle2, Flag } from 'lucide-react-native';
 import type { ActivityFeedLeafItemVM } from '@iconicedu/shared-types';
@@ -90,7 +91,7 @@ type Props = {
   colors: AppColors;
   currentProfileId?: string | null;
   onCompletionSubmit?: (status: 'confirmed' | 'disputed') => void;
-  onRatingSubmit?: () => void;
+  onRatingSubmit?: (result: RatingSubmitResult) => void;
   /**
    * When true, drops the left indent kept for aligning under an avatar in the
    * notification feed — the card keeps its own border/background (matching

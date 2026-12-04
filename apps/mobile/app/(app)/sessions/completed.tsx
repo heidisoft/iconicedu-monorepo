@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { CalendarCheck, ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { CompletedSessionRow } from '@/components/sessions/completed-session-row';
@@ -116,13 +116,25 @@ const TABS: Array<{ key: CompletedSessionsTab; label: string }> = [
   { key: 'pending', label: 'Awaiting confirmation' },
 ];
 
+// How long a just-rated or just-reported tile keeps its confirmation on screen before it leaves
+// the Awaiting tab — same pause as the Home carousel used.
+const RATED_MOVE_DELAY_MS = 1400;
+
+// Home deep-links straight to a tab (e.g. "Review" opens the pending tab);
+// anything missing or unrecognised falls back to Completed.
+function parseInitialTab(value: string | string[] | undefined): CompletedSessionsTab {
+  const raw = Array.isArray(value) ? value[0] : value;
+  return raw === 'pending' ? 'pending' : 'completed';
+}
+
 export default function CompletedSessionsScreen() {
   const router = useRouter();
+  const { tab: tabParam } = useLocalSearchParams<{ tab?: string | string[] }>();
   const queryClient = useQueryClient();
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
 
-  const [tab, setTab] = useState<CompletedSessionsTab>('completed');
+  const [tab, setTab] = useState<CompletedSessionsTab>(() => parseInitialTab(tabParam));
   const [monthOffset, setMonthOffset] = useState(0);
   const month = useMemo(() => monthRange(monthOffset), [monthOffset]);
   const [refreshing, setRefreshing] = useState(false);
@@ -161,6 +173,37 @@ export default function CompletedSessionsScreen() {
     dirtyRef.current = true;
     void queryClient.invalidateQueries({ queryKey: ['session-completions', 'summary'] });
   }, [queryClient]);
+
+  // Submitting a rating (or a report) finishes a pending session: after the
+  // thank-you / reported pause, drop its tile from the Awaiting tab and refetch so
+  // it lands in the right list (and both tab counts move) without waiting for the
+  // viewer to switch tabs.
+  const [settledIds, setSettledIds] = useState<ReadonlySet<string>>(new Set());
+  const settleTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  useEffect(() => {
+    const timers = settleTimers.current;
+    return () => timers.forEach(clearTimeout);
+  }, []);
+  const handleSettled = useCallback(
+    (rowId: string) => {
+      handleCompletionChanged();
+      if (settleTimers.current.has(rowId)) return;
+      settleTimers.current.set(
+        rowId,
+        setTimeout(() => {
+          settleTimers.current.delete(rowId);
+          setSettledIds((ids) => new Set(ids).add(rowId));
+          dirtyRef.current = true;
+          flushIfDirty();
+        }, RATED_MOVE_DELAY_MS),
+      );
+    },
+    [flushIfDirty, handleCompletionChanged],
+  );
+  const visibleRows = useMemo(
+    () => (tab === 'pending' ? rows.filter((row) => !settledIds.has(row.id)) : rows),
+    [rows, settledIds, tab],
+  );
 
   const handleReported = useCallback((completionId: string) => {
     setReportedIds((ids) => new Set(ids).add(completionId));
@@ -209,8 +252,15 @@ export default function CompletedSessionsScreen() {
         <SessionCompletedTile
           completion={item.completion}
           colors={colors}
-          onCompletionSubmit={handleCompletionChanged}
-          onRatingSubmit={handleCompletionChanged}
+          onCompletionSubmit={(status) =>
+            // A report (dispute) resolves the session too — it leaves Awaiting.
+            status === 'disputed' ? handleSettled(item.id) : handleCompletionChanged()
+          }
+          onRatingSubmit={({ final }) =>
+            // A low-star tap saves the rating but opens the comment box — only
+            // move the tile once the feedback is actually submitted.
+            final ? handleSettled(item.id) : handleCompletionChanged()
+          }
         />
       ) : (
         <CompletedSessionRow
@@ -223,7 +273,14 @@ export default function CompletedSessionsScreen() {
           onOpenClassroom={handleOpenClassroom}
         />
       ),
-    [colors, handleCompletionChanged, handleOpenClassroom, reportedIds, reportsEnabled],
+    [
+      colors,
+      handleCompletionChanged,
+      handleOpenClassroom,
+      handleSettled,
+      reportedIds,
+      reportsEnabled,
+    ],
   );
 
   let content: React.ReactNode;
@@ -233,7 +290,7 @@ export default function CompletedSessionsScreen() {
         <ActivityIndicator size="large" color={colors.teal} />
       </View>
     );
-  } else if (isError && rows.length === 0) {
+  } else if (isError && visibleRows.length === 0) {
     content = (
       <View style={s.centered}>
         <Text style={s.errorText}>{"We couldn't load these sessions."}</Text>
@@ -250,10 +307,13 @@ export default function CompletedSessionsScreen() {
     content = (
       <FlatList
         testID="completed-sessions-list"
-        data={rows}
+        data={visibleRows}
         keyExtractor={(item) => item.id}
         renderItem={renderItem}
-        contentContainerStyle={[s.listContent, rows.length === 0 && s.listContentEmpty]}
+        contentContainerStyle={[
+          s.listContent,
+          visibleRows.length === 0 && s.listContentEmpty,
+        ]}
         onEndReached={fetchNextPage}
         onEndReachedThreshold={0.5}
         refreshControl={

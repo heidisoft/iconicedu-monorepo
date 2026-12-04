@@ -266,7 +266,10 @@ export function SessionCompletedCarousel({
                     if (status === 'disputed') scheduleRemove(item.id);
                     else scheduleSendToBack(item.id);
                   }}
-                  onRatingSubmit={() => scheduleRemove(item.id)}
+                  onRatingSubmit={({ final }) => {
+                    // A low-star tap opens the comment box; wait for its submit.
+                    if (final) scheduleRemove(item.id);
+                  }}
                   onDismiss={() => dismiss(item)}
                 />
               ) : (

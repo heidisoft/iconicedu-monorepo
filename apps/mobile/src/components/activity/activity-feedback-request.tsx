@@ -26,11 +26,19 @@ const AUTO_DISMISS_MS = 5_000;
 
 type CompletionStatus = 'pending' | 'confirmed' | 'disputed' | 'auto_confirmed';
 
+export type RatingSubmitResult = { final: boolean };
+
 type ActivityFeedbackRequestProps = {
   activity: ActivityFeedLeafItemVM;
   colors: AppColors;
   currentProfileId?: string | null;
-  onRatingSubmit?: () => void;
+  /**
+   * Fires after each successful save. `final` is false while the low-rating
+   * comment box is still open (the star tap saved the rating, the viewer may
+   * still type a comment) and for comment autosaves; true for a 5-star tap or
+   * an explicit "Submit feedback".
+   */
+  onRatingSubmit?: (result: RatingSubmitResult) => void;
   /**
    * Standalone tile (the feed's `session.feedback_request.sent` row) auto-hides
    * itself after AUTO_DISMISS_MS when untouched. The copy embedded in
@@ -283,7 +291,11 @@ export function ActivityFeedbackRequest({
     async (
       nextRating: number,
       nextComment?: string,
-      options?: { keepCommentOpen?: boolean; savingComment?: boolean },
+      options?: {
+        keepCommentOpen?: boolean;
+        savingComment?: boolean;
+        final?: boolean;
+      },
     ) => {
       if (!canSubmit || nextRating < 1 || nextRating > 5) {
         return;
@@ -327,7 +339,7 @@ export function ActivityFeedbackRequest({
             setShowConfirmation(true);
           }, CONFIRMATION_REVEAL_DELAY_MS);
         }
-        onRatingSubmit?.();
+        onRatingSubmit?.({ final: options?.final ?? false });
       } catch (submitError) {
         setError(
           submitError instanceof Error
@@ -357,6 +369,8 @@ export function ActivityFeedbackRequest({
       value < 5 ? (normalizedDraftComment ?? undefined) : undefined,
       {
         keepCommentOpen: value < 5,
+        // Below 5 the comment box opens — not finished until it is submitted.
+        final: value === 5,
       },
     );
   };
@@ -373,12 +387,13 @@ export function ActivityFeedbackRequest({
     }
 
     if (hasPendingCommentChanges || !submittedAt) {
-      await submitFeedback(rating, normalizedDraftComment ?? undefined);
+      await submitFeedback(rating, normalizedDraftComment ?? undefined, { final: true });
       return;
     }
 
     setIsEditing(false);
     setIsCommentOpen(false);
+    onRatingSubmit?.({ final: true });
   };
 
   useEffect(() => {

@@ -1,4 +1,5 @@
 import React from 'react';
+import type { RatingSubmitResult } from '@/components/activity/activity-feedback-request';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Clock3, X } from 'lucide-react-native';
 import type {
@@ -88,7 +89,7 @@ type Props = {
   completion: SessionCompletionVM;
   colors: AppColors;
   onCompletionSubmit?: (status: 'confirmed' | 'disputed') => void;
-  onRatingSubmit?: () => void;
+  onRatingSubmit?: (result: RatingSubmitResult) => void;
   /** When provided, renders a close (×) control that removes this tile from the stack. */
   onDismiss?: () => void;
 };
