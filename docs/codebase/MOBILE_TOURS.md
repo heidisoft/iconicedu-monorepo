@@ -79,20 +79,26 @@ Push permission is not requested by the tours: the Notifications screen already 
 
 The classroom screen (`app/(app)/spaces/[channelId].tsx`) calls `useScreenTour('classroom', …)`: the first time someone opens any classroom, once it has loaded, the role's classroom tour starts. Opening the screen with `tour=replay` replays it.
 
+- **Steps (parents, students, tutors):** welcome → audience picker → paperclip → the newest message (press and hold to reply, react, copy or save) → Sessions tab → going live → "more" menu (members, files, saved messages) → after-class card. **Staff:** welcome → Sessions → going live → "more" → closing card. Each role has its own wording.
+- **Audience picker:** only exists with `enable-channel-communications` on (and never in support channels), so the step is skipped otherwise.
+- **Message step:** the classroom screen wraps its message list in `TourMessageTargetProvider` with the newest message's id; whichever row renders it (`MessageItem` or the feed theme's post) registers `classroom.message` through `useTourMessageAnchor`. The newest message sits just above the composer, so it is always on screen. With no messages yet, the step is skipped.
+- **More:** the ⋮ button is hidden for read-only staff, so their step is skipped.
 - **Going live:** the Join button only exists near class time, so that step lists `classroom.join`, then `classroom.next-class`, then `classroom.tab.sessions`, and spotlights the first one on screen.
 - **After class:** the closing cards describe the completion check-in, which the API sends to every participant (tutors, students and staff individually; parents batched).
 
 | Anchor                   | Element                                                                      |
 | ------------------------ | ---------------------------------------------------------------------------- |
-| `classroom.tab.messages` | Classroom Messages tab                                                       |
 | `classroom.tab.sessions` | Classroom Sessions tab                                                       |
 | `classroom.join`         | Join button in `ClassroomHeroHeader` or `ConversationHeader` (`tourAnchors`) |
 | `classroom.next-class`   | Next-class chip in `ClassroomHeroHeader` (`tourAnchors`)                     |
-| `classroom.attach`       | Paperclip in `MessageInput` (`attachTourAnchor`)                             |
+| `classroom.attach`       | Paperclip in `MessageInput` (`tourAnchors`)                                  |
+| `classroom.audience`     | Audience picker avatar in `MessageInput` (`tourAnchors`)                     |
+| `classroom.message`      | The newest message row (`TourMessageTargetProvider`)                         |
+| `classroom.more`         | ⋮ button in `ClassroomHeroHeader` or `ConversationHeader` (`tourAnchors`)    |
 
 ### Shared Components
 
-Headers and the message box are used by DMs and channels too. Screens deeper in a stack stay laid out under the top screen, so an anchor registered there could be measured "on screen" while hidden. Shared components therefore register their anchors only when the screen opts in (`tourAnchors`, `attachTourAnchor`); `useTourAnchor(null)` registers nothing. When the same id is registered more than once, the newest registration (the topmost screen) is tried first.
+Headers and the message box are used by DMs and channels too. Screens deeper in a stack stay laid out under the top screen, so an anchor registered there could be measured "on screen" while hidden. Shared components therefore register their anchors only when the screen opts in (`tourAnchors` on the headers and `MessageInput`, `TourMessageTargetProvider` for message rows); `useTourAnchor(null)` registers nothing. When the same id is registered more than once, the newest registration (the topmost screen) is tried first.
 
 ## Starting And Replaying
 

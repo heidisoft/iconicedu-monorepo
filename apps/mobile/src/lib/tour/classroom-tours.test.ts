@@ -53,3 +53,40 @@ it('only shows the composer step to roles that post in classrooms', () => {
   expect(hasAttach('educator')).toBe(true);
   expect(hasAttach('staff')).toBe(false);
 });
+
+it('walks posting roles through the composer, a message, Sessions, Join, then More', () => {
+  for (const role of ['guardian', 'child', 'educator'] as const) {
+    expect(CLASSROOM_TOURS[role].steps.map((step) => step.id)).toEqual([
+      'welcome',
+      'audience',
+      'attach',
+      'message',
+      'sessions',
+      'going-live',
+      'more',
+      'after-class',
+    ]);
+  }
+});
+
+it('shows staff the read-only parts: Sessions, Join and More', () => {
+  expect(CLASSROOM_TOURS.staff.steps.map((step) => step.id)).toEqual([
+    'welcome',
+    'sessions',
+    'going-live',
+    'more',
+    'done',
+  ]);
+});
+
+it('gives every role its own wording for each shared step', () => {
+  const stepIds = new Set(
+    TOUR_ROLES.flatMap((role) => CLASSROOM_TOURS[role].steps.map((step) => step.id)),
+  );
+  for (const id of stepIds) {
+    const bodies = TOUR_ROLES.map(
+      (role) => CLASSROOM_TOURS[role].steps.find((step) => step.id === id)?.body,
+    ).filter(Boolean);
+    expect(new Set(bodies).size).toBe(bodies.length);
+  }
+});

@@ -184,6 +184,7 @@ export function ClassroomHeroHeader({
   const nextClassTourAnchor = useTourAnchor(
     tourAnchors ? TOUR_ANCHORS.classroomNextClass : null,
   );
+  const moreTourAnchor = useTourAnchor(tourAnchors ? TOUR_ANCHORS.classroomMore : null);
   const insets = useSafeAreaInsets();
   const tint = useMemo(
     () => classroomHeaderTint(themeKey, { isDark, pageBg: colors.pageBg }),
@@ -551,6 +552,7 @@ export function ClassroomHeroHeader({
           ) : null}
           {!isReadOnly && onMore ? (
             <TouchableOpacity
+              {...moreTourAnchor}
               style={[styles.roundBtn, { backgroundColor: tint.control }]}
               onPress={onMore}
               hitSlop={8}

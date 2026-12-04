@@ -181,8 +181,8 @@ type MessageInputProps = {
   enableMentions?: boolean;
   /** Channel/DM participants eligible to be @mentioned (current user already excluded). */
   mentionCandidates?: MentionCandidate[];
-  /** Registers the attachment button as a classroom tour target (classroom screen only). */
-  attachTourAnchor?: boolean;
+  /** Registers the audience picker and attachment button as classroom tour targets (classroom screen only). */
+  tourAnchors?: boolean;
 
   // ── Send-failure recovery (capability #2) — gate with enableMessageSendReliability ──
   /** When true, onSend receives a fresh clientMessageId in `meta` on every attempt. */
@@ -602,10 +602,11 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   enableSendReliability = false,
   audienceParticipants = [],
   currentProfileKind,
-  attachTourAnchor = false,
+  tourAnchors = false,
 }) => {
-  const attachAnchor = useTourAnchor(
-    attachTourAnchor ? TOUR_ANCHORS.classroomAttach : null,
+  const attachAnchor = useTourAnchor(tourAnchors ? TOUR_ANCHORS.classroomAttach : null);
+  const audienceAnchor = useTourAnchor(
+    tourAnchors ? TOUR_ANCHORS.classroomAudience : null,
   );
   const [text, setText] = useState('');
   const [audienceProfileIds, setAudienceProfileIds] = useState<string[]>([]);
@@ -1553,6 +1554,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
         {/* Audience avatar — who can see this message; opens the audience list */}
         {showAudienceAvatar ? (
           <TouchableOpacity
+            {...audienceAnchor}
             onPress={() => setAudienceExpanded(true)}
             disabled={disabled}
             activeOpacity={0.7}

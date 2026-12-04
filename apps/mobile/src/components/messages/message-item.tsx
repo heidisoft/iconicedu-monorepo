@@ -110,6 +110,7 @@ import type { AttachmentPayload } from './attachment-sheet';
 import { isOutsideMessageAudience } from '@iconicedu/utils';
 
 import { AvatarImage } from '@/components/profile/avatar-image';
+import { useTourMessageAnchor } from '@/components/tour/tour-message-target';
 const CHANNEL_FILES_BUCKET = 'channel-files';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -2542,6 +2543,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   threadReveal = null,
   onThreadExpandedChange,
 }) => {
+  const tourMessageAnchor = useTourMessageAnchor(message.ids.id);
   const { markThreadRead } = useMarkRead({
     orgId: message.ids.orgId,
     profileId: currentProfileId ?? '',
@@ -3574,6 +3576,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   if (isCard) {
     return (
       <Pressable
+        {...tourMessageAnchor}
         onLongPress={() => onLongPress?.(message)}
         delayLongPress={350}
         style={[
@@ -3726,6 +3729,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   return (
     <>
       <Pressable
+        {...tourMessageAnchor}
         onLongPress={() => onLongPress?.(message)}
         delayLongPress={350}
         style={[
