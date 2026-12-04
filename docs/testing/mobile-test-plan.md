@@ -294,6 +294,35 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 - [ ] The top of the history, the empty state, the loading state and the Upcoming/Past sub-tabs start below the header, not under it
 - [ ] With the flag off, the classroom keeps the compact header
 
+### 9.2 Screen Tours (`enable-mobile-app-tour` on)
+
+Test once per role (parent, student, tutor, staff) on a fresh install or after clearing app data. Each tour appears about a second after first landing on its screen, and never again.
+
+- [ ] Home: the overview row (upcoming and completed tiles together) → Messages tab → Notifications tab → Account tab → (parent with a linked child) the switch-account button → Support. When parent tiles lead the row, it scrolls to the session tiles before they are highlighted; on tablets the tab steps highlight the side rail
+- [ ] Messages: All filter → Direct Messages filter → Classrooms filter, with role-specific text (parent, student, tutor, staff) → the first conversation (swipe left for more options, right for read or unread) → Mark all read. With no conversations, the swipe step is skipped
+- [ ] Notifications: All tab → Classes tab → Payment tab → System tab → the first notification → Mark all read; with no notifications, the notification step is skipped
+- [ ] Account: Personal card → Help → "Show me around the app" (scrolls into view); the "HELP" heading is fully visible above its card
+- [ ] Account (parent with a linked child): Switch to child account → Personal card (Profile and Location) → Family card (scrolls into view) → Help. Without a linked child, the switch step is skipped
+- [ ] Each step dims everything except its control, with a light ring around it; the card sits on the side with more room
+- [ ] Back returns to the previous shown step; Skip tour ends it; Done on the last card ends it; relaunching does not repeat it
+- [ ] Account → Help → "Show me around the app" opens a sheet: Your home screen, Messages, Notifications, Your account, Classrooms (hidden with no classrooms), each with a one-line description; picking one closes the sheet, then Home, Messages and Notifications switch to their tab and replay, Your account replays in place, Classrooms opens a classroom and replays
+- [ ] "View as" a child: no tours and no Help section; signing in as that child shows the student tours
+- [ ] Tablet (side rail) and Android 3-button / gesture navigation: rings line up
+- [ ] VoiceOver / TalkBack or Reduce Motion on: each tour appears as a list sheet with "Got it" instead of the spotlight
+- [ ] A tour never appears on top of What's New, the update banner or a push sheet (including the Notifications push nudge); whichever is showing finishes first
+- [ ] With the flag off: no tours and no Help section
+
+### 9.3 Classroom Tour (`enable-mobile-app-tour` on)
+
+Test once per role (parent, student, tutor, staff).
+
+- [ ] Opening any classroom for the first time starts the tour once; later visits do not
+- [ ] Steps: welcome card → Messages tab → paperclip → Sessions tab → going live → after-class card (staff: welcome → Sessions → going live → closing card)
+- [ ] Going live highlights Join when a live session is ready; otherwise the "Next" chip (hero header on) or the Sessions tab
+- [ ] Opening the classroom on the Sessions tab skips the paperclip step
+- [ ] Opening a DM or channel never shows the classroom tour, and a DM underneath the classroom is never highlighted
+- [ ] With the classroom hero header flag on and off, the Join and tab highlights line up
+
 ---
 
 ## 10. Family / Parental Controls

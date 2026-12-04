@@ -14,6 +14,9 @@ import { useSupervisedDirectMessages } from '@/hooks/use-supervised-direct-messa
 import { useUnreadSync } from '@/hooks/use-unread-sync';
 import { useFamilyView } from '@/providers/family-view-provider';
 import { useAfterInteractions } from '@/hooks/use-after-interactions';
+import { TourAnchorView } from '@/components/tour/tour-anchor-view';
+import { useTourAnchor } from '@/components/tour/use-tour-anchor';
+import { TOUR_ANCHORS, type TourAnchorId } from '@/lib/tour/tour-anchors';
 
 // Fixed height for the icon + label content area.
 const TAB_CONTENT_HEIGHT = 57;
@@ -32,6 +35,48 @@ const VISIBLE_TABS = [
   { name: 'inbox', title: 'Notifications', Icon: Bell },
   { name: 'account', title: 'Account', Icon: User },
 ] as const;
+
+// Tab buttons the Home tour points at. Home itself is not a target: the tour
+// already runs on it.
+const TAB_TOUR_ANCHORS: Partial<
+  Record<(typeof VISIBLE_TABS)[number]['name'], TourAnchorId>
+> = {
+  messages: TOUR_ANCHORS.homeMessagesTab,
+  inbox: TOUR_ANCHORS.homeNotificationsTab,
+  account: TOUR_ANCHORS.homeAccountTab,
+};
+
+/**
+ * A tab icon that also marks its tab as a tour target. The navigator's own
+ * button stays in charge of layout and press feedback; the anchor is an
+ * invisible box laid over the icon and its label so the spotlight frames both.
+ */
+function TourTabIcon({
+  Icon,
+  color,
+  anchor,
+}: {
+  Icon: (typeof VISIBLE_TABS)[number]['Icon'];
+  color: string;
+  anchor: TourAnchorId;
+}) {
+  const tourAnchor = useTourAnchor(anchor);
+  return (
+    <View>
+      <Icon size={22} color={color} />
+      <View {...tourAnchor} pointerEvents="none" style={TAB_TOUR_ANCHOR_BOX} />
+    </View>
+  );
+}
+
+// Reaches from just above the icon down over the label beneath it.
+const TAB_TOUR_ANCHOR_BOX = {
+  position: 'absolute',
+  top: -4,
+  bottom: -20,
+  left: -34,
+  right: -34,
+} as const;
 
 type SideRailProps = {
   state: { routes: Array<{ name: string; key: string }>; index: number };
@@ -65,8 +110,9 @@ function SideRail({ state, navigation, inboxUnreadCount }: SideRailProps) {
         if (routeIndex === -1) return null;
         const isFocused = state.index === routeIndex;
         const color = isFocused ? colors.tabActive : colors.tabInactive;
+        const tourAnchor = TAB_TOUR_ANCHORS[name];
 
-        return (
+        const button = (
           <TouchableOpacity
             key={name}
             onPress={() => navigation.navigate(name)}
@@ -112,6 +158,13 @@ function SideRail({ state, navigation, inboxUnreadCount }: SideRailProps) {
               ) : null}
             </View>
           </TouchableOpacity>
+        );
+        return tourAnchor ? (
+          <TourAnchorView key={name} id={tourAnchor}>
+            {button}
+          </TourAnchorView>
+        ) : (
+          button
         );
       })}
     </View>
@@ -241,7 +294,13 @@ export default function TabsLayout() {
         name="messages"
         options={{
           title: 'Messages',
-          tabBarIcon: ({ color }) => <MessageCircle size={22} color={color} />,
+          tabBarIcon: ({ color }) => (
+            <TourTabIcon
+              Icon={MessageCircle}
+              color={color}
+              anchor={TOUR_ANCHORS.homeMessagesTab}
+            />
+          ),
           tabBarBadge:
             messagesUnreadCount > 0
               ? messagesUnreadCount > 99
@@ -260,7 +319,13 @@ export default function TabsLayout() {
         name="inbox"
         options={{
           title: 'Notifications',
-          tabBarIcon: ({ color }) => <Bell size={22} color={color} />,
+          tabBarIcon: ({ color }) => (
+            <TourTabIcon
+              Icon={Bell}
+              color={color}
+              anchor={TOUR_ANCHORS.homeNotificationsTab}
+            />
+          ),
           tabBarBadge:
             inboxUnreadCount > 0
               ? inboxUnreadCount > 99
@@ -279,7 +344,9 @@ export default function TabsLayout() {
         name="account"
         options={{
           title: 'Account',
-          tabBarIcon: ({ color }) => <User size={22} color={color} />,
+          tabBarIcon: ({ color }) => (
+            <TourTabIcon Icon={User} color={color} anchor={TOUR_ANCHORS.homeAccountTab} />
+          ),
         }}
       />
     </Tabs>

@@ -32,6 +32,11 @@ import { useInboxAutoRead } from '@/hooks/use-inbox-auto-read';
 import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
 import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import { PushNudgeSheet } from '@/components/notifications/push-nudge-sheet';
+import { TourAnchorView } from '@/components/tour/tour-anchor-view';
+import { useTourAnchor } from '@/components/tour/use-tour-anchor';
+import { useScreenTour } from '@/components/tour/use-screen-tour';
+import { TOUR_ANCHORS } from '@/lib/tour/tour-anchors';
+import { useIsFocused } from '@react-navigation/native';
 
 // ---------------------------------------------------------------------------
 // Styles
@@ -383,12 +388,25 @@ export default function InboxScreen() {
     return () => clearTimeout(timer);
   }, [activeTab, feedLoading, filteredSections, targetActivityId]);
 
+  // ── Notifications tour (enable-mobile-app-tour) ──
+  const isFocused = useIsFocused();
+  const tabTourAnchors: Record<InboxTabKeyVM, ReturnType<typeof useTourAnchor>> = {
+    all: useTourAnchor(TOUR_ANCHORS.inboxTabAll),
+    classes: useTourAnchor(TOUR_ANCHORS.inboxTabClasses),
+    payment: useTourAnchor(TOUR_ANCHORS.inboxTabPayment),
+    system: useTourAnchor(TOUR_ANCHORS.inboxTabSystem),
+  };
+  const markAllReadTourAnchor = useTourAnchor(TOUR_ANCHORS.inboxMarkAllRead);
+  useScreenTour('notifications', { ready: isFocused && !feedLoading });
+  const firstSection = filteredSections[0];
+
   return (
     <SafeAreaView style={s.safe} edges={['top']}>
       {/* Header */}
       <View style={s.header}>
         <Text style={s.title}>Notifications</Text>
         <TouchableOpacity
+          {...markAllReadTourAnchor}
           style={[
             s.markAllBtn,
             unreadIdsForActiveTab.length === 0 && s.markAllBtnDisabled,
@@ -410,6 +428,7 @@ export default function InboxScreen() {
           return (
             <TouchableOpacity
               key={tab.key}
+              {...tabTourAnchors[tab.key]}
               style={[s.tab, isActive && s.tabActive]}
               onPress={() => setActiveTab(tab.key)}
             >
@@ -467,20 +486,28 @@ export default function InboxScreen() {
               </Text>
             </View>
           )}
-          renderItem={({ item }) => (
-            <ActivityItem
-              item={item}
-              colors={colors}
-              isDark={isDark}
-              s={activityS}
-              onMarkRead={onMarkRead}
-              expandedIds={expandedIds}
-              onToggle={onToggle}
-              onActionPress={handleActivityAction}
-              viewerTimezone={profile?.timezone ?? null}
-              currentProfileId={profile?.id ?? null}
-            />
-          )}
+          renderItem={({ item, index, section }) => {
+            const row = (
+              <ActivityItem
+                item={item}
+                colors={colors}
+                isDark={isDark}
+                s={activityS}
+                onMarkRead={onMarkRead}
+                expandedIds={expandedIds}
+                onToggle={onToggle}
+                onActionPress={handleActivityAction}
+                viewerTimezone={profile?.timezone ?? null}
+                currentProfileId={profile?.id ?? null}
+              />
+            );
+            // The first notification is the tour's "tap to open" example.
+            return section === firstSection && index === 0 ? (
+              <TourAnchorView id={TOUR_ANCHORS.inboxFirstItem}>{row}</TourAnchorView>
+            ) : (
+              row
+            );
+          }}
           ItemSeparatorComponent={() => <View style={activityS.separator} />}
         />
       )}

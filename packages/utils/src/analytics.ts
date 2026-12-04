@@ -132,6 +132,12 @@ export const AnalyticsEvent = {
   FAMILY_INVITE_SENT: 'family invite sent',
   FAMILY_LINK_ACCEPTED: 'family link accepted',
   ADMIN_ACTION_PERFORMED: 'admin action performed',
+
+  // ── Guided Tours (mobile) ─────────────────────────────────────────────────
+  TOUR_STARTED: 'tour started',
+  TOUR_STEP_VIEWED: 'tour step viewed',
+  TOUR_COMPLETED: 'tour completed',
+  TOUR_SKIPPED: 'tour skipped',
 } as const;
 
 export type AnalyticsEventName = (typeof AnalyticsEvent)[keyof typeof AnalyticsEvent];

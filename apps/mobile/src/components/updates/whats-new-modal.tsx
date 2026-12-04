@@ -2,6 +2,7 @@ import React from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '@/providers/theme-provider';
+import { PRESENTATION_PRIORITY, usePresentationSlot } from '@/lib/presentation-slot';
 import type { ReleaseNotes } from '@/lib/release-notes';
 
 type WhatsNewModalProps = {
@@ -12,10 +13,15 @@ type WhatsNewModalProps = {
 
 export function WhatsNewModal({ visible, releaseNotes, onDismiss }: WhatsNewModalProps) {
   const { colors } = useTheme();
+  const hasSlot = usePresentationSlot(
+    'whats-new',
+    PRESENTATION_PRIORITY.whatsNew,
+    visible,
+  );
 
   return (
     <Modal
-      visible={visible}
+      visible={hasSlot}
       transparent
       animationType="fade"
       onRequestClose={onDismiss}

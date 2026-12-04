@@ -2,6 +2,14 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 const mockPush = jest.fn();
+const mockNavigate = jest.fn();
+const mockRunReplay = jest.fn();
+let mockTourReplays: Array<{
+  kind: string;
+  label: string;
+  description: string;
+  run: () => void;
+}> = [];
 const mockSignOut = jest.fn();
 const mockSwitchFamilyView = jest.fn();
 
@@ -30,8 +38,16 @@ jest.mock('expo-updates', () => ({
 jest.mock('expo-router', () => ({
   useRouter: () => ({
     push: mockPush,
+    navigate: mockNavigate,
   }),
 }));
+
+jest.mock('@/components/tour/use-screen-tour', () => ({
+  useScreenTour: () => {},
+  useTourReplays: () => mockTourReplays,
+}));
+
+jest.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
 
 jest.mock('@/providers/auth-provider', () => ({
   useAuth: () => ({
@@ -164,6 +180,11 @@ jest.mock('lucide-react-native', () => {
     LogOut: Icon,
     ArrowRightLeft: Icon,
     Check: Icon,
+    ChevronRight: Icon,
+    Compass: Icon,
+    GraduationCap: Icon,
+    Home: Icon,
+    MessageCircle: Icon,
   };
 });
 
@@ -172,6 +193,7 @@ import AccountScreen from './account';
 describe('AccountScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockTourReplays = [];
   });
 
   it('renders the family switch row above personal and opens the same switch drawer as home', () => {
@@ -199,5 +221,43 @@ describe('AccountScreen', () => {
     fireEvent.press(screen.getByText('Privacy & Data'));
 
     expect(mockPush).toHaveBeenCalledWith('/(app)/settings/privacy-data');
+  });
+
+  it('hides Help when no tour applies', () => {
+    render(<AccountScreen />);
+    expect(screen.queryByText('Show me around the app')).toBeNull();
+  });
+
+  it('opens the guides from one row and starts the chosen one after the sheet closes', () => {
+    mockTourReplays = [
+      ['home', 'Your home screen', 'Upcoming and completed classes, and getting help'],
+      ['messages', 'Messages', 'Chatting with your tutor and classes'],
+      ['notifications', 'Notifications', 'Opening updates and sorting them by type'],
+      ['account', 'Your account', 'Updating your profile and finding these guides again'],
+      ['classroom', 'Classrooms', 'Chatting, sharing files and joining a live class'],
+    ].map(([kind, label, description]) => ({
+      kind,
+      label,
+      description,
+      run: () => mockRunReplay(label),
+    }));
+    render(<AccountScreen />);
+
+    expect(screen.getByText('Help')).toBeTruthy();
+    expect(screen.queryByText('Your home screen')).toBeNull();
+
+    fireEvent.press(screen.getByText('Show me around the app'));
+    expect(
+      screen.getByText('Pick a part of the app for a quick guided tour.'),
+    ).toBeTruthy();
+    expect(screen.getByText('Your home screen')).toBeTruthy();
+    expect(
+      screen.getByText('Chatting, sharing files and joining a live class'),
+    ).toBeTruthy();
+
+    fireEvent.press(screen.getByLabelText(/^Classrooms\./));
+    expect(screen.queryByText('Your home screen')).toBeNull();
+    expect(mockRunReplay).toHaveBeenCalledWith('Classrooms');
+    expect(mockRunReplay).toHaveBeenCalledTimes(1);
   });
 });

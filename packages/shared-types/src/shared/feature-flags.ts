@@ -20,6 +20,7 @@ export const platformFeatureFlagKeys = {
   enableThreadReplyFocus: 'enable-thread-reply-focus',
   enableMobileClassroomHeroHeader: 'enable-mobile-classroom-hero-header',
   enableMobileInstantSend: 'enable-mobile-instant-send',
+  enableMobileAppTour: 'enable-mobile-app-tour',
   mobileMinAppVersion: 'mobile-min-app-version',
 } as const;
 

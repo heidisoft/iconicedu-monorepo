@@ -64,6 +64,10 @@ import type { AppColors } from '@/lib/theme';
 import { profileAvatarColors } from '@/lib/profile-avatar-colors';
 
 import { AvatarImage } from '@/components/profile/avatar-image';
+import { useTourAnchor } from '@/components/tour/use-tour-anchor';
+import { useScreenTour } from '@/components/tour/use-screen-tour';
+import { TourAnchorView } from '@/components/tour/tour-anchor-view';
+import { TOUR_ANCHORS } from '@/lib/tour/tour-anchors';
 // ---------------------------------------------------------------------------
 // Avatar color helpers — ui_theme_key → hex, fallback to seed palette
 // ---------------------------------------------------------------------------
@@ -815,6 +819,26 @@ export default function HomeScreen() {
     [orgId, queryClient, router],
   );
 
+  // ── Home tour (enable-mobile-app-tour) ──
+  // One step spotlights the whole overview row. Parent promotions come first
+  // in the row, so the reveal scrolls to whichever session tile sits first.
+  const overviewRowRef = useRef<ScrollView>(null);
+  const upcomingTileX = useRef(0);
+  const completedTileX = useRef(0);
+  const overviewTourAnchor = useTourAnchor(TOUR_ANCHORS.homeOverview, {
+    reveal: () => {
+      const firstSessionTileX = Math.min(upcomingTileX.current, completedTileX.current);
+      overviewRowRef.current?.scrollTo({
+        x: Math.max(0, firstSessionTileX - 20),
+        animated: false,
+      });
+    },
+  });
+  const supportTourAnchor = useTourAnchor(TOUR_ANCHORS.homeSupport);
+  useScreenTour('home', {
+    ready: isHomeFocused && !homeHeaderLoading && !overviewLoading,
+  });
+
   const coreDataError = (accountError || profileError) && !account && !profile;
   if (coreDataError) {
     return (
@@ -827,6 +851,9 @@ export default function HomeScreen() {
   const upcomingTile = (
     <TouchableOpacity
       key="upcoming"
+      onLayout={(event) => {
+        upcomingTileX.current = event.nativeEvent.layout.x;
+      }}
       testID="home-upcoming-sessions-tile"
       style={[
         s.metricCard,
@@ -853,6 +880,9 @@ export default function HomeScreen() {
   const completedTile = (
     <TouchableOpacity
       key="completed"
+      onLayout={(event) => {
+        completedTileX.current = event.nativeEvent.layout.x;
+      }}
       testID="home-sessions-completed-tile"
       accessibilityLabel={`Session completion summary. ${sessionCompletionSummary.completed} sessions completed, ${sessionCompletionSummary.pending} awaiting confirmation.`}
       accessibilityRole={enableCompletedSessionsList ? 'button' : undefined}
@@ -950,19 +980,21 @@ export default function HomeScreen() {
                 </View>
               </TouchableOpacity>
               {canShowFamilySwitcher ? (
-                <IconButton
-                  variant="outline"
-                  size="sm"
-                  className="h-8 w-8 rounded-full"
-                  onPress={() => setFamilySwitchOpen(true)}
-                  label="Switch family view"
-                  icon={
-                    <ArrowRightLeft
-                      size={16}
-                      color={isViewingAsChild ? colors.teal : colors.textMuted}
-                    />
-                  }
-                />
+                <TourAnchorView id={TOUR_ANCHORS.homeFamilySwitch}>
+                  <IconButton
+                    variant="outline"
+                    size="sm"
+                    className="h-8 w-8 rounded-full"
+                    onPress={() => setFamilySwitchOpen(true)}
+                    label="Switch family view"
+                    icon={
+                      <ArrowRightLeft
+                        size={16}
+                        color={isViewingAsChild ? colors.teal : colors.textMuted}
+                      />
+                    }
+                  />
+                </TourAnchorView>
               ) : null}
             </View>
             <SiteLogo height={32} color={colors.text} />
@@ -987,6 +1019,7 @@ export default function HomeScreen() {
               <Text style={s.headline}>Welcome back</Text>
               {supportChannel?.id ? (
                 <TouchableOpacity
+                  {...supportTourAnchor}
                   style={s.supportBtn}
                   onPress={() =>
                     router.push({
@@ -1040,78 +1073,81 @@ export default function HomeScreen() {
               ))}
             </ScrollView>
           ) : (
-            <ScrollView
-              testID="home-overview-row"
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={s.metricsRow}
-            >
-              {!isViewingAsChild &&
-                profileData?.kind === 'guardian' &&
-                guardianProfileId &&
-                orgId && (
-                  <ParentHomeTiles
-                    width={metricCardWidth}
-                    autoAdvanceEnabled={isHomeFocused}
-                    onSuggestionDismissed={revealFamilyActions}
-                    referralsEnabled={enableParentReferrals}
-                    orgId={orgId}
-                    accountId={guardianAccountId}
-                    onAddChild={() => setFamilyIntro('child')}
-                    onRequestClass={
-                      canRequestClasses ? () => setFamilyIntro('class') : undefined
-                    }
-                    onRefer={
-                      enableParentReferrals
-                        ? () => setReferralExplainerOpen(true)
-                        : undefined
-                    }
-                  />
-                )}
-              {/* Once more than one session is completed, lead with that progress. */}
-              {sessionCompletionSummary.completed > 1
-                ? [completedTile, upcomingTile]
-                : [upcomingTile, completedTile]}
-
-              <View
-                style={[
-                  s.metricCard,
-                  { width: metricCardWidth, backgroundColor: colors.peach },
-                ]}
+            <View {...overviewTourAnchor}>
+              <ScrollView
+                ref={overviewRowRef}
+                testID="home-overview-row"
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={s.metricsRow}
               >
-                <View style={s.metricHeader}>
-                  <Text style={s.metricTitle}>{topMetrics.thirdMetricTitle}</Text>
-                  <View style={s.metricIconWrap}>
-                    <ThirdMetricIcon size={18} color={colors.peachFg} />
+                {!isViewingAsChild &&
+                  profileData?.kind === 'guardian' &&
+                  guardianProfileId &&
+                  orgId && (
+                    <ParentHomeTiles
+                      width={metricCardWidth}
+                      autoAdvanceEnabled={isHomeFocused}
+                      onSuggestionDismissed={revealFamilyActions}
+                      referralsEnabled={enableParentReferrals}
+                      orgId={orgId}
+                      accountId={guardianAccountId}
+                      onAddChild={() => setFamilyIntro('child')}
+                      onRequestClass={
+                        canRequestClasses ? () => setFamilyIntro('class') : undefined
+                      }
+                      onRefer={
+                        enableParentReferrals
+                          ? () => setReferralExplainerOpen(true)
+                          : undefined
+                      }
+                    />
+                  )}
+                {/* Once more than one session is completed, lead with that progress. */}
+                {sessionCompletionSummary.completed > 1
+                  ? [completedTile, upcomingTile]
+                  : [upcomingTile, completedTile]}
+
+                <View
+                  style={[
+                    s.metricCard,
+                    { width: metricCardWidth, backgroundColor: colors.peach },
+                  ]}
+                >
+                  <View style={s.metricHeader}>
+                    <Text style={s.metricTitle}>{topMetrics.thirdMetricTitle}</Text>
+                    <View style={s.metricIconWrap}>
+                      <ThirdMetricIcon size={18} color={colors.peachFg} />
+                    </View>
+                  </View>
+                  <View style={s.metricBody}>
+                    <Text style={s.metricValue}>{topMetrics.thirdMetricValue}</Text>
+                    <Text style={[s.metricLabel, { color: colors.peachFg }]}>
+                      {topMetrics.thirdMetricLabel}
+                    </Text>
                   </View>
                 </View>
-                <View style={s.metricBody}>
-                  <Text style={s.metricValue}>{topMetrics.thirdMetricValue}</Text>
-                  <Text style={[s.metricLabel, { color: colors.peachFg }]}>
-                    {topMetrics.thirdMetricLabel}
-                  </Text>
-                </View>
-              </View>
-              {!isViewingAsChild &&
-                profileData?.kind === 'guardian' &&
-                guardianProfileId &&
-                orgId && (
-                  <FamilyActionsTile
-                    width={metricCardWidth}
-                    highlight={familyActionsHighlight}
-                    referralsEnabled={enableParentReferrals}
-                    onAddChild={() => setFamilyIntro('child')}
-                    onRequestClass={
-                      canRequestClasses ? () => setFamilyIntro('class') : undefined
-                    }
-                    onRefer={
-                      enableParentReferrals
-                        ? () => setReferralExplainerOpen(true)
-                        : undefined
-                    }
-                  />
-                )}
-            </ScrollView>
+                {!isViewingAsChild &&
+                  profileData?.kind === 'guardian' &&
+                  guardianProfileId &&
+                  orgId && (
+                    <FamilyActionsTile
+                      width={metricCardWidth}
+                      highlight={familyActionsHighlight}
+                      referralsEnabled={enableParentReferrals}
+                      onAddChild={() => setFamilyIntro('child')}
+                      onRequestClass={
+                        canRequestClasses ? () => setFamilyIntro('class') : undefined
+                      }
+                      onRefer={
+                        enableParentReferrals
+                          ? () => setReferralExplainerOpen(true)
+                          : undefined
+                      }
+                    />
+                  )}
+              </ScrollView>
+            </View>
           )}
         </View>
 
