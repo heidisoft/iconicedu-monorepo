@@ -72,6 +72,7 @@ import { PinnedMessagesSheet } from '@/components/messages/pinned-messages-sheet
 import { MessageSearchSheet } from '@/components/messages/message-search-sheet';
 import { ScheduledMessagesSheet } from '@/components/messages/scheduled-messages-sheet';
 import { useTourAnchor } from '@/components/tour/use-tour-anchor';
+import { TourMessageTargetProvider } from '@/components/tour/tour-message-target';
 import {
   CLASSROOM_TOUR_REPLAY_PARAM,
   useScreenTour,
@@ -273,8 +274,10 @@ export default function SpaceDetailScreen() {
     mobileFeatureFlagKeys.enableMobileClassroomHeroHeader,
   );
   // ── Classroom tour (enable-mobile-app-tour) ──
-  const messagesTabTourAnchor = useTourAnchor(TOUR_ANCHORS.classroomMessagesTab);
   const sessionsTabTourAnchor = useTourAnchor(TOUR_ANCHORS.classroomSessionsTab);
+  // The newest message sits just above the composer, so it is always on
+  // screen for the "reply, react, save" step.
+  const tourMessageId = messages?.length ? messages[messages.length - 1]!.ids.id : null;
   // Starts the first time someone opens any classroom; `tour=replay` replays it.
   useScreenTour('classroom', {
     ready: isFocused && Boolean(channelId) && !(isLoadingMeta && !spaceMeta),
@@ -921,7 +924,7 @@ export default function SpaceDetailScreen() {
         return (
           <TouchableOpacity
             key={tab}
-            {...(tab === 'messages' ? messagesTabTourAnchor : sessionsTabTourAnchor)}
+            {...(tab === 'sessions' ? sessionsTabTourAnchor : null)}
             style={[s.tabItem, isActive && { borderBottomColor: colors.teal }]}
             onPress={() => setActiveTab(tab)}
             activeOpacity={0.7}
@@ -1003,45 +1006,47 @@ export default function SpaceDetailScreen() {
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           keyboardVerticalOffset={0}
         >
-          <ThemedMessageList
-            messages={messages ?? []}
-            channelId={channelId ?? ''}
-            currentProfileId={profileId}
-            currentAccountId={accountId}
-            lastReadMessageId={channelReadState?.lastReadMessageId ?? null}
-            lastReadAt={channelReadState?.lastReadAt ?? null}
-            unreadCount={channelReadState?.unreadCount ?? 0}
-            manuallyUnreadFromMessageId={
-              channelReadState?.manuallyUnreadFromMessageId ?? null
-            }
-            onLoadMore={loadMore}
-            loading={isLoading}
-            loadingOlder={isLoadingOlder}
-            refreshing={isRefetching}
-            onRefresh={refreshConversation}
-            onMessageLongPress={isStaffReadOnly ? undefined : handleLongPress}
-            onReactionToggle={isStaffReadOnly ? undefined : handleReactionToggle}
-            onThreadOpen={isStaffReadOnly ? undefined : handleThreadOpen}
-            onProfilePress={setProfileUser}
-            audienceParticipants={channelMembers}
-            pendingUploads={pendingUploads}
-            onRetryUpload={handleRetryUpload}
-            isReadOnly={isStaffReadOnly}
-            onUnreadViewed={handleUnreadViewed}
-            isScreenActive={isFocused && activeTab === 'messages'}
-            emptyTitle={emptyStateCopy.title}
-            emptyDescription={emptyStateCopy.description}
-            emptyIcon={emptyStateCopy.icon}
-            pinnedMessageIds={p2.pinnedMessageIds}
-            highlightMessageId={p2.highlightMessageId}
-            onScrollToMessageResult={p2.handleScrollToMessageResult}
-            enableThreadReplyFocus={threadReplyFocus.enableThreadReplyFocus}
-            collapsibleHeader={enableClassroomHeroHeader ? heroHeader : undefined}
-            contentInsetTop={enableClassroomHeroHeader ? heroHeaderHeight : undefined}
-            focusThreadId={threadReplyFocus.focusThreadId}
-            focusReplyId={threadReplyFocus.focusReplyId}
-            revealThreadReply={revealedThreadReply}
-          />
+          <TourMessageTargetProvider messageId={tourMessageId}>
+            <ThemedMessageList
+              messages={messages ?? []}
+              channelId={channelId ?? ''}
+              currentProfileId={profileId}
+              currentAccountId={accountId}
+              lastReadMessageId={channelReadState?.lastReadMessageId ?? null}
+              lastReadAt={channelReadState?.lastReadAt ?? null}
+              unreadCount={channelReadState?.unreadCount ?? 0}
+              manuallyUnreadFromMessageId={
+                channelReadState?.manuallyUnreadFromMessageId ?? null
+              }
+              onLoadMore={loadMore}
+              loading={isLoading}
+              loadingOlder={isLoadingOlder}
+              refreshing={isRefetching}
+              onRefresh={refreshConversation}
+              onMessageLongPress={isStaffReadOnly ? undefined : handleLongPress}
+              onReactionToggle={isStaffReadOnly ? undefined : handleReactionToggle}
+              onThreadOpen={isStaffReadOnly ? undefined : handleThreadOpen}
+              onProfilePress={setProfileUser}
+              audienceParticipants={channelMembers}
+              pendingUploads={pendingUploads}
+              onRetryUpload={handleRetryUpload}
+              isReadOnly={isStaffReadOnly}
+              onUnreadViewed={handleUnreadViewed}
+              isScreenActive={isFocused && activeTab === 'messages'}
+              emptyTitle={emptyStateCopy.title}
+              emptyDescription={emptyStateCopy.description}
+              emptyIcon={emptyStateCopy.icon}
+              pinnedMessageIds={p2.pinnedMessageIds}
+              highlightMessageId={p2.highlightMessageId}
+              onScrollToMessageResult={p2.handleScrollToMessageResult}
+              enableThreadReplyFocus={threadReplyFocus.enableThreadReplyFocus}
+              collapsibleHeader={enableClassroomHeroHeader ? heroHeader : undefined}
+              contentInsetTop={enableClassroomHeroHeader ? heroHeaderHeight : undefined}
+              focusThreadId={threadReplyFocus.focusThreadId}
+              focusReplyId={threadReplyFocus.focusReplyId}
+              revealThreadReply={revealedThreadReply}
+            />
+          </TourMessageTargetProvider>
           <TypingIndicator typingUsers={typingUsers} />
           <MessageInput
             onSend={handleSend}
@@ -1074,7 +1079,7 @@ export default function SpaceDetailScreen() {
             }
             enableMentions={enableMentions}
             mentionCandidates={mentionCandidates}
-            attachTourAnchor
+            tourAnchors
           />
         </KeyboardAvoidingView>
       ) : (

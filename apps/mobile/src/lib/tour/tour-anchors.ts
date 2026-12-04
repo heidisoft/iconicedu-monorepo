@@ -25,11 +25,13 @@ export const TOUR_ANCHORS = {
   accountProfile: 'account.profile',
   accountFamily: 'account.family',
   accountHelp: 'account.help',
-  classroomMessagesTab: 'classroom.tab.messages',
   classroomSessionsTab: 'classroom.tab.sessions',
   classroomJoin: 'classroom.join',
   classroomNextClass: 'classroom.next-class',
   classroomAttach: 'classroom.attach',
+  classroomAudience: 'classroom.audience',
+  classroomMessage: 'classroom.message',
+  classroomMore: 'classroom.more',
 } as const;
 
 export type TourAnchorId = (typeof TOUR_ANCHORS)[keyof typeof TOUR_ANCHORS];

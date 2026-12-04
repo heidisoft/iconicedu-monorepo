@@ -35,6 +35,12 @@ jest.mock('@tanstack/react-query', () => ({
   }),
 }));
 
+// The tour anchor pulls in the tour and auth providers; message rows only
+// need its inert result here.
+jest.mock('@/components/tour/tour-message-target', () => ({
+  useTourMessageAnchor: () => ({}),
+}));
+
 jest.mock('expo-web-browser', () => ({
   openBrowserAsync: (...args: unknown[]) => mockOpenBrowserAsync(...args),
   WebBrowserPresentationStyle: {

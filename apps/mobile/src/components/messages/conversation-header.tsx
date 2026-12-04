@@ -495,6 +495,7 @@ export function ConversationHeader({
 }: ConversationHeaderProps) {
   const { colors } = useTheme();
   const joinTourAnchor = useTourAnchor(tourAnchors ? TOUR_ANCHORS.classroomJoin : null);
+  const moreTourAnchor = useTourAnchor(tourAnchors ? TOUR_ANCHORS.classroomMore : null);
   const s = useMemo(() => makeStyles(colors), [colors]);
   const {
     handleJoinPress,
@@ -847,7 +848,12 @@ export function ConversationHeader({
               </TouchableOpacity>
             ) : null}
             {!isReadOnly && (
-              <TouchableOpacity style={s.actionBtn} onPress={onMore} hitSlop={8}>
+              <TouchableOpacity
+                {...moreTourAnchor}
+                style={s.actionBtn}
+                onPress={onMore}
+                hitSlop={8}
+              >
                 <MoreVertical size={22} color={colors.text} />
               </TouchableOpacity>
             )}

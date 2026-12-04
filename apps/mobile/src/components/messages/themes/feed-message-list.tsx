@@ -96,6 +96,7 @@ import { fetchThreadMessages } from '@/lib/api/queries';
 import { useMarkRead } from '@/hooks/use-mark-read';
 import { supabase } from '@/lib/supabase/client';
 import { ReplyReferenceBlock } from '@/components/messages/reply-reference-block';
+import { useTourMessageAnchor } from '@/components/tour/tour-message-target';
 import { isOutsideMessageAudience } from '@iconicedu/utils';
 
 const CHANNEL_FILES_BUCKET = 'channel-files';
@@ -1698,11 +1699,13 @@ function FeedPost({
   const { colors, isDark } = useTheme();
   const styles = isDark ? stylesDark : stylesLight;
   const headerMessage = messages[messages.length - 1]!;
+  const tourMessageAnchor = useTourMessageAnchor(messages.map((m) => m.ids.id));
   const senderPresenceStatus =
     presenceByProfileId.get(headerMessage.core.sender.ids.id) ?? null;
 
   return (
     <Pressable
+      {...tourMessageAnchor}
       testID="feed-message-post"
       style={[styles.post, { borderColor: colors.border, backgroundColor: colors.card }]}
       onLongPress={() => onLongPress?.(headerMessage)}

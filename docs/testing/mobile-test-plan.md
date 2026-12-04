@@ -317,9 +317,12 @@ Test once per role (parent, student, tutor, staff) on a fresh install or after c
 Test once per role (parent, student, tutor, staff).
 
 - [ ] Opening any classroom for the first time starts the tour once; later visits do not
-- [ ] Steps: welcome card → Messages tab → paperclip → Sessions tab → going live → after-class card (staff: welcome → Sessions → going live → closing card)
+- [ ] Steps: welcome card → audience picker → paperclip → newest message → Sessions tab → going live → ⋮ more → after-class card (staff: welcome → Sessions → going live → ⋮ more → closing card); each role has its own wording
+- [ ] The message step highlights the newest message just above the composer; press and hold on it shows reactions, Reply in thread, Save message and Copy text. In an empty classroom the step is skipped
+- [ ] With `enable-channel-communications` off (or in a support channel), the audience step is skipped
+- [ ] The ⋮ more step opens nothing by itself; tapping ⋮ afterwards shows Files, Saved and Members
 - [ ] Going live highlights Join when a live session is ready; otherwise the "Next" chip (hero header on) or the Sessions tab
-- [ ] Opening the classroom on the Sessions tab skips the paperclip step
+- [ ] Opening the classroom on the Sessions tab skips the audience, paperclip and message steps
 - [ ] Opening a DM or channel never shows the classroom tour, and a DM underneath the classroom is never highlighted
 - [ ] With the classroom hero header flag on and off, the Join and tab highlights line up
 
