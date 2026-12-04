@@ -199,8 +199,23 @@ describe('MessagesContainer', () => {
     expect(message.core.sender.ids.id).toBe('profile-2');
   });
 
-  it('enables AI refine and suggested replies on the main composer', async () => {
+  it('keeps AI refine and suggested replies off unless their flags are on', async () => {
     render(<MessagesContainer channel={channel} currentUserId="profile-1" />);
+
+    await waitFor(() => expect(latestMessageInputProps.current).not.toBeNull());
+    expect(latestMessageInputProps.current?.showAiRefine).toBe(false);
+    expect(latestMessageInputProps.current?.showAiSuggestedReplies).toBe(false);
+  });
+
+  it('passes the AI flags through to the main composer', async () => {
+    render(
+      <MessagesContainer
+        channel={channel}
+        currentUserId="profile-1"
+        showAiRefine
+        showAiSuggestedReplies
+      />,
+    );
 
     await waitFor(() => expect(latestMessageInputProps.current).not.toBeNull());
     expect(latestMessageInputProps.current?.showAiRefine).toBe(true);

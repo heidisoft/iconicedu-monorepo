@@ -8,6 +8,8 @@ const learningSpaceShellMock = vi.fn(() => null);
 const enableThreadReplyFocusRunMock = vi.fn(async () => false);
 const buildChannelByIdMock = vi.fn();
 const enableMessageTypeComposerRunMock = vi.fn(async () => true);
+const enableAiRefineRunMock = vi.fn(async () => true);
+const enableAiSuggestedRepliesRunMock = vi.fn(async () => true);
 const enableP1MessagingFlagRunMock = vi.fn(async () => false);
 const enableMessageSendReliabilityRunMock = vi.fn(async () => false);
 
@@ -56,6 +58,12 @@ vi.mock('@iconicedu/web/flags', () => ({
   enableMessageTypeComposer: {
     run: (...args: unknown[]) => enableMessageTypeComposerRunMock(...args),
   },
+  enableAiRefine: {
+    run: (...args: unknown[]) => enableAiRefineRunMock(...args),
+  },
+  enableAiSuggestedReplies: {
+    run: (...args: unknown[]) => enableAiSuggestedRepliesRunMock(...args),
+  },
   enableMessagePinning: { run: async () => false },
   enableMessageSearch: { run: async () => false },
   enableScheduledSend: { run: async () => false },
@@ -93,6 +101,8 @@ describe('d/s/[channelId] page', () => {
           showCreateMessageTypeButton: true,
           enableMessageAudience: false,
           enableStaffMessageReview: false,
+          showAiRefine: true,
+          showAiSuggestedReplies: true,
         }),
       );
     });
