@@ -26,15 +26,24 @@ export function useTourAnchor(
   const ref = useRef<View>(null);
   const revealRef = useRef(options.reveal);
   revealRef.current = options.reveal;
+  // Only anchors that can scroll register a reveal, so the engine knows when
+  // to wait for a scroll before measuring.
+  const canReveal = Boolean(options.reveal);
 
   useEffect(
     () =>
       id
-        ? registerAnchor(id, ref, () => {
-            revealRef.current?.();
-          })
+        ? registerAnchor(
+            id,
+            ref,
+            canReveal
+              ? () => {
+                  revealRef.current?.();
+                }
+              : undefined,
+          )
         : undefined,
-    [id, registerAnchor],
+    [canReveal, id, registerAnchor],
   );
 
   const onLayout = useCallback(() => {

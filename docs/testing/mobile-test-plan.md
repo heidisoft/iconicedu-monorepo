@@ -298,11 +298,11 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 
 Test once per role (parent, student, tutor, staff) on a fresh install or after clearing app data. Each tour appears about a second after first landing on its screen, and never again.
 
-- [ ] Home: Upcoming sessions tile → Completed sessions tile → (parent with a linked child) the switch-account button → Support. A tile that starts off screen scrolls into view before it is highlighted
-- [ ] Home: tapping the Completed tile after the tour opens the completed sessions list (with `enable-mobile-completed-sessions-list` off, the Completed step is skipped)
-- [ ] Messages: Direct Messages filter → Classrooms filter, with role-specific text (parent, student, tutor, staff)
-- [ ] Notifications: the first notification → the filter tabs; with no notifications, only the tabs step shows
+- [ ] Home: the overview row (upcoming and completed tiles together) → Messages tab → Notifications tab → Account tab → (parent with a linked child) the switch-account button → Support. When parent tiles lead the row, it scrolls to the session tiles before they are highlighted; on tablets the tab steps highlight the side rail
+- [ ] Messages: All filter → Direct Messages filter → Classrooms filter, with role-specific text (parent, student, tutor, staff) → the first conversation (swipe left for more options, right for read or unread) → Mark all read. With no conversations, the swipe step is skipped
+- [ ] Notifications: All tab → Classes tab → Payment tab → System tab → the first notification → Mark all read; with no notifications, the notification step is skipped
 - [ ] Account: Personal card → Help → "Show me around the app" (scrolls into view); the "HELP" heading is fully visible above its card
+- [ ] Account (parent with a linked child): Switch to child account → Personal card (Profile and Location) → Family card (scrolls into view) → Help. Without a linked child, the switch step is skipped
 - [ ] Each step dims everything except its control, with a light ring around it; the card sits on the side with more room
 - [ ] Back returns to the previous shown step; Skip tour ends it; Done on the last card ends it; relaunching does not repeat it
 - [ ] Account → Help → "Show me around the app" opens a sheet: Your home screen, Messages, Notifications, Your account, Classrooms (hidden with no classrooms), each with a one-line description; picking one closes the sheet, then Home, Messages and Notifications switch to their tab and replay, Your account replays in place, Classrooms opens a classroom and replays

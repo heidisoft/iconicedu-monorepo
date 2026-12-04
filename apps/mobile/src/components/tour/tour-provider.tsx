@@ -316,7 +316,13 @@ export function TourProvider({
         const preferred = candidates.find((candidate) => candidate.ref.current);
         if (preferred) {
           revealedStep.current = stepKey;
-          preferred.reveal?.();
+          if (preferred.reveal) {
+            preferred.reveal();
+            // The scroll lands on the next frame. Measuring now would capture
+            // the pre-scroll position of a target that was already partly on
+            // screen, so wait for the next poll.
+            return;
+          }
         }
       }
       measureFrom(candidates, 0, attemptCount);

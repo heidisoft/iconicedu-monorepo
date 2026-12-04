@@ -49,49 +49,73 @@ describe.each(TOUR_KINDS)('%s tours', (kind) => {
 const anchorsIn = (kind: keyof typeof TOURS, role: (typeof TOUR_ROLES)[number]) =>
   getTour(kind, role).steps.flatMap(anchorsOf);
 
-it('Home explains the upcoming and completed tiles and Support for everyone', () => {
+it('Home walks through the overview, each tab, then Support', () => {
   for (const role of TOUR_ROLES) {
-    expect(anchorsIn('home', role)).toEqual(
-      expect.arrayContaining([
-        TOUR_ANCHORS.homeUpcoming,
-        TOUR_ANCHORS.homeCompleted,
-        TOUR_ANCHORS.homeSupport,
-      ]),
-    );
-  }
-});
-
-it('only parents are shown how to switch to a child’s account', () => {
-  for (const role of TOUR_ROLES) {
-    expect(anchorsIn('home', role).includes(TOUR_ANCHORS.homeFamilySwitch)).toBe(
-      role === 'guardian',
-    );
-  }
-});
-
-it('Messages points at Direct Messages and Classrooms, in that order', () => {
-  for (const role of TOUR_ROLES) {
-    expect(anchorsIn('messages', role)).toEqual([
-      TOUR_ANCHORS.messagesDirect,
-      TOUR_ANCHORS.messagesClassrooms,
+    expect(
+      anchorsIn('home', role).filter(
+        (anchor) => anchor !== TOUR_ANCHORS.homeFamilySwitch,
+      ),
+    ).toEqual([
+      TOUR_ANCHORS.homeOverview,
+      TOUR_ANCHORS.homeMessagesTab,
+      TOUR_ANCHORS.homeNotificationsTab,
+      TOUR_ANCHORS.homeAccountTab,
+      TOUR_ANCHORS.homeSupport,
     ]);
   }
 });
 
-it('Notifications shows tapping a notification, then the tabs', () => {
+it('only parents are shown how to switch to a child’s account, just before Support', () => {
+  for (const role of TOUR_ROLES) {
+    const anchors = anchorsIn('home', role);
+    expect(anchors.includes(TOUR_ANCHORS.homeFamilySwitch)).toBe(role === 'guardian');
+  }
+  expect(anchorsIn('home', 'guardian').slice(-2)).toEqual([
+    TOUR_ANCHORS.homeFamilySwitch,
+    TOUR_ANCHORS.homeSupport,
+  ]);
+});
+
+it('Messages shows All and the filters, swiping a conversation, then Mark all read', () => {
+  for (const role of TOUR_ROLES) {
+    expect(anchorsIn('messages', role)).toEqual([
+      TOUR_ANCHORS.messagesAll,
+      TOUR_ANCHORS.messagesDirect,
+      TOUR_ANCHORS.messagesClassrooms,
+      TOUR_ANCHORS.messagesConversationSwipe,
+      TOUR_ANCHORS.messagesMarkAllRead,
+    ]);
+  }
+});
+
+it('Notifications shows each tab, then a notification, then Mark all read', () => {
   for (const role of TOUR_ROLES) {
     expect(anchorsIn('notifications', role)).toEqual([
+      TOUR_ANCHORS.inboxTabAll,
+      TOUR_ANCHORS.inboxTabClasses,
+      TOUR_ANCHORS.inboxTabPayment,
+      TOUR_ANCHORS.inboxTabSystem,
       TOUR_ANCHORS.inboxFirstItem,
-      TOUR_ANCHORS.inboxTabs,
+      TOUR_ANCHORS.inboxMarkAllRead,
     ]);
   }
 });
 
 it('Account shows the profile, then where to take tours again', () => {
   for (const role of TOUR_ROLES) {
+    if (role === 'guardian') continue;
     expect(anchorsIn('account', role)).toEqual([
       TOUR_ANCHORS.accountProfile,
       TOUR_ANCHORS.accountHelp,
     ]);
   }
+});
+
+it('Account for parents starts with switching to a child and covers Family', () => {
+  expect(anchorsIn('account', 'guardian')).toEqual([
+    TOUR_ANCHORS.accountFamilySwitch,
+    TOUR_ANCHORS.accountProfile,
+    TOUR_ANCHORS.accountFamily,
+    TOUR_ANCHORS.accountHelp,
+  ]);
 });

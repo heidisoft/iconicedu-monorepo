@@ -958,10 +958,13 @@ function ChannelRow({
   currentProfileKind,
   draftText,
   onSwipeWillOpen,
+  isTourTarget = false,
   s,
   colors,
 }: {
   item: ChannelListItem;
+  /** The row the Messages tour points at to explain swiping. */
+  isTourTarget?: boolean;
   onPress: () => void;
   onSwipeWillOpen?: (swipeable: SwipeableMethods | null) => void;
   onHide?: () => void;
@@ -1096,9 +1099,12 @@ function ChannelRow({
     [hasUnread, onToggleRead, s],
   );
   const swipeRef = useRef<SwipeableMethods>(null);
+  const swipeTourAnchor = useTourAnchor(
+    isTourTarget ? TOUR_ANCHORS.messagesConversationSwipe : null,
+  );
 
   return (
-    <View style={s.itemOuter}>
+    <View {...swipeTourAnchor} style={s.itemOuter}>
       <ReanimatedSwipeable
         ref={swipeRef}
         renderRightActions={rightActions}
@@ -1589,9 +1595,15 @@ export default function MessagesScreen() {
   );
 
   // ── Messages tour (enable-mobile-app-tour) ──
+  const allTourAnchor = useTourAnchor(TOUR_ANCHORS.messagesAll);
   const directTourAnchor = useTourAnchor(TOUR_ANCHORS.messagesDirect);
   const classroomsTourAnchor = useTourAnchor(TOUR_ANCHORS.messagesClassrooms);
-  useScreenTour('messages', { ready: isFocused });
+  const markAllReadTourAnchor = useTourAnchor(TOUR_ANCHORS.messagesMarkAllRead);
+  // The swipe step points at the first conversation in the list.
+  const firstConversationId = useMemo(
+    () => data.find((row): row is ChannelListItem => !('_type' in row))?.id ?? null,
+    [data],
+  );
 
   const TABS: { key: Tab; label: string; count: number }[] = [
     { key: 'all', label: 'All', count: unreadAll },
@@ -1607,6 +1619,8 @@ export default function MessagesScreen() {
       listedChannelsLoading ||
       supervisedLoading ||
       (activeTab === 'dms' && contactsLoading));
+  // Wait for the list so the swipe step has a conversation to point at.
+  useScreenTour('messages', { ready: isFocused && !isLoading });
   const [markingAllRead, setMarkingAllRead] = useState(false);
   const visibleUnreadChannelIds = useMemo(
     () =>
@@ -1938,6 +1952,7 @@ export default function MessagesScreen() {
       return (
         <ChannelRow
           item={channel}
+          isTourTarget={channel.id === firstConversationId}
           isHidden={isHidden}
           presenceByProfileId={presenceByProfileId}
           currentProfileName={currentProfileName}
@@ -2013,6 +2028,7 @@ export default function MessagesScreen() {
     [
       s,
       colors,
+      firstConversationId,
       openingContact,
       openContact,
       router,
@@ -2038,6 +2054,7 @@ export default function MessagesScreen() {
         <View style={s.headerRow}>
           <Text style={s.title}>Messages</Text>
           <TouchableOpacity
+            {...markAllReadTourAnchor}
             style={[
               s.headerAction,
               (!hasVisibleUnread || markingAllRead) && s.headerActionDisabled,
@@ -2061,11 +2078,11 @@ export default function MessagesScreen() {
           return (
             <TouchableOpacity
               key={key}
-              {...(key === 'dms'
-                ? directTourAnchor
-                : key === 'channels'
-                  ? classroomsTourAnchor
-                  : null)}
+              {...(key === 'all'
+                ? allTourAnchor
+                : key === 'dms'
+                  ? directTourAnchor
+                  : classroomsTourAnchor)}
               style={[s.tab, isActive && s.tabActive]}
               onPress={() => setActiveTab(key)}
             >

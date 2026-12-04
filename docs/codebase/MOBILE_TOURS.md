@@ -40,25 +40,36 @@ An element that may start off screen (a tile in a horizontal row, a row far down
 
 Each tab screen calls `useScreenTour(kind, { ready })`. Once the screen is focused and loaded it waits 800ms for layout to settle and starts the signed-in role's tour for that screen, once ever per profile.
 
-| Tour          | Steps                                                                                                                                                              |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Home          | Upcoming sessions tile (tap jumps to the schedule) → Completed sessions tile (tap opens the completed list) → switch to a child's account (parents only) → Support |
-| Messages      | Direct Messages filter (one-to-one with a tutor, parents or anyone, by role) → Classrooms filter                                                                   |
-| Notifications | The first notification (tap to open the classroom or chat, or read the details) → the filter tabs                                                                  |
-| Account       | Profile → Help → "Show me around the app"                                                                                                                          |
+| Tour          | Steps                                                                                                                                                                                                                                                             |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Home          | Overview row (upcoming and completed sessions) → Messages tab → Notifications tab → Account tab → switch to a child's account on this device (parents only) → Support                                                                                             |
+| Messages      | All filter (every recent conversation, unread first) → Direct Messages filter (one-to-one with a tutor, parents or anyone, by role) → Classrooms filter → swipe the first conversation (left for hide and more options, right for read or unread) → Mark all read |
+| Notifications | All, Classes, Payment and System tabs (each skipped when the feed has no such tab) → the first notification (tap to open the classroom or chat, or read the details) → Mark all read                                                                              |
+| Account       | (parents) Switch to child account → Profile and Location → Family → Help, "Show me around the app"; everyone else: Profile and Location → Help                                                                                                                    |
 
-| Anchor                | Element                                                                                      |
-| --------------------- | -------------------------------------------------------------------------------------------- |
-| `home.upcoming`       | Upcoming Sessions tile (reveals itself in the overview row)                                  |
-| `home.completed`      | Sessions completed tile, only when `enable-mobile-completed-sessions-list` makes it tappable |
-| `home.family-switch`  | Family switch button (parents and children with linked accounts)                             |
-| `home.support`        | Support button (only with a support channel)                                                 |
-| `messages.direct`     | Messages "Direct Messages" filter                                                            |
-| `messages.classrooms` | Messages "Classrooms" filter                                                                 |
-| `inbox.first-item`    | First notification in the list (no step when there are none)                                 |
-| `inbox.tabs`          | Notifications filter tabs                                                                    |
-| `account.profile`     | Account "Personal" card                                                                      |
-| `account.help`        | Account Help card, "Show me around the app" (scrolls into view)                              |
+| Anchor                        | Element                                                                              |
+| ----------------------------- | ------------------------------------------------------------------------------------ |
+| `home.overview`               | The whole overview row; scrolls to the first session tile before the spotlight       |
+| `home.tab.messages`           | Messages tab button (bottom bar, or side rail on tablets)                            |
+| `home.tab.notifications`      | Notifications tab button                                                             |
+| `home.tab.account`            | Account tab button                                                                   |
+| `home.family-switch`          | Family switch button (parents and children with linked accounts)                     |
+| `home.support`                | Support button (only with a support channel)                                         |
+| `messages.all`                | Messages "All" filter                                                                |
+| `messages.direct`             | Messages "Direct Messages" filter                                                    |
+| `messages.classrooms`         | Messages "Classrooms" filter                                                         |
+| `messages.conversation-swipe` | First conversation row in the list (the tour waits for the list to load)             |
+| `messages.mark-all-read`      | Messages "Mark all read" button                                                      |
+| `inbox.first-item`            | First notification in the list (no step when there are none)                         |
+| `inbox.tab.all`               | Notifications "All" tab                                                              |
+| `inbox.tab.classes`           | Notifications "Classes" tab                                                          |
+| `inbox.tab.payment`           | Notifications "Payment" tab                                                          |
+| `inbox.tab.system`            | Notifications "System" tab                                                           |
+| `inbox.mark-all-read`         | Notifications "Mark all read" button                                                 |
+| `account.family-switch`       | Account "Switch to child account" row (parents with linked children; scrolls to top) |
+| `account.profile`             | Account "Personal" card (Profile and Location)                                       |
+| `account.family`              | Account Family card (parents only; scrolls into view)                                |
+| `account.help`                | Account Help card, "Show me around the app" (scrolls into view)                      |
 
 **Show me around the app:** Account → Help has a single row that opens a sheet listing every guide in plain language, each with a one-line description in the person's own terms (for example "Chatting with your child's tutor and classes" for parents): Your home screen, Messages, Notifications, Your account, and Classrooms when the person has a classroom (`useTourReplays`). The chosen guide starts after the sheet has fully closed (`onDidDismiss`). Tab guides navigate to their tab and replay there; Classrooms opens the first classroom in the person's list with `tour=replay`.
 

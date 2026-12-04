@@ -390,7 +390,13 @@ export default function InboxScreen() {
 
   // ── Notifications tour (enable-mobile-app-tour) ──
   const isFocused = useIsFocused();
-  const tabsTourAnchor = useTourAnchor(TOUR_ANCHORS.inboxTabs);
+  const tabTourAnchors: Record<InboxTabKeyVM, ReturnType<typeof useTourAnchor>> = {
+    all: useTourAnchor(TOUR_ANCHORS.inboxTabAll),
+    classes: useTourAnchor(TOUR_ANCHORS.inboxTabClasses),
+    payment: useTourAnchor(TOUR_ANCHORS.inboxTabPayment),
+    system: useTourAnchor(TOUR_ANCHORS.inboxTabSystem),
+  };
+  const markAllReadTourAnchor = useTourAnchor(TOUR_ANCHORS.inboxMarkAllRead);
   useScreenTour('notifications', { ready: isFocused && !feedLoading });
   const firstSection = filteredSections[0];
 
@@ -400,6 +406,7 @@ export default function InboxScreen() {
       <View style={s.header}>
         <Text style={s.title}>Notifications</Text>
         <TouchableOpacity
+          {...markAllReadTourAnchor}
           style={[
             s.markAllBtn,
             unreadIdsForActiveTab.length === 0 && s.markAllBtnDisabled,
@@ -414,13 +421,14 @@ export default function InboxScreen() {
       </View>
 
       {/* Full-width underline tab bar */}
-      <View {...tabsTourAnchor} style={s.tabBar}>
+      <View style={s.tabBar}>
         {feedTabs.map((tab) => {
           const count = tabCounts[tab.key] ?? 0;
           const isActive = activeTab === tab.key;
           return (
             <TouchableOpacity
               key={tab.key}
+              {...tabTourAnchors[tab.key]}
               style={[s.tab, isActive && s.tabActive]}
               onPress={() => setActiveTab(tab.key)}
             >

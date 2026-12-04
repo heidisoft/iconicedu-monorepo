@@ -252,14 +252,23 @@ export default function AccountScreen() {
   const isFocused = useIsFocused();
   const scrollRef = useRef<ScrollView>(null);
   const helpSectionY = useRef(0);
-  const profileTourAnchor = useTourAnchor(TOUR_ANCHORS.accountProfile);
-  // Help sits near the bottom, so it scrolls into view for its step.
+  const familySectionY = useRef(0);
+  const revealAt = (y: React.MutableRefObject<number>) => () =>
+    scrollRef.current?.scrollTo({ y: Math.max(0, y.current - 40), animated: false });
+  // Steps before Family and Help sit at the top, so they scroll back up.
+  const revealTop = () => scrollRef.current?.scrollTo({ y: 0, animated: false });
+  const familySwitchTourAnchor = useTourAnchor(TOUR_ANCHORS.accountFamilySwitch, {
+    reveal: revealTop,
+  });
+  const profileTourAnchor = useTourAnchor(TOUR_ANCHORS.accountProfile, {
+    reveal: revealTop,
+  });
+  // Family and Help sit lower down, so they scroll into view for their steps.
+  const familyTourAnchor = useTourAnchor(TOUR_ANCHORS.accountFamily, {
+    reveal: revealAt(familySectionY),
+  });
   const helpTourAnchor = useTourAnchor(TOUR_ANCHORS.accountHelp, {
-    reveal: () =>
-      scrollRef.current?.scrollTo({
-        y: Math.max(0, helpSectionY.current - 40),
-        animated: false,
-      }),
+    reveal: revealAt(helpSectionY),
   });
   useScreenTour('account', { ready: isFocused && !accountLoading && !profileLoading });
 
@@ -386,7 +395,7 @@ export default function AccountScreen() {
 
         {/* Personal */}
         {canSwitchFamilyView ? (
-          <View style={s.card}>
+          <View {...familySwitchTourAnchor} style={s.card}>
             <SettingsRow
               icon={<ArrowRightLeft size={20} color={colors.textMuted} />}
               label={
@@ -467,7 +476,14 @@ export default function AccountScreen() {
         {isGuardian && (
           <>
             <Text style={s.sectionLabel}>Family</Text>
-            <View style={s.card}>
+            <View
+              {...familyTourAnchor}
+              onLayout={(event) => {
+                familySectionY.current = event.nativeEvent.layout.y;
+                familyTourAnchor.onLayout();
+              }}
+              style={s.card}
+            >
               <SettingsRow
                 icon={<Users size={20} color={colors.textMuted} />}
                 label="Family"

@@ -367,6 +367,43 @@ describe('anchor resolution', () => {
   });
 });
 
+it('waits for the reveal scroll to land before measuring the target', async () => {
+  // Like ScrollView.scrollTo, the reveal only moves the target on a later frame.
+  let scrolled = false;
+  const measuredAfterScroll: boolean[] = [];
+  const reveal = () => {
+    setTimeout(() => {
+      scrolled = true;
+    }, 0);
+  };
+  const ref = {
+    current: {
+      measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) => {
+        measuredAfterScroll.push(scrolled);
+        cb(10, scrolled ? 100 : 300, 80, 40);
+      },
+    },
+  };
+  function RevealingAnchor() {
+    const { registerAnchor } = useTour();
+    useEffect(() => registerAnchor('home.support', ref, reveal), [registerAnchor]);
+    return null;
+  }
+  render(
+    <TourProvider anchorTimeoutMs={200} pollIntervalMs={10}>
+      <Harness anchors={['home.overview', 'tabs.inbox']} />
+      <RevealingAnchor />
+    </TourProvider>,
+  );
+  await start();
+  await screen.findByText('Your week at a glance');
+
+  fireEvent.press(screen.getByText('Next'));
+  await screen.findByText("We're here to help");
+  expect(measuredAfterScroll.length).toBeGreaterThan(0);
+  expect(measuredAfterScroll.every(Boolean)).toBe(true);
+});
+
 it("scrolls a step's target into view once before spotlighting it", async () => {
   const reveal = jest.fn();
   function RevealingAnchor() {
