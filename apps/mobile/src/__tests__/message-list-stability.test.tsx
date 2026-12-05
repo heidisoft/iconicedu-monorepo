@@ -62,20 +62,26 @@ describe('MessageList stability', () => {
 
   afterEach(() => jest.restoreAllMocks());
 
-  it('shows the chat bubble skeleton on first load, then fades in the messages', async () => {
+  it('shows the chat bubble skeleton on first load, then fades in the messages', () => {
+    jest.useFakeTimers();
     const { rerender } = render(
       <MessageList messages={[]} currentProfileId="me" loading contentInsetTop={56} />,
     );
     expect(screen.getByTestId('classic-conversation-skeleton')).toBeTruthy();
     expect(screen.UNSAFE_queryByType(FlatList)).toBeNull();
 
-    rerender(<MessageList messages={base} currentProfileId="me" />);
-    // The list mounts under the skeleton and fades in once it has laid out.
-    expect(screen.getByText('First message')).toBeTruthy();
-    await waitFor(
-      () => expect(screen.queryByTestId('classic-conversation-skeleton')).toBeNull(),
-      { timeout: 2000 },
-    );
+    try {
+      rerender(<MessageList messages={base} currentProfileId="me" />);
+      // The list mounts under the skeleton and fades in once it has laid out.
+      expect(screen.getByText('First message')).toBeTruthy();
+      expect(screen.getByTestId('classic-conversation-skeleton')).toBeTruthy();
+      // First the list settles (a state update), then the fade runs to the end.
+      act(() => jest.advanceTimersByTime(1000));
+      act(() => jest.advanceTimersByTime(1000));
+      expect(screen.queryByTestId('classic-conversation-skeleton')).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('does not show the refresh spinner for background refetches', () => {

@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -602,7 +603,8 @@ describe('FeedMessageList', () => {
     expect(screen.UNSAFE_queryAllByType(ActivityIndicator)).toHaveLength(0);
   });
 
-  it('keeps the post skeleton over the feed until it has scrolled into place', async () => {
+  it('keeps the post skeleton over the feed until it has scrolled into place', () => {
+    jest.useFakeTimers();
     render(
       <FeedMessageList
         messages={[makeTextMessage('msg-1', 'Settled post.')]}
@@ -613,10 +615,14 @@ describe('FeedMessageList', () => {
     // Mounted underneath so it can measure and scroll, but still covered.
     expect(screen.getByText('Settled post.')).toBeTruthy();
     expect(screen.getByTestId('feed-conversation-skeleton')).toBeTruthy();
-    await waitFor(
-      () => expect(screen.queryByTestId('feed-conversation-skeleton')).toBeNull(),
-      { timeout: 2000 },
-    );
+    try {
+      // First the list settles (a state update), then the fade runs to the end.
+      act(() => jest.advanceTimersByTime(2000));
+      act(() => jest.advanceTimersByTime(1000));
+      expect(screen.queryByTestId('feed-conversation-skeleton')).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('opens profiles only from the avatar or sender name', () => {
