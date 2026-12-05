@@ -2641,7 +2641,13 @@ export const MessageItem: React.FC<MessageItemProps> = ({
       ? (expanded) => onThreadExpandedChange(message.ids.id, expanded)
       : undefined,
   });
-  const [threadReplies, setThreadReplies] = useState<MessageVM[]>([]);
+  // enable-mobile-thread-previews: the parent arrives with its newest replies,
+  // so the thread opens with them in the same frame instead of fetching after
+  // the list renders (and stays instant when the row remounts on scroll).
+  const previewReplies = message.social?.thread?.previewReplies;
+  const [threadReplies, setThreadReplies] = useState<MessageVM[]>(
+    () => previewReplies ?? [],
+  );
   const threadRepliesRef = useRef(threadReplies);
   threadRepliesRef.current = threadReplies;
   // Replies loaded when the viewer sent theirs; the first own reply outside
@@ -2699,12 +2705,17 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   // After the first load, refetches (realtime reply/reaction events) keep the
   // current replies on screen instead of swapping them for a spinner, so an
   // open thread doesn't collapse and re-expand.
-  const hasLoadedRepliesRef = useRef(false);
-  // Inline threads load the newest THREAD_PAGE_SIZE replies; older pages load on demand.
-  const [hasOlderReplies, setHasOlderReplies] = useState(false);
+  const hasLoadedRepliesRef = useRef(previewReplies !== undefined);
+  // Inline threads load the newest THREAD_PAGE_SIZE replies (or start from the
+  // preview); older pages load on demand.
+  const [hasOlderReplies, setHasOlderReplies] = useState(
+    () =>
+      previewReplies !== undefined &&
+      (message.social?.thread?.stats.messageCount ?? 0) > previewReplies.length,
+  );
   const [loadingOlderReplies, setLoadingOlderReplies] = useState(false);
   const [threadLoading, setThreadLoading] = useState(false);
-  const [hasLoadedReplies, setHasLoadedReplies] = useState(false);
+  const [hasLoadedReplies, setHasLoadedReplies] = useState(previewReplies !== undefined);
   // Where "New messages" sits, captured when the replies load. Marking the
   // thread read moments later must not pull the divider out mid-expand.
   const [frozenUnreadStart, setFrozenUnreadStart] = useState<{
@@ -2807,6 +2818,10 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   const time = formatTime(message.core.createdAt);
   const reactions = message.social?.reactions ?? [];
   const thread = message.social?.thread ?? null;
+  // Read inside the reply effect so a refetched list handing this row a new
+  // (but unchanged) thread object does not reload the replies.
+  const threadRef = useRef(thread);
+  threadRef.current = thread;
   const isFeedTheme = messageUiThemeKey === 'feed';
   const isCard = CARD_TYPES.has(type);
   const msgText = (message as { content?: { text?: string } }).content?.text ?? null;
@@ -2830,31 +2845,42 @@ export const MessageItem: React.FC<MessageItemProps> = ({
       unreadStartCapturedRef.current = false;
       setFrozenUnreadStart(null);
     }
+    const thread = threadRef.current;
     if (!threadExpanded || !thread) {
       return;
     }
 
     let cancelled = false;
+    // Previews are already here: nothing to wait for, so no loading state.
+    const fromPreview = previewReplies !== undefined;
     const isFirstLoad = !hasLoadedRepliesRef.current;
-    if (isFirstLoad) setThreadLoading(true);
+    if (isFirstLoad && !fromPreview) setThreadLoading(true);
     setThreadLoadFailed(false);
 
     const loadReplies = async () => {
       const resolvedChannelId = thread.readState?.channelId ?? channelId ?? '';
       try {
-        const replies = await fetchThreadMessages(
-          message.ids.orgId,
-          resolvedChannelId,
-          thread.ids.id,
-          message.ids.id,
-          currentProfileId ?? '',
-          currentAccountId ?? '',
-          { limit: THREAD_PAGE_SIZE },
-        );
+        // The newest replies come with the parent when previews are on; a
+        // refreshed parent brings fresh ones, so only older pages need requests.
+        const replies =
+          previewReplies ??
+          (await fetchThreadMessages(
+            message.ids.orgId,
+            resolvedChannelId,
+            thread.ids.id,
+            message.ids.id,
+            currentProfileId ?? '',
+            currentAccountId ?? '',
+            { limit: THREAD_PAGE_SIZE },
+          ));
         if (cancelled) return;
         if (isFirstLoad) {
           setThreadReplies(replies);
-          setHasOlderReplies(replies.length >= THREAD_PAGE_SIZE);
+          setHasOlderReplies(
+            fromPreview
+              ? thread.stats.messageCount > replies.length
+              : replies.length >= THREAD_PAGE_SIZE,
+          );
         } else {
           // Keep older pages the reader already opened; refresh the newest page.
           setThreadReplies((loaded) => mergeLatestThreadPage(loaded, replies));
@@ -2941,14 +2967,16 @@ export const MessageItem: React.FC<MessageItemProps> = ({
     return () => {
       cancelled = true;
     };
+    // The thread is read through threadRef: only these fields mean its replies
+    // changed. Depending on the object refetched every open thread whenever
+    // the list refreshed.
   }, [
     threadExpanded,
     thread?.ids.id,
     thread?.stats.messageCount,
     thread?.stats.lastReplyAt,
     thread?.readState?.channelId,
-    thread?.readState?.lastReadMessageId,
-    thread,
+    previewReplies,
     channelId,
     message.ids.id,
     message.ids.orgId,

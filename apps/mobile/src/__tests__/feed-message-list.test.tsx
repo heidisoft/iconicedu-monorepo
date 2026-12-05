@@ -845,3 +845,77 @@ describe('FeedMessageList thread reply focus (enableThreadReplyFocus)', () => {
     expect(screen.queryByTestId('feed-comment-new-badge')).toBeNull();
   });
 });
+
+describe('FeedMessageList thread previews (enable-mobile-thread-previews)', () => {
+  beforeEach(() => {
+    mockFetchThreadMessages.mockReset();
+    mockFetchThreadMessages.mockResolvedValue([]);
+    mockUseOnlineProfileIds.mockReset();
+    mockUseOnlineProfileIds.mockReturnValue(new Map());
+  });
+
+  function previewThread(previewIds: string[], messageCount: number): ThreadVM {
+    return {
+      ids: { id: 'thread-1', orgId: 'org-1' },
+      parent: { messageId: 'msg-threaded' },
+      stats: { messageCount, lastReplyAt: '2025-01-15T10:35:00Z' },
+      participants: [],
+      previewReplies: previewIds.map((id, index) =>
+        makeTextMessage(id, `Preview ${id}.`, {
+          senderId: 'profile-2',
+          senderName: 'Taras H',
+          createdAt: `2025-01-15T10:3${index + 1}:00Z`,
+        }),
+      ),
+    } as unknown as ThreadVM;
+  }
+
+  it('renders an open thread from its preview without fetching replies', () => {
+    render(
+      <FeedMessageList
+        messages={[
+          makeTextMessage('msg-threaded', 'Threaded message.', {
+            thread: previewThread(['r1', 'r2'], 2),
+          }),
+        ]}
+        channelId="channel-1"
+        currentProfileId="profile-current"
+        currentAccountId="account-1"
+      />,
+    );
+
+    expect(screen.getByText('Preview r1.')).toBeTruthy();
+    expect(screen.getByText('Preview r2.')).toBeTruthy();
+    expect(mockFetchThreadMessages).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('feed-thread-view-earlier')).toBeNull();
+  });
+
+  it('fetches the rest of the thread only when earlier replies are asked for', async () => {
+    mockFetchThreadMessages.mockResolvedValueOnce(
+      ['r0', 'r1', 'r2'].map((id) =>
+        makeTextMessage(id, `Full ${id}.`, { senderId: 'profile-2' }),
+      ),
+    );
+    render(
+      <FeedMessageList
+        messages={[
+          makeTextMessage('msg-threaded', 'Threaded message.', {
+            thread: previewThread(['r1', 'r2'], 3),
+          }),
+        ]}
+        channelId="channel-1"
+        currentProfileId="profile-current"
+        currentAccountId="account-1"
+      />,
+    );
+
+    expect(screen.getByLabelText('View 1 earlier reply')).toBeTruthy();
+    expect(mockFetchThreadMessages).not.toHaveBeenCalled();
+
+    fireEvent.press(screen.getByTestId('feed-thread-view-earlier'));
+
+    expect(await screen.findByText('Full r0.')).toBeTruthy();
+    expect(mockFetchThreadMessages).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('feed-thread-view-earlier')).toBeNull();
+  });
+});

@@ -63,6 +63,7 @@ import {
 } from '@/components/messages/message-grouping';
 import {
   applyOptimisticReaction,
+  mergeLatestThreadPage,
   selectVisibleThreadReplies,
 } from '@/components/messages/thread-comment-utils';
 import { useThreadReplyFocusState } from '@/components/messages/thread-reply-focus';
@@ -1277,19 +1278,32 @@ function FeedMessageBlock({
       ? (expanded) => onThreadExpandedChange(message.ids.id, expanded)
       : undefined,
   });
-  const [threadReplies, setThreadReplies] = useState<MessageVM[]>([]);
+  // enable-mobile-thread-previews: the parent arrives with its newest replies,
+  // so the thread opens with them in the same frame and needs no request until
+  // the reader asks for earlier replies.
+  const previewReplies = message.social.thread?.previewReplies;
+  const [threadReplies, setThreadReplies] = useState<MessageVM[]>(
+    () => previewReplies ?? [],
+  );
   // Open threads show the latest replies; "View N earlier replies" shows the rest.
   const [showAllReplies, setShowAllReplies] = useState(false);
   // After the first load, refetches (realtime reply/reaction events) keep the
   // current replies on screen instead of swapping them for a spinner, so an
   // open thread doesn't collapse and re-expand.
-  const hasLoadedRepliesRef = useRef(false);
+  const hasLoadedRepliesRef = useRef(previewReplies !== undefined);
+  // With previews, the whole thread is fetched only once "View earlier" needs it.
+  const [fullThreadLoaded, setFullThreadLoaded] = useState(false);
+  const [loadingEarlierReplies, setLoadingEarlierReplies] = useState(false);
   const [threadLoading, setThreadLoading] = useState(false);
   const [threadLoadFailed, setThreadLoadFailed] = useState(false);
   const [threadUnreadCount, setThreadUnreadCount] = useState(
     message.social.thread?.readState?.unreadCount ?? 0,
   );
   const thread = message.social.thread ?? null;
+  // Read inside effects that must not re-run whenever a list refetch hands
+  // this row a new (but unchanged) thread object.
+  const threadRef = useRef(thread);
+  threadRef.current = thread;
   const { markThreadRead } = useMarkRead({
     orgId: message.ids.orgId,
     profileId: currentProfileId,
@@ -1333,8 +1347,14 @@ function FeedMessageBlock({
     (reply, index) => replyGroupStarts[index]! || newReplyIds.has(reply.ids.id),
   );
   const replyBranchContinues = threadLineContinues(replyBranchStarts);
-  const earlierRepliesLabel = `View ${hiddenReplyCount} earlier ${
-    hiddenReplyCount === 1 ? 'reply' : 'replies'
+  // Replies still on the server behind the preview (previews only).
+  const remoteEarlierReplyCount =
+    previewReplies !== undefined && !fullThreadLoaded
+      ? Math.max(0, (thread?.stats.messageCount ?? 0) - threadReplies.length)
+      : 0;
+  const earlierReplyCount = hiddenReplyCount + remoteEarlierReplyCount;
+  const earlierRepliesLabel = `View ${earlierReplyCount} earlier ${
+    earlierReplyCount === 1 ? 'reply' : 'replies'
   }`;
 
   useEffect(() => {
@@ -1345,46 +1365,95 @@ function FeedMessageBlock({
     if (!threadExpanded) setShowAllReplies(false);
   }, [threadExpanded]);
 
-  useEffect(() => {
-    if (!threadExpanded || !thread) return;
-    let cancelled = false;
-    const isFirstLoad = !hasLoadedRepliesRef.current;
-    if (isFirstLoad) setThreadLoading(true);
-    setThreadLoadFailed(false);
-    fetchThreadMessages(
+  /**
+   * Shows a set of replies and does the bookkeeping every load shares: "New"
+   * tags, then marking the thread read up to its newest reply.
+   */
+  const applyLoadedReplies = useCallback(
+    async (replies: MessageVM[], isCancelled: () => boolean) => {
+      const current = threadRef.current;
+      if (!current) return;
+      setThreadReplies(replies);
+      hasLoadedRepliesRef.current = true;
+      // Before marking the thread read, so the "New" tags stay while it is open.
+      rememberNewReplies({
+        replies,
+        lastReadMessageId: current.readState?.lastReadMessageId,
+        unreadCount: current.readState?.unreadCount,
+        currentUserId: currentProfileId,
+      });
+      const resolvedChannelId = current.readState?.channelId ?? channelId ?? '';
+      const lastReplyId = replies[replies.length - 1]?.ids.id ?? null;
+      const lastReadMessageId = current.readState?.lastReadMessageId ?? null;
+      if (resolvedChannelId && currentProfileId && currentAccountId) {
+        if (lastReplyId !== lastReadMessageId) {
+          await markThreadRead({
+            orgId: message.ids.orgId,
+            channelId: resolvedChannelId,
+            parentMessageId: message.ids.id,
+            threadId: current.ids.id,
+            lastReadMessageId: lastReplyId,
+          });
+          if (!isCancelled()) setThreadUnreadCount(0);
+        }
+      }
+    },
+    [
+      channelId,
+      currentAccountId,
+      currentProfileId,
+      markThreadRead,
+      message.ids.id,
       message.ids.orgId,
-      thread.readState?.channelId ?? channelId ?? '',
-      thread.ids.id,
+      rememberNewReplies,
+    ],
+  );
+
+  const fetchWholeThread = useCallback(() => {
+    const current = threadRef.current;
+    if (!current) return Promise.resolve([] as MessageVM[]);
+    return fetchThreadMessages(
+      message.ids.orgId,
+      current.readState?.channelId ?? channelId ?? '',
+      current.ids.id,
       message.ids.id,
       currentProfileId,
       currentAccountId ?? '',
-    )
-      .then(async (replies) => {
+    );
+  }, [channelId, currentAccountId, currentProfileId, message.ids.id, message.ids.orgId]);
+
+  const threadId = thread?.ids.id;
+  const threadMessageCount = thread?.stats.messageCount;
+  const threadLastReplyAt = thread?.stats.lastReplyAt;
+  useEffect(() => {
+    if (!threadExpanded || !threadRef.current) return;
+    let cancelled = false;
+    const isCancelled = () => cancelled;
+
+    // A refreshed parent carries the newest replies: fold them into what is
+    // shown (keeping earlier replies already loaded, including a whole thread
+    // fetched for "View earlier"), no request needed.
+    if (previewReplies !== undefined) {
+      setThreadLoadFailed(false);
+      void applyLoadedReplies(
+        mergeLatestThreadPage(
+          hasLoadedRepliesRef.current ? threadReplies : [],
+          previewReplies,
+        ),
+        isCancelled,
+      );
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const isFirstLoad = !hasLoadedRepliesRef.current;
+    if (isFirstLoad) setThreadLoading(true);
+    setThreadLoadFailed(false);
+    fetchWholeThread()
+      .then((replies) => {
         if (cancelled) return;
-        setThreadReplies(replies);
-        hasLoadedRepliesRef.current = true;
-        // Before marking the thread read, so the "New" tags stay while it is open.
-        rememberNewReplies({
-          replies,
-          lastReadMessageId: thread.readState?.lastReadMessageId,
-          unreadCount: thread.readState?.unreadCount,
-          currentUserId: currentProfileId,
-        });
-        const resolvedChannelId = thread.readState?.channelId ?? channelId ?? '';
-        const lastReplyId = replies[replies.length - 1]?.ids.id ?? null;
-        const lastReadMessageId = thread.readState?.lastReadMessageId ?? null;
-        if (resolvedChannelId && currentProfileId && currentAccountId) {
-          if (lastReplyId !== lastReadMessageId) {
-            await markThreadRead({
-              orgId: message.ids.orgId,
-              channelId: resolvedChannelId,
-              parentMessageId: message.ids.id,
-              threadId: thread.ids.id,
-              lastReadMessageId: lastReplyId,
-            });
-            if (!cancelled) setThreadUnreadCount(0);
-          }
-        }
+        return applyLoadedReplies(replies, isCancelled);
       })
       .catch((error) => {
         if (cancelled) return;
@@ -1398,7 +1467,7 @@ function FeedMessageBlock({
           source: 'mobile.messages.feed_message_list.thread_expand',
           message: 'Failed to load feed thread replies',
           context: {
-            threadId: thread.ids.id,
+            threadId: threadRef.current?.ids.id,
             messageId: message.ids.id,
           },
         });
@@ -1409,17 +1478,46 @@ function FeedMessageBlock({
     return () => {
       cancelled = true;
     };
+    // threadReplies is read only to keep earlier pages when previews refresh;
+    // depending on it would loop. The thread is read through threadRef so an
+    // unchanged thread in a refetched list does not reload its replies.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    channelId,
-    currentAccountId,
-    currentProfileId,
-    markThreadRead,
-    message.ids.id,
-    message.ids.orgId,
-    rememberNewReplies,
-    thread,
     threadExpanded,
+    threadId,
+    threadMessageCount,
+    threadLastReplyAt,
+    previewReplies,
+    applyLoadedReplies,
+    fetchWholeThread,
+    message.ids.id,
   ]);
+
+  // "View N earlier replies": reveal hidden replies, fetching the rest of the
+  // thread first when only the preview is loaded.
+  const handleViewEarlierReplies = useCallback(async () => {
+    if (remoteEarlierReplyCount <= 0) {
+      setShowAllReplies(true);
+      return;
+    }
+    if (loadingEarlierReplies) return;
+    setLoadingEarlierReplies(true);
+    try {
+      const replies = await fetchWholeThread();
+      setThreadReplies(replies);
+      setFullThreadLoaded(true);
+      setShowAllReplies(true);
+    } catch (error) {
+      reportMobileObservedError({
+        error,
+        source: 'mobile.messages.feed_message_list.thread_view_earlier',
+        message: 'Failed to load earlier feed thread replies',
+        context: { threadId: threadRef.current?.ids.id, messageId: message.ids.id },
+      });
+    } finally {
+      setLoadingEarlierReplies(false);
+    }
+  }, [fetchWholeThread, loadingEarlierReplies, message.ids.id, remoteEarlierReplyCount]);
 
   // Threads open on their own as replies load; only a thread the reader
   // toggled shows a spinner, so default-open threads grow once, not twice.
@@ -1505,7 +1603,7 @@ function FeedMessageBlock({
                     Could not load replies.
                   </Text>
                 ) : null}
-                {hiddenReplyCount > 0 ? (
+                {earlierReplyCount > 0 ? (
                   <ThreadBranch
                     kind="pass"
                     continues
@@ -1514,7 +1612,8 @@ function FeedMessageBlock({
                   >
                     <TouchableOpacity
                       testID="feed-thread-view-earlier"
-                      onPress={() => setShowAllReplies(true)}
+                      onPress={() => void handleViewEarlierReplies()}
+                      disabled={loadingEarlierReplies}
                       activeOpacity={0.7}
                       hitSlop={6}
                       accessibilityLabel={earlierRepliesLabel}

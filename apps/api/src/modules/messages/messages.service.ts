@@ -50,6 +50,13 @@ const BASE_MESSAGE_SELECT = `
   sender:profiles!sender_profile_id(id, display_name, first_name, last_name, avatar_url, avatar_seed, kind, timezone, ui_theme_key)
 `;
 
+// Preview replies also need thread_id: older replies name their parent only
+// through their thread.
+const THREAD_PREVIEW_SELECT = `
+  id, org_id, channel_id, sender_profile_id, visibility_type, visibility_user_ids, type, created_at, updated_at, thread_parent_id, thread_id, is_edited, edited_at,
+  sender:profiles!sender_profile_id(id, display_name, first_name, last_name, avatar_url, avatar_seed, kind, timezone, ui_theme_key)
+`;
+
 const TYPE_TABLE: Record<string, string> = {
   text: 'message_text',
   image: 'message_image',
@@ -606,6 +613,67 @@ export const MAX_THREAD_PAGE_SIZE = 100;
 export function normalizeThreadPageSize(limit?: number): number | undefined {
   if (limit === undefined || !Number.isFinite(limit)) return undefined;
   return Math.min(MAX_THREAD_PAGE_SIZE, Math.max(1, Math.floor(limit)));
+}
+
+/** Most replies a thread preview may embed per thread. */
+export const MAX_THREAD_PREVIEW_SIZE = 5;
+/** Extra replies fetched per thread so audience filtering still fills a preview. */
+const THREAD_PREVIEW_OVERFETCH = 3;
+/** Matches the cap inside get_message_thread_previews. */
+const MAX_THREAD_PREVIEW_FETCH = 10;
+/** Most messages one by-ids request may return. */
+export const MAX_MESSAGES_BY_IDS = 50;
+
+export function normalizeThreadPreviewSize(size?: number): number | undefined {
+  if (size === undefined || !Number.isFinite(size) || size < 1) return undefined;
+  return Math.min(MAX_THREAD_PREVIEW_SIZE, Math.floor(size));
+}
+
+type ThreadPreviewRow = RawMessageRow & { thread_id?: string | null };
+
+/**
+ * Groups preview replies under their parent message, newest `previewSize`
+ * per parent, oldest first. A reply names its parent through
+ * thread_parent_id, or only through its thread (older rows).
+ */
+export function groupThreadPreviewRows(input: {
+  rows: ThreadPreviewRow[];
+  parentIds: string[];
+  threadsByParent: Map<string, ThreadVM>;
+  previewSize: number;
+}): Map<string, ThreadPreviewRow[]> {
+  const result = new Map<string, ThreadPreviewRow[]>();
+  if (!input.previewSize || !input.rows.length) return result;
+
+  const parentIds = new Set(input.parentIds);
+  const parentByThreadId = new Map<string, string>();
+  for (const [parentId, thread] of input.threadsByParent) {
+    parentByThreadId.set(thread.ids.id, parentId);
+  }
+
+  const seen = new Set<string>();
+  for (const row of input.rows) {
+    if (seen.has(row.id) || parentIds.has(row.id)) continue;
+    const parentId =
+      row.thread_parent_id && parentIds.has(row.thread_parent_id)
+        ? row.thread_parent_id
+        : row.thread_id
+          ? parentByThreadId.get(row.thread_id)
+          : undefined;
+    if (!parentId) continue;
+    seen.add(row.id);
+    const list = result.get(parentId) ?? [];
+    list.push(row);
+    result.set(parentId, list);
+  }
+
+  for (const [parentId, list] of result) {
+    const newestFirst = [...list].sort((a, b) =>
+      b.created_at.localeCompare(a.created_at),
+    );
+    result.set(parentId, newestFirst.slice(0, input.previewSize).reverse());
+  }
+  return result;
 }
 
 async function canReviewRestrictedMessages(input: {
@@ -1386,6 +1454,8 @@ export class MessagesService {
     accountId: string;
     limit?: number;
     before?: string;
+    /** Newest replies to embed per thread (`ThreadVM.previewReplies`); 0 or absent embeds none. */
+    threadPreview?: number;
   }): Promise<MessageVM[]> {
     const supabase = createSupabaseSessionClient(input.accessToken);
     let query = supabase
@@ -1402,78 +1472,190 @@ export class MessagesService {
       query = query.lt('created_at', input.before);
     }
 
-    const { data, error } = await query;
+    // The reviewer check does not depend on the rows, so it runs alongside.
+    const [{ data, error }, includeRestricted] = await Promise.all([
+      query,
+      canReviewRestrictedMessages(input),
+    ]);
     if (error) throw new InternalServerErrorException(error.message);
     const typedRows = filterVisibleMessageRows(
       (data ?? []) as unknown as RawMessageRow[],
       input.profileId,
-      { includeRestricted: await canReviewRestrictedMessages(input) },
+      { includeRestricted },
     );
     if (!typedRows.length) return [];
 
-    const messageIds = typedRows.map((row) => row.id);
-    const [payloadMap, reactionMap, threadsMap] = await Promise.all([
-      this.loadPayloads(input.accessToken, typedRows),
-      this.loadReactions(input.accessToken, messageIds, input.accountId),
-      this.loadThreads(input.accessToken, messageIds, input.accountId),
-    ]);
-
-    return [...typedRows]
-      .reverse()
-      .map((row) =>
-        mapRowToMessageVM(
-          row,
-          payloadMap.get(row.id) ?? null,
-          reactionMap.get(row.id) ?? [],
-          threadsMap.get(row.id),
-        ),
-      );
+    return this.hydrateMessageRows({
+      accessToken: input.accessToken,
+      orgId: input.orgId,
+      channelId: input.channelId,
+      profileId: input.profileId,
+      accountId: input.accountId,
+      includeRestricted,
+      rows: [...typedRows].reverse(),
+      threadPreview: input.threadPreview,
+    });
   }
 
-  /** Fetches specific messages by id (not paginated by channel), still visibility-filtered. Used by pinning and search. */
+  /**
+   * Fetches specific messages by id (not paginated by channel), still
+   * visibility-filtered, in the order the ids were given. Used by pinning and
+   * search, and by clients refreshing just the messages a realtime event
+   * touched (scoped to one channel, optionally with thread previews).
+   */
   async getMessagesByIds(input: {
     accessToken: string;
     orgId: string;
     messageIds: string[];
     profileId: string;
     accountId: string;
+    channelId?: string;
+    threadPreview?: number;
   }): Promise<MessageVM[]> {
-    if (!input.messageIds.length) return [];
+    const messageIds = Array.from(new Set(input.messageIds.filter(Boolean))).slice(
+      0,
+      MAX_MESSAGES_BY_IDS,
+    );
+    if (!messageIds.length) return [];
     const supabase = createSupabaseSessionClient(input.accessToken);
-    const { data, error } = await supabase
+    let query = supabase
       .from('messages')
       .select(BASE_MESSAGE_SELECT)
       .eq('org_id', input.orgId)
-      .in('id', input.messageIds)
+      .in('id', messageIds)
       .is('deleted_at', null);
+    if (input.channelId) {
+      query = query.eq('channel_id', input.channelId);
+    }
+    const [{ data, error }, includeRestricted] = await Promise.all([
+      query,
+      canReviewRestrictedMessages(input),
+    ]);
     if (error) throw new InternalServerErrorException(error.message);
 
     const typedRows = filterVisibleMessageRows(
       (data ?? []) as unknown as RawMessageRow[],
       input.profileId,
-      { includeRestricted: await canReviewRestrictedMessages(input) },
+      { includeRestricted },
     );
     if (!typedRows.length) return [];
 
-    const messageIds = typedRows.map((row) => row.id);
-    const [payloadMap, reactionMap, threadsMap] = await Promise.all([
-      this.loadPayloads(input.accessToken, typedRows),
-      this.loadReactions(input.accessToken, messageIds, input.accountId),
-      this.loadThreads(input.accessToken, messageIds, input.accountId),
+    const rowsById = new Map(typedRows.map((row) => [row.id, row]));
+    return this.hydrateMessageRows({
+      accessToken: input.accessToken,
+      orgId: input.orgId,
+      channelId: input.channelId,
+      profileId: input.profileId,
+      accountId: input.accountId,
+      includeRestricted,
+      rows: messageIds
+        .map((id) => rowsById.get(id))
+        .filter((row): row is RawMessageRow => Boolean(row)),
+      threadPreview: input.channelId ? input.threadPreview : undefined,
+    });
+  }
+
+  /**
+   * Turns visible message rows into view models, keeping their order.
+   *
+   * Every lookup is batched across the whole page: thread metadata and thread
+   * previews load together, then payloads and reactions load once for the
+   * parents and their preview replies combined. A page therefore costs the same
+   * handful of queries however many threads it shows, instead of one extra
+   * request per thread.
+   */
+  private async hydrateMessageRows(input: {
+    accessToken: string;
+    orgId: string;
+    channelId?: string;
+    profileId: string;
+    accountId: string;
+    includeRestricted: boolean;
+    rows: RawMessageRow[];
+    threadPreview?: number;
+  }): Promise<MessageVM[]> {
+    const parentIds = input.rows.map((row) => row.id);
+    const previewSize = normalizeThreadPreviewSize(input.threadPreview);
+
+    const [threadsMap, previewRows] = await Promise.all([
+      this.loadThreads(input.accessToken, parentIds, input.accountId),
+      previewSize && input.channelId
+        ? this.loadThreadPreviewRows({
+            accessToken: input.accessToken,
+            orgId: input.orgId,
+            channelId: input.channelId,
+            parentIds,
+            previewSize,
+            profileId: input.profileId,
+            includeRestricted: input.includeRestricted,
+          })
+        : Promise.resolve([] as ThreadPreviewRow[]),
     ]);
 
-    const rowsById = new Map(typedRows.map((row) => [row.id, row]));
-    return input.messageIds
-      .map((id) => rowsById.get(id))
-      .filter((row): row is RawMessageRow => Boolean(row))
-      .map((row) =>
-        mapRowToMessageVM(
-          row,
-          payloadMap.get(row.id) ?? null,
-          reactionMap.get(row.id) ?? [],
-          threadsMap.get(row.id),
-        ),
+    const previewsByParent = groupThreadPreviewRows({
+      rows: previewRows,
+      parentIds,
+      threadsByParent: threadsMap,
+      previewSize: previewSize ?? 0,
+    });
+    const previewReplyRows = Array.from(previewsByParent.values()).flat();
+
+    const allRows = [...input.rows, ...previewReplyRows];
+    const allIds = allRows.map((row) => row.id);
+    const [payloadMap, reactionMap] = await Promise.all([
+      this.loadPayloads(input.accessToken, allRows),
+      this.loadReactions(input.accessToken, allIds, input.accountId),
+    ]);
+
+    const toVM = (row: RawMessageRow, thread?: ThreadVM) =>
+      mapRowToMessageVM(
+        row,
+        payloadMap.get(row.id) ?? null,
+        reactionMap.get(row.id) ?? [],
+        thread,
       );
+
+    return input.rows.map((row) => {
+      const thread = threadsMap.get(row.id);
+      if (!thread || !previewSize) return toVM(row, thread);
+      const previewReplies = (previewsByParent.get(row.id) ?? []).map((reply) =>
+        toVM(reply),
+      );
+      return toVM(row, { ...thread, previewReplies });
+    });
+  }
+
+  /** Newest replies for each parent, visibility-filtered, in one RPC round trip. */
+  private async loadThreadPreviewRows(input: {
+    accessToken: string;
+    orgId: string;
+    channelId: string;
+    parentIds: string[];
+    previewSize: number;
+    profileId: string;
+    includeRestricted: boolean;
+  }): Promise<ThreadPreviewRow[]> {
+    if (!input.parentIds.length) return [];
+    const supabase = createSupabaseSessionClient(input.accessToken);
+    const { data, error } = await supabase
+      .rpc('get_message_thread_previews', {
+        p_org_id: input.orgId,
+        p_channel_id: input.channelId,
+        p_parent_message_ids: input.parentIds,
+        // Over-fetch so replies hidden by the audience filter below still
+        // leave a full preview.
+        p_per_parent: Math.min(
+          MAX_THREAD_PREVIEW_FETCH,
+          input.previewSize + THREAD_PREVIEW_OVERFETCH,
+        ),
+      })
+      .select(THREAD_PREVIEW_SELECT);
+    if (error) throw new InternalServerErrorException(error.message);
+    return filterVisibleMessageRows(
+      (data ?? []) as unknown as ThreadPreviewRow[],
+      input.profileId,
+      { includeRestricted: input.includeRestricted },
+    );
   }
 
   /**

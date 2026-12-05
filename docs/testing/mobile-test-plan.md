@@ -183,6 +183,15 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 - [ ] After reading the thread on mobile, the matching item is read in the web inbox (and the reverse)
 - [ ] With the flag off, threads stay closed and the old "New messages" divider shows
 
+### 5.4.2 Thread Previews (`enable-mobile-thread-previews` on)
+
+- [ ] Opening a DM, channel or class space shows each open thread's newest two replies together with its parent message, with no second wave of replies loading in (classic and feed themes)
+- [ ] Scrolling a threaded message off screen and back, or leaving and reopening the conversation, shows its replies straight away with no spinner
+- [ ] "View N earlier replies" loads the older replies; in the classic theme each tap loads the next page, in the feed theme the first tap loads the rest of the thread
+- [ ] A reply sent from another device appears in its thread and bumps the reply count without the whole conversation reloading; a new message, an edit, a delete and a reaction from another device each appear the same way
+- [ ] Activity in another conversation of the same organisation does not refresh the open one
+- [ ] With the flag off, threads load their replies on their own as before, and realtime events still update the conversation
+
 ### 5.5 DM-Specific
 
 - [ ] Participant online status is shown in the conversation header
