@@ -169,6 +169,22 @@ existing update behavior until this change has been downloaded and launched.
 The separate required app-store update notice remains available for unsupported
 native versions.
 
+The native launch check never holds a cold start: `updates.fallbackToCacheTimeout`
+is `0` in `apps/mobile/app.json`, mirrored as `EXUpdatesLaunchWaitMs` in
+`ios/ICONICAcademy/Supporting/Expo.plist` and `EXPO_UPDATES_LAUNCH_WAIT_MS` in
+`android/app/src/main/AndroidManifest.xml`. The app always starts from the bundle
+it already has and applies a newly found update on the next cold launch. These
+values are native configuration, so changing them needs a store build, and the
+three files must stay in step.
+
+Production bundles, for store builds and EAS Update alike, are tree-shaken:
+`apps/mobile/metro.config.js` defaults `EXPO_UNSTABLE_METRO_OPTIMIZE_GRAPH` and
+`EXPO_UNSTABLE_TREE_SHAKING` to `1`, so barrel imports such as `lucide-react-native`
+ship only the modules the app uses. Development bundles are unaffected. A module
+imported only for its side effects must be listed in its package's `sideEffects`
+field, or it can be dropped from release builds. To rule tree shaking out while
+diagnosing a release-only bug, export with either variable set to `0`.
+
 The **What's new** popup remains a separate release announcement. For each
 release announcement, update `apps/mobile/src/lib/release-notes.ts` with a new
 unique ID and user-facing highlights. Users updating from an earlier release

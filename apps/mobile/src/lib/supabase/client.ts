@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
+import { createCachedSessionStorage } from './cached-session-storage';
 
 /**
  * Resolves the Supabase URL for the current runtime environment.
@@ -53,11 +54,11 @@ const SUPABASE_ANON_KEY =
   process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ??
   'test-anon-key';
 
-const secureStoreAdapter = {
+const secureStoreAdapter = createCachedSessionStorage({
   getItem: (key: string) => SecureStore.getItemAsync(key),
   setItem: (key: string, value: string) => SecureStore.setItemAsync(key, value),
   removeItem: (key: string) => SecureStore.deleteItemAsync(key),
-};
+});
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {

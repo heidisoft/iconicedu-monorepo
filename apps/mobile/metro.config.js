@@ -2,6 +2,16 @@ const { getDefaultConfig } = require('expo/metro-config');
 const { withNativeWind } = require('nativewind/metro');
 const path = require('path');
 
+// Production tree shaking. Without it, barrel imports such as
+// `import { Home } from 'lucide-react-native'` bundle and evaluate every module
+// the barrel re-exports at launch (all ~1,700 icons, all of date-fns). Expo CLI
+// reads these lazily after loading this file, so setting them here covers local
+// exports, EAS builds (export:embed) and EAS Update alike. Development bundles
+// are unaffected: Expo only optimizes the graph in production mode.
+// Set either variable to 0 in the environment to opt out.
+process.env.EXPO_UNSTABLE_METRO_OPTIMIZE_GRAPH ??= '1';
+process.env.EXPO_UNSTABLE_TREE_SHAKING ??= '1';
+
 const projectRoot = __dirname;
 const monorepoRoot = path.resolve(projectRoot, '../..');
 
