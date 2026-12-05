@@ -276,6 +276,7 @@ export default function DmConversationScreen() {
     refetch,
     loadMore,
     isLoadingOlder,
+    hasOlderMessages,
     toggleReaction,
     typingUsers,
     broadcastTyping,
@@ -1099,6 +1100,7 @@ export default function DmConversationScreen() {
             onLoadMore={loadMore}
             loading={false}
             loadingOlder={isLoadingOlder}
+            hasOlderMessages={hasOlderMessages}
             refreshing={isRefetching}
             onRefresh={refreshConversation}
             onMessageLongPress={resolvedIsSupervised ? undefined : handleLongPress}

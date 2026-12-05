@@ -91,8 +91,10 @@ import { ChatPdfViewer } from '@/components/messages/chat-pdf-viewer';
 import { PendingMessageRow } from '@/components/messages/pending-message-row';
 import {
   FeedConversationSkeleton,
+  FeedOlderPostsSkeleton,
   FeedThreadRepliesSkeleton,
 } from '@/components/messages/conversation-skeletons';
+import { LoadEarlierControl } from '@/components/messages/load-earlier-control';
 import {
   ConversationReveal,
   animateNextLayout,
@@ -2021,6 +2023,8 @@ export const FeedMessageList: React.FC<FeedMessageListProps> = ({
   audienceParticipants,
   onLoadMore,
   loading = false,
+  loadingOlder = false,
+  hasOlderMessages = true,
   refreshing = false,
   onRefresh,
   onReactionToggle,
@@ -2076,7 +2080,6 @@ export const FeedMessageList: React.FC<FeedMessageListProps> = ({
   const scrolledFocusKeyRef = React.useRef<string | null>(null);
   const didInitialScrollRef = React.useRef(false);
   const latestMessageIdRef = React.useRef<string | undefined>(undefined);
-  const isLoadingOlderRef = React.useRef(false);
   const pendingScrollToLatestRef = React.useRef(false);
   const scrollOffsetRef = React.useRef(0);
   const contentHeightRef = React.useRef(0);
@@ -2284,27 +2287,17 @@ export const FeedMessageList: React.FC<FeedMessageListProps> = ({
     scrollToLatest(didInitialScrollRef.current);
   }, [scrollToLatest, sortedMessages]);
 
-  const handleScroll = useCallback(
-    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-      scrollOffsetRef.current = contentOffset.y;
-      isNearLatestRef.current =
-        contentOffset.y + layoutMeasurement.height >= contentSize.height - 80;
-      if (!didInitialScrollRef.current) return;
-      if (!onLoadMore || isLoadingOlderRef.current) return;
-      if (contentOffset.y > 40) return;
+  const handleScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+    scrollOffsetRef.current = contentOffset.y;
+    isNearLatestRef.current =
+      contentOffset.y + layoutMeasurement.height >= contentSize.height - 80;
+  }, []);
 
-      isLoadingOlderRef.current = true;
-      requestAnimationFrame(() => {
-        Promise.resolve(onLoadMore()).finally(() => {
-          requestAnimationFrame(() => {
-            isLoadingOlderRef.current = false;
-          });
-        });
-      });
-    },
-    [onLoadMore],
-  );
+  // Earlier posts load only when the reader taps "Load earlier posts".
+  const handleLoadEarlier = useCallback(() => {
+    void onLoadMore?.();
+  }, [onLoadMore]);
 
   const handleReactionToggle = useCallback(
     (messageId: string, emoji: string) => {
@@ -2469,6 +2462,18 @@ export const FeedMessageList: React.FC<FeedMessageListProps> = ({
             onThreadExpandedChange={handleThreadExpandedChange}
           />
         )}
+        ListHeaderComponent={
+          onLoadMore ? (
+            <LoadEarlierControl
+              loading={loadingOlder}
+              hasMore={hasOlderMessages}
+              onPress={handleLoadEarlier}
+              label="Load earlier posts"
+              skeleton={<FeedOlderPostsSkeleton />}
+              colors={colors}
+            />
+          ) : undefined
+        }
         ListFooterComponent={footerNode}
       />
     </ConversationReveal>

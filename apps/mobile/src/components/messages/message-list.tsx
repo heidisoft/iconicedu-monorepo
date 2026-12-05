@@ -7,10 +7,10 @@ import React, {
   type ReactNode,
 } from 'react';
 import { ListScrollAnchorContext, type ListScrollAnchor } from './list-scroll-anchor';
-import { useDelayedFlag } from '@/hooks/use-delayed-flag';
 import { OlderMessagesSkeleton } from './message-skeletons';
 import { ClassicConversationSkeleton } from './conversation-skeletons';
 import { ConversationReveal } from './conversation-reveal';
+import { LoadEarlierControl } from './load-earlier-control';
 
 /** Longest the skeleton covers a list that has not laid out yet. */
 const LIST_SETTLE_MAX_MS = 400;
@@ -293,8 +293,10 @@ export type MessageListProps = {
   audienceParticipants?: MessageAudienceParticipant[];
   onLoadMore?: () => boolean | void | Promise<boolean | void>;
   loading?: boolean;
-  /** Older messages are loading (scrolled to the top). */
+  /** Older messages are loading (the reader asked for them). */
   loadingOlder?: boolean;
+  /** Older messages may exist; false once a load came back empty. */
+  hasOlderMessages?: boolean;
   refreshing?: boolean;
   onRefresh?: () => void | Promise<unknown>;
   onMessageLongPress?: (message: MessageVM) => void;
@@ -385,6 +387,7 @@ export const MessageList: React.FC<MessageListProps> = ({
   onProfilePress,
   pendingUploads: allPendingUploads,
   loadingOlder = false,
+  hasOlderMessages = true,
   onRetryUpload,
   isReadOnly,
   onUnreadViewed,
@@ -438,9 +441,10 @@ export const MessageList: React.FC<MessageListProps> = ({
       allPendingUploads?.filter((pending) => !pending.threadParentId || pending.failed),
     [allPendingUploads],
   );
-  // Skeleton (not a spinner), and only for loads slow enough to notice: a
-  // short conversation asks for older messages at once and gets none back.
-  const showOlderSkeleton = useDelayedFlag(loadingOlder);
+  // Older messages load only when the reader taps "Load earlier messages".
+  const handleLoadEarlier = useCallback(() => {
+    void onLoadMore?.();
+  }, [onLoadMore]);
   // Threads start open on their latest replies. Cells unmount when scrolled
   // far away, so the list remembers each thread the reader opened or closed
   // and restores that when it scrolls back into view.
@@ -876,8 +880,6 @@ export const MessageList: React.FC<MessageListProps> = ({
           contentContainerStyle={{ paddingVertical: 8, flexGrow: 1 }}
           onRefresh={pullToRefresh.onRefresh}
           refreshing={pullToRefresh.refreshing}
-          onEndReached={onLoadMore}
-          onEndReachedThreshold={0.3}
           onScrollToIndexFailed={handleScrollToIndexFailed}
           onScroll={(event) => {
             const offsetY = event.nativeEvent.contentOffset.y;
@@ -940,9 +942,18 @@ export const MessageList: React.FC<MessageListProps> = ({
           }
           // …and ListFooterComponent at the VISUAL TOP: reserve the overlay header's space there.
           ListFooterComponent={
-            showOlderSkeleton || contentInsetTop ? (
+            onLoadMore || contentInsetTop ? (
               <View style={{ paddingTop: contentInsetTop }}>
-                {showOlderSkeleton ? <OlderMessagesSkeleton colors={colors} /> : null}
+                {onLoadMore ? (
+                  <LoadEarlierControl
+                    loading={loadingOlder}
+                    hasMore={hasOlderMessages}
+                    onPress={handleLoadEarlier}
+                    label="Load earlier messages"
+                    skeleton={<OlderMessagesSkeleton colors={colors} />}
+                    colors={colors}
+                  />
+                ) : null}
               </View>
             ) : null
           }

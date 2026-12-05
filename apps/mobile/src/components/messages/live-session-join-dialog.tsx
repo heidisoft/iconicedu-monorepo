@@ -26,6 +26,11 @@ export type ExternalJoinTarget = {
   joinHref: string;
   providerLabel: string | null;
   passcode?: string | null;
+  /**
+   * Set when the class has not started yet (e.g. "Starts in 8m"): the sheet
+   * shows the link ahead of time instead of saying the session is ready.
+   */
+  startsLabel?: string;
 };
 
 /**
@@ -133,15 +138,20 @@ export function LiveSessionJoinDialog({
       onDidDismiss={meetingDialogLaunch.onDismiss}
     >
       <SheetHeader
-        title="Session ready to join"
+        title={
+          shown?.startsLabel
+            ? `Class ${lowerFirst(shown.startsLabel)}`
+            : 'Session ready to join'
+        }
         onClose={onClose}
         closeAccessibilityLabel="Close join dialog"
         colors={colors}
       />
       <View style={s.body}>
         <Text style={s.description}>
-          This session opens in an external provider. Stay here until you are ready, then
-          use the link below to join.
+          {shown?.startsLabel
+            ? 'The class has not started yet. Here is the link so you have it ready; Join opens 10 minutes before the start.'
+            : 'This session opens in an external provider. Stay here until you are ready, then use the link below to join.'}
         </Text>
         <View style={s.linkBox}>
           <Text style={s.linkLabel}>Join link</Text>
@@ -225,4 +235,9 @@ function makeStyles(C: AppColors) {
     buttonSecondaryText: { fontSize: 15, fontWeight: '600', color: C.text },
     buttonPrimaryText: { fontSize: 15, fontWeight: '700', color: C.actionForeground },
   });
+}
+
+/** "Starts in 8m" → "starts in 8m", for "Class starts in 8m". */
+function lowerFirst(text: string): string {
+  return text ? text.charAt(0).toLowerCase() + text.slice(1) : text;
 }

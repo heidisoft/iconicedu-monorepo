@@ -442,9 +442,14 @@ export function useMessages(
   const messages = useMemo(() => query.data ?? [], [query.data]);
   const isLoadingOlderRef = useRef(false);
   const hasMoreOlderMessagesRef = useRef(true);
+  // Shown as the "Load earlier messages" link. Pages are trimmed to what the
+  // viewer may see after the limit, so a short page does not prove the start;
+  // only an older page that comes back empty does.
+  const [hasOlderMessages, setHasOlderMessages] = useState(true);
 
   useEffect(() => {
     hasMoreOlderMessagesRef.current = true;
+    setHasOlderMessages(true);
     isLoadingOlderRef.current = false;
     loadedPagesRef.current = 1;
     setIsLoadingOlder(false);
@@ -476,6 +481,7 @@ export function useMessages(
 
       if (olderMessages.length === 0) {
         hasMoreOlderMessagesRef.current = false;
+        setHasOlderMessages(false);
         return false;
       }
 
@@ -614,6 +620,7 @@ export function useMessages(
     sendingMessageIds,
     loadMore,
     isLoadingOlder,
+    hasOlderMessages,
     toggleReaction,
     typingUsers,
     broadcastTyping,

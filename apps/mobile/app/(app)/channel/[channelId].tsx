@@ -216,6 +216,7 @@ export default function ChannelConversationScreen() {
     refetch,
     loadMore,
     isLoadingOlder,
+    hasOlderMessages,
     toggleReaction,
     typingUsers,
     broadcastTyping,
@@ -1174,6 +1175,7 @@ export default function ChannelConversationScreen() {
             onLoadMore={loadMore}
             loading={isLoading}
             loadingOlder={isLoadingOlder}
+            hasOlderMessages={hasOlderMessages}
             refreshing={isRefetching}
             onRefresh={refreshConversation}
             onMessageLongPress={isStaffReadOnly ? undefined : handleLongPress}

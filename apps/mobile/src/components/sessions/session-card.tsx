@@ -2,7 +2,14 @@ import { openLiveSession } from '@/lib/messages/open-live-session';
 import { JoinButtonIcon } from '@/components/messages/join-button-icon';
 import { LiveSessionJoinDialog } from '@/components/messages/live-session-join-dialog';
 import React, { useCallback, useMemo, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, type ViewStyle } from 'react-native';
+import {
+  Alert,
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  type ViewStyle,
+} from 'react-native';
 import {
   Video,
   Clock3,
@@ -172,6 +179,7 @@ export function SessionCard({
     joinHref: string;
     providerLabel: string | null;
     passcode?: string | null;
+    startsLabel?: string;
   } | null>(null);
   const [isResolvingJoin, setIsResolvingJoin] = useState(false);
 
@@ -297,6 +305,44 @@ export function SessionCard({
   const canJoin =
     !isPast && !isDisabled && (!!session.meetingLink || !!session.channelId);
   const joinIsActive = canJoin && joinEnabled && !joinState.disabled && !isResolvingJoin;
+  // Before the join window the button keeps its "Starts in 8m" text but still
+  // answers a tap: it shows the class's join link (the static one, so nothing
+  // is started and no attendance is recorded) instead of joining.
+  const isEarly = canJoin && joinEnabled && joinState.disabled && !isResolvingJoin;
+  const handleEarlyPress = isEarly
+    ? async () => {
+        let joinHref = session.meetingLink?.trim() || null;
+        let providerHint: string | null | undefined;
+        if (!joinHref && session.channelId) {
+          setIsResolvingJoin(true);
+          try {
+            const channelMeta = await fetchSpaceChannelMetaByChannelId(session.channelId);
+            joinHref = channelMeta?.liveSession?.joinUrl?.trim() || null;
+            providerHint = channelMeta?.liveSession?.provider;
+          } catch {
+            joinHref = null;
+          } finally {
+            setIsResolvingJoin(false);
+          }
+        }
+        if (!joinHref) {
+          Alert.alert(
+            'Join link not ready yet',
+            'It will be here 10 minutes before class starts.',
+          );
+          return;
+        }
+        setExternalJoinTarget({
+          joinHref,
+          providerLabel: resolveExternalJoinProviderLabel(
+            joinHref,
+            providerHint ?? undefined,
+          ),
+          startsLabel: joinState.label,
+        });
+      }
+    : undefined;
+  const joinIsTappable = joinIsActive || isEarly;
   return (
     <>
       <TouchableOpacity
@@ -512,22 +558,24 @@ export function SessionCard({
                     joinIsActive || isResolvingJoin ? colors.action : colors.inputBg,
                   borderColor:
                     joinIsActive || isResolvingJoin ? colors.action : colors.border,
-                  opacity: joinIsActive || isResolvingJoin ? 1 : 0.6,
+                  opacity: joinIsActive || isResolvingJoin || isEarly ? 1 : 0.6,
                 },
               ]}
-              onPress={handleJoin}
-              disabled={!joinIsActive}
+              onPress={isEarly ? handleEarlyPress : handleJoin}
+              disabled={!joinIsTappable}
               activeOpacity={0.7}
               accessibilityLabel={
                 isResolvingJoin
                   ? 'Joining live session'
                   : joinState.disabled
-                    ? joinState.label
+                    ? isEarly
+                      ? `${joinState.label}, show join link`
+                      : joinState.label
                     : isLive
                       ? 'Join live session'
                       : 'Join session'
               }
-              accessibilityState={{ busy: isResolvingJoin, disabled: !joinIsActive }}
+              accessibilityState={{ busy: isResolvingJoin, disabled: !joinIsTappable }}
             >
               <JoinButtonIcon
                 loading={isResolvingJoin}
@@ -535,7 +583,9 @@ export function SessionCard({
                 color={
                   joinIsActive || isResolvingJoin
                     ? colors.actionForeground
-                    : colors.textMuted
+                    : isEarly
+                      ? colors.text
+                      : colors.textMuted
                 }
               />
               <Text
@@ -545,7 +595,9 @@ export function SessionCard({
                     color:
                       joinIsActive || isResolvingJoin
                         ? colors.actionForeground
-                        : colors.textMuted,
+                        : isEarly
+                          ? colors.text
+                          : colors.textMuted,
                   },
                 ]}
               >

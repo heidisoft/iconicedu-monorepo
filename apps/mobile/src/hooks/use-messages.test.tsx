@@ -174,10 +174,13 @@ describe('useMessages paging', () => {
     mockFetchChannelMessages.mockResolvedValueOnce(newest).mockResolvedValueOnce([]);
     const { result } = setup();
     await waitFor(() => expect(result.current.data).toHaveLength(2));
+    expect(result.current.hasOlderMessages).toBe(true);
 
     await act(async () => {
       expect(await result.current.loadMore()).toBe(false);
     });
+    // The "Load earlier" link gives way to the start-of-conversation note.
+    expect(result.current.hasOlderMessages).toBe(false);
     await act(async () => {
       expect(await result.current.loadMore()).toBe(false);
     });

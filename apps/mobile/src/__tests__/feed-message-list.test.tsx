@@ -368,6 +368,42 @@ describe('FeedMessageList', () => {
     );
   });
 
+  it('loads earlier posts only from the link, with a post skeleton while they load', () => {
+    const onLoadMore = jest.fn();
+    const messages = [makeTextMessage('msg-1', 'Happy Friday!')];
+    const view = render(
+      <FeedMessageList
+        messages={messages}
+        currentProfileId="profile-current"
+        onLoadMore={onLoadMore}
+      />,
+    );
+
+    // Scrolling to the top does not load anything on its own.
+    fireEvent.scroll(screen.getByTestId('feed-message-list'), {
+      nativeEvent: {
+        contentOffset: { y: 0 },
+        contentSize: { height: 2000, width: 400 },
+        layoutMeasurement: { height: 800, width: 400 },
+      },
+    });
+    expect(onLoadMore).not.toHaveBeenCalled();
+
+    fireEvent.press(screen.getByLabelText('Load earlier posts'));
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+
+    view.rerender(
+      <FeedMessageList
+        messages={messages}
+        currentProfileId="profile-current"
+        onLoadMore={onLoadMore}
+        loadingOlder
+      />,
+    );
+    expect(screen.getByTestId('feed-older-posts-skeleton')).toBeTruthy();
+    expect(screen.queryByLabelText('Load earlier posts')).toBeNull();
+  });
+
   it('renders pending uploads in the footer near latest feed content', () => {
     const onRetryUpload = jest.fn();
     const { UNSAFE_getByType } = render(
