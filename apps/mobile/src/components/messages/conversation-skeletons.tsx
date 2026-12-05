@@ -284,6 +284,38 @@ export function FeedConversationSkeleton({
   );
 }
 
+/** One post card while earlier posts load at the top of the feed. */
+export function FeedOlderPostsSkeleton() {
+  const { colors } = useTheme();
+  const opacity = useSkeletonPulse();
+  const fill = { backgroundColor: colors.border };
+  const post = FEED_POSTS[1]!;
+  return (
+    <View
+      testID="feed-older-posts-skeleton"
+      accessible
+      accessibilityLabel="Loading earlier posts"
+      accessibilityRole="progressbar"
+      style={[feed.post, { backgroundColor: colors.card, borderColor: colors.border }]}
+    >
+      <Animated.View style={{ opacity }}>
+        <View style={feed.headerRow}>
+          <View style={[feed.avatar, fill]} />
+          <View style={feed.headerText}>
+            <View style={[feed.name, fill, { width: post.nameWidth }]} />
+            <View style={[feed.meta, fill]} />
+          </View>
+        </View>
+        <View style={feed.body}>
+          {post.lines.map((width, line) => (
+            <View key={line} style={[feed.line, fill, { width }]} />
+          ))}
+        </View>
+      </Animated.View>
+    </View>
+  );
+}
+
 /**
  * Feed thread replies while they load: comment rows indented under the parent
  * post's avatar, like the replies that replace them.

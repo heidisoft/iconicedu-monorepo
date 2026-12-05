@@ -150,18 +150,39 @@ describe('MessageList stability', () => {
     );
   });
 
-  it('shows older-message skeletons only when loading takes a moment', () => {
-    jest.useFakeTimers();
-    try {
-      render(<MessageList messages={base} currentProfileId="me" loadingOlder />);
-      expect(screen.queryByTestId('older-messages-skeleton')).toBeNull();
-      act(() => {
-        jest.advanceTimersByTime(300);
-      });
-      expect(screen.getByTestId('older-messages-skeleton')).toBeTruthy();
-    } finally {
-      jest.useRealTimers();
-    }
+  it('loads older messages only when the reader taps the link, never on scroll', () => {
+    const onLoadMore = jest.fn();
+    render(<MessageList messages={base} currentProfileId="me" onLoadMore={onLoadMore} />);
+
+    const list = screen.UNSAFE_getByType(FlatList);
+    expect(list.props.onEndReached).toBeUndefined();
+
+    fireEvent.press(screen.getByLabelText('Load earlier messages'));
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+  });
+
+  it('swaps the link for a bubble skeleton while loading, and marks the start once none are left', () => {
+    const view = render(
+      <MessageList
+        messages={base}
+        currentProfileId="me"
+        onLoadMore={jest.fn()}
+        loadingOlder
+      />,
+    );
+    expect(screen.getByTestId('older-messages-skeleton')).toBeTruthy();
+    expect(screen.queryByLabelText('Load earlier messages')).toBeNull();
+
+    view.rerender(
+      <MessageList
+        messages={base}
+        currentProfileId="me"
+        onLoadMore={jest.fn()}
+        hasOlderMessages={false}
+      />,
+    );
+    expect(screen.queryByLabelText('Load earlier messages')).toBeNull();
+    expect(screen.getByText('Start of the conversation')).toBeTruthy();
   });
 
   it('keeps a sending thread reply out of the main list unless it fails', () => {

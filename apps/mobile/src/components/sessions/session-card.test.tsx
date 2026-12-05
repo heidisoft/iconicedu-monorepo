@@ -7,7 +7,7 @@ jest.mock('@/lib/messages/open-live-session', () => ({
   getLiveSessionShareUrl: jest.fn(async (href: string) => href),
 }));
 import React from 'react';
-import { Linking, Share, StyleSheet, Platform } from 'react-native';
+import { Alert, Linking, Share, StyleSheet, Platform } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { SessionCard, type ClassSession } from './session-card';
 
@@ -227,13 +227,39 @@ describe('SessionCard', () => {
     expect(screen.getByText('Join')).toBeTruthy();
   });
 
-  it('disables joining before the window opens', () => {
+  it('before the window, keeps the countdown but shows the join link on tap without joining', () => {
     jest.mocked(Date.now).mockReturnValue(Date.parse('2025-03-10T12:30:00.000Z'));
-    render(<SessionCard session={baseSession} />);
-    const button = screen.getByLabelText('Starts in 2h');
-    expect(button).toBeDisabled();
+    render(
+      <SessionCard session={{ ...baseSession, meetingLink: 'https://zoom.us/j/abc' }} />,
+    );
+    const button = screen.getByLabelText('Starts in 2h, show join link');
+    expect(button).not.toBeDisabled();
+    expect(screen.getByText('Starts in 2h')).toBeTruthy();
+
     fireEvent.press(button);
+
+    expect(screen.getByText('Class starts in 2h')).toBeTruthy();
+    expect(screen.getByText('https://zoom.us/j/abc')).toBeTruthy();
     expect(mockJoinLiveSessionMutateAsync).not.toHaveBeenCalled();
+    expect(mockOpenURL).not.toHaveBeenCalled();
+  });
+
+  it('before the window, uses the classroom link and says when no link exists yet', async () => {
+    jest.mocked(Date.now).mockReturnValue(Date.parse('2025-03-10T12:30:00.000Z'));
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    mockFetchSpaceChannelMetaByChannelId.mockResolvedValueOnce({ liveSession: null });
+    render(<SessionCard session={baseSession} />);
+
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText('Starts in 2h, show join link'));
+    });
+
+    expect(mockJoinLiveSessionMutateAsync).not.toHaveBeenCalled();
+    expect(alert).toHaveBeenCalledWith(
+      'Join link not ready yet',
+      'It will be here 10 minutes before class starts.',
+    );
+    alert.mockRestore();
   });
 
   it('does not show join button when join action is disabled by parent', () => {
