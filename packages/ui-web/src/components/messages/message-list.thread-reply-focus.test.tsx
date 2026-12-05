@@ -214,7 +214,7 @@ describe('MessageList thread reply focus (enableThreadReplyFocus)', () => {
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
   });
 
-  it('leaves threads closed and keeps the divider when the flag is off', async () => {
+  it('opens threads by default with the unread divider and no "New" tags when the flag is off', async () => {
     const onOpenThread = vi.fn();
     await act(async () => {
       render(
@@ -228,8 +228,10 @@ describe('MessageList thread reply focus (enableThreadReplyFocus)', () => {
       );
     });
 
-    expect(onOpenThread).not.toHaveBeenCalled();
-    expect(screen.queryByText('Reply two')).not.toBeInTheDocument();
+    expect(onOpenThread).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Reply two')).toBeInTheDocument();
+    expect(screen.getByText(/^New messages/)).toBeInTheDocument();
+    expect(screen.queryByTestId('inline-reply-new-badge')).not.toBeInTheDocument();
   });
 
   it('stays closed after collapsing until another reply arrives', async () => {

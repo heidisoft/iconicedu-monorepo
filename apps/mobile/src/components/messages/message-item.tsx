@@ -62,9 +62,15 @@ import {
   mergeLatestThreadPage,
   prependOlderReplies,
   selectVisibleThreadReplies,
+  THREAD_COLLAPSED_REPLY_LIMIT,
   THREAD_PAGE_SIZE,
 } from './thread-comment-utils';
 import { ReplyReferenceBlock } from './reply-reference-block';
+import {
+  ThreadBranch,
+  threadLineContinues,
+  type ThreadBranchGeometry,
+} from './thread-branch';
 import {
   SmilePlus,
   CornerUpLeft,
@@ -569,6 +575,8 @@ type SocialBarProps = {
   colors: AppColors;
   onReactionToggle?: (messageId: string, emoji: string) => void;
   onThreadPress?: () => void;
+  /** Replies in an existing thread; shown as a reply button beside the thread pill. */
+  onReplyPress?: () => void;
   threadExpanded?: boolean;
   hideActions?: boolean;
   /** When true, emoji + reply buttons are shown but grayed-out and non-interactive. */
@@ -587,6 +595,7 @@ export function SocialBar({
   colors,
   onReactionToggle,
   onThreadPress,
+  onReplyPress,
   threadExpanded,
   hideActions,
   disabledActions,
@@ -673,15 +682,25 @@ export function SocialBar({
             {/* Thread pill if exists, reply button if not — hidden inside thread view */}
             {!hideThreadButton &&
               (hasThread ? (
-                <ThreadPill
-                  thread={thread!}
-                  colors={colors}
-                  // Expanding an existing thread only reads it, so it stays available in
-                  // read-only views (replying inside is disabled separately).
-                  onPress={onThreadPress ?? (() => {})}
-                  expanded={threadExpanded}
-                  unreadCount={threadUnreadCount}
-                />
+                <>
+                  <ThreadPill
+                    thread={thread!}
+                    colors={colors}
+                    // Expanding an existing thread only reads it, so it stays available in
+                    // read-only views (replying inside is disabled separately).
+                    onPress={onThreadPress ?? (() => {})}
+                    expanded={threadExpanded}
+                    unreadCount={threadUnreadCount}
+                  />
+                  {onReplyPress ? (
+                    <ThreadReplyButton
+                      colors={colors}
+                      onPress={onReplyPress}
+                      disabled={disabledActions ?? false}
+                      inline
+                    />
+                  ) : null}
+                </>
               ) : (
                 <ThreadReplyButton
                   colors={colors}
@@ -1092,6 +1111,13 @@ export function PinnedIndicator({ colors }: { colors: AppColors }) {
 // long threads collapse to the latest few with "View N earlier replies".
 
 const THREAD_COMMENT_AVATAR = 28;
+/** Space above a reply that starts a new author's run. */
+const THREAD_ROW_GAP = 10;
+/**
+ * Thread line along the left edge of the bubble column, with replies indented
+ * past it so each branch curves into the reply's avatar (same style as the feed).
+ */
+const THREAD_GEOMETRY: ThreadBranchGeometry = { lineX: 8, gutter: 24, radius: 10 };
 /** How long a sent reply's placeholder may wait for the real reply to load. */
 const PENDING_REPLY_BACKSTOP_MS = 10_000;
 /** A thread load shorter than this opens straight onto the replies, no skeleton. */
@@ -1147,7 +1173,8 @@ function ThreadCommentRow({
       onLongPress={onLongPress ? () => onLongPress(message) : undefined}
       delayLongPress={350}
       style={[
-        { flexDirection: 'row', gap: 8, marginTop: showHeader ? 10 : 2 },
+        // Spacing above comes from the ThreadBranch wrapper, so the line is unbroken.
+        { flexDirection: 'row', gap: 8 },
         isHighlighted && {
           backgroundColor: colors.tealBg,
           borderRadius: 10,
@@ -1283,6 +1310,7 @@ function ThreadComments({
   hasOlderReplies = false,
   loadingOlderReplies = false,
   onLoadOlderReplies,
+  hasTrailingBranch = false,
 }: {
   replies: MessageVM[];
   colors: AppColors;
@@ -1303,6 +1331,8 @@ function ThreadComments({
   hasOlderReplies?: boolean;
   loadingOlderReplies?: boolean;
   onLoadOlderReplies?: () => void;
+  /** Another branch follows these replies (a reply still sending). */
+  hasTrailingBranch?: boolean;
 }) {
   const [showAll, setShowAll] = useState(false);
   const { visible, hiddenCount } = selectVisibleThreadReplies({
@@ -1316,6 +1346,18 @@ function ThreadComments({
     [replies, unreadStartReplyId],
   );
   const firstVisibleId = visible[0]?.ids.id;
+  // The first row after "View earlier" always needs its header; a header row
+  // (avatar) gets its own branch off the thread line. A "New" reply keeps its
+  // header too (see ThreadCommentRow).
+  const branchStarts = visible.map(
+    (reply) =>
+      (groupPositions.get(reply.ids.id)?.isGroupStart ?? true) ||
+      reply.ids.id === firstVisibleId ||
+      newReplyIds.has(reply.ids.id),
+  );
+  const lineContinues = threadLineContinues(branchStarts, {
+    trailingBranch: hasTrailingBranch,
+  });
   const canLoadOlder = hasOlderReplies && !!onLoadOlderReplies;
   const earlierCount = countEarlierReplies({
     hiddenLoaded: hiddenCount,
@@ -1336,47 +1378,78 @@ function ThreadComments({
   return (
     <View testID="thread-comments">
       {loadingOlderReplies ? (
-        <ThreadRepliesSkeleton rows={1} colors={colors} />
-      ) : earlierCount > 0 || canLoadOlder ? (
-        <TouchableOpacity
-          testID="thread-view-earlier"
-          onPress={handleViewEarlier}
-          disabled={loadingOlderReplies}
-          activeOpacity={0.7}
-          hitSlop={6}
-          accessibilityLabel={earlierLabel}
-          accessibilityState={{ busy: loadingOlderReplies }}
-          style={{ paddingTop: 6, alignSelf: 'flex-start', minHeight: 24 }}
+        <ThreadBranch
+          kind="pass"
+          continues
+          color={colors.border}
+          geometry={THREAD_GEOMETRY}
         >
-          <Text style={{ fontSize: 13, fontWeight: '600', color: colors.textMuted }}>
-            {earlierLabel}
-          </Text>
-        </TouchableOpacity>
+          <ThreadRepliesSkeleton rows={1} colors={colors} />
+        </ThreadBranch>
+      ) : earlierCount > 0 || canLoadOlder ? (
+        <ThreadBranch
+          kind="pass"
+          continues
+          color={colors.border}
+          geometry={THREAD_GEOMETRY}
+        >
+          <TouchableOpacity
+            testID="thread-view-earlier"
+            onPress={handleViewEarlier}
+            disabled={loadingOlderReplies}
+            activeOpacity={0.7}
+            hitSlop={6}
+            accessibilityLabel={earlierLabel}
+            accessibilityState={{ busy: loadingOlderReplies }}
+            style={{ paddingTop: 6, alignSelf: 'flex-start', minHeight: 24 }}
+          >
+            <Text style={{ fontSize: 13, fontWeight: '600', color: colors.textMuted }}>
+              {earlierLabel}
+            </Text>
+          </TouchableOpacity>
+        </ThreadBranch>
       ) : null}
-      {visible.map((reply) => {
+      {visible.map((reply, index) => {
         const position = groupPositions.get(reply.ids.id);
+        const startsBranch = branchStarts[index]!;
         return (
           <React.Fragment key={reply.ids.id}>
             {unreadStartReplyId === reply.ids.id && (
-              <InlineUnreadDivider count={unreadCount} colors={colors} />
+              <ThreadBranch
+                kind="pass"
+                continues
+                color={colors.border}
+                geometry={THREAD_GEOMETRY}
+              >
+                <InlineUnreadDivider count={unreadCount} colors={colors} />
+              </ThreadBranch>
             )}
-            <ThreadCommentRow
-              message={reply}
-              colors={colors}
-              currentProfileId={currentProfileId}
-              // The first row after "View earlier" always needs its header.
-              isGroupStart={
-                (position?.isGroupStart ?? true) || reply.ids.id === firstVisibleId
-              }
-              showActions={position?.isGroupEnd ?? true}
-              isReadOnly={isReadOnly}
-              isNew={newReplyIds.has(reply.ids.id)}
-              isHighlighted={highlightedReplyId === reply.ids.id}
-              onReply={onReply}
-              onReactionToggle={onReactionToggle}
-              onLongPress={onLongPress}
-              onProfilePress={onProfilePress}
-            />
+            <ThreadBranch
+              kind={startsBranch ? 'branch' : 'pass'}
+              continues={lineContinues[index]!}
+              color={colors.border}
+              geometry={THREAD_GEOMETRY}
+              // A continued reply sits close under the one above.
+              paddingTop={startsBranch ? THREAD_ROW_GAP : 2}
+              branchY={THREAD_ROW_GAP + THREAD_COMMENT_AVATAR / 2}
+            >
+              <ThreadCommentRow
+                message={reply}
+                colors={colors}
+                currentProfileId={currentProfileId}
+                isGroupStart={
+                  (position?.isGroupStart ?? true) || reply.ids.id === firstVisibleId
+                }
+                showActions={position?.isGroupEnd ?? true}
+                isReadOnly={isReadOnly}
+                isNew={newReplyIds.has(reply.ids.id)}
+                isHighlighted={highlightedReplyId === reply.ids.id}
+                onReply={onReply}
+                onReactionToggle={onReactionToggle}
+                onLongPress={onLongPress}
+                onProfilePress={onProfilePress}
+              />
+            </ThreadBranch>
           </React.Fragment>
         );
       })}
@@ -2331,12 +2404,11 @@ function makeStyles(colors: AppColors) {
     // to that bubble rather than as new messages in the conversation.
     inlineThread: {
       width: '85%',
-      marginTop: 4,
-      paddingLeft: 12,
       paddingBottom: 2,
-      borderLeftWidth: 2,
-      borderLeftColor: colors.border,
     },
+    // The collapsible stretches across the content column, so own messages
+    // push the thread right to sit under the (right-aligned) parent bubble.
+    inlineThreadOwn: { alignSelf: 'flex-end' },
     threadLoadError: {
       color: colors.textMuted,
       fontSize: 12,
@@ -2988,11 +3060,16 @@ export const MessageItem: React.FC<MessageItemProps> = ({
     setImageViewerVisible(true);
   }, []);
 
+  // Threads open on their own (by default, from the list's memory, unread
+  // replies) as their replies load, so they snap in without animating or moving
+  // the list. Once the reader toggles a thread, it animates and holds the list.
+  const [threadToggledByReader, setThreadToggledByReader] = useState(false);
   const handleThreadPress = useCallback(async () => {
     if (!thread) {
       onThreadOpen?.(message);
       return;
     }
+    setThreadToggledByReader(true);
     const next = !threadExpanded;
     setThreadExpanded(next);
   }, [thread, threadExpanded, setThreadExpanded, message, onThreadOpen]);
@@ -3064,8 +3141,8 @@ export const MessageItem: React.FC<MessageItemProps> = ({
     [currentAccountId, onReactionToggle],
   );
 
-  // Inline thread under the parent bubble: comment-style replies, always
-  // left-aligned across the content column (also under the viewer's own messages).
+  // Inline thread under the parent bubble: comment-style replies in a column
+  // as wide as the bubble and aligned with it (right for the viewer's own).
   // First opening: the replies aren't here yet (including the render before
   // the load effect starts). Reopening shows the replies already loaded.
   const awaitingFirstReplies =
@@ -3086,17 +3163,34 @@ export const MessageItem: React.FC<MessageItemProps> = ({
       // anchorTop: the message stays put and the replies open downward.
       <AnimatedCollapsible
         anchorTop
+        instant={!threadToggledByReader}
         open={
-          (threadExpanded && (!awaitingFirstReplies || showThreadSkeleton)) ||
+          // A thread that opened on its own skips the skeleton and appears
+          // once, at its final height, when the replies arrive.
+          (threadExpanded &&
+            (!awaitingFirstReplies || (showThreadSkeleton && threadToggledByReader))) ||
           !!pendingReplyText
         }
       >
-        <View testID="inline-thread" style={s.inlineThread}>
+        <View
+          testID="inline-thread"
+          style={[s.inlineThread, ownInChannel && s.inlineThreadOwn]}
+        >
           {awaitingFirstReplies ? (
-            <ThreadRepliesSkeleton
-              rows={thread?.stats.messageCount ?? 1}
-              colors={colors}
-            />
+            <ThreadBranch
+              kind="pass"
+              continues={false}
+              color={colors.border}
+              geometry={THREAD_GEOMETRY}
+            >
+              <ThreadRepliesSkeleton
+                rows={Math.min(
+                  thread?.stats.messageCount ?? 1,
+                  THREAD_COLLAPSED_REPLY_LIMIT,
+                )}
+                colors={colors}
+              />
+            </ThreadBranch>
           ) : (
             <>
               {threadLoadFailed ? (
@@ -3123,11 +3217,21 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                 onLoadOlderReplies={loadOlderThreadReplies}
                 onLongPress={onLongPress}
                 onProfilePress={onProfilePress}
+                hasTrailingBranch={!!pendingReplyText}
               />
             </>
           )}
           {pendingReplyText ? (
-            <PendingThreadReplyRow text={pendingReplyText} colors={colors} />
+            <ThreadBranch
+              kind="branch"
+              continues={false}
+              color={colors.border}
+              geometry={THREAD_GEOMETRY}
+              // The pending row carries its own top margin (THREAD_ROW_GAP).
+              branchY={THREAD_ROW_GAP + THREAD_COMMENT_AVATAR / 2}
+            >
+              <PendingThreadReplyRow text={pendingReplyText} colors={colors} />
+            </ThreadBranch>
           ) : null}
         </View>
       </AnimatedCollapsible>
@@ -3712,6 +3816,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
             colors={colors}
             onReactionToggle={isReadOnly ? undefined : onReactionToggle}
             onThreadPress={handleThreadPress}
+            onReplyPress={onThreadOpen ? handleThreadReplyPress : undefined}
             threadExpanded={threadExpanded}
             hideActions={hideActions}
             disabledActions={isReadOnly ?? false}
@@ -3833,6 +3938,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
             colors={colors}
             onReactionToggle={isReadOnly ? undefined : onReactionToggle}
             onThreadPress={handleThreadPress}
+            onReplyPress={onThreadOpen ? handleThreadReplyPress : undefined}
             threadExpanded={threadExpanded}
             hideActions={hideActions}
             disabledActions={isReadOnly ?? false}

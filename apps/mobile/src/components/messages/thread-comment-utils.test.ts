@@ -39,19 +39,19 @@ describe('applyOptimisticReaction', () => {
 describe('selectVisibleThreadReplies', () => {
   const replies = ['a', 'b', 'c', 'd', 'e'].map(reply);
 
-  it('shows the latest three when collapsed', () => {
+  it('shows the latest two when collapsed', () => {
     const { visible, hiddenCount } = selectVisibleThreadReplies({
       replies,
       expanded: false,
     });
-    expect(visible.map((r) => r.ids.id)).toEqual(['c', 'd', 'e']);
-    expect(hiddenCount).toBe(2);
+    expect(visible.map((r) => r.ids.id)).toEqual(['d', 'e']);
+    expect(hiddenCount).toBe(3);
   });
 
   it('shows everything when expanded or short', () => {
     expect(selectVisibleThreadReplies({ replies, expanded: true }).hiddenCount).toBe(0);
     expect(
-      selectVisibleThreadReplies({ replies: replies.slice(0, 3), expanded: false })
+      selectVisibleThreadReplies({ replies: replies.slice(0, 2), expanded: false })
         .hiddenCount,
     ).toBe(0);
   });

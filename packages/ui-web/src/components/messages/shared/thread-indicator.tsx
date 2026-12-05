@@ -1,5 +1,4 @@
 import { memo } from 'react';
-import { Button } from '@iconicedu/ui-web/ui/button';
 import {
   AvatarWithStatus,
   getAvatarRoleLabel,
@@ -8,25 +7,40 @@ import { Badge } from '@iconicedu/ui-web/ui/badge';
 import { MessageCircleMore } from 'lucide-react';
 import type { ThreadVM } from '@iconicedu/shared-types';
 import { getProfileDisplayName } from '@iconicedu/ui-web/lib/display-name';
+import { cn } from '@iconicedu/ui-web/lib/utils';
 
 interface ThreadIndicatorProps {
   thread: ThreadVM;
   onClick: () => void;
   unreadCount?: number;
+  /** The thread is open inline: the pill shows as active. */
+  expanded?: boolean;
 }
 
 export const ThreadIndicator = memo(function ThreadIndicator({
   thread,
   onClick,
   unreadCount = 0,
+  expanded = false,
 }: ThreadIndicatorProps) {
   const participantPreview = thread.participants.slice(0, 2);
   return (
-    <Button
-      variant="ghost"
-      size="sm"
+    // A plain button: <Button> strips local colour classes, and this pill needs
+    // its own outline plus an active state while the thread is open.
+    <button
+      type="button"
       onClick={onClick}
-      className="h-7 min-h-7 w-fit self-center gap-1.5 rounded-full border border-border bg-background/60 px-2 text-primary hover:bg-muted hover:text-primary"
+      aria-expanded={expanded}
+      aria-label={`${expanded ? 'Hide' : 'Show'} ${thread.stats.messageCount} ${
+        thread.stats.messageCount === 1 ? 'reply' : 'replies'
+      }`}
+      data-expanded={expanded ? 'true' : undefined}
+      className={cn(
+        'inline-flex h-7 min-h-7 w-fit shrink-0 cursor-pointer select-none items-center gap-1.5 self-center rounded-full border px-2 text-primary outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50',
+        expanded
+          ? 'border-primary bg-primary/10 hover:bg-primary/15'
+          : 'border-border bg-background hover:bg-muted',
+      )}
     >
       <MessageCircleMore className="h-4 w-4" />
       <span className="text-[12px] font-semibold tracking-tight leading-none">
@@ -67,6 +81,6 @@ export const ThreadIndicator = memo(function ThreadIndicator({
           );
         })}
       </div>
-    </Button>
+    </button>
   );
 });

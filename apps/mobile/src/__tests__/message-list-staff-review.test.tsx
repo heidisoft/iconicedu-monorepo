@@ -100,7 +100,7 @@ describe('MessageList staff review: threads and labelling (classic theme)', () =
 
   beforeEach(() => mockFetchThreadMessages.mockClear());
 
-  it('lets a staff reviewer expand and read the replies', async () => {
+  it('opens threads on their latest replies by default, including for staff', async () => {
     render(
       <MessageList
         messages={[withThread]}
@@ -109,8 +109,23 @@ describe('MessageList staff review: threads and labelling (classic theme)', () =
         onThreadOpen={jest.fn()}
       />,
     );
-    fireEvent.press(screen.getByText('2 replies'));
     await waitFor(() => expect(mockFetchThreadMessages).toHaveBeenCalled());
+    expect(screen.getByLabelText('Hide 2 replies')).toBeTruthy();
+  });
+
+  it('keeps a thread the reader closed closed', async () => {
+    render(
+      <MessageList
+        messages={[withThread]}
+        currentProfileId="staff-1"
+        channelId="channel-1"
+        onThreadOpen={jest.fn()}
+      />,
+    );
+    fireEvent.press(await screen.findByLabelText('Hide 2 replies'));
+    expect(await screen.findByLabelText('Show 2 replies')).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('Show 2 replies'));
+    expect(await screen.findByLabelText('Hide 2 replies')).toBeTruthy();
   });
 
   it('labels the badge as a read-only staff view', () => {

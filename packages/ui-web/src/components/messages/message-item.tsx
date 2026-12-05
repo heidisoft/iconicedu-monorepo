@@ -52,6 +52,8 @@ import {
 interface MessageItemProps {
   message: MessageVM;
   onOpenThread: (thread: ThreadVM, parentMessage: MessageVM) => void | Promise<void>;
+  onReplyInThread?: (thread: ThreadVM, parentMessage: MessageVM) => void;
+  threadExpanded?: boolean;
   isThreadReply?: boolean;
   isReadOnly?: boolean;
   currentUserId?: UUID;
@@ -83,6 +85,8 @@ interface MessageItemProps {
 export const MessageItem = memo(function MessageItem({
   message,
   onOpenThread,
+  onReplyInThread,
+  threadExpanded,
   isThreadReply = false,
   isReadOnly = false,
   currentUserId = 'user-1',
@@ -171,6 +175,8 @@ export const MessageItem = memo(function MessageItem({
     actionState,
     messageUiThemeKey,
     inlineThreadContent,
+    onReplyInThread,
+    threadExpanded,
     feedGroupPosition,
     showActionControls,
     canPinMessages,

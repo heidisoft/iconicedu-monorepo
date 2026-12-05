@@ -59,19 +59,25 @@ export function anchoredScrollOffset(input: {
  * there is below; past that it grows upward, so it never opens off screen.
  *
  * Content opened on first render snaps in, so a list that opens with a
- * section already expanded does not animate on load. Children stay mounted
- * until the collapse finishes.
+ * section already expanded does not animate on load. With `instant`, every
+ * opening and size change snaps (no spring, no fade, no list anchoring): for
+ * sections that open on their own as data arrives, where many animating at
+ * once would make the list jump. Children stay mounted until the collapse
+ * finishes.
  */
 export function AnimatedCollapsible({
   open,
   children,
   testID,
   anchorTop = false,
+  instant = false,
 }: {
   open: boolean;
   children: React.ReactNode;
   testID?: string;
   anchorTop?: boolean;
+  /** Snap open/closed and through size changes instead of animating. */
+  instant?: boolean;
 }) {
   const reduceMotion = useReducedMotion();
   const listAnchor = useContext(ListScrollAnchorContext);
@@ -115,8 +121,11 @@ export function AnimatedCollapsible({
     },
   );
 
+  const instantRef = useRef(instant);
+  instantRef.current = instant;
+
   const growTo = (target: number) => {
-    if (reduceMotion) {
+    if (reduceMotion || instantRef.current) {
       height.value = target;
       return;
     }
@@ -129,7 +138,7 @@ export function AnimatedCollapsible({
   /** Measures the room below, then starts growing with the list held still. */
   const openAnchored = () => {
     const container = containerRef.current;
-    if (!listAnchor || !container || reduceMotion) {
+    if (!listAnchor || !container || reduceMotion || instantRef.current) {
       anchorPending.current = false;
       growTo(contentHeight.current);
       return;
@@ -162,19 +171,20 @@ export function AnimatedCollapsible({
   useEffect(() => {
     if (open) {
       setMounted(true);
-      anchorPending.current = anchorTop && !snapNextMeasure.current;
-      opacity.value = reduceMotion ? 1 : withTiming(1, FADE_IN);
+      anchorPending.current = anchorTop && !instant && !snapNextMeasure.current;
+      opacity.value = reduceMotion || instant ? 1 : withTiming(1, FADE_IN);
       if (contentHeight.current) grow();
       return;
     }
     snapNextMeasure.current = false;
     anchorPending.current = false;
     anchoring.value = false;
-    opacity.value = reduceMotion ? 0 : withTiming(0, FADE_OUT);
+    const snapClosed = reduceMotion || instant;
+    opacity.value = snapClosed ? 0 : withTiming(0, FADE_OUT);
     const unmount = () => setMounted(false);
     height.value = withTiming(
       0,
-      { ...CLOSE_TIMING, duration: reduceMotion ? 0 : CLOSE_TIMING.duration },
+      { ...CLOSE_TIMING, duration: snapClosed ? 0 : CLOSE_TIMING.duration },
       (finished) => {
         if (finished) runOnJS(unmount)();
       },

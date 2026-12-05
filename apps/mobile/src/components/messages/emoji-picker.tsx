@@ -16,7 +16,8 @@ import { SheetHeader } from '@/components/sheets/option-sheet';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
-export const QUICK_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🔥', '✅', '🙏'];
+/** One-tap reactions: encouraging and classroom-appropriate. */
+export const QUICK_EMOJIS = ['👍', '❤️', '👏', '🌟', '🎉', '✅'];
 
 const RECENT_EMOJIS_KEY = 'emoji_picker_recent';
 const MAX_RECENT_EMOJIS = 24;

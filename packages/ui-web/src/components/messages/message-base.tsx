@@ -34,7 +34,7 @@ import { shouldHideMessageQuickActions } from '@iconicedu/ui-web/components/mess
 import { getProfileDisplayName } from '@iconicedu/ui-web/lib/display-name';
 import { Button } from '@iconicedu/ui-web/ui/button';
 import { EmojiPicker } from '@iconicedu/ui-web/components/messages/emoji-picker';
-import { Bookmark, Loader2, MessageCircleReply, SmilePlus } from 'lucide-react';
+import { Bookmark, Loader2, MessageCircleReply, Reply, SmilePlus } from 'lucide-react';
 import type { MessageActionState } from '@iconicedu/ui-web/components/messages/context/messages-state-provider';
 import { getFeedMessageBubbleClassName } from './feed-message-bubble.styles';
 import { getFeedRoleIcon, getFeedRoleLabel } from './feed-message-role';
@@ -46,6 +46,10 @@ import { isOutsideMessageAudience } from '@iconicedu/utils';
 export interface MessageBaseProps {
   message: MessageVM;
   onOpenThread: (thread: ThreadVM, parentMessage: MessageVM) => void | Promise<void>;
+  /** Replies in the message's existing thread (a reply button beside the replies pill). */
+  onReplyInThread?: (thread: ThreadVM, parentMessage: MessageVM) => void;
+  /** The message's thread is open inline. */
+  threadExpanded?: boolean;
   isThreadReply?: boolean;
   isReadOnly?: boolean;
   children?: ReactNode;
@@ -76,6 +80,8 @@ export interface MessageBaseProps {
 export const MessageBase = memo(function MessageBase({
   message,
   onOpenThread,
+  onReplyInThread,
+  threadExpanded = false,
   isThreadReply = false,
   isReadOnly = false,
   children,
@@ -484,11 +490,9 @@ export const MessageBase = memo(function MessageBase({
                 timezone={message.core.sender.prefs?.timezone ?? null}
                 locationLabel={getAvatarLocationLabel(message.core.sender.location)}
                 about={message.core.sender.profile.bio ?? null}
-                sizeClassName={
-                  isFeedTheme ? 'h-11 w-11 rounded-full' : 'h-9 w-9 rounded-full'
-                }
-                statusClassName={isFeedTheme ? 'bottom-0 right-0 h-2 w-2' : undefined}
-                fallbackClassName={isFeedTheme ? 'text-sm' : undefined}
+                sizeClassName="h-9 w-9 rounded-full"
+                statusClassName={isFeedTheme ? 'bottom-0 right-0 h-2.5 w-2.5' : undefined}
+                fallbackClassName={isFeedTheme ? 'text-xs' : undefined}
                 onProfileClick={handleProfileClick}
               />
             )}
@@ -707,11 +711,29 @@ export const MessageBase = memo(function MessageBase({
               </div>
 
               {hasThread && message.social.thread ? (
-                <ThreadIndicator
-                  thread={message.social.thread}
-                  onClick={handleThreadClick}
-                  unreadCount={message.social.thread.readState?.unreadCount}
-                />
+                <>
+                  <ThreadIndicator
+                    thread={message.social.thread}
+                    onClick={handleThreadClick}
+                    unreadCount={message.social.thread.readState?.unreadCount}
+                    expanded={threadExpanded}
+                  />
+                  {onReplyInThread ? (
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      onClick={() =>
+                        message.social.thread &&
+                        onReplyInThread(message.social.thread, message)
+                      }
+                      disabled={isInteractionDisabled}
+                      className="h-7 w-7 self-center rounded-full"
+                      aria-label="Reply in thread"
+                    >
+                      <Reply className="h-4 w-4" />
+                    </Button>
+                  ) : null}
+                </>
               ) : null}
             </div>
           ) : null}

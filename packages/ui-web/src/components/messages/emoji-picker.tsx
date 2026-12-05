@@ -13,6 +13,10 @@ interface EmojiPickerProps {
   children: React.ReactNode;
 }
 
+/** Category tabs: padded, rounded targets with a soft active state (like mobile). */
+const EMOJI_TAB_TRIGGER_CLASS =
+  'h-9 flex-1 rounded-lg border-0 px-0 text-lg shadow-none hover:bg-muted data-[state=active]:bg-muted data-[state=active]:shadow-none';
+
 export const EMOJI_PICKER_POPOVER_PROPS = {
   align: 'center' as const,
   side: 'bottom' as const,
@@ -205,21 +209,14 @@ export const EmojiPicker = memo(function EmojiPicker({
           defaultValue={recentEmojis.length > 0 ? 'recent' : 'smileys'}
           className="w-full"
         >
-          <TabsList className="w-full justify-start rounded-none border-b-0 bg-transparent p-0">
+          <TabsList className="h-auto w-full justify-between gap-1 rounded-none border-b border-border bg-transparent px-2 pb-2 pt-2.5">
             {recentEmojis.length > 0 && (
-              <TabsTrigger
-                value="recent"
-                className="rounded-none border-b-2 border-transparent data-[state=active]:border-b-primary data-[state=active]:bg-transparent"
-              >
+              <TabsTrigger value="recent" className={EMOJI_TAB_TRIGGER_CLASS}>
                 <Clock className="h-4 w-4" />
               </TabsTrigger>
             )}
             {Object.entries(emojiCategories).map(([key, { label }]) => (
-              <TabsTrigger
-                key={key}
-                value={key}
-                className="rounded-none border-b-2 border-transparent data-[state=active]:border-b-primary data-[state=active]:bg-transparent"
-              >
+              <TabsTrigger key={key} value={key} className={EMOJI_TAB_TRIGGER_CLASS}>
                 {label}
               </TabsTrigger>
             ))}

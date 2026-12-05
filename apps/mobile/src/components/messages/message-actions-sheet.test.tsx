@@ -41,6 +41,28 @@ const baseMessage: MessageVM = {
 function noop() {}
 
 describe('MessageActionsSheet', () => {
+  it('offers the encouraging quick reactions and reacts with the one tapped', () => {
+    const onReact = jest.fn();
+    render(
+      <MessageActionsSheet
+        visible
+        message={baseMessage}
+        isOwn={false}
+        onClose={noop}
+        onReact={onReact}
+        onThread={noop}
+        onDelete={noop}
+      />,
+    );
+
+    for (const emoji of ['👍', '❤️', '👏', '🌟', '🎉', '✅']) {
+      expect(screen.getByText(emoji)).toBeTruthy();
+    }
+    expect(screen.queryByText('😡')).toBeNull();
+    fireEvent.press(screen.getByText('🌟'));
+    expect(onReact).toHaveBeenCalledWith('msg-1', '🌟');
+  });
+
   it('does not render a Quote reply row when onQuoteReply is not provided (flag off)', () => {
     render(
       <MessageActionsSheet

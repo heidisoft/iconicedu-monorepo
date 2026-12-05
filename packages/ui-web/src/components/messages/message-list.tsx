@@ -9,7 +9,14 @@ import {
   useMemo,
   useCallback,
   useState,
+  Fragment,
+  type ReactNode,
 } from 'react';
+import {
+  selectVisibleInlineReplies,
+  ThreadBranch,
+  type ThreadBranchGeometry,
+} from '@iconicedu/ui-web/components/messages/shared/thread-branch';
 import { MessageItem } from '@iconicedu/ui-web/components/messages/message-item';
 import { EmptyMessagesState } from '@iconicedu/ui-web/components/messages/empty-state';
 import { ReactionBar } from '@iconicedu/ui-web/components/messages/shared/reaction-bar';
@@ -41,24 +48,7 @@ import { cn } from '@iconicedu/ui-web/lib/utils';
 import { Button } from '@iconicedu/ui-web/ui/button';
 import { Input } from '@iconicedu/ui-web/ui/input';
 import { EmojiPicker } from '@iconicedu/ui-web/components/messages/emoji-picker';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@iconicedu/ui-web/ui/dropdown-menu';
-import {
-  Bookmark,
-  Copy,
-  EyeOff,
-  Forward,
-  Loader2,
-  MessageCircleReply,
-  MoreHorizontal,
-  SmilePlus,
-  Trash2,
-} from 'lucide-react';
+import { Bookmark, Loader2, MessageCircleReply, Reply, SmilePlus } from 'lucide-react';
 import {
   buildThreadRepliesByParent,
   getInlineReplyPreview,
@@ -129,6 +119,14 @@ interface MessageListProps {
   /** From a thread-reply link (`?message=`): the reply to highlight. */
   focusReplyId?: string | null;
 }
+
+/**
+ * Inline threads (classic and feed) show their latest replies with "View N
+ * earlier replies", hanging off a thread line with a curved branch into each
+ * reply's avatar.
+ */
+const FEED_INLINE_THREAD_GEOMETRY: ThreadBranchGeometry = { lineX: 12, gutter: 32 };
+const CLASSIC_INLINE_THREAD_GEOMETRY: ThreadBranchGeometry = { lineX: 10, gutter: 28 };
 
 export interface MessageListRef {
   scrollToMessage: (messageId: string) => void;
@@ -273,6 +271,10 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
     const lastNotifiedReadIdRef = useRef<UUID | null>(null);
     const pendingInlineReplyScrollParentRef = useRef<UUID | null>(null);
     const [expandedThreadsByParent, setExpandedThreadsByParent] = useState<
+      Record<UUID, boolean>
+    >({});
+    // Inline thread preview: threads whose earlier replies the reader revealed.
+    const [showAllRepliesByParent, setShowAllRepliesByParent] = useState<
       Record<UUID, boolean>
     >({});
     const [openedThreadByParent, setOpenedThreadByParent] = useState<
@@ -586,13 +588,19 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
       });
     }, []);
 
+    const openingThreadsRef = useRef<Set<UUID>>(new Set());
     const openInlineThread = useCallback(
       async (
         thread: ThreadVM,
         parentMessage: MessageVM,
-        options: { keepScroll?: boolean } = {},
+        options: { keepScroll?: boolean; auto?: boolean } = {},
       ) => {
         const parentId = thread.parent.messageId ?? parentMessage.ids.id;
+        // Opening on its own (by default, unread replies, a notification link)
+        // can be asked for twice in one render; load the thread once. A reader's
+        // click always goes through.
+        if (options.auto && openingThreadsRef.current.has(parentId)) return;
+        openingThreadsRef.current.add(parentId);
         // The snapshot keeps the read position from when the thread opened, so
         // the unread divider (or "New" tags) survive it being marked read.
         setOpenedThreadByParent((prev) => ({ ...prev, [parentId]: thread }));
@@ -605,6 +613,7 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
         try {
           await onOpenThread(thread, parentMessage);
         } finally {
+          openingThreadsRef.current.delete(parentId);
           setLoadingThreadsByParent((prev) => ({ ...prev, [parentId]: false }));
           if (!options.keepScroll) ensureExpandedThreadVisible(parentId);
         }
@@ -612,20 +621,87 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
       [ensureExpandedThreadVisible, onOpenThread],
     );
 
+    // Threads open by default on their latest replies. The reply box shows only
+    // in a thread the reader opened or is replying to, not in every open thread.
+    const [composerOpenByParent, setComposerOpenByParent] = useState<
+      Record<UUID, boolean>
+    >({});
+    const collapsedByReaderRef = useRef<Set<UUID>>(new Set());
+    const defaultOpenedRef = useRef<Set<UUID>>(new Set());
+    const composerInputRefs = useRef<Map<UUID, HTMLInputElement>>(new Map());
+    const [composerFocusRequest, setComposerFocusRequest] = useState<{
+      parentId: UUID;
+      key: number;
+    } | null>(null);
+
     const handleThreadIndicatorClick = useCallback(
       async (thread: ThreadVM, parentMessage: MessageVM) => {
         const parentId = thread.parent.messageId ?? parentMessage.ids.id;
         if (expandedThreadsByParent[parentId]) {
+          collapsedByReaderRef.current.add(parentId);
           setExpandedThreadsByParent((prev) => ({
             ...prev,
             [parentId]: false,
           }));
+          setComposerOpenByParent((prev) => ({ ...prev, [parentId]: false }));
           return;
         }
+        collapsedByReaderRef.current.delete(parentId);
+        setComposerOpenByParent((prev) => ({ ...prev, [parentId]: true }));
         await openInlineThread(thread, parentMessage);
       },
       [expandedThreadsByParent, openInlineThread],
     );
+
+    /** The reply button beside the replies pill: open the thread and focus its reply box. */
+    const handleReplyInThread = useCallback(
+      (thread: ThreadVM, parentMessage: MessageVM) => {
+        const parentId = thread.parent.messageId ?? parentMessage.ids.id;
+        collapsedByReaderRef.current.delete(parentId);
+        setComposerOpenByParent((prev) => ({ ...prev, [parentId]: true }));
+        setComposerFocusRequest((prev) => ({ parentId, key: (prev?.key ?? 0) + 1 }));
+        if (!expandedThreadsByParent[parentId]) {
+          void openInlineThread(thread, parentMessage);
+        }
+      },
+      [expandedThreadsByParent, openInlineThread],
+    );
+
+    useEffect(() => {
+      if (!composerFocusRequest) return;
+      window.requestAnimationFrame(() => {
+        composerInputRefs.current.get(composerFocusRequest.parentId)?.focus();
+      });
+    }, [composerFocusRequest, composerOpenByParent]);
+
+    const setComposerInputRef = useCallback(
+      (parentId: UUID) => (element: HTMLInputElement | null) => {
+        if (element) composerInputRefs.current.set(parentId, element);
+        else composerInputRefs.current.delete(parentId);
+      },
+      [],
+    );
+
+    // Open every thread on its latest replies once, without moving the list.
+    // A thread the reader closed stays closed.
+    useEffect(() => {
+      for (const message of sortedMessages) {
+        const thread = message.social.thread;
+        const parentId = message.ids.id;
+        if (
+          !thread ||
+          thread.parent.messageId !== parentId ||
+          (thread.stats?.messageCount ?? 0) <= 0 ||
+          defaultOpenedRef.current.has(parentId) ||
+          collapsedByReaderRef.current.has(parentId) ||
+          expandedThreadsByParent[parentId]
+        ) {
+          continue;
+        }
+        defaultOpenedRef.current.add(parentId);
+        void openInlineThread(thread, message, { keepScroll: true, auto: true });
+      }
+    }, [expandedThreadsByParent, openInlineThread, sortedMessages]);
 
     // Gated by `enableThreadReplyFocus`: open threads with unread replies, and
     // the thread a notification link points at. Each trigger opens a thread
@@ -654,7 +730,10 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
           setHighlightedReplyId(focusReplyId);
         }
         if (expandedThreadsByParent[parentId]) continue;
-        void openInlineThread(message.social.thread!, message, { keepScroll: isFocus });
+        void openInlineThread(message.social.thread!, message, {
+          keepScroll: isFocus,
+          auto: true,
+        });
       }
     }, [
       enableThreadReplyFocus,
@@ -767,6 +846,264 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
       scrollExpandedThreadToTop(pendingParentId);
     }, [expandedThreadsByParent, scrollExpandedThreadToTop, sortedThreadSourceMessages]);
 
+    /**
+     * Inline threads: the replies a thread shows, the "View N earlier replies"
+     * control above them, and the thread-line wrapper for each row (the unread
+     * divider sits on the line above its reply).
+     */
+    const getInlineThreadPreview = (
+      parentId: UUID,
+      replies: MessageVM[],
+      unreadStartIndex: number,
+    ) => {
+      return selectVisibleInlineReplies({
+        replies,
+        expanded: Boolean(showAllRepliesByParent[parentId]),
+        mustShowReplyIds: [
+          unreadStartIndex >= 0 ? replies[unreadStartIndex]?.ids.id : null,
+          highlightedReplyId,
+        ],
+      });
+    };
+
+    const renderViewEarlierReplies = (
+      parentId: UUID,
+      hiddenCount: number,
+      geometry: ThreadBranchGeometry,
+    ) => {
+      if (hiddenCount <= 0) return null;
+      const label = `View ${hiddenCount} earlier ${hiddenCount === 1 ? 'reply' : 'replies'}`;
+      return (
+        <ThreadBranch kind="pass" continues geometry={geometry}>
+          <button
+            type="button"
+            data-testid="thread-view-earlier"
+            onClick={() =>
+              setShowAllRepliesByParent((prev) => ({ ...prev, [parentId]: true }))
+            }
+            className="pb-1 text-xs font-semibold text-muted-foreground hover:text-foreground"
+          >
+            {label}
+          </button>
+        </ThreadBranch>
+      );
+    };
+
+    const wrapInlineThreadRow = (
+      key: string,
+      node: ReactNode,
+      options: {
+        visibleIndex: number;
+        visibleCount: number;
+        geometry: ThreadBranchGeometry;
+        avatarSize: number;
+        unreadDivider: ReactNode;
+      },
+    ) => {
+      const rowGap = 10;
+      return (
+        <Fragment key={key}>
+          {options.unreadDivider ? (
+            <ThreadBranch kind="pass" continues geometry={options.geometry}>
+              {options.unreadDivider}
+            </ThreadBranch>
+          ) : null}
+          <ThreadBranch
+            kind="branch"
+            continues={options.visibleIndex < options.visibleCount - 1}
+            geometry={options.geometry}
+            paddingTop={rowGap}
+            branchY={rowGap + options.avatarSize / 2}
+          >
+            {node}
+          </ThreadBranch>
+        </Fragment>
+      );
+    };
+
+    /**
+     * One inline thread reply, laid out like mobile: avatar, then a header
+     * (name, time, save, more) above a bubble that holds only the text, with
+     * reactions, add-emoji and reply controls under the bubble.
+     */
+    const renderInlineReply = ({
+      reply,
+      replyIndex,
+      unreadStartIndex,
+      parentMessage,
+      thread,
+      variant,
+    }: {
+      reply: MessageVM;
+      replyIndex: number;
+      unreadStartIndex: number;
+      parentMessage: MessageVM;
+      thread: ThreadVM | null | undefined;
+      variant: 'feed' | 'classic';
+    }) => {
+      const senderName = getProfileDisplayName(reply.core.sender.profile);
+      const isOwnReply = currentUserId === reply.core.sender.ids.id;
+      const shouldHideQuickActions = shouldHideMessageQuickActions(reply);
+      const replyActionState = getMessageActionState?.(reply.ids.id);
+      const isSavingReply = Boolean(replyActionState?.isSaving);
+      const isAddingReactionReply = Boolean(replyActionState?.isAddingReaction);
+      const pendingReplyReactionEmojis = replyActionState?.pendingReactionEmojis ?? [];
+      const managementMenuProps = {
+        message: reply,
+        currentUserId,
+        canDeleteAnyMessages: currentUserCanDeleteAnyMessages,
+        isReadOnly,
+        actionState: replyActionState,
+        onToggleSaved: () => onToggleSaved?.(reply.ids.id),
+        onToggleHidden: () => onToggleHidden?.(reply.ids.id),
+        onDelete: () => onDelete?.(reply.ids.id),
+        canPinMessages: currentUserCanPinMessages,
+        isPinned: pinnedMessageIds?.has(reply.ids.id) ?? false,
+        isPinning: pinningMessageIds?.has(reply.ids.id) ?? false,
+        onTogglePinned: () => onTogglePinned?.(reply.ids.id),
+        feed: variant === 'feed',
+      };
+      const controlClass = 'h-7 w-7 rounded-full';
+
+      return (
+        <div key={reply.ids.id} {...getReplyFocusProps(reply.ids.id)}>
+          <div className="flex w-full items-start gap-3">
+            <AvatarWithStatus
+              accountId={reply.core.sender.ids.accountId}
+              profileId={reply.core.sender.ids.id}
+              name={senderName}
+              avatar={reply.core.sender.profile.avatar}
+              presence={reply.core.sender.presence}
+              themeKey={reply.core.sender.ui?.themeKey}
+              roleLabel={getAvatarRoleLabel(reply.core.sender.kind)}
+              timezone={reply.core.sender.prefs?.timezone ?? null}
+              locationLabel={getAvatarLocationLabel(reply.core.sender.location)}
+              about={reply.core.sender.profile.bio ?? null}
+              sizeClassName={cn(
+                'rounded-full',
+                variant === 'feed' ? 'h-8 w-8' : 'h-7 w-7',
+              )}
+              // 10px with its 2px ring: visible without crowding the 32-36px avatar.
+              statusClassName="bottom-0 right-0 h-2.5 w-2.5"
+              fallbackClassName="text-xs"
+              onProfileClick={() => onProfileClick(reply.core.sender.ids.id)}
+            />
+            <div className="min-w-0 flex-1">
+              <div
+                className="flex min-h-7 items-center gap-2"
+                data-testid="inline-reply-header"
+              >
+                <span className="min-w-0 truncate text-sm font-semibold leading-tight text-foreground">
+                  {isOwnReply ? 'You' : senderName}
+                </span>
+                {renderNewReplyBadge(
+                  isNewInlineReply({
+                    enabled: enableThreadReplyFocus,
+                    replyIndex,
+                    unreadStartIndex,
+                    isOwnReply,
+                  }),
+                )}
+                <div className="ml-auto flex shrink-0 items-center gap-0.5">
+                  <span className="mr-1 whitespace-nowrap text-xs leading-none text-muted-foreground">
+                    {formatTime(reply.core.createdAt)}
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7"
+                    disabled={isReadOnly || isSavingReply}
+                    onClick={() => onToggleSaved?.(reply.ids.id)}
+                    aria-label={reply.state?.isSaved ? 'Unsave message' : 'Save message'}
+                  >
+                    {isSavingReply ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Bookmark
+                        className={cn(
+                          'h-3.5 w-3.5',
+                          reply.state?.isSaved && 'fill-current',
+                        )}
+                      />
+                    )}
+                  </Button>
+                  <MessageManagementMenu {...managementMenuProps} />
+                </div>
+              </div>
+              <MessageManagementMenu {...managementMenuProps}>
+                <div
+                  data-testid="inline-reply-bubble"
+                  className={cn('mt-1 w-full', getFeedMessageBubbleClassName(isOwnReply))}
+                >
+                  <p className="whitespace-pre-wrap [overflow-wrap:anywhere] text-left text-[15px] leading-5 text-foreground">
+                    {getInlineReplyPreview(reply)}
+                  </p>
+                </div>
+              </MessageManagementMenu>
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                <div className={cn(isReadOnly && 'pointer-events-none opacity-60')}>
+                  <ReactionBar
+                    reactions={reply.social.reactions}
+                    pendingEmojis={pendingReplyReactionEmojis}
+                    size="compact"
+                    onToggleReaction={
+                      isReadOnly
+                        ? undefined
+                        : (emoji) => onToggleReaction?.(reply.ids.id, emoji, 'bar')
+                    }
+                  />
+                </div>
+                {!shouldHideQuickActions ? (
+                  isReadOnly ? (
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      disabled
+                      className={controlClass}
+                      aria-label="Add emoji"
+                    >
+                      <SmilePlus className="h-4 w-4" />
+                    </Button>
+                  ) : (
+                    <EmojiPicker
+                      onEmojiSelect={(emoji) =>
+                        onToggleReaction?.(reply.ids.id, emoji, 'picker')
+                      }
+                    >
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        disabled={isAddingReactionReply}
+                        className={controlClass}
+                        aria-label="Add emoji"
+                      >
+                        {isAddingReactionReply ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <SmilePlus className="h-4 w-4" />
+                        )}
+                      </Button>
+                    </EmojiPicker>
+                  )
+                ) : null}
+                {!isReadOnly && thread ? (
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    className={controlClass}
+                    onClick={() => handleReplyInThread(thread, parentMessage)}
+                    aria-label="Reply in thread"
+                  >
+                    <Reply className="h-4 w-4" />
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    };
+
     const renderFeedMessageNode = (
       message: MessageVM,
       feedGroupPosition: 'single' | 'first' | 'middle' | 'last',
@@ -784,174 +1121,67 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
         currentUserId,
       });
       const feedInlineThreadContent = isInlineThreadExpanded ? (
-        <div className="space-y-3 animate-in fade-in-0 slide-in-from-top-1 duration-200">
+        <div
+          className={cn('pb-1', 'animate-in fade-in-0 slide-in-from-top-1 duration-200')}
+        >
           {loadingThreadsByParent[message.ids.id] && (
             <div className="inline-flex items-center gap-2 rounded-full bg-muted/50 px-3 py-1 text-xs text-muted-foreground">
               <span className="h-2 w-2 animate-pulse rounded-full bg-muted-foreground/70" />
               Loading replies...
             </div>
           )}
-          {inlineReplies.map((reply, replyIndex) => {
-            const senderName = getProfileDisplayName(reply.core.sender.profile);
-            const isOwnReply = currentUserId === reply.core.sender.ids.id;
-            const shouldHideQuickActions = shouldHideMessageQuickActions(reply);
-            const replyActionState = getMessageActionState?.(reply.ids.id);
-            const isSavingReply = Boolean(replyActionState?.isSaving);
-            const isAddingReactionReply = Boolean(replyActionState?.isAddingReaction);
-            const pendingReplyReactionEmojis =
-              replyActionState?.pendingReactionEmojis ?? [];
-            return (
-              <div key={reply.ids.id} {...getReplyFocusProps(reply.ids.id)}>
-                {!enableThreadReplyFocus && inlineUnreadStartIndex === replyIndex && (
-                  <UnreadDivider
-                    count={inlineUnreadCount > 0 ? inlineUnreadCount : undefined}
-                    className="my-2"
-                  />
-                )}
-                <div className="flex w-full items-start gap-3">
-                  <AvatarWithStatus
-                    accountId={reply.core.sender.ids.accountId}
-                    profileId={reply.core.sender.ids.id}
-                    name={senderName}
-                    avatar={reply.core.sender.profile.avatar}
-                    presence={reply.core.sender.presence}
-                    themeKey={reply.core.sender.ui?.themeKey}
-                    roleLabel={getAvatarRoleLabel(reply.core.sender.kind)}
-                    timezone={reply.core.sender.prefs?.timezone ?? null}
-                    locationLabel={getAvatarLocationLabel(reply.core.sender.location)}
-                    about={reply.core.sender.profile.bio ?? null}
-                    sizeClassName="h-9 w-9 rounded-full"
-                    statusClassName="bottom-0 right-0 h-2 w-2"
-                    fallbackClassName="text-xs"
-                    onProfileClick={() => onProfileClick(reply.core.sender.ids.id)}
-                  />
-                  <MessageManagementMenu
-                    message={reply}
-                    currentUserId={currentUserId}
-                    canDeleteAnyMessages={currentUserCanDeleteAnyMessages}
-                    isReadOnly={isReadOnly}
-                    actionState={replyActionState}
-                    onToggleSaved={() => onToggleSaved?.(reply.ids.id)}
-                    onToggleHidden={() => onToggleHidden?.(reply.ids.id)}
-                    onDelete={() => onDelete?.(reply.ids.id)}
-                    canPinMessages={currentUserCanPinMessages}
-                    isPinned={pinnedMessageIds?.has(reply.ids.id) ?? false}
-                    isPinning={pinningMessageIds?.has(reply.ids.id) ?? false}
-                    onTogglePinned={() => onTogglePinned?.(reply.ids.id)}
-                    feed
-                  >
-                    <div
-                      className={cn(
-                        'min-w-0 flex-1',
-                        getFeedMessageBubbleClassName(isOwnReply),
-                      )}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <span className="block truncate text-sm font-semibold leading-tight text-foreground">
-                            {isOwnReply ? 'You' : senderName}
-                          </span>
-                          <span className="mt-0.5 block truncate text-xs leading-tight text-muted-foreground">
-                            {getAvatarRoleLabel(reply.core.sender.kind)}
-                          </span>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-1">
-                          <span className="whitespace-nowrap text-xs leading-none text-muted-foreground">
-                            {formatTime(reply.core.createdAt)}
-                          </span>
-                          {renderNewReplyBadge(
-                            isNewInlineReply({
-                              enabled: enableThreadReplyFocus,
-                              replyIndex,
-                              unreadStartIndex: inlineUnreadStartIndex,
-                              isOwnReply,
-                            }),
-                          )}
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-6 w-6"
-                            disabled={isReadOnly || isSavingReply}
-                            onClick={() => onToggleSaved?.(reply.ids.id)}
-                            aria-label={
-                              reply.state?.isSaved ? 'Unsave message' : 'Save message'
-                            }
-                          >
-                            {isSavingReply ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <Bookmark
-                                className={cn(
-                                  'h-3.5 w-3.5',
-                                  reply.state?.isSaved && 'fill-primary text-primary',
-                                )}
-                              />
-                            )}
-                          </Button>
-                        </div>
-                      </div>
-                      <p className="mt-3 whitespace-pre-wrap [overflow-wrap:anywhere] text-left text-[15px] leading-5 text-foreground">
-                        {getInlineReplyPreview(reply)}
-                      </p>
-                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                        <div
-                          className={cn(isReadOnly && 'pointer-events-none opacity-60')}
-                        >
-                          <ReactionBar
-                            reactions={reply.social.reactions}
-                            pendingEmojis={pendingReplyReactionEmojis}
-                            size="compact"
-                            onToggleReaction={
-                              isReadOnly
-                                ? undefined
-                                : (emoji) =>
-                                    onToggleReaction?.(reply.ids.id, emoji, 'bar')
-                            }
-                          />
-                        </div>
-                        {!shouldHideQuickActions ? (
-                          isReadOnly ? (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              disabled
-                              className="h-6 w-6 rounded-full border border-border bg-background/60 text-muted-foreground"
-                              aria-label="Add emoji"
-                            >
-                              <SmilePlus className="h-3.5 w-3.5" />
-                            </Button>
-                          ) : (
-                            <EmojiPicker
-                              onEmojiSelect={(emoji) =>
-                                onToggleReaction?.(reply.ids.id, emoji, 'picker')
-                              }
-                            >
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                disabled={isAddingReactionReply}
-                                className="h-6 w-6 rounded-full border border-border bg-background/60 text-muted-foreground hover:bg-muted hover:text-foreground"
-                                aria-label="Add emoji"
-                              >
-                                {isAddingReactionReply ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                ) : (
-                                  <SmilePlus className="h-3.5 w-3.5" />
-                                )}
-                              </Button>
-                            </EmojiPicker>
-                          )
-                        ) : null}
-                      </div>
-                    </div>
-                  </MessageManagementMenu>
-                </div>
-              </div>
+          {(() => {
+            const inlinePreview = getInlineThreadPreview(
+              message.ids.id,
+              inlineReplies,
+              inlineUnreadStartIndex,
             );
-          })}
-          {!isReadOnly && inlineThread ? (
+            return (
+              <>
+                {renderViewEarlierReplies(
+                  message.ids.id,
+                  inlinePreview.hiddenCount,
+                  FEED_INLINE_THREAD_GEOMETRY,
+                )}
+                {inlinePreview.visible.map(
+                  (reply, visibleIndex, visibleInlineReplies) => {
+                    const replyIndex = visibleIndex + inlinePreview.hiddenCount;
+                    return wrapInlineThreadRow(
+                      reply.ids.id,
+                      renderInlineReply({
+                        reply,
+                        replyIndex,
+                        unreadStartIndex: inlineUnreadStartIndex,
+                        parentMessage: message,
+                        thread: inlineThread,
+                        variant: 'feed',
+                      }),
+                      {
+                        visibleIndex,
+                        visibleCount: visibleInlineReplies.length,
+                        geometry: FEED_INLINE_THREAD_GEOMETRY,
+                        avatarSize: 32,
+                        unreadDivider:
+                          !enableThreadReplyFocus &&
+                          inlineUnreadStartIndex === replyIndex ? (
+                            <UnreadDivider
+                              count={
+                                inlineUnreadCount > 0 ? inlineUnreadCount : undefined
+                              }
+                              className="my-2"
+                            />
+                          ) : null,
+                      },
+                    );
+                  },
+                )}
+              </>
+            );
+          })()}
+          {!isReadOnly && inlineThread && composerOpenByParent[message.ids.id] ? (
             <form
               className="pt-1"
+              style={{ paddingLeft: FEED_INLINE_THREAD_GEOMETRY.gutter, paddingTop: 12 }}
               onSubmit={(event) => {
                 event.preventDefault();
                 void handleSendInlineReply(message, inlineThread);
@@ -972,8 +1202,8 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
                       currentUserComposerProfile.location,
                     )}
                     about={currentUserComposerProfile.profile.bio ?? null}
-                    sizeClassName="h-9 w-9 rounded-full"
-                    statusClassName="bottom-0 right-0 h-2 w-2"
+                    sizeClassName="h-8 w-8 rounded-full"
+                    statusClassName="bottom-0 right-0 h-2.5 w-2.5"
                     fallbackClassName="text-xs"
                     onProfileClick={
                       currentUserId ? () => onProfileClick(currentUserId) : undefined
@@ -982,6 +1212,7 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
                 ) : null}
                 <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-border bg-muted/45 px-3 py-1.5">
                   <Input
+                    ref={setComposerInputRef(message.ids.id)}
                     value={draftByParent[message.ids.id] ?? ''}
                     onChange={(event) =>
                       handleThreadDraftChange(message.ids.id, event.target.value)
@@ -1038,6 +1269,8 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
           <MessageItem
             message={message}
             onOpenThread={handleThreadIndicatorClick}
+            onReplyInThread={isReadOnly ? undefined : handleReplyInThread}
+            threadExpanded={Boolean(expandedThreadsByParent[message.ids.id])}
             isThreadReply={
               Boolean(message.social.thread) &&
               message.social.thread?.parent.messageId !== message.ids.id
@@ -1142,9 +1375,9 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
                               headerMessage.core.sender.location,
                             )}
                             about={headerMessage.core.sender.profile.bio ?? null}
-                            sizeClassName="h-11 w-11 rounded-full"
-                            statusClassName="bottom-0 right-0 h-2 w-2"
-                            fallbackClassName="text-sm"
+                            sizeClassName="h-9 w-9 rounded-full"
+                            statusClassName="bottom-0 right-0 h-2.5 w-2.5"
+                            fallbackClassName="text-xs"
                             onProfileClick={() =>
                               onProfileClick(headerMessage.core.sender.ids.id)
                             }
@@ -1272,251 +1505,76 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
                     (messageUiThemeKey as MessageUiThemeKeyVM) === 'feed' &&
                     isInlineThreadExpanded;
                   const feedInlineThreadContent = shouldRenderFeedInlineThread ? (
-                    <div className="space-y-3 animate-in fade-in-0 slide-in-from-top-1 duration-200">
+                    <div
+                      className={cn(
+                        'pb-1',
+                        'animate-in fade-in-0 slide-in-from-top-1 duration-200',
+                      )}
+                    >
                       {loadingThreadsByParent[message.ids.id] && (
                         <div className="inline-flex items-center gap-2 rounded-full bg-muted/50 px-3 py-1 text-xs text-muted-foreground">
                           <span className="h-2 w-2 animate-pulse rounded-full bg-muted-foreground/70" />
                           Loading replies...
                         </div>
                       )}
-                      {inlineReplies.map((reply, replyIndex) => {
-                        const senderName = getProfileDisplayName(
-                          reply.core.sender.profile,
+                      {(() => {
+                        const inlinePreview = getInlineThreadPreview(
+                          message.ids.id,
+                          inlineReplies,
+                          inlineUnreadStartIndex,
                         );
-                        const isOwnReply = currentUserId === reply.core.sender.ids.id;
-                        const shouldHideQuickActions =
-                          shouldHideMessageQuickActions(reply);
-                        const replyActionState = getMessageActionState?.(reply.ids.id);
-                        const isSavingReply = Boolean(replyActionState?.isSaving);
-                        const isHidingReply = Boolean(replyActionState?.isHiding);
-                        const isDeletingReply = Boolean(replyActionState?.isDeleting);
-                        const isAddingReactionReply = Boolean(
-                          replyActionState?.isAddingReaction,
-                        );
-                        const pendingReplyReactionEmojis =
-                          replyActionState?.pendingReactionEmojis ?? [];
-
                         return (
-                          <div key={reply.ids.id} {...getReplyFocusProps(reply.ids.id)}>
-                            {!enableThreadReplyFocus &&
-                              inlineUnreadStartIndex === replyIndex && (
-                                <UnreadDivider
-                                  count={
-                                    inlineUnreadCount > 0 ? inlineUnreadCount : undefined
-                                  }
-                                  className="my-2"
-                                />
-                              )}
-                            <div className="flex w-full items-start gap-3">
-                              <AvatarWithStatus
-                                accountId={reply.core.sender.ids.accountId}
-                                profileId={reply.core.sender.ids.id}
-                                name={senderName}
-                                avatar={reply.core.sender.profile.avatar}
-                                presence={reply.core.sender.presence}
-                                themeKey={reply.core.sender.ui?.themeKey}
-                                roleLabel={getAvatarRoleLabel(reply.core.sender.kind)}
-                                timezone={reply.core.sender.prefs?.timezone ?? null}
-                                locationLabel={getAvatarLocationLabel(
-                                  reply.core.sender.location,
-                                )}
-                                about={reply.core.sender.profile.bio ?? null}
-                                sizeClassName="h-9 w-9 rounded-full"
-                                statusClassName="bottom-0 right-0 h-2 w-2"
-                                fallbackClassName="text-xs"
-                                onProfileClick={() =>
-                                  onProfileClick(reply.core.sender.ids.id)
-                                }
-                              />
-                              <div
-                                className={cn(
-                                  'min-w-0 flex-1',
-                                  getFeedMessageBubbleClassName(isOwnReply),
-                                )}
-                              >
-                                <div className="flex items-start justify-between gap-2">
-                                  <div className="min-w-0">
-                                    <span className="block truncate text-sm font-semibold leading-tight text-foreground">
-                                      {isOwnReply ? 'You' : senderName}
-                                    </span>
-                                    <span className="mt-0.5 block truncate text-xs leading-tight text-muted-foreground">
-                                      {getAvatarRoleLabel(reply.core.sender.kind)}
-                                    </span>
-                                  </div>
-                                  <div className="flex shrink-0 items-center gap-1">
-                                    <span className="whitespace-nowrap text-xs leading-none text-muted-foreground">
-                                      {formatTime(reply.core.createdAt)}
-                                    </span>
-                                    {renderNewReplyBadge(
-                                      isNewInlineReply({
-                                        enabled: enableThreadReplyFocus,
-                                        replyIndex,
-                                        unreadStartIndex: inlineUnreadStartIndex,
-                                        isOwnReply,
-                                      }),
-                                    )}
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      className="h-6 w-6"
-                                      disabled={isReadOnly || isSavingReply}
-                                      onClick={() => onToggleSaved?.(reply.ids.id)}
-                                      aria-label={
-                                        reply.state?.isSaved
-                                          ? 'Unsave message'
-                                          : 'Save message'
-                                      }
-                                    >
-                                      {isSavingReply ? (
-                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                      ) : (
-                                        <Bookmark
-                                          className={cn(
-                                            'h-3.5 w-3.5',
-                                            reply.state?.isSaved &&
-                                              'fill-primary text-primary',
-                                          )}
+                          <>
+                            {renderViewEarlierReplies(
+                              message.ids.id,
+                              inlinePreview.hiddenCount,
+                              FEED_INLINE_THREAD_GEOMETRY,
+                            )}
+                            {inlinePreview.visible.map(
+                              (reply, visibleIndex, visibleInlineReplies) => {
+                                const replyIndex =
+                                  visibleIndex + inlinePreview.hiddenCount;
+                                return wrapInlineThreadRow(
+                                  reply.ids.id,
+                                  renderInlineReply({
+                                    reply,
+                                    replyIndex,
+                                    unreadStartIndex: inlineUnreadStartIndex,
+                                    parentMessage: message,
+                                    thread: inlineThread,
+                                    variant: 'feed',
+                                  }),
+                                  {
+                                    visibleIndex,
+                                    visibleCount: visibleInlineReplies.length,
+                                    geometry: FEED_INLINE_THREAD_GEOMETRY,
+                                    avatarSize: 32,
+                                    unreadDivider:
+                                      !enableThreadReplyFocus &&
+                                      inlineUnreadStartIndex === replyIndex ? (
+                                        <UnreadDivider
+                                          count={
+                                            inlineUnreadCount > 0
+                                              ? inlineUnreadCount
+                                              : undefined
+                                          }
+                                          className="my-2"
                                         />
-                                      )}
-                                    </Button>
-                                    <DropdownMenu>
-                                      <DropdownMenuTrigger asChild>
-                                        <Button
-                                          variant="ghost"
-                                          size="icon"
-                                          className="h-6 w-6"
-                                          aria-label="More actions"
-                                        >
-                                          <MoreHorizontal className="h-3.5 w-3.5" />
-                                        </Button>
-                                      </DropdownMenuTrigger>
-                                      <DropdownMenuContent
-                                        align="end"
-                                        sideOffset={8}
-                                        className="w-44 z-[100]"
-                                      >
-                                        <DropdownMenuItem
-                                          onSelect={(e) => e.preventDefault()}
-                                          className="py-2"
-                                        >
-                                          <Forward className="mr-2 h-4 w-4" />
-                                          <span>Forward</span>
-                                        </DropdownMenuItem>
-                                        <DropdownMenuItem
-                                          onSelect={(e) => e.preventDefault()}
-                                          className="py-2"
-                                        >
-                                          <Copy className="mr-2 h-4 w-4" />
-                                          <span>Copy text</span>
-                                        </DropdownMenuItem>
-                                        {isOwnReply || currentUserCanDeleteAnyMessages ? (
-                                          <>
-                                            <DropdownMenuSeparator />
-                                            {isOwnReply ? (
-                                              <DropdownMenuItem
-                                                onClick={() =>
-                                                  onToggleHidden?.(reply.ids.id)
-                                                }
-                                                disabled={isHidingReply}
-                                                className="py-2"
-                                              >
-                                                {isHidingReply ? (
-                                                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                                ) : (
-                                                  <EyeOff className="mr-2 h-4 w-4" />
-                                                )}
-                                                <span>Hide message</span>
-                                              </DropdownMenuItem>
-                                            ) : null}
-                                            <DropdownMenuItem
-                                              onClick={() => onDelete?.(reply.ids.id)}
-                                              disabled={isDeletingReply}
-                                              className="py-2 text-destructive focus:text-destructive"
-                                            >
-                                              {isDeletingReply ? (
-                                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                              ) : (
-                                                <Trash2 className="mr-2 h-4 w-4" />
-                                              )}
-                                              <span>Delete</span>
-                                            </DropdownMenuItem>
-                                          </>
-                                        ) : null}
-                                      </DropdownMenuContent>
-                                    </DropdownMenu>
-                                  </div>
-                                </div>
-                                <p className="mt-3 whitespace-pre-wrap [overflow-wrap:anywhere] text-left text-[15px] leading-5 text-foreground">
-                                  {getInlineReplyPreview(reply)}
-                                </p>
-                                <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                                  <div
-                                    className={cn(
-                                      isReadOnly && 'pointer-events-none opacity-60',
-                                    )}
-                                  >
-                                    <ReactionBar
-                                      reactions={reply.social.reactions}
-                                      pendingEmojis={pendingReplyReactionEmojis}
-                                      size="compact"
-                                      onToggleReaction={
-                                        isReadOnly
-                                          ? undefined
-                                          : (emoji) =>
-                                              onToggleReaction?.(
-                                                reply.ids.id,
-                                                emoji,
-                                                'bar',
-                                              )
-                                      }
-                                    />
-                                  </div>
-                                  {!shouldHideQuickActions ? (
-                                    isReadOnly ? (
-                                      <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        disabled
-                                        className="h-6 w-6 rounded-full border border-border bg-background/60 text-muted-foreground"
-                                        aria-label="Add emoji"
-                                      >
-                                        <SmilePlus className="h-3.5 w-3.5" />
-                                      </Button>
-                                    ) : (
-                                      <EmojiPicker
-                                        onEmojiSelect={(emoji) =>
-                                          onToggleReaction?.(
-                                            reply.ids.id,
-                                            emoji,
-                                            'picker',
-                                          )
-                                        }
-                                      >
-                                        <Button
-                                          variant="ghost"
-                                          size="icon"
-                                          disabled={isAddingReactionReply}
-                                          className="h-6 w-6 rounded-full border border-border bg-background/60 text-muted-foreground hover:bg-muted hover:text-foreground"
-                                          aria-label="Add emoji"
-                                        >
-                                          {isAddingReactionReply ? (
-                                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                          ) : (
-                                            <SmilePlus className="h-3.5 w-3.5" />
-                                          )}
-                                        </Button>
-                                      </EmojiPicker>
-                                    )
-                                  ) : null}
-                                </div>
-                              </div>
-                            </div>
-                          </div>
+                                      ) : null,
+                                  },
+                                );
+                              },
+                            )}
+                          </>
                         );
-                      })}
-                      {!isReadOnly && (
+                      })()}
+                      {!isReadOnly && composerOpenByParent[message.ids.id] && (
                         <form
                           className="pt-1"
+                          style={{
+                            paddingLeft: FEED_INLINE_THREAD_GEOMETRY.gutter,
+                            paddingTop: 12,
+                          }}
                           onSubmit={(event) => {
                             event.preventDefault();
                             if (!inlineThread) return;
@@ -1542,8 +1600,8 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
                                   currentUserComposerProfile.location,
                                 )}
                                 about={currentUserComposerProfile.profile.bio ?? null}
-                                sizeClassName="h-9 w-9 rounded-full"
-                                statusClassName="bottom-0 right-0 h-2 w-2"
+                                sizeClassName="h-8 w-8 rounded-full"
+                                statusClassName="bottom-0 right-0 h-2.5 w-2.5"
                                 fallbackClassName="text-xs"
                                 onProfileClick={
                                   currentUserId
@@ -1554,6 +1612,7 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
                             ) : null}
                             <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-border bg-muted/45 px-3 py-1.5">
                               <Input
+                                ref={setComposerInputRef(message.ids.id)}
                                 value={draftByParent[message.ids.id] ?? ''}
                                 onChange={(event) =>
                                   handleThreadDraftChange(
@@ -1607,6 +1666,8 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
                       <MessageItem
                         message={message}
                         onOpenThread={handleThreadIndicatorClick}
+                        onReplyInThread={isReadOnly ? undefined : handleReplyInThread}
+                        threadExpanded={Boolean(expandedThreadsByParent[message.ids.id])}
                         isThreadReply={
                           Boolean(message.social.thread) &&
                           message.social.thread?.parent.messageId !== message.ids.id
@@ -1636,7 +1697,8 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
                         <div className="animate-in fade-in-0 slide-in-from-top-1 duration-200 pb-2 pl-10 pr-2">
                           <div
                             className={cn(
-                              'ml-4 max-w-[680px] border-l-2 border-border/60 pl-5 space-y-1',
+                              'ml-4 max-w-[680px]',
+                              'pb-1',
                               isParentRightAligned ? 'md:ml-auto' : '',
                             )}
                           >
@@ -1646,249 +1708,64 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
                                 Loading replies...
                               </div>
                             )}
-                            {inlineReplies.map((reply, replyIndex) => {
-                              const senderName = getProfileDisplayName(
-                                reply.core.sender.profile,
+                            {(() => {
+                              const inlinePreview = getInlineThreadPreview(
+                                message.ids.id,
+                                inlineReplies,
+                                inlineUnreadStartIndex,
                               );
-                              const isOwnReply =
-                                currentUserId === reply.core.sender.ids.id;
-                              const shouldHideQuickActions =
-                                shouldHideMessageQuickActions(reply);
-                              const replyActionState = getMessageActionState?.(
-                                reply.ids.id,
-                              );
-                              const isSavingReply = Boolean(replyActionState?.isSaving);
-                              const isHidingReply = Boolean(replyActionState?.isHiding);
-                              const isDeletingReply = Boolean(
-                                replyActionState?.isDeleting,
-                              );
-                              const isAddingReactionReply = Boolean(
-                                replyActionState?.isAddingReaction,
-                              );
-                              const pendingReplyReactionEmojis =
-                                replyActionState?.pendingReactionEmojis ?? [];
                               return (
-                                <div
-                                  key={reply.ids.id}
-                                  {...getReplyFocusProps(reply.ids.id)}
-                                >
-                                  {!enableThreadReplyFocus &&
-                                    inlineUnreadStartIndex === replyIndex && (
-                                      <UnreadDivider
-                                        count={
-                                          inlineUnreadCount > 0
-                                            ? inlineUnreadCount
-                                            : undefined
-                                        }
-                                        className="my-2"
-                                      />
-                                    )}
-                                  <div className="flex w-full items-start gap-3">
-                                    <AvatarWithStatus
-                                      accountId={reply.core.sender.ids.accountId}
-                                      profileId={reply.core.sender.ids.id}
-                                      name={senderName}
-                                      avatar={reply.core.sender.profile.avatar}
-                                      presence={reply.core.sender.presence}
-                                      themeKey={reply.core.sender.ui?.themeKey}
-                                      roleLabel={getAvatarRoleLabel(
-                                        reply.core.sender.kind,
-                                      )}
-                                      timezone={reply.core.sender.prefs?.timezone ?? null}
-                                      locationLabel={getAvatarLocationLabel(
-                                        reply.core.sender.location,
-                                      )}
-                                      about={reply.core.sender.profile.bio ?? null}
-                                      sizeClassName="h-8 w-8 rounded-full"
-                                      fallbackClassName="text-xs"
-                                      onProfileClick={() =>
-                                        onProfileClick(reply.core.sender.ids.id)
-                                      }
-                                    />
-                                    <div className="min-w-0">
-                                      <div className="flex items-center gap-2">
-                                        <div className="min-w-0">
-                                          <span className="block truncate text-sm font-semibold leading-tight text-foreground">
-                                            {isOwnReply ? 'You' : senderName}
-                                          </span>
-                                        </div>
-                                        <div className="flex shrink-0 items-center gap-1">
-                                          <span className="whitespace-nowrap text-xs leading-none text-muted-foreground">
-                                            {formatTime(reply.core.createdAt)}
-                                          </span>
-                                          {renderNewReplyBadge(
-                                            isNewInlineReply({
-                                              enabled: enableThreadReplyFocus,
-                                              replyIndex,
-                                              unreadStartIndex: inlineUnreadStartIndex,
-                                              isOwnReply,
-                                            }),
-                                          )}
-                                          <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-6 w-6"
-                                            disabled={isReadOnly || isSavingReply}
-                                            onClick={() => onToggleSaved?.(reply.ids.id)}
-                                            aria-label={
-                                              reply.state?.isSaved
-                                                ? 'Unsave message'
-                                                : 'Save message'
-                                            }
-                                          >
-                                            {isSavingReply ? (
-                                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                            ) : (
-                                              <Bookmark
-                                                className={cn(
-                                                  'h-3.5 w-3.5',
-                                                  reply.state?.isSaved &&
-                                                    'fill-primary text-primary',
-                                                )}
+                                <>
+                                  {renderViewEarlierReplies(
+                                    message.ids.id,
+                                    inlinePreview.hiddenCount,
+                                    CLASSIC_INLINE_THREAD_GEOMETRY,
+                                  )}
+                                  {inlinePreview.visible.map(
+                                    (reply, visibleIndex, visibleInlineReplies) => {
+                                      const replyIndex =
+                                        visibleIndex + inlinePreview.hiddenCount;
+                                      return wrapInlineThreadRow(
+                                        reply.ids.id,
+                                        renderInlineReply({
+                                          reply,
+                                          replyIndex,
+                                          unreadStartIndex: inlineUnreadStartIndex,
+                                          parentMessage: message,
+                                          thread: inlineThread,
+                                          variant: 'classic',
+                                        }),
+                                        {
+                                          visibleIndex,
+                                          visibleCount: visibleInlineReplies.length,
+                                          geometry: CLASSIC_INLINE_THREAD_GEOMETRY,
+                                          avatarSize: 28,
+                                          unreadDivider:
+                                            !enableThreadReplyFocus &&
+                                            inlineUnreadStartIndex === replyIndex ? (
+                                              <UnreadDivider
+                                                count={
+                                                  inlineUnreadCount > 0
+                                                    ? inlineUnreadCount
+                                                    : undefined
+                                                }
+                                                className="my-2"
                                               />
-                                            )}
-                                          </Button>
-                                          <DropdownMenu>
-                                            <DropdownMenuTrigger asChild>
-                                              <Button
-                                                variant="ghost"
-                                                size="icon"
-                                                className="h-6 w-6"
-                                                aria-label="More actions"
-                                              >
-                                                <MoreHorizontal className="h-3.5 w-3.5" />
-                                              </Button>
-                                            </DropdownMenuTrigger>
-                                            <DropdownMenuContent
-                                              align="end"
-                                              sideOffset={8}
-                                              className="w-44 z-[100]"
-                                            >
-                                              <DropdownMenuItem
-                                                onSelect={(e) => e.preventDefault()}
-                                                className="py-2"
-                                              >
-                                                <Forward className="mr-2 h-4 w-4" />
-                                                <span>Forward</span>
-                                              </DropdownMenuItem>
-                                              <DropdownMenuItem
-                                                onSelect={(e) => e.preventDefault()}
-                                                className="py-2"
-                                              >
-                                                <Copy className="mr-2 h-4 w-4" />
-                                                <span>Copy text</span>
-                                              </DropdownMenuItem>
-                                              {isOwnReply ||
-                                              currentUserCanDeleteAnyMessages ? (
-                                                <>
-                                                  <DropdownMenuSeparator />
-                                                  {isOwnReply ? (
-                                                    <DropdownMenuItem
-                                                      onClick={() =>
-                                                        onToggleHidden?.(reply.ids.id)
-                                                      }
-                                                      disabled={isHidingReply}
-                                                      className="py-2"
-                                                    >
-                                                      {isHidingReply ? (
-                                                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                                      ) : (
-                                                        <EyeOff className="mr-2 h-4 w-4" />
-                                                      )}
-                                                      <span>Hide message</span>
-                                                    </DropdownMenuItem>
-                                                  ) : null}
-                                                  <DropdownMenuItem
-                                                    onClick={() =>
-                                                      onDelete?.(reply.ids.id)
-                                                    }
-                                                    disabled={isDeletingReply}
-                                                    className="py-2 text-destructive focus:text-destructive"
-                                                  >
-                                                    {isDeletingReply ? (
-                                                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                                    ) : (
-                                                      <Trash2 className="mr-2 h-4 w-4" />
-                                                    )}
-                                                    <span>Delete</span>
-                                                  </DropdownMenuItem>
-                                                </>
-                                              ) : null}
-                                            </DropdownMenuContent>
-                                          </DropdownMenu>
-                                        </div>
-                                      </div>
-                                      <p className="mt-1 break-words text-left text-sm leading-relaxed text-foreground/85">
-                                        {getInlineReplyPreview(reply)}
-                                      </p>
-                                      <div className="mt-2 flex flex-wrap items-center gap-2">
-                                        <div
-                                          className={cn(
-                                            isReadOnly &&
-                                              'pointer-events-none opacity-60',
-                                          )}
-                                        >
-                                          <ReactionBar
-                                            reactions={reply.social.reactions}
-                                            pendingEmojis={pendingReplyReactionEmojis}
-                                            onToggleReaction={
-                                              isReadOnly
-                                                ? undefined
-                                                : (emoji) =>
-                                                    onToggleReaction?.(
-                                                      reply.ids.id,
-                                                      emoji,
-                                                      'bar',
-                                                    )
-                                            }
-                                          />
-                                        </div>
-                                        {!shouldHideQuickActions ? (
-                                          isReadOnly ? (
-                                            <Button
-                                              variant="ghost"
-                                              size="icon"
-                                              disabled
-                                              className="h-7 w-7 rounded-full border border-border bg-background/60 text-muted-foreground"
-                                              aria-label="Add emoji"
-                                            >
-                                              <SmilePlus className="h-4 w-4" />
-                                            </Button>
-                                          ) : (
-                                            <EmojiPicker
-                                              onEmojiSelect={(emoji) =>
-                                                onToggleReaction?.(
-                                                  reply.ids.id,
-                                                  emoji,
-                                                  'picker',
-                                                )
-                                              }
-                                            >
-                                              <Button
-                                                variant="ghost"
-                                                size="icon"
-                                                disabled={isAddingReactionReply}
-                                                className="h-7 w-7 rounded-full border border-border bg-background/60 text-muted-foreground hover:bg-muted hover:text-foreground"
-                                                aria-label="Add emoji"
-                                              >
-                                                {isAddingReactionReply ? (
-                                                  <Loader2 className="h-4 w-4 animate-spin" />
-                                                ) : (
-                                                  <SmilePlus className="h-4 w-4" />
-                                                )}
-                                              </Button>
-                                            </EmojiPicker>
-                                          )
-                                        ) : null}
-                                      </div>
-                                    </div>
-                                  </div>
-                                </div>
+                                            ) : null,
+                                        },
+                                      );
+                                    },
+                                  )}
+                                </>
                               );
-                            })}
-                            {!isReadOnly && (
+                            })()}
+                            {!isReadOnly && composerOpenByParent[message.ids.id] && (
                               <form
                                 className="pt-1"
+                                style={{
+                                  paddingLeft: CLASSIC_INLINE_THREAD_GEOMETRY.gutter,
+                                  paddingTop: 12,
+                                }}
                                 onSubmit={(event) => {
                                   event.preventDefault();
                                   if (!inlineThread) return;
@@ -1916,7 +1793,7 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
                                       about={
                                         currentUserComposerProfile.profile.bio ?? null
                                       }
-                                      sizeClassName="h-8 w-8 rounded-full"
+                                      sizeClassName="h-7 w-7 rounded-full"
                                       fallbackClassName="text-xs"
                                       onProfileClick={
                                         currentUserId
@@ -1927,6 +1804,7 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
                                   ) : null}
                                   <div className="flex min-w-0 flex-1 items-center gap-2">
                                     <Input
+                                      ref={setComposerInputRef(message.ids.id)}
                                       value={draftByParent[message.ids.id] ?? ''}
                                       onChange={(event) =>
                                         handleThreadDraftChange(
