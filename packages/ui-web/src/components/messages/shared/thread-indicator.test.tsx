@@ -29,4 +29,18 @@ describe('ThreadIndicator', () => {
 
     expect(screen.queryByText('New')).not.toBeInTheDocument();
   });
+
+  it('shows as active while its thread is open', () => {
+    const { rerender } = render(
+      <ThreadIndicator thread={createThread()} onClick={vi.fn()} expanded />,
+    );
+    const pill = screen.getByRole('button', { name: 'Hide 2 replies' });
+    expect(pill).toHaveAttribute('aria-expanded', 'true');
+    expect(pill).toHaveClass('border-primary', 'bg-primary/10');
+
+    rerender(<ThreadIndicator thread={createThread()} onClick={vi.fn()} />);
+    const closed = screen.getByRole('button', { name: 'Show 2 replies' });
+    expect(closed).toHaveAttribute('aria-expanded', 'false');
+    expect(closed).not.toHaveClass('border-primary');
+  });
 });

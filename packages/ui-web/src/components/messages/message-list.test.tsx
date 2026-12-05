@@ -1,6 +1,6 @@
 /* @vitest-environment jsdom */
 import React from 'react';
-import { render, act, screen, fireEvent } from '@testing-library/react';
+import { render, act, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import {
@@ -200,6 +200,11 @@ describe('MessageList', () => {
       toJSON: () => ({}),
     }));
 
+    // Threads open by default without moving the list; reopening one the
+    // reader closed brings it into view.
+    await act(async () => {});
+    expect(scrollToSpy).not.toHaveBeenCalled();
+    fireEvent.click(trigger);
     fireEvent.click(trigger);
 
     await act(async () => {
@@ -702,9 +707,7 @@ describe('MessageList', () => {
       />,
     );
 
-    await act(async () => {
-      fireEvent.click(screen.getByTestId('open-thread-message-parent'));
-    });
+    await act(async () => {}); // threads open by default
 
     expect(screen.getByText('New messages (2)')).toBeInTheDocument();
   });
@@ -749,9 +752,7 @@ describe('MessageList', () => {
       />,
     );
 
-    await act(async () => {
-      fireEvent.click(screen.getByTestId('open-thread-message-parent'));
-    });
+    await act(async () => {}); // threads open by default
 
     expect(screen.getByText('New messages (1)')).toBeInTheDocument();
   });
@@ -789,9 +790,7 @@ describe('MessageList', () => {
       />,
     );
 
-    await act(async () => {
-      fireEvent.click(screen.getByTestId('open-thread-message-parent'));
-    });
+    await act(async () => {}); // threads open by default
 
     expect(screen.queryByText(/New messages/)).not.toBeInTheDocument();
   });
@@ -836,9 +835,7 @@ describe('MessageList', () => {
       />,
     );
 
-    await act(async () => {
-      fireEvent.click(screen.getByTestId('open-thread-message-parent'));
-    });
+    await act(async () => {}); // threads open by default
 
     expect(screen.queryByText(/New messages/)).not.toBeInTheDocument();
   });
@@ -882,9 +879,7 @@ describe('MessageList', () => {
         />,
       );
 
-      await act(async () => {
-        fireEvent.click(screen.getByTestId('open-thread-message-parent'));
-      });
+      await act(async () => {}); // threads open by default
 
       const replyText = screen.getByText('Feed thread reply');
       expect(replyText).toHaveClass('text-[15px]', 'leading-5', 'text-foreground');
@@ -894,9 +889,23 @@ describe('MessageList', () => {
         'px-3',
         'py-2',
       );
-      expect(screen.getByRole('button', { name: 'Save message' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'More actions' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Add emoji' })).toBeInTheDocument();
+      // Mobile-style row: header (name, time, save, more) above a text-only
+      // bubble, with add-emoji and reply under it.
+      const replyRow = within(
+        replyText.closest('.flex.w-full.items-start') as HTMLElement,
+      );
+      expect(replyRow.getByTestId('inline-reply-header')).toHaveTextContent(
+        currentUserId === 'profile-2' ? 'You' : 'User 1',
+      );
+      expect(replyRow.getByRole('button', { name: 'Save message' })).toBeInTheDocument();
+      expect(replyRow.getByRole('button', { name: 'More actions' })).toBeInTheDocument();
+      expect(replyRow.getByRole('button', { name: 'Add emoji' })).toBeInTheDocument();
+      expect(
+        replyRow.getByRole('button', { name: 'Reply in thread' }),
+      ).toBeInTheDocument();
+      expect(replyRow.getByTestId('inline-reply-bubble')).not.toHaveTextContent(
+        'Save message',
+      );
     },
   );
 });
