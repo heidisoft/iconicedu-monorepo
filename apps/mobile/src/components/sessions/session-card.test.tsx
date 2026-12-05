@@ -109,6 +109,7 @@ const baseSession: ClassSession = {
 
 describe('SessionCard', () => {
   beforeEach(() => {
+    jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2025-03-10T14:25:00.000Z'));
     mockPush.mockClear();
     mockOpenURL.mockClear();
     mockFetchSpaceChannelMetaByChannelId.mockReset();
@@ -116,6 +117,10 @@ describe('SessionCard', () => {
     mockJoinLiveSessionMutateAsync.mockRejectedValue(
       new Error('Live sessions are not enabled for this channel'),
     );
+  });
+
+  afterEach(() => {
+    jest.mocked(Date.now).mockRestore();
   });
 
   it('renders without crashing', () => {
@@ -205,11 +210,12 @@ describe('SessionCard', () => {
     expect(screen.getByTestId('user-icon')).toBeTruthy();
   });
 
-  it('shows the live status pill when isLive', () => {
-    render(<SessionCard session={{ ...baseSession, isLive: true }} />);
-    expect(screen.getByText('Live')).toBeTruthy();
+  it('shows the live status pill at the scheduled start', () => {
+    jest.mocked(Date.now).mockReturnValue(Date.parse(baseSession.startAt));
+    render(<SessionCard session={baseSession} />);
+    expect(screen.getByText('Live now')).toBeTruthy();
     expect(screen.getByText('Today')).toBeTruthy();
-    expect(screen.getByText('Join Now')).toBeTruthy();
+    expect(screen.getByLabelText('Join live session')).toBeTruthy();
   });
 
   it('shows Join button for upcoming sessions', () => {
@@ -219,6 +225,15 @@ describe('SessionCard', () => {
       />,
     );
     expect(screen.getByText('Join')).toBeTruthy();
+  });
+
+  it('disables joining before the window opens', () => {
+    jest.mocked(Date.now).mockReturnValue(Date.parse('2025-03-10T12:30:00.000Z'));
+    render(<SessionCard session={baseSession} />);
+    const button = screen.getByLabelText('Starts in 2h');
+    expect(button).toBeDisabled();
+    fireEvent.press(button);
+    expect(mockJoinLiveSessionMutateAsync).not.toHaveBeenCalled();
   });
 
   it('does not show join button when join action is disabled by parent', () => {
@@ -466,7 +481,7 @@ describe('SessionCard', () => {
     expect(await screen.findByText('https://zoom.us/j/from-channel')).toBeTruthy();
   });
 
-  it('shows Recording button for past sessions', () => {
+  it('shows Recording for past sessions', () => {
     render(<SessionCard session={{ ...baseSession, isPast: true }} />);
     expect(screen.getByText('Recording')).toBeTruthy();
   });

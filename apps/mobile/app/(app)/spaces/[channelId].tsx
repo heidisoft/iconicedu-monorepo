@@ -249,19 +249,6 @@ export default function SpaceDetailScreen() {
     error: sessionsError,
   } = useSpaceSessions(channelId ?? '', orgId);
 
-  // ── Live session detection — mirrors web channel.context?.liveSession?.enabled check ──
-  const liveSession = useMemo(() => {
-    if (!schedules?.length) return null;
-    const now = Date.now();
-    return (
-      schedules.find((s) => {
-        const start = Date.parse(s.startAt);
-        const end = Date.parse(s.endAt);
-        return start <= now && end >= now && !!s.meetingLink;
-      }) ?? null
-    );
-  }, [schedules]);
-
   const nextClass = useNextClass(schedules);
 
   // ── Tab state ──
@@ -902,9 +889,14 @@ export default function SpaceDetailScreen() {
   );
   const ThemedMessageList = messageTheme.MessageList;
   const liveSessionEnabled = Boolean(spaceMeta?.liveSession?.enabled);
+  const sessionJoinState =
+    nextClass?.joinState ??
+    (schedules?.length
+      ? { label: 'No upcoming class', disabled: true, live: false }
+      : undefined);
   const resolvedLiveJoinUrl =
     spaceMeta?.liveSession?.joinUrl ??
-    (liveSessionEnabled ? (liveSession?.meetingLink ?? null) : null);
+    (liveSessionEnabled ? (nextClass?.meetingLink ?? null) : null);
   const emptyStateCopy = buildMobileChannelEmptyStateCopy({
     channelKind: 'learning-space',
     currentUserKind:
@@ -965,6 +957,7 @@ export default function SpaceDetailScreen() {
           onBack={() => router.back()}
           onMore={() => setInfoVisible(true)}
           liveJoinUrl={resolvedLiveJoinUrl}
+          sessionJoinState={sessionJoinState}
           onResolveJoinHref={liveSessionEnabled ? handleResolveJoinHref : undefined}
           onJoinPress={() => void handlePushNotificationMoment()}
           onExpandedHeightChange={setHeroHeaderHeight}
@@ -990,6 +983,7 @@ export default function SpaceDetailScreen() {
           onBack={() => router.back()}
           onMore={() => setInfoVisible(true)}
           liveJoinUrl={resolvedLiveJoinUrl}
+          sessionJoinState={sessionJoinState}
           onResolveJoinHref={liveSessionEnabled ? handleResolveJoinHref : undefined}
           onJoinPress={() => void handlePushNotificationMoment()}
           nextClass={nextClass}
@@ -1107,6 +1101,7 @@ export default function SpaceDetailScreen() {
         themeKey={resolvedThemeKey}
         messages={messages ?? []}
         liveJoinUrl={resolvedLiveJoinUrl}
+        sessionJoinState={sessionJoinState}
         liveSessionEnabled={liveSessionEnabled}
         onJoinPress={() => void handlePushNotificationMoment()}
         onClose={() => setInfoVisible(false)}

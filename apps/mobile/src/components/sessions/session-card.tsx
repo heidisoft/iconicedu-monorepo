@@ -16,6 +16,7 @@ import { useTheme } from '@/providers/theme-provider';
 import type { AppColors } from '@/lib/theme';
 import { fetchSpaceChannelMetaByChannelId } from '@/lib/api/queries';
 import { useJoinLiveSession } from '@/hooks/use-join-live-session';
+import { useSessionJoinState } from '@/hooks/use-session-join-state';
 import {
   isExternalJoinHref,
   resolveExternalJoinProviderLabel,
@@ -174,8 +175,10 @@ export function SessionCard({
   } | null>(null);
   const [isResolvingJoin, setIsResolvingJoin] = useState(false);
 
-  const { isLive, isPast } = session;
-  const isDisabled = session.disabled;
+  const joinState = useSessionJoinState(session.startAt, session.endAt);
+  const isPast = session.isPast || joinState.label === 'Class ended';
+  const isDisabled = session.disabled || session.status === 'cancelled';
+  const isLive = joinState.live && !isDisabled && !isPast;
   const participantLabel = session.participantLabel?.trim() || null;
   const students = session.students?.filter((student) => student.name.trim()) ?? [];
   const participants =
@@ -213,7 +216,7 @@ export function SessionCard({
     void openLiveSession(joinHref);
   }, []);
   const handleJoin =
-    !isPast && !isDisabled
+    !isPast && !isDisabled && !joinState.disabled
       ? async () => {
           if (isResolvingJoin) {
             return;
@@ -293,7 +296,7 @@ export function SessionCard({
       : undefined;
   const canJoin =
     !isPast && !isDisabled && (!!session.meetingLink || !!session.channelId);
-  const joinIsActive = canJoin && joinEnabled && !isResolvingJoin;
+  const joinIsActive = canJoin && joinEnabled && !joinState.disabled && !isResolvingJoin;
   return (
     <>
       <TouchableOpacity
@@ -353,7 +356,9 @@ export function SessionCard({
             {isLive && (
               <View style={[s.statusPill, { backgroundColor: colors.primarySubtle }]}>
                 <View style={[s.statusDot, { backgroundColor: colors.primary }]} />
-                <Text style={[s.statusPillText, { color: colors.primary }]}>Live</Text>
+                <Text style={[s.statusPillText, { color: colors.primary }]}>
+                  Live now
+                </Text>
               </View>
             )}
             {(session.status === 'cancelled' || session.variant === 'exception') && (
@@ -516,9 +521,11 @@ export function SessionCard({
               accessibilityLabel={
                 isResolvingJoin
                   ? 'Joining live session'
-                  : isLive
-                    ? 'Join live session'
-                    : 'Join session'
+                  : joinState.disabled
+                    ? joinState.label
+                    : isLive
+                      ? 'Join live session'
+                      : 'Join session'
               }
               accessibilityState={{ busy: isResolvingJoin, disabled: !joinIsActive }}
             >
@@ -542,7 +549,7 @@ export function SessionCard({
                   },
                 ]}
               >
-                {isLive ? 'Join Now' : 'Join'}
+                {joinState.label}
               </Text>
             </TouchableOpacity>
           ) : showJoinButton && isDisabled ? (

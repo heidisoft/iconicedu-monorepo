@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { JoinButtonIcon } from '@/components/messages/join-button-icon';
+import type { SessionJoinState } from '@/hooks/use-session-join-state';
 import { useTourAnchor } from '@/components/tour/use-tour-anchor';
 import { TOUR_ANCHORS } from '@/lib/tour/tour-anchors';
 import {
@@ -88,6 +89,7 @@ export type ConversationHeaderProps = {
   onVideo?: () => void;
   onMore?: () => void;
   liveJoinUrl?: string | null;
+  sessionJoinState?: SessionJoinState;
   onJoinPress?: () => void;
   /** Called to create/fetch a join href when no static `liveJoinUrl` is available. */
   onResolveJoinHref?: ResolveJoinHref;
@@ -479,6 +481,7 @@ export function ConversationHeader({
   onVideo,
   onMore,
   liveJoinUrl,
+  sessionJoinState,
   onJoinPress,
   onResolveJoinHref,
   secondaryAvatarSeed,
@@ -832,15 +835,22 @@ export function ConversationHeader({
                 {...joinTourAnchor}
                 style={s.joinPill}
                 onPress={handleJoinPress}
-                disabled={isResolvingJoin}
+                disabled={isResolvingJoin || sessionJoinState?.disabled}
                 activeOpacity={0.85}
                 accessibilityLabel={
-                  isResolvingJoin ? 'Joining live session' : 'Join live session'
+                  isResolvingJoin
+                    ? 'Joining live session'
+                    : sessionJoinState?.disabled
+                      ? sessionJoinState.label
+                      : 'Join live session'
                 }
-                accessibilityState={{ busy: isResolvingJoin, disabled: isResolvingJoin }}
+                accessibilityState={{
+                  busy: isResolvingJoin,
+                  disabled: isResolvingJoin || sessionJoinState?.disabled,
+                }}
               >
                 <JoinButtonIcon loading={isResolvingJoin} size={14} color={colors.teal} />
-                <Text style={s.joinPillTxt}>Join</Text>
+                <Text style={s.joinPillTxt}>{sessionJoinState?.label ?? 'Join'}</Text>
               </TouchableOpacity>
             ) : !isReadOnly && onVideo ? (
               <TouchableOpacity style={s.actionBtn} onPress={onVideo} hitSlop={8}>

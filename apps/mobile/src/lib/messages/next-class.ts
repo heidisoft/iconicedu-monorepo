@@ -1,12 +1,16 @@
 import type { ClassScheduleVM } from '@iconicedu/shared-types';
 import { expandRecurringSchedules } from '@/components/messages/space-sessions-tab';
 
-type ScheduleTiming = Pick<ClassScheduleVM, 'startAt' | 'endAt' | 'status'>;
+type ScheduleTiming = Pick<
+  ClassScheduleVM,
+  'startAt' | 'endAt' | 'status' | 'meetingLink'
+>;
 
 export type NextClass = {
   startAt: string;
   endAt: string;
   isLive: boolean;
+  meetingLink?: string;
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -26,12 +30,23 @@ export function findNextClass(
     const start = Date.parse(schedule.startAt);
     const end = Date.parse(schedule.endAt);
     if (Number.isNaN(start) || Number.isNaN(end) || end <= now) continue;
+    const meeting = schedule.meetingLink ? { meetingLink: schedule.meetingLink } : {};
     if (start <= now) {
-      return { startAt: schedule.startAt, endAt: schedule.endAt, isLive: true };
+      return {
+        startAt: schedule.startAt,
+        endAt: schedule.endAt,
+        isLive: true,
+        ...meeting,
+      };
     }
     if (start < nextStart) {
       nextStart = start;
-      next = { startAt: schedule.startAt, endAt: schedule.endAt, isLive: false };
+      next = {
+        startAt: schedule.startAt,
+        endAt: schedule.endAt,
+        isLive: false,
+        ...meeting,
+      };
     }
   }
   return next;

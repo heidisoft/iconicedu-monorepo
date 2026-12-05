@@ -205,7 +205,7 @@ describe('MessageItem', () => {
         event: { title: 'Class', startAt: '2025-01-15T10:30:00Z', meetingLink: href },
         session: {
           title: 'Class',
-          startAt: '2025-01-15T10:30:00Z',
+          startAt: new Date(Date.now() + 5 * 60_000).toISOString(),
           status: 'confirmed',
           meetingLink: href,
         },
@@ -220,7 +220,7 @@ describe('MessageItem', () => {
         <MessageItem message={message} isOwn={false} isGroupStart colors={colors} />,
       );
       fireEvent.press(
-        screen.getByText(type === 'live-session-started' ? 'Join' : 'Join Meeting'),
+        screen.getByText(type === 'event-reminder' ? 'Join Meeting' : 'Join'),
       );
       expect(mockOpenLiveSession).toHaveBeenCalledWith(href);
     },
@@ -1452,7 +1452,7 @@ describe('MessageItem inline thread loading and pending states', () => {
   });
 });
 
-describe('MessageItem inline thread previews (enable-mobile-thread-previews)', () => {
+describe('MessageItem inline thread previews', () => {
   const viewer = { currentProfileId: 'viewer-1', currentAccountId: 'acc-1' };
 
   function previewedThreadMessage(previewIds: string[], messageCount = 3): MessageVM {

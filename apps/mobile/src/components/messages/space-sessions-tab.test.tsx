@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react-native';
+import { act, render, screen, fireEvent } from '@testing-library/react-native';
 
 import type {
   ChannelSessionCompletionVM,
@@ -132,10 +132,25 @@ describe('SpaceSessionsTab month progress', () => {
       />,
     );
 
-    // Default sub-tab is "Upcoming"; the four future September sessions still list
-    // a Join button, yet the month header already reports full completion.
     expect(screen.getByText('Sep · Week 2 · Session 1')).toBeTruthy();
     expect(screen.getByText('100%')).toBeTruthy();
+  });
+
+  it('moves the only Join control to the next session after class ends', () => {
+    jest.setSystemTime(new Date('2026-09-08T10:29:59Z'));
+    render(<SpaceSessionsTab schedules={SEPTEMBER} />);
+    expect(screen.getByLabelText('Join live session')).toHaveProp('accessibilityState', {
+      busy: false,
+      disabled: false,
+    });
+    expect(screen.queryByText(/^Starts in /)).toBeNull();
+
+    act(() => jest.advanceTimersByTime(1000));
+    expect(screen.queryByLabelText('Join live session')).toBeNull();
+    expect(screen.getAllByText(/^Starts in /)).toHaveLength(1);
+
+    fireEvent.press(screen.getByText('Past'));
+    expect(screen.getByText('Recording')).toBeTruthy();
   });
 
   it('reports a partial percentage and no check badge for a month with a disputed session', () => {

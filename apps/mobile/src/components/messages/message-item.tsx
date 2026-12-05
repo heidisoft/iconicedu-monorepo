@@ -1,4 +1,5 @@
 import { openLiveSession } from '@/lib/messages/open-live-session';
+import { useSessionClock, useSessionJoinState } from '@/hooks/use-session-join-state';
 import React, { useMemo, useState, useCallback, useRef, useEffect } from 'react';
 import {
   View,
@@ -109,6 +110,7 @@ import { ChatImageViewer, type ChatImageViewerItem } from './chat-image-viewer';
 import { ChatPdfViewer } from './chat-pdf-viewer';
 import { AnimatedCollapsible } from './animated-collapsible';
 import { PendingThreadReplyRow, ThreadRepliesSkeleton } from './message-skeletons';
+import { animateNextLayout } from './conversation-reveal';
 import type { ThreadReplyReveal } from '@/hooks/use-thread-reply-reveal';
 import { subscribeThreadReplyEvents } from '@/lib/messages/thread-reply-events';
 import { useDelayedFlag } from '@/hooks/use-delayed-flag';
@@ -1834,6 +1836,17 @@ function SessionBookingCard({
   s: S;
 }) {
   const { session } = message;
+  const endAt = session.durationMinutes
+    ? new Date(Date.parse(session.startAt) + session.durationMinutes * 60_000)
+    : undefined;
+  const joinState = useSessionJoinState(
+    session.startAt,
+    endAt && Number.isFinite(endAt.getTime()) ? endAt.toISOString() : undefined,
+  );
+  const joinDisabled =
+    joinState.disabled ||
+    session.status === 'cancelled' ||
+    session.status === 'completed';
   const statusColor =
     {
       scheduled: colors.textMuted,
@@ -1868,13 +1881,32 @@ function SessionBookingCard({
       </View>
       {!!session.meetingLink && (
         <TouchableOpacity
-          style={[s.joinBtn, { backgroundColor: colors.teal }]}
+          style={[
+            s.joinBtn,
+            { backgroundColor: joinDisabled ? colors.inputBg : colors.teal },
+          ]}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: joinDisabled }}
+          disabled={joinDisabled}
           onPress={() => void openLiveSession(session.meetingLink!)}
         >
-          <Text style={{ color: colors.tealFg, fontWeight: '700', fontSize: 14 }}>
-            Join Meeting
+          <Text
+            style={{
+              color: joinDisabled ? colors.textMuted : colors.tealFg,
+              fontWeight: '700',
+              fontSize: 14,
+            }}
+          >
+            {session.status === 'cancelled'
+              ? 'Unavailable'
+              : session.status === 'completed'
+                ? 'Class ended'
+                : joinState.label}
           </Text>
         </TouchableOpacity>
+      )}
+      {joinState.live && !joinDisabled && (
+        <Text style={[s.metaChip, { color: colors.teal }]}>Live now</Text>
       )}
     </View>
   );
@@ -2022,18 +2054,16 @@ function SessionCompleteBar({
 
 const DEFAULT_LIVE_SESSION_DURATION_MS = 30 * 60 * 1000;
 
-function isLiveSessionEnded(msg: LiveSessionStartedMessageVM): boolean {
+function liveSessionEndTime(msg: LiveSessionStartedMessageVM): number {
   const ls = msg.liveSession;
-  if (!ls) return true;
-  if (ls.status === 'ended') return true;
+  if (!ls || ls.status === 'ended') return -Infinity;
   const startedAt = Date.parse(ls.startedAt);
   const endsAt = ls.endsAt ? Date.parse(ls.endsAt) : NaN;
-  const effectiveEndsAt = Number.isFinite(endsAt)
+  return Number.isFinite(endsAt)
     ? endsAt
     : Number.isFinite(startedAt)
       ? startedAt + DEFAULT_LIVE_SESSION_DURATION_MS
       : NaN;
-  return Number.isFinite(effectiveEndsAt) && effectiveEndsAt <= Date.now();
 }
 
 function LiveSessionStartedCard({
@@ -2059,7 +2089,9 @@ function LiveSessionStartedCard({
       }
     | undefined;
 
-  const ended = isLiveSessionEnded(message);
+  const endTime = liveSessionEndTime(message);
+  const now = useSessionClock(Date.now() < endTime, [endTime]);
+  const ended = endTime <= now;
   const title = ended ? 'Class ended' : (liveSession?.title ?? 'Live session');
   const buttonLabel = ended ? 'Class ended' : 'Join';
 
@@ -2076,6 +2108,7 @@ function LiveSessionStartedCard({
     >
       {/* Title + description + occurrence — mirrors web space-y-1 block */}
       <View style={{ gap: 4 }}>
+        {!ended && <Text style={[s.metaChip, { color: colors.teal }]}>Live now</Text>}
         <Text
           style={{
             fontSize: 15,
@@ -2641,7 +2674,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
       ? (expanded) => onThreadExpandedChange(message.ids.id, expanded)
       : undefined,
   });
-  // enable-mobile-thread-previews: the parent arrives with its newest replies,
+  // The parent arrives with its newest replies,
   // so the thread opens with them in the same frame instead of fetching after
   // the list renders (and stays instant when the row remounts on scroll).
   const previewReplies = message.social?.thread?.previewReplies;
@@ -2875,6 +2908,9 @@ export const MessageItem: React.FC<MessageItemProps> = ({
           ));
         if (cancelled) return;
         if (isFirstLoad) {
+          // Replies fetched after the row rendered ease in over the skeleton;
+          // preview replies were already on screen in the first frame.
+          if (!fromPreview) animateNextLayout();
           setThreadReplies(replies);
           setHasOlderReplies(
             fromPreview
@@ -2883,6 +2919,8 @@ export const MessageItem: React.FC<MessageItemProps> = ({
           );
         } else {
           // Keep older pages the reader already opened; refresh the newest page.
+          const shownIds = new Set(threadRepliesRef.current.map((reply) => reply.ids.id));
+          if (replies.some((reply) => !shownIds.has(reply.ids.id))) animateNextLayout();
           setThreadReplies((loaded) => mergeLatestThreadPage(loaded, replies));
         }
         hasLoadedRepliesRef.current = true;
@@ -3121,6 +3159,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
         currentAccountId ?? '',
         { limit: THREAD_PAGE_SIZE, before: oldest.core.createdAt },
       );
+      animateNextLayout();
       setThreadReplies((loaded) => prependOlderReplies(loaded, olderPage));
       setHasOlderReplies(olderPage.length >= THREAD_PAGE_SIZE);
     } catch (error) {

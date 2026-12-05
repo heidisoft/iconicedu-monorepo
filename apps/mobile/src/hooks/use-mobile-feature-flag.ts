@@ -4,11 +4,35 @@ import {
   parseBooleanFeatureFlag,
   type MobileFeatureFlagKey,
 } from '@/lib/feature-flags';
-import { useMobileFeatureFlagClient } from '@/providers/mobile-feature-flags-provider';
+import {
+  useMobileFeatureFlagClient,
+  type MobileFeatureFlagClient,
+} from '@/providers/mobile-feature-flags-provider';
+
+/**
+ * The flag value PostHog persisted from its last refresh, read synchronously,
+ * or undefined when the client has none yet or only answers asynchronously.
+ */
+function readCachedFlag(
+  posthog: MobileFeatureFlagClient | null,
+  key: MobileFeatureFlagKey,
+): boolean | undefined {
+  try {
+    const value = posthog?.isFeatureEnabled?.(key);
+    return typeof value === 'boolean' ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export function useMobileFeatureFlag(key: MobileFeatureFlagKey): boolean {
   const posthog = useMobileFeatureFlagClient();
-  const [enabled, setEnabled] = useState(() => getLocalMobileFeatureFlagFallback(key));
+  // Start from the cached value, not "off": a screen that reads a flag during
+  // its first render (to shape its first request) must not wait for the
+  // network refresh below to learn a flag that was already on last session.
+  const [enabled, setEnabled] = useState(
+    () => readCachedFlag(posthog, key) === true || getLocalMobileFeatureFlagFallback(key),
+  );
 
   useEffect(() => {
     let cancelled = false;

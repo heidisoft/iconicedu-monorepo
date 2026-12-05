@@ -2,11 +2,15 @@ import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import type { MessageVM } from '@iconicedu/shared-types';
-import { MESSAGE_PAGE_SIZE, THREAD_PREVIEW_SIZE, useMessages } from './use-messages';
+import {
+  MESSAGE_PAGE_SIZE,
+  MESSAGES_CACHE_TIME_MS,
+  THREAD_PREVIEW_SIZE,
+  useMessages,
+} from './use-messages';
 
 const mockFetchChannelMessages = jest.fn();
 const mockFetchMessagesByIds = jest.fn();
-const mockFlags: Record<string, boolean> = {};
 
 jest.mock('@/lib/api/queries', () => ({
   fetchChannelMessages: (...args: unknown[]) => mockFetchChannelMessages(...args),
@@ -15,10 +19,6 @@ jest.mock('@/lib/api/queries', () => ({
   queryKeys: {
     messages: (channelId: string, profileId = '') => ['messages', channelId, profileId],
   },
-}));
-
-jest.mock('@/hooks/use-mobile-feature-flag', () => ({
-  useMobileFeatureFlag: (key: string) => mockFlags[key] ?? false,
 }));
 
 type RealtimeHandler = {
@@ -84,7 +84,6 @@ beforeEach(() => {
   mockFetchChannelMessages.mockReset();
   mockFetchMessagesByIds.mockReset();
   mockRealtimeHandlers.length = 0;
-  for (const key of Object.keys(mockFlags)) delete mockFlags[key];
 });
 
 describe('useMessages paging', () => {
@@ -100,8 +99,22 @@ describe('useMessages paging', () => {
       'account-1',
       MESSAGE_PAGE_SIZE,
       undefined,
-      undefined,
+      THREAD_PREVIEW_SIZE,
     );
+  });
+
+  it('keeps a conversation cached well past the default after its screen closes', async () => {
+    mockFetchChannelMessages.mockResolvedValueOnce(newest);
+    const { client, result, unmount } = setup();
+    await waitFor(() => expect(ids(result.current.data)).toEqual(['m3', 'm4']));
+    unmount();
+
+    const cached = client
+      .getQueryCache()
+      .getAll()
+      .find((query) => query.queryKey.includes('channel-1'));
+    expect(cached?.gcTime).toBe(MESSAGES_CACHE_TIME_MS);
+    expect(cached?.state.data).toBeDefined();
   });
 
   it('loads older messages before the oldest one shown', async () => {
@@ -122,7 +135,7 @@ describe('useMessages paging', () => {
       'account-1',
       MESSAGE_PAGE_SIZE,
       '2026-12-02T10:00:00.000Z',
-      undefined,
+      THREAD_PREVIEW_SIZE,
     );
     expect(ids(result.current.data)).toEqual(['m1', 'm2', 'm3', 'm4']);
     expect(result.current.isLoadingOlder).toBe(false);
@@ -152,7 +165,7 @@ describe('useMessages paging', () => {
       'account-1',
       MESSAGE_PAGE_SIZE * 2,
       undefined,
-      undefined,
+      THREAD_PREVIEW_SIZE,
     );
     expect(ids(result.current.data)).toEqual(['m1', 'm2', 'm3', 'm4']);
   });
@@ -192,10 +205,6 @@ const withThread = (
   }) as unknown as MessageVM;
 
 describe('useMessages with thread previews', () => {
-  beforeEach(() => {
-    mockFlags['enable-mobile-thread-previews'] = true;
-  });
-
   it("asks for each thread's newest replies with the page", async () => {
     mockFetchChannelMessages.mockResolvedValueOnce(newest);
     const { result } = setup();
@@ -295,22 +304,5 @@ describe('useMessages with thread previews', () => {
     emit('messages', 'INSERT', { new: { id: 'm5' } });
 
     await waitFor(() => expect(mockFetchChannelMessages).toHaveBeenCalledTimes(2));
-  });
-});
-
-describe('useMessages realtime without thread previews', () => {
-  it('collapses a burst of events into one window refetch', async () => {
-    mockFetchChannelMessages.mockResolvedValue(newest);
-    const { result } = setup();
-    await waitFor(() => expect(result.current.data).toHaveLength(2));
-
-    emit('messages', 'INSERT', { new: { id: 'm5' } });
-    emit('messages', 'UPDATE', { new: { id: 'm4' } });
-    emit('message_reactions', 'INSERT', { new: { message_id: 'm3' } });
-
-    await waitFor(() => expect(mockFetchChannelMessages).toHaveBeenCalledTimes(2));
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    expect(mockFetchChannelMessages).toHaveBeenCalledTimes(2);
-    expect(mockFetchMessagesByIds).not.toHaveBeenCalled();
   });
 });

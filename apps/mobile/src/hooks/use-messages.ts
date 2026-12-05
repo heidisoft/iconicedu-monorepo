@@ -17,8 +17,6 @@ import {
   resolveRelatedMessageId,
   type RealtimeMessageRow,
 } from '@/lib/messages/realtime-message-refresh';
-import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
-import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import type { MessageVM, ReactionVM } from '@iconicedu/shared-types';
 
 // ─── Typing constants ─────────────────────────────────────────────────────────
@@ -30,12 +28,22 @@ const TYPING_STOP_DELAY_MS = 2500; // auto-send stop after this much inactivity
 /** Messages per page: the newest page opens the conversation, older pages load on scroll up. */
 export const MESSAGE_PAGE_SIZE = 10;
 
-/** Newest replies each thread brings with its parent (enable-mobile-thread-previews). */
+/**
+ * Newest replies each thread brings with its parent, so inline threads render
+ * with it instead of fetching one by one.
+ */
 export const THREAD_PREVIEW_SIZE = 2;
+
+/**
+ * How long a conversation's messages stay cached after its screen closes.
+ * Coming back within this window paints the cached page (threads included)
+ * at once and refreshes in the background, instead of loading from scratch.
+ */
+export const MESSAGES_CACHE_TIME_MS = 30 * 60 * 1000;
 
 /** Realtime events arriving within this window share one by-ids request. */
 const REALTIME_REFRESH_DELAY_MS = 150;
-/** Fallback full refetch (flag off, or a by-ids failure) waits for the burst to end. */
+/** Fallback full refetch (no org yet, or a by-ids failure) waits for the burst to end. */
 const REALTIME_INVALIDATE_DELAY_MS = 300;
 /** The by-ids endpoint's cap per request. */
 const MESSAGES_BY_IDS_CHUNK = 50;
@@ -67,18 +75,6 @@ export function useMessages(
   const loadedPagesRef = useRef(1);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
 
-  // enable-mobile-thread-previews: each page brings its threads' newest replies,
-  // so inline threads render with their parents instead of fetching one by one,
-  // and realtime events refresh only the messages they touch.
-  const threadPreviewsEnabled = useMobileFeatureFlag(
-    mobileFeatureFlagKeys.enableMobileThreadPreviews,
-  );
-  const threadPreview = threadPreviewsEnabled ? THREAD_PREVIEW_SIZE : undefined;
-  const threadPreviewRef = useRef(threadPreview);
-  useEffect(() => {
-    threadPreviewRef.current = threadPreview;
-  }, [threadPreview]);
-
   const query = useQuery({
     queryKey: queryKeys.messages(channelId, currentProfileId),
     queryFn: () =>
@@ -89,9 +85,10 @@ export function useMessages(
         currentAccountId,
         loadedPagesRef.current * MESSAGE_PAGE_SIZE,
         undefined,
-        threadPreviewRef.current,
+        THREAD_PREVIEW_SIZE,
       ),
     enabled: !!channelId && !!orgId,
+    gcTime: MESSAGES_CACHE_TIME_MS,
   });
 
   // ── Instant send (enable-mobile-instant-send) ─────────────────────────────
@@ -182,7 +179,7 @@ export function useMessages(
             messageIds: chunk,
             profileId: currentProfileIdRef.current,
             accountId: currentAccountIdRef.current,
-            threadPreview: threadPreviewRef.current,
+            threadPreview: THREAD_PREVIEW_SIZE,
           });
           queryClient.setQueryData<MessageVM[]>(messagesKey(), (current) =>
             current ? applyRefreshedMessages(current, fetched, chunk) : current,
@@ -197,7 +194,8 @@ export function useMessages(
       delayMs: REALTIME_REFRESH_DELAY_MS,
       onFlush: (messageIds) => void refreshByIds(messageIds),
     });
-    const incremental = () => threadPreviewRef.current !== undefined && !!orgId;
+    // Realtime events refresh only the messages they touch.
+    const incremental = () => !!orgId;
 
     const handleMessageRow = (
       event: 'INSERT' | 'UPDATE' | 'DELETE',
@@ -473,7 +471,7 @@ export function useMessages(
         currentAccountId,
         MESSAGE_PAGE_SIZE,
         oldest.core.createdAt,
-        threadPreviewRef.current,
+        THREAD_PREVIEW_SIZE,
       );
 
       if (olderMessages.length === 0) {
