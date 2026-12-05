@@ -61,8 +61,16 @@ import {
   areMessagesInSameVisualGroup,
   computeMessageGroupPositions,
 } from '@/components/messages/message-grouping';
-import { applyOptimisticReaction } from '@/components/messages/thread-comment-utils';
+import {
+  applyOptimisticReaction,
+  selectVisibleThreadReplies,
+} from '@/components/messages/thread-comment-utils';
 import { useThreadReplyFocusState } from '@/components/messages/thread-reply-focus';
+import {
+  ThreadBranch,
+  threadLineContinues,
+  type ThreadBranchGeometry,
+} from '@/components/messages/thread-branch';
 import { usePullToRefreshIndicator } from '@/hooks/use-pull-to-refresh-indicator';
 import {
   findInlineUnreadStartIndex,
@@ -1158,6 +1166,8 @@ function FeedActions({
   message,
   onReactionToggle,
   onThreadPress,
+  onReplyPress,
+  threadExpanded = false,
   disabled,
   compact = false,
   hideReplyButton = false,
@@ -1166,6 +1176,9 @@ function FeedActions({
   message: MessageVM;
   onReactionToggle?: (messageId: string, emoji: string) => void;
   onThreadPress?: () => void;
+  /** Replies in an existing thread; a reply button beside the replies pill. */
+  onReplyPress?: () => void;
+  threadExpanded?: boolean;
   disabled?: boolean;
   compact?: boolean;
   hideReplyButton?: boolean;
@@ -1194,7 +1207,8 @@ function FeedActions({
         colors={colors}
         onReactionToggle={disabled ? undefined : onReactionToggle}
         onThreadPress={onThreadPress}
-        threadExpanded={false}
+        onReplyPress={onReplyPress}
+        threadExpanded={threadExpanded}
         disabledActions={disabled ?? false}
         hideThreadButton={hideReplyButton}
         replyButtonLabel={!compact ? 'Reply' : undefined}
@@ -1221,6 +1235,8 @@ function FeedMessageBlock({
   enableThreadReplyFocus = false,
   isFocusedThread = false,
   focusReplyId = null,
+  threadInitiallyExpanded = false,
+  onThreadExpandedChange,
 }: {
   message: MessageVM;
   isLastInGroup: boolean;
@@ -1238,6 +1254,10 @@ function FeedMessageBlock({
   enableThreadReplyFocus?: boolean;
   isFocusedThread?: boolean;
   focusReplyId?: string | null;
+  /** The thread starts open (open by default, or as the reader last left it). */
+  threadInitiallyExpanded?: boolean;
+  /** Lets the list remember which threads are open across cell remounts. */
+  onThreadExpandedChange?: (messageId: string, expanded: boolean) => void;
 }) {
   const { colors, isDark } = useTheme();
   const styles = isDark ? stylesDark : stylesLight;
@@ -1252,8 +1272,14 @@ function FeedMessageBlock({
     thread: message.social.thread,
     isFocusedThread,
     focusReplyId,
+    initialExpanded: threadInitiallyExpanded,
+    onExpandedChange: onThreadExpandedChange
+      ? (expanded) => onThreadExpandedChange(message.ids.id, expanded)
+      : undefined,
   });
   const [threadReplies, setThreadReplies] = useState<MessageVM[]>([]);
+  // Open threads show the latest replies; "View N earlier replies" shows the rest.
+  const [showAllReplies, setShowAllReplies] = useState(false);
   // After the first load, refetches (realtime reply/reaction events) keep the
   // current replies on screen instead of swapping them for a spinner, so an
   // open thread doesn't collapse and re-expand.
@@ -1291,9 +1317,33 @@ function FeedMessageBlock({
     [threadReplies, inlineUnreadStartReplyId],
   );
 
+  const { visible: visibleReplies, hiddenCount: hiddenReplyCount } =
+    selectVisibleThreadReplies({
+      replies: threadReplies,
+      expanded: showAllReplies,
+      mustShowReplyIds: [inlineUnreadStartReplyId, highlightedReplyId],
+    });
+  // The first row after "View earlier" always needs its header.
+  const replyGroupStarts = visibleReplies.map(
+    (reply, index) =>
+      index === 0 || (replyGroupPositions.get(reply.ids.id)?.isGroupStart ?? true),
+  );
+  // A reply with a header (avatar) gets its own curved branch off the thread line.
+  const replyBranchStarts = visibleReplies.map(
+    (reply, index) => replyGroupStarts[index]! || newReplyIds.has(reply.ids.id),
+  );
+  const replyBranchContinues = threadLineContinues(replyBranchStarts);
+  const earlierRepliesLabel = `View ${hiddenReplyCount} earlier ${
+    hiddenReplyCount === 1 ? 'reply' : 'replies'
+  }`;
+
   useEffect(() => {
     setThreadUnreadCount(thread?.readState?.unreadCount ?? 0);
   }, [thread?.ids.id, thread?.readState?.unreadCount]);
+
+  useEffect(() => {
+    if (!threadExpanded) setShowAllReplies(false);
+  }, [threadExpanded]);
 
   useEffect(() => {
     if (!threadExpanded || !thread) return;
@@ -1371,11 +1421,15 @@ function FeedMessageBlock({
     threadExpanded,
   ]);
 
+  // Threads open on their own as replies load; only a thread the reader
+  // toggled shows a spinner, so default-open threads grow once, not twice.
+  const [threadToggledByReader, setThreadToggledByReader] = useState(false);
   const handleThreadPress = () => {
     if (!thread) {
       onThreadOpen?.(message);
       return;
     }
+    setThreadToggledByReader(true);
     setThreadExpanded((value) => !value);
   };
 
@@ -1434,12 +1488,16 @@ function FeedMessageBlock({
           disabled={isReadOnly}
           onReactionToggle={onReactionToggle}
           onThreadPress={handleThreadPress}
+          onReplyPress={onThreadOpen ? () => onThreadOpen(message) : undefined}
+          threadExpanded={threadExpanded}
           showActionControls={isLastInGroup}
         />
         {threadExpanded ? (
           <View style={styles.commentsWrap}>
             {threadLoading ? (
-              <ActivityIndicator size="small" color={colors.teal} />
+              threadToggledByReader ? (
+                <ActivityIndicator size="small" color={colors.teal} />
+              ) : null
             ) : (
               <>
                 {threadLoadFailed ? (
@@ -1447,36 +1505,83 @@ function FeedMessageBlock({
                     Could not load replies.
                   </Text>
                 ) : null}
-                {threadReplies.map((reply) => (
-                  <React.Fragment key={reply.ids.id}>
-                    {inlineUnreadStartReplyId === reply.ids.id ? (
-                      <View
-                        testID="feed-thread-unread-dot"
-                        style={[styles.threadUnreadDot, { backgroundColor: colors.teal }]}
-                      />
-                    ) : null}
-                    <FeedComment
-                      message={reply}
-                      currentProfileId={currentProfileId}
-                      presenceStatus={
-                        presenceByProfileId.get(reply.core.sender.ids.id) ?? null
-                      }
-                      onReactionToggle={handleThreadReplyReactionToggle}
-                      onThreadPress={() => onThreadOpen?.(message)}
-                      onProfilePress={onProfilePress}
-                      onLongPress={onLongPress}
-                      isReadOnly={isReadOnly}
-                      isNew={newReplyIds.has(reply.ids.id)}
-                      isHighlighted={highlightedReplyId === reply.ids.id}
-                      isGroupStart={
-                        replyGroupPositions.get(reply.ids.id)?.isGroupStart ?? true
-                      }
-                      isGroupEnd={
-                        replyGroupPositions.get(reply.ids.id)?.isGroupEnd ?? true
-                      }
-                    />
-                  </React.Fragment>
-                ))}
+                {hiddenReplyCount > 0 ? (
+                  <ThreadBranch
+                    kind="pass"
+                    continues
+                    color={colors.border}
+                    geometry={FEED_THREAD_GEOMETRY}
+                  >
+                    <TouchableOpacity
+                      testID="feed-thread-view-earlier"
+                      onPress={() => setShowAllReplies(true)}
+                      activeOpacity={0.7}
+                      hitSlop={6}
+                      accessibilityLabel={earlierRepliesLabel}
+                      style={styles.viewEarlierReplies}
+                    >
+                      <Text
+                        style={[
+                          styles.viewEarlierRepliesText,
+                          { color: colors.textMuted },
+                        ]}
+                      >
+                        {earlierRepliesLabel}
+                      </Text>
+                    </TouchableOpacity>
+                  </ThreadBranch>
+                ) : null}
+                {visibleReplies.map((reply, index) => {
+                  const startsBranch = replyBranchStarts[index]!;
+                  return (
+                    <React.Fragment key={reply.ids.id}>
+                      {inlineUnreadStartReplyId === reply.ids.id ? (
+                        <ThreadBranch
+                          kind="pass"
+                          continues
+                          color={colors.border}
+                          geometry={FEED_THREAD_GEOMETRY}
+                        >
+                          <View
+                            testID="feed-thread-unread-dot"
+                            style={[
+                              styles.threadUnreadDot,
+                              { backgroundColor: colors.teal },
+                            ]}
+                          />
+                        </ThreadBranch>
+                      ) : null}
+                      <ThreadBranch
+                        kind={startsBranch ? 'branch' : 'pass'}
+                        continues={replyBranchContinues[index]!}
+                        color={colors.border}
+                        geometry={FEED_THREAD_GEOMETRY}
+                        // A continued reply sits close under the one above.
+                        paddingTop={startsBranch ? 12 : 4}
+                        branchY={12 + FEED.commentAvatar / 2}
+                      >
+                        <FeedComment
+                          message={reply}
+                          currentProfileId={currentProfileId}
+                          presenceStatus={
+                            presenceByProfileId.get(reply.core.sender.ids.id) ?? null
+                          }
+                          onReactionToggle={handleThreadReplyReactionToggle}
+                          onThreadPress={() => onThreadOpen?.(message)}
+                          onProfilePress={onProfilePress}
+                          onLongPress={onLongPress}
+                          isReadOnly={isReadOnly}
+                          isNew={newReplyIds.has(reply.ids.id)}
+                          isHighlighted={highlightedReplyId === reply.ids.id}
+                          isGroupStart={replyGroupStarts[index]!}
+                          isGroupEnd={
+                            replyGroupPositions.get(reply.ids.id)?.isGroupEnd ?? true
+                          }
+                        />
+                      </ThreadBranch>
+                    </React.Fragment>
+                  );
+                })}
               </>
             )}
           </View>
@@ -1485,6 +1590,16 @@ function FeedMessageBlock({
     </Pressable>
   );
 }
+
+/**
+ * Feed thread line: under the centre of the parent post's avatar, with replies
+ * indented past it so each branch can curve into its avatar.
+ */
+const FEED_THREAD_GEOMETRY: ThreadBranchGeometry = {
+  lineX: FEED.avatar / 2,
+  gutter: FEED.avatar,
+  radius: 12,
+};
 
 function FeedComment({
   message,
@@ -1534,7 +1649,6 @@ function FeedComment({
       accessibilityLabel={showHeader ? undefined : `${senderName}, continued reply`}
       style={[
         styles.commentRow,
-        !showHeader && styles.commentRowContinuation,
         isHighlighted && {
           backgroundColor: colors.tealBg,
           borderRadius: 12,
@@ -1677,6 +1791,8 @@ function FeedPost({
   enableThreadReplyFocus = false,
   focusParentMessageId = null,
   focusReplyId = null,
+  isThreadExpanded,
+  onThreadExpandedChange,
 }: {
   messages: MessageVM[];
   presenceByProfileId: Map<string, PresenceDisplayStatus>;
@@ -1695,6 +1811,9 @@ function FeedPost({
   enableThreadReplyFocus?: boolean;
   focusParentMessageId?: string | null;
   focusReplyId?: string | null;
+  /** Whether a message's thread starts open (the list's memory, else the default). */
+  isThreadExpanded?: (messageId: string) => boolean;
+  onThreadExpandedChange?: (messageId: string, expanded: boolean) => void;
 }) {
   const { colors, isDark } = useTheme();
   const styles = isDark ? stylesDark : stylesLight;
@@ -1753,12 +1872,17 @@ function FeedPost({
             enableThreadReplyFocus={enableThreadReplyFocus}
             isFocusedThread={focusParentMessageId === message.ids.id}
             focusReplyId={focusParentMessageId === message.ids.id ? focusReplyId : null}
+            threadInitiallyExpanded={isThreadExpanded?.(message.ids.id) ?? false}
+            onThreadExpandedChange={onThreadExpandedChange}
           />
         ))}
       </View>
     </Pressable>
   );
 }
+
+/** Threads show their latest replies inline until the reader closes them. */
+const FEED_THREADS_OPEN_BY_DEFAULT = true;
 
 /** Lets the initial jump to the latest post settle before focusing a thread. */
 const FOCUS_SCROLL_DELAY_MS = 350;
@@ -1798,6 +1922,23 @@ export const FeedMessageList: React.FC<FeedMessageListProps> = ({
 }) => {
   // Only user pulls show the spinner; realtime background refetches stay silent.
   const pullToRefresh = usePullToRefreshIndicator(refreshing, onRefresh);
+  // Threads start open on their latest replies. Posts unmount when scrolled
+  // far away, so the list remembers each thread the reader opened or closed.
+  const threadExpandedByIdRef = useRef<Map<string, boolean>>(new Map());
+  useEffect(() => {
+    threadExpandedByIdRef.current = new Map();
+  }, [channelId]);
+  const isThreadExpanded = useCallback(
+    (messageId: string) =>
+      threadExpandedByIdRef.current.get(messageId) ?? FEED_THREADS_OPEN_BY_DEFAULT,
+    [],
+  );
+  const handleThreadExpandedChange = useCallback(
+    (messageId: string, expanded: boolean) => {
+      threadExpandedByIdRef.current.set(messageId, expanded);
+    },
+    [],
+  );
   const { colors, isDark } = useTheme();
   const styles = isDark ? stylesDark : stylesLight;
   const flatListRef = React.useRef<FlatList<FeedMessageGroup>>(null);
@@ -1825,7 +1966,6 @@ export const FeedMessageList: React.FC<FeedMessageListProps> = ({
     },
     [attachHeaderScroll],
   );
-  const [preserveVisibleContent, setPreserveVisibleContent] = useState(false);
   const sortedMessages = useMemo(
     () =>
       [...messages]
@@ -2006,12 +2146,10 @@ export const FeedMessageList: React.FC<FeedMessageListProps> = ({
       if (contentOffset.y > 40) return;
 
       isLoadingOlderRef.current = true;
-      setPreserveVisibleContent(true);
       requestAnimationFrame(() => {
         Promise.resolve(onLoadMore()).finally(() => {
           requestAnimationFrame(() => {
             isLoadingOlderRef.current = false;
-            setPreserveVisibleContent(false);
           });
         });
       });
@@ -2141,9 +2279,12 @@ export const FeedMessageList: React.FC<FeedMessageListProps> = ({
           scrollToLatest(false);
         }
       }}
-      maintainVisibleContentPosition={
-        preserveVisibleContent ? { minIndexForVisible: 0 } : undefined
-      }
+      // Always on: threads open on their own as their replies load, so posts
+      // above the viewport grow while the reader is scrolled up. Holding the
+      // first visible post keeps the content (and the collapsing header, which
+      // follows drag deltas) from jumping. Near the latest post, content growth
+      // still scrolls to the end via onContentSizeChange.
+      maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
       renderItem={({ item }) => (
         <FeedPost
           messages={item.messages}
@@ -2165,6 +2306,8 @@ export const FeedMessageList: React.FC<FeedMessageListProps> = ({
           enableThreadReplyFocus={enableThreadReplyFocus}
           focusParentMessageId={focusParentMessageId}
           focusReplyId={focusReplyId}
+          isThreadExpanded={isThreadExpanded}
+          onThreadExpandedChange={handleThreadExpandedChange}
         />
       )}
       ListFooterComponent={footerNode}
@@ -2458,12 +2601,17 @@ const makeStyles = (C: FeedColors) =>
       minHeight: 34,
     },
     commentActionsRow: {
-      marginTop: 8,
+      // commentBody's 6px gap plus SocialBar's own 4px top margin already
+      // separate the controls from the bubble; pull back so they sit 6px under it.
+      marginTop: -4,
     },
     commentsWrap: {
-      gap: 12,
-      paddingTop: 8,
+      // No gap: thread rows sit flush so the thread line runs unbroken
+      // (ThreadBranch pads each row instead).
+      paddingBottom: 4,
     },
+    viewEarlierReplies: { alignSelf: 'flex-start', minHeight: 24, paddingTop: 8 },
+    viewEarlierRepliesText: { fontSize: FONT.small, fontWeight: '600' },
     threadLoadError: {
       fontSize: FONT.small,
       lineHeight: FONT.smallLine,
@@ -2480,11 +2628,6 @@ const makeStyles = (C: FeedColors) =>
     commentRow: {
       flexDirection: 'row',
       gap: 12,
-    },
-    commentRowContinuation: {
-      // commentsWrap spaces replies 12px apart; a continued reply sits 4px
-      // under the one above so the run reads as one block.
-      marginTop: -8,
     },
     commentAvatarSpacer: {
       width: FEED.commentAvatar,

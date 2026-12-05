@@ -1,7 +1,7 @@
 import type { MessageVM, ReactionVM } from '@iconicedu/shared-types';
 
 /** Replies shown before "View N earlier replies" when a thread is collapsed. */
-export const THREAD_COLLAPSED_REPLY_LIMIT = 3;
+export const THREAD_COLLAPSED_REPLY_LIMIT = 2;
 
 /** Compact relative time for comment headers: "now", "5m", "2h", "3d", "2w". */
 export function formatCommentTime(iso: string, now: number = Date.now()): string {

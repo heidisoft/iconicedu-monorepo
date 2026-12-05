@@ -496,6 +496,8 @@ export function findThreadParentMessageId(
 }
 
 const REPLY_HIGHLIGHT_DURATION_MS = 1600;
+/** Threads show their latest replies inline until the reader closes them. */
+const THREADS_OPEN_BY_DEFAULT = true;
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
@@ -564,16 +566,16 @@ export const MessageList: React.FC<MessageListProps> = ({
   // Skeleton (not a spinner), and only for loads slow enough to notice: a
   // short conversation asks for older messages at once and gets none back.
   const showOlderSkeleton = useDelayedFlag(loadingOlder);
-  // Threads the reader has open. Cells unmount when scrolled far away, so the
-  // list remembers them and they reopen when scrolled back into view.
-  const expandedThreadIdsRef = useRef<Set<string>>(new Set());
+  // Threads start open on their latest replies. Cells unmount when scrolled
+  // far away, so the list remembers each thread the reader opened or closed
+  // and restores that when it scrolls back into view.
+  const threadExpandedByIdRef = useRef<Map<string, boolean>>(new Map());
   useEffect(() => {
-    expandedThreadIdsRef.current = new Set();
+    threadExpandedByIdRef.current = new Map();
   }, [channelId]);
   const handleThreadExpandedChange = useCallback(
     (messageId: string, expanded: boolean) => {
-      if (expanded) expandedThreadIdsRef.current.add(messageId);
-      else expandedThreadIdsRef.current.delete(messageId);
+      threadExpandedByIdRef.current.set(messageId, expanded);
     },
     [],
   );
@@ -776,7 +778,7 @@ export const MessageList: React.FC<MessageListProps> = ({
   const scrolledRevealKeyRef = useRef<number | null>(null);
   useEffect(() => {
     if (!revealThreadReply || revealThreadReply.status === 'failed') return;
-    expandedThreadIdsRef.current.add(revealThreadReply.messageId);
+    threadExpandedByIdRef.current.set(revealThreadReply.messageId, true);
     if (scrolledRevealKeyRef.current === revealThreadReply.key) return;
     const index = listData.findIndex(
       (item) =>
@@ -905,7 +907,9 @@ export const MessageList: React.FC<MessageListProps> = ({
           enableThreadReplyFocus={enableThreadReplyFocus}
           isFocusedThread={focusParentMessageId === item.ids.id}
           focusReplyId={focusParentMessageId === item.ids.id ? focusReplyId : null}
-          threadInitiallyExpanded={expandedThreadIdsRef.current.has(item.ids.id)}
+          threadInitiallyExpanded={
+            threadExpandedByIdRef.current.get(item.ids.id) ?? THREADS_OPEN_BY_DEFAULT
+          }
           threadReveal={
             revealThreadReply?.messageId === item.ids.id ? revealThreadReply : null
           }

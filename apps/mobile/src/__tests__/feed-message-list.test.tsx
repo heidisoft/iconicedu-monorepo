@@ -6,7 +6,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react-native';
-import { FlatList, StyleSheet } from 'react-native';
+import { ActivityIndicator, FlatList, StyleSheet } from 'react-native';
 import type {
   AudioRecordingMessageVM,
   FileAttachmentVM,
@@ -189,6 +189,8 @@ function makeAudioMessage(text = 'Audio note for context.'): MessageVM {
 describe('FeedMessageList', () => {
   beforeEach(() => {
     mockFetchThreadMessages.mockReset();
+    // Threads open by default, so any threaded message loads its replies.
+    mockFetchThreadMessages.mockResolvedValue([]);
     mockUseOnlineProfileIds.mockReset();
     mockUseOnlineProfileIds.mockReturnValue(new Map());
   });
@@ -482,8 +484,6 @@ describe('FeedMessageList', () => {
       />,
     );
 
-    fireEvent.press(screen.getByText('1 reply'));
-
     await waitFor(() => {
       const commentCard = within(screen.getByTestId('feed-comment-card'));
       const metadata = within(screen.getByTestId('feed-comment-metadata'));
@@ -515,8 +515,6 @@ describe('FeedMessageList', () => {
       />,
     );
 
-    fireEvent.press(screen.getByText('1 reply'));
-
     await waitFor(() => {
       expect(screen.getByText('Could not load replies.')).toBeTruthy();
     });
@@ -525,6 +523,67 @@ describe('FeedMessageList', () => {
         source: 'mobile.messages.feed_message_list.thread_expand',
       }),
     );
+  });
+
+  it('shows a reply button beside the replies pill and lets the reader close the thread', async () => {
+    const thread = {
+      ids: { id: 'thread-1', orgId: 'org-1' },
+      parent: { messageId: 'msg-1' },
+      stats: { messageCount: 1, lastReplyAt: '2025-01-15T10:35:00Z' },
+      participants: [],
+    } as unknown as ThreadVM;
+    mockFetchThreadMessages.mockResolvedValue([
+      makeTextMessage('reply-1', 'Thread reply.', { senderId: 'profile-2' }),
+    ]);
+    const onThreadOpen = jest.fn();
+
+    render(
+      <FeedMessageList
+        messages={[makeTextMessage('msg-1', 'Threaded message.', { thread })]}
+        channelId="channel-1"
+        currentProfileId="profile-current"
+        currentAccountId="account-1"
+        onThreadOpen={onThreadOpen}
+      />,
+    );
+
+    expect(await screen.findByText('Thread reply.')).toBeTruthy();
+    // The pill reflects the open thread; the reply button beside it opens the composer.
+    fireEvent.press(screen.getByLabelText('Hide 1 reply'));
+    await waitFor(() => expect(screen.queryByText('Thread reply.')).toBeNull());
+
+    const replyButtons = screen.getAllByLabelText('Reply to thread');
+    expect(replyButtons).toHaveLength(1);
+    fireEvent.press(replyButtons[0]!);
+    expect(onThreadOpen).toHaveBeenCalledWith(
+      expect.objectContaining({ ids: expect.objectContaining({ id: 'msg-1' }) }),
+    );
+  });
+
+  it('opens default threads without a spinner and holds the scroll position as they load', () => {
+    const thread = {
+      ids: { id: 'thread-1', orgId: 'org-1' },
+      parent: { messageId: 'msg-1' },
+      stats: { messageCount: 1, lastReplyAt: '2025-01-15T10:35:00Z' },
+      participants: [],
+    } as unknown as ThreadVM;
+    // Replies still loading.
+    mockFetchThreadMessages.mockReturnValue(new Promise(() => {}));
+
+    render(
+      <FeedMessageList
+        messages={[makeTextMessage('msg-1', 'Threaded message.', { thread })]}
+        channelId="channel-1"
+        currentProfileId="profile-current"
+        currentAccountId="account-1"
+      />,
+    );
+
+    expect(mockFetchThreadMessages).toHaveBeenCalled();
+    expect(screen.UNSAFE_queryAllByType(ActivityIndicator)).toHaveLength(0);
+    expect(
+      screen.getByTestId('feed-message-list').props.maintainVisibleContentPosition,
+    ).toEqual({ minIndexForVisible: 0 });
   });
 
   it('opens profiles only from the avatar or sender name', () => {
@@ -638,9 +697,11 @@ describe('FeedMessageList', () => {
       />,
     );
 
-    fireEvent.press(screen.getByText('3 replies'));
-
+    // Open by default on the latest two replies; reveal the earlier one.
     await waitFor(() => expect(screen.getByText('Ok sir')).toBeTruthy());
+    expect(screen.queryByText('Looks better now')).toBeNull();
+    fireEvent.press(screen.getByLabelText('View 1 earlier reply'));
+    expect(screen.getByText('Looks better now')).toBeTruthy();
 
     // Lura's two replies share one header; Taras starts a new one.
     expect(screen.getAllByTestId('feed-comment-metadata')).toHaveLength(2);
@@ -652,6 +713,11 @@ describe('FeedMessageList', () => {
     expect(within(cards[0]!).queryByLabelText('Add emoji reaction')).toBeNull();
     expect(within(cards[1]!).getByLabelText('Add emoji reaction')).toBeTruthy();
     expect(within(cards[2]!).getByLabelText('Add emoji reaction')).toBeTruthy();
+
+    // Thread line: one curved branch per author, and the line runs only down
+    // to the last branch (past Lura's two replies, not below Taras's).
+    expect(screen.getAllByTestId('thread-branch')).toHaveLength(2);
+    expect(screen.getAllByTestId('thread-line')).toHaveLength(2);
   });
 
   it('renders fetched thread replies as comment cards', async () => {
@@ -680,8 +746,6 @@ describe('FeedMessageList', () => {
         onThreadOpen={onThreadOpen}
       />,
     );
-
-    fireEvent.press(screen.getByText('1 reply'));
 
     await waitFor(() => {
       expect(screen.getByTestId('feed-comment-card')).toBeTruthy();
@@ -766,7 +830,7 @@ describe('FeedMessageList thread reply focus (enableThreadReplyFocus)', () => {
     expect(within(highlighted).getByText('Brand new.')).toBeTruthy();
   });
 
-  it('leaves threads closed when the flag is off', () => {
+  it('opens threads by default without "New" tags when the flag is off', async () => {
     render(
       <FeedMessageList
         messages={[makeTextMessage('msg-1', 'Update', { thread: unreadThread })]}
@@ -777,6 +841,7 @@ describe('FeedMessageList thread reply focus (enableThreadReplyFocus)', () => {
       />,
     );
 
-    expect(mockFetchThreadMessages).not.toHaveBeenCalled();
+    expect(await screen.findByText('Brand new.')).toBeTruthy();
+    expect(screen.queryByTestId('feed-comment-new-badge')).toBeNull();
   });
 });

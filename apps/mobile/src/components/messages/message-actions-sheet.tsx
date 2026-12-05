@@ -11,7 +11,7 @@ import {
 import { MESSAGE_EDIT_WINDOW_MINUTES, type MessageVM } from '@iconicedu/shared-types';
 import { useTheme } from '@/providers/theme-provider';
 import type { AppColors } from '@/lib/theme';
-import { EmojiPicker } from './emoji-picker';
+import { EmojiPicker, QUICK_EMOJIS } from './emoji-picker';
 import { NativeSheet } from '@/components/sheets/native-sheet';
 import {
   OptionIcon,
@@ -52,7 +52,7 @@ export function isMessageEditEligible(
 }
 
 // Facebook Messenger-style quick reactions
-const QUICK_REACTIONS = ['❤️', '😂', '😮', '😢', '😡', '👍'];
+const QUICK_REACTIONS = QUICK_EMOJIS;
 
 type MessageActionsSheetProps = {
   visible: boolean;

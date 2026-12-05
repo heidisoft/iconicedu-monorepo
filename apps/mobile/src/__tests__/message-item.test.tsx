@@ -942,6 +942,7 @@ describe('MessageItem inline thread comments (classic theme)', () => {
 
     fireEvent.press(screen.getByText('3 replies'));
     await screen.findByText('Reply reply-c');
+    fireEvent.press(screen.getByLabelText('View 1 earlier reply'));
 
     expect(thread().getAllByTestId('thread-comment-header')).toHaveLength(2);
     expect(thread().getAllByTestId('thread-comment-avatar-spacer')).toHaveLength(1);
@@ -954,6 +955,47 @@ describe('MessageItem inline thread comments (classic theme)', () => {
     expect(onThreadOpen).toHaveBeenCalledWith(
       expect.objectContaining({ ids: expect.objectContaining({ id: 'msg-1' }) }),
     );
+  });
+
+  it('shows a reply button beside the replies pill that opens the thread composer', () => {
+    const onThreadOpen = jest.fn();
+    render(
+      <MessageItem
+        message={threadMessage(0)}
+        channelId="channel-1"
+        isOwn={false}
+        isGroupStart
+        colors={colors}
+        onThreadOpen={onThreadOpen}
+        {...viewer}
+      />,
+    );
+
+    expect(screen.getByText('3 replies')).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('Reply to thread'));
+    expect(onThreadOpen).toHaveBeenCalledWith(
+      expect.objectContaining({ ids: expect.objectContaining({ id: 'msg-1' }) }),
+    );
+    // Replying does not expand the thread; the pill does.
+    expect(screen.queryByTestId('inline-thread')).toBeNull();
+  });
+
+  it('aligns the thread under the bubble of the viewer’s own message', async () => {
+    mockFetchThreadMessages.mockResolvedValue([reply('reply-a')]);
+    render(
+      <MessageItem
+        message={threadMessage(0)}
+        channelId="channel-1"
+        isOwn
+        isGroupStart
+        colors={colors}
+        {...viewer}
+      />,
+    );
+
+    fireEvent.press(screen.getByText('3 replies'));
+    await screen.findByText('Reply reply-a');
+    expect(screen.getByTestId('inline-thread')).toHaveStyle({ alignSelf: 'flex-end' });
   });
 
   it('collapses long threads to the latest replies until expanded', async () => {
@@ -976,9 +1018,9 @@ describe('MessageItem inline thread comments (classic theme)', () => {
     fireEvent.press(screen.getByText('3 replies'));
     await screen.findByText('Reply r5');
 
-    expect(screen.queryByText('Reply r2')).toBeNull();
-    expect(screen.getByText('Reply r3')).toBeTruthy();
-    fireEvent.press(screen.getByLabelText('View 2 earlier replies'));
+    expect(screen.queryByText('Reply r3')).toBeNull();
+    expect(screen.getByText('Reply r4')).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('View 3 earlier replies'));
     expect(screen.getByText('Reply r1')).toBeTruthy();
     expect(screen.queryByLabelText(/^View \d+ earlier/)).toBeNull();
   });
@@ -1043,7 +1085,7 @@ describe('MessageItem inline thread attachment', () => {
     mockFetchThreadMessages.mockResolvedValue([reply('reply-a')]);
   });
 
-  it('sizes the thread like the parent bubble with a connector rule', async () => {
+  it('sizes the thread like the parent bubble with a curved thread line', async () => {
     render(
       <MessageItem
         message={threadMessage(0)}
@@ -1061,7 +1103,37 @@ describe('MessageItem inline thread attachment', () => {
 
     const style = StyleSheet.flatten(screen.getByTestId('inline-thread').props.style);
     expect(style.width).toBe('85%');
-    expect(style.borderLeftWidth).toBe(2);
+    // One reply: a branch curves into its avatar and the line stops there.
+    expect(screen.getAllByTestId('thread-branch')).toHaveLength(1);
+    expect(screen.queryByTestId('thread-line')).toBeNull();
+  });
+
+  it('runs the thread line down to the last author and past a continued reply', async () => {
+    mockFetchThreadMessages.mockResolvedValue([
+      reply('reply-a'),
+      reply('reply-b'),
+      reply('reply-c', 'teacher-3'),
+    ]);
+    render(
+      <MessageItem
+        message={threadMessage(0)}
+        channelId="channel-1"
+        isOwn={false}
+        isGroupStart
+        colors={colors}
+        currentProfileId="viewer-1"
+        currentAccountId="acc-1"
+      />,
+    );
+
+    fireEvent.press(screen.getByText('3 replies'));
+    await screen.findByText('Reply reply-c');
+    fireEvent.press(screen.getByLabelText('View 1 earlier reply'));
+
+    // a + b share one author (one branch), c starts another. The line runs
+    // past a and b to c's branch and stops there.
+    expect(screen.getAllByTestId('thread-branch')).toHaveLength(2);
+    expect(screen.getAllByTestId('thread-line')).toHaveLength(2);
   });
 });
 
@@ -1175,8 +1247,8 @@ describe('MessageItem inline thread paging', () => {
       { limit: 10 },
     );
 
-    // 3 of 10 shown; 7 collapsed locally + 2 still on the server.
-    fireEvent.press(screen.getByLabelText('View 9 earlier replies'));
+    // 2 of 10 shown; 8 collapsed locally + 2 still on the server.
+    fireEvent.press(screen.getByLabelText('View 10 earlier replies'));
     expect(screen.getByText('Reply r3')).toBeTruthy();
     expect(mockFetchThreadMessages).toHaveBeenCalledTimes(1);
 
