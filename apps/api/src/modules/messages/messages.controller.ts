@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -37,6 +38,7 @@ export class MessagesController {
     @Query('accountId') accountId: string,
     @Query('limit') limit?: string,
     @Query('before') before?: string,
+    @Query('threadPreview') threadPreview?: string,
   ) {
     const accessToken = extractBearerToken(req.headers.authorization);
     return this.messagesService.getChannelMessages({
@@ -47,6 +49,41 @@ export class MessagesController {
       accountId,
       limit: limit ? Number(limit) : undefined,
       before,
+      threadPreview: threadPreview ? Number(threadPreview) : undefined,
+    });
+  }
+
+  /**
+   * Specific messages of one channel, for refreshing only what a realtime
+   * event touched. `ids` is comma-separated (at most 50); messages the caller
+   * cannot see, or that were deleted, are simply absent from the result.
+   */
+  @Get('by-ids')
+  @UseGuards(AuthGuard)
+  listByIds(
+    @Req() req: AuthenticatedRequest,
+    @Query('orgId') orgId: string,
+    @Query('channelId') channelId: string,
+    @Query('ids') ids: string,
+    @Query('profileId') profileId: string,
+    @Query('accountId') accountId: string,
+    @Query('threadPreview') threadPreview?: string,
+  ) {
+    if (!orgId || !channelId) {
+      throw new BadRequestException('orgId and channelId are required');
+    }
+    const accessToken = extractBearerToken(req.headers.authorization);
+    return this.messagesService.getMessagesByIds({
+      accessToken,
+      orgId,
+      channelId,
+      messageIds: (ids ?? '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean),
+      profileId,
+      accountId,
+      threadPreview: threadPreview ? Number(threadPreview) : undefined,
     });
   }
 

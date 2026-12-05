@@ -23,6 +23,8 @@ export async function fetchChannelMessages(
   currentAccountId = '',
   limit = 40,
   before?: string,
+  /** Newest replies to embed per thread (`thread.previewReplies`); omit for none. */
+  threadPreview?: number,
 ): Promise<MessageVM[]> {
   return apiGet('/messages', {
     orgId,
@@ -31,6 +33,31 @@ export async function fetchChannelMessages(
     accountId: currentAccountId,
     limit,
     before,
+    threadPreview,
+  });
+}
+
+/**
+ * Specific messages of one channel, in the order asked for. Used to refresh
+ * only the messages a realtime event touched; ids the viewer can no longer see
+ * (or that were deleted) are missing from the result.
+ */
+export async function fetchMessagesByIds(input: {
+  orgId: string;
+  channelId: string;
+  messageIds: string[];
+  profileId?: string;
+  accountId?: string;
+  threadPreview?: number;
+}): Promise<MessageVM[]> {
+  if (!input.messageIds.length) return [];
+  return apiGet('/messages/by-ids', {
+    orgId: input.orgId,
+    channelId: input.channelId,
+    ids: input.messageIds.join(','),
+    profileId: input.profileId ?? '',
+    accountId: input.accountId ?? '',
+    threadPreview: input.threadPreview,
   });
 }
 

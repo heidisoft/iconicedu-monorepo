@@ -16,6 +16,7 @@ import {
 import type { MessageVM } from '@iconicedu/shared-types';
 import { lightColors as LIGHT } from '@/lib/theme';
 import { emitThreadReplyEvent } from '@/lib/messages/thread-reply-events';
+import { THREAD_PAGE_SIZE } from '@/components/messages/thread-comment-utils';
 
 const mockOpenLiveSession = jest.fn();
 jest.mock('@/lib/messages/open-live-session', () => ({
@@ -1448,5 +1449,108 @@ describe('MessageItem inline thread loading and pending states', () => {
       emitThreadReplyEvent({ type: 'removed', messageId: 'reply-a' });
     });
     expect(screen.queryByText('Fixed typo')).toBeNull();
+  });
+});
+
+describe('MessageItem inline thread previews (enable-mobile-thread-previews)', () => {
+  const viewer = { currentProfileId: 'viewer-1', currentAccountId: 'acc-1' };
+
+  function previewedThreadMessage(previewIds: string[], messageCount = 3): MessageVM {
+    const base = threadMessage(0);
+    return {
+      ...base,
+      social: {
+        ...base.social,
+        thread: {
+          ...base.social!.thread!,
+          stats: { ...base.social!.thread!.stats, messageCount },
+          previewReplies: previewIds.map((id) => reply(id)),
+        },
+      },
+    } as unknown as MessageVM;
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useRealTimers();
+    mockMarkThreadReadState.mockResolvedValue(0);
+    mockFetchThreadMessages.mockResolvedValue([]);
+  });
+
+  it('shows the previewed replies as soon as the thread opens, without a request', () => {
+    render(
+      <MessageItem
+        message={previewedThreadMessage(['r2', 'r3'])}
+        channelId="channel-1"
+        isOwn={false}
+        isGroupStart
+        colors={colors}
+        {...viewer}
+      />,
+    );
+
+    fireEvent.press(screen.getByText('3 replies'));
+
+    expect(screen.getByText('Reply r2')).toBeTruthy();
+    expect(screen.getByText('Reply r3')).toBeTruthy();
+    expect(mockFetchThreadMessages).not.toHaveBeenCalled();
+  });
+
+  it('pages earlier replies from before the first previewed one', async () => {
+    mockFetchThreadMessages.mockResolvedValueOnce([reply('r1')]);
+    render(
+      <MessageItem
+        message={previewedThreadMessage(['r2', 'r3'])}
+        channelId="channel-1"
+        isOwn={false}
+        isGroupStart
+        colors={colors}
+        {...viewer}
+      />,
+    );
+    fireEvent.press(screen.getByText('3 replies'));
+
+    fireEvent.press(screen.getByLabelText(/^View 1 earlier repl/));
+
+    expect(await screen.findByText('Reply r1')).toBeTruthy();
+    expect(mockFetchThreadMessages).toHaveBeenCalledTimes(1);
+    expect(mockFetchThreadMessages).toHaveBeenCalledWith(
+      'org-1',
+      expect.any(String),
+      'thread-1',
+      expect.any(String),
+      'viewer-1',
+      'acc-1',
+      { limit: THREAD_PAGE_SIZE, before: '2025-01-15T11:00:00Z' },
+    );
+  });
+
+  it('does not reload replies when a list refetch hands over an unchanged thread', async () => {
+    mockFetchThreadMessages.mockResolvedValue([reply('reply-a')]);
+    const props = {
+      channelId: 'channel-1',
+      isOwn: false,
+      isGroupStart: true,
+      colors,
+      ...viewer,
+    };
+    const first = threadMessage(0);
+    const { rerender } = render(<MessageItem message={first} {...props} />);
+    fireEvent.press(screen.getByText('3 replies'));
+    await screen.findByText('Reply reply-a');
+
+    // Same thread, new objects: what a window refetch produces.
+    rerender(
+      <MessageItem
+        message={{
+          ...first,
+          social: { ...first.social, thread: { ...first.social!.thread! } },
+        }}
+        {...props}
+      />,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(mockFetchThreadMessages).toHaveBeenCalledTimes(1);
   });
 });

@@ -37,6 +37,7 @@ export {
   editTextMessage,
   fetchChannelMessages,
   fetchChannelReadState,
+  fetchMessagesByIds,
   fetchPinnedMessages,
   fetchScheduledMessages,
   fetchLinkPreview,

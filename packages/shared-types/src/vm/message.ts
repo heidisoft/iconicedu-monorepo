@@ -83,6 +83,14 @@ export interface ThreadVM {
   participants: UserProfileVM[];
 
   readState?: ThreadReadStateVM;
+
+  /**
+   * The newest replies, oldest first, embedded in a channel page when the
+   * client asks for a thread preview (`threadPreview` on GET /messages). Absent
+   * when no preview was requested. Older replies page in from
+   * GET /messages/thread with a `before` cursor at the first preview reply.
+   */
+  previewReplies?: MessageVM[];
 }
 
 export type MessagesRightPanelIntent =

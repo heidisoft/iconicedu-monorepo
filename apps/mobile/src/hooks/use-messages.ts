@@ -3,10 +3,22 @@ import { useCallback, useEffect, useRef, useMemo, useState } from 'react';
 import {
   queryKeys,
   fetchChannelMessages,
+  fetchMessagesByIds,
   toggleReaction as apiToggleReaction,
 } from '@/lib/api/queries';
 import { supabase } from '@/lib/supabase/client';
 import { mergeOptimisticMessages } from '@/lib/messages/optimistic-message';
+import {
+  applyRefreshedMessages,
+  createRefreshBatcher,
+  messageIdsWithReactions,
+  removeMessagesById,
+  resolveMessageRowChange,
+  resolveRelatedMessageId,
+  type RealtimeMessageRow,
+} from '@/lib/messages/realtime-message-refresh';
+import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
+import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import type { MessageVM, ReactionVM } from '@iconicedu/shared-types';
 
 // ─── Typing constants ─────────────────────────────────────────────────────────
@@ -17,6 +29,18 @@ const TYPING_STOP_DELAY_MS = 2500; // auto-send stop after this much inactivity
 
 /** Messages per page: the newest page opens the conversation, older pages load on scroll up. */
 export const MESSAGE_PAGE_SIZE = 10;
+
+/** Newest replies each thread brings with its parent (enable-mobile-thread-previews). */
+export const THREAD_PREVIEW_SIZE = 2;
+
+/** Realtime events arriving within this window share one by-ids request. */
+const REALTIME_REFRESH_DELAY_MS = 150;
+/** Fallback full refetch (flag off, or a by-ids failure) waits for the burst to end. */
+const REALTIME_INVALIDATE_DELAY_MS = 300;
+/** The by-ids endpoint's cap per request. */
+const MESSAGES_BY_IDS_CHUNK = 50;
+/** Messages re-checked when a reaction removal cannot be traced to one message. */
+const REACTION_REMOVAL_REFRESH_LIMIT = 20;
 
 type TypingPayload = {
   profileId?: string;
@@ -43,6 +67,18 @@ export function useMessages(
   const loadedPagesRef = useRef(1);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
 
+  // enable-mobile-thread-previews: each page brings its threads' newest replies,
+  // so inline threads render with their parents instead of fetching one by one,
+  // and realtime events refresh only the messages they touch.
+  const threadPreviewsEnabled = useMobileFeatureFlag(
+    mobileFeatureFlagKeys.enableMobileThreadPreviews,
+  );
+  const threadPreview = threadPreviewsEnabled ? THREAD_PREVIEW_SIZE : undefined;
+  const threadPreviewRef = useRef(threadPreview);
+  useEffect(() => {
+    threadPreviewRef.current = threadPreview;
+  }, [threadPreview]);
+
   const query = useQuery({
     queryKey: queryKeys.messages(channelId, currentProfileId),
     queryFn: () =>
@@ -52,6 +88,8 @@ export function useMessages(
         currentProfileId,
         currentAccountId,
         loadedPagesRef.current * MESSAGE_PAGE_SIZE,
+        undefined,
+        threadPreviewRef.current,
       ),
     enabled: !!channelId && !!orgId,
   });
@@ -104,6 +142,10 @@ export function useMessages(
   useEffect(() => {
     currentProfileIdRef.current = currentProfileId;
   }, [currentProfileId]);
+  const currentAccountIdRef = useRef(currentAccountId);
+  useEffect(() => {
+    currentAccountIdRef.current = currentAccountId;
+  }, [currentAccountId]);
 
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const remoteTimeoutsRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
@@ -116,6 +158,73 @@ export function useMessages(
   useEffect(() => {
     if (!channelId) return;
 
+    const messagesKey = () => queryKeys.messages(channelId, currentProfileIdRef.current);
+    const cachedMessages = () =>
+      queryClient.getQueryData<MessageVM[]>(messagesKey()) ?? [];
+
+    // Fallback: one full window refetch after a burst of events settles.
+    let invalidateTimer: ReturnType<typeof setTimeout> | null = null;
+    const invalidateSoon = () => {
+      if (invalidateTimer) clearTimeout(invalidateTimer);
+      invalidateTimer = setTimeout(() => {
+        invalidateTimer = null;
+        void queryClient.invalidateQueries({ queryKey: messagesKey() });
+      }, REALTIME_INVALIDATE_DELAY_MS);
+    };
+
+    const refreshByIds = async (messageIds: string[]) => {
+      try {
+        for (let start = 0; start < messageIds.length; start += MESSAGES_BY_IDS_CHUNK) {
+          const chunk = messageIds.slice(start, start + MESSAGES_BY_IDS_CHUNK);
+          const fetched = await fetchMessagesByIds({
+            orgId,
+            channelId,
+            messageIds: chunk,
+            profileId: currentProfileIdRef.current,
+            accountId: currentAccountIdRef.current,
+            threadPreview: threadPreviewRef.current,
+          });
+          queryClient.setQueryData<MessageVM[]>(messagesKey(), (current) =>
+            current ? applyRefreshedMessages(current, fetched, chunk) : current,
+          );
+        }
+      } catch {
+        // An API without by-ids (older deploy) or a network blip: fall back.
+        invalidateSoon();
+      }
+    };
+    const batcher = createRefreshBatcher({
+      delayMs: REALTIME_REFRESH_DELAY_MS,
+      onFlush: (messageIds) => void refreshByIds(messageIds),
+    });
+    const incremental = () => threadPreviewRef.current !== undefined && !!orgId;
+
+    const handleMessageRow = (
+      event: 'INSERT' | 'UPDATE' | 'DELETE',
+      row: RealtimeMessageRow | null | undefined,
+    ) => {
+      if (!incremental()) {
+        invalidateSoon();
+        return;
+      }
+      const change = resolveMessageRowChange(event, row, cachedMessages());
+      if (change.kind === 'refresh') batcher.request(change.messageId);
+      if (change.kind === 'remove') {
+        queryClient.setQueryData<MessageVM[]>(messagesKey(), (current) =>
+          removeMessagesById(current, new Set([change.messageId])),
+        );
+      }
+    };
+
+    /** A payload, reaction or thread change for some message in the org. */
+    const handleRelatedMessage = (messageId: string | null | undefined) => {
+      // Other conversations in the org share these subscriptions: skip them.
+      const relatedId = resolveRelatedMessageId(messageId, cachedMessages());
+      if (!relatedId) return;
+      if (incremental()) batcher.request(relatedId);
+      else invalidateSoon();
+    };
+
     const ch = supabase
       .channel(`messages:${channelId}`)
       // ── Postgres changes: messages table ──
@@ -127,11 +236,8 @@ export function useMessages(
           table: 'messages',
           filter: `channel_id=eq.${channelId}`,
         },
-        () => {
-          queryClient.invalidateQueries({
-            queryKey: queryKeys.messages(channelId, currentProfileIdRef.current),
-          });
-        },
+        (payload: { new?: RealtimeMessageRow }) =>
+          handleMessageRow('INSERT', payload.new),
       )
       .on(
         'postgres_changes',
@@ -141,11 +247,8 @@ export function useMessages(
           table: 'messages',
           filter: `channel_id=eq.${channelId}`,
         },
-        () => {
-          queryClient.invalidateQueries({
-            queryKey: queryKeys.messages(channelId, currentProfileIdRef.current),
-          });
-        },
+        (payload: { old?: RealtimeMessageRow }) =>
+          handleMessageRow('DELETE', payload.old),
       )
       .on(
         'postgres_changes',
@@ -155,45 +258,71 @@ export function useMessages(
           table: 'messages',
           filter: `channel_id=eq.${channelId}`,
         },
-        () => {
-          queryClient.invalidateQueries({
-            queryKey: queryKeys.messages(channelId, currentProfileIdRef.current),
-          });
-        },
+        (payload: { new?: RealtimeMessageRow }) =>
+          handleMessageRow('UPDATE', payload.new),
       )
-      // ── Postgres changes: message payload tables ──
+      // ── Postgres changes: message payloads ──
+      // The API writes a message's text just after its row, so a text insert
+      // re-reads a message whose first fetch may have raced it. These tables
+      // have no channel_id; the org filter keeps other orgs out and
+      // handleRelatedMessage drops other conversations.
       .on(
         'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'message_text' },
-        () => {
-          queryClient.invalidateQueries({
-            queryKey: queryKeys.messages(channelId, currentProfileIdRef.current),
-          });
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'message_text',
+          ...(orgId ? { filter: `org_id=eq.${orgId}` } : {}),
         },
+        (payload: { new?: { message_id?: string | null } }) =>
+          handleRelatedMessage(payload.new?.message_id),
       )
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'message_reactions' },
-        () => {
-          queryClient.invalidateQueries({
-            queryKey: queryKeys.messages(channelId, currentProfileIdRef.current),
-          });
+        {
+          event: '*',
+          schema: 'public',
+          table: 'message_reactions',
+          ...(orgId ? { filter: `org_id=eq.${orgId}` } : {}),
+        },
+        (payload: {
+          eventType?: string;
+          new?: { message_id?: string | null };
+          old?: { message_id?: string | null };
+        }) => {
+          const messageId = payload.new?.message_id ?? payload.old?.message_id;
+          if (messageId) {
+            handleRelatedMessage(messageId);
+            return;
+          }
+          // A removal names only the reaction row: re-check messages that
+          // show reactions (one bounded request) instead of the whole window.
+          if (!incremental()) {
+            invalidateSoon();
+            return;
+          }
+          messageIdsWithReactions(
+            cachedMessages(),
+            REACTION_REMOVAL_REFRESH_LIMIT,
+          ).forEach((id) => batcher.request(id));
         },
       )
-      // ── Postgres changes: threads table (reply count updates) ──
+      // ── Postgres changes: threads (reply counts, first reply) ──
       .on(
         'postgres_changes',
         {
           event: '*',
           schema: 'public',
           table: 'threads',
-          ...(orgId ? { filter: `org_id=eq.${orgId}` } : {}),
+          filter: `channel_id=eq.${channelId}`,
         },
-        () => {
-          queryClient.invalidateQueries({
-            queryKey: queryKeys.messages(channelId, currentProfileIdRef.current),
-          });
-        },
+        (payload: {
+          new?: { parent_message_id?: string | null };
+          old?: { parent_message_id?: string | null };
+        }) =>
+          handleRelatedMessage(
+            payload.new?.parent_message_id ?? payload.old?.parent_message_id,
+          ),
       )
       // ── Broadcast: typing events (shared channel with web) ──
       .on('broadcast', { event: 'typing' }, ({ payload }: { payload: TypingPayload }) => {
@@ -252,6 +381,8 @@ export function useMessages(
     const remoteTimeouts = remoteTimeoutsRef.current;
 
     return () => {
+      batcher.dispose();
+      if (invalidateTimer) clearTimeout(invalidateTimer);
       supabase.removeChannel(ch);
       channelRef.current = null;
       remoteTimeouts.forEach((t) => clearTimeout(t));
@@ -342,6 +473,7 @@ export function useMessages(
         currentAccountId,
         MESSAGE_PAGE_SIZE,
         oldest.core.createdAt,
+        threadPreviewRef.current,
       );
 
       if (olderMessages.length === 0) {
