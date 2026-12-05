@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { AnalyticsEvent, type AnalyticsClient } from '@iconicedu/utils';
 import { lightColors, type AppColors } from '@/lib/theme';
+import { hideSplashScreen } from '@/lib/splash-screen';
 
 type Props = {
   /** analytics.capture from useAnalytics() — passed as a prop to avoid context in class. */
@@ -27,6 +28,9 @@ export class CrashBoundary extends React.Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
+    // A crash before auth resolves would otherwise stay hidden behind the
+    // native splash screen, which the root layout is still holding.
+    hideSplashScreen();
     this.props.analyticsCapture(AnalyticsEvent.CRASH_RECOVERED, {
       message: error.message,
       componentStack: info.componentStack ?? undefined,

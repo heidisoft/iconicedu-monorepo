@@ -3,6 +3,7 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { renderHook, act, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { AuthRetryableFetchError } from '@supabase/supabase-js';
 import { AuthProvider, useAuth } from '@/providers/auth-provider';
 import { AnalyticsEvent } from '@iconicedu/utils';
 
@@ -522,11 +523,59 @@ describe('AuthProvider', () => {
     const { result } = renderHook(() => useAuth(), { wrapper });
 
     await waitFor(() => {
+      expect(mockSignOut).toHaveBeenCalledWith({ scope: 'local' });
+    });
+
+    expect(result.current.loading).toBe(false);
+    expect(result.current.session).toBeNull();
+    expect(result.current.user).toBeNull();
+  });
+
+  it('renders the stored session without waiting for the Supabase user check', async () => {
+    mockGetSession.mockResolvedValueOnce({
+      data: {
+        session: {
+          access_token: 'stored-token',
+          user: { id: 'user-1', email: 'iconicedudev+test@gmail.com' },
+        },
+      },
+    });
+    // getUser never settles: a slow network must not hold the app on a spinner.
+    mockGetUser.mockReturnValueOnce(new Promise(() => {}));
+
+    const { result } = renderHook(() => useAuth(), { wrapper });
+
+    await waitFor(() => {
       expect(result.current.loading).toBe(false);
     });
 
-    expect(result.current.session).toBeNull();
-    expect(result.current.user).toBeNull();
-    expect(mockSignOut).toHaveBeenCalledWith({ scope: 'local' });
+    expect(result.current.user?.id).toBe('user-1');
+    expect(mockSignOut).not.toHaveBeenCalled();
+  });
+
+  it('keeps the stored session when the Supabase user check fails offline', async () => {
+    mockGetSession.mockResolvedValueOnce({
+      data: {
+        session: {
+          access_token: 'stored-token',
+          user: { id: 'user-1', email: 'iconicedudev+test@gmail.com' },
+        },
+      },
+    });
+    mockGetUser.mockResolvedValueOnce({
+      data: { user: null },
+      error: new AuthRetryableFetchError('Network request failed', 0),
+    });
+
+    const { result } = renderHook(() => useAuth(), { wrapper });
+
+    await waitFor(() => {
+      expect(mockGetUser).toHaveBeenCalled();
+    });
+    await act(async () => {});
+
+    expect(result.current.loading).toBe(false);
+    expect(result.current.user?.id).toBe('user-1');
+    expect(mockSignOut).not.toHaveBeenCalled();
   });
 });

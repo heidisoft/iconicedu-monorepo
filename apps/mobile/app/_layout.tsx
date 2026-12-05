@@ -1,6 +1,6 @@
 import { ReferralFlowBoundary } from '@/components/home/referral-flow-boundary';
 import '../global.css';
-import React from 'react';
+import React, { useEffect } from 'react';
 import { View, ActivityIndicator, StyleSheet } from 'react-native';
 import { Stack } from 'expo-router';
 import { PortalHost } from '@rn-primitives/portal';
@@ -22,8 +22,11 @@ import { useMobileAppUpdateRequired } from '@/hooks/use-mobile-app-update-requir
 import { useWhatsNewReleaseNotes } from '@/hooks/use-whats-new-release-notes';
 import { EXPANDABLE_SHEET_MEDIUM_DETENT } from '@/components/sheets/native-sheet';
 import { useAfterInteractions } from '@/hooks/use-after-interactions';
+import { hideSplashScreen, holdSplashScreen } from '@/lib/splash-screen';
 
 export const unstable_settings = { initialRouteName: 'index' };
+
+holdSplashScreen();
 
 function SpinnerScreen() {
   const { colors } = useTheme();
@@ -86,6 +89,12 @@ function RootEffects() {
 function RootContent() {
   const { isDark, colors } = useTheme();
   const { loading } = useAuth();
+
+  // Auth bootstrap reads the stored session locally, so this resolves quickly;
+  // until then the native splash stays up instead of the spinner below.
+  useEffect(() => {
+    if (!loading) hideSplashScreen();
+  }, [loading]);
 
   if (loading) {
     return <SpinnerScreen />;

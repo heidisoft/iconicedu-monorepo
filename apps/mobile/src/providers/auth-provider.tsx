@@ -8,7 +8,11 @@ import React, {
   useRef,
 } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
-import { type Session, type User } from '@supabase/supabase-js';
+import {
+  isAuthRetryableFetchError,
+  type Session,
+  type User,
+} from '@supabase/supabase-js';
 import * as WebBrowser from 'expo-web-browser';
 import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase/client';
@@ -157,27 +161,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return;
         }
 
-        const {
-          data: { user },
-          error,
-        } = await withTimeout(
-          supabase.auth.getUser(),
-          'User lookup timed out. Please try again.',
-        );
-
-        if (error || !user) {
-          if (!cancelled) {
-            await clearLocalSession();
-            setLoading(false);
-          }
-          return;
-        }
-
+        // Render from the locally stored session straight away: waiting on
+        // the getUser() network round trip here held every cold start on a
+        // spinner. The server check below runs in the background instead.
         if (!cancelled) {
-          setSession({ ...s, user });
-          analytics.identify(user.id, { email: user.email });
+          setSession(s);
+          analytics.identify(s.user.id, { email: s.user.email });
           setLoading(false);
         }
+
+        void verifyStoredSession(s);
       } catch (error) {
         if (!cancelled) {
           reportObservedError({
@@ -188,6 +181,45 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           await clearLocalSession();
           setLoading(false);
         }
+      }
+    }
+
+    /**
+     * Confirms the stored session with Supabase Auth after the app has rendered.
+     * Only a server-confirmed rejection (a revoked or deleted user) clears the
+     * session; an offline launch or a timeout keeps the user signed in, since
+     * token refresh and the API's own 401s handle that case.
+     */
+    async function verifyStoredSession(stored: Session) {
+      try {
+        const {
+          data: { user },
+          error,
+        } = await withTimeout(
+          supabase.auth.getUser(),
+          'User lookup timed out. Please try again.',
+        );
+        if (cancelled) return;
+
+        if (user) {
+          setSession((current) =>
+            current && current.access_token === stored.access_token
+              ? { ...current, user }
+              : current,
+          );
+          return;
+        }
+
+        if (error && !isAuthRetryableFetchError(error)) {
+          await clearLocalSession();
+        }
+      } catch (error) {
+        if (cancelled) return;
+        reportObservedError({
+          error,
+          source: 'mobile.auth.verify_stored_session',
+          message: 'Could not confirm the stored mobile auth session',
+        });
       }
     }
 

@@ -19,7 +19,7 @@
       "enabled": true,
       "url": "https://u.expo.dev/82adc837-03b9-4b58-93d5-93759e99417a",
       "checkAutomatically": "ON_LOAD",
-      "fallbackToCacheTimeout": 3000
+      "fallbackToCacheTimeout": 0
     },
     "ios": {
       "supportsTablet": true,
