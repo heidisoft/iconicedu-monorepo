@@ -89,6 +89,14 @@ import {
 } from '@/components/messages/chat-image-viewer';
 import { ChatPdfViewer } from '@/components/messages/chat-pdf-viewer';
 import { PendingMessageRow } from '@/components/messages/pending-message-row';
+import {
+  FeedConversationSkeleton,
+  FeedThreadRepliesSkeleton,
+} from '@/components/messages/conversation-skeletons';
+import {
+  ConversationReveal,
+  animateNextLayout,
+} from '@/components/messages/conversation-reveal';
 import type { AttachmentPayload } from '@/components/messages/attachment-sheet';
 import type { MessageAudienceParticipant } from '@/components/messages/message-visibility';
 import { reportMobileObservedError } from '@/lib/analytics/report-error';
@@ -149,7 +157,7 @@ const FEED = {
   gap: 16,
   radius: 12,
   avatar: 44,
-  commentAvatar: 36,
+  commentAvatar: 28,
 };
 
 function isPdfAttachment(input: {
@@ -522,7 +530,7 @@ function FeedHeader({
           presence={message.core.sender.presence}
           presenceStatus={presenceStatus}
           size={compact ? FEED.commentAvatar : FEED.avatar}
-          badgeSizeOverride={compact ? 14 : 18}
+          badgeSizeOverride={compact ? 11 : 18}
         />
       </TouchableOpacity>
       <View style={styles.headerText}>
@@ -1278,13 +1286,15 @@ function FeedMessageBlock({
       ? (expanded) => onThreadExpandedChange(message.ids.id, expanded)
       : undefined,
   });
-  // enable-mobile-thread-previews: the parent arrives with its newest replies,
+  // The parent arrives with its newest replies,
   // so the thread opens with them in the same frame and needs no request until
   // the reader asks for earlier replies.
   const previewReplies = message.social.thread?.previewReplies;
   const [threadReplies, setThreadReplies] = useState<MessageVM[]>(
     () => previewReplies ?? [],
   );
+  const shownReplyIdsRef = useRef(replyIdsKey(threadReplies));
+  shownReplyIdsRef.current = replyIdsKey(threadReplies);
   // Open threads show the latest replies; "View N earlier replies" shows the rest.
   const [showAllReplies, setShowAllReplies] = useState(false);
   // After the first load, refetches (realtime reply/reaction events) keep the
@@ -1373,6 +1383,9 @@ function FeedMessageBlock({
     async (replies: MessageVM[], isCancelled: () => boolean) => {
       const current = threadRef.current;
       if (!current) return;
+      // Ease the thread to its new size when the replies shown change (first
+      // load, a new reply); an unchanged refresh lays out as it is.
+      if (replyIdsKey(replies) !== shownReplyIdsRef.current) animateNextLayout();
       setThreadReplies(replies);
       hasLoadedRepliesRef.current = true;
       // Before marking the thread read, so the "New" tags stay while it is open.
@@ -1497,6 +1510,7 @@ function FeedMessageBlock({
   // thread first when only the preview is loaded.
   const handleViewEarlierReplies = useCallback(async () => {
     if (remoteEarlierReplyCount <= 0) {
+      animateNextLayout();
       setShowAllReplies(true);
       return;
     }
@@ -1504,6 +1518,7 @@ function FeedMessageBlock({
     setLoadingEarlierReplies(true);
     try {
       const replies = await fetchWholeThread();
+      animateNextLayout();
       setThreadReplies(replies);
       setFullThreadLoaded(true);
       setShowAllReplies(true);
@@ -1519,15 +1534,12 @@ function FeedMessageBlock({
     }
   }, [fetchWholeThread, loadingEarlierReplies, message.ids.id, remoteEarlierReplyCount]);
 
-  // Threads open on their own as replies load; only a thread the reader
-  // toggled shows a spinner, so default-open threads grow once, not twice.
-  const [threadToggledByReader, setThreadToggledByReader] = useState(false);
   const handleThreadPress = () => {
     if (!thread) {
       onThreadOpen?.(message);
       return;
     }
-    setThreadToggledByReader(true);
+    animateNextLayout();
     setThreadExpanded((value) => !value);
   };
 
@@ -1593,9 +1605,10 @@ function FeedMessageBlock({
         {threadExpanded ? (
           <View style={styles.commentsWrap}>
             {threadLoading ? (
-              threadToggledByReader ? (
-                <ActivityIndicator size="small" color={colors.teal} />
-              ) : null
+              <FeedThreadRepliesSkeleton
+                rows={Math.min(thread?.stats.messageCount ?? 1, 2)}
+                colors={colors}
+              />
             ) : (
               <>
                 {threadLoadFailed ? (
@@ -1610,24 +1623,32 @@ function FeedMessageBlock({
                     color={colors.border}
                     geometry={FEED_THREAD_GEOMETRY}
                   >
-                    <TouchableOpacity
-                      testID="feed-thread-view-earlier"
-                      onPress={() => void handleViewEarlierReplies()}
-                      disabled={loadingEarlierReplies}
-                      activeOpacity={0.7}
-                      hitSlop={6}
-                      accessibilityLabel={earlierRepliesLabel}
-                      style={styles.viewEarlierReplies}
-                    >
-                      <Text
-                        style={[
-                          styles.viewEarlierRepliesText,
-                          { color: colors.textMuted },
-                        ]}
+                    {loadingEarlierReplies ? (
+                      <FeedThreadRepliesSkeleton
+                        rows={1}
+                        colors={colors}
+                        indented={false}
+                      />
+                    ) : (
+                      <TouchableOpacity
+                        testID="feed-thread-view-earlier"
+                        onPress={() => void handleViewEarlierReplies()}
+                        disabled={loadingEarlierReplies}
+                        activeOpacity={0.7}
+                        hitSlop={6}
+                        accessibilityLabel={earlierRepliesLabel}
+                        style={styles.viewEarlierReplies}
                       >
-                        {earlierRepliesLabel}
-                      </Text>
-                    </TouchableOpacity>
+                        <Text
+                          style={[
+                            styles.viewEarlierRepliesText,
+                            { color: colors.textMuted },
+                          ]}
+                        >
+                          {earlierRepliesLabel}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
                   </ThreadBranch>
                 ) : null}
                 {visibleReplies.map((reply, index) => {
@@ -1759,29 +1780,27 @@ function FeedComment({
       onLongPress={() => onLongPress?.(message)}
       delayLongPress={350}
     >
+      {/* Like a parent post: avatar and name on one line, the bubble below it
+          starting under the avatar. Continued replies show only the bubble. */}
       {showHeader ? (
-        <TouchableOpacity
-          activeOpacity={0.75}
-          onPress={handleProfilePress}
-          disabled={!onProfilePress}
-          accessibilityLabel={`${senderName} profile avatar`}
-        >
-          <MessageAvatar
-            name={senderName}
-            src={url}
-            seed={seed}
-            role={null}
-            presence={message.core.sender.presence}
-            presenceStatus={presenceStatus}
-            size={FEED.commentAvatar}
-            badgeSizeOverride={14}
-          />
-        </TouchableOpacity>
-      ) : (
-        <View testID="feed-comment-avatar-spacer" style={styles.commentAvatarSpacer} />
-      )}
-      <View style={styles.commentBody}>
-        {showHeader ? (
+        <View style={styles.commentHeaderLine}>
+          <TouchableOpacity
+            activeOpacity={0.75}
+            onPress={handleProfilePress}
+            disabled={!onProfilePress}
+            accessibilityLabel={`${senderName} profile avatar`}
+          >
+            <MessageAvatar
+              name={senderName}
+              src={url}
+              seed={seed}
+              role={null}
+              presence={message.core.sender.presence}
+              presenceStatus={presenceStatus}
+              size={FEED.commentAvatar}
+              badgeSizeOverride={11}
+            />
+          </TouchableOpacity>
           <View style={styles.commentHeaderRow} testID="feed-comment-metadata">
             <View style={{ flex: 1, minWidth: 0 }}>
               <TouchableOpacity
@@ -1837,37 +1856,37 @@ function FeedComment({
               <MoreVertical size={18} color={colors.text} />
             </TouchableOpacity>
           </View>
-        ) : null}
-        <View
-          testID="feed-comment-bubble"
-          style={[
-            styles.commentCard,
-            isOwn ? styles.ownBubbleCard : styles.otherBubbleCard,
-          ]}
-        >
-          <View style={styles.commentTextWrap}>
-            <FeedText
-              text={getMessageText(message)}
-              mentions={getMentions(message)}
-              color={colors.text}
-              mentionColor={colors.teal}
-            />
-            {message.core.type === 'text' && message.state?.isEdited === true && (
-              <Text style={styles.editedIndicator} accessibilityLabel="Edited">
-                (edited)
-              </Text>
-            )}
-          </View>
         </View>
-        <FeedActions
-          message={message}
-          compact
-          disabled={isReadOnly}
-          onReactionToggle={onReactionToggle}
-          onThreadPress={onThreadPress}
-          showActionControls={isGroupEnd}
-        />
+      ) : null}
+      <View
+        testID="feed-comment-bubble"
+        style={[
+          styles.commentCard,
+          isOwn ? styles.ownBubbleCard : styles.otherBubbleCard,
+        ]}
+      >
+        <View style={styles.commentTextWrap}>
+          <FeedText
+            text={getMessageText(message)}
+            mentions={getMentions(message)}
+            color={colors.text}
+            mentionColor={colors.teal}
+          />
+          {message.core.type === 'text' && message.state?.isEdited === true && (
+            <Text style={styles.editedIndicator} accessibilityLabel="Edited">
+              (edited)
+            </Text>
+          )}
+        </View>
       </View>
+      <FeedActions
+        message={message}
+        compact
+        disabled={isReadOnly}
+        onReactionToggle={onReactionToggle}
+        onThreadPress={onThreadPress}
+        showActionControls={isGroupEnd}
+      />
     </Pressable>
   );
 }
@@ -1982,6 +2001,14 @@ function FeedPost({
 
 /** Threads show their latest replies inline until the reader closes them. */
 const FEED_THREADS_OPEN_BY_DEFAULT = true;
+
+const replyIdsKey = (replies: MessageVM[]) =>
+  replies.map((reply) => reply.ids.id).join(',');
+
+/** Quiet time (no size changes) after the first scroll before the list shows. */
+const LIST_SETTLE_MS = 120;
+/** Longest the skeleton covers a list that keeps changing size. */
+const LIST_SETTLE_MAX_MS = 900;
 
 /** Lets the initial jump to the latest post settle before focusing a thread. */
 const FOCUS_SCROLL_DELAY_MS = 350;
@@ -2204,13 +2231,36 @@ export const FeedMessageList: React.FC<FeedMessageListProps> = ({
     onUnreadViewed(latestIncomingMessageId);
   }, [isReadOnly, isScreenActive, latestIncomingMessageId, onUnreadViewed]);
 
-  const scrollToLatest = useCallback((animated: boolean) => {
-    requestAnimationFrame(() => {
-      flatListRef.current?.scrollToEnd({ animated });
-      pendingScrollToLatestRef.current = false;
-      didInitialScrollRef.current = true;
-    });
+  // The list stays hidden behind the skeleton until it has scrolled to the
+  // latest post and its rows (and their threads) stop changing size, then
+  // cross-fades in: no visible jump from the oldest post, no threads pushing
+  // posts around on the way in.
+  const [listSettled, setListSettled] = useState(false);
+  const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const settleSoon = useCallback(() => {
+    if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
+    settleTimerRef.current = setTimeout(() => setListSettled(true), LIST_SETTLE_MS);
   }, []);
+  useEffect(() => {
+    // Never hold the list back for long, whatever its rows are doing.
+    const fallback = setTimeout(() => setListSettled(true), LIST_SETTLE_MAX_MS);
+    return () => {
+      clearTimeout(fallback);
+      if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
+    };
+  }, []);
+
+  const scrollToLatest = useCallback(
+    (animated: boolean) => {
+      requestAnimationFrame(() => {
+        flatListRef.current?.scrollToEnd({ animated });
+        pendingScrollToLatestRef.current = false;
+        didInitialScrollRef.current = true;
+        settleSoon();
+      });
+    },
+    [settleSoon],
+  );
 
   useEffect(() => {
     const latestMessageId = sortedMessages[sortedMessages.length - 1]?.ids.id;
@@ -2295,6 +2345,10 @@ export const FeedMessageList: React.FC<FeedMessageListProps> = ({
     return emptyNode;
   }
 
+  if (loading && groupedMessages.length === 0 && !pendingUploads?.length) {
+    return <FeedConversationSkeleton contentInsetTop={contentInsetTop} />;
+  }
+
   const footerNode: ReactNode =
     pendingUploads?.length || loading ? (
       <View>
@@ -2319,98 +2373,105 @@ export const FeedMessageList: React.FC<FeedMessageListProps> = ({
     ) : null;
 
   return (
-    <FlatList
-      ref={setListRef}
-      testID="feed-message-list"
-      data={groupedMessages}
-      keyExtractor={(item) => item.id}
-      style={{ flex: 1, backgroundColor: colors.pageBg }}
-      contentContainerStyle={[
-        styles.listContent,
-        { backgroundColor: colors.pageBg },
-        contentInsetTop ? { paddingTop: 14 + contentInsetTop } : null,
-      ]}
-      refreshControl={
-        onRefresh ? (
-          <RefreshControl
-            refreshing={pullToRefresh.refreshing}
-            onRefresh={pullToRefresh.onRefresh}
-            tintColor={colors.teal}
-            progressViewOffset={contentInsetTop}
-          />
-        ) : undefined
-      }
-      onScroll={handleScroll}
-      // Every frame while the header follows the scroll (its UI-thread listener uses the same events).
-      scrollEventThrottle={headerScroll.enabled ? 16 : 120}
-      onScrollToIndexFailed={() => {
-        // Item not yet measured — degrade gracefully rather than throwing.
-      }}
-      onLayout={() => {
-        if (pendingScrollToLatestRef.current) {
-          scrollToLatest(didInitialScrollRef.current);
+    <ConversationReveal
+      ready={listSettled}
+      skeleton={<FeedConversationSkeleton contentInsetTop={contentInsetTop} />}
+    >
+      <FlatList
+        ref={setListRef}
+        testID="feed-message-list"
+        data={groupedMessages}
+        keyExtractor={(item) => item.id}
+        style={{ flex: 1, backgroundColor: colors.pageBg }}
+        contentContainerStyle={[
+          styles.listContent,
+          { backgroundColor: colors.pageBg },
+          contentInsetTop ? { paddingTop: 14 + contentInsetTop } : null,
+        ]}
+        refreshControl={
+          onRefresh ? (
+            <RefreshControl
+              refreshing={pullToRefresh.refreshing}
+              onRefresh={pullToRefresh.onRefresh}
+              tintColor={colors.teal}
+              progressViewOffset={contentInsetTop}
+            />
+          ) : undefined
         }
-      }}
-      onContentSizeChange={(_, contentHeight) => {
-        if (preserveOffsetAfterReactionRef.current) {
-          preserveOffsetAfterReactionRef.current = false;
-          const offset = scrollOffsetRef.current;
-          const previousContentHeight = reactionStartContentHeightRef.current;
-          contentHeightRef.current = contentHeight;
-          requestAnimationFrame(() => {
-            flatListRef.current?.scrollToOffset({
-              offset: Math.max(0, offset),
-              animated: false,
+        onScroll={handleScroll}
+        // Every frame while the header follows the scroll (its UI-thread listener uses the same events).
+        scrollEventThrottle={headerScroll.enabled ? 16 : 120}
+        onScrollToIndexFailed={() => {
+          // Item not yet measured — degrade gracefully rather than throwing.
+        }}
+        onLayout={() => {
+          if (pendingScrollToLatestRef.current) {
+            scrollToLatest(didInitialScrollRef.current);
+          }
+        }}
+        onContentSizeChange={(_, contentHeight) => {
+          if (preserveOffsetAfterReactionRef.current) {
+            preserveOffsetAfterReactionRef.current = false;
+            const offset = scrollOffsetRef.current;
+            const previousContentHeight = reactionStartContentHeightRef.current;
+            contentHeightRef.current = contentHeight;
+            requestAnimationFrame(() => {
+              flatListRef.current?.scrollToOffset({
+                offset: Math.max(0, offset),
+                animated: false,
+              });
             });
-          });
+            if (isNearLatestRef.current && contentHeight > previousContentHeight) {
+              scrollToLatest(false);
+            }
+            return;
+          }
+          const previousContentHeight = contentHeightRef.current;
+          contentHeightRef.current = contentHeight;
+          // Still settling: wait for the size to stop changing before revealing.
+          if (!listSettled && didInitialScrollRef.current) settleSoon();
+          if (pendingScrollToLatestRef.current) {
+            scrollToLatest(didInitialScrollRef.current);
+            return;
+          }
           if (isNearLatestRef.current && contentHeight > previousContentHeight) {
             scrollToLatest(false);
           }
-          return;
-        }
-        const previousContentHeight = contentHeightRef.current;
-        contentHeightRef.current = contentHeight;
-        if (pendingScrollToLatestRef.current) {
-          scrollToLatest(didInitialScrollRef.current);
-          return;
-        }
-        if (isNearLatestRef.current && contentHeight > previousContentHeight) {
-          scrollToLatest(false);
-        }
-      }}
-      // Always on: threads open on their own as their replies load, so posts
-      // above the viewport grow while the reader is scrolled up. Holding the
-      // first visible post keeps the content (and the collapsing header, which
-      // follows drag deltas) from jumping. Near the latest post, content growth
-      // still scrolls to the end via onContentSizeChange.
-      maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
-      renderItem={({ item }) => (
-        <FeedPost
-          messages={item.messages}
-          presenceByProfileId={presenceByProfileId}
-          showUnreadDot={item.messages.some((message) =>
-            unreadMessageIds.has(message.ids.id),
-          )}
-          channelId={channelId}
-          currentProfileId={currentProfileId}
-          currentAccountId={currentAccountId}
-          audienceParticipants={audienceParticipants}
-          onReactionToggle={handleReactionToggle}
-          onThreadOpen={onThreadOpen}
-          onProfilePress={onProfilePress}
-          onLongPress={onMessageLongPress}
-          onSendAnnotation={onSendAnnotation}
-          isReadOnly={isReadOnly}
-          onReplyReferencePress={handleReplyReferencePress}
-          enableThreadReplyFocus={enableThreadReplyFocus}
-          focusParentMessageId={focusParentMessageId}
-          focusReplyId={focusReplyId}
-          isThreadExpanded={isThreadExpanded}
-          onThreadExpandedChange={handleThreadExpandedChange}
-        />
-      )}
-      ListFooterComponent={footerNode}
-    />
+        }}
+        // Always on: threads open on their own as their replies load, so posts
+        // above the viewport grow while the reader is scrolled up. Holding the
+        // first visible post keeps the content (and the collapsing header, which
+        // follows drag deltas) from jumping. Near the latest post, content growth
+        // still scrolls to the end via onContentSizeChange.
+        maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+        renderItem={({ item }) => (
+          <FeedPost
+            messages={item.messages}
+            presenceByProfileId={presenceByProfileId}
+            showUnreadDot={item.messages.some((message) =>
+              unreadMessageIds.has(message.ids.id),
+            )}
+            channelId={channelId}
+            currentProfileId={currentProfileId}
+            currentAccountId={currentAccountId}
+            audienceParticipants={audienceParticipants}
+            onReactionToggle={handleReactionToggle}
+            onThreadOpen={onThreadOpen}
+            onProfilePress={onProfilePress}
+            onLongPress={onMessageLongPress}
+            onSendAnnotation={onSendAnnotation}
+            isReadOnly={isReadOnly}
+            onReplyReferencePress={handleReplyReferencePress}
+            enableThreadReplyFocus={enableThreadReplyFocus}
+            focusParentMessageId={focusParentMessageId}
+            focusReplyId={focusReplyId}
+            isThreadExpanded={isThreadExpanded}
+            onThreadExpandedChange={handleThreadExpandedChange}
+          />
+        )}
+        ListFooterComponent={footerNode}
+      />
+    </ConversationReveal>
   );
 };
 
@@ -2700,7 +2761,7 @@ const makeStyles = (C: FeedColors) =>
       minHeight: 34,
     },
     commentActionsRow: {
-      // commentBody's 6px gap plus SocialBar's own 4px top margin already
+      // commentRow's 6px gap plus SocialBar's own 4px top margin already
       // separate the controls from the bubble; pull back so they sit 6px under it.
       marginTop: -4,
     },
@@ -2725,15 +2786,12 @@ const makeStyles = (C: FeedColors) =>
       marginVertical: 2,
     },
     commentRow: {
-      flexDirection: 'row',
-      gap: 12,
-    },
-    commentAvatarSpacer: {
-      width: FEED.commentAvatar,
-    },
-    commentBody: {
-      flex: 1,
       gap: 6,
+    },
+    commentHeaderLine: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
     },
     commentCard: {
       borderRadius: 12,
@@ -2741,6 +2799,8 @@ const makeStyles = (C: FeedColors) =>
       paddingVertical: 8,
     },
     commentHeaderRow: {
+      flex: 1,
+      minWidth: 0,
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,

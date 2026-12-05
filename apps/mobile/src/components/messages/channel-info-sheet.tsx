@@ -1,5 +1,6 @@
 import { openLiveSession } from '@/lib/messages/open-live-session';
 import { JoinButtonIcon } from '@/components/messages/join-button-icon';
+import type { SessionJoinState } from '@/hooks/use-session-join-state';
 import { LiveSessionJoinDialog } from '@/components/messages/live-session-join-dialog';
 import React, { useMemo, useState, useEffect, useCallback } from 'react';
 import {
@@ -315,6 +316,7 @@ export type ChannelInfoSheetProps = {
   }> | null;
   messages?: MessageVM[];
   liveJoinUrl?: string | null;
+  sessionJoinState?: SessionJoinState;
   /** True when this channel has live sessions configured, even with no static `liveJoinUrl` yet. */
   liveSessionEnabled?: boolean;
   onJoinPress?: () => void;
@@ -863,6 +865,9 @@ function makeStyles(C: AppColors) {
       fontWeight: '700',
       color: C.teal,
     },
+    heroLiveStatus: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    heroLiveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: C.primary },
+    heroLiveText: { fontSize: 13, fontWeight: '600', color: C.primary },
     modalBackdrop: {
       flex: 1,
       justifyContent: 'center',
@@ -1245,6 +1250,7 @@ export function ChannelInfoSheet({
   members,
   messages = [],
   liveJoinUrl,
+  sessionJoinState,
   liveSessionEnabled = false,
   onJoinPress,
   onClose,
@@ -1670,17 +1676,32 @@ export function ChannelInfoSheet({
                 <TouchableOpacity
                   style={s.heroJoinButton}
                   onPress={() => handleJoinPress(onClose)}
-                  disabled={isJoining}
+                  disabled={isJoining || sessionJoinState?.disabled}
                   activeOpacity={0.85}
                   accessibilityRole="button"
                   accessibilityLabel={
-                    isJoining ? 'Joining live session' : 'Join live session'
+                    isJoining
+                      ? 'Joining live session'
+                      : sessionJoinState?.disabled
+                        ? sessionJoinState.label
+                        : 'Join live session'
                   }
-                  accessibilityState={{ busy: isJoining, disabled: isJoining }}
+                  accessibilityState={{
+                    busy: isJoining,
+                    disabled: isJoining || sessionJoinState?.disabled,
+                  }}
                 >
                   <JoinButtonIcon loading={isJoining} size={14} color={colors.teal} />
-                  <Text style={s.heroJoinButtonText}>Join</Text>
+                  <Text style={s.heroJoinButtonText}>
+                    {sessionJoinState?.label ?? 'Join'}
+                  </Text>
                 </TouchableOpacity>
+              )}
+              {sessionJoinState?.live && (
+                <View style={s.heroLiveStatus} testID="channel-info-live-status">
+                  <View style={s.heroLiveDot} />
+                  <Text style={s.heroLiveText}>Live now</Text>
+                </View>
               )}
             </View>
 

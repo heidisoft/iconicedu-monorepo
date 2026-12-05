@@ -6,7 +6,6 @@ import {
   Text,
   FlatList,
   StyleSheet,
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
@@ -17,6 +16,7 @@ import type { AppColors } from '@/lib/theme';
 import { fetchThreadMessages } from '@/lib/api/queries';
 import { useMarkRead } from '@/hooks/use-mark-read';
 import { MessageItem } from './message-item';
+import { ThreadRepliesSkeleton } from './message-skeletons';
 import { MessageInput } from './message-input';
 
 type ThreadSheetProps = {
@@ -52,6 +52,7 @@ function makeStyles(C: AppColors) {
       borderBottomWidth: 1,
       borderBottomColor: C.border,
     },
+    repliesSkeleton: { paddingHorizontal: 16, paddingTop: 4 },
     center: {
       flex: 1,
       alignItems: 'center',
@@ -207,8 +208,8 @@ export const ThreadSheet: React.FC<ThreadSheetProps> = ({
 
           {/* Replies list */}
           {loading ? (
-            <View style={s.center}>
-              <ActivityIndicator size="small" color={colors.teal} />
+            <View style={s.repliesSkeleton}>
+              <ThreadRepliesSkeleton rows={3} colors={colors} />
             </View>
           ) : replies.length === 0 ? (
             <View style={s.center}>

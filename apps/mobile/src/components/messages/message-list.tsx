@@ -9,12 +9,17 @@ import React, {
 import { ListScrollAnchorContext, type ListScrollAnchor } from './list-scroll-anchor';
 import { useDelayedFlag } from '@/hooks/use-delayed-flag';
 import { OlderMessagesSkeleton } from './message-skeletons';
+import { ClassicConversationSkeleton } from './conversation-skeletons';
+import { ConversationReveal } from './conversation-reveal';
+
+/** Longest the skeleton covers a list that has not laid out yet. */
+const LIST_SETTLE_MAX_MS = 400;
 import type { ThreadReplyReveal } from '@/hooks/use-thread-reply-reveal';
 import {
   useCollapsibleHeaderScroll,
   type CollapsibleHeaderController,
 } from '@/hooks/use-collapsible-header';
-import { View, Text, FlatList, Animated, StyleSheet, AppState } from 'react-native';
+import { View, Text, FlatList, StyleSheet, AppState } from 'react-native';
 import { GraduationCap, LifeBuoy, MessageSquare } from 'lucide-react-native';
 import { isOutsideMessageAudience } from '@iconicedu/utils';
 import type { MessageVM } from '@iconicedu/shared-types';
@@ -278,143 +283,6 @@ const unreadStyles = StyleSheet.create({
   },
 });
 
-// ─── Skeleton loader ──────────────────────────────────────────────────────────
-
-// Matches the visual structure of MessageItem rows so the loading state
-// occupies the same space as real messages.
-const SKELETON_ROWS: ReadonlyArray<{
-  isOwn: boolean;
-  isGroupStart: boolean;
-  bubbleWidth: string; // % of content column
-  lines: number;
-  nameWidth?: number; // px — only for group-start other rows
-}> = [
-  // Group 1 — other (3 messages)
-  { isOwn: false, isGroupStart: true, bubbleWidth: '72%', lines: 1, nameWidth: 88 },
-  { isOwn: false, isGroupStart: false, bubbleWidth: '55%', lines: 1 },
-  { isOwn: false, isGroupStart: false, bubbleWidth: '78%', lines: 2 },
-  // Group 2 — own (2 messages)
-  { isOwn: true, isGroupStart: true, bubbleWidth: '42%', lines: 1 },
-  { isOwn: true, isGroupStart: false, bubbleWidth: '60%', lines: 1 },
-  // Group 3 — other (3 messages)
-  { isOwn: false, isGroupStart: true, bubbleWidth: '65%', lines: 1, nameWidth: 76 },
-  { isOwn: false, isGroupStart: false, bubbleWidth: '48%', lines: 1 },
-  { isOwn: false, isGroupStart: false, bubbleWidth: '50%', lines: 1 },
-  // Group 4 — own (1 message)
-  { isOwn: true, isGroupStart: true, bubbleWidth: '36%', lines: 1 },
-];
-
-// Single-line bubble height = paddingVertical × 2 + lineHeight = 10 + 10 + 22 = 42
-const BUBBLE_LINE_HEIGHT = 22;
-const BUBBLE_PADDING_VERTICAL = 10;
-
-function MessageListSkeleton({ colors }: { colors: AppColors }) {
-  const opacity = useRef(new Animated.Value(0.5)).current;
-
-  useEffect(() => {
-    const anim = Animated.loop(
-      Animated.sequence([
-        Animated.timing(opacity, {
-          toValue: 1,
-          duration: 650,
-          useNativeDriver: true,
-        }),
-        Animated.timing(opacity, {
-          toValue: 0.5,
-          duration: 650,
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-    anim.start();
-    return () => anim.stop();
-  }, [opacity]);
-
-  const bg = colors.border;
-
-  return (
-    <View style={skelStyles.container}>
-      {SKELETON_ROWS.map((row, i) => {
-        const bubbleHeight = BUBBLE_PADDING_VERTICAL * 2 + BUBBLE_LINE_HEIGHT * row.lines;
-        return (
-          <View
-            key={i}
-            style={[
-              skelStyles.row,
-              row.isOwn && skelStyles.rowOwn,
-              row.isGroupStart && skelStyles.rowGroupStart,
-            ]}
-          >
-            {/* Avatar slot — always 36px wide to match MessageItem layout */}
-            <View style={skelStyles.avatarSlot}>
-              {row.isGroupStart && !row.isOwn && (
-                <Animated.View
-                  style={[skelStyles.avatar, { backgroundColor: bg, opacity }]}
-                />
-              )}
-            </View>
-
-            {/* Content column */}
-            <View style={[skelStyles.contentCol, row.isOwn && skelStyles.contentColOwn]}>
-              {/* Name bar — group-start incoming messages only */}
-              {row.isGroupStart && !row.isOwn && (
-                <Animated.View
-                  style={[
-                    skelStyles.nameBar,
-                    { backgroundColor: bg, opacity, width: row.nameWidth ?? 88 },
-                  ]}
-                />
-              )}
-
-              {/* Bubble placeholder */}
-              <Animated.View
-                style={[
-                  skelStyles.bubble,
-                  {
-                    backgroundColor: bg,
-                    opacity,
-                    width: row.bubbleWidth as `${number}%`,
-                    height: bubbleHeight,
-                  },
-                ]}
-              />
-            </View>
-          </View>
-        );
-      })}
-    </View>
-  );
-}
-
-const skelStyles = StyleSheet.create({
-  // Flush to the bottom of the container — messages stack upward like the real list
-  container: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    paddingVertical: 8,
-  },
-  // Mirror MessageItem row styles exactly
-  row: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    paddingHorizontal: 12,
-    paddingVertical: 3,
-    gap: 8,
-  },
-  rowOwn: { flexDirection: 'row-reverse' },
-  rowGroupStart: { paddingTop: 12 },
-  // Avatar slot: same 36px reserved width as in MessageItem
-  avatarSlot: { width: 36, flexShrink: 0, alignItems: 'center' },
-  avatar: { width: 36, height: 36, borderRadius: 18 },
-  // Content column mirrors MessageItem contentCol / contentColOwn
-  contentCol: { flex: 1, alignItems: 'flex-start', gap: 2 },
-  contentColOwn: { alignItems: 'flex-end' },
-  // Name bar: height matches senderName fontSize (14)
-  nameBar: { height: 14, borderRadius: 7, marginBottom: 0 },
-  // Bubble: borderRadius matches MessageItem bubble (18)
-  bubble: { borderRadius: 18 },
-});
-
 // ─── Props ────────────────────────────────────────────────────────────────────
 
 export type MessageListProps = {
@@ -541,6 +409,13 @@ export const MessageList: React.FC<MessageListProps> = ({
   contentInsetTop = 0,
 }) => {
   const flatListRef = useRef<FlatList>(null);
+  // The list fades in over the skeleton once it has laid out its first rows,
+  // instead of popping in row by row.
+  const [listSettled, setListSettled] = useState(false);
+  useEffect(() => {
+    const fallback = setTimeout(() => setListSettled(true), LIST_SETTLE_MAX_MS);
+    return () => clearTimeout(fallback);
+  }, []);
   const headerScroll = useCollapsibleHeaderScroll(collapsibleHeader, { inverted: true });
   const attachHeaderScroll = headerScroll.attach;
   const setListRef = useCallback(
@@ -965,11 +840,7 @@ export const MessageList: React.FC<MessageListProps> = ({
     );
 
   if (isInitialLoading) {
-    return (
-      <View style={{ flex: 1, paddingTop: contentInsetTop }}>
-        <MessageListSkeleton colors={colors} />
-      </View>
-    );
+    return <ClassicConversationSkeleton contentInsetTop={contentInsetTop} />;
   }
 
   if (isEmpty) {
@@ -990,88 +861,94 @@ export const MessageList: React.FC<MessageListProps> = ({
   }
 
   return (
-    <ListScrollAnchorContext.Provider value={scrollAnchor}>
-      <FlatList
-        ref={setListRef}
-        data={listData}
-        renderItem={renderItem}
-        keyExtractor={keyExtractor}
-        inverted
-        style={{ flex: 1 }}
-        contentContainerStyle={{ paddingVertical: 8, flexGrow: 1 }}
-        onRefresh={pullToRefresh.onRefresh}
-        refreshing={pullToRefresh.refreshing}
-        onEndReached={onLoadMore}
-        onEndReachedThreshold={0.3}
-        onScrollToIndexFailed={handleScrollToIndexFailed}
-        onScroll={(event) => {
-          const offsetY = event.nativeEvent.contentOffset.y;
-          scrollOffsetRef.current = offsetY;
-          isNearBottomRef.current = offsetY <= 40;
-          maybeMarkUnreadAsViewed();
-        }}
-        // Every frame while the header follows the scroll (its UI-thread listener uses the same events).
-        scrollEventThrottle={headerScroll.enabled ? 16 : 120}
-        onContentSizeChange={(_, contentHeight) => {
-          if (preserveOffsetAfterReactionRef.current) {
-            preserveOffsetAfterReactionRef.current = false;
-            const offset = scrollOffsetRef.current;
-            const previousContentHeight = reactionStartContentHeightRef.current;
-            contentHeightRef.current = contentHeight;
-            requestAnimationFrame(() => {
-              flatListRef.current?.scrollToOffset({
-                offset: Math.max(0, offset),
-                animated: false,
+    <ConversationReveal
+      ready={listSettled}
+      skeleton={<ClassicConversationSkeleton contentInsetTop={contentInsetTop} />}
+    >
+      <ListScrollAnchorContext.Provider value={scrollAnchor}>
+        <FlatList
+          ref={setListRef}
+          data={listData}
+          renderItem={renderItem}
+          keyExtractor={keyExtractor}
+          inverted
+          style={{ flex: 1 }}
+          contentContainerStyle={{ paddingVertical: 8, flexGrow: 1 }}
+          onRefresh={pullToRefresh.onRefresh}
+          refreshing={pullToRefresh.refreshing}
+          onEndReached={onLoadMore}
+          onEndReachedThreshold={0.3}
+          onScrollToIndexFailed={handleScrollToIndexFailed}
+          onScroll={(event) => {
+            const offsetY = event.nativeEvent.contentOffset.y;
+            scrollOffsetRef.current = offsetY;
+            isNearBottomRef.current = offsetY <= 40;
+            maybeMarkUnreadAsViewed();
+          }}
+          // Every frame while the header follows the scroll (its UI-thread listener uses the same events).
+          scrollEventThrottle={headerScroll.enabled ? 16 : 120}
+          onContentSizeChange={(_, contentHeight) => {
+            if (!listSettled) requestAnimationFrame(() => setListSettled(true));
+            if (preserveOffsetAfterReactionRef.current) {
+              preserveOffsetAfterReactionRef.current = false;
+              const offset = scrollOffsetRef.current;
+              const previousContentHeight = reactionStartContentHeightRef.current;
+              contentHeightRef.current = contentHeight;
+              requestAnimationFrame(() => {
+                flatListRef.current?.scrollToOffset({
+                  offset: Math.max(0, offset),
+                  animated: false,
+                });
               });
-            });
-            if (isNearBottomRef.current && contentHeight > previousContentHeight) {
+              if (isNearBottomRef.current && contentHeight > previousContentHeight) {
+                requestAnimationFrame(() => {
+                  flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
+                });
+              }
+              return;
+            }
+
+            const previousContentHeight = contentHeightRef.current;
+            contentHeightRef.current = contentHeight;
+            const bottomChanged = bottomContentKeyRef.current !== bottomContentKey;
+            bottomContentKeyRef.current = bottomContentKey;
+            if (
+              bottomChanged &&
+              isNearBottomRef.current &&
+              contentHeight > previousContentHeight
+            ) {
               requestAnimationFrame(() => {
                 flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
               });
             }
-            return;
+          }}
+          // In an inverted FlatList, ListHeaderComponent renders at the VISUAL BOTTOM —
+          // perfect for pending uploads that appear just above the input bar.
+          ListHeaderComponent={
+            pendingUploads && pendingUploads.length > 0 ? (
+              <View>
+                {pendingUploads.map((p) => (
+                  <PendingMessageRow
+                    key={p.id}
+                    pending={p}
+                    colors={colors}
+                    onRetry={() => onRetryUpload?.(p.id)}
+                  />
+                ))}
+              </View>
+            ) : null
           }
-
-          const previousContentHeight = contentHeightRef.current;
-          contentHeightRef.current = contentHeight;
-          const bottomChanged = bottomContentKeyRef.current !== bottomContentKey;
-          bottomContentKeyRef.current = bottomContentKey;
-          if (
-            bottomChanged &&
-            isNearBottomRef.current &&
-            contentHeight > previousContentHeight
-          ) {
-            requestAnimationFrame(() => {
-              flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
-            });
+          // …and ListFooterComponent at the VISUAL TOP: reserve the overlay header's space there.
+          ListFooterComponent={
+            showOlderSkeleton || contentInsetTop ? (
+              <View style={{ paddingTop: contentInsetTop }}>
+                {showOlderSkeleton ? <OlderMessagesSkeleton colors={colors} /> : null}
+              </View>
+            ) : null
           }
-        }}
-        // In an inverted FlatList, ListHeaderComponent renders at the VISUAL BOTTOM —
-        // perfect for pending uploads that appear just above the input bar.
-        ListHeaderComponent={
-          pendingUploads && pendingUploads.length > 0 ? (
-            <View>
-              {pendingUploads.map((p) => (
-                <PendingMessageRow
-                  key={p.id}
-                  pending={p}
-                  colors={colors}
-                  onRetry={() => onRetryUpload?.(p.id)}
-                />
-              ))}
-            </View>
-          ) : null
-        }
-        // …and ListFooterComponent at the VISUAL TOP: reserve the overlay header's space there.
-        ListFooterComponent={
-          showOlderSkeleton || contentInsetTop ? (
-            <View style={{ paddingTop: contentInsetTop }}>
-              {showOlderSkeleton ? <OlderMessagesSkeleton colors={colors} /> : null}
-            </View>
-          ) : null
-        }
-      />
-    </ListScrollAnchorContext.Provider>
+        />
+      </ListScrollAnchorContext.Provider>
+    </ConversationReveal>
   );
 };
 

@@ -7,7 +7,7 @@ import type { AppColors } from '@/lib/theme';
  * jumps when the real rows arrive. One pulse drives each placeholder group
  * (native driver), instead of a spinner per loading area.
  */
-function useSkeletonPulse() {
+export function useSkeletonPulse() {
   const opacity = useRef(new Animated.Value(0.5)).current;
   useEffect(() => {
     const loop = Animated.loop(

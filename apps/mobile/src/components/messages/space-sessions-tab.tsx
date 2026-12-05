@@ -314,13 +314,13 @@ function splitAndGroupSessions(
   schedules: ClassScheduleVM[],
   completionLookup: Set<string>,
   disputedLookup: Set<string>,
+  nowMs: number,
 ): {
   upcoming: MonthGroup[];
   past: MonthGroup[];
   monthProgressStatsByKey: Map<string, MonthProgressStats>;
 } {
-  const now = new Date();
-  const nowMs = now.getTime();
+  const now = new Date(nowMs);
   const nowDay = startOfDay(now).getTime();
   const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
@@ -333,8 +333,7 @@ function splitAndGroupSessions(
   const past: DisplaySchedule[] = [];
 
   for (const s of expanded) {
-    // A session is "upcoming" (not past) if it hasn't ended yet — mirrors web isEventLive
-    if (new Date(s.endAt).getTime() >= nowMs) upcoming.push(s);
+    if (new Date(s.endAt).getTime() > nowMs) upcoming.push(s);
     else past.push(s);
   }
 
@@ -486,6 +485,7 @@ export function SpaceSessionsTab({
   const [activeSubTab, setActiveSubTab] = useState<SessionSubTab>('upcoming');
   const [expandedMonths, setExpandedMonths] = useState<Set<string>>(new Set());
   const autoSwitchedRef = useRef(false);
+  const [sessionClock, setSessionClock] = useState(Date.now);
 
   const { upcoming, past, monthProgressStatsByKey } = useMemo(
     () =>
@@ -493,10 +493,11 @@ export function SpaceSessionsTab({
         schedules,
         buildCompletionLookup(sessionCompletions),
         buildCompletionLookup(disputedSessions),
+        sessionClock,
       ),
-    [schedules, sessionCompletions, disputedSessions],
+    [schedules, sessionCompletions, disputedSessions, sessionClock],
   );
-  const activeJoinSessionId = useMemo(() => {
+  const activeJoinSession = useMemo(() => {
     for (const group of upcoming) {
       const joinable = group.sessions.find(
         (session) =>
@@ -504,10 +505,20 @@ export function SpaceSessionsTab({
           !session.isPast &&
           (!!session.meetingLink || !!session.channelId),
       );
-      if (joinable) return joinable.id;
+      if (joinable) return joinable;
     }
     return null;
   }, [upcoming]);
+
+  useEffect(() => {
+    if (!activeJoinSession) return;
+    const delay = Date.parse(activeJoinSession.endAt) - Date.now();
+    const timer = setTimeout(
+      () => setSessionClock(Date.now()),
+      Math.min(2_147_483_647, Math.max(0, delay)),
+    );
+    return () => clearTimeout(timer);
+  }, [activeJoinSession]);
 
   const toggleMonth = (key: string) => {
     setExpandedMonths((prev) => {
@@ -662,10 +673,8 @@ export function SpaceSessionsTab({
                   session={session}
                   style={s.sessionCardItem}
                   enableCardPress={false}
-                  joinEnabled={
-                    activeSubTab !== 'upcoming'
-                      ? false
-                      : session.id === activeJoinSessionId
+                  showJoinButton={
+                    activeSubTab === 'past' || session.id === activeJoinSession?.id
                   }
                 />
               ))}

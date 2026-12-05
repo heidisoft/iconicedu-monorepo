@@ -356,6 +356,22 @@ describe('ConversationHeader', () => {
     expect(screen.queryByTestId('more-icon')).toBeNull();
   });
 
+  it('says "Join now" on the button once class is live, with "Live now" only as status', () => {
+    render(
+      <ConversationHeader
+        {...baseProps}
+        kind="space"
+        liveJoinUrl="/live-sessions/session-1"
+        nextClass={{ label: 'Today 9:00 AM', isLive: true }}
+        sessionJoinState={{ label: 'Join now', disabled: false, live: true }}
+        onMore={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Join now')).toBeTruthy();
+    expect(screen.getAllByText('Live now')).toHaveLength(1);
+  });
+
   it('shows live session join for read-only users', () => {
     render(
       <ConversationHeader

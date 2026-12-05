@@ -560,7 +560,7 @@ describe('FeedMessageList', () => {
     );
   });
 
-  it('opens default threads without a spinner and holds the scroll position as they load', () => {
+  it('opens default threads on a reply skeleton, not a spinner, and holds the scroll position', () => {
     const thread = {
       ids: { id: 'thread-1', orgId: 'org-1' },
       parent: { messageId: 'msg-1' },
@@ -581,9 +581,42 @@ describe('FeedMessageList', () => {
 
     expect(mockFetchThreadMessages).toHaveBeenCalled();
     expect(screen.UNSAFE_queryAllByType(ActivityIndicator)).toHaveLength(0);
+    expect(screen.getByTestId('feed-thread-replies-skeleton')).toBeTruthy();
     expect(
       screen.getByTestId('feed-message-list').props.maintainVisibleContentPosition,
     ).toEqual({ minIndexForVisible: 0 });
+  });
+
+  it('shows the feed post skeleton on first load instead of a spinner', () => {
+    render(
+      <FeedMessageList
+        messages={[]}
+        loading
+        contentInsetTop={40}
+        currentProfileId="profile-current"
+      />,
+    );
+
+    expect(screen.getByTestId('feed-conversation-skeleton')).toBeTruthy();
+    expect(screen.queryByTestId('feed-message-list')).toBeNull();
+    expect(screen.UNSAFE_queryAllByType(ActivityIndicator)).toHaveLength(0);
+  });
+
+  it('keeps the post skeleton over the feed until it has scrolled into place', async () => {
+    render(
+      <FeedMessageList
+        messages={[makeTextMessage('msg-1', 'Settled post.')]}
+        currentProfileId="profile-current"
+      />,
+    );
+
+    // Mounted underneath so it can measure and scroll, but still covered.
+    expect(screen.getByText('Settled post.')).toBeTruthy();
+    expect(screen.getByTestId('feed-conversation-skeleton')).toBeTruthy();
+    await waitFor(
+      () => expect(screen.queryByTestId('feed-conversation-skeleton')).toBeNull(),
+      { timeout: 2000 },
+    );
   });
 
   it('opens profiles only from the avatar or sender name', () => {
@@ -705,7 +738,8 @@ describe('FeedMessageList', () => {
 
     // Lura's two replies share one header; Taras starts a new one.
     expect(screen.getAllByTestId('feed-comment-metadata')).toHaveLength(2);
-    expect(screen.getAllByTestId('feed-comment-avatar-spacer')).toHaveLength(1);
+    // A continued reply has no avatar or indent: its bubble starts under the avatar above.
+    expect(screen.getAllByLabelText('Lura H profile avatar')).toHaveLength(1);
     expect(screen.getAllByText('Lura H')).toHaveLength(1);
 
     // Only the last reply of each run shows the reaction/reply controls.
@@ -846,7 +880,7 @@ describe('FeedMessageList thread reply focus (enableThreadReplyFocus)', () => {
   });
 });
 
-describe('FeedMessageList thread previews (enable-mobile-thread-previews)', () => {
+describe('FeedMessageList thread previews', () => {
   beforeEach(() => {
     mockFetchThreadMessages.mockReset();
     mockFetchThreadMessages.mockResolvedValue([]);

@@ -62,6 +62,22 @@ describe('MessageList stability', () => {
 
   afterEach(() => jest.restoreAllMocks());
 
+  it('shows the chat bubble skeleton on first load, then fades in the messages', async () => {
+    const { rerender } = render(
+      <MessageList messages={[]} currentProfileId="me" loading contentInsetTop={56} />,
+    );
+    expect(screen.getByTestId('classic-conversation-skeleton')).toBeTruthy();
+    expect(screen.UNSAFE_queryByType(FlatList)).toBeNull();
+
+    rerender(<MessageList messages={base} currentProfileId="me" />);
+    // The list mounts under the skeleton and fades in once it has laid out.
+    expect(screen.getByText('First message')).toBeTruthy();
+    await waitFor(
+      () => expect(screen.queryByTestId('classic-conversation-skeleton')).toBeNull(),
+      { timeout: 2000 },
+    );
+  });
+
   it('does not show the refresh spinner for background refetches', () => {
     render(
       <MessageList

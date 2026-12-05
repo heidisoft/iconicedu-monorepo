@@ -77,3 +77,23 @@ it('keeps referrals disabled after a refresh failure', async () => {
   });
   expect(result.current).toBe(false);
 });
+it('starts from the cached flag value on the first render, before any refresh', () => {
+  mockClient = {
+    isFeatureEnabled: () => true,
+    reloadFeatureFlagsAsync: () => new Promise(() => {}),
+  };
+  const { result } = renderHook(() => useMobileFeatureFlag(key));
+  expect(result.current).toBe(true);
+});
+it('lets a refresh turn off a flag that was cached as on', async () => {
+  let cached = true;
+  mockClient = {
+    isFeatureEnabled: () => cached,
+    reloadFeatureFlagsAsync: async () => {
+      cached = false;
+    },
+  };
+  const { result } = renderHook(() => useMobileFeatureFlag(key));
+  expect(result.current).toBe(true);
+  await waitFor(() => expect(result.current).toBe(false));
+});

@@ -46,7 +46,6 @@ import { ConversationHeader } from '@/components/messages/conversation-header';
 import { MessageActionsSheet } from '@/components/messages/message-actions-sheet';
 import { ChannelInfoSheet } from '@/components/messages/channel-info-sheet';
 import { ProfileSheet } from '@/components/messages/profile-sheet';
-import { MessageBubblesSkeleton } from '@/components/skeletons';
 import { buildMobileChannelEmptyStateCopy } from '@/lib/message-empty-state';
 import type { AttachmentPayload } from '@/components/messages/attachment-sheet';
 import type { PendingUpload } from '@/components/messages/pending-message-row';
@@ -122,7 +121,9 @@ export default function DmConversationScreen() {
   const enableMessageSendReliability = useMobileFeatureFlag(
     mobileFeatureFlagKeys.enableMessageSendReliability,
   );
-  const ThemedMessageList = resolveMobileMessageUiTheme('classic').MessageList;
+  const messageTheme = resolveMobileMessageUiTheme('classic');
+  const ThemedMessageList = messageTheme.MessageList;
+  const ThemedMessageSkeleton = messageTheme.Skeleton;
 
   const orgId = account?.org_id ?? '';
   const accountId =
@@ -1080,7 +1081,7 @@ export default function DmConversationScreen() {
         keyboardVerticalOffset={0}
       >
         {isLoading ? (
-          <MessageBubblesSkeleton />
+          <ThemedMessageSkeleton />
         ) : (
           <ThemedMessageList
             messages={messages ?? []}
