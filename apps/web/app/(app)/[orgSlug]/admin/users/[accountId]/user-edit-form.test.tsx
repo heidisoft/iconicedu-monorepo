@@ -194,7 +194,10 @@ describe('UserEditForm', () => {
     expect(screen.getByRole('combobox', { name: 'Country' })).toHaveTextContent(
       'United States',
     );
-    expect(screen.getByLabelText('State / region')).toHaveValue('Massachusetts');
+    // US states come from a list, so region is a dropdown here.
+    expect(screen.getByRole('combobox', { name: 'State / region' })).toHaveTextContent(
+      'Massachusetts',
+    );
     expect(screen.getByLabelText('City')).toHaveValue('Boston');
     expect(screen.getByLabelText('Postal code')).toHaveValue('02108');
     openTab('Profile');
@@ -338,6 +341,35 @@ describe('UserEditForm', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
       expect(fetchMock).not.toHaveBeenCalled();
     });
+  });
+
+  it('keeps region as free text for a country with no listed states', () => {
+    render(
+      <UserEditForm
+        orgSlug="i"
+        initialData={{
+          ...initialData,
+          countryName: '',
+          countryCode: '',
+          region: 'Somewhere',
+        }}
+        initialTab="location"
+      />,
+    );
+    expect(screen.getByLabelText('State / region')).toHaveValue('Somewhere');
+  });
+
+  it('shows each accent colour as its own theme swatch', () => {
+    render(
+      <UserEditForm
+        orgSlug="i"
+        initialData={{ ...initialData, themeKey: 'pink' }}
+        initialTab="preferences"
+      />,
+    );
+    const trigger = screen.getByRole('combobox', { name: 'Accent colour' });
+    expect(trigger).toHaveTextContent('Pink');
+    expect(trigger.querySelector('.theme-swatch.theme-pink')).not.toBeNull();
   });
 
   it('opens the tab named in the URL and ignores tabs the role does not have', () => {
