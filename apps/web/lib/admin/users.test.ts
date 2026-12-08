@@ -43,13 +43,51 @@ vi.mock('@iconicedu/web/lib/family/queries/families.query', () => ({
 
 vi.mock('@iconicedu/web/lib/profile/queries/profiles.query', () => ({
   getProfileSummariesByAccountIds: getProfileSummariesByAccountIdsMock,
+  getProfileNamesByAccountIds: vi.fn().mockResolvedValue({
+    data: [{ id: 'profile-1', account_id: 'account-1', display_name: 'Example' }],
+  }),
 }));
 
 vi.mock('@iconicedu/web/lib/profile/queries/presence.query', () => ({
   getPresenceByProfileIds: getPresenceByProfileIdsMock,
 }));
 
-import { getAdminUserRows } from '@iconicedu/web/lib/admin/users';
+import {
+  getAdminUserRows,
+  getAdminUserRowsPaginated,
+} from '@iconicedu/web/lib/admin/users';
+
+it('reuses activity from sorting and only requests a summary for the visible account', async () => {
+  vi.clearAllMocks();
+  const supabase = {};
+  createSupabaseServiceClientMock.mockReturnValue(supabase);
+  getAccountsByOrgIdMock.mockResolvedValue({
+    data: [{ id: 'account-1' }, { id: 'account-2' }],
+  });
+  getFamilyLinksByOrgMock.mockResolvedValue({ data: [] });
+  getProfileSummariesByAccountIdsMock.mockResolvedValue({
+    data: [{ id: 'profile-1', account_id: 'account-1', display_name: 'Example' }],
+  });
+  getPresenceByProfileIdsMock.mockResolvedValue({
+    data: [{ profile_id: 'profile-1', last_seen_at: '2026-01-01T00:00:00Z' }],
+  });
+
+  const page = await getAdminUserRowsPaginated(
+    { ok: true, orgId: 'org-1', actorProfileId: 'actor-1' },
+    { page: 1, pageSize: 1 },
+  );
+
+  expect(page.total).toBe(2);
+  expect(page.rows[0]).toMatchObject({
+    id: 'account-1',
+    lastSeenAt: '2026-01-01T00:00:00Z',
+  });
+  expect(getPresenceByProfileIdsMock).toHaveBeenCalledTimes(1);
+  expect(getProfileSummariesByAccountIdsMock).toHaveBeenCalledWith(supabase, 'org-1', [
+    'account-1',
+  ]);
+  expect(requireAdminOrgContextMock).not.toHaveBeenCalled();
+});
 
 describe('getAdminUserRows', () => {
   beforeEach(() => {

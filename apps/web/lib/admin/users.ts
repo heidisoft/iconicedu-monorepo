@@ -1,4 +1,5 @@
 import type { AccountRow, ProfileRow } from '@iconicedu/shared-types';
+import type { AdminOrgContextSuccess } from '@iconicedu/web/lib/admin/require-admin-org-context';
 
 import {
   requireAdminOrgContext,
@@ -13,7 +14,7 @@ import {
 import { getPresenceByProfileIds } from '@iconicedu/web/lib/profile/queries/presence.query';
 import { createSupabaseServiceClient } from '@iconicedu/web/lib/supabase/service';
 
-export type AdminUserRow = {
+export interface AdminUserRow {
   id: string;
   orgId: string;
   email?: string | null;
@@ -37,11 +38,42 @@ export type AdminUserRow = {
   linkedChildAccountIds?: string[];
   linkedGuardianAccountIds?: string[];
   linkedGuardianNames?: string[];
-};
+}
+
+type AdminUserAccountData = Pick<
+  AccountRow,
+  | 'id'
+  | 'org_id'
+  | 'email'
+  | 'phone_e164'
+  | 'status'
+  | 'created_at'
+  | 'updated_at'
+  | 'primary_role'
+  | 'role_status'
+>;
+type AdminUserProfileData = Pick<
+  ProfileRow,
+  | 'id'
+  | 'account_id'
+  | 'kind'
+  | 'display_name'
+  | 'first_name'
+  | 'last_name'
+  | 'avatar_url'
+  | 'avatar_source'
+  | 'ui_theme_key'
+  | 'country_name'
+  | 'timezone'
+>;
+type AdminUserNameData = Pick<
+  AdminUserProfileData,
+  'id' | 'account_id' | 'kind' | 'display_name' | 'first_name' | 'last_name'
+>;
 
 function mapAccountToRow(
-  account: AccountRow,
-  profile?: ProfileRow | null,
+  account: AdminUserAccountData,
+  profile?: AdminUserProfileData | null,
   presence?: { lastSeenAt?: string | null } | null,
   relationships?: {
     linkedChildAccountIds?: string[];
@@ -173,27 +205,26 @@ export async function getAdminUserRows(orgId: string): Promise<AdminUserRow[]> {
   });
 }
 
-export type AdminUserRowsPage = {
+export interface AdminUserRowsPage {
   rows: AdminUserRow[];
   total: number;
   pageCount: number;
-};
+}
+
+export interface AdminUserListOptions {
+  page: number;
+  pageSize: number;
+  search?: string;
+  status?: string;
+  role?: string;
+  sortBy?: 'recently_active' | 'created';
+}
 
 export async function getAdminUserRowsPaginated(
-  orgId: string,
-  options: {
-    page: number;
-    pageSize: number;
-    search?: string;
-    status?: string;
-    role?: string;
-    sortBy?: 'recently_active' | 'created';
-  },
+  { orgId }: AdminOrgContextSuccess,
+  options: AdminUserListOptions,
 ): Promise<AdminUserRowsPage> {
   if (!orgId) return { rows: [], total: 0, pageCount: 1 };
-
-  const authContext = await requireAdminOrgContext(orgId, { allowStaff: true });
-  throwAdminOrgContextError(authContext);
 
   const supabase = createSupabaseServiceClient();
 
@@ -205,6 +236,9 @@ export async function getAdminUserRowsPaginated(
 
   const allAccounts = accountsResult.data ?? [];
   const familyLinks = familyLinksResult.data ?? [];
+  if (accountsResult.error || familyLinksResult.error)
+    throw new Error('Failed to load user directory');
+  if (!allAccounts.length) return { rows: [], total: 0, pageCount: 1 };
 
   // Build family relationship maps
   const linkedChildAccountIdsByGuardianId = new Map<string, Set<string>>();
@@ -223,21 +257,10 @@ export async function getAdminUserRowsPaginated(
 
   // Get minimal profile names for all accounts (for search by name / profileKind grouping)
   const allAccountIds = allAccounts.map((a) => a.id);
-  const { data: nameRows } = await getProfileNamesByAccountIds(
-    supabase,
-    orgId,
-    allAccountIds,
-  );
-  type NameRow = {
-    id: string | null;
-    account_id: string | null;
-    kind: string | null;
-    display_name: string | null;
-    first_name: string | null;
-    last_name: string | null;
-  };
-  const nameByAccountId = new Map<string, NameRow>();
-  (nameRows as NameRow[] | null)?.forEach((r) => {
+  const names = await getProfileNamesByAccountIds(supabase, orgId, allAccountIds);
+  if ('error' in names && names.error) throw new Error('Failed to load user names');
+  const nameByAccountId = new Map<string, AdminUserNameData>();
+  names.data?.forEach((r) => {
     if (r.account_id && !nameByAccountId.has(r.account_id)) {
       nameByAccountId.set(r.account_id, r);
     }
@@ -287,7 +310,7 @@ export async function getAdminUserRowsPaginated(
     );
   });
 
-  // Sort
+  const lastSeenByProfileId = new Map<string, string | null>();
   if (sortBy === 'created') {
     filtered.sort((a, b) => b.created_at.localeCompare(a.created_at));
   } else {
@@ -296,17 +319,15 @@ export async function getAdminUserRowsPaginated(
     const filteredProfileIds = filtered
       .map((a) => nameByAccountId.get(a.id)?.id)
       .filter((id): id is string => Boolean(id));
-    const { data: allPresenceRows } = filteredProfileIds.length
-      ? await getPresenceByProfileIds(supabase, orgId, filteredProfileIds)
-      : { data: [] };
-    const lastSeenByProfileIdEarly = new Map<string, string>(
-      (allPresenceRows ?? [])
-        .filter((r) => r.last_seen_at)
-        .map((r) => [r.profile_id, r.last_seen_at!]),
+    const presence = await getPresenceByProfileIds(supabase, orgId, filteredProfileIds);
+    if ('error' in presence && presence.error)
+      throw new Error('Failed to load user activity');
+    presence.data?.forEach((row) =>
+      lastSeenByProfileId.set(row.profile_id, row.last_seen_at ?? null),
     );
     const getLastSeen = (accountId: string): string | null => {
       const profileId = nameByAccountId.get(accountId)?.id ?? null;
-      return profileId ? (lastSeenByProfileIdEarly.get(profileId) ?? null) : null;
+      return profileId ? (lastSeenByProfileId.get(profileId) ?? null) : null;
     };
     filtered.sort((a, b) => {
       const la = getLastSeen(a.id);
@@ -325,32 +346,39 @@ export async function getAdminUserRowsPaginated(
 
   if (pageAccounts.length === 0) return { rows: [], total, pageCount };
 
-  // Phase 2 — heavy: full profiles + presence for only this page's accounts
+  // Load avatar and location summaries only for the visible page.
   const pageAccountIdArr = pageAccounts.map((a) => a.id);
-  const { data: profiles } = await getProfileSummariesByAccountIds(
-    supabase,
-    orgId,
-    pageAccountIdArr,
+  const [summaries, pagePresence] = await Promise.all([
+    getProfileSummariesByAccountIds(supabase, orgId, pageAccountIdArr),
+    sortBy === 'created'
+      ? getPresenceByProfileIds(
+          supabase,
+          orgId,
+          pageAccountIdArr.flatMap((id) => {
+            const profileId = nameByAccountId.get(id)?.id;
+            return profileId ? [profileId] : [];
+          }),
+        )
+      : null,
+  ]);
+  if ('error' in summaries && summaries.error)
+    throw new Error('Failed to load user summaries');
+  if (pagePresence && 'error' in pagePresence && pagePresence.error)
+    throw new Error('Failed to load user activity');
+  pagePresence?.data?.forEach((row) =>
+    lastSeenByProfileId.set(row.profile_id, row.last_seen_at ?? null),
   );
 
-  const profileByAccountId = new Map<string, ProfileRow>();
+  const profileByAccountId = new Map<string, AdminUserProfileData>();
+  const profiles = summaries.data;
   profiles?.forEach((p) => {
-    if (p.account_id && !profileByAccountId.has(p.account_id)) {
+    if (
+      p.account_id &&
+      (p.id === nameByAccountId.get(p.account_id)?.id ||
+        !profileByAccountId.has(p.account_id))
+    ) {
       profileByAccountId.set(p.account_id, p);
     }
-  });
-
-  const profileIds = (profiles ?? [])
-    .map((p) => p.id)
-    .filter((id): id is string => Boolean(id));
-  const { data: presenceRows } = await getPresenceByProfileIds(
-    supabase,
-    orgId,
-    profileIds,
-  );
-  const lastSeenByProfileId = new Map<string, string | null>();
-  presenceRows?.forEach((r) => {
-    lastSeenByProfileId.set(r.profile_id, r.last_seen_at ?? null);
   });
 
   const rows: AdminUserRow[] = pageAccounts.map((account) => {

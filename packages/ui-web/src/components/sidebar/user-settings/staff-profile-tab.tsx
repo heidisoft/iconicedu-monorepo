@@ -14,6 +14,7 @@ import { UserSettingsTabSection } from '@iconicedu/ui-web/components/sidebar/use
 import { AvailabilityScheduler } from '@iconicedu/ui-web/components/shared/availability-scheduler';
 import { BorderBeam } from '@iconicedu/ui-web/ui/border-beam';
 import { useSequentialHighlight } from '@iconicedu/ui-web/components/sidebar/user-settings/hooks/use-sequential-highlight';
+import { ProfileFormActions } from '@iconicedu/ui-web/components/sidebar/user-settings/components/profile-form-actions';
 
 const SPECIALTY_OPTIONS = [
   'Scheduling',
@@ -44,12 +45,15 @@ type StaffProfileTabProps = {
   staffProfile: StaffProfileVM;
   isStaffOnboarding?: boolean;
   onSave?: (input: StaffProfileSaveInput) => Promise<void> | void;
+  /** Admin edit: fixed sections, no inner heading and one save button at the end. */
+  embedded?: boolean;
 };
 
 export function StaffProfileTab({
   staffProfile,
   isStaffOnboarding = false,
   onSave,
+  embedded = false,
 }: StaffProfileTabProps) {
   const [department, setDepartment] = React.useState(staffProfile.department ?? '');
   const [jobTitle, setJobTitle] = React.useState(staffProfile.jobTitle ?? '');
@@ -174,20 +178,25 @@ export function StaffProfileTab({
 
   return (
     <div className="space-y-3">
-      <div className="space-y-1">
-        <h3 className="text-base font-semibold">Staff profile</h3>
-        <p className="text-sm text-muted-foreground">Department and role details.</p>
-      </div>
+      {!embedded && (
+        <div className="space-y-1">
+          <h3 className="text-base font-semibold">Staff profile</h3>
+          <p className="text-sm text-muted-foreground">Department and role details.</p>
+        </div>
+      )}
       <UserSettingsTabSection
+        staticSection={embedded}
         title="Department & role"
         subtitle={departmentRoleDescription}
         icon={<Briefcase className="h-5 w-5" />}
         footer={
-          <div className="flex justify-end">
-            <Button onClick={handleSave} disabled={isSaving} className="rounded-full">
-              Save
-            </Button>
-          </div>
+          embedded ? undefined : (
+            <div className="flex justify-end">
+              <Button onClick={handleSave} disabled={isSaving} className="rounded-full">
+                Save
+              </Button>
+            </div>
+          )
         }
       >
         <div className="flex flex-col gap-4">
@@ -240,34 +249,37 @@ export function StaffProfileTab({
         </div>
       </UserSettingsTabSection>
       <UserSettingsTabSection
-        title="Weekly availability"
+        staticSection={embedded}
+        title={embedded ? 'Weekly working hours' : 'Weekly availability'}
         subtitle={availabilitySubtitle}
         icon={<Briefcase className="h-5 w-5" />}
         defaultOpen={isStaffOnboarding}
         footer={
-          <div className="flex flex-col gap-2">
-            <div className="flex justify-end">
-              <div className="relative inline-flex rounded-full">
-                {showAvailabilityBeam ? (
-                  <BorderBeam
-                    size={26}
-                    initialOffset={8}
-                    borderWidth={2}
-                    className="from-transparent via-amber-700 to-transparent"
-                    transition={{ type: 'spring', stiffness: 60, damping: 20 }}
-                  />
-                ) : null}
-                <Button
-                  size="sm"
-                  onClick={handleSave}
-                  disabled={isSaving}
-                  className="relative z-10 rounded-full"
-                >
-                  Save
-                </Button>
+          embedded ? undefined : (
+            <div className="flex flex-col gap-2">
+              <div className="flex justify-end">
+                <div className="relative inline-flex rounded-full">
+                  {showAvailabilityBeam ? (
+                    <BorderBeam
+                      size={26}
+                      initialOffset={8}
+                      borderWidth={2}
+                      className="from-transparent via-amber-700 to-transparent"
+                      transition={{ type: 'spring', stiffness: 60, damping: 20 }}
+                    />
+                  ) : null}
+                  <Button
+                    size="sm"
+                    onClick={handleSave}
+                    disabled={isSaving}
+                    className="relative z-10 rounded-full"
+                  >
+                    Save
+                  </Button>
+                </div>
               </div>
             </div>
-          </div>
+          )
         }
         showSeparator={false}
       >
@@ -276,6 +288,14 @@ export function StaffProfileTab({
           <p className="mt-2 text-xs text-destructive">{errorMessage}</p>
         ) : null}
       </UserSettingsTabSection>
+      {embedded && (
+        <ProfileFormActions
+          onSave={handleSave}
+          saving={isSaving}
+          saveDisabled={!onSave}
+          saveLabel="Save staff profile"
+        />
+      )}
     </div>
   );
 }

@@ -4,7 +4,8 @@ import * as React from 'react';
 import { MapPin } from 'lucide-react';
 import { reportObservedError } from '@iconicedu/utils';
 
-import { Country, State } from 'country-state-city';
+import { State } from 'country-state-city';
+import { getProfileCountryOptions } from './profile-country-options';
 import type { UserProfileVM } from '@iconicedu/shared-types';
 import { Button } from '@iconicedu/ui-web/ui/button';
 import { Input } from '@iconicedu/ui-web/ui/input';
@@ -75,11 +76,7 @@ export function LocationTab({
   const postalInputRef = React.useRef<HTMLInputElement | null>(null);
   const countryFieldRef = React.useRef<HTMLDivElement | null>(null);
 
-  const countries = React.useMemo(() => {
-    return Country.getAllCountries()
-      .slice()
-      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
-  }, []);
+  const countries = React.useMemo(getProfileCountryOptions, []);
   const [countryValue, setCountryValue] = React.useState(() => {
     if (location?.countryCode) {
       return location.countryCode;

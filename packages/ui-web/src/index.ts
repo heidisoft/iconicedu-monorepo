@@ -1,4 +1,19 @@
 export * from '@iconicedu/ui-web/components/sidebar/sidebar-left';
+export {
+  EducatorProfileTab,
+  type EducatorProfileFields,
+} from '@iconicedu/ui-web/components/sidebar/user-settings/educator-profile-tab';
+export { EducatorAvailabilityTab } from '@iconicedu/ui-web/components/sidebar/user-settings/educator-availability-tab';
+export { StaffProfileTab } from '@iconicedu/ui-web/components/sidebar/user-settings/staff-profile-tab';
+export * from '@iconicedu/ui-web/components/sidebar/user-settings/profile-country-options';
+export {
+  BIRTH_YEAR_OPTIONS,
+  COMMUNICATION_STYLE_OPTIONS,
+  MOTIVATION_STYLE_OPTIONS,
+  INTEREST_OPTIONS,
+  STRENGTH_OPTIONS,
+  LEARNING_PREFERENCES_OPTIONS,
+} from '@iconicedu/ui-web/components/sidebar/user-settings/student-profile-tab';
 export * from '@iconicedu/ui-web/components/login-form';
 export * from '@iconicedu/ui-web/components/sidebar/nav-learning-spaces';
 export * from '@iconicedu/ui-web/components/sidebar/nav-secondary';

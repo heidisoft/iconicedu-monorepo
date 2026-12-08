@@ -7,13 +7,14 @@ import {
 } from '@iconicedu/web/lib/admin/require-admin-org-context';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
-
-const PAGE_SIZE = 10;
+import { USERS_PAGE_SIZE as PAGE_SIZE } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/users-table.utils';
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const orgSlug = url.searchParams.get('orgSlug')?.trim() ?? '';
-  const page = Math.max(1, Number(url.searchParams.get('page') ?? 1));
+  const requestedPage = Number(url.searchParams.get('page') ?? 1);
+  const page =
+    Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
   const search = url.searchParams.get('search')?.trim() ?? '';
   const status = url.searchParams.get('status') ?? 'all';
   const role = url.searchParams.get('role') ?? 'all';
@@ -46,7 +47,7 @@ export async function GET(request: Request) {
       );
     }
 
-    const { rows, total, pageCount } = await getAdminUserRowsPaginated(org.id, {
+    const { rows, total, pageCount } = await getAdminUserRowsPaginated(authContext, {
       page,
       pageSize: PAGE_SIZE,
       search,

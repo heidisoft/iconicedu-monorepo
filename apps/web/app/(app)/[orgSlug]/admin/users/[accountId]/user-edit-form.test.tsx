@@ -1,0 +1,320 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  EDUCATOR_PRIYA_PROFILE,
+  STAFF_SUPPORT_PROFILE,
+} from '@iconicedu/web/lib/data/profiles';
+
+import {
+  UserEditForm,
+  type UserEditInitialData,
+} from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/[accountId]/user-edit-form';
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+}));
+
+const apiPut = vi.hoisted(() => vi.fn());
+vi.mock('@iconicedu/web/lib/api/http-client', () => ({
+  createApiClient: () => ({ put: apiPut }),
+}));
+vi.mock('@iconicedu/web/lib/supabase/client', () => ({
+  createSupabaseBrowserClient: () => ({}),
+}));
+
+const staffProfile =
+  STAFF_SUPPORT_PROFILE.kind === 'staff' ? STAFF_SUPPORT_PROFILE : undefined;
+
+const initialData: UserEditInitialData = {
+  accountId: 'account-1',
+  profileId: 'profile-1',
+  orgId: 'org-1',
+  kind: 'educator',
+  email: 'tutor@example.com',
+  displayName: 'Alex Tutor',
+  firstName: 'Alex',
+  lastName: 'Tutor',
+  bio: 'Tutor bio',
+  primaryRole: 'educator',
+  roleStatus: 'active',
+  timezone: 'America/New_York',
+  countryName: 'United States',
+  phoneE164: '+14155550123',
+  whatsappE164: '',
+  locale: 'en-US',
+  languagesSpoken: ['en'],
+  themeKey: '',
+  city: 'Boston',
+  region: 'Massachusetts',
+  postalCode: '02108',
+  birthYear: null,
+  schoolName: '',
+  schoolYear: '',
+  interests: [],
+  strengths: [],
+  learningPreferences: [],
+  confidenceLevel: '',
+  guardianNames: [],
+  linkedChildNames: [],
+};
+
+describe('UserEditForm', () => {
+  const openTab = (name: string) =>
+    fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0, ctrlKey: false });
+
+  it('includes the tutor self-service profile and availability editors', () => {
+    const tutor = EDUCATOR_PRIYA_PROFILE;
+    if (tutor.kind !== 'educator') throw new Error('Expected educator fixture');
+    render(
+      <UserEditForm orgSlug="i" initialData={{ ...initialData, tutorProfile: tutor }} />,
+    );
+    openTab('Tutor profile');
+    expect(screen.getByRole('heading', { name: 'Tutor profile' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Educator profile' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Teaching focus, credentials, and specialties.'),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Teaching overview' }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Headline')).toBeVisible();
+    expect(screen.getByLabelText('Education')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Save tutor profile' })).toBeVisible();
+    openTab('Availability');
+    expect(
+      screen.getByRole('heading', { name: 'Teaching availability' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Class types and weekly hours' }),
+    ).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Weekly schedule' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Save availability' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Save changes' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows the student school and learning details', () => {
+    render(
+      <UserEditForm
+        orgSlug="i"
+        initialData={{
+          ...initialData,
+          kind: 'child',
+          schoolName: 'Example School',
+          schoolYear: '2025–2026',
+          guardianNames: ['Example Guardian'],
+          motivationStyles: ['Goal-oriented'],
+          communicationStyles: ['Direct'],
+        }}
+      />,
+    );
+    openTab('School');
+    expect(screen.getByRole('heading', { name: 'School and grade' })).toBeInTheDocument();
+    expect(screen.getByLabelText('School name')).toHaveValue('Example School');
+    expect(screen.getByLabelText('Academic year')).toHaveValue('2025–2026');
+    expect(screen.getByRole('combobox', { name: 'Grade level' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('combobox', { name: 'Confidence level' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText('Example Guardian')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('School name'), {
+      target: { value: 'Draft School' },
+    });
+    openTab('Learning');
+    expect(
+      screen.getByRole('combobox', { name: 'Confidence level' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText('School name')).not.toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Goal-oriented' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Direct' })).toBeChecked();
+    openTab('School');
+    expect(screen.getByLabelText('School name')).toHaveValue('Draft School');
+    expect(screen.getByRole('combobox', { name: 'Birth year' })).toBeInTheDocument();
+    openTab('Family');
+    expect(screen.getByText('Example Guardian')).toBeInTheDocument();
+  });
+
+  it('groups and displays common fields', () => {
+    render(<UserEditForm orgSlug="i" initialData={initialData} />);
+
+    expect(
+      screen.getByRole('tab', { name: 'Account', selected: true }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Phone')).toHaveValue('+14155550123');
+    expect(screen.getByLabelText('WhatsApp')).toHaveValue('');
+    openTab('Preferences');
+    expect(screen.getByRole('combobox', { name: 'Timezone' })).toHaveTextContent(
+      'America/New_York',
+    );
+    expect(screen.getByRole('combobox', { name: 'Locale' })).toHaveTextContent(
+      'English (United States)',
+    );
+    expect(screen.getByRole('checkbox', { name: 'English' })).toBeChecked();
+    expect(screen.getByRole('combobox', { name: 'Accent colour' })).toHaveTextContent(
+      'Default',
+    );
+    openTab('Location');
+    expect(screen.getByRole('combobox', { name: 'Country' })).toHaveTextContent(
+      'United States',
+    );
+    expect(screen.getByLabelText('State / region')).toHaveValue('Massachusetts');
+    expect(screen.getByLabelText('City')).toHaveValue('Boston');
+    expect(screen.getByLabelText('Postal code')).toHaveValue('02108');
+    openTab('Profile');
+    expect(screen.getByLabelText('Bio')).toHaveValue('Tutor bio');
+  });
+
+  it.each([
+    { kind: 'guardian', tabs: ['Family'], field: 'Linked children' },
+    { kind: 'staff', tabs: ['Staff profile'], field: 'Staff profile' },
+    { kind: 'child', tabs: ['School', 'Learning', 'Family'], field: 'School and grade' },
+    { kind: 'system', tabs: [], field: null },
+    { kind: null, tabs: [], field: null },
+  ])('uses the same shared tabs for profile kind $kind', ({ kind, tabs, field }) => {
+    render(
+      <UserEditForm orgSlug="i" initialData={{ ...initialData, kind, staffProfile }} />,
+    );
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'Account',
+      'Profile',
+      'Preferences',
+      'Location',
+      ...tabs,
+    ]);
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeVisible();
+    if (field) {
+      openTab(tabs[0]);
+      expect(screen.getByRole('heading', { name: field })).toBeVisible();
+    }
+  });
+
+  it('shows the staff profile with working hours and saves it through the API', async () => {
+    apiPut.mockReset().mockResolvedValue({ success: true });
+    render(
+      <UserEditForm
+        orgSlug="i"
+        initialData={{ ...initialData, kind: 'staff', staffProfile }}
+        initialTab="staff"
+      />,
+    );
+    expect(screen.getByRole('heading', { name: 'Weekly working hours' })).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: 'Save changes' }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save staff profile' }));
+
+    await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(1));
+    const [path, body] = apiPut.mock.calls[0];
+    expect(path).toBe('/admin/users/org-1/profiles/profile-1/details');
+    expect(body).toMatchObject({ kind: 'staff' });
+    expect(body).toHaveProperty('weeklyAvailability');
+  });
+
+  it('hides the staff tab when the staff profile has not been created', () => {
+    render(<UserEditForm orgSlug="i" initialData={{ ...initialData, kind: 'staff' }} />);
+    expect(screen.queryByRole('tab', { name: 'Staff profile' })).not.toBeInTheDocument();
+  });
+
+  describe('unsaved changes', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('marks edited tabs, enables saving and discards back to saved values', () => {
+      render(<UserEditForm orgSlug="i" initialData={initialData} />);
+      const save = screen.getByRole('button', { name: 'Save changes' });
+      expect(save).toBeDisabled();
+      expect(screen.getByText('All changes saved')).toBeInTheDocument();
+
+      openTab('Profile');
+      fireEvent.change(screen.getByLabelText('First name'), {
+        target: { value: 'Alexandra' },
+      });
+      expect(screen.getByText('Unsaved changes in Profile')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+      expect(screen.getByLabelText('First name')).toHaveValue('Alex');
+      expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    });
+
+    it('saves student details through the API and skips the account endpoint', async () => {
+      apiPut.mockReset().mockResolvedValue({ success: true });
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
+      render(
+        <UserEditForm orgSlug="i" initialData={{ ...initialData, kind: 'child' }} />,
+      );
+      openTab('School');
+      fireEvent.change(screen.getByLabelText('School name'), {
+        target: { value: 'New School' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+      await waitFor(() =>
+        expect(screen.getByText('All changes saved')).toBeInTheDocument(),
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(apiPut).toHaveBeenCalledTimes(1);
+      const [path, body] = apiPut.mock.calls[0];
+      expect(path).toBe('/admin/users/org-1/profiles/profile-1/details');
+      expect(body).toMatchObject({ kind: 'child', schoolName: 'New School' });
+    });
+
+    it('sends preference and address changes to the account endpoint only', async () => {
+      apiPut.mockReset();
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ success: true }),
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      render(
+        <UserEditForm orgSlug="i" initialData={initialData} initialTab="location" />,
+      );
+      fireEvent.change(screen.getByLabelText('City'), { target: { value: 'Cambridge' } });
+      openTab('Preferences');
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Spanish' }));
+      expect(
+        screen.getByText('Unsaved changes in Preferences, Location'),
+      ).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+      await waitFor(() =>
+        expect(screen.getByText('All changes saved')).toBeInTheDocument(),
+      );
+      expect(apiPut).not.toHaveBeenCalled();
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe('/api/admin/users/update-user');
+      expect(JSON.parse(init.body)).toMatchObject({
+        city: 'Cambridge',
+        languagesSpoken: ['en', 'es'],
+        phoneE164: '+14155550123',
+      });
+    });
+
+    it('rejects phone numbers that are not in international format', () => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
+      render(<UserEditForm orgSlug="i" initialData={initialData} />);
+      fireEvent.change(screen.getByLabelText('Phone'), { target: { value: '555-0123' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
+  it('opens the tab named in the URL and ignores tabs the role does not have', () => {
+    const { unmount } = render(
+      <UserEditForm orgSlug="i" initialData={initialData} initialTab="location" />,
+    );
+    expect(
+      screen.getByRole('tab', { name: 'Location', selected: true }),
+    ).toBeInTheDocument();
+    unmount();
+    render(<UserEditForm orgSlug="i" initialData={initialData} initialTab="school" />);
+    expect(
+      screen.getByRole('tab', { name: 'Account', selected: true }),
+    ).toBeInTheDocument();
+  });
+});

@@ -14,6 +14,7 @@ import { Input } from '@iconicedu/ui-web/ui/input';
 import { Textarea } from '@iconicedu/ui-web/ui/textarea';
 import { Label } from '@iconicedu/ui-web/ui/label';
 import { UserSettingsTabSection } from '@iconicedu/ui-web/components/sidebar/user-settings/components/user-settings-tab-section';
+import { ProfileFormActions } from './components/profile-form-actions';
 import { BorderBeam } from '@iconicedu/ui-web/ui/border-beam';
 import { useSequentialHighlight } from '@iconicedu/ui-web/components/sidebar/user-settings/hooks/use-sequential-highlight';
 import {
@@ -60,12 +61,29 @@ const isValidGradeLevel = (value?: GradeLevel | null): value is GradeLevel =>
 const sanitizeGrades = (grades?: GradeLevel[] | null): GradeLevel[] =>
   (grades ?? []).filter(isValidGradeLevel);
 
+export type EducatorProfileFields = Pick<
+  EducatorProfileVM,
+  | 'ids'
+  | 'location'
+  | 'headline'
+  | 'subjects'
+  | 'gradesSupported'
+  | 'featuredVideoIntroUrl'
+  | 'education'
+  | 'experienceYears'
+  | 'certifications'
+  | 'ageGroupsComfortableWith'
+  | 'curriculumTags'
+>;
+
 type EducatorProfileTabProps = {
-  educatorProfile: EducatorProfileVM;
+  educatorProfile: EducatorProfileFields;
   subjectOptions?: string[];
   fallbackCountryCode?: string | null;
   onSave?: (input: EducatorProfileSaveInput) => Promise<void> | void;
   isEducatorOnboarding?: boolean;
+  embedded?: boolean;
+  onCancel?: () => void;
 };
 
 export function EducatorProfileTab({
@@ -74,6 +92,8 @@ export function EducatorProfileTab({
   fallbackCountryCode,
   onSave,
   isEducatorOnboarding = false,
+  embedded = false,
+  onCancel,
 }: EducatorProfileTabProps) {
   const educatorCountryCode = React.useMemo<CountryCode>(
     () =>
@@ -262,16 +282,17 @@ export function EducatorProfileTab({
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {!embedded && (
         <div className="space-y-1">
           <h3 className="text-base font-semibold">Educator profile</h3>
           <p className="text-sm text-muted-foreground">
             Teaching focus, credentials, and specialties.
           </p>
         </div>
-      </div>
+      )}
       <UserSettingsTabSection
-        title="Basic info"
+        staticSection={embedded}
+        title={embedded ? 'Teaching overview' : 'Basic info'}
         subtitle={
           selectedSubjects.length || selectedGradeLabels.length
             ? [
@@ -460,6 +481,7 @@ export function EducatorProfileTab({
         </div>
       </UserSettingsTabSection>
       <UserSettingsTabSection
+        staticSection={embedded}
         title="Expertise & background"
         subtitle={
           experienceValue
@@ -518,6 +540,7 @@ export function EducatorProfileTab({
         </div>
       </UserSettingsTabSection>
       <UserSettingsTabSection
+        staticSection={embedded}
         title="Teaching preferences"
         subtitle={
           [
@@ -646,6 +669,15 @@ export function EducatorProfileTab({
           <p className="text-xs text-destructive">{errorMessage}</p>
         </div>
       ) : null}
+      {embedded && (
+        <ProfileFormActions
+          onCancel={onCancel}
+          onSave={handleSave}
+          saving={isSaving}
+          saveDisabled={!onSave || !selectedSubjects.length || !selectedGrades.length}
+          saveLabel="Save tutor profile"
+        />
+      )}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { ReferralsModule } from '@iconicedu/api/modules/referrals/referrals.modu
 import { WhiteboardsModule } from './modules/whiteboards/whiteboards.module';
 import { Module } from '@nestjs/common';
 import { AdminToolsModule } from '@iconicedu/api/modules/admin-tools/admin-tools.module';
+import { AdminUsersModule } from '@iconicedu/api/modules/admin-users/admin-users.module';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
 import { PrismaModule } from '@iconicedu/api/prisma/prisma.module';
@@ -46,6 +47,7 @@ import { RequestLoggingInterceptor } from '@iconicedu/api/observability/request-
     AnalyticsModule,
     AuthModule,
     AdminToolsModule,
+    AdminUsersModule,
     ChannelsModule,
     LiveSessionsModule,
     MessagesModule,

@@ -129,6 +129,16 @@ describe('POST /api/admin/users/update-user', () => {
           displayName: 'New Name',
           firstName: 'New',
           lastName: 'Name',
+          bio: 'Math tutor and mentor',
+          timezone: ' America/New_York ',
+          countryName: ' United States ',
+          phoneE164: '+14155550123',
+          locale: 'en-US',
+          languagesSpoken: ['en', 'si', 'en'],
+          themeKey: 'teal',
+          city: ' Colombo ',
+          region: '',
+          postalCode: '00100',
         }),
       }),
     );
@@ -139,6 +149,9 @@ describe('POST /api/admin/users/update-user', () => {
       email: 'iconicedudev+new@gmail.com',
       primary_role: null,
       role_status: 'unassigned',
+      phone_e164: '+14155550123',
+      phone_verified: false,
+      phone_verified_at: null,
     });
     expect(updateUserById).toHaveBeenCalledWith('auth-1', {
       email: 'iconicedudev+new@gmail.com',
@@ -147,7 +160,38 @@ describe('POST /api/admin/users/update-user', () => {
       display_name: 'New Name',
       first_name: 'New',
       last_name: 'Name',
+      bio: 'Math tutor and mentor',
+      timezone: 'America/New_York',
+      country_name: 'United States',
+      locale: 'en-US',
+      languages_spoken: ['en', 'si'],
+      ui_theme_key: 'teal',
+      city: 'Colombo',
+      region: null,
+      postal_code: '00100',
     });
+  });
+
+  it.each([
+    [{ phoneE164: '0771234567' }, 'Phone numbers must be in international format'],
+    [{ whatsappE164: '+1' }, 'Phone numbers must be in international format'],
+    [{ themeKey: 'neon' }, 'Unknown accent color'],
+    [{ languagesSpoken: 'en' }, 'Invalid languages'],
+    [{ city: 42 }, 'Invalid profile details'],
+  ])('rejects invalid extended field %j', async (fields, message) => {
+    const response = await POST(
+      new Request(`${APP_URL}/api/admin/users/update-user`, {
+        method: 'POST',
+        body: JSON.stringify({
+          accountId: 'account-1',
+          email: 'iconicedudev+user@gmail.com',
+          ...fields,
+        }),
+      }),
+    );
+    expect(response.status).toBe(400);
+    expect((await response.json()).message).toContain(message);
+    expect(getFamilyInviteAdminClient).not.toHaveBeenCalled();
   });
 
   it('upserts role when role is approved as active', async () => {
