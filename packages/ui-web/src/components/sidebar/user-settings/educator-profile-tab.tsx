@@ -14,7 +14,7 @@ import { Input } from '@iconicedu/ui-web/ui/input';
 import { Textarea } from '@iconicedu/ui-web/ui/textarea';
 import { Label } from '@iconicedu/ui-web/ui/label';
 import { UserSettingsTabSection } from '@iconicedu/ui-web/components/sidebar/user-settings/components/user-settings-tab-section';
-import { ProfileFormActions } from './components/profile-form-actions';
+import { ProfileSaveBar, useProfileDraft } from './components/profile-save-bar';
 import { BorderBeam } from '@iconicedu/ui-web/ui/border-beam';
 import { useSequentialHighlight } from '@iconicedu/ui-web/components/sidebar/user-settings/hooks/use-sequential-highlight';
 import {
@@ -83,7 +83,6 @@ type EducatorProfileTabProps = {
   onSave?: (input: EducatorProfileSaveInput) => Promise<void> | void;
   isEducatorOnboarding?: boolean;
   embedded?: boolean;
-  onCancel?: () => void;
 };
 
 export function EducatorProfileTab({
@@ -93,7 +92,6 @@ export function EducatorProfileTab({
   onSave,
   isEducatorOnboarding = false,
   embedded = false,
-  onCancel,
 }: EducatorProfileTabProps) {
   const educatorCountryCode = React.useMemo<CountryCode>(
     () =>
@@ -180,19 +178,45 @@ export function EducatorProfileTab({
     [isBasicInfoComplete, isEducatorOnboarding],
   );
 
-  React.useEffect(() => {
-    setHeadlineValue(educatorProfile.headline ?? '');
-    setSelectedSubjects(educatorProfile.subjects ?? []);
-    setSelectedGrades(sanitizeGrades(educatorProfile.gradesSupported));
-    setVideoValue(educatorProfile.featuredVideoIntroUrl ?? '');
-    setExperienceValue(educatorProfile.experienceYears?.toString() ?? '');
-    setEducationValue(educatorProfile.education ?? '');
-    setCertificationsValue(
-      listToString(educatorProfile.certifications?.map((cert) => cert.name)),
-    );
-    setSelectedAgeGroups(educatorProfile.ageGroupsComfortableWith ?? []);
-    setSelectedCurriculumTags(educatorProfile.curriculumTags ?? []);
-  }, [educatorProfile]);
+  const initialDraft = React.useMemo(
+    () => ({
+      headline: educatorProfile.headline ?? '',
+      subjects: educatorProfile.subjects ?? [],
+      grades: sanitizeGrades(educatorProfile.gradesSupported),
+      video: educatorProfile.featuredVideoIntroUrl ?? '',
+      experience: educatorProfile.experienceYears?.toString() ?? '',
+      education: educatorProfile.education ?? '',
+      certifications: listToString(
+        educatorProfile.certifications?.map((cert) => cert.name),
+      ),
+      ageGroups: educatorProfile.ageGroupsComfortableWith ?? [],
+      curriculumTags: educatorProfile.curriculumTags ?? [],
+    }),
+    [educatorProfile],
+  );
+  const draft = {
+    headline: headlineValue,
+    subjects: selectedSubjects,
+    grades: selectedGrades,
+    video: videoValue,
+    experience: experienceValue,
+    education: educationValue,
+    certifications: certificationsValue,
+    ageGroups: selectedAgeGroups,
+    curriculumTags: selectedCurriculumTags,
+  };
+  const { dirty, markSaved, discard } = useProfileDraft(initialDraft, draft, (next) => {
+    setHeadlineValue(next.headline);
+    setSelectedSubjects(next.subjects);
+    setSelectedGrades(next.grades);
+    setVideoValue(next.video);
+    setExperienceValue(next.experience);
+    setEducationValue(next.education);
+    setCertificationsValue(next.certifications);
+    setSelectedAgeGroups(next.ageGroups);
+    setSelectedCurriculumTags(next.curriculumTags);
+    setErrorMessage(null);
+  });
 
   const selectedGradeLabels = React.useMemo(
     () => selectedGrades.map((grade) => gradeLabel(grade, educatorCountryCode)),
@@ -256,6 +280,17 @@ export function EducatorProfileTab({
         ageGroups: selectedAgeGroups,
         curriculumTags: selectedCurriculumTags,
       });
+      markSaved({
+        headline: headlineValue,
+        subjects: selectedSubjects,
+        grades: selectedGrades,
+        video: videoValue,
+        experience: experienceValue,
+        education: educationValue,
+        certifications: certificationsValue,
+        ageGroups: selectedAgeGroups,
+        curriculumTags: selectedCurriculumTags,
+      });
     } catch (error) {
       setErrorMessage(
         error instanceof Error ? error.message : 'Unable to save educator profile.',
@@ -278,6 +313,7 @@ export function EducatorProfileTab({
     onSave,
     selectedSubjects,
     selectedGrades,
+    markSaved,
   ]);
 
   return (
@@ -670,12 +706,12 @@ export function EducatorProfileTab({
         </div>
       ) : null}
       {embedded && (
-        <ProfileFormActions
-          onCancel={onCancel}
+        <ProfileSaveBar
+          dirty={dirty}
           onSave={handleSave}
+          onDiscard={discard}
           saving={isSaving}
           saveDisabled={!onSave || !selectedSubjects.length || !selectedGrades.length}
-          saveLabel="Save tutor profile"
         />
       )}
     </div>

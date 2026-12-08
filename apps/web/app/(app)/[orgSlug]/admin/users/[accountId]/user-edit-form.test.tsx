@@ -81,7 +81,16 @@ describe('UserEditForm', () => {
     ).toBeInTheDocument();
     expect(screen.getByLabelText('Headline')).toBeVisible();
     expect(screen.getByLabelText('Education')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Save tutor profile' })).toBeVisible();
+    // Same save bar as the other sections: one Save, disabled until something changes.
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    const headline = screen.getByLabelText('Headline');
+    const savedHeadline = (headline as HTMLInputElement).value;
+    fireEvent.change(headline, { target: { value: 'New headline' } });
+    expect(screen.getByText('Unsaved changes')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(screen.getByLabelText('Headline')).toHaveValue(savedHeadline);
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
     openTab('Availability');
     expect(
       screen.getByRole('heading', { name: 'Teaching availability' }),
@@ -90,11 +99,8 @@ describe('UserEditForm', () => {
       screen.getByRole('heading', { name: 'Class types and weekly hours' }),
     ).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Weekly schedule' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Save availability' })).toBeVisible();
+    expect(screen.getAllByRole('button', { name: 'Save changes' })).toHaveLength(1);
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: 'Save changes' }),
-    ).not.toBeInTheDocument();
   });
 
   it('shows the student school and learning details', () => {
@@ -202,15 +208,18 @@ describe('UserEditForm', () => {
       />,
     );
     expect(screen.getByRole('heading', { name: 'Weekly working hours' })).toBeVisible();
-    expect(
-      screen.queryByRole('button', { name: 'Save changes' }),
-    ).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Save staff profile' }));
+    expect(screen.getAllByRole('button', { name: 'Save changes' })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Department'), {
+      target: { value: 'Operations' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
     await waitFor(() => expect(apiPut).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByText('All changes saved')).toBeVisible());
     const [path, body] = apiPut.mock.calls[0];
     expect(path).toBe('/admin/users/org-1/profiles/profile-1/details');
-    expect(body).toMatchObject({ kind: 'staff' });
+    expect(body).toMatchObject({ kind: 'staff', department: 'Operations' });
     expect(body).toHaveProperty('weeklyAvailability');
   });
 

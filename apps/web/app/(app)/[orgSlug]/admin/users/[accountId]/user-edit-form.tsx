@@ -27,6 +27,7 @@ import {
   getProfileCountryOptions,
   Input,
   Label,
+  ProfileSaveBar,
   Select,
   SelectContent,
   SelectItem,
@@ -1376,49 +1377,13 @@ export function UserEditForm({
           )}
 
           {SAVE_BAR_TABS.has(activeTab) && (
-            <div
-              className={cn(
-                'sticky bottom-4 z-10 mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card/95 px-4 py-3 backdrop-blur transition-colors',
-                dirty.length
-                  ? 'border-warning/40 shadow-lg shadow-black/5'
-                  : 'border-border/60 dark:border-white/10',
-              )}
-            >
-              <p
-                className="flex items-center gap-2 text-sm text-muted-foreground"
-                aria-live="polite"
-              >
-                <span
-                  aria-hidden
-                  className={cn(
-                    'h-2 w-2 shrink-0 rounded-full',
-                    dirty.length ? 'bg-warning' : 'bg-success',
-                  )}
-                />
-                {dirtyTabLabels.length
-                  ? `Unsaved changes in ${dirtyTabLabels.join(', ')}`
-                  : 'All changes saved'}
-              </p>
-              <div className="flex gap-2">
-                {dirty.length > 0 && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    disabled={saving}
-                    onClick={() => setValues(baseline)}
-                  >
-                    Discard
-                  </Button>
-                )}
-                <Button
-                  type="button"
-                  onClick={handleSave}
-                  disabled={saving || !dirty.length}
-                >
-                  {saving ? 'Saving…' : 'Save changes'}
-                </Button>
-              </div>
-            </div>
+            <ProfileSaveBar
+              dirty={dirty.length > 0}
+              dirtyMessage={`Unsaved changes in ${dirtyTabLabels.join(', ')}`}
+              onSave={handleSave}
+              onDiscard={() => setValues(baseline)}
+              saving={saving}
+            />
           )}
         </div>
       </div>

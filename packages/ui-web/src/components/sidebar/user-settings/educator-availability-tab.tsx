@@ -9,7 +9,7 @@ import { Input } from '@iconicedu/ui-web/ui/input';
 import { Slider } from '@iconicedu/ui-web/ui/slider';
 import { Label } from '@iconicedu/ui-web/ui/label';
 import { UserSettingsTabSection } from '@iconicedu/ui-web/components/sidebar/user-settings/components/user-settings-tab-section';
-import { ProfileFormActions } from './components/profile-form-actions';
+import { ProfileSaveBar, useProfileDraft } from './components/profile-save-bar';
 import { cn } from '@iconicedu/ui-web/lib/utils';
 import { AvailabilityScheduler } from '@iconicedu/ui-web/components/shared/availability-scheduler';
 import {
@@ -77,7 +77,6 @@ type EducatorAvailabilityTabProps = {
   onSave?: (input: EducatorAvailabilityInput) => Promise<void> | void;
   isEducatorAvailabilityOnboarding?: boolean;
   embedded?: boolean;
-  onCancel?: () => void;
 };
 
 export function EducatorAvailabilityTab({
@@ -87,7 +86,6 @@ export function EducatorAvailabilityTab({
   onSave,
   isEducatorAvailabilityOnboarding = false,
   embedded = false,
-  onCancel,
 }: EducatorAvailabilityTabProps) {
   const normalizeClassTypes = React.useCallback(
     (values?: EducatorAvailabilityVM['classTypes']): ClassTypeValue[] => {
@@ -123,16 +121,28 @@ export function EducatorAvailabilityTab({
   const isTeachingPreferencesDisabled =
     isEducatorAvailabilityOnboarding && !hasAvailability;
 
-  React.useEffect(() => {
-    setSelectedClassTypes(normalizeClassTypes(initialClassTypes));
-    setWeeklyCommitment(initialWeeklyCommitment ?? 10);
-    setAvailability(initialAvailability ?? EMPTY_DAY_AVAILABILITY);
-  }, [
-    initialAvailability,
-    initialClassTypes,
-    initialWeeklyCommitment,
-    normalizeClassTypes,
-  ]);
+  const initialDraft = React.useMemo(
+    () => ({
+      classTypes: normalizeClassTypes(initialClassTypes),
+      weeklyCommitment: initialWeeklyCommitment ?? 10,
+      availability: initialAvailability ?? EMPTY_DAY_AVAILABILITY,
+    }),
+    [
+      initialAvailability,
+      initialClassTypes,
+      initialWeeklyCommitment,
+      normalizeClassTypes,
+    ],
+  );
+  const { dirty, markSaved, discard } = useProfileDraft(
+    initialDraft,
+    { classTypes: selectedClassTypes, weeklyCommitment, availability },
+    (next) => {
+      setSelectedClassTypes(next.classTypes);
+      setWeeklyCommitment(next.weeklyCommitment);
+      setAvailability(next.availability);
+    },
+  );
 
   const toggleClassType = React.useCallback((value: ClassTypeValue) => {
     setSelectedClassTypes((prev) =>
@@ -151,10 +161,11 @@ export function EducatorAvailabilityTab({
         weeklyCommitment,
         availability,
       });
+      markSaved({ classTypes: selectedClassTypes, weeklyCommitment, availability });
     } finally {
       setIsSaving(false);
     }
-  }, [availability, onSave, selectedClassTypes, weeklyCommitment]);
+  }, [availability, markSaved, onSave, selectedClassTypes, weeklyCommitment]);
 
   const handleWeeklyChange = React.useCallback((values: number[]) => {
     const nextValue = values[0] ?? 0;
@@ -420,12 +431,12 @@ export function EducatorAvailabilityTab({
         </div>
       </UserSettingsTabSection>
       {embedded && (
-        <ProfileFormActions
-          onCancel={onCancel}
+        <ProfileSaveBar
+          dirty={dirty}
           onSave={handleSave}
+          onDiscard={discard}
           saving={isSaving}
           saveDisabled={!onSave}
-          saveLabel="Save availability"
         />
       )}
     </div>

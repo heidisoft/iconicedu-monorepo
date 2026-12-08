@@ -14,7 +14,10 @@ import { UserSettingsTabSection } from '@iconicedu/ui-web/components/sidebar/use
 import { AvailabilityScheduler } from '@iconicedu/ui-web/components/shared/availability-scheduler';
 import { BorderBeam } from '@iconicedu/ui-web/ui/border-beam';
 import { useSequentialHighlight } from '@iconicedu/ui-web/components/sidebar/user-settings/hooks/use-sequential-highlight';
-import { ProfileFormActions } from '@iconicedu/ui-web/components/sidebar/user-settings/components/profile-form-actions';
+import {
+  ProfileSaveBar,
+  useProfileDraft,
+} from '@iconicedu/ui-web/components/sidebar/user-settings/components/profile-save-bar';
 
 const SPECIALTY_OPTIONS = [
   'Scheduling',
@@ -65,28 +68,22 @@ export function StaffProfileTab({
   );
   const [isSaving, setIsSaving] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
-  const initialDepartmentRef = React.useRef(staffProfile.department ?? '');
-  const initialJobTitleRef = React.useRef(staffProfile.jobTitle ?? '');
-  const initialSpecialtiesRef = React.useRef<string>(
-    JSON.stringify(normalizeSpecialties(staffProfile.specialties)),
+  const initialDraft = React.useMemo(
+    () => ({
+      department: staffProfile.department ?? '',
+      jobTitle: staffProfile.jobTitle ?? '',
+      specialties: normalizeSpecialties(staffProfile.specialties),
+      availability: staffProfile.weeklyAvailability ?? createDefaultAvailability(),
+    }),
+    [staffProfile],
   );
-  const initialAvailabilityRef = React.useRef<string>(
-    JSON.stringify(staffProfile.weeklyAvailability ?? createDefaultAvailability()),
-  );
-
-  React.useEffect(() => {
-    setDepartment(staffProfile.department ?? '');
-    setJobTitle(staffProfile.jobTitle ?? '');
-    initialDepartmentRef.current = staffProfile.department ?? '';
-    initialJobTitleRef.current = staffProfile.jobTitle ?? '';
-    const normalizedSpecialties = normalizeSpecialties(staffProfile.specialties);
-    setSpecialties(normalizedSpecialties);
-    initialSpecialtiesRef.current = JSON.stringify(normalizedSpecialties);
-    const normalizedAvailability =
-      staffProfile.weeklyAvailability ?? createDefaultAvailability();
-    setAvailability(normalizedAvailability);
-    initialAvailabilityRef.current = JSON.stringify(normalizedAvailability);
-  }, [staffProfile]);
+  const draft = { department, jobTitle, specialties, availability };
+  const { dirty, markSaved, discard } = useProfileDraft(initialDraft, draft, (next) => {
+    setDepartment(next.department);
+    setJobTitle(next.jobTitle);
+    setSpecialties(next.specialties);
+    setAvailability(next.availability);
+  });
 
   const departmentRoleDescription = React.useMemo(() => {
     if (!department && !jobTitle) {
@@ -158,6 +155,7 @@ export function StaffProfileTab({
         weeklyAvailability: availability,
         specialties: specialties.length ? specialties : null,
       });
+      markSaved({ department, jobTitle, specialties, availability });
     } catch (error) {
       setErrorMessage(
         error instanceof Error ? error.message : 'Unable to save staff profile.',
@@ -174,6 +172,7 @@ export function StaffProfileTab({
     specialties,
     staffProfile.ids.id,
     staffProfile.ids.orgId,
+    markSaved,
   ]);
 
   return (
@@ -289,11 +288,12 @@ export function StaffProfileTab({
         ) : null}
       </UserSettingsTabSection>
       {embedded && (
-        <ProfileFormActions
+        <ProfileSaveBar
+          dirty={dirty}
           onSave={handleSave}
+          onDiscard={discard}
           saving={isSaving}
           saveDisabled={!onSave}
-          saveLabel="Save staff profile"
         />
       )}
     </div>
