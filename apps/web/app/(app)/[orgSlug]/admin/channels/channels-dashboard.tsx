@@ -1,5 +1,7 @@
 'use client';
 
+import { useAdminListState } from '@iconicedu/web/components/admin/use-admin-list-state';
+
 import * as React from 'react';
 
 import { Check, ChevronLeft, ChevronRight, ChevronsUpDown } from 'lucide-react';
@@ -99,6 +101,13 @@ function createDefaultChannelUiDefaults(): ChannelUiDefaultsVM {
   });
 }
 
+const LIST_DEFAULTS = {
+  search: '',
+  pageIndex: 1,
+  typeFilter: 'all',
+  participantFilter: 'all',
+};
+
 export function ChannelsDashboard({ orgSlug }: ChannelsDashboardProps) {
   // Lazy-load state
   const [rows, setRows] = React.useState<AdminChannelRow[]>([]);
@@ -107,12 +116,17 @@ export function ChannelsDashboard({ orgSlug }: ChannelsDashboardProps) {
   const [loading, setLoading] = React.useState(true);
   const [fetchError, setFetchError] = React.useState<string | null>(null);
 
-  const [search, setSearch] = React.useState('');
-  const [debouncedSearch, setDebouncedSearch] = React.useState('');
-  const [typeFilter, setTypeFilter] = React.useState('all');
-  const [participantFilter, setParticipantFilter] = React.useState('all');
+  const {
+    state: { search, pageIndex, typeFilter, participantFilter },
+    setFilter,
+    setPageIndex,
+    debouncedSearch,
+    ready,
+  } = useAdminListState(`channels:${orgSlug}`, LIST_DEFAULTS);
+  const setSearch = (value: string) => setFilter('search', value);
+  const setTypeFilter = (value: string) => setFilter('typeFilter', value);
+  const setParticipantFilter = (value: string) => setFilter('participantFilter', value);
   const [participantFilterOpen, setParticipantFilterOpen] = React.useState(false);
-  const [pageIndex, setPageIndex] = React.useState(1);
 
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [isCreating, setIsCreating] = React.useState(false);
@@ -135,16 +149,6 @@ export function ChannelsDashboard({ orgSlug }: ChannelsDashboardProps) {
     participants: [],
     capabilities: [],
   });
-
-  // Debounce search
-  React.useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(search), 400);
-    return () => clearTimeout(timer);
-  }, [search]);
-
-  React.useEffect(() => {
-    setPageIndex(1);
-  }, [debouncedSearch, typeFilter, participantFilter]);
 
   const fetchPage = React.useCallback(
     async (page: number) => {
@@ -180,8 +184,8 @@ export function ChannelsDashboard({ orgSlug }: ChannelsDashboardProps) {
   );
 
   React.useEffect(() => {
-    void fetchPage(pageIndex);
-  }, [fetchPage, pageIndex]);
+    if (ready) void fetchPage(pageIndex);
+  }, [ready, fetchPage, pageIndex]);
 
   const loadParticipants = React.useCallback(async () => {
     try {

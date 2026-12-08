@@ -40,6 +40,7 @@ export interface AdminFilterBarProps {
   extraFilters?: React.ReactNode;
   extraActiveCount?: number;
   onClearExtraFilters?: () => void;
+  toolbarAction?: React.ReactNode;
   layout?: 'responsive' | 'grid' | 'toolbar';
   embedded?: boolean;
   filterTitle?: string;
@@ -201,6 +202,7 @@ export function AdminFilterBar({
   extraFilters,
   extraActiveCount = 0,
   onClearExtraFilters,
+  toolbarAction,
   layout = 'responsive',
   embedded = false,
   filterTitle = 'Filters',
@@ -326,6 +328,7 @@ export function AdminFilterBar({
             </PopoverContent>
           </Popover>
         )}
+        {toolbarAction}
       </div>
     );
   }

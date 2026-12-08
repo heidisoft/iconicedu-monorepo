@@ -1,5 +1,7 @@
 'use client';
 
+import { useAdminListState } from '@iconicedu/web/components/admin/use-admin-list-state';
+
 import * as React from 'react';
 import Link from 'next/link';
 
@@ -30,6 +32,13 @@ type LearningSpacesDashboardProps = {
   orgSlug: string;
 };
 
+const LIST_DEFAULTS = {
+  search: '',
+  pageIndex: 1,
+  statusFilter: 'all',
+  participantFilter: 'all',
+};
+
 export function LearningSpacesDashboard({ orgSlug }: LearningSpacesDashboardProps) {
   // Lazy-load state
   const [rows, setRows] = React.useState<AdminLearningSpaceRow[]>([]);
@@ -38,23 +47,18 @@ export function LearningSpacesDashboard({ orgSlug }: LearningSpacesDashboardProp
   const [loading, setLoading] = React.useState(true);
   const [fetchError, setFetchError] = React.useState<string | null>(null);
 
-  const [search, setSearch] = React.useState('');
-  const [debouncedSearch, setDebouncedSearch] = React.useState('');
-  const [statusFilter, setStatusFilter] = React.useState('all');
-  const [participantFilter, setParticipantFilter] = React.useState('all');
+  const {
+    state: { search, pageIndex, statusFilter, participantFilter },
+    setFilter,
+    setPageIndex,
+    debouncedSearch,
+    ready,
+  } = useAdminListState(`classrooms:${orgSlug}`, LIST_DEFAULTS);
+  const setSearch = (value: string) => setFilter('search', value);
+  const setStatusFilter = (value: string) => setFilter('statusFilter', value);
+  const setParticipantFilter = (value: string) => setFilter('participantFilter', value);
   const [participantFilterOpen, setParticipantFilterOpen] = React.useState(false);
-  const [pageIndex, setPageIndex] = React.useState(1);
   const [participantOptions, setParticipantOptions] = React.useState<UserProfileVM[]>([]);
-
-  // Debounce search
-  React.useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(search), 400);
-    return () => clearTimeout(timer);
-  }, [search]);
-
-  React.useEffect(() => {
-    setPageIndex(1);
-  }, [debouncedSearch, statusFilter, participantFilter]);
 
   const fetchPage = React.useCallback(
     async (page: number) => {
@@ -90,8 +94,8 @@ export function LearningSpacesDashboard({ orgSlug }: LearningSpacesDashboardProp
   );
 
   React.useEffect(() => {
-    void fetchPage(pageIndex);
-  }, [fetchPage, pageIndex]);
+    if (ready) void fetchPage(pageIndex);
+  }, [ready, fetchPage, pageIndex]);
 
   const loadParticipants = React.useCallback(async () => {
     try {

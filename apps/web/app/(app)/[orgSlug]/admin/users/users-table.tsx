@@ -1,5 +1,7 @@
 'use client';
 
+import { useAdminListState } from '@iconicedu/web/components/admin/use-admin-list-state';
+
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -186,6 +188,14 @@ function getUserDisplayName(row: AdminUserRow): string {
   return row.displayName?.trim() || row.email || 'Unnamed';
 }
 
+const LIST_DEFAULTS = {
+  search: '',
+  pageIndex: 1,
+  statusFilter: 'all',
+  roleFilter: 'all',
+  sortBy: 'recently_active' as SortBy,
+};
+
 export function UsersTable({ orgSlug, initialPage }: UsersTableProps) {
   const router = useRouter();
   const [confirmDeleteUser, setConfirmDeleteUser] = React.useState<UserRow | null>(null);
@@ -211,23 +221,18 @@ export function UsersTable({ orgSlug, initialPage }: UsersTableProps) {
   const [loading, setLoading] = React.useState(!initialPage);
   const [fetchError, setFetchError] = React.useState<string | null>(null);
 
-  const [search, setSearch] = React.useState('');
-  const [debouncedSearch, setDebouncedSearch] = React.useState('');
-  const [statusFilter, setStatusFilter] = React.useState<'all' | string>('all');
-  const [roleFilter, setRoleFilter] = React.useState('all');
-  const [sortBy, setSortBy] = React.useState<SortBy>('recently_active');
-  const [pageIndex, setPageIndex] = React.useState(1);
-
-  // Debounce search input
-  React.useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(search), 400);
-    return () => clearTimeout(timer);
-  }, [search]);
-
-  // Reset to page 1 when filters change
-  React.useEffect(() => {
-    setPageIndex(1);
-  }, [debouncedSearch, statusFilter, roleFilter, sortBy]);
+  const {
+    state: { search, pageIndex, statusFilter, roleFilter, sortBy },
+    setFilter,
+    setPageIndex,
+    resetFilters,
+    debouncedSearch,
+    ready,
+  } = useAdminListState(`users:${orgSlug}`, LIST_DEFAULTS);
+  const setSearch = (value: string) => setFilter('search', value);
+  const setStatusFilter = (value: string) => setFilter('statusFilter', value);
+  const setRoleFilter = (value: string) => setFilter('roleFilter', value);
+  const setSortBy = (value: SortBy) => setFilter('sortBy', value);
 
   // The query whose rows are on screen; the server-rendered page counts as loaded.
   const loadedKeyRef = React.useRef<string | null>(
@@ -265,6 +270,7 @@ export function UsersTable({ orgSlug, initialPage }: UsersTableProps) {
           signal: controller.signal,
         });
         const json = await res.json();
+        if (controller.signal.aborted) return;
         if (!res.ok || !json.success) throw new Error(json.message ?? 'Failed to load');
         setRows(json.rows);
         setTotal(json.total);
@@ -281,6 +287,7 @@ export function UsersTable({ orgSlug, initialPage }: UsersTableProps) {
   );
 
   React.useEffect(() => {
+    if (!ready) return;
     const key = queryKey({
       page: pageIndex,
       search: debouncedSearch,
@@ -288,9 +295,14 @@ export function UsersTable({ orgSlug, initialPage }: UsersTableProps) {
       role: roleFilter,
       sortBy,
     });
-    if (key === loadedKeyRef.current) return;
+    if (key === loadedKeyRef.current) {
+      abortRef.current?.abort();
+      setLoading(false);
+      setFetchError(null);
+      return;
+    }
     void fetchPage(pageIndex);
-  }, [fetchPage, pageIndex, debouncedSearch, statusFilter, roleFilter, sortBy]);
+  }, [ready, fetchPage, pageIndex, debouncedSearch, statusFilter, roleFilter, sortBy]);
 
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
 
@@ -598,19 +610,17 @@ export function UsersTable({ orgSlug, initialPage }: UsersTableProps) {
                     <Link2 className="size-4" />
                     Generate login link
                   </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className="text-destructive focus:text-destructive"
+                    disabled={deletingId === row.id}
+                    onSelect={() => openDeleteDialog(row)}
+                  >
+                    <Trash2 className="size-4" />
+                    Delete
+                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-              <Button
-                variant="destructive"
-                size="sm"
-                className="h-8 w-8 p-0"
-                aria-label={`Delete ${displayName}`}
-                title="Delete"
-                onClick={() => openDeleteDialog(row)}
-                disabled={deletingId === row.id}
-              >
-                <Trash2 className="size-4" />
-              </Button>
             </div>
           </div>
         </div>
@@ -629,6 +639,21 @@ export function UsersTable({ orgSlug, initialPage }: UsersTableProps) {
       {/* Filter bar */}
       <AdminFilterBar
         layout="toolbar"
+        toolbarAction={
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={resetFilters}
+            disabled={
+              !search &&
+              statusFilter === LIST_DEFAULTS.statusFilter &&
+              roleFilter === LIST_DEFAULTS.roleFilter &&
+              sortBy === LIST_DEFAULTS.sortBy
+            }
+          >
+            Clear filters
+          </Button>
+        }
         search={search}
         onSearchChange={setSearch}
         filterGroups={[
