@@ -23,6 +23,8 @@ import { submitClassRequest } from '@/lib/api/queries';
 import { ProfileTextInput } from '@/components/profile/profile-text-input';
 
 export type RequestableStudent = { profileId: string; displayName: string };
+/** A subject a guardian can book now because a tutor teaches it. */
+export type BookableSubject = { subjectId: string; name: string };
 const SUBJECTS = [...STANDARD_SUBJECT_OPTIONS, OTHER_SUBJECT_OPTION];
 type TutorPreference = 'match' | 'specific';
 const TUTOR_PREFERENCES: Array<{
@@ -48,14 +50,26 @@ export function ClassRequestSheet({
   students,
   defaultStudentIds,
   onCreated,
+  bookableSubjects = [],
+  onBook,
 }: {
   visible: boolean;
   onClose: () => void;
   students: RequestableStudent[];
   defaultStudentIds: string[];
   onCreated: (channelId: string) => void;
+  /** Subjects with tutors go to booking; only the rest can be requested. */
+  bookableSubjects?: BookableSubject[];
+  onBook?: (subjectId: string) => void;
 }) {
   const { colors } = useTheme();
+  const canBook = Boolean(onBook) && bookableSubjects.length > 0;
+  const requestSubjects = React.useMemo(() => {
+    if (!canBook) return SUBJECTS;
+    const key = (subject: string) => subject.trim().replace(/\s+/g, ' ').toLowerCase();
+    const bookable = new Set(bookableSubjects.map((subject) => key(subject.name)));
+    return SUBJECTS.filter((subject) => !bookable.has(key(subject)));
+  }, [bookableSubjects, canBook]);
   const [studentIds, setStudentIds] = useState(defaultStudentIds);
   const [subjects, setSubjects] = useState<string[]>([]);
   const [otherSubject, setOtherSubject] = useState('');
@@ -70,6 +84,9 @@ export function ClassRequestSheet({
   const [selection, setSelection] = useState<string[]>([]);
   const submitting = useRef(false);
   const active = useRef(visible);
+  // The sheet is a router screen: navigating before it has gone lets its own
+  // dismissal pop the new screen instead, so booking waits for onDidDismiss.
+  const bookAfterDismiss = useRef<string | null>(null);
   active.current = visible;
   useEffect(() => {
     if (!visible) return;
@@ -201,11 +218,15 @@ export function ClassRequestSheet({
       </View>
     );
   }
-  if (!visible) return null;
   return (
     <NativeSheet
       fullScreen
-      visible
+      visible={visible}
+      onDidDismiss={() => {
+        const subjectId = bookAfterDismiss.current;
+        bookAfterDismiss.current = null;
+        if (subjectId) onBook?.(subjectId);
+      }}
       onClose={() => {
         if (picker) setPicker(null);
         else close();
@@ -228,9 +249,68 @@ export function ClassRequestSheet({
             keyboardDismissMode="on-drag"
             contentContainerStyle={{ padding: 20, gap: 28, paddingBottom: 32 }}
           >
+            {canBook && (
+              <View
+                accessibilityLabel="Book a class now"
+                style={{
+                  gap: 12,
+                  padding: 20,
+                  borderRadius: 20,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  backgroundColor: colors.card,
+                }}
+              >
+                <Text accessibilityRole="header" style={labelStyle}>
+                  Book a class now
+                </Text>
+                <Text style={helperStyle}>
+                  These subjects have tutors ready. Choose one to pick a weekly time and
+                  book it.
+                </Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+                  {bookableSubjects.map((subject) => (
+                    <Pressable
+                      key={subject.subjectId}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Book ${subject.name}`}
+                      accessibilityState={{ disabled: busy }}
+                      disabled={busy}
+                      onPress={() => {
+                        Keyboard.dismiss();
+                        bookAfterDismiss.current = subject.subjectId;
+                        active.current = false;
+                        onClose();
+                      }}
+                      style={{
+                        minHeight: 44,
+                        paddingHorizontal: 16,
+                        borderRadius: 22,
+                        borderWidth: 1,
+                        borderColor: colors.action,
+                        backgroundColor: colors.actionSubtle,
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Text
+                        style={{ color: colors.action, fontSize: 16, fontWeight: '600' }}
+                      >
+                        {subject.name}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            )}
+            {canBook && (
+              <Text accessibilityRole="header" style={labelStyle}>
+                Request another subject
+              </Text>
+            )}
             <Text style={{ ...helperStyle, color: colors.text }}>
-              Share a few details and someone from our team will reach out to you in
-              Messages to help find the right class. It only takes a minute.
+              {canBook
+                ? 'Not listed above? Share a few details and someone from our team will reach out to you in Messages to find a tutor.'
+                : 'Share a few details and someone from our team will reach out to you in Messages to help find the right class. It only takes a minute.'}
             </Text>
             {select(
               'Students',
@@ -505,7 +585,7 @@ export function ClassRequestSheet({
             options={
               picker === 'students'
                 ? students.map((s) => ({ id: s.profileId, label: s.displayName }))
-                : SUBJECTS.map((id) => ({ id, label: id }))
+                : requestSubjects.map((id) => ({ id, label: id }))
             }
             selectedIds={selection}
             preserveOrder

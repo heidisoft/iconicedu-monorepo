@@ -1,0 +1,32 @@
+appId: ${APP_ID}
+name: Book a pay-after English Language Arts class
+tags:
+  - booking-confirm
+---
+# Writes a real booking to the local seed. The runner only includes this flow
+# with --confirm.
+- runFlow: sign-in-guardian.yaml
+- runFlow: open-explore-classes.yaml
+- tapOn: Book English Language Arts
+- extendedWaitUntil:
+    visible: Book a class
+    timeout: 30000
+- tapOn: ${LEARNER}
+- tapOn: Find times
+- extendedWaitUntil:
+    visible:
+      id: booking-slot-0
+    timeout: 30000
+- tapOn:
+    id: booking-slot-0
+- extendedWaitUntil:
+    visible: Time held for you
+    timeout: 30000
+- assertVisible: '.*You pay after lessons.*'
+- tapOn: I agree to the pay-after terms
+- tapOn: Confirm booking
+# Confirmed: the screen shows "Booked", or opens the new classroom with its
+# welcome message once the classroom is ready.
+- extendedWaitUntil:
+    visible: '(Booked|.*Sent automatically when the class was booked.*)'
+    timeout: 60000

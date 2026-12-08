@@ -1,0 +1,140 @@
+import type { PrismaClient } from '@prisma/client';
+
+/** How a cancelled lesson is billed (plan §1.2). */
+export type LessonCancellation = 'family_on_time' | 'family_late' | 'tutor';
+
+export interface LessonChangeRecord {
+  kind: string;
+  cancellation: string | null;
+  scheduledStartAt: Date;
+  scheduledEndAt: Date;
+  createdAt: Date;
+}
+
+/**
+ * The cancellation that stands for a lesson (TASK-014): the latest change
+ * decides. A make-up recorded after a cancellation replaces it, so the lesson
+ * is billed once, from the make-up's own completion.
+ */
+export function standingCancellation(changes: readonly LessonChangeRecord[]): {
+  cancellation: LessonCancellation;
+  startAt: Date;
+  endAt: Date;
+} | null {
+  const latest = [...changes].sort(
+    (a, b) => b.createdAt.getTime() - a.createdAt.getTime(),
+  )[0];
+  if (!latest || latest.kind !== 'cancellation' || !latest.cancellation) return null;
+  return {
+    cancellation: latest.cancellation as LessonCancellation,
+    startAt: latest.scheduledStartAt,
+    endAt: latest.scheduledEndAt,
+  };
+}
+
+export interface EnrollmentChangeRecord {
+  kind: string;
+  /** A billing-timezone calendar date, YYYY-MM-DD. */
+  effectiveFrom: string;
+  tutorProfileId: string | null;
+  subjectId: string | null;
+  billingFamilyId: string | null;
+  applyNewRate: boolean;
+  createdAt: Date;
+}
+
+export interface EnrollmentTerms {
+  tutorProfileId: string;
+  subjectId: string;
+  billingFamilyId: string;
+  /** Whose rate prices the lesson: the classroom's unless staff applied the new one. */
+  pricingTutorProfileId: string;
+  pricingSubjectId: string;
+  /** Set when staff applied a new rate: lessons are priced from settings as of then. */
+  repricedAt: Date | null;
+}
+
+/**
+ * The tutor, subject and billing family for a lesson on a billing date
+ * (TASK-016, DEP-006). Each dated change applies from its effective date, so
+ * earlier lessons keep their tutor, family and rate. A tutor or subject change
+ * keeps the classroom's rate unless staff chose to apply the new one (REQ-019).
+ */
+export function enrollmentTermsOn(
+  base: { tutorProfileId: string; subjectId: string; billingFamilyId: string },
+  changes: readonly EnrollmentChangeRecord[],
+  billingDate: string,
+): EnrollmentTerms {
+  const terms: EnrollmentTerms = {
+    ...base,
+    pricingTutorProfileId: base.tutorProfileId,
+    pricingSubjectId: base.subjectId,
+    repricedAt: null,
+  };
+  const ordered = [...changes]
+    .filter((change) => change.effectiveFrom <= billingDate)
+    .sort(
+      (a, b) =>
+        a.effectiveFrom.localeCompare(b.effectiveFrom) ||
+        a.createdAt.getTime() - b.createdAt.getTime(),
+    );
+  for (const change of ordered) {
+    if (change.kind === 'tutor' && change.tutorProfileId) {
+      terms.tutorProfileId = change.tutorProfileId;
+      if (change.applyNewRate) {
+        terms.pricingTutorProfileId = change.tutorProfileId;
+        terms.pricingSubjectId = terms.subjectId;
+        terms.repricedAt = change.createdAt;
+      }
+    } else if (change.kind === 'subject' && change.subjectId) {
+      terms.subjectId = change.subjectId;
+      if (change.applyNewRate) {
+        terms.pricingSubjectId = change.subjectId;
+        terms.pricingTutorProfileId = terms.tutorProfileId;
+        terms.repricedAt = change.createdAt;
+      }
+    } else if (change.kind === 'billing_family' && change.billingFamilyId) {
+      terms.billingFamilyId = change.billingFamilyId;
+    }
+  }
+  return terms;
+}
+
+/** Every dated change for these classrooms, by enrollment. */
+export async function readEnrollmentChanges(
+  prisma: Pick<PrismaClient, '$queryRaw'>,
+  orgId: string,
+  enrollmentIds: readonly string[],
+): Promise<Map<string, EnrollmentChangeRecord[]>> {
+  const byEnrollment = new Map<string, EnrollmentChangeRecord[]>();
+  if (!enrollmentIds.length) return byEnrollment;
+  const rows = await prisma.$queryRaw<
+    Array<EnrollmentChangeRecord & { enrollmentId: string }>
+  >`
+    select enrollment_id as "enrollmentId", kind,
+           to_char(effective_from, 'YYYY-MM-DD') as "effectiveFrom",
+           tutor_profile_id as "tutorProfileId", subject_id as "subjectId",
+           billing_family_id as "billingFamilyId", apply_new_rate as "applyNewRate",
+           created_at as "createdAt"
+      from public.tutoring_enrollment_changes
+     where org_id = ${orgId}::uuid and enrollment_id = any(${[...enrollmentIds]}::uuid[])
+  `;
+  for (const { enrollmentId, ...change } of rows)
+    byEnrollment.set(enrollmentId, [...(byEnrollment.get(enrollmentId) ?? []), change]);
+  return byEnrollment;
+}
+
+/** The changes recorded for one lesson, newest first. */
+export async function readLessonChanges(
+  prisma: Pick<PrismaClient, '$queryRaw'>,
+  scope: { orgId: string; enrollmentId: string; occurrenceKey: Date },
+): Promise<LessonChangeRecord[]> {
+  return prisma.$queryRaw<LessonChangeRecord[]>`
+    select kind, cancellation, scheduled_start_at as "scheduledStartAt",
+           scheduled_end_at as "scheduledEndAt", created_at as "createdAt"
+      from public.tutoring_lesson_changes
+     where org_id = ${scope.orgId}::uuid and enrollment_id = ${scope.enrollmentId}::uuid
+       and occurrence_key = ${scope.occurrenceKey}::timestamptz
+     order by created_at desc
+  `;
+}

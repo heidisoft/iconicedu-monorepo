@@ -1,0 +1,41 @@
+appId: ${APP_ID}
+name: Explore Classes books tutor subjects and keeps requests for the rest
+tags:
+  - booking
+---
+- runFlow: sign-in-guardian.yaml
+- runFlow: open-explore-classes.yaml
+- assertVisible: Book Math
+- assertVisible: Book Science
+- assertVisible: Book English Language Arts
+- assertVisible: Book Study Skills
+- assertVisible: Request another subject
+# The request picker only offers subjects without a bookable tutor.
+- scrollUntilVisible:
+    element: Select subjects
+    direction: DOWN
+    centerElement: true
+- tapOn: Select subjects
+- tapOn: Search subjects
+- inputText: Math
+- assertVisible: No matching options
+- eraseText
+- inputText: Social
+- assertVisible: Social Studies
+- tapOn: Cancel selection
+- extendedWaitUntil:
+    notVisible: Search subjects
+    timeout: 10000
+- waitForAnimationToEnd
+# Booking a subject opens the Book screen with it already chosen.
+- scrollUntilVisible:
+    element: Book Math
+    direction: UP
+    centerElement: true
+- tapOn: Book Math
+- extendedWaitUntil:
+    visible: Book a class
+    timeout: 30000
+- assertVisible:
+    text: Math
+    selected: true

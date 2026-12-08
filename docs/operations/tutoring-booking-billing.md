@@ -1,0 +1,556 @@
+# Tutoring Booking and Billing
+
+Last Updated: 2026-12-06
+
+How self-booked one-to-one tutoring is priced, held, confirmed and billed monthly, and how the family credit ledger keeps money correct. The rules run in `apps/api`. Guardians book and pay on the web and in the mobile app (**Book a class** and **Billing**); mobile opens Stripe pages in the browser. All family routes and pages are behind the `enable-tutoring-booking` flag, so the feature is off unless an organization is allowlisted.
+
+## What Exists
+
+| Area                                       | Code                                                                                                          | Tables                                                                                                     |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Pricing (tutor rate + academy margin)      | `apps/api/src/modules/billing` (`lesson-price.ts`, `effective-lesson-quote.ts`, `tutoring-pricing-reader.ts`) | `tutoring_pricing_settings`, `tutoring_rate_bounds`                                                        |
+| Tenant billing rules and class offerings   | `billing-settings.service.ts`                                                                                 | `org_billing_settings`, `tutoring_class_offerings`                                                         |
+| Slot search and tutor codes                | `apps/api/src/modules/booking` (`booking-slots.service.ts`, `tutor-codes.ts`)                                 | `org_closures`, `tutor_booking_codes`, `tutor_booking_code_attempts`                                       |
+| Holds and pay-after confirmation           | `booking-holds.service.ts`                                                                                    | `booking_holds`, `booking_occurrence_claims`, `tutoring_enrollments`                                       |
+| Shared booking conflict rule               | `booking-conflict-guard.ts`, used by `schedules.service.ts` writers                                           | `booking_occurrence_claims`, `class_schedules`                                                             |
+| Classroom from a confirmed booking         | `classroom-provisioning.service.ts`, `classroom-ready-event.ts`                                               | `learning_spaces`, `channels`, members, `class_schedules`; state on `tutoring_enrollments`; `event_outbox` |
+| Classroom guardians follow the family      | `classroom-member-sync.service.ts`                                                                            | `family_links` trigger, `tutoring_enrollments.members_sync_*`                                              |
+| Existing classrooms into billing           | `classroom-activation.service.ts`                                                                             | `booking_holds`, `tutoring_enrollments` (`staff_activation`), ledger opening credit                        |
+| Lesson outcomes posted to the ledger       | `lesson-charges.service.ts`, `lesson-charge-plan.ts`                                                          | `lesson_charges`, ledger use and release postings                                                          |
+| Monthly top-ups, bills and credit notes    | `billing-documents.service.ts`, `billing-documents-plan.ts`                                                   | `billing_documents`, `billing_document_lines`                                                              |
+| Family payments, saved cards and autopay   | `family-billing.service.ts`                                                                                   | `family_payments`, `family_payment_methods`                                                                |
+| Refunds of unused credit                   | `credit-refunds.service.ts`, `credit-refund-plan.ts`                                                          | `credit_refund_requests`, `credit_refund_portions`                                                         |
+| Pilot metrics                              | `booking-funnel.ts`                                                                                           | PostHog events                                                                                             |
+| Family credit ledger                       | `credit-ledger.ts`, `credit-ledger.repository.ts`                                                             | `family_billing_accounts`, `billing_ledger_postings`, `billing_ledger_lines`, `billing_credit_allocations` |
+| Billing audit log                          | written in the same transaction as each staff change                                                          | `billing_audit_events`                                                                                     |
+| Payment providers (Stripe Connect, manual) | `apps/api/src/modules/payments` (ADR-008); web **Admin → Settings → Payments**                                | `org_payment_providers`, `payment_provider_events`                                                         |
+| Lesson-credit checkout and settlement      | `booking-checkout.service.ts`, `booking-checkout-settlement.ts`                                               | `booking_checkout_attempts`, ledger purchase and reservations                                              |
+
+Still not built: tutor away times and the tutor calendar overlay, and phone (MOTO) card payments, which wait for DEP-010. Staff booking tools take learner, subject, family and guardian IDs rather than pickers. Progress is tracked in `plan/feature-tutoring-enrollment-billing-1.md`.
+
+## Payment Providers
+
+Each organization chooses how it accepts money (ADR-008). Billing staff manage this under `billing/:orgId/payment-providers`, behind the `enable-payment-providers` flag (targeted by `org_id`):
+
+| Route                                                     | What it does                                                                                                                                                                                                                   |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /billing/:orgId/payment-providers`                   | Each provider with status (`not_connected`, `pending`, `active`, `restricted`, `disconnected`, `disabled`), whether the server can use it, its capabilities, and Stripe's outstanding requirements.                            |
+| `POST …/stripe/onboarding`                                | Creates (or resumes) the organization's own Standard Stripe account and returns Stripe's hosted onboarding link. `returnPath` and `refreshPath` must be paths on the web app. Repeated clicks reuse one account.               |
+| `POST …/stripe/oauth` then `POST …/stripe/oauth/complete` | Links an existing Stripe account, keeping its history and Dashboard. The `state` is single-use, expires after 15 minutes, and belongs to the organization that started it. One Stripe account can serve only one organization. |
+| `POST …/stripe/refresh`                                   | Re-reads the account from Stripe, for staff returning from onboarding.                                                                                                                                                         |
+| `PUT …/stripe/enabled`                                    | Turns Stripe off or back on here, with a reason. The organization keeps its Stripe account.                                                                                                                                    |
+| `PUT …/manual`                                            | Turns manual payments (bank transfer, cash, phone) on or off, with the instructions families see.                                                                                                                              |
+
+Stripe status also follows the platform's Connect webhook at `POST /webhooks/stripe/connect` (`account.updated`, `account.application.deauthorized`; for payments `checkout.session.completed`, including setup mode for saved cards, and `checkout.session.async_payment_succeeded`; for autopay `payment_intent.succeeded` and `payment_intent.payment_failed`; for refunds `refund.created`, `refund.updated`, `refund.failed` and `charge.refund.updated`). Each event is recorded in `payment_provider_events` and skipped once processed, and the account is re-read from Stripe rather than trusted from the payload. Revoking access in Stripe makes the provider `disconnected`; staff must connect again.
+
+**Platform setup** (once, by engineering): create the IconicEdu platform Stripe account with Connect enabled, separate from any organization's account. Then set `STRIPE_SECRET_KEY`, add a _Connected accounts_ webhook and set `STRIPE_CONNECT_WEBHOOK_SECRET`, and optionally enable Connect OAuth with redirect URI `<WEB_URL>/stripe-connect/callback` and set `STRIPE_CONNECT_CLIENT_ID` (see [Deployment](deployment.md)). Without the secret key, Stripe shows as unavailable and only manual payments can be set up.
+
+Billing staff use **Admin → Settings → Payments** on the web (shown when the flag is on for the organization). Linking an existing account returns to `/stripe-connect/callback`, which finishes the link for the organization that started it in the same browser.
+
+## Enabling An Organization
+
+1. With `enable-payment-providers` enabled for the organization, sign in as its owner. Open **Admin → Settings → Roles & Permissions**, select the user, and use **Organization permissions → Grant billing access**. Owners can grant access to their own account. The same panel can revoke access and requires a reason for each change. The API is `PUT /billing/:orgId/staff/:accountId`.
+2. Publish billing settings: `POST /billing/:orgId/settings` with `currency`, `billingTimezone` and an `effectiveFrom` date. Rules you omit use the platform defaults in the migration (20-minute self-service holds, 7 days of new-class notice for tutors, 3-day completion cutoff, 10-day due window, and so on).
+3. Publish a class offering: `POST /billing/:orgId/settings/offerings`, either organization-wide or for one `subjectId`, with the lesson duration, the rate's base minutes, the default payment option, the allowed first credit purchases, and the `meetingProvider` (`daily` or `zoom`, with optional `meetingMode` `video` or `audio`) that booked classrooms use. Offerings published before the provider column existed have none and are treated as not offered until a new one is published. An offering may set `newClassNoticeDays` to override the organization's notice.
+4. Publish prices: `POST /billing/:orgId/pricing/defaults` for each subject rate and the organization margin.
+5. Optionally add closures (`POST /booking/:orgId/admin/closures`) and tutor codes (`POST /booking/:orgId/admin/tutors/:tutorProfileId/codes`).
+6. Enable `enable-tutoring-booking` in PostHog for that organization only, by targeting the `org_id` person property.
+
+Until both settings and an offering with a meeting provider exist, slot search returns `not_offered` and nothing is quoted. Every setting is effective-dated: publish a new row to change it, and existing holds and enrollments keep the policy copied onto them.
+
+## Family Flow
+
+When tutoring booking is enabled, web signup opens **Book a class** as soon as the guardian finishes profile and learner setup. Mobile checks the organization through the booking API on completion and opens the same step when an eligible learner and an offering are available. Guardians can choose a subject and time or select **Skip for now** to go to Home. After confirmation, **Open classroom** appears as soon as provisioning is ready.
+
+| Step                      | Route                                                                                                         | Notes                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Find weekly times         | `GET /booking/:orgId/slots?learnerProfileId&subjectId&weekStart&displayTimezone[&tutorCode][&tutorProfileId]` | Returns `grade_required` when the learner has no grade. Each slot lists every quoted lesson with its price and a `quoteVersion`. Only first lessons with the tutor's notice, and only tutors within their weekly hours, are offered.                                                                                                                                                                     |
+| Browse by teacher         | `GET /booking/:orgId/tutors?learnerProfileId&subjectId`                                                       | Tutors who teach the subject at the learner's grade and publish one-to-one weekly hours, by name (up to 200). Pass one as `tutorProfileId` to the slot search to see only that tutor's times; a tutor who does not qualify gives no times. A tutor code takes precedence. The web and mobile flows show the choice only when there is more than one tutor.                                               |
+| Check a tutor code        | `POST /booking/:orgId/tutor-code`                                                                             | 10 attempts per guardian per 15 minutes; responds 429 beyond that.                                                                                                                                                                                                                                                                                                                                       |
+| Hold a time               | `POST /booking/:orgId/holds`                                                                                  | Send the slot's `quoteVersion` and a client-generated `operationKey`. `409 stale_quote` returns the new quote; `409 slot_taken` means another family won the race.                                                                                                                                                                                                                                       |
+| Confirm pay after lessons | `POST /booking/:orgId/holds/:holdId/accept-pay-after`                                                         | Send `termsVersion` from the hold's `payAfterTerms.version`. Any other value returns `409 terms_changed` with the current terms. `409 notice_too_short` means the first lesson no longer gives the tutor notice; the hold is expired and the family picks again. Charges nothing; accepting again returns the same enrollment.                                                                           |
+| Book from credit on hand  | `POST /booking/:orgId/holds/:holdId/confirm-with-credit`                                                      | For a lesson-credit hold whose selected first purchase costs nothing today because the family's credit covers it. Rechecks balances (`409 credit_changed`), notice and trial rules, then confirms the enrollment (`confirmation_method = 'credit_on_hand'`) and reserves credit for each covered lesson, with no checkout. Checkout refuses a zero amount. Confirming again returns the same enrollment. |
+| Release                   | `POST /booking/:orgId/holds/:holdId/release`                                                                  | Frees the time immediately. Unreleased holds expire on a one-minute cron job.                                                                                                                                                                                                                                                                                                                            |
+
+If a selected first purchase needs more eligible lessons than the quote covers, hold creation returns `409 first_purchase_unavailable` with the options that can be priced. The family can retry with one of those options.
+
+If reserving, confirming, or starting checkout for a selected time conflicts, web booking refreshes availability. When the same tutor and weekly time are still offered for a recurring booking, the flow compares the previous and updated lesson dates and per-lesson prices. If the time is gone, the family can choose another slot, check another week, or clear the tutor filter. Choosing a time requests a fresh hold for review.
+
+New first-purchase quotes include the starts of the covered lessons and the first quoted lesson outside each option, when one exists. That lesson is a review hint. Actual top-up amounts and due dates depend on credit and billing rules when the top-up is generated.
+
+Only guardians whose `family_links.permissions_scope` includes `billing`, or is null, can search, hold or confirm. The caller's account must have a guardian profile and can never be the learner's own account, so a learner signed in to the mobile app cannot book or pay, even for themselves. A guardian in several such families must pass `billingFamilyId`.
+
+### Book or request: Explore Classes
+
+`GET /booking/:orgId/options` lists a subject only when it has an offering and at least one active tutor teaches it with one-to-one weekly hours. The learner's grade is not checked there, so a listed subject can still find no tutor for that grade; the slot search then says so.
+
+For guardians, the **Explore Classes** dialog (web sidebar and home, mobile Home) puts those subjects under **Book a class now**. Each one opens Book a class with the subject already chosen (`/book?subject=<id>` on web, the `subject` route parameter on mobile). The request form below it offers only the other subjects, plus **Other**, and still opens a private conversation with staff. Learners, organizations without tutoring booking, and any failure to read the options keep the request-only form. The class-request endpoint does not refuse bookable subjects, so an older client can still send one; staff handle it as before.
+
+### Tutor notice and weekly hours
+
+- **Notice (TASK-040):** a new class's first lesson must be at least `new_class_notice_days` away (organization default 7, offering override), counted in calendar days in the tutor's timezone. With 7 days, a booking made on a Monday starts the following Monday at the earliest, tutor-local. Slot search and hold creation check it. Confirmation checks it again against the policy stored with the hold, so a slow confirmation cannot shorten the notice. The offering's old `min_notice_hours` is no longer read.
+- **Weekly hours:** a tutor's `educator_availabilities.weekly_commitment` is the most they teach in a tutor-local week (Monday to Sunday). It counts their class lessons and lessons held for other families, but not away blocks. A slot is offered and held only if every week it touches stays within the commitment. A commitment of 0 means the tutor hasn't set one, and nothing is capped.
+
+### Pay-after terms
+
+Each pay-after hold carries `payAfterTerms`: the terms document version (`PAY_AFTER_TERMS_DOCUMENT_VERSION` in `booking-quote.ts`), the cancellation and billing rules from the policy snapshot, and the first-bill estimate. Its `version` is a hash of all of them, stored with the hold's quote. The enrollment records the version the family accepted, so it always names terms the family was actually shown. Bump the document version whenever the terms wording changes.
+
+### Confirmed bookings become classrooms
+
+Once the classroom is ready, the web and mobile booking screens open it straight away. Its channel starts with a welcome message from the tutor naming the learner, the subject and what happens next (`classroom-welcome.ts`); the message has a stable id, so a retried provisioning never posts it twice.
+
+Confirmation creates the enrollment, then provisions a one-to-one classroom: a learning space and its channel, with the offering's meeting provider as its live session; the tutor, the learner and every guardian linked to the learner in the billing family as members (the paying guardian first, acting as the schedule's author); and a weekly schedule at the booked tutor-local time. Lessons skipped for a closure become recurrence exceptions; a trial gets a single lesson. Every row's id is derived from the enrollment, so a retry finishes a partly created classroom instead of duplicating it.
+
+The hold's claims stay active until the classroom's schedule exists, then they are released, so the time is never free in between. The transaction that marks the enrollment provisioned also writes a versioned `classroom_ready` event to `event_outbox` (see [ADR-007](../decisions/007-booked-classroom-provisioning.md)). The event pipeline turns it into the `class.schedule.created` notification, so the tutor and every guardian hear about the classroom and its first lesson once, in their own timezone, and only when it is ready. The hold response's `classroom` is `{ status: 'ready', classroomId }` once provisioning succeeds and `setting_up` until then. Reading the hold (`GET /booking/:orgId/holds/:holdId`) never writes; it only reports the classroom's state.
+
+Provisioning is a leased work queue, like the other dispatch workers:
+
+- Confirmation makes one attempt straight away. It claims that enrollment with `claim_classroom_provisioning` in single mode, so it never overlaps a worker already on it.
+- A failed attempt records `provisioning_attempts` and `last_provisioning_error` and sets `provisioning_next_attempt_at` with backoff: 1, 2, 4 … minutes, capped at an hour. A classroom that keeps failing stays queued at the cap.
+- The `edge-function-classroom-provisioning-dispatch` cron job calls the `classroom-provisioning-dispatch` Edge Function every minute. It posts to `POST /internal/classroom-provisioning/dispatch` with `INTERNAL_EVENTS_TOKEN`, and apps/api claims due enrollments (`FOR UPDATE SKIP LOCKED`, a lease of `CLASSROOM_PROVISIONING_DISPATCH_LEASE_SECONDS`, default 300) up to `CLASSROOM_PROVISIONING_DISPATCH_LIMIT` (default 20). A worker that dies leaves a lease that expires and is claimed again.
+- Staff list classrooms still setting up with `GET /booking/:orgId/admin/enrollments/provisioning` and retry one at once, ignoring its backoff, with `POST /booking/:orgId/admin/enrollments/:enrollmentId/provision`. It returns `{ classroom, attempts, lastError }`.
+
+### Classroom guardians follow the family
+
+When a guardian is linked to or unlinked from the learner in the billing family, a trigger on `family_links` sets `members_sync_requested_at` on the enrollment. Each dispatch run then claims those enrollments (`claim_enrollment_member_sync`, its own lease). It adds newly linked guardians to the classroom, its channel and its schedules, and removes guardians who are no longer linked. New schedule participants get lesson reminders through the existing reconciliation triggers. Only guardian members are managed: the tutor, the learner and members staff added in other roles are left alone. A sync that fails keeps its request and is retried when its lease expires. The dispatch response reports it under `memberSync`.
+
+### Trial lessons
+
+An offering can allow a trial (`trialEnabled`, with an optional `trialPriceMinor`; no price means free). The family sends `kind: 'trial'` when creating a hold. The hold claims only the first lesson of the chosen weekly time, and the enrollment's kind is `trial`. The trial price is stored as a discount on that lesson's price snapshot, so the tutor's pay is unchanged and a shortened lesson keeps the same price ratio. A free trial is confirmed like pay-after and its zero charge never appears on a bill. A priced trial on a lesson-credit offering is bought as `first_lesson`. A learner can have one active trial per subject (database unique index). A second one returns `409 trial_used`, a learner already enrolled in the subject gets `409 already_enrolled`, and a trial hold while another trial for the same learner and subject is still held returns `409 trial_pending`. If two trials are confirmed anyway, the first wins: the other pay-after confirmation returns `409 trial_used`, and a paid one is kept as credit like any lapsed hold.
+
+## Existing Classrooms Into Billing (TASK-041)
+
+Classrooms created before booking existed are moved onto monthly billing one at a time by billing staff:
+
+1. **Dry run:** `GET /booking/:orgId/admin/classroom-activation/dry-run` lists active classrooms that no booking created and that aren't yet enrolled in billing. For each it shows:
+   - the learner, tutor and catalog subject;
+   - the families that could pay;
+   - the currency and default payment option;
+   - the proposed billing start (the next 1st of the month in the billing timezone);
+   - one lesson's family price and tutor pay.
+
+   It also lists every issue staff must resolve first: `group_classroom`, `no_learner`, `no_tutor`, `no_billing_family`, `multiple_billing_families`, `no_schedule`, `subject_not_in_catalog`, `not_offered` or `no_rate`. It writes nothing.
+
+2. **Shadow check:** `GET …/classroom-activation/:learningSpaceId/projection?month=YYYY-MM[&paymentOption]` prices every lesson the classroom's real schedule has in that month at the rates in effect. It returns the total, any unpriced lessons, and when the first top-up or bill would be issued and fall due. It writes nothing. Compare it with what the family pays today.
+3. **Activate:** `POST …/classroom-activation/:learningSpaceId/activate` with:
+   - `billingFamilyId`;
+   - optionally `paymentOption` and `billingStartDate` (today or later; lessons before it are never charged);
+   - for pay-after, `payingGuardianAccountId` (a guardian with billing permission in that family) and `termsVersion`;
+   - optionally `openingCreditMinor` with its `openingCreditReference`, for unused legacy credit;
+   - `legacyCollectionClosed: true`;
+   - a `reason`.
+
+   It records a staff-confirmed booking and an enrollment (`confirmation_method = 'staff_activation'`) for the classroom as it is, with no new schedule. Guardian sync only adds guardians to an activated classroom; guardians staff added before billing are never removed automatically. It posts any opening credit as paid credit and writes a `classroom_billing_activated` audit event, all in one transaction. The classroom then drops out of the dry run, so activating twice returns 404; two staff racing get `409 already_activated`.
+
+Legacy balances and payment links live outside the app. Staff must close them first and confirm it with `legacyCollectionClosed`, or the family could be charged twice.
+
+## Legacy Payment Link Payments And Lesson Credit History (TASK-042, TASK-008)
+
+Before monthly billing, families paid through Stripe Payment Links that staff sent. Billing staff record those payments under **Admin → Billing operations → Legacy payment links**, next to **Classroom activation**. Recording money that was already received never creates a Stripe charge.
+
+- **One payment, one record.** A payment is identified by the Stripe account it was paid to and its transaction id (`pi_`, `ch_` or `cs_`). A reusable Payment Link URL can take several payments, so it is kept only as a reference. Manual entry, a CSV import and retries record a payment once (`legacy_stripe_payments` is unique on organization, account and transaction id, and append-only). A payment the app already received through its own checkout is refused.
+- **Verification.** When the payment was made to the organization's connected Stripe account, `POST /billing/:orgId/legacy-payments/lookup` prefills the amount, refunds, currency and date from Stripe, and recording uses Stripe's figures (`stripe_verified`). For an older account the app can't read, staff enter the details. With source evidence the record is `staff_reviewed`; without it the record is `unverified` and can only be history.
+- **Allocation.** `POST /billing/:orgId/legacy-payments` takes `allocation`:
+  - `bill`: pays what an issued bill or top-up still owes, and the rest stays as credit. A paid top-up reserves its lessons, as in settlement.
+  - `credit`: `creditMinor` is the unused part (all of it by default), and the rest is history.
+  - `history`: nothing becomes spendable.
+
+  Refunds are netted first. Only the verified, unrefunded, unused part becomes spendable credit. It is posted as a `family_payments` row with `origin = 'legacy_link'`, settled at once with its purchase posting (and a bill posting paid from that purchase), so balances, bills and the family's payment list read it like any other payment. If `coveredUntil` is before the classroom's billing start date, the payment can only be history: lessons before billing started never get new charges or credit. Each record writes a `legacy_payment_recorded` audit event with the actor, split, verification and import source.
+
+- **CSV dry run and import.** `POST /billing/:orgId/legacy-payments/import` with `{ csv, fileName, apply }`. Columns: `family_id` or `guardian_email`, `classroom_id`, `stripe_account`, `transaction_id`, `payment_link`, `amount`, `currency`, `refunded`, `paid_on`, `allocation`, `bill_document_id`, `credit_amount`, `covered_until` and `evidence`; amounts are in major units. Each row goes through the single-entry rules and is previewed as one of:
+  - `ready`;
+  - `partial` (part is history or refunded);
+  - `refunded`;
+  - `duplicate` (already recorded, or earlier in the file);
+  - `currency_mismatch` (against the classroom's or bill's currency, or Stripe's);
+  - `unresolved` (no such family in this organization, a guardian email that matches several families, an unknown classroom or bill, or not found at Stripe);
+  - `invalid`.
+
+  The dry run writes nothing. Applying records only `ready`, `partial` and `refunded` rows under one import batch id, so rerunning a file records nothing new. A file can have at most 500 rows.
+
+- **Corrections.** Records can't be edited. Correct a mistake with a staff ledger adjustment or a refund, which carry their own audit trail. Voiding a record is not built yet (see Known Limits).
+- **Webhook replay.** A Payment Link's `checkout.session.completed` names no app payment, so it is ignored by the family and booking checkout handlers and never records the payment twice.
+- **Credit history per lesson.** `GET /billing/:orgId/families/:familyId/credit-history[?currency=]` for guardians with billing permission (and `GET /billing/:orgId/legacy-payments/families/:familyId/credit-history` for staff) returns the family's legacy payments and, for up to 100 recent lessons, what paid each one:
+  - a lesson-credit lesson is traced through the ledger allocations of its use, net of any reversal, to a payment, a legacy payment, carried-over opening credit, promotional credit or a staff adjustment;
+  - a pay-after lesson is traced to the bill that charged it.
+
+  Web and mobile **Billing** show it as **Lesson credit history** and **Earlier payment link payments**. The guardian route needs `enableTutoringBooking`, like the rest of Billing.
+
+## Lesson Outcomes On The Ledger (TASK-005)
+
+Each dispatch run (`lessonOutcomes` in its response) evaluates enrolled lessons whose completion records or staff resolutions changed, or whose undo window just closed. For lesson credit, a billable lesson uses its reserved credit, and a lesson that isn't billable releases it. For pay-after, the lesson's charge is recorded for the next bill. Every write is keyed by lesson and outcome version, so evaluating a lesson twice posts once, and a changed outcome adds a new charge version rather than editing the old one. Lessons that need a decision appear at `GET /billing/:orgId/lesson-outcomes/attention`, and staff record one with `POST /billing/:orgId/lesson-outcomes/resolutions`.
+
+## Monthly Top-Ups And Bills (TASK-009, TASK-010)
+
+The dispatch worker runs the monthly job at most every 15 minutes (`billingDocuments` in its response). Each document has a generation key, so extra runs create nothing new. For each organization, on its billing-timezone date:
+
+- **Credit top-up:** issued `noticeWindowDays` before the 1st, for next month's lesson-credit lessons less the credit already on hand. It is never issued when credit covers the whole month. Once fully paid, its share of the payment reserves those lessons.
+- **Catch-up top-up:** issued during the month when reserved credit runs out for lessons still to come.
+
+The top-up keeps about a month of scheduled lessons paid ahead. Because it is worked out from the lessons actually scheduled, it follows the family's weekly classes: more classes make the next top-up larger, fewer make it smaller or skip it. Each line says what it pays for, for example "Ana: 4 lessons scheduled in January 2027, paid a month ahead" or "Ana: 1 lesson in December 2026 not yet covered by your credit" (`topUpLineDescription`). The top-up notice says the same, and the web and mobile **Billing** screens show the shared `LESSON_CREDIT_EXPLAINER` to any family with a lesson-credit classroom.
+
+- **Lessons bill:** issued `completionCutoffDays` into the month for last month's billable pay-after lessons. Lessons whose outcome changed after billing appear as adjustment lines. Available credit is applied first. When the adjustments are larger than the new charges, the document becomes a credit note and its amount becomes paid credit.
+
+Voiding a document releases its generation key, so the next run rebuilds it from current data (for example after staff fix a lesson outcome). Documents get gapless numbers per organization when issued. When the organization's `monthEndReview` is `staff_review`, bills wait as drafts for staff to issue; with `auto_send` they are issued at once. Staff routes are under `billing/:orgId/documents`:
+
+| Route                                                       | What it does                                                                                                                                           |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /`, `GET /:documentId`                                 | Lists documents (filter by `status` or `familyId`) or shows one with its lines                                                                         |
+| `POST /run`                                                 | Runs the monthly job for this organization now                                                                                                         |
+| `POST /issue`                                               | Issues the listed drafts; ids already issued or voided are returned as `skipped`                                                                       |
+| `POST /:documentId/void`                                    | Voids a draft or an issued document no payment was applied to, with a reason; any credit it applied is given back. Issued credit notes can't be voided |
+| `GET /families/:familyId`, `POST /families/:familyId/quote` | A family's billing summary and a priced payment, as the family sees them                                                                               |
+| `POST /families/:familyId/payments`                         | Records a payment received outside Stripe (bank transfer, cash) and applies it like any other                                                          |
+
+## Family Payments, Saved Cards And Autopay (TASK-011, TASK-013)
+
+In **Admin → Billing → Bills and top-ups**, billing staff can select **Mark payment received** on an issued item and enter the external transaction reference. This records the full outstanding amount already received through a bank transfer, cash, or another provider. The API checks the current allocation and rejects references already recorded on the same billing account. No new provider charge is created.
+
+Guardians with billing permission use `billing/:orgId/families/:familyId/billing` (the web **Billing** page; `GET /billing/:orgId/my-families` lists the families they can pay for):
+
+| Route                        | What it does                                                                                                                                                                   |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /`                      | Balance, open items (issued documents and amounts owed for lessons), document and payment history, classrooms, saved card and autopay state                                    |
+| `GET /documents/:documentId` | One issued document with its lines; drafts are never shown to families                                                                                                         |
+| `POST /quote`                | Prices `payAll` or chosen `itemIds` on the server and returns a `quoteVersion`                                                                                                 |
+| `POST /payments`             | Opens Stripe Checkout for that quote. A changed total returns `409 stale_quote`. A repeated click with the same quote reuses the open page; unpaid pages expire after 24 hours |
+| `POST /card`                 | Opens Stripe Checkout in setup mode to save a card                                                                                                                             |
+| `PUT /autopay`               | Turns autopay on (records the consent text shown to the guardian) or off                                                                                                       |
+| `DELETE /card/:methodId`     | Removes the saved card and turns autopay off                                                                                                                                   |
+
+When the family has an active saved card on the organization's Stripe account, booking checkout opens with that card's customer and offers the card again (`saved_payment_method_options` includes cards saved with limited redisplay), so they don't type it again. Checkout still handles any card authentication; nothing is charged off-session at booking time. Issued top-ups and bills use autopay as above.
+
+A paid payment is first posted as a credit purchase. Settlement then applies it to the chosen items in quote order: owed lessons and bills take credit as `applied_to_bill`, and a top-up's share stays as credit. Anything left over, because an item was paid or voided meanwhile, stays with the family as credit. A bill is always paid from the payment that paid it, so a later refund of unused credit never returns money that paid a bill (CON-004). Settlement is idempotent and retried by the dispatch worker (`familyPayments` in its response).
+
+**Payment exceptions.** `GET /billing/:orgId/family-payments/exceptions` (billing staff) lists paid payments with `settlement_failed`, `unapplied_remainder` (money left as credit, for example a bill paid twice) or `lessons_not_reserved` (a paid top-up whose netted credit was spent before payment). `POST …/:paymentId/settle` retries settlement now. `POST …/:paymentId/reconcile` with a `note` records what staff did, writes an audit event and removes the payment from the list; a payment not yet on the ledger can't be reconciled.
+
+**Autopay** charges the saved card, off-session, for every open item due by today's date in the billing timezone. It charges an account at most once every 20 hours. After 3 failed attempts since consent or the last successful payment it pauses until the guardian consents again.
+
+**Platform fee.** `org_payment_providers.application_fee_basis_points` (0 to 2000, default 0) adds an application fee to every online payment on the organization's connected account, recorded on each payment. Platform operations set it in the database; there is no API that writes it.
+
+## Refunds (TASK-012)
+
+Guardians ask for a refund of unused paid credit at `billing/:orgId/families/:familyId/refund-requests`, and billing staff approve or reject at `billing/:orgId/refunds`. Approval posts the ledger refund at once, so the credit can't be spent twice. Each original purchase drawn on (newest first) gets a Stripe refund against its payment, or a manual payout that staff record (`POST /billing/:orgId/refunds/portions/:portionId/manual-payout`) when Stripe can't refund it. Refund status follows the webhook and a polling sweep. A checkout payment kept as credit because its booking lapsed, and still unused after 7 days, is refunded automatically (`refunds` in the dispatch response).
+
+## Lesson-Credit Checkout
+
+A lesson-credit hold is paid through Stripe Checkout on the organization's own connected account (TASK-006, ADR-008). It needs both `enable-tutoring-booking` and `enable-payment-providers` for the organization, and an `active` Stripe provider with charges enabled; otherwise checkout returns `503`.
+
+| Step                  | Route                                                                       | Notes                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| --------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Open the payment page | `POST /booking/:orgId/holds/:holdId/checkout`                               | Send the hold's `quoteVersion` and a `returnPath` on the web app. Returns `{ url }` for Stripe. The amount is the selected first purchase's `chargeTodayMinor`, priced on the server. One attempt is recorded per hold; a repeated click returns the same page while it is open, and `409 checkout_closed` once it has closed. Cards (with Apple Pay and Google Pay) and Link are offered; bank debits stay off until DEP-011. |
+| Back from Stripe      | the `returnPath` with `checkout=success` or `checkout=cancelled` and `hold` | Poll `GET /booking/:orgId/holds/:holdId` until it is `confirmed`; settlement follows the webhook within seconds.                                                                                                                                                                                                                                                                                                               |
+
+**Settlement.** The signed Connect webhook matches a paid session to its attempt and records the verified PaymentIntent once. Then, in one transaction (`booking-checkout-settlement.ts`):
+
+- the payment is posted to the family's ledger as a purchase, referencing the PaymentIntent;
+- if the hold is still held, its quote unchanged and the tutor's notice still met, the enrollment is confirmed (`confirmed_by_kind = 'stripe'`, `confirmation_method = 'credit_payment'`) and credit is reserved for each lesson the purchase covers. The classroom is then provisioned as for pay-after;
+- otherwise the money stays as credit (`credit_only`), and a hold that no longer qualifies is expired.
+
+The attempt records `settled_at`, the outcome, the enrollment, the purchase posting and any covered lessons credit could not reserve. Settlement is idempotent: the webhook settles straight away, and each classroom dispatch run (`checkoutSettlement` in its response) retries payments still unsettled, recording `settlement_attempts` and the last error.
+
+**Hold expiry.** A hold's expiry cannot change, and Stripe keeps a payment page open for at least 30 minutes, so the page stays open until the later of the hold's expiry and 31 minutes from opening. A payment that lands after the hold lapsed is kept as credit. Set `selfHoldMinutes` to 30 or more for lesson-credit offerings so families rarely hit this.
+
+**Staff exceptions.** `GET /booking/:orgId/admin/checkouts/exceptions` (billing staff) lists paid checkouts to act on: `paid_after_hold_ended` (book another time or refund), `lessons_not_reserved` (credit was used elsewhere meanwhile; a top-up is needed) and `settlement_failed` (with attempts and last error).
+
+## Staff Booking On A Family's Behalf (TASK-033)
+
+Billing staff can do everything a guardian does in **Book a class**, from **Admin → Billing operations → Book for a family** (routes under `booking/:orgId/admin`, `requireBillingStaff`):
+
+| Step                          | Route                                                   | Notes                                                                                                                      |
+| ----------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Tutors and times              | `GET /tutors`, `GET /slots` (optional `tutorProfileId`) | Same results the family would see for the learner.                                                                         |
+| Hold                          | `POST /holds` with `billingFamilyId`                    | Staff hold time applies. The hold records `created_by_kind = 'staff'`.                                                     |
+| Send a payment link           | `POST /holds/:holdId/payment-request`                   | Notifies the family's billing guardians with a link to pay the hold's checkout; sending again does not duplicate it.       |
+| Book from the family's credit | `POST /holds/:holdId/confirm-with-credit`               | When credit on hand covers the first purchase. Needs the paying guardian's account; records `confirmed_by_kind = 'staff'`. |
+| Confirm pay after lessons     | `POST /holds/:holdId/confirm-pay-after`                 | Needs the paying guardian and a note of how and when they agreed to the terms read to them.                                |
+| Release                       | `POST /holds/:holdId/release`                           |                                                                                                                            |
+
+Staff never take card details over the phone (DEP-010). Every staff action writes a billing audit event.
+
+## Pay Before Join (TASK-032)
+
+A learner joining a lesson-credit lesson whose credit is not reserved is let in during the organization's allowance, counted in weeks from the family's oldest unpaid lesson; the lesson becomes an amount owed (`join-coverage.ts`). After the allowance, the join is refused with `402 { code: 'payment_needed', coverage }`. Web shows the amount and a link to **Billing** (`join-payment-needed.ts`). Pay-after lessons are never checked, and an allowance of 0 weeks means every uncovered lesson must be paid first.
+
+## Staff Lesson And Classroom Changes (TASK-014, TASK-015, TASK-016)
+
+**Admin → Billing operations → Classroom tools → Lesson and classroom changes** holds these actions. They need the organization's billing permission (`requireBillingStaff`) and stay behind `enableTutoringBooking`. The routes are in `apps/api/src/modules/booking/lesson-changes.controller.ts`. Calendar writes go through `SchedulesService` with the staff member's own session, so the booking conflict guard, reminders and schedule activity apply as they do for any schedule edit.
+
+**One lesson** (`tutoring_lesson_changes`, append-only, idempotent by `operationKey`):
+
+| Action             | Route                                                                 | What billing does                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------ | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cancel a lesson    | `POST /booking/:orgId/admin/enrollments/:enrollmentId/lessons/cancel` | `cancelledBy: 'tutor'` is never charged. A family cancellation strictly before the cutoff (lesson start minus the booking's snapshotted `cancellationCutoffHours`) is on time and not charged. At or after the cutoff it is late and charged only when the booking's `lateCancellationBillable` is true. The row snapshots the cutoff and rules. The lesson is removed from the calendar.                                                     |
+| Correct attendance | `POST …/lessons/attendance`                                           | `completed`, `no_show`, `tutor_absent` or `did_not_happen` is recorded as a staff resolution (`lesson_billing_resolutions`), which outranks participant answers. It posts after the 60-second undo window. A no-show is charged only when `noShowBillable` is true.                                                                                                                                                                           |
+| Schedule a make-up | `POST …/lessons/make-up`                                              | The make-up moves the original lesson, which keeps its occurrence key, completion rows and credit reservation, so it is charged at most once. If a cancellation had already released the reservation and the family still has that much credit, the credit is reserved again. The make-up is rechecked against the tutor's and learner's other schedules, holds and closures. A second make-up for the same lesson is refused (unique index). |
+
+Billing reads the latest change for each lesson (`lesson-change-terms.ts`). A cancelled lesson is billed from the times it recorded, and a later make-up replaces the cancellation. Each change is evaluated at once and also picked up by the lesson sweep, so the usual versioned lesson charge is written (`lesson-charge.repository.ts`).
+
+- **Lesson credit:** the reservation is released or moved in the ledger. No Stripe refund is made. Unused credit is refunded only through **Refunds** (TASK-012).
+- **Pay-after, bill still a draft:** the draft's line is replaced by the new charge version, or removed. Totals are recalculated (`draft-bill-refresh.ts`). A draft left empty is voided, and one whose adjustments outweigh its lessons becomes a credit note.
+- **Pay-after, bill issued:** the issued bill is never changed. The family's next lessons bill carries an adjustment line linked to the billed line.
+
+`GET /billing/:orgId/lesson-outcomes/adjustments` lists issued-bill corrections still waiting for the next bill, and lessons that failed to post (retried every 15 minutes). The **Show pending and failed adjustments** button shows the same list.
+
+**Classroom changes from a date** (`tutoring_enrollment_changes`, append-only, idempotent by `operationKey`). Preview first with `GET …/changes/preview?kind&effectiveFrom&…`, then apply with `POST …/changes`. The preview lists the affected lesson dates, the price before and after, the credit reserved on each lesson, the credit released or moved, the refundable unused credit (withdrawal), the slot release date, and any clashes. A change cannot start in the past, and applying rechecks everything under a lock on the enrollment. Billing reads every lesson under the tutor, family and rate in force on its own date, so lessons before the date keep their tutor, family and price. Each apply writes one `enrollment_changed` audit event and sends the family a mandatory `billing.classroom.changed` notice. A billing-family change notifies both families.
+
+| Kind             | Detail                                    | Effect                                                                                                                                                                                                                                                                                                                                     |
+| ---------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `tutor`          | `tutorProfileId`, optional `applyNewRate` | Rechecks the new tutor's schedules, holds and closures for every listed lesson. Splits the series at the first lesson on or after the date and puts the new tutor on the new series. The classroom keeps its rate unless `applyNewRate` is set (REQ-019). Lesson charges record the tutor who taught.                                      |
+| `time`           | `newStartAt`, `newEndAt`                  | Rechecks the new weekly times for the tutor and learner. Splits the series onto the new weekday and time. Reservations on the old lessons are released and reserved again, in order, on the new lessons.                                                                                                                                   |
+| `subject`        | `subjectId`, optional `applyNewRate`      | Billing only. The classroom keeps its rate unless `applyNewRate` is set.                                                                                                                                                                                                                                                                   |
+| `pause`          | `resumeOn`                                | Cancels each lesson from the date until the day before `resumeOn`, and releases their credit. The weekly slot is kept, but the paused dates can be booked by others.                                                                                                                                                                       |
+| `resume`         | —                                         | Puts back the paused lessons from the date, after rechecking them. A clash with a booking made while paused refuses the resume and lists the clashing times.                                                                                                                                                                               |
+| `withdrawal`     | `creditChoice: refund \| keep`            | Ends the series the day before the date and releases reserved credit. The slot is free from the date. If the date is today or earlier, the enrollment becomes `withdrawn`. With `refund`, unused paid credit is refunded through the staff refund flow (`enrollment_withdrawal_refunded` audit). A retried apply finishes a missed refund. |
+| `billing_family` | `billingFamilyId`                         | The new family must be one of the learner's families with a billing guardian (DEP-006). Lessons from the date are charged and topped up to the new family. Credit reserved from the date is released to the original family, which keeps its unused credit.                                                                                |
+
+Limits: a tutor or time change uses the schedules service's split, which drops later one-off moves and cancellations on the old series. Re-make any that still apply. The new tutor is put on the schedule but not added to the classroom or its channel automatically. Add them with the classroom editor. A withdrawal dated in the future keeps the enrollment `active` until a later change. Its lessons stop on the date. Lesson cancellations use the calendar's own cancellation notice. They send no separate billing notice.
+
+## Provider Reconciliation
+
+Each dispatch run reconciles at most three organizations with an `active` or `restricted` Stripe provider, once per billing day (`provider-reconciliation.service.ts`). It compares succeeded Stripe PaymentIntents and refunds on the connected account with the payments and refunds recorded here, allowing one day either side, and stores the run and each difference (`billing_reconciliation_runs`, `billing_reconciliation_differences`). A failed run is retried after an hour. Staff list differences with `GET /billing/:orgId/reconciliation` (the **Stripe reconciliation** list under **Payment exceptions**) and resolve each with a note through `POST /billing/:orgId/reconciliation/differences/:id/resolve`, which is audited.
+
+## Staff Billing Area (TASK-035, TASK-019, TASK-024, TASK-009 PDF And Resend)
+
+**Admin → Billing operations** opens on **Overview** and has tabs for **Exception queue**, **Families**, **Payments received**, **Payouts to bank**, **Month-end review**, **Bills and top-ups**, **Refunds**, **Reports**, and the classroom and booking tools. The page stays behind `enablePaymentProviders` and `enableTutoringBooking`. Every route below needs the organization's billing permission (`requireBillingStaff`) and reads only that organization. The routes live in `billing-staff-area.controller.ts` and `billing-staff-area.service.ts`.
+
+| Tab / action      | Route                                                                           | Notes                                                                                                                                                                                                                                                                                                                                               |
+| ----------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Overview          | `GET /billing/:orgId/overview`                                                  | Per currency, for the current billing-timezone month: money collected (family payments and booking checkouts), amount due, past due, unused credit and pending refunds. Also shows the open exception count and the next lessons-bill and top-up run dates from the billing settings.                                                               |
+| Payments received | `GET /billing/:orgId/payments-received?from&to&familyId`                        | Each payment shows its method, its split across items (applied or quoted), its reference and a Stripe Dashboard link. **Refund…** refunds unused credit through `POST /billing/:orgId/refunds`.                                                                                                                                                     |
+| Payouts to bank   | `GET /billing/:orgId/payouts?month=YYYY-MM`                                     | Reads Stripe payouts arriving in the month and their balance transactions for the connected account (`listPayouts` in `stripe-connect.gateway.ts`). Each payment and refund is matched to billing by payment intent or refund id. A Stripe error appears on the page.                                                                               |
+| Families          | `GET /billing/:orgId/staff-families?q&filter`, `GET …/staff-families/:familyId` | Search by family or learner name, with filters `top_up_due`, `past_due`, `refund_requested`, `disputed` (lessons on hold) and `reconciliation_needed`. The detail shows classrooms with lesson-state counts, option history, the credit ledger, documents with lines, payments with splits, refunds and balances.                                   |
+| Exception queue   | `GET /billing/:orgId/exception-queue`                                           | One list covering booking-checkout and family-payment exceptions, open reconciliation differences, refunds (awaiting approval, past target, failed or needing a manual payout), top-ups due, past-due bills and owed lessons, and future-dated option switches. Each item shows what the family sees, what it affects and the allowed next actions. |
+| Reports           | `GET /billing/:orgId/reports/:report`, `…/:report/csv`                          | Reports are `collected`, `refunds`, `unpaid_by_age`, `unused_credit` and `revenue_margin`, defaulting to the current month (at most a year). CSV amounts are in major units, and cells that look like spreadsheet formulas are escaped.                                                                                                             |
+| Document PDF      | `GET /billing/:orgId/documents/:documentId/pdf`                                 | `billing-pdf.ts` is a small built-in PDF writer using standard Helvetica, so no dependency is added. It includes the receipt identity and tax lines when present.                                                                                                                                                                                   |
+| Resend            | `POST /billing/:orgId/documents/:documentId/resend { operationKey }`            | Sends the issue notice for an issued or paid top-up or bill again, with the dedupe key `billing_notice:<doc>:resend:<operationKey>`. A repeated key sends nothing (`already_sent`). Each send writes one `billing_document_resent` audit event.                                                                                                     |
+
+Limits: payment methods are as billing recorded them (online checkout, saved card, booking checkout, or recorded cash/transfer). Apple Pay and bank debit are not told apart without a Stripe call. Stripe card disputes are not tracked, so "disputed" means lessons on hold. A booking checkout kept as credit stays in the queue until its automatic refund is requested. Staff cannot cancel a pending switch from the queue. Families cannot download PDFs yet.
+
+## Lesson Outcome Preview
+
+Billing staff can compare a booking's completion records with the calculated billing outcome using `GET /billing/:orgId/lesson-outcomes/preview`. Supply `scheduleId`, `learnerProfileId`, and `occurrenceKey` as an ISO timestamp with an explicit timezone. The preview covers occurrences whose start and end still match the original booking quote. Rescheduled or cancelled lessons are excluded. The preview does not apply staff resolutions or post to the ledger.
+
+For a batch comparison, use `GET /billing/:orgId/lesson-outcomes/shadow-sweep` with the schedule and learner IDs. Each call previews up to 20 past completion candidates. Pass the returned `nextAfter` as `after` for the next page. A null preview means the candidate did not match an eligible quoted occurrence. This manual sweep makes no billing writes.
+
+## Staff Billing Audit
+
+Open **Admin → Settings → Payments** and select **Search audit log** to browse events. Expand an event to see its actor, reason, and before-and-after values.
+
+Billing staff can read their organization's audit log with `GET /billing/:orgId/audit`. Filter by `actorId`, `targetId`, exact `action`, inclusive `from`, or exclusive `before`. Date filters take ISO timestamps with an explicit timezone. Responses include before-and-after values and return newest first. Use `limit` (default 50, maximum 100) and the returned `nextOffset` to page through results. Narrow the date range to browse past the 10,000-offset limit.
+
+Use **Family ID (ledger events)** to find postings across that family's billing accounts in the current organization. The API filter is `familyId`.
+
+Select **Download page as CSV** to export the current page. The viewer uses `GET /billing/:orgId/audit/export` with the same permissions, applied filters, limit, and offset.
+
+## Billing Settings Screen, Discounts, Tax And Receipt Identity (TASK-027)
+
+With `enablePaymentProviders` and `enableTutoringBooking` on, **Admin → Settings → Payments** shows a billing settings editor for billing staff. It lists what is in effect today and what is scheduled, and publishes new effective-dated versions with a reason (each recorded in the billing audit log) for: billing settings, class offerings, subject tutor rates and margins, tutor rate bounds, discounts, tax, and receipts and branding. Money is entered in major units and percentages as percent; the API stores minor units and basis points.
+
+Routes (billing staff only):
+
+| Route                                            | Purpose                                                                                                                    |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `GET /billing/:orgId/settings/overview`          | Current and scheduled settings, offerings, rates and margins, rate bounds, discounts, tax and receipt identity             |
+| `POST /billing/:orgId/pricing/discounts`         | `scope` (`organization`, `subject`, `classroom`, `family`), `scopeId`, `unit` (`fixed` or `percentage`), `amount`, `label` |
+| `POST /billing/:orgId/pricing/tax`               | `basisPoints` (0 = no tax), `inclusive`, `label`                                                                           |
+| `POST /billing/:orgId/settings/receipt-identity` | Legal name, address, tax ID, support email, `https://` logo URL                                                            |
+
+**Discounts (REQ-014).** Discounts are `*_discount` rows in `tutoring_pricing_settings`, so the one price resolver (`readEffectiveLessonQuotes`) applies them for slot search, holds, top-ups, lesson charges and bills. For each scope and scope ID, the latest row effective on the lesson date applies; an amount of 0 ends the discount from that date. All matching scopes stack. Each discount is worked out on tutor pay + margin, percentages round half up to a minor unit, and the total is capped at that price. Discounts come out of the margin: tutor pay never changes, and a discount larger than the margin leaves a negative margin on the stored charge. A sibling or scholarship discount is a staff-granted **family** discount labelled for the family. Discounts are read as of now, like classroom overrides, so they apply to existing classrooms from their effective date only; a booking quote keeps its locked rate, margin and trial price, and the discounts and tax in effect are re-applied on top when a lesson is charged or topped up. Family and classroom discounts are not known at slot search, so they start at the first top-up or charge after booking, not in the booking quote.
+
+**Tax (REQ-017).** A `tax_rate` row per organization and currency sets the rate in basis points, whether prices include it, and its label; 0 means no tax from that date. Tax is worked out per lesson after discounts and rounded half up to a minor unit:
+
+- exclusive: tax = subtotal × rate, and the family pays subtotal + tax;
+- inclusive: net = subtotal ÷ (1 + rate), tax = subtotal − net, and the family pays the subtotal.
+
+Quotes carry `taxMinor` and `familyTotalMinor` in the price snapshot, and lesson `priceMinor` is what the family pays (tax included) with `taxMinor` alongside. Lesson charges store `family_price_minor` excluding tax and `tax_minor`; credit used and bill lines are their sum. Top-up lines record each funded lesson's tax in `lessons[].taxMinor`. Snapshots and charges with no tax have no tax fields, so their versions and fingerprints are unchanged. Stripe stays the payment rail; Stripe Tax is not integrated.
+
+**Receipt identity (REQ-013).** `org_receipt_identities` holds the legal name, address, tax ID, support email and logo URL, effective-dated. Document detail returns the identity, the tax rate and the total tax in effect on the issue date (`issuer`, `tax`, `taxMinor`, and per-line `taxMinor`), and the document PDF prints them. Issued documents keep the identity of their issue date.
+
+## Tutor Booking Readiness: Calendar, Away Times And Rates (TASK-037, TASK-038, TASK-029)
+
+Tutors open **Teaching** (web sidebar, `/<org>/teaching`; mobile Account > Teaching) while `enable-tutoring-booking` is on. The API checks the same flag and resolves the signed-in tutor from the session on every call; it never takes a tutor id from the client.
+
+- **Calendar overlay (TASK-037).** `GET booking/:orgId/tutor/calendar?weekStart=YYYY-MM-DD` (a Monday in the tutor's timezone; defaults to the current week) returns the tutor's weekly availability and the week's busy periods: classes, active booking holds, away periods and academy closures. Busy time comes from `readBookingOccupancy(...).forTutor(...)`, the reader slot search and hold revalidation use, so the calendar and slot search agree. Lessons keep the title the tutor already sees as a participant; holds and closures carry no family details. `busyHours` lists the local hours each period touches so web and mobile overlay them on the availability grid without timezone maths. `PUT booking/:orgId/tutor/availability` saves the weekly grid through the API.
+- **Away times (TASK-038).** `GET|POST booking/:orgId/tutor/away-periods`, `PUT|DELETE booking/:orgId/tutor/away-periods/:id` and `POST .../away-periods/preview`. Each period is entered as local dates (all day) or local dates and times in the tutor's profile timezone; all-day periods run from local midnight to local midnight, so they stay whole days across daylight saving. A period is stored in `tutor_away_periods` (tutor, organization, timezone, interval, all-day flag, private reason) and owns one `availability_block` class schedule held by the tutor's auth user, titled only "Away". Booking already treats owner-held blocks as busy; one-off blocks are now also passed to slot coverage as plain intervals, so a vacation that started weeks earlier still blocks slots. Writes go through `BookingConflictGuard.runScheduleWrite`, so an away period overlapping an active hold is refused with `booking_conflict` (released holds no longer count). Confirmed bookings are ignored by that check and stay booked; the preview lists them for staff to move or cancel through the existing workflow. Reasons are only returned to the tutor.
+- **Rates (TASK-029 screens).** The Rates tab reads `GET billing/:orgId/pricing/tutor-rates/self?asOf=` (currency now defaults to the organization's billing currency and the response includes the rate bounds in force) and submits with `POST .../tutor-rates/self`. Tutors see their current, scheduled and pending rate per qualified subject, the allowed range, and the effective date; with approval required the change shows "Awaiting approval". Staff approve in **Admin > Billing operations > Tutor rates**, which now lists each pending rate with the tutor and subject names and records a reason.
+
+Remaining: the staff preview of family price, margin and notices for classroom rate changes; the settings-dialog availability editor does not show the overlay (Teaching does); mobile date entry is typed (YYYY-MM-DD / HH:MM) rather than a picker.
+
+## Tutor Earnings, Cover-Ups And Payouts (TASK-030, TASK-031)
+
+Tutor pay is the `tutor_pay_minor` already recorded on each lesson charge (REQ-019), so earnings are read from the same current charges family bills use and are never repriced. The rules live in `tutor-earnings-plan.ts` (pure, shared by the tutor view, staff report and payroll CSV); the reads are in `tutor-earnings.reader.ts`; writes in `tutor-pay.repository.ts`. Migration `20261208020000_tutor_earnings.sql`.
+
+- **Settings (tenant, effective-dated on `org_billing_settings`).** `tutor_pay_timing` (`on_delivery` default, or `on_collection`), `short_lesson_policy` (`cover_up` default, or `prorate`), `cover_up_deadline_days` (30) and `tutors_see_family_price` (false). They are accepted by `POST billing/:orgId/settings`. `short_lesson_policy` and the cover-up deadline are copied into each enrollment's policy snapshot at booking, so a later change never rewrites existing classrooms.
+- **Pay timing overrides.** `GET|POST billing/:orgId/tutor-earnings/pay-timing` (staff, audited) add an append-only override for one tutor or one classroom from a date. Each new lesson charge records `lesson_charges.pay_timing`: classroom override, then tutor override, then the tenant default, the newest effective on the lesson's billing date. Charges written before this have `null`, read as on delivery.
+- **Cover-ups.** When a charge is billable with `cover_up_minutes > 0`, the same transaction writes `lesson_cover_ups` (one per lesson): missing minutes, the original tutor's share of the pay for them (`owed_pay_minor`; verified pay + owed pay always equals the charge's tutor pay), the family's share of the price (rounded down), and a deadline of billing date + deadline days. A later outcome without missing minutes cancels an undelivered cover-up. Staff act with `GET billing/:orgId/tutor-earnings/cover-ups[?status=]` and `POST .../cover-ups/:id/resolve` with `action`: `schedule` (covering tutor, time, new deadline), `confirm` (pay becomes earned; another covering tutor earns at their own approved rate, or the subject rate, for the missing minutes, and the margin absorbs the difference), or `credit` (posts the family share back as paid credit, `cover-up:<id>:credit`). Each step writes a `billing_audit_events` row. Booking a real session for a cover-up still goes through the normal schedule tools.
+- **Tutor view.** `GET billing/:orgId/tutor-earnings/me[?month=YYYY-MM]` (flag-gated, the signed-in active tutor only) returns the current and next month (or one month): totals for earned, pending, scheduled, payable, waiting for family payment and adjustments; lessons grouped into **Payable**, **Waiting for family payment** and the rest (pending, scheduled, not paid with the reason); cover-ups the tutor owes with deadlines; and recorded payouts. On-collection lessons show only whether the family's payment is `received` or `pending` (no amounts). The family price appears only when `tutors_see_family_price` is on; the margin never does. Scheduled and unconfirmed lessons are estimated with the same `priceEnrolledLesson` the charge will use. Web: **Earnings** in the sidebar for tutors (`/<org>/earnings`, behind `enable-tutoring-booking`). Mobile: Account > Teaching > Earnings.
+- **Approval locks pay.** Issuing a lessons bill or credit note (staff approval or auto-send at the end of month-end review) inserts `tutor_pay_locks` for every current charge of that family's month, once per lesson. A locked lesson keeps its approved pay in its month; a later change is listed as a late adjustment in the month it was written and is added to that month's payable total.
+- **Monthly statement notice.** The first approved family statement that locks a tutor's lessons for a month enqueues one `billing_notice` outbox event (verb `billing.tutor_earnings.ready`, dedupe `tutor_earnings:<tutor>:<YYYY-MM>`) addressed to the tutor's profile only. It carries no amounts and opens Earnings on that month (web `/earnings?month=`, mobile via the `earningsMonth` push query).
+- **Staff.** In **Admin > Billing operations > Tutor earnings**: `GET .../tutor-earnings/report?month=` (every tutor's totals and amount paid out), `GET .../report/export?month=` (payroll CSV with only payable lessons and adjustments, one row each, so its total equals the sum of the tutors' payable totals; cells that start like a formula are quoted), `GET .../margins?month=&groupBy=tutor|subject|classroom` (family price, tutor pay, margin, discounts and net margin, flagging lessons where discounts exceeded the margin), and `GET|POST .../payouts` (amount, date, method, reference, month; append-only and audited). Payouts record money sent outside the app; nothing is transferred.
+
+Remaining: the tenant settings above have no field on the staff settings screen yet (API only); pay timing overrides have no staff form (API only); a family statement with no lessons bill for the month (credit covered everything and nothing was owed) does not lock that family's lessons; there is no correction or void for a recorded payout; adjustments are shown for the tutor's own lessons only, not for a cover-up confirmed after its month was approved (it simply counts in the month it was confirmed).
+
+## Family Billing Notices: Statement, Combined Reminders And Card Expiry (TASK-023, TASK-017, TASK-022, REQ-015)
+
+Every family notice goes through `enqueueBillingNotice` (`apps/api/src/modules/billing/billing-notice-event.ts`) to the guardians with billing permission, once per dedupe key. Copy, push and email come from `BILLING_NOTICE_SPECS` in `apps/api/src/lib/activity-feed/definitions/billing-notice-definitions.ts`; mandatory notices always email. Notices sent by the monthly run and the reminder sweep wait for 09:00 in the billing timezone.
+
+| Notice                                          | Verb                                                  | Dedupe key                                                                   | When                                                                                                                                                                                                                                               |
+| ----------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Coming up                                       | `billing.coming_up`                                   | `billing_notice:coming_up:<account>:<YYYY-MM>`                               | Once the notice window (`notice_window_days`, a tenant setting) before the 1st begins: next month's credit top-up (or that credit covers it) and the pay-after lessons so far this month. Replaces the per-document notice for the monthly top-up. |
+| Family statement                                | `billing.statement.ready`                             | `billing_notice:statement:<account>:<YYYY-MM>`                               | When the month's lessons bill is issued (after month-end review when it is on), or after the completion cutoff for a family with no bill that month. Never before the family's first billed month.                                                 |
+| Catch-up top-up                                 | `billing.top_up.issued` / `billing.top_up.not_needed` | `billing_notice:<document>:issued`                                           | Still one notice per catch-up top-up, because it is its own event.                                                                                                                                                                                 |
+| Due soon, due today, past due, autopay tomorrow | `billing.payment.*`, `billing.autopay.upcoming`       | `billing_notice:family:<account>:<event>:<local date>`                       | One per family account, event and day, covering every open top-up and bill due by then. Reminders stop once nothing is outstanding.                                                                                                                |
+| Card expiring                                   | `billing.card.expiring` (optional)                    | `billing_notice:card_expiring:<method>:<YYYY-MM>:<next_month or this_month>` | For the active autopay card, in the month before it expires and in its last month.                                                                                                                                                                 |
+
+Each notice carries `documentIds`, and the action link is `/<org>/billing?family=<id>&items=<ids>[&classroom=<id>]` (`billingQuery`). Push sends the same query as `billingQuery`, and mobile routes the `billing` preference to `/(app)/billing` with it. Web and mobile Billing preselect the family, offer **Pay the items from your notice** next to **Pay all due**, and highlight a classroom.
+
+**Family statement.** `GET /billing/:orgId/families/:familyId/statement?currency=USD&month=YYYY-MM` (billing guardian) returns `FamilyStatementVM` (`family-statement.ts`): every learner and classroom on both options with the month's lessons-bill lines and next month's top-up lines, credit set aside, the open items one **Pay all due** settles, the next due date and the end of grace, any lesson on the 1st (the day the monthly top-up is due), and what happens to lessons while unpaid. The statement summarizes open documents and is never itself payable.
+
+**Classroom cost (TASK-022).** The Billing summary gives each classroom `lessonPriceMinor`, `reservedCreditMinor`, `openMinor`, `openDocumentIds` and `channelIds`. The web classroom page (`s/[channelId]/classroom-billing-link.tsx`, behind `enableTutoringBooking`) and the mobile classroom info sheet (`ClassroomBillingRow`) show what the classroom costs to a guardian who manages billing, with a link to Billing for that classroom. Mobile opens Billing from the sheet's `onDidDismiss`, after the sheet has closed.
+
+**Past due (TASK-017, TASK-023).** A top-up or bill is past due from the day after its due date in the billing timezone.
+
+- `GET /billing/:orgId/past-due` (billing staff) lists classrooms of families with something past due, marking those past grace, with the last decision. It also lists pay-after bookings waiting for approval.
+- `POST /billing/:orgId/past-due/enrollments/:enrollmentId/decision { decision: pause | release | move_to_credit, reason, operationKey?, effectiveFrom? }` records a `past_due_decision` audit event. **Pause** sets the classroom `paused`, which stops its top-ups; lessons it already had are still billed. **Release** sets it back to `active`. **Move to lesson credit** uses the payment option switch (TASK-010), from the next 1st by default.
+- A guardian confirming a pay-after booking while the family has something past due gets `409 past_due_needs_approval`, and a `pay_after_approval_requested` audit event is written once per hold. `POST /booking/:orgId/admin/holds/:holdId/approve-past-due { note }` records `pay_after_past_due_approved` for the family, which lets it book pay-after for 7 days. It confirms the booking at once if the time is still held, otherwise the family books again. Staff do this in **Admin > Billing operations > Past due**.
+
+Remaining: the statement has no PDF copy of its own yet, and its email is the notice. The web and mobile Billing screens do not show the statement view. Nothing enforces a paused classroom in the schedule or at join: staff manage the calendar, and pay-after join stays unchecked (REQ-021). Approval requests expire from the list after 14 days, and there is no decline action. Holds keep their own expiry, so a self-service hold usually lapses before staff approve. The family is not notified when staff approve.
+
+## Pilot Metrics
+
+`booking-funnel.ts` sends these PostHog events, with ids and options only (no names, prices or contact details):
+
+| Event                                                                     | When                                                                  |
+| ------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `booking slots searched`                                                  | Every slot search, with its status and slot count                     |
+| `booking hold created` / `booking hold rejected`                          | A hold, with payment option and first purchase, or the rejection code |
+| `booking pay-after confirmed` / `booking confirmation rejected`           | Confirmation, or its rejection code (for example `notice_too_short`)  |
+| `booking classroom provisioned` / `booking classroom provisioning failed` | Each provisioning attempt, attributed to `org:<orgId>`                |
+
+Family events are attributed to the signed-in user, which lets the pilot compare first-purchase conversion (ALT-009). Mobile reads the same `enable-tutoring-booking` key through `useMobileFeatureFlag`.
+
+## Invariants The Database Enforces
+
+- **No double booking between holds:** `booking_occurrence_claims` has GiST exclusion constraints on tutor and learner time ranges for active claims. Hold writers also take per-tutor and per-learner advisory locks and recheck schedules, so a conflicting request fails cleanly instead of on the constraint.
+- **One conflict rule for every writer:** the schedule writers in `schedules.service.ts` (classroom editor save, single and series reschedule, series split) run through `BookingConflictGuard`. It takes the same advisory locks, refuses (`409 booking_conflict`) a schedule whose occurrences overlap an active booking claim, and keeps the locks until the write finishes. A hold being written at the same moment either sees the new schedule or makes the schedule write fail. Cancellations only free time and are not guarded.
+- **Unreadable schedules are never free time:** occupancy reads schedules with the strict builder (`buildClassSchedulesByIds(..., { strict: true })`), which throws on any failed read instead of returning an empty list. It also counts availability blocks owned by the tutor's or learner's account, which have an owner rather than participants.
+- **Prices keep their provenance:** each hold stores, privately, the effective rate and margin settings and pricing hash behind every lesson price, and the enrollment copies it. The slot's `quoteVersion` includes those hashes, so a changed rate or margin is a new quote even when the family price is unchanged.
+- **Holds move forward only:** `held` changes to `confirmed`, `expired` or `released`, and releasing a hold deactivates its claims in the same statement.
+- **Ledger postings balance:** each posting's lines sum to zero, checked at commit.
+- **Credit never goes negative:** available and reserved credit, paid and promotional, are checked per account at commit.
+- **Lines match their account:** composite foreign keys tie each line to its posting's account and that account's currency, and all keys include `org_id`.
+- **History is append-only:** postings, lines, allocations and `billing_audit_events` reject update, delete and truncate, even from the table owner. Corrections are reversal postings.
+- **Ledger audit:** each new posting records the actor, request source, and before-and-after balances in the same transaction. Replaying an operation key does not create another audit entry.
+- **Purchase-to-use tracing:** a funding posting can never be allocated beyond what it funded. Lesson use draws on the oldest credit first, and refunds draw on the newest purchase first.
+- **Records outlive deletion:** billing tables reference organizations, families, profiles and accounts with `on delete restrict`.
+
+## Testing
+
+```bash
+# Unit tests (CI runs these)
+pnpm --filter api exec jest src/modules/billing src/modules/booking
+
+# Database invariants (pgTAP), against the local Supabase stack
+npx supabase test db supabase/tests/tutoring_billing_ledger.test.sql --local
+npx supabase test db supabase/tests/classroom_provisioning_worker.test.sql --local
+npx supabase test db supabase/tests/enrollment_member_sync.test.sql --local
+
+# Ledger and hold flows against a disposable local database
+LEDGER_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres \
+  pnpm --filter api exec jest credit-ledger.repository.db booking-holds.db lesson-charges.db \
+    credit-refunds.db family-billing.db classroom-activation.db legacy-payments.db \
+    first-monthly-cycle.db lesson-changes.db
+```
+
+`first-monthly-cycle.db.spec.ts` is the API-level end-to-end run of an existing classroom's first monthly cycle on each payment option. It covers:
+
+- dry run, then activation with opening credit;
+- the January top-up exactly at the 5-day notice boundary, and the January bill exactly at the 3-day completion cutoff;
+- due-soon, due-today and past-due reminders at 09:00 local, including a daylight-saving Sunday in `America/New_York`;
+- join coverage moving from covered to payment needed and back to covered after checkout, with the webhook replayed;
+- a late adjustment on the next bill;
+- a refund of unused credit;
+- the ledger invariants.
+
+Fixtures live in `apps/api/test/existing-classroom.db-fixture.ts`.
+
+The database-backed Jest specs skip unless `LEDGER_TEST_DATABASE_URL` is set. The hold spec commits data and deletes its fixture organization afterwards, so never point it at a shared database. When `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` also point at the same local stack (for example by sourcing `apps/api/.env`), it provisions a real classroom from a confirmed booking and checks its members, provider and `classroom_ready` outbox event, then links and unlinks guardians and checks the member sync; otherwise Supabase reads are stubbed and that test is skipped. The worker test (a failed attempt, backoff, a read-only `GET`, then a due retry), the notice recheck at confirmation, the weekly-hours cap and the refused learner sign-in run either way.
+
+## Local Testing With Stripe Test Mode
+
+`supabase/seed.sql` sets up the ICONIC Academy organization (`/i`) for booking:
+
+- **Tutors:** Denise R teaches Math and Science; Barbara Y teaches English Language Arts and Study Skills. Both have one-to-one weekly hours. The other catalog subjects have no tutor, so Explore Classes keeps them request-only.
+- **Offerings:**
+  - Math, Science and Study Skills use the organization-wide lesson-credit offering, paid at Stripe Checkout, with a free trial lesson.
+  - English Language Arts is pay-after.
+  - Every lesson is 60 minutes at $40 plus a $5 margin. New classes need 2 days' notice.
+- **People:**
+  - Guardians: `iconicedudev+guardian1@gmail.com` and `iconicedudev+guardian2@gmail.com`.
+  - Billing staff: `iconicedudev@gmail.com` (owner) and `iconicedudev+staff1@gmail.com`.
+  - Every seed user's password is `Seed123!`.
+
+`supabase db reset` reloads the seed and **erases all local data**.
+
+No payment provider is seeded, because a Stripe connected account belongs to one Stripe platform account. Pay-after and credit bookings work without Stripe. To test card payments:
+
+1. In a Stripe account in **test mode**, turn on Connect. Put its test secret key in `apps/api/.env` as `STRIPE_SECRET_KEY=sk_test_...` and restart the API.
+2. Forward Connect webhooks to the local API with the Stripe CLI:
+   `stripe listen --forward-connect-to localhost:3001/webhooks/stripe/connect`
+   Copy the `whsec_...` it prints into `STRIPE_CONNECT_WEBHOOK_SECRET` and restart the API again. Without it, paid checkouts are never settled and the booking stays waiting for payment.
+3. Sign in as the owner. Open **Admin → Settings → Payments**, choose **Create a Stripe account**, and finish Stripe's test onboarding (Stripe accepts its test values). Use **Refresh** until card payments show **On**.
+4. Sign in as a guardian and book Math from **Explore Classes** or **Book a class**. At Checkout, use these test cards:
+   - `4242 4242 4242 4242`: succeeds;
+   - `4000 0025 0000 3155`: asks for authentication;
+   - `4000 0000 0000 0002`: declines.
+
+   Use any future expiry date and any CVC.
+
+## End-To-End Flows
+
+Browser (Playwright) and device (Maestro) flows drive the real booking screens against the local seed above. Neither needs Stripe: they stop at the hold for prepaid lessons, and only confirm pay-after bookings.
+
+| Flow                                                                                                                                                       | Web | Mobile |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --- | ------ |
+| Explore Classes offers **Book a class now** for Math, Science, English Language Arts and Study Skills, and the request form offers only the other subjects | ✓   | ✓      |
+| Choosing a subject there opens booking with that subject selected                                                                                          | ✓   | ✓      |
+| A subject link for a subject nobody teaches is ignored                                                                                                     | ✓   |        |
+| Hold a prepaid Math time ($45.00 a lesson), see the payment choice, then release the hold                                                                  | ✓   | ✓      |
+| Confirm a pay-after English Language Arts booking (opt-in)                                                                                                 | ✓   | ✓      |
+
+**Web.** Start local Supabase with the seed applied, then:
+
+```bash
+pnpm --filter web test:e2e:booking
+BOOKING_E2E_CONFIRM=1 pnpm --filter web test:e2e:booking   # also confirm a booking
+```
+
+The runner starts its own API (port 3101), web (3100) and a stand-in PostHog flag server (3102) that turns on `enable-tutoring-booking` and `enable-payment-providers`, so servers already running on 3000 and 3001 are left alone. It signs in as guardian1 with the seed password and refuses any non-local service.
+
+**Mobile.** Boot an iOS simulator with the development client installed, and keep the local API (3001) and Metro (8081) running against the seeded stack. Then:
+
+```bash
+pnpm --filter mobile test:e2e:booking
+pnpm --filter mobile test:e2e:booking -- --confirm   # also confirm a booking
+```
+
+The flows sign the simulator in as guardian1 with the emailed code from the local mail sink, so they sign out whoever was signed in. Set `BOOKING_E2E_METRO_URL` if Metro is not on `http://127.0.0.1:8081`.
+
+Confirming writes a real booking, classroom and lessons to the seed. Each run books the next free time, so repeated runs keep working; `supabase db reset` clears them.
+
+## Known Limits
+
+- Online payments are Stripe only; PayPal is deferred (ADR-008). Bank debits stay off until DEP-011.
+- Staff screens (**Admin → Billing operations**) take IDs for families, learners, subjects, tutors and guardians rather than search pickers.
+- Phone (MOTO) card payments are not supported until DEP-010; staff send a payment link or book from credit on hand instead.
+- Legacy payment records (TASK-042) can't be voided or re-linked. Corrections go through staff ledger adjustments and refunds. Refunds of legacy credit are manual payouts, because the Stripe payment may sit on another account.
+- The monthly run is throttled in memory per API instance. Generation keys make a second instance's run harmless, but it does repeat the reads.
+- The callback page for linking an existing Stripe account lives at `/stripe-connect/callback`, a fixed address registered with Stripe. An organization whose slug is `stripe-connect` cannot use that one path.
+
+- Notice and weekly hours apply only to new bookings. Existing recurring lessons keep their schedule, and staff schedule writes aren't capped by weekly hours.
+- The guard checks schedules against active booking claims only. Two staff-made schedules can still overlap each other, as they always could: group classes and staff workflows rely on that, and a stricter rule would change behavior outside booking. Booked classrooms are protected because their time is claimed while held and taken by their schedule afterwards.
+- A tutor change does not add the new tutor to the classroom or its channel; staff do that separately. A withdrawal dated in the future leaves the enrollment active until staff end it, and a pause needs a resume date.
+- A past-due pause is recorded and shown, but the schedule and the join check don't enforce it; staff manage the calendar. Past-due booking approvals have no decline action, and the family isn't told when staff approve.
+- Tutor pay timing, the short-lesson policy and per-tutor or per-classroom pay overrides are set through the API only; there is no staff screen yet. A recorded tutor payout can't be voided, and a family month with nothing billed never locks tutor pay.
+- Tutors' away periods are one-off, and staff aren't notified when one covers booked lessons; the tutor's preview lists them.

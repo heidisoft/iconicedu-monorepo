@@ -9,6 +9,7 @@ import type { SupabaseServiceClient } from '@iconicedu/api/lib/supabase/service'
 
 import {
   getNotificationDefaultChannels,
+  getNotificationMandatoryChannels,
   getNotificationPolicyConfig,
   isPushDeliveryDisabled,
 } from '@iconicedu/api/lib/notifications/policy-config';
@@ -187,6 +188,13 @@ export function buildDeliveryPlan(input: {
   return decision;
 }
 
+function mergeChannels(
+  preferred: NotificationDeliveryChannel[],
+  mandatory: NotificationDeliveryChannel[],
+) {
+  return [...new Set([...preferred, ...mandatory])];
+}
+
 export async function buildNotificationDecision(input: {
   supabase: SupabaseServiceClient;
   event: ActivityEventRow;
@@ -230,14 +238,25 @@ export async function buildNotificationDecision(input: {
   reasonCodes.push(preference.source as NotificationDecisionReason);
 
   // Product policy also applies to stored preferences and already queued deliveries.
-  const deliveryChannels = isPushDeliveryDisabled(input.event.event_type)
+  const preferredChannels = isPushDeliveryDisabled(input.event.event_type)
     ? preference.channels.filter((channel) => channel !== 'push')
     : preference.channels;
 
   const suppressedByMentionsOnly =
     preference.mentionsOnly && !isMentionEvent(input.event);
 
-  if (preference.muted || suppressedByMentionsOnly || deliveryChannels.length === 0) {
+  // Mandatory channels (billing records, TASK-025) survive mute and channel choice;
+  // the preference only adds channels on top of them.
+  const mandatoryChannels = getNotificationMandatoryChannels(input.event.event_type);
+  const deliveryChannels = mergeChannels(
+    preference.muted || suppressedByMentionsOnly ? [] : preferredChannels,
+    mandatoryChannels,
+  );
+  if (mandatoryChannels.length > 0) {
+    reasonCodes.push('mandatory_channel');
+  }
+
+  if (deliveryChannels.length === 0) {
     return {
       eventId: input.event.id,
       recipientProfileId: input.recipientProfileId,

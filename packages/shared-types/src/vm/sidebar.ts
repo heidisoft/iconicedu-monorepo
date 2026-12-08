@@ -16,7 +16,9 @@ export type SidebarIconKey =
   | 'square-pi'
   | 'life-buoy'
   | 'send'
-  | 'assessments';
+  | 'assessments'
+  | 'billing'
+  | 'book';
 
 export type SidebarIconComponent = React.ComponentType<{ className?: string }>;
 

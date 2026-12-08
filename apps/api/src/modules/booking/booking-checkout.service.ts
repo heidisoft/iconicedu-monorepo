@@ -1,0 +1,291 @@
+import type { BookingCheckoutExceptionsVM } from '@iconicedu/shared-types';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+  type OnModuleInit,
+  Optional,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { PaidCheckoutObservers } from '@iconicedu/api/modules/payments/paid-checkout-observers';
+import { applicationFeeFor } from '@iconicedu/api/modules/payments/payment-provider';
+import { PaymentProvidersService } from '@iconicedu/api/modules/payments/payment-providers.service';
+import { StripePaymentProvider } from '@iconicedu/api/modules/payments/stripe/stripe-payment-provider';
+import { webOrigin, webReturnUrl } from '@iconicedu/api/modules/payments/web-return-url';
+import { requireBillingStaff } from '@iconicedu/api/modules/billing/require-billing-staff';
+import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
+import { assertTutoringBookingEnabled } from './booking-access';
+import {
+  attachBookingCheckoutSession,
+  prepareBookingCheckout,
+} from './booking-checkout.repository';
+import { settleVerifiedCheckout } from './booking-checkout-settlement';
+import { BOOKING_FUNNEL_EVENTS, BookingFunnel } from './booking-funnel';
+import { ClassroomProvisioningService } from './classroom-provisioning.service';
+
+/** Stripe keeps a Checkout session open for at least 30 minutes and at most 24 hours. */
+const MIN_SESSION_MS = 31 * 60_000;
+const MAX_SESSION_MS = 23 * 60 * 60_000;
+const SWEEP_LIMIT = 25;
+
+/**
+ * Where the Checkout session stops taking payment. The hold's own expiry is
+ * immutable and usually shorter than Stripe allows, so a payment can land after
+ * the hold lapses; settlement then keeps it as credit instead of booking.
+ */
+export function checkoutSessionExpiry(holdExpiresAt: Date, now: Date) {
+  const earliest = now.getTime() + MIN_SESSION_MS;
+  return new Date(
+    Math.min(Math.max(holdExpiresAt.getTime(), earliest), now.getTime() + MAX_SESSION_MS),
+  );
+}
+
+function withQuery(url: string, params: Record<string, string>) {
+  const next = new URL(url);
+  for (const [key, value] of Object.entries(params)) next.searchParams.set(key, value);
+  return next.toString();
+}
+
+/**
+ * TASK-006 lesson-credit checkout: opens one Stripe Checkout payment for the
+ * held quote, and settles each verified payment into credit and a confirmed
+ * booking. Settlement runs when the webhook reports the payment and again from
+ * the classroom dispatch sweep, so a failed first attempt is retried.
+ */
+@Injectable()
+export class BookingCheckoutService implements OnModuleInit {
+  private readonly logger = new Logger(BookingCheckoutService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly payments: PaymentProvidersService,
+    private readonly stripe: StripePaymentProvider,
+    private readonly observers: PaidCheckoutObservers,
+    private readonly classrooms: ClassroomProvisioningService,
+    @Optional() private readonly funnel?: BookingFunnel,
+  ) {}
+
+  onModuleInit() {
+    this.observers.register({
+      onVerifiedCheckout: (attemptId) => this.settle(attemptId),
+    });
+  }
+
+  /**
+   * The family's Stripe customer on this organization's account, from the
+   * card they saved. Checkout then offers that card, so a family with a card
+   * on file pays for a new booking without typing it again; Checkout still
+   * handles any card authentication on the spot.
+   */
+  private async savedCustomerId(input: {
+    orgId: string;
+    familyId: string;
+    currency: string;
+    stripeAccountId: string;
+  }) {
+    const account = await this.prisma.familyBillingAccount.findUnique({
+      where: {
+        orgId_familyId_currency: {
+          orgId: input.orgId,
+          familyId: input.familyId,
+          currency: input.currency,
+        },
+      },
+      select: { id: true },
+    });
+    if (!account) return undefined;
+    const method = await this.prisma.familyPaymentMethod.findFirst({
+      where: {
+        orgId: input.orgId,
+        billingAccountId: account.id,
+        stripeAccountId: input.stripeAccountId,
+        status: 'active',
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { stripeCustomerId: true },
+    });
+    return method?.stripeCustomerId ?? undefined;
+  }
+
+  async start(
+    authUserId: string,
+    orgId: string,
+    holdId: string,
+    input: { quoteVersion: string; returnPath: string },
+  ) {
+    await assertTutoringBookingEnabled(orgId);
+    const stripeAccountId = await this.payments.requireStripeCheckoutAccount(orgId);
+    const gateway = this.stripe.gateway;
+    const origin = webOrigin();
+    if (!gateway || !origin)
+      throw new ServiceUnavailableException('Online checkout is unavailable.');
+    const returnUrl = webReturnUrl(origin, input.returnPath);
+    if (!returnUrl)
+      throw new BadRequestException('Return path must be a path on the web app');
+
+    const attempt = await prepareBookingCheckout(this.prisma, {
+      orgId,
+      holdId,
+      authUserId,
+      quoteVersion: input.quoteVersion,
+      stripeAccountId,
+    });
+    if (attempt.stripeSessionId) {
+      // A repeated click returns the same payment page while it is still open.
+      const url = await gateway.openCheckoutSessionUrl({
+        accountId: stripeAccountId,
+        sessionId: attempt.stripeSessionId,
+      });
+      if (!url)
+        throw new ConflictException({
+          code: 'checkout_closed',
+          message: 'This payment page has closed. Choose a time again.',
+        });
+      return { url };
+    }
+
+    const [row, hold, provider] = await Promise.all([
+      this.prisma.bookingCheckoutAttempt.findUniqueOrThrow({ where: { id: attempt.id } }),
+      this.prisma.bookingHold.findUniqueOrThrow({
+        where: { id: holdId },
+        select: { expiresAt: true, billingFamilyId: true, currency: true },
+      }),
+      this.prisma.orgPaymentProvider.findUnique({
+        where: { orgId_provider: { orgId, provider: 'stripe' } },
+        select: { applicationFeeBasisPoints: true },
+      }),
+    ]);
+    const applicationFeeMinor = applicationFeeFor(
+      Number(row.amountMinor),
+      provider?.applicationFeeBasisPoints ?? 0,
+    );
+    const customerId = await this.savedCustomerId({
+      orgId,
+      familyId: hold.billingFamilyId,
+      currency: hold.currency,
+      stripeAccountId,
+    });
+    const session = await gateway.createBookingCheckoutSession({
+      customerId,
+      attemptId: row.id,
+      accountId: stripeAccountId,
+      amountMinor: Number(row.amountMinor),
+      currency: row.currency,
+      successUrl: withQuery(returnUrl, { checkout: 'success', hold: holdId }),
+      cancelUrl: withQuery(returnUrl, { checkout: 'cancelled', hold: holdId }),
+      expiresAt: checkoutSessionExpiry(hold.expiresAt, new Date()),
+      applicationFeeMinor,
+    });
+    await attachBookingCheckoutSession(this.prisma, {
+      orgId,
+      attemptId: row.id,
+      stripeAccountId,
+      stripeSessionId: session.id,
+      applicationFeeMinor,
+    });
+    this.funnel?.forUser(authUserId, BOOKING_FUNNEL_EVENTS.checkoutStarted, {
+      orgId,
+      holdId,
+      amountMinor: Number(row.amountMinor),
+      currency: row.currency,
+    });
+    return { url: session.url };
+  }
+
+  /** Settles one verified payment; safe to call any number of times. */
+  async settle(attemptId: string) {
+    const result = await settleVerifiedCheckout(this.prisma, attemptId);
+    if (!result || result.alreadySettled) return result;
+    this.funnel?.forOrg(result.orgId, BOOKING_FUNNEL_EVENTS.checkoutSettled, {
+      attemptId,
+      outcome: result.outcome,
+      unreservedLessonCount:
+        result.outcome === 'confirmed' ? result.unreservedLessonCount : null,
+    });
+    if (result.outcome === 'confirmed')
+      // One immediate attempt; the provisioning worker retries failures.
+      await this.classrooms.provisionNow(
+        result.orgId,
+        result.enrollmentId,
+        'checkout-settlement',
+      );
+    return result;
+  }
+
+  /**
+   * TASK-024 (first part): paid checkouts staff must act on. A payment kept as
+   * credit needs another time or a refund; a booking with unreserved lessons
+   * needs a top-up; a payment that could not be settled needs investigation.
+   */
+  async listExceptions(
+    authUserId: string,
+    orgId: string,
+  ): Promise<BookingCheckoutExceptionsVM> {
+    await requireBillingStaff(authUserId, orgId);
+    const rows = await this.prisma.bookingCheckoutAttempt.findMany({
+      where: {
+        orgId,
+        paymentVerifiedAt: { not: null },
+        OR: [
+          { settledAt: null },
+          { settlementOutcome: 'credit_only' },
+          { unreservedLessonCount: { gt: 0 } },
+        ],
+      },
+      orderBy: { paymentVerifiedAt: 'desc' },
+      take: 200,
+    });
+    return {
+      exceptions: rows.map((row) => ({
+        attemptId: row.id,
+        holdId: row.holdId,
+        payerAccountId: row.payerAccountId,
+        amountMinor: Number(row.amountMinor),
+        currency: row.currency,
+        paymentVerifiedAt: row.paymentVerifiedAt!.toISOString(),
+        settledAt: row.settledAt?.toISOString() ?? null,
+        kind: !row.settledAt
+          ? ('settlement_failed' as const)
+          : row.settlementOutcome === 'credit_only'
+            ? ('paid_after_hold_ended' as const)
+            : ('lessons_not_reserved' as const),
+        enrollmentId: row.enrollmentId,
+        unreservedLessonCount: row.unreservedLessonCount,
+        settlementAttempts: row.settlementAttempts,
+        lastError: row.settlementLastError,
+        stripePaymentIntentId: row.stripePaymentIntentId,
+      })),
+    };
+  }
+
+  /** Backstop for payments whose immediate settlement failed. */
+  async settleDue(limit = SWEEP_LIMIT) {
+    const due = await this.prisma.bookingCheckoutAttempt.findMany({
+      where: { paymentVerifiedAt: { not: null }, settledAt: null },
+      orderBy: { paymentVerifiedAt: 'asc' },
+      take: limit,
+      select: { id: true },
+    });
+    let settled = 0;
+    let failed = 0;
+    for (const { id } of due) {
+      try {
+        await this.settle(id);
+        settled += 1;
+      } catch (error) {
+        failed += 1;
+        const message = error instanceof Error ? error.message : String(error);
+        this.logger.error(`Checkout ${id} settlement failed: ${message}`);
+        await this.prisma.bookingCheckoutAttempt.update({
+          where: { id },
+          data: {
+            settlementAttempts: { increment: 1 },
+            settlementLastError: message.slice(0, 500),
+          },
+        });
+      }
+    }
+    return { due: due.length, settled, failed };
+  }
+}

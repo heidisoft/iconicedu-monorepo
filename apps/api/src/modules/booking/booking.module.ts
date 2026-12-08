@@ -1,0 +1,54 @@
+import { BillingPricingModule } from '@iconicedu/api/modules/billing/billing-pricing.module';
+import { Module } from '@nestjs/common';
+import { AuthModule } from '@iconicedu/api/modules/auth/auth.module';
+import { PaymentProvidersModule } from '@iconicedu/api/modules/payments/payment-providers.module';
+import { SchedulesModule } from '@iconicedu/api/modules/schedules/schedules.module';
+import { RemindersModule } from '@iconicedu/api/modules/reminders/reminders.module';
+import { EnrollmentChangesService } from './enrollment-changes.service';
+import { LessonChangesController } from './lesson-changes.controller';
+import { LessonChangesService } from './lesson-changes.service';
+import { BookingCheckoutService } from './booking-checkout.service';
+import { BookingAdminService } from './booking-admin.service';
+import { BookingConflictModule } from './booking-conflict.module';
+import { BookingFunnel } from './booking-funnel';
+import { BookingAdminController, BookingController } from './booking.controller';
+import { BookingHoldsService } from './booking-holds.service';
+import { BookingSlotsService } from './booking-slots.service';
+import { ClassroomActivationService } from './classroom-activation.service';
+import { ClassroomMemberSyncService } from './classroom-member-sync.service';
+import { ClassroomProvisioningDispatchController } from './classroom-provisioning-dispatch.controller';
+import { ClassroomProvisioningService } from './classroom-provisioning.service';
+import { TutorBookingController } from './tutor-booking.controller';
+import { TutorBookingService } from './tutor-booking.service';
+
+@Module({
+  imports: [
+    AuthModule,
+    BookingConflictModule,
+    SchedulesModule,
+    PaymentProvidersModule,
+    BillingPricingModule,
+    RemindersModule,
+  ],
+  controllers: [
+    BookingController,
+    BookingAdminController,
+    ClassroomProvisioningDispatchController,
+    TutorBookingController,
+    LessonChangesController,
+  ],
+  providers: [
+    BookingFunnel,
+    BookingSlotsService,
+    BookingHoldsService,
+    BookingCheckoutService,
+    BookingAdminService,
+    ClassroomProvisioningService,
+    ClassroomMemberSyncService,
+    ClassroomActivationService,
+    TutorBookingService,
+    LessonChangesService,
+    EnrollmentChangesService,
+  ],
+})
+export class BookingModule {}

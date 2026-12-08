@@ -1,0 +1,153 @@
+import type {
+  BookableTutorsVM,
+  BookingHoldVM,
+  BookingOptionsVM,
+  FamilyBillingSummaryVM,
+  FamilyCreditHistoryVM,
+  FamilyPaymentQuoteVM,
+  FirstCreditPurchaseOption,
+  MyBillingFamiliesVM,
+  WeeklySlotSearchVM,
+} from '@iconicedu/shared-types';
+import { apiGet, apiPost, apiPut } from './http-client';
+
+const billing = (orgId: string) => `/billing/${encodeURIComponent(orgId)}`;
+const booking = (orgId: string) => `/booking/${encodeURIComponent(orgId)}`;
+const family = (orgId: string, familyId: string) =>
+  `${billing(orgId)}/families/${encodeURIComponent(familyId)}/billing`;
+
+/**
+ * Family billing and booking (apps/api `billing/:orgId`, `booking/:orgId`).
+ * `my-families` answers 404 while tutoring booking is off for the
+ * organization, which is how the app decides to show Billing at all.
+ */
+export const fetchMyBillingFamilies = (orgId: string) =>
+  apiGet<MyBillingFamiliesVM>(`${billing(orgId)}/my-families`);
+
+export const fetchFamilyBillingSummary = (orgId: string, familyId: string) =>
+  apiGet<FamilyBillingSummaryVM>(family(orgId, familyId));
+
+/** Earlier payment-link payments and which payment paid each lesson (TASK-008, TASK-042). */
+export const fetchFamilyCreditHistory = (orgId: string, familyId: string) =>
+  apiGet<FamilyCreditHistoryVM>(
+    `${billing(orgId)}/families/${encodeURIComponent(familyId)}/credit-history`,
+  );
+
+export const quoteFamilyPayAll = (orgId: string, familyId: string, currency: string) =>
+  apiPost<FamilyPaymentQuoteVM>(`${family(orgId, familyId)}/quote`, {
+    currency,
+    payAll: true,
+  });
+
+/** Stripe Checkout for everything owed; it opens in the browser (DEP-005). */
+export const startFamilyPayAll = (
+  orgId: string,
+  familyId: string,
+  input: { currency: string; quoteVersion: string; returnPath: string },
+) =>
+  apiPost<{ url: string }>(`${family(orgId, familyId)}/payments`, {
+    currency: input.currency,
+    payAll: true,
+    quoteVersion: input.quoteVersion,
+    returnPath: input.returnPath,
+  });
+
+/** Quote chosen items, for a notice's or a classroom's items (TASK-022, TASK-025). */
+export const quoteFamilyItems = (
+  orgId: string,
+  familyId: string,
+  currency: string,
+  itemIds: string[],
+) =>
+  apiPost<FamilyPaymentQuoteVM>(`${family(orgId, familyId)}/quote`, {
+    currency,
+    itemIds,
+  });
+
+/** Stripe Checkout for chosen items; owed lessons are always included (REQ-026). */
+export const startFamilyItemsPayment = (
+  orgId: string,
+  familyId: string,
+  input: {
+    currency: string;
+    itemIds: string[];
+    quoteVersion: string;
+    returnPath: string;
+  },
+) => apiPost<{ url: string }>(`${family(orgId, familyId)}/payments`, input);
+
+export const fetchBookingOptions = (orgId: string, signal?: AbortSignal) =>
+  apiGet<BookingOptionsVM>(`${booking(orgId)}/options`, undefined, { signal });
+
+export const setLearnerGrade = (
+  orgId: string,
+  learnerProfileId: string,
+  gradeLevel: string,
+) =>
+  apiPut<BookingOptionsVM>(
+    `${booking(orgId)}/learners/${encodeURIComponent(learnerProfileId)}/grade`,
+    { gradeLevel },
+  );
+
+export const searchBookingSlots = (
+  orgId: string,
+  query: {
+    learnerProfileId: string;
+    subjectId: string;
+    weekStart: string;
+    displayTimezone: string;
+    tutorProfileId?: string;
+  },
+) => apiGet<WeeklySlotSearchVM>(`${booking(orgId)}/slots`, query);
+
+/** Browse by teacher: tutors who teach this subject at the learner's grade. */
+export const fetchBookableTutors = (
+  orgId: string,
+  query: { learnerProfileId: string; subjectId: string },
+) => apiGet<BookableTutorsVM>(`${booking(orgId)}/tutors`, query);
+
+export const createBookingHold = (
+  orgId: string,
+  input: {
+    operationKey: string;
+    learnerProfileId: string;
+    subjectId: string;
+    tutorProfileId: string;
+    firstLessonAt: string;
+    quoteVersion: string;
+    firstPurchase?: FirstCreditPurchaseOption;
+  },
+) => apiPost<BookingHoldVM>(`${booking(orgId)}/holds`, input);
+
+export const releaseBookingHold = (orgId: string, holdId: string) =>
+  apiPost<BookingHoldVM>(
+    `${booking(orgId)}/holds/${encodeURIComponent(holdId)}/release`,
+    {},
+  );
+
+export const fetchBookingHold = (orgId: string, holdId: string) =>
+  apiGet<BookingHoldVM>(`${booking(orgId)}/holds/${encodeURIComponent(holdId)}`);
+
+export const acceptPayAfter = (orgId: string, holdId: string, termsVersion: string) =>
+  apiPost<BookingHoldVM>(
+    `${booking(orgId)}/holds/${encodeURIComponent(holdId)}/accept-pay-after`,
+    { termsVersion },
+  );
+
+/** Credit on hand covers the first purchase (`chargeTodayMinor` 0): book without paying. */
+export const confirmBookingWithCredit = (orgId: string, holdId: string) =>
+  apiPost<BookingHoldVM>(
+    `${booking(orgId)}/holds/${encodeURIComponent(holdId)}/confirm-with-credit`,
+    {},
+  );
+
+/** Stripe Checkout for the first credit purchase; it opens in the browser (DEP-005). */
+export const startBookingCheckout = (
+  orgId: string,
+  holdId: string,
+  input: { quoteVersion: string; returnPath: string },
+) =>
+  apiPost<{ url: string }>(
+    `${booking(orgId)}/holds/${encodeURIComponent(holdId)}/checkout`,
+    input,
+  );

@@ -1,0 +1,161 @@
+import { getActivityEventDefinition } from '@iconicedu/api/lib/activity-feed/definitions/activity-definitions';
+import {
+  BILLING_NOTICE_VERBS,
+  formatBillingAmount,
+} from '@iconicedu/api/lib/activity-feed/definitions/billing-notice-definitions';
+import { publishActivityEvent } from '@iconicedu/api/lib/activity-feed/activity-publisher';
+import { buildPersonalizedSessionCopy } from '@iconicedu/api/lib/notifications/push-copy';
+import {
+  parseBillingNoticeEvent,
+  publishBillingNoticeActivity,
+  type BillingNoticeEventV1,
+} from './billing-notice-event';
+
+jest.mock('@iconicedu/api/lib/activity-feed/activity-publisher', () => ({
+  publishActivityEvent: jest.fn().mockResolvedValue(null),
+}));
+
+const notice: BillingNoticeEventV1 = {
+  version: 1,
+  verb: 'billing.statement.ready',
+  familyId: 'family-1',
+  familyName: 'The Lees',
+  recipientProfileIds: ['guardian-a', 'guardian-b'],
+  amountMinor: 12500,
+  currency: 'USD',
+  documentId: 'doc-1',
+  documentNumber: '42',
+  dueDate: '2027-01-10',
+};
+
+const render = (verb: string, payload: Record<string, unknown>) =>
+  getActivityEventDefinition(verb)!.render({ payload } as never);
+
+describe('billing notices', () => {
+  it('registers every verb in the Payments tab under the billing preference', () => {
+    for (const verb of BILLING_NOTICE_VERBS) {
+      const definition = getActivityEventDefinition(verb)!;
+      expect(definition.tabKey).toBe('payment');
+      expect(definition.notification?.prefKey).toBe('billing');
+    }
+    const mandatory = BILLING_NOTICE_VERBS.filter(
+      (verb) => getActivityEventDefinition(verb)!.notification?.mandatoryChannels?.length,
+    ).sort();
+    expect(mandatory).toEqual([
+      'billing.booking.payment_request',
+      'billing.classroom.changed',
+      'billing.payment.due_today',
+      'billing.payment.failed',
+      'billing.payment.past_due',
+      'billing.payment.received',
+      'billing.payment_option.changed',
+      'billing.refund.sent',
+      'billing.statement.ready',
+      'billing.top_up.issued',
+    ]);
+  });
+
+  it('renders the amount, bill number and due date, linking to the family’s billing', () => {
+    const item = render('billing.statement.ready', {
+      ...notice,
+      orgSlug: 'acme',
+    });
+    expect(item.headline.primary).toBe('Your bill 42 is ready');
+    expect(item.summary).toBe(
+      '$125.00 is due by 2027-01-10. One payment covers every learner and classroom.',
+    );
+    expect(item.actionButton?.href).toBe('/acme/billing?family=family-1&items=doc-1');
+    expect(render('billing.statement.ready', { ...notice, amountMinor: 0 }).summary).toBe(
+      'Every classroom is covered. There is nothing to pay.',
+    );
+  });
+
+  it('renders the combined family statement with Pay all due and its items preselected', () => {
+    const item = render('billing.statement.ready', {
+      ...notice,
+      documentId: null,
+      documentIds: ['doc-1', 'doc-2'],
+      statementMonth: 'December 2026',
+      orgSlug: 'acme',
+    });
+    expect(item.headline.primary).toBe('Your December 2026 family statement is ready');
+    expect(item.actionButton).toMatchObject({
+      label: 'Pay all due',
+      href: '/acme/billing?family=family-1&items=doc-1%2Cdoc-2',
+    });
+    expect(item.metadata.billingQuery).toBe('?family=family-1&items=doc-1%2Cdoc-2');
+    expect(
+      render('billing.payment.past_due', { ...notice, documentIds: ['a', 'b'] }).summary,
+    ).toContain('Pay all due');
+  });
+
+  it('renders the coming-up notice and the card expiry reminder', () => {
+    expect(
+      render('billing.coming_up', {
+        ...notice,
+        amountMinor: 8000,
+        dueDate: '2027-01-01',
+        estimateMinor: 16000,
+      }),
+    ).toMatchObject({
+      headline: { primary: 'Coming up: $80.00 top-up for next month’s lessons' },
+      summary:
+        'Next month’s top-up is due by 2027-01-01. Pay-after lessons this month come to about $160.00 so far; that bill follows after the month ends.',
+    });
+    expect(
+      render('billing.coming_up', { ...notice, amountMinor: 0, estimateMinor: null })
+        .headline.primary,
+    ).toBe('Coming up: your credit covers next month');
+    expect(
+      render('billing.card.expiring', {
+        ...notice,
+        cardLast4: '4242',
+        cardExpiry: '01/2027',
+      }),
+    ).toMatchObject({
+      headline: { primary: 'Your card ending 4242 expires soon' },
+      actionButton: { label: 'Update card' },
+    });
+  });
+
+  it('gives push and email the same copy as the inbox', () => {
+    expect(
+      buildPersonalizedSessionCopy('billing.payment.failed', notice, 'guardian-a'),
+    ).toEqual({
+      title: 'Payment of $125.00 didn’t go through',
+      summary: 'Update your payment method or pay another way.',
+    });
+  });
+
+  it('formats zero-decimal currencies in their own precision', () => {
+    expect(formatBillingAmount(1500, 'jpy')).toBe('¥1,500');
+    expect(formatBillingAmount(null, 'USD')).toBe(null);
+  });
+
+  it('refuses an unknown verb or a malformed payload', () => {
+    expect(() => parseBillingNoticeEvent({ ...notice, verb: 'billing.nope' })).toThrow();
+    expect(() =>
+      parseBillingNoticeEvent({ ...notice, recipientProfileIds: 'x' }),
+    ).toThrow();
+    expect(parseBillingNoticeEvent(notice)).toBe(notice);
+  });
+
+  it('publishes one activity per guardian, deduped on the outbox key', async () => {
+    await publishBillingNoticeActivity(
+      {} as never,
+      'org-1',
+      'billing_notice:doc-1:issued',
+      notice,
+    );
+    const calls = jest.mocked(publishActivityEvent).mock.calls.map(([input]) => input);
+    expect(calls.map((input) => [input.scope, input.dedupeKey])).toEqual([
+      [{ kind: 'user', userId: 'guardian-a' }, 'billing_notice:doc-1:issued:guardian-a'],
+      [{ kind: 'user', userId: 'guardian-b' }, 'billing_notice:doc-1:issued:guardian-b'],
+    ]);
+    expect(calls[0]).toMatchObject({
+      eventType: 'billing.statement.ready',
+      audienceRules: [{ kind: 'users_only', userIds: ['guardian-a'] }],
+      throwOnError: true,
+    });
+  });
+});

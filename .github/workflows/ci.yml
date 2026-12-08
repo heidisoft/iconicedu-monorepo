@@ -913,6 +913,9 @@ jobs:
             --arg zoomKey "${{ secrets.ZOOM_VIDEO_SDK_KEY }}" \
             --arg zoomSecret "${{ secrets.ZOOM_VIDEO_SDK_SECRET }}" \
             --arg zoomWebhook "${{ secrets.ZOOM_WEBHOOK_SECRET_TOKEN }}" \
+            --arg stripeKey "${{ secrets.STRIPE_SECRET_KEY }}" \
+            --arg stripeWh "${{ secrets.STRIPE_CONNECT_WEBHOOK_SECRET }}" \
+            --arg stripeClient "${{ vars.STRIPE_CONNECT_CLIENT_ID }}" \
             '{DATABASE_URL:$db, DIRECT_URL:$dir, SUPABASE_URL:$surl,
               SUPABASE_SERVICE_ROLE_KEY:$srkey, SUPABASE_ANON_KEY:$anon, SUPABASE_JWT_SECRET:$jwt,
               INTERNAL_EVENTS_TOKEN:$evt,
@@ -926,7 +929,10 @@ jobs:
               + (if ($dailyWh | length) > 0 then {DAILY_WEBHOOK_SECRET:$dailyWh} else {} end)
               + (if ($zoomKey | length) > 0 then {ZOOM_VIDEO_SDK_KEY:$zoomKey} else {} end)
               + (if ($zoomSecret | length) > 0 then {ZOOM_VIDEO_SDK_SECRET:$zoomSecret} else {} end)
-              + (if ($zoomWebhook | length) > 0 then {ZOOM_WEBHOOK_SECRET_TOKEN:$zoomWebhook} else {} end)')
+              + (if ($zoomWebhook | length) > 0 then {ZOOM_WEBHOOK_SECRET_TOKEN:$zoomWebhook} else {} end)
+              + (if ($stripeKey | length) > 0 then {STRIPE_SECRET_KEY:$stripeKey} else {} end)
+              + (if ($stripeWh | length) > 0 then {STRIPE_CONNECT_WEBHOOK_SECRET:$stripeWh} else {} end)
+              + (if ($stripeClient | length) > 0 then {STRIPE_CONNECT_CLIENT_ID:$stripeClient} else {} end)')
 
           jq -r 'keys[]' <<< "$VARS_JSON" | while read -r KEY; do
             VALUE=$(jq -r --arg key "$KEY" '.[$key]' <<< "$VARS_JSON")
@@ -1263,6 +1269,14 @@ jobs:
                   and strpos(command, rtrim('${BRANCH_API_URL}', '/') || '/functions/v1/schedule-reconciliation-dispatch') > 0
               ) then
                 raise exception 'missing or misconfigured edge-function-schedule-reconciliation-dispatch cron job';
+              end if;
+              if not exists (
+                select 1 from cron.job
+                where jobname = 'edge-function-classroom-provisioning-dispatch'
+                  and active and schedule = '* * * * *'
+                  and strpos(command, rtrim('${BRANCH_API_URL}', '/') || '/functions/v1/classroom-provisioning-dispatch') > 0
+              ) then
+                raise exception 'missing or misconfigured edge-function-classroom-provisioning-dispatch cron job';
               end if;
               if not exists (select 1 from cron.job where jobname = 'edge-function-channel-read-state-repair') then
                 raise exception 'missing edge-function-channel-read-state-repair cron job';
@@ -1974,6 +1988,14 @@ jobs:
                   and strpos(command, rtrim('${SUPABASE_URL}', '/') || '/functions/v1/schedule-reconciliation-dispatch') > 0
               ) then
                 raise exception 'missing or misconfigured edge-function-schedule-reconciliation-dispatch cron job';
+              end if;
+              if not exists (
+                select 1 from cron.job
+                where jobname = 'edge-function-classroom-provisioning-dispatch'
+                  and active and schedule = '* * * * *'
+                  and strpos(command, rtrim('${SUPABASE_URL}', '/') || '/functions/v1/classroom-provisioning-dispatch') > 0
+              ) then
+                raise exception 'missing or misconfigured edge-function-classroom-provisioning-dispatch cron job';
               end if;
               if not exists (select 1 from cron.job where jobname = 'edge-function-channel-read-state-repair') then
                 raise exception 'missing edge-function-channel-read-state-repair cron job';

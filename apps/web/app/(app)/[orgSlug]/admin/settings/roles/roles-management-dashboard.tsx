@@ -3,9 +3,11 @@
 import * as React from 'react';
 import type { RoleKey } from '@iconicedu/shared-types';
 import { Badge, Button, Input, Loader2, Search, Trash2, toast } from '@iconicedu/ui-web';
+import { OrganizationGrants } from './organization-grants';
 
 type RolesManagementDashboardProps = {
   orgId: string;
+  showOrganizationGrants?: boolean;
 };
 
 type RoleManagementUserVM = {
@@ -33,7 +35,10 @@ function isProtectedRole(roleKey: RoleKey) {
   return roleKey === 'owner' || roleKey === 'admin';
 }
 
-export function RolesManagementDashboard({ orgId }: RolesManagementDashboardProps) {
+export function RolesManagementDashboard({
+  orgId,
+  showOrganizationGrants,
+}: RolesManagementDashboardProps) {
   const [isLoading, setIsLoading] = React.useState(true);
   const [isSaving, setIsSaving] = React.useState(false);
   const [search, setSearch] = React.useState('');
@@ -294,6 +299,15 @@ export function RolesManagementDashboard({ orgId }: RolesManagementDashboardProp
           )}
         </div>
       </div>
+      {showOrganizationGrants && selectedUser && (
+        <OrganizationGrants
+          orgId={orgId}
+          accountId={selectedUser.accountId}
+          eligibleForBilling={selectedUser.roles.some(
+            (role) => role === 'owner' || role === 'admin' || role === 'staff',
+          )}
+        />
+      )}
     </div>
   );
 }

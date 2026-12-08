@@ -1,0 +1,177 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import type { PastDueDecision, PastDueOverviewVM } from '@iconicedu/shared-types';
+import { Badge, Button, Input, Label } from '@iconicedu/ui-web';
+import {
+  operationKey,
+  type BillingOperationsApi,
+} from '@iconicedu/web/lib/billing/billing-operations.api';
+import { formatMinor } from '@iconicedu/web/lib/billing/family-billing.api';
+import { ActionStatus, useStaffAction } from './use-staff-action';
+
+const DECISION_LABELS: Record<PastDueDecision, string> = {
+  pause: 'Pause lessons',
+  release: 'Release (lessons continue)',
+  move_to_credit: 'Move to lesson credit',
+};
+
+/**
+ * TASK-017 and TASK-023: classrooms whose family has a top-up or bill past
+ * due, where staff record a decision (pause, release, or move to lesson credit
+ * from the next 1st) with a reason; and pay-after bookings from past-due
+ * families waiting for approval. Every action is audited by the API.
+ */
+export function PastDuePanel({ ops }: { ops: BillingOperationsApi }) {
+  const [overview, setOverview] = useState<PastDueOverviewVM>();
+  const [reasons, setReasons] = useState<Record<string, string>>({});
+  const { busy, error, notice, run } = useStaffAction();
+
+  const load = useCallback(async () => {
+    const result = await run(() => ops.pastDue(), {
+      fallback: 'Could not load past-due classrooms.',
+      keepMessages: true,
+    });
+    if (result) setOverview(result);
+  }, [ops, run]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const reasonFor = (key: string) => reasons[key]?.trim() ?? '';
+
+  async function decide(enrollmentId: string, decision: PastDueDecision) {
+    const result = await run(
+      () =>
+        ops.decidePastDue(enrollmentId, {
+          decision,
+          reason: reasonFor(enrollmentId),
+          ...(decision === 'move_to_credit'
+            ? { operationKey: operationKey('past-due') }
+            : {}),
+        }),
+      { fallback: 'Could not record the decision.', done: 'Decision recorded.' },
+    );
+    if (result) await load();
+  }
+
+  async function approve(holdId: string) {
+    const result = await run(() => ops.approvePastDueBooking(holdId, reasonFor(holdId)), {
+      fallback: 'Could not approve the booking.',
+      done: (outcome) =>
+        outcome.confirmed
+          ? 'Approved and booked.'
+          : 'Approved. The time is no longer held, so the family books again.',
+    });
+    if (result) await load();
+  }
+
+  const reasonInput = (key: string, label: string) => (
+    <div className="flex flex-col gap-1">
+      <Label htmlFor={`reason-${key}`}>{label}</Label>
+      <Input
+        id={`reason-${key}`}
+        value={reasons[key] ?? ''}
+        maxLength={1000}
+        onChange={(event) => setReasons({ ...reasons, [key]: event.target.value })}
+      />
+    </div>
+  );
+
+  return (
+    <section className="flex flex-col gap-4" aria-label="Past due">
+      <ActionStatus error={error} notice={notice} />
+      <h3 className="text-base font-semibold">Bookings waiting for approval</h3>
+      {overview && !overview.approvals.length ? (
+        <p className="text-sm text-muted-foreground">No bookings are waiting.</p>
+      ) : null}
+      <ul className="flex flex-col gap-3">
+        {overview?.approvals.map((request) => (
+          <li
+            key={request.holdId}
+            className="flex flex-col gap-2 rounded-md border p-3 text-sm"
+          >
+            <p className="font-medium">
+              {request.familyName ?? 'Family'}
+              {request.learnerName ? ` · ${request.learnerName}` : ''}
+            </p>
+            <p className="text-muted-foreground">
+              Pay after lessons, asked {request.requestedAt.slice(0, 10)} with{' '}
+              {formatMinor(request.pastDueMinor, request.currency)} past due. Held until{' '}
+              {new Date(request.expiresAt).toLocaleString()}.
+            </p>
+            {reasonInput(request.holdId, 'Reason for approval')}
+            <Button
+              size="sm"
+              className="self-start"
+              disabled={busy || reasonFor(request.holdId).length < 3}
+              onClick={() => void approve(request.holdId)}
+            >
+              Approve booking
+            </Button>
+          </li>
+        ))}
+      </ul>
+
+      <h3 className="text-base font-semibold">Past-due classrooms</h3>
+      {overview && !overview.classrooms.length ? (
+        <p className="text-sm text-muted-foreground">Nothing is past due.</p>
+      ) : null}
+      <ul className="flex flex-col gap-3">
+        {overview?.classrooms.map((row) => (
+          <li
+            key={row.enrollmentId}
+            className="flex flex-col gap-2 rounded-md border p-3 text-sm"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">
+                {row.familyName ?? 'Family'} · {row.learnerName ?? 'Learner'} ·{' '}
+                {row.classroomTitle ?? 'Classroom'}
+              </span>
+              <Badge variant={row.pastGrace ? 'destructive' : 'secondary'}>
+                {row.pastGrace ? 'Past grace' : 'In grace'}
+              </Badge>
+              {row.status === 'paused' ? <Badge variant="outline">Paused</Badge> : null}
+            </div>
+            <p className="text-muted-foreground">
+              {formatMinor(row.pastDueMinor, row.currency)} past due since{' '}
+              {row.oldestDueDate} ·{' '}
+              {row.paymentOption === 'lesson_credit'
+                ? 'Lesson credit'
+                : 'Pay after lessons'}
+            </p>
+            {row.lastDecision ? (
+              <p className="text-muted-foreground">
+                Last decision: {DECISION_LABELS[row.lastDecision.decision]} on{' '}
+                {row.lastDecision.decidedAt.slice(0, 10)} ({row.lastDecision.reason})
+              </p>
+            ) : null}
+            {reasonInput(row.enrollmentId, 'Reason')}
+            <div className="flex flex-wrap gap-2">
+              {(Object.keys(DECISION_LABELS) as PastDueDecision[])
+                .filter(
+                  (decision) =>
+                    !(
+                      decision === 'move_to_credit' &&
+                      row.paymentOption === 'lesson_credit'
+                    ),
+                )
+                .map((decision) => (
+                  <Button
+                    key={decision}
+                    size="sm"
+                    variant="outline"
+                    disabled={busy || reasonFor(row.enrollmentId).length < 3}
+                    onClick={() => void decide(row.enrollmentId, decision)}
+                  >
+                    {DECISION_LABELS[decision]}
+                  </Button>
+                ))}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

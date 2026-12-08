@@ -49,6 +49,7 @@ Internal engineers, operators, and AI assistants.
 - [Class Archive Lifecycle](operations/class-archive-lifecycle.md)
 - [Mobile Profile and Family Management](operations/profile-family-management.md)
 - [Parent Referrals](operations/parent-referrals.md)
+- [Tutoring Booking and Billing](operations/tutoring-booking-billing.md)
 - [Notification Job Retention](operations/notification-retention.md)
 - [Local Event Pipeline Testing](operations/local-event-pipeline-testing.md)
 
@@ -91,6 +92,7 @@ Internal engineers, operators, and AI assistants.
 - [Push Notifications](operations/push-notifications.md)
 - [Push Notification Catalog](operations/push-notification-catalog.md)
 - [Schedule Event Flow](operations/schedule-event-flow.md)
+- [Tutoring Booking and Billing](operations/tutoring-booking-billing.md)
 - [Turnstile Attack Protection](operations/turnstile.md)
 
 ### Testing

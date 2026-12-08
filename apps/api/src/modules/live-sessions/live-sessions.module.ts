@@ -8,6 +8,7 @@ import {
 import { ClassroomMeetingSettingsService } from './classroom-meeting-settings.service';
 import { ClassroomMeetingSettingsController } from './classroom-meeting-settings.controller';
 import { Module } from '@nestjs/common';
+import { JoinCoverageService } from '@iconicedu/api/modules/billing/join-coverage.service';
 import { AuthModule } from '@iconicedu/api/modules/auth/auth.module';
 import { LiveSessionsService } from '@iconicedu/api/modules/live-sessions/live-sessions.service';
 import { LiveSessionsController } from '@iconicedu/api/modules/live-sessions/live-sessions.controller';
@@ -20,6 +21,7 @@ import { LiveSessionsPublicController } from '@iconicedu/api/modules/live-sessio
     ScreenAnnotationsService,
     LiveSessionsService,
     ClassroomMeetingSettingsService,
+    JoinCoverageService,
   ],
   controllers: [
     LiveSessionQualityController,

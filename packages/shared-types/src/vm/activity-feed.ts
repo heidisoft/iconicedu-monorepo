@@ -24,7 +24,31 @@ export type ActivityVerbVM =
   | 'session.feedback_request.sent'
   | 'session.completion_check.sent'
   | 'session.completion_check.batch.sent'
-  | 'session.completion.dispute_reported';
+  | 'session.completion.dispute_reported'
+  | BillingNoticeVerbVM;
+
+/**
+ * Family billing notices (TASK-025). Each one is addressed to the guardians who
+ * may pay for the family; see `BILLING_NOTICE_VERBS` for which ones always email.
+ */
+export type BillingNoticeVerbVM =
+  | 'billing.top_up.issued'
+  | 'billing.top_up.not_needed'
+  | 'billing.statement.ready'
+  | 'billing.payment.due_soon'
+  | 'billing.payment.due_today'
+  | 'billing.payment.past_due'
+  | 'billing.payment.received'
+  | 'billing.payment.failed'
+  | 'billing.autopay.upcoming'
+  | 'billing.refund.upcoming'
+  | 'billing.refund.sent'
+  | 'billing.payment_option.changed'
+  | 'billing.classroom.changed'
+  | 'billing.booking.payment_request'
+  | 'billing.tutor_earnings.ready'
+  | 'billing.coming_up'
+  | 'billing.card.expiring';
 
 export type ActivitySourceKindVM =
   | 'profile'

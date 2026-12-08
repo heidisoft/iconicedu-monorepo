@@ -1,0 +1,178 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import { Transform } from 'class-transformer';
+import {
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsISO8601,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Length,
+  Matches,
+  Max,
+  Min,
+} from 'class-validator';
+import {
+  ATTENDANCE_CORRECTIONS,
+  ENROLLMENT_CHANGE_KINDS,
+  LESSON_CANCELLED_BY,
+  type ApplyEnrollmentChangePayload,
+  type AttendanceCorrection,
+  type CancelLessonPayload,
+  type CorrectAttendancePayload,
+  type EnrollmentChangeInput,
+  type EnrollmentChangeKind,
+  type LessonCancelledBy,
+  type ScheduleMakeUpPayload,
+} from '@iconicedu/shared-types';
+import {
+  extractBearerToken,
+  type AuthenticatedRequest,
+} from '@iconicedu/api/lib/http/authenticated-request';
+import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
+import { EnrollmentChangesService } from './enrollment-changes.service';
+import { LessonChangesService } from './lesson-changes.service';
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const INSTANT = /T.*(?:Z|[+-]\d{2}:\d{2})$/;
+const OPERATION_KEY = /^[\w:.-]+$/;
+
+class CancelLessonDto implements CancelLessonPayload {
+  @IsISO8601({ strict: true }) @Matches(INSTANT) occurrenceKey!: string;
+  @IsIn(LESSON_CANCELLED_BY) cancelledBy!: LessonCancelledBy;
+  @IsString() @Length(3, 1000) reason!: string;
+  @IsString() @Length(8, 200) @Matches(OPERATION_KEY) operationKey!: string;
+}
+
+class CorrectAttendanceDto implements CorrectAttendancePayload {
+  @IsISO8601({ strict: true }) @Matches(INSTANT) occurrenceKey!: string;
+  @IsIn(ATTENDANCE_CORRECTIONS) correction!: AttendanceCorrection;
+  @IsOptional() @IsInt() @Min(1) @Max(600) verifiedMinutes?: number;
+  @IsString() @Length(3, 1000) reason!: string;
+}
+
+class MakeUpDto implements ScheduleMakeUpPayload {
+  @IsISO8601({ strict: true }) @Matches(INSTANT) occurrenceKey!: string;
+  @IsISO8601({ strict: true }) @Matches(INSTANT) startAt!: string;
+  @IsISO8601({ strict: true }) @Matches(INSTANT) endAt!: string;
+  @IsString() @Length(3, 1000) reason!: string;
+  @IsString() @Length(8, 200) @Matches(OPERATION_KEY) operationKey!: string;
+}
+
+class EnrollmentChangeQuery implements EnrollmentChangeInput {
+  @IsIn(ENROLLMENT_CHANGE_KINDS) kind!: EnrollmentChangeKind;
+  @Matches(DATE) effectiveFrom!: string;
+  @IsOptional() @IsUUID() tutorProfileId?: string;
+  @IsOptional() @IsUUID() subjectId?: string;
+  @IsOptional() @IsUUID() billingFamilyId?: string;
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  @IsBoolean()
+  applyNewRate?: boolean;
+  @IsOptional() @IsISO8601({ strict: true }) @Matches(INSTANT) newStartAt?: string;
+  @IsOptional() @IsISO8601({ strict: true }) @Matches(INSTANT) newEndAt?: string;
+  @IsOptional() @Matches(DATE) resumeOn?: string;
+  @IsOptional() @IsIn(['refund', 'keep']) creditChoice?: 'refund' | 'keep';
+}
+
+class ApplyEnrollmentChangeDto
+  extends EnrollmentChangeQuery
+  implements ApplyEnrollmentChangePayload
+{
+  @IsString() @Length(3, 1000) reason!: string;
+  @IsString() @Length(8, 200) @Matches(OPERATION_KEY) operationKey!: string;
+}
+
+/**
+ * TASK-014 and TASK-016: staff lesson and classroom changes. Every route
+ * needs the organization's billing permission (checked in the services).
+ */
+@Controller('booking/:orgId/admin/enrollments/:enrollmentId')
+@UseGuards(AuthGuard)
+export class LessonChangesController {
+  constructor(
+    private readonly lessons: LessonChangesService,
+    private readonly changes: EnrollmentChangesService,
+  ) {}
+
+  @Post('lessons/cancel')
+  cancel(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
+    @Body() body: CancelLessonDto,
+  ) {
+    return this.lessons.cancel(
+      req.user.id,
+      extractBearerToken(req.headers.authorization),
+      orgId,
+      enrollmentId,
+      body,
+    );
+  }
+
+  @Post('lessons/attendance')
+  correctAttendance(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
+    @Body() body: CorrectAttendanceDto,
+  ) {
+    return this.lessons.correctAttendance(req.user.id, orgId, enrollmentId, body);
+  }
+
+  @Post('lessons/make-up')
+  makeUp(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
+    @Body() body: MakeUpDto,
+  ) {
+    return this.lessons.scheduleMakeUp(
+      req.user.id,
+      extractBearerToken(req.headers.authorization),
+      orgId,
+      enrollmentId,
+      body,
+    );
+  }
+
+  @Get('changes/preview')
+  @Header('Cache-Control', 'no-store')
+  preview(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
+    @Query() query: EnrollmentChangeQuery,
+  ) {
+    return this.changes.preview(req.user.id, orgId, enrollmentId, query);
+  }
+
+  @Post('changes')
+  apply(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
+    @Body() body: ApplyEnrollmentChangeDto,
+  ) {
+    return this.changes.apply(
+      req.user.id,
+      extractBearerToken(req.headers.authorization),
+      orgId,
+      enrollmentId,
+      body,
+    );
+  }
+}

@@ -1,0 +1,341 @@
+/**
+ * Payment providers against a real Postgres with the Supabase migrations
+ * applied, and a fake Stripe gateway. Opt in with a disposable local database:
+ *
+ *   LEDGER_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres \
+ *     pnpm --filter api exec jest payment-providers.db
+ *
+ * Audit rows are append-only, so cleanup turns triggers off for its own
+ * transaction (local superuser only) to remove the fixture organizations.
+ */
+import { randomUUID } from 'node:crypto';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from '@prisma/client';
+import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
+import type { PrismaService } from '@iconicedu/api/prisma/prisma.service';
+import { ManualPaymentProvider } from './manual-payment-provider';
+import { PaymentProvidersService } from './payment-providers.service';
+import type {
+  StripeConnectAccount,
+  StripeConnectGateway,
+} from './stripe/stripe-connect.gateway';
+import { StripePaymentProvider } from './stripe/stripe-payment-provider';
+
+jest.mock('@iconicedu/api/lib/flags/posthog-openfeature', () => ({
+  evaluateApiBooleanFlag: jest.fn().mockResolvedValue(true),
+}));
+const mockStaffAccountId = randomUUID();
+jest.mock('@iconicedu/api/modules/billing/require-billing-staff', () => ({
+  requireBillingStaff: jest.fn(() => Promise.resolve(mockStaffAccountId)),
+}));
+
+const databaseUrl = process.env.LEDGER_TEST_DATABASE_URL;
+const describeDb = databaseUrl ? describe : describe.skip;
+
+class FakeStripe implements StripeConnectGateway {
+  createBookingCheckoutSession(): never {
+    throw new Error('not used');
+  }
+  openCheckoutSessionUrl(): never {
+    throw new Error('not used');
+  }
+  createRefund(): never {
+    throw new Error('not used');
+  }
+  retrieveRefund(): never {
+    throw new Error('not used');
+  }
+  oauthAvailable = true;
+  accounts = new Map<string, StripeConnectAccount>();
+  createdKeys = new Map<string, string>();
+  lastState: string | null = null;
+  oauthAccountId = 'acct_existing';
+
+  createAccount(_input: { orgId: string }, idempotencyKey: string) {
+    // Same key, same account, as Stripe's idempotency does.
+    let id = this.createdKeys.get(idempotencyKey);
+    if (!id) {
+      id = `acct_${randomUUID().slice(0, 8)}`;
+      this.createdKeys.set(idempotencyKey, id);
+      this.accounts.set(id, {
+        id,
+        chargesEnabled: false,
+        payoutsEnabled: false,
+        detailsSubmitted: false,
+        requirementsDue: ['external_account'],
+        disabledReason: null,
+      });
+    }
+    return Promise.resolve({ id });
+  }
+  createOnboardingLink(input: { accountId: string; returnUrl: string }) {
+    return Promise.resolve(`https://connect.stripe.test/setup/${input.accountId}`);
+  }
+  oauthAuthorizeUrl(input: { state: string; redirectUri: string }) {
+    this.lastState = input.state;
+    return `https://connect.stripe.test/oauth?state=${input.state}`;
+  }
+  exchangeOAuthCode(code: string) {
+    if (code !== 'good-code') return Promise.reject(new Error('invalid_grant'));
+    return Promise.resolve({ accountId: this.oauthAccountId });
+  }
+  retrieveAccount(accountId: string) {
+    return Promise.resolve(
+      this.accounts.get(accountId) ?? {
+        id: accountId,
+        chargesEnabled: true,
+        payoutsEnabled: true,
+        detailsSubmitted: true,
+        requirementsDue: [],
+        disabledReason: null,
+      },
+    );
+  }
+  verifyEvent(): never {
+    throw new Error('not used');
+  }
+}
+
+describeDb('payment providers (database)', () => {
+  let prisma: PrismaClient;
+  let stripe: FakeStripe;
+  let service: PaymentProvidersService;
+  const orgs = [randomUUID(), randomUUID()];
+  const user = randomUUID();
+  const onboarding = {
+    returnPath: '/admin/billing/payments',
+    refreshPath: '/admin/billing/payments?retry=1',
+  };
+
+  beforeAll(async () => {
+    process.env.WEB_URL = 'https://academy.example.invalid';
+    prisma = new PrismaClient({
+      adapter: new PrismaPg({ connectionString: databaseUrl! }),
+    });
+    for (const org of orgs)
+      await prisma.$executeRaw`insert into public.orgs (id, name, slug) values (${org}::uuid, 'Payments spec', ${'payments-spec-' + org})`;
+  });
+
+  beforeEach(() => {
+    stripe = new FakeStripe();
+    service = new PaymentProvidersService(
+      prisma as unknown as PrismaService,
+      new StripePaymentProvider(stripe),
+      new ManualPaymentProvider(),
+    );
+  });
+
+  afterAll(async () => {
+    delete process.env.WEB_URL;
+    try {
+      await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`set local session_replication_role = replica`;
+        await tx.$executeRaw`delete from public.billing_audit_events where org_id = any(${orgs}::uuid[])`;
+        await tx.$executeRaw`delete from public.org_payment_providers where org_id = any(${orgs}::uuid[])`;
+        await tx.$executeRaw`delete from public.payment_provider_events where event_id like 'evt_spec_%'`;
+        await tx.$executeRaw`delete from public.orgs where id = any(${orgs}::uuid[])`;
+      });
+    } finally {
+      await prisma.$disconnect();
+    }
+  });
+
+  async function stripeRow(org: string) {
+    return prisma.orgPaymentProvider.findUniqueOrThrow({
+      where: { orgId_provider: { orgId: org, provider: 'stripe' } },
+    });
+  }
+
+  async function auditActions(org: string) {
+    const rows = await prisma.billingAuditEvent.findMany({
+      where: { orgId: org },
+      orderBy: { createdAt: 'asc' },
+    });
+    return rows.map((row) => `${row.actorKind}:${row.action}`);
+  }
+
+  it('lists both providers before anything is set up', async () => {
+    const result = await service.list(user, orgs[0]!);
+    expect(result.providers.map((p) => [p.provider, p.status, p.available])).toEqual([
+      ['stripe', 'not_connected', true],
+      ['manual', 'not_connected', true],
+    ]);
+  });
+
+  it('creates one Standard account however often onboarding starts, and refuses off-site return paths', async () => {
+    const org = orgs[0]!;
+    await expect(
+      service.startStripeOnboarding(user, org, {
+        ...onboarding,
+        returnPath: '//evil.example',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    const [first, second] = await Promise.all([
+      service.startStripeOnboarding(user, org, onboarding),
+      service.startStripeOnboarding(user, org, onboarding),
+    ]);
+    expect(first.url).toBe(second.url);
+    expect(stripe.createdKeys.size).toBe(1);
+    const row = await stripeRow(org);
+    expect(row).toMatchObject({ status: 'pending', connectionMethod: 'created' });
+    expect(await auditActions(org)).toEqual([
+      'staff:payment_provider_stripe_account_created',
+    ]);
+  });
+
+  it('becomes active from a webhook once Stripe enables charges, and records each event once', async () => {
+    const org = orgs[0]!;
+    const row = await stripeRow(org);
+    stripe.accounts.set(row.externalAccountId!, {
+      id: row.externalAccountId!,
+      chargesEnabled: true,
+      payoutsEnabled: true,
+      detailsSubmitted: true,
+      requirementsDue: [],
+      disabledReason: null,
+    });
+    const event = {
+      id: `evt_spec_${randomUUID()}`,
+      type: 'account.updated',
+      accountId: row.externalAccountId,
+    };
+    await expect(service.handleStripeEvent(event)).resolves.toEqual({ duplicate: false });
+    await expect(service.handleStripeEvent(event)).resolves.toEqual({ duplicate: true });
+    expect((await stripeRow(org)).status).toBe('active');
+    await expect(service.requireStripeCheckoutAccount(org)).resolves.toBe(
+      row.externalAccountId,
+    );
+    await expect(service.requireStripeCheckoutAccount(orgs[1]!)).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+    const liveAccount = stripe.accounts.get(row.externalAccountId!)!;
+    stripe.accounts.set(row.externalAccountId!, {
+      ...liveAccount,
+      chargesEnabled: false,
+    });
+    await expect(service.requireStripeCheckoutAccount(org)).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+    expect(await auditActions(org)).toEqual([
+      'staff:payment_provider_stripe_account_created',
+      'stripe:payment_provider_status_changed',
+    ]);
+  });
+
+  it('stays off after staff turn Stripe off, whatever Stripe reports, until turned back on', async () => {
+    const org = orgs[0]!;
+    await service.setStripeEnabled(user, org, {
+      enabled: false,
+      reason: 'Pausing card payments',
+    });
+    const row = await stripeRow(org);
+    await service.handleStripeEvent({
+      id: `evt_spec_${randomUUID()}`,
+      type: 'account.updated',
+      accountId: row.externalAccountId,
+    });
+    expect((await stripeRow(org)).status).toBe('disabled');
+    await expect(
+      service.setStripeEnabled(user, org, { enabled: true, reason: 'Resuming' }),
+    ).resolves.toEqual({ status: 'active' });
+  });
+
+  it('marks the provider disconnected when the organization revokes access in Stripe', async () => {
+    const org = orgs[0]!;
+    const row = await stripeRow(org);
+    await service.handleStripeEvent({
+      id: `evt_spec_${randomUUID()}`,
+      type: 'account.application.deauthorized',
+      accountId: row.externalAccountId,
+    });
+    expect(await stripeRow(org)).toMatchObject({
+      status: 'disconnected',
+      chargesEnabled: false,
+    });
+    await expect(
+      service.setStripeEnabled(user, org, { enabled: true, reason: 'Resuming' }),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('links an existing account only with this organization’s unexpired, single-use state', async () => {
+    const org = orgs[1]!;
+    const { url } = await service.startStripeOAuth(user, org);
+    expect(url).toContain(stripe.lastState!);
+    const state = stripe.lastState!;
+
+    await expect(
+      service.completeStripeOAuth(user, orgs[0]!, { code: 'good-code', state }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.completeStripeOAuth(user, org, {
+        code: 'good-code',
+        state: 'x'.repeat(43),
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    // A wrong attempt consumed the state, so the real one no longer works either.
+    await expect(
+      service.completeStripeOAuth(user, org, { code: 'good-code', state }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    await service.startStripeOAuth(user, org);
+    await expect(
+      service.completeStripeOAuth(user, org, {
+        code: 'good-code',
+        state: stripe.lastState!,
+      }),
+    ).resolves.toEqual({ status: 'active' });
+    expect(await stripeRow(org)).toMatchObject({
+      externalAccountId: 'acct_existing',
+      connectionMethod: 'oauth',
+    });
+    await expect(
+      service.startStripeOnboarding(user, org, onboarding),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('refuses one Stripe account for two organizations', async () => {
+    const org = orgs[0]!;
+    await service.startStripeOAuth(user, org);
+    await expect(
+      service.completeStripeOAuth(user, org, {
+        code: 'good-code',
+        state: stripe.lastState!,
+      }),
+    ).rejects.toThrow('already connected to another organization');
+  });
+
+  it('turns on manual payments only with instructions for families', async () => {
+    const org = orgs[1]!;
+    await expect(
+      service.configureManual(user, org, { enabled: true, reason: 'Bank transfers' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await service.configureManual(user, org, {
+      enabled: true,
+      paymentInstructions: 'Transfer to account 000 with your family reference.',
+      reason: 'Bank transfers',
+    });
+    await service.configureManual(user, org, {
+      enabled: false,
+      reason: 'Cards only now',
+    });
+    const manual = (await service.list(user, org)).providers.find(
+      (p) => p.provider === 'manual',
+    );
+    expect(manual).toMatchObject({
+      status: 'disabled',
+      paymentInstructions: 'Transfer to account 000 with your family reference.',
+    });
+  });
+
+  it('hides payment settings while the flag is off', async () => {
+    jest.mocked(evaluateApiBooleanFlag).mockResolvedValueOnce(false);
+    await expect(service.list(user, orgs[0]!)).rejects.toBeInstanceOf(NotFoundException);
+  });
+});

@@ -1,6 +1,8 @@
 'use client';
 
 import {
+  createContext,
+  useContext,
   useEffect,
   useMemo,
   useState,
@@ -69,6 +71,43 @@ export interface ClassRequestActionProps {
 
 const OTHER_SUBJECT_VALUE = OTHER_SUBJECT_OPTION;
 
+/** A subject a family can book straight away because a tutor teaches it. */
+export interface ClassRequestBookableSubject {
+  subjectId: string;
+  name: string;
+}
+
+export interface ClassRequestBooking {
+  subjects: ClassRequestBookableSubject[];
+  /** Where booking starts, with the subject chosen when one is given. */
+  bookHref: (subjectId?: string) => string;
+}
+
+const ClassRequestBookingContext = createContext<ClassRequestBooking | null>(null);
+
+/**
+ * Lets every Explore Classes dialog under it send guardians to booking for
+ * subjects that have tutors. Without it, or with no subjects, the dialog is
+ * a class request only.
+ */
+export function ClassRequestBookingProvider({
+  value,
+  children,
+}: {
+  value: ClassRequestBooking | null;
+  children: ReactNode;
+}) {
+  return (
+    <ClassRequestBookingContext.Provider value={value}>
+      {children}
+    </ClassRequestBookingContext.Provider>
+  );
+}
+
+function subjectKey(subject: string) {
+  return subject.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
 const DEFAULT_SUBJECT_OPTIONS = [...STANDARD_SUBJECT_OPTIONS, OTHER_SUBJECT_VALUE];
 const DEFAULT_CLASS_REQUEST_INTENT: ClassRequestIntent = 'ongoing-tutoring';
 
@@ -128,6 +167,12 @@ export function ClassRequestAction({
   const [requestForm, setRequestForm] =
     useState<ClassRequestFormState>(createInitialFormState);
 
+  const booking = useContext(ClassRequestBookingContext);
+  // Only guardians book and pay; learners keep sending requests.
+  const bookableSubjects = useMemo(
+    () => (requestRole === 'parents' ? (booking?.subjects ?? []) : []),
+    [booking, requestRole],
+  );
   const isStudentRequest = requestRole === 'students';
   const studentOptions = requestableStudents.map((student) => ({
     value: student.profileId,
@@ -139,11 +184,14 @@ export function ClassRequestAction({
         [...subjectOptions, OTHER_SUBJECT_VALUE].map((subject) => [subject, subject]),
       ).values(),
     );
-    return merged.map((subject) => ({
-      value: subject,
-      label: subject,
-    }));
-  }, [subjectOptions]);
+    const bookable = new Set(bookableSubjects.map((subject) => subjectKey(subject.name)));
+    return merged
+      .filter((subject) => !bookable.has(subjectKey(subject)))
+      .map((subject) => ({
+        value: subject,
+        label: subject,
+      }));
+  }, [subjectOptions, bookableSubjects]);
 
   useEffect(() => {
     if (!isRequestDialogOpen || !canRequestClasses) {
@@ -259,10 +307,42 @@ export function ClassRequestAction({
           <DialogHeader>
             <DialogTitle>Explore Classes</DialogTitle>
             <DialogDescription>
-              Tell us what you need, and we will match your family with the best tutors in
-              the world to help your kids learn, grow, and thrive.
+              {bookableSubjects.length
+                ? 'Book a class now in a subject our tutors teach, or tell us what else you need and we will find a tutor.'
+                : 'Tell us what you need, and we will match your family with the best tutors in the world to help your kids learn, grow, and thrive.'}
             </DialogDescription>
           </DialogHeader>
+
+          {bookableSubjects.length && booking ? (
+            <section
+              aria-labelledby="class-request-book-heading"
+              className="space-y-3 rounded-lg border p-4"
+            >
+              <h3 id="class-request-book-heading" className="font-medium">
+                Book a class now
+              </h3>
+              <p className="text-sm text-muted-foreground">
+                These subjects have tutors ready. Choose one to pick a weekly time and
+                book it.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {bookableSubjects.map((subject) => (
+                  <Button key={subject.subjectId} asChild size="sm" variant="outline">
+                    <a href={booking.bookHref(subject.subjectId)}>{subject.name}</a>
+                  </Button>
+                ))}
+              </div>
+            </section>
+          ) : null}
+
+          {bookableSubjects.length ? (
+            <div className="space-y-1">
+              <h3 className="font-medium">Request another subject</h3>
+              <p className="text-sm text-muted-foreground">
+                Not listed above? Send a request and our team will find a tutor.
+              </p>
+            </div>
+          ) : null}
 
           <form className="space-y-4" onSubmit={handleRequestSubmit}>
             <div className="space-y-2">

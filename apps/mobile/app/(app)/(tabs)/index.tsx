@@ -56,6 +56,7 @@ import {
   splitHomeSessionsByTimeline,
 } from '@/lib/home-metrics';
 import { fetchOrgSessions, queryKeys } from '@/lib/api/queries';
+import { fetchBookingOptions } from '@/lib/api/billing';
 import {
   ClassRequestSheet,
   type RequestableStudent,
@@ -668,6 +669,31 @@ export default function HomeScreen() {
   const canRequestClasses =
     ['guardian', 'child'].includes(profileData?.kind ?? '') &&
     requestableStudents.length > 0;
+  // Guardians book subjects that have tutors; the API refuses when booking is
+  // off, which leaves Explore Classes as a request only.
+  const canBookClasses =
+    canRequestClasses && profileData?.kind === 'guardian' && !isViewingAsChild;
+  const bookingOptions = useQuery({
+    queryKey: ['booking-options', orgId],
+    enabled: Boolean(orgId) && canBookClasses,
+    queryFn: () => fetchBookingOptions(orgId!),
+    retry: false,
+  });
+  const bookableSubjects = React.useMemo(
+    () =>
+      canBookClasses
+        ? (bookingOptions.data?.subjects ?? []).map(({ subjectId, name }) => ({
+            subjectId,
+            name,
+          }))
+        : [],
+    [bookingOptions.data, canBookClasses],
+  );
+  const handleBookSubject = useCallback(
+    (subjectId: string) =>
+      router.push({ pathname: '/(app)/billing/book', params: { subject: subjectId } }),
+    [router],
+  );
   const shouldShowClassRequestCta =
     canRequestClasses &&
     !sessionsLoading &&
@@ -1338,6 +1364,7 @@ export default function HomeScreen() {
                 </View>
               </View>
               <TouchableOpacity
+                testID="home-explore-classes"
                 style={s.boostButton}
                 onPress={() => setClassRequestOpen(true)}
                 activeOpacity={0.85}
@@ -1477,6 +1504,8 @@ export default function HomeScreen() {
         students={requestableStudents}
         defaultStudentIds={defaultRequestStudentIds}
         onCreated={handleClassRequestCreated}
+        bookableSubjects={bookableSubjects}
+        onBook={handleBookSubject}
       />
     </SafeAreaView>
   );

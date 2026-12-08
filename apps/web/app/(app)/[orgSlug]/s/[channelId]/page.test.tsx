@@ -80,6 +80,7 @@ vi.mock('@iconicedu/web/flags', () => ({
     run: (...args: unknown[]) => enableMessageSendReliabilityRunMock(...args),
   },
   enableChannelCommunications: { run: async () => false },
+  enableTutoringBooking: { run: async () => false },
 }));
 
 describe('d/s/[channelId] page', () => {

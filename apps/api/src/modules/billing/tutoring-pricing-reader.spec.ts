@@ -1,0 +1,161 @@
+import { readEffectiveLessonQuote } from './tutoring-pricing-reader';
+
+const request = {
+  orgId: 'org-a',
+  subjectId: 'math',
+  currency: 'USD',
+  lessonDate: '2026-12-12',
+  quotedAt: new Date('2026-12-05T12:00:00Z'),
+  baseMinutes: 60,
+  lessonMinutes: 60,
+};
+
+describe('readEffectiveLessonQuote', () => {
+  const effectiveFrom = new Date('2026-12-01T00:00:00Z');
+
+  it('loads scoped rows and passes persisted values through the shared pricing rules', async () => {
+    const findMany = jest.fn().mockResolvedValue([
+      { id: 'rate', kind: 'subject_rate', amount: 4000, effectiveFrom },
+      {
+        id: 'margin',
+        kind: 'organization_margin',
+        amount: 1500,
+        marginUnit: 'percentage',
+        effectiveFrom,
+      },
+    ]);
+    const quote = await readEffectiveLessonQuote({ findMany }, request);
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          orgId: 'org-a',
+          currency: 'USD',
+          effectiveFrom: { lte: new Date('2026-12-12T00:00:00Z') },
+          OR: [
+            { kind: 'organization_margin', createdAt: { lte: request.quotedAt } },
+            {
+              kind: { in: ['subject_rate', 'subject_margin'] },
+              subjectId: 'math',
+              createdAt: { lte: request.quotedAt },
+            },
+            {
+              kind: { in: ['tax_rate', 'organization_discount'] },
+              createdAt: { lte: request.quotedAt },
+            },
+            {
+              kind: 'subject_discount',
+              subjectId: 'math',
+              createdAt: { lte: request.quotedAt },
+            },
+          ],
+        },
+      }),
+    );
+    expect(quote?.snapshot).toMatchObject({
+      familySubtotalMinor: 4600,
+      marginSettingId: 'margin',
+    });
+  });
+
+  it('limits optional overrides to the exact qualified tutor and classroom', async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+    await expect(
+      readEffectiveLessonQuote(
+        { findMany },
+        { ...request, qualifiedTutorProfileId: 'tutor-a', classroomId: 'class-a' },
+      ),
+    ).resolves.toBeNull();
+    expect(findMany.mock.calls[0][0].where.OR.slice(4)).toEqual([
+      {
+        kind: 'tutor_rate',
+        subjectId: 'math',
+        tutorProfileId: 'tutor-a',
+        approvedAt: { lte: request.quotedAt },
+        createdAt: { lte: request.quotedAt },
+      },
+      {
+        kind: { in: ['classroom_rate', 'classroom_margin', 'classroom_discount'] },
+        classroomId: 'class-a',
+        createdAt: { lte: request.quotedAt },
+      },
+    ]);
+  });
+
+  it('reads classroom overrides added after booking, but keeps other settings locked', async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+    const asOf = new Date('2027-01-10T00:00:00Z');
+    await readEffectiveLessonQuote(
+      { findMany },
+      { ...request, classroomId: 'class-a', classroomSettingsAsOf: asOf },
+    );
+    const scopes = findMany.mock.calls[0][0].where.OR;
+    expect(scopes[0].createdAt).toEqual({ lte: request.quotedAt });
+    expect(scopes.at(-1).createdAt).toEqual({ lte: asOf });
+  });
+
+  it('applies discounts and tax read as of now, and family discounts only for that family', async () => {
+    const asOf = new Date('2027-01-10T00:00:00Z');
+    const findMany = jest.fn().mockResolvedValue([
+      { id: 'rate', kind: 'subject_rate', amount: 4000, effectiveFrom },
+      {
+        id: 'margin',
+        kind: 'organization_margin',
+        amount: 1000,
+        marginUnit: 'fixed',
+        effectiveFrom,
+      },
+      {
+        id: 'sibling',
+        kind: 'family_discount',
+        amount: 1000,
+        marginUnit: 'percentage',
+        billingFamilyId: 'family-a',
+        label: 'Sibling discount',
+        effectiveFrom,
+      },
+      {
+        id: 'gst',
+        kind: 'tax_rate',
+        amount: 1000,
+        taxInclusive: false,
+        label: 'GST',
+        effectiveFrom,
+      },
+    ]);
+    const quote = await readEffectiveLessonQuote(
+      { findMany },
+      { ...request, billingFamilyId: 'family-a', classroomSettingsAsOf: asOf },
+    );
+    const scopes = findMany.mock.calls[0][0].where.OR;
+    expect(scopes.at(-1)).toEqual({
+      kind: 'family_discount',
+      billingFamilyId: 'family-a',
+      createdAt: { lte: asOf },
+    });
+    expect(quote?.snapshot).toMatchObject({
+      tutorPayMinor: 4000,
+      marginMinor: 1000,
+      discountMinor: 500,
+      familySubtotalMinor: 4500,
+      discounts: [
+        {
+          settingId: 'sibling',
+          scope: 'family',
+          label: 'Sibling discount',
+          discountMinor: 500,
+        },
+      ],
+      taxLabel: 'GST',
+      taxMinor: 450,
+      familyTotalMinor: 4950,
+    });
+  });
+
+  it('rejects an invalid calendar date before querying the database', async () => {
+    const findMany = jest.fn();
+    await expect(
+      readEffectiveLessonQuote({ findMany }, { ...request, lessonDate: '2026-02-29' }),
+    ).rejects.toThrow(RangeError);
+    expect(findMany).not.toHaveBeenCalled();
+  });
+});

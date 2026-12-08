@@ -1,0 +1,885 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import { expandRecurringEvents } from '@iconicedu/live-sessions-core';
+import { toUtcFromLocal } from '@iconicedu/utils';
+import type {
+  ApplyEnrollmentChangePayload,
+  EnrollmentChangeHistoryVM,
+  EnrollmentChangeInput,
+  EnrollmentChangeKind,
+  EnrollmentChangeLessonVM,
+  EnrollmentChangePreviewVM,
+  EnrollmentChangeResultVM,
+} from '@iconicedu/shared-types';
+import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
+import { enqueueBillingNotice } from '@iconicedu/api/modules/billing/billing-notice-event';
+import {
+  ensureBillingAccount,
+  postLedgerOperation,
+  readBalances,
+} from '@iconicedu/api/modules/billing/credit-ledger.repository';
+import { CreditRefundsService } from '@iconicedu/api/modules/billing/credit-refunds.service';
+import {
+  enrollmentTermsOn,
+  readEnrollmentChanges,
+} from '@iconicedu/api/modules/billing/lesson-change-terms';
+import type { LessonPriceSnapshot } from '@iconicedu/api/modules/billing/lesson-charge-plan';
+import {
+  listScheduledOccurrences,
+  priceEnrolledLesson,
+  type OccurrenceLister,
+  type ScheduledOccurrence,
+} from '@iconicedu/api/modules/billing/lesson-charge.reader';
+import { requireBillingStaff } from '@iconicedu/api/modules/billing/require-billing-staff';
+import { ReminderReconcileService } from '@iconicedu/api/modules/reminders/reminder-reconcile.service';
+import { SchedulesService } from '@iconicedu/api/modules/schedules/schedules.service';
+import { proposedSchedule } from './booking-conflict-guard';
+import { readStaffBookingLearnerContext } from './booking-learner-context';
+import {
+  enrollmentChangeRefusal,
+  planReservationMoves,
+  weekdayOf,
+} from './enrollment-change-plan';
+import {
+  findOccupancyConflicts,
+  localDateOf,
+  readClassroomContext,
+  readReservationsFrom,
+  type ClassroomContext,
+} from './lesson-change-context';
+
+type Tx = Prisma.TransactionClient;
+
+const REQUEST_SOURCE = 'booking-api';
+const DAY_MS = 24 * 60 * 60_000;
+/** How far ahead a preview lists lessons for open-ended changes. */
+const PREVIEW_WEEKS = 8;
+
+interface PricingBasis {
+  pricedAt: Date;
+  baseMinutes?: number;
+  quote: { pricing?: Array<{ startAt: string; snapshot: LessonPriceSnapshot }> };
+}
+
+interface PlannedChange {
+  context: ClassroomContext;
+  preview: EnrollmentChangePreviewVM;
+  /** Lessons on the calendar the change affects, keyed as billing keys them. */
+  affected: ScheduledOccurrence[];
+  /** New-time lessons, for a time change. */
+  replacements: Array<{ startAt: Date; endAt: Date }>;
+  released: Array<{ occurrenceKey: Date; reservedMinor: number }>;
+  scheduleTimezone: string;
+  pauseKeys: string[];
+}
+
+/**
+ * TASK-016: effective-dated tutor, time, subject, pause, resume, withdrawal
+ * and billing-family changes for a booked classroom, following the payment
+ * option switch (TASK-010): a dated row, a staff preview and an apply that
+ * is audited, idempotent by operation key and told to the family.
+ *
+ * Lessons before the date keep their tutor, family and rate: billing reads
+ * every lesson under the terms on its own date (lesson-change-terms). The
+ * schedule is changed through the schedules service with the staff member's
+ * own session, so the booking conflict guard and reminders apply; replacement
+ * lessons are rechecked against the tutor's and learner's other schedules,
+ * holds and closures before anything moves. Lesson credit is released or
+ * moved in the ledger, never refunded through Stripe; on withdrawal staff
+ * choose to refund unused credit (TASK-012) or keep it.
+ */
+@Injectable()
+export class EnrollmentChangesService {
+  private readonly logger = new Logger(EnrollmentChangesService.name);
+  /** Test seams. */
+  now: () => Date = () => new Date();
+  listOccurrences: OccurrenceLister = listScheduledOccurrences;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly schedules: SchedulesService,
+    private readonly refunds: CreditRefundsService,
+    private readonly reminders: ReminderReconcileService,
+  ) {}
+
+  async preview(
+    authUserId: string,
+    orgId: string,
+    enrollmentId: string,
+    input: EnrollmentChangeInput,
+  ): Promise<EnrollmentChangePreviewVM> {
+    await requireBillingStaff(authUserId, orgId);
+    return (await this.plan(this.prisma, orgId, enrollmentId, input)).preview;
+  }
+
+  async apply(
+    authUserId: string,
+    accessToken: string,
+    orgId: string,
+    enrollmentId: string,
+    input: ApplyEnrollmentChangePayload,
+  ): Promise<EnrollmentChangeResultVM> {
+    const staffId = await requireBillingStaff(authUserId, orgId);
+    const replay = await this.prisma.tutoringEnrollmentChange.findUnique({
+      where: { orgId_operationKey: { orgId, operationKey: input.operationKey } },
+    });
+    if (replay) {
+      if (replay.enrollmentId !== enrollmentId)
+        throw new ConflictException({
+          code: 'operation_key_reused',
+          message: 'That operation key belongs to another change.',
+        });
+      return {
+        changeId: replay.id,
+        preview: replay.preview as unknown as EnrollmentChangePreviewVM,
+        refundRequestId: await this.refundAfter(authUserId, orgId, replay.id),
+      };
+    }
+
+    const result = await this.prisma.$transaction(
+      async (tx) => {
+        // One change at a time per classroom; refusals read what is current.
+        await tx.$queryRaw`
+          select id from public.tutoring_enrollments
+           where org_id = ${orgId}::uuid and id = ${enrollmentId}::uuid for update
+        `;
+        const planned = await this.plan(tx, orgId, enrollmentId, input);
+        const { preview, context } = planned;
+        if (preview.refusal)
+          throw new ConflictException({
+            code: preview.refusal,
+            message: REFUSALS[preview.refusal],
+            conflicts: preview.conflicts,
+          });
+        await this.applySchedule(tx, accessToken, planned, input);
+        const moved = await this.applyCredit(tx, planned, input, staffId);
+        const change = await tx.tutoringEnrollmentChange.create({
+          data: {
+            orgId,
+            enrollmentId,
+            kind: input.kind,
+            effectiveFrom: new Date(`${input.effectiveFrom}T00:00:00.000Z`),
+            tutorProfileId: input.kind === 'tutor' ? input.tutorProfileId : null,
+            subjectId: input.kind === 'subject' ? input.subjectId : null,
+            billingFamilyId:
+              input.kind === 'billing_family' ? input.billingFamilyId : null,
+            applyNewRate:
+              (input.kind === 'tutor' || input.kind === 'subject') &&
+              !!input.applyNewRate,
+            newStartAt: input.kind === 'time' ? new Date(input.newStartAt!) : null,
+            newEndAt: input.kind === 'time' ? new Date(input.newEndAt!) : null,
+            resumeOn:
+              input.kind === 'pause' ? new Date(`${input.resumeOn}T00:00:00.000Z`) : null,
+            creditChoice: input.kind === 'withdrawal' ? input.creditChoice : null,
+            releasedCreditMinor: BigInt(preview.releasedCreditMinor),
+            releasedLessonCount: planned.released.length,
+            slotReleasedOn: preview.slotReleasedOn
+              ? new Date(`${preview.slotReleasedOn}T00:00:00.000Z`)
+              : null,
+            preview: {
+              ...preview,
+              history: [],
+              pauseKeys: planned.pauseKeys,
+              movedCredit: moved,
+            } as unknown as Prisma.InputJsonValue,
+            reason: input.reason.trim(),
+            actorAccountId: staffId,
+            operationKey: input.operationKey,
+          },
+        });
+        if (input.kind === 'withdrawal')
+          await this.withdrawIfDue(tx, context, input.effectiveFrom);
+        await tx.billingAuditEvent.create({
+          data: {
+            orgId,
+            actorKind: 'staff',
+            actorId: staffId,
+            action: 'enrollment_changed',
+            targetId: enrollmentId,
+            reason: input.reason.trim(),
+            requestSource: REQUEST_SOURCE,
+            beforeValues: {
+              tutorProfileId: context.tutorProfileId,
+              subjectId: context.subjectId,
+              billingFamilyId: context.familyId,
+            },
+            afterValues: {
+              changeId: change.id,
+              kind: input.kind,
+              effectiveFrom: input.effectiveFrom,
+              tutorProfileId: change.tutorProfileId,
+              subjectId: change.subjectId,
+              billingFamilyId: change.billingFamilyId,
+              applyNewRate: change.applyNewRate,
+              releasedCreditMinor: preview.releasedCreditMinor,
+              movedCredit: moved,
+              slotReleasedOn: preview.slotReleasedOn,
+              creditChoice: change.creditChoice,
+              affectedDates: preview.lessons.map((lesson) => lesson.startAt),
+            },
+          },
+        });
+        const families =
+          input.kind === 'billing_family'
+            ? [context.familyId, input.billingFamilyId!]
+            : [context.familyId];
+        for (const familyId of families)
+          await enqueueBillingNotice(tx, {
+            orgId,
+            familyId,
+            verb: 'billing.classroom.changed',
+            dedupeKey: `billing_notice:classroom_change:${change.id}:${familyId}`,
+            amountMinor: null,
+            currency: context.currency,
+            effectiveFrom: input.effectiveFrom,
+            classroomTitle: context.classroomTitle,
+            changeKind: input.kind,
+          });
+        return { changeId: change.id, preview };
+      },
+      { timeout: 120_000, maxWait: 10_000 },
+    );
+    await this.reconcileReminders(orgId, result.preview, input.kind);
+    return {
+      changeId: result.changeId,
+      preview: {
+        ...result.preview,
+        history: await this.history(orgId, enrollmentId),
+      },
+      refundRequestId: await this.refundAfter(authUserId, orgId, result.changeId),
+    };
+  }
+
+  // ─── Planning ─────────────────────────────────────────────────────────────
+
+  private async plan(
+    db: Tx | PrismaService,
+    orgId: string,
+    enrollmentId: string,
+    input: EnrollmentChangeInput,
+  ): Promise<PlannedChange> {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.effectiveFrom))
+      throw new BadRequestException('Give the effective date as YYYY-MM-DD.');
+    const context = await readClassroomContext(db, orgId, enrollmentId);
+    const tz = context.timezone;
+    const today = localDateOf(this.now(), tz);
+    const from = localStart(input.effectiveFrom, tz);
+    const changes =
+      (await readEnrollmentChanges(db, orgId, [enrollmentId])).get(enrollmentId) ?? [];
+    const terms = enrollmentTermsOn(
+      {
+        tutorProfileId: context.tutorProfileId,
+        subjectId: context.subjectId,
+        billingFamilyId: context.familyId,
+      },
+      changes,
+      input.effectiveFrom,
+    );
+    const current = {
+      tutorProfileId: terms.tutorProfileId,
+      subjectId: terms.subjectId,
+      familyId: terms.billingFamilyId,
+    };
+    const scheduleTimezone = await this.scheduleTimezone(db, context);
+    const newStartLocalDate =
+      input.kind === 'time' && input.newStartAt
+        ? localDateOf(new Date(input.newStartAt), tz)
+        : null;
+    const eligibleFamilyIds =
+      input.kind === 'billing_family'
+        ? (
+            await readStaffBookingLearnerContext(db, {
+              orgId,
+              learnerProfileId: context.learnerProfileId,
+            }).catch(() => ({ billingFamilyIds: [] as string[] }))
+          ).billingFamilyIds
+        : undefined;
+    let refusal = enrollmentChangeRefusal({
+      change: input,
+      today,
+      status: context.status,
+      kind: context.kind,
+      current,
+      eligibleFamilyIds,
+      newStartLocalDate,
+    });
+
+    // The lessons the change reaches.
+    let pauseKeys: string[] = [];
+    let until = new Date(from.getTime() + PREVIEW_WEEKS * 7 * DAY_MS);
+    if (input.kind === 'pause' && input.resumeOn) until = localStart(input.resumeOn, tz);
+    let affected = refusal
+      ? []
+      : await this.listOccurrences(orgId, context.scheduleIds, from, until);
+    if (input.kind === 'resume' && !refusal) {
+      // The paused lessons from the resume date are put back.
+      const pause = await this.latestPause(db, orgId, enrollmentId, input.effectiveFrom);
+      if (!pause) refusal = 'not_paused';
+      pauseKeys = (pause?.pauseKeys ?? []).filter(
+        (key) => Date.parse(key) >= from.getTime(),
+      );
+      affected = (pause?.lessons ?? [])
+        .filter((lesson) => pauseKeys.includes(lesson.occurrenceKey))
+        .map((lesson) => ({
+          scheduleId: lesson.scheduleId ?? context.scheduleIds[0]!,
+          occurrenceKey: new Date(lesson.occurrenceKey),
+          startAt: new Date(lesson.startAt),
+          endAt: new Date(lesson.endAt ?? lesson.startAt),
+        }));
+    }
+    if (input.kind === 'pause')
+      pauseKeys = affected.map((o) => o.occurrenceKey.toISOString());
+    if (
+      !refusal &&
+      !affected.length &&
+      input.kind !== 'billing_family' &&
+      input.kind !== 'subject'
+    )
+      refusal = 'no_lessons_affected';
+
+    const replacements =
+      input.kind === 'time' && !refusal
+        ? newTimeLessons(input, scheduleTimezone, from, until)
+        : [];
+
+    // Credit that comes off lessons from the date (lesson credit only).
+    const releasing =
+      input.kind === 'time' ||
+      input.kind === 'pause' ||
+      input.kind === 'withdrawal' ||
+      input.kind === 'billing_family';
+    const allReserved = releasing
+      ? await readReservationsFrom(db, context, context.billingAccountId, from)
+      : [];
+    const released =
+      input.kind === 'pause'
+        ? allReserved.filter((row) => pauseKeys.includes(row.occurrenceKey.toISOString()))
+        : allReserved;
+    const reservedOf = new Map(
+      allReserved.map((row) => [row.occurrenceKey.getTime(), row.reservedMinor]),
+    );
+
+    // Recheck the replacement lessons against everything else the people have.
+    let conflicts: Array<{ startAt: string; endAt: string }> = [];
+    if (
+      !refusal &&
+      (input.kind === 'tutor' || input.kind === 'time' || input.kind === 'resume')
+    ) {
+      const proposed = (input.kind === 'time' ? replacements : affected).map(
+        (lesson) => ({
+          startAt: lesson.startAt.toISOString(),
+          endAt: lesson.endAt.toISOString(),
+        }),
+      );
+      conflicts = await findOccupancyConflicts(db as PrismaService, {
+        orgId,
+        tutorProfileId:
+          input.kind === 'tutor' ? input.tutorProfileId! : current.tutorProfileId,
+        learnerProfileId: context.learnerProfileId,
+        classroomScheduleIds: context.scheduleIds,
+        proposed,
+      });
+      if (conflicts.length) refusal = 'schedule_conflict';
+    }
+
+    // Prices before and after, for tutor and subject changes.
+    const prices = new Map<number, { current: number | null; next: number | null }>();
+    if (!refusal && (input.kind === 'tutor' || input.kind === 'subject')) {
+      const basis = await this.pricingBasis(db, context);
+      try {
+        for (const lesson of affected.slice(0, PREVIEW_WEEKS)) {
+          const billingDate = localDateOf(lesson.startAt, tz);
+          const minutes = Math.round(
+            (lesson.endAt.getTime() - lesson.startAt.getTime()) / 60_000,
+          );
+          const price = (tutorProfileId: string, subjectId: string, repriced: boolean) =>
+            priceEnrolledLesson(db.tutoringPricingSetting, {
+              orgId,
+              currency: context.currency,
+              subjectId,
+              tutorProfileId,
+              classroomId: context.classroomId,
+              pricedAt: repriced ? this.now() : basis.pricedAt,
+              baseMinutes: basis.baseMinutes,
+              quotePricing: repriced ? undefined : basis.quote.pricing,
+              startAt: lesson.occurrenceKey,
+              billingDate,
+              scheduledMinutes: minutes,
+              now: this.now(),
+            }).then((result) => result.snapshot.familySubtotalMinor);
+          const before = await price(
+            terms.pricingTutorProfileId,
+            terms.pricingSubjectId,
+            false,
+          );
+          const after = input.applyNewRate
+            ? await price(
+                input.kind === 'tutor' ? input.tutorProfileId! : terms.tutorProfileId,
+                input.kind === 'subject' ? input.subjectId! : terms.subjectId,
+                true,
+              )
+            : before;
+          prices.set(lesson.occurrenceKey.getTime(), { current: before, next: after });
+        }
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+        refusal = 'no_rate';
+      }
+    }
+
+    const releasedCreditMinor = released.reduce((sum, row) => sum + row.reservedMinor, 0);
+    let refundableCreditMinor = 0;
+    if (input.kind === 'withdrawal' && context.billingAccountId) {
+      const balances = await readBalances(db, context.billingAccountId);
+      const releasedPaid = await this.releasedPaidFrom(db, context, from);
+      refundableCreditMinor = balances.paid_available + releasedPaid;
+    }
+
+    const lessons: EnrollmentChangeLessonVM[] = affected.map((lesson, index) => {
+      const price = prices.get(lesson.occurrenceKey.getTime());
+      const newStart =
+        input.kind === 'time'
+          ? (replacements[index]?.startAt ?? null)
+          : input.kind === 'pause' || input.kind === 'withdrawal'
+            ? null
+            : lesson.startAt;
+      return {
+        occurrenceKey: lesson.occurrenceKey.toISOString(),
+        startAt: lesson.startAt.toISOString(),
+        newStartAt: newStart ? newStart.toISOString() : null,
+        currentPriceMinor: price?.current ?? null,
+        newPriceMinor: price?.next ?? null,
+        reservedMinor: reservedOf.get(lesson.occurrenceKey.getTime()) ?? 0,
+        // Kept for resume, which needs the schedule and times of each paused lesson.
+        ...({
+          scheduleId: lesson.scheduleId,
+          endAt: lesson.endAt.toISOString(),
+        } as object),
+      };
+    });
+
+    return {
+      context,
+      affected,
+      replacements,
+      released,
+      scheduleTimezone,
+      pauseKeys,
+      preview: {
+        enrollmentId,
+        classroomTitle: context.classroomTitle,
+        currency: context.currency,
+        kind: input.kind,
+        effectiveFrom: input.effectiveFrom,
+        lessons,
+        releasedCreditMinor,
+        refundableCreditMinor,
+        slotReleasedOn: input.kind === 'withdrawal' ? input.effectiveFrom : null,
+        conflicts,
+        refusal,
+        history: db === this.prisma ? await this.history(orgId, enrollmentId) : [],
+      },
+    };
+  }
+
+  // ─── Applying ─────────────────────────────────────────────────────────────
+
+  private async applySchedule(
+    tx: Tx,
+    accessToken: string,
+    planned: PlannedChange,
+    input: ApplyEnrollmentChangePayload,
+  ) {
+    const { context, affected } = planned;
+    const reason = input.reason.trim();
+    switch (input.kind) {
+      case 'tutor':
+      case 'time': {
+        const first = affected[0]!;
+        const newStartAt =
+          input.kind === 'time' ? new Date(input.newStartAt!) : first.startAt;
+        const newEndAt = input.kind === 'time' ? new Date(input.newEndAt!) : first.endAt;
+        const split = await this.schedules.splitRecurringSeries(accessToken, {
+          orgId: context.orgId,
+          scheduleId: first.scheduleId,
+          occurrenceKey: first.occurrenceKey.toISOString(),
+          newStartAt: newStartAt.toISOString(),
+          newEndAt: newEndAt.toISOString(),
+          timezone: null,
+          byWeekday: [weekdayOf(localDateOf(newStartAt, planned.scheduleTimezone))],
+          reason,
+          suppressNotifications: false,
+          // Later one-off moves and cancellations belonged to the old pattern;
+          // the preview lists every lesson from the date.
+          confirmDropFutureOverrides: true,
+        });
+        if (!('newScheduleId' in split))
+          throw new ConflictException('The schedule could not be split; try again.');
+        if (input.kind === 'tutor')
+          await tx.$executeRaw`
+            update public.class_schedule_participants
+               set profile_id = ${input.tutorProfileId}::uuid, updated_at = now()
+             where org_id = ${context.orgId}::uuid
+               and schedule_id = ${split.newScheduleId}::uuid
+               and profile_id = ${context.tutorProfileId}::uuid
+          `;
+        if (input.kind === 'time') {
+          // The new series' lessons, keyed as billing keys them.
+          planned.replacements = (
+            await this.listOccurrences(
+              context.orgId,
+              [split.newScheduleId],
+              localStart(input.effectiveFrom, context.timezone),
+              new Date(
+                localStart(input.effectiveFrom, context.timezone).getTime() +
+                  PREVIEW_WEEKS * 7 * DAY_MS,
+              ),
+            )
+          ).map((occurrence) => ({
+            startAt: occurrence.occurrenceKey,
+            endAt: occurrence.endAt,
+          }));
+        }
+        return;
+      }
+      case 'pause':
+        for (const lesson of affected)
+          await this.schedules.cancelScheduleSession(accessToken, {
+            orgId: context.orgId,
+            scheduleId: lesson.scheduleId,
+            occurrenceKey: lesson.occurrenceKey.toISOString(),
+            reason,
+            suppressNotifications: false,
+          });
+        return;
+      case 'resume':
+        for (const lesson of affected)
+          await this.schedules.rescheduleScheduleSession(accessToken, {
+            orgId: context.orgId,
+            scheduleId: lesson.scheduleId,
+            occurrenceKey: lesson.occurrenceKey.toISOString(),
+            startAt: lesson.startAt.toISOString(),
+            endAt: lesson.endAt.toISOString(),
+            timezone: null,
+            reason,
+            suppressNotifications: false,
+            scope: 'occurrence',
+            byWeekday: null,
+            confirmDropFutureOverrides: false,
+          });
+        return;
+      case 'withdrawal': {
+        // The series ends the day before; the weekly slot is free from the date.
+        const until = new Date(
+          localStart(input.effectiveFrom, context.timezone).getTime() - 60_000,
+        );
+        await tx.$executeRaw`
+          update public.class_schedule_recurrence
+             set until = ${until}::timestamptz, updated_at = now()
+           where org_id = ${context.orgId}::uuid
+             and schedule_id = any(${context.scheduleIds}::uuid[])
+             and deleted_at is null
+             and (until is null or until > ${until}::timestamptz)
+        `;
+        return;
+      }
+      case 'subject':
+      case 'billing_family':
+        return;
+    }
+  }
+
+  /**
+   * Releases lesson credit from the date (no Stripe refund) and, for a time
+   * change, reserves it again on the new lessons. Returns what was moved.
+   */
+  private async applyCredit(
+    tx: Tx,
+    planned: PlannedChange,
+    input: ApplyEnrollmentChangePayload,
+    staffId: string,
+  ) {
+    const { context, released } = planned;
+    if (!context.billingAccountId || !released.length) return 0;
+    await tx.$queryRaw`
+      select id from public.family_billing_accounts
+       where org_id = ${context.orgId}::uuid and id = ${context.billingAccountId}::uuid for update
+    `;
+    const lesson = (occurrenceKey: Date) => ({
+      enrollmentId: context.enrollmentId,
+      occurrenceKey,
+      learnerProfileId: context.learnerProfileId,
+      classroomId: context.classroomId,
+    });
+    for (const row of released)
+      await postLedgerOperation(tx, {
+        orgId: context.orgId,
+        billingAccountId: context.billingAccountId,
+        operationKey: `${input.operationKey}:release:${row.occurrenceKey.toISOString()}`,
+        operation: { type: 'release' },
+        lesson: lesson(row.occurrenceKey),
+        actor: { kind: 'staff', id: staffId },
+        reason: `Classroom ${input.kind.replace('_', ' ')} change from ${input.effectiveFrom}`,
+        requestSource: REQUEST_SOURCE,
+      });
+    if (input.kind !== 'time') return 0;
+    // The account may have been created by the release above; it exists now.
+    await ensureBillingAccount(tx, {
+      orgId: context.orgId,
+      familyId: context.familyId,
+      currency: context.currency,
+    });
+    const moves = planReservationMoves(
+      released,
+      planned.replacements.map((replacement) => ({ occurrenceKey: replacement.startAt })),
+    );
+    for (const move of moves)
+      await postLedgerOperation(tx, {
+        orgId: context.orgId,
+        billingAccountId: context.billingAccountId,
+        operationKey: `${input.operationKey}:reserve:${move.occurrenceKey.toISOString()}`,
+        operation: { type: 'reservation', amountMinor: move.amountMinor },
+        lesson: lesson(move.occurrenceKey),
+        actor: { kind: 'staff', id: staffId },
+        reason: `Lesson moved to its new time from ${input.effectiveFrom}`,
+        requestSource: REQUEST_SOURCE,
+      });
+    return moves.reduce((sum, move) => sum + move.amountMinor, 0);
+  }
+
+  /** A withdrawal that starts today or earlier ends the classroom now. */
+  private async withdrawIfDue(tx: Tx, context: ClassroomContext, effectiveFrom: string) {
+    if (effectiveFrom > localDateOf(this.now(), context.timezone)) return;
+    await tx.$executeRaw`
+      update public.tutoring_enrollments set status = 'withdrawn'
+       where org_id = ${context.orgId}::uuid and id = ${context.enrollmentId}::uuid
+    `;
+  }
+
+  /**
+   * Withdrawal with a refund: once the credit is released, unused paid credit
+   * is refunded through the staff refund flow (TASK-012), which approves and
+   * sends it. Done once per change; a retried apply finishes a missed refund.
+   */
+  private async refundAfter(authUserId: string, orgId: string, changeId: string) {
+    const change = await this.prisma.tutoringEnrollmentChange.findUnique({
+      where: { id: changeId },
+    });
+    if (!change || change.kind !== 'withdrawal' || change.creditChoice !== 'refund')
+      return null;
+    const done = await this.prisma.billingAuditEvent.findFirst({
+      where: { orgId, action: 'enrollment_withdrawal_refunded', targetId: changeId },
+      select: { afterValues: true },
+    });
+    if (done)
+      return (done.afterValues as { refundRequestId?: string }).refundRequestId ?? null;
+    const context = await readClassroomContext(this.prisma, orgId, change.enrollmentId);
+    if (!context.billingAccountId) return null;
+    const balances = await readBalances(this.prisma, context.billingAccountId);
+    if (balances.paid_available <= 0) return null;
+    try {
+      const refund = await this.refunds.refundByStaff(authUserId, orgId, {
+        familyId: context.familyId,
+        currency: context.currency,
+        amountMinor: balances.paid_available,
+        reason: `Withdrawal: ${change.reason}`,
+      });
+      const refundRequestId =
+        (refund as { id?: string; requestId?: string }).id ??
+        (refund as { requestId?: string }).requestId ??
+        null;
+      await this.prisma.billingAuditEvent.create({
+        data: {
+          orgId,
+          actorKind: 'staff',
+          actorId: change.actorAccountId,
+          action: 'enrollment_withdrawal_refunded',
+          targetId: changeId,
+          reason: change.reason,
+          requestSource: REQUEST_SOURCE,
+          beforeValues: {},
+          afterValues: { refundRequestId, amountMinor: balances.paid_available },
+        },
+      });
+      return refundRequestId;
+    } catch (error) {
+      // The withdrawal stands; staff see the credit in Refunds and can retry.
+      this.logger.error(
+        `Withdrawal refund not started for change ${changeId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return null;
+    }
+  }
+
+  private async reconcileReminders(
+    orgId: string,
+    preview: EnrollmentChangePreviewVM,
+    kind: EnrollmentChangeKind,
+  ) {
+    if (kind !== 'withdrawal') return;
+    const [row] = await this.prisma.$queryRaw<Array<{ classroomId: string }>>`
+      select classroom_id as "classroomId" from public.tutoring_enrollments
+       where org_id = ${orgId}::uuid and id = ${preview.enrollmentId}::uuid
+    `;
+    if (!row?.classroomId) return;
+    try {
+      await this.reminders.reconcileAllSchedulesForLearningSpace(orgId, row.classroomId);
+    } catch (error) {
+      // The schedule-change trigger queues a reconcile as the fallback.
+      this.logger.warn(
+        `Reminder reconcile after withdrawal failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  // ─── Reads ────────────────────────────────────────────────────────────────
+
+  private async history(
+    orgId: string,
+    enrollmentId: string,
+  ): Promise<EnrollmentChangeHistoryVM[]> {
+    const rows = await this.prisma.tutoringEnrollmentChange.findMany({
+      where: { orgId, enrollmentId },
+      orderBy: [{ effectiveFrom: 'asc' }, { createdAt: 'asc' }],
+    });
+    return rows.map((row) => ({
+      changeId: row.id,
+      kind: row.kind as EnrollmentChangeKind,
+      effectiveFrom: row.effectiveFrom.toISOString().slice(0, 10),
+      reason: row.reason,
+      releasedCreditMinor: Number(row.releasedCreditMinor),
+      createdAt: row.createdAt.toISOString(),
+    }));
+  }
+
+  private async latestPause(
+    db: Tx | PrismaService,
+    orgId: string,
+    enrollmentId: string,
+    resumeFrom: string,
+  ) {
+    const [row] = await db.$queryRaw<Array<{ preview: Record<string, unknown> }>>`
+      select preview from public.tutoring_enrollment_changes
+       where org_id = ${orgId}::uuid and enrollment_id = ${enrollmentId}::uuid
+         and kind = 'pause' and resume_on > ${resumeFrom}::date
+       order by created_at desc limit 1
+    `;
+    if (!row) return null;
+    const preview = row.preview as {
+      pauseKeys?: string[];
+      lessons?: Array<{
+        occurrenceKey: string;
+        startAt: string;
+        endAt?: string;
+        scheduleId?: string;
+      }>;
+    };
+    // Lessons already resumed are not resumed twice.
+    const resumed = await db.$queryRaw<Array<{ preview: { pauseKeys?: string[] } }>>`
+      select preview from public.tutoring_enrollment_changes
+       where org_id = ${orgId}::uuid and enrollment_id = ${enrollmentId}::uuid and kind = 'resume'
+    `;
+    const done = new Set(resumed.flatMap((change) => change.preview.pauseKeys ?? []));
+    return {
+      pauseKeys: (preview.pauseKeys ?? []).filter((key) => !done.has(key)),
+      lessons: preview.lessons ?? [],
+    };
+  }
+
+  private async pricingBasis(db: Tx | PrismaService, context: ClassroomContext) {
+    const [row] = await db.$queryRaw<PricingBasis[]>`
+      select date_trunc('milliseconds', hold.created_at) + interval '1 millisecond' as "pricedAt",
+             (enrollment.policy_snapshot ->> 'baseMinutes')::int as "baseMinutes",
+             enrollment.quote
+        from public.tutoring_enrollments enrollment
+        join public.booking_holds hold on hold.org_id = enrollment.org_id and hold.id = enrollment.hold_id
+       where enrollment.org_id = ${context.orgId}::uuid and enrollment.id = ${context.enrollmentId}::uuid
+    `;
+    return {
+      pricedAt: row!.pricedAt,
+      baseMinutes: row!.baseMinutes ?? undefined,
+      quote: row!.quote ?? {},
+    };
+  }
+
+  private async releasedPaidFrom(
+    db: Tx | PrismaService,
+    context: ClassroomContext,
+    from: Date,
+  ) {
+    if (!context.billingAccountId) return 0;
+    const [row] = await db.$queryRaw<Array<{ paid: bigint | null }>>`
+      select sum(line.amount)::bigint as paid
+        from public.billing_ledger_postings posting
+        join public.billing_ledger_lines line on line.posting_id = posting.id
+       where posting.org_id = ${context.orgId}::uuid
+         and posting.billing_account_id = ${context.billingAccountId}::uuid
+         and posting.enrollment_id = ${context.enrollmentId}::uuid
+         and posting.occurrence_key >= ${from}::timestamptz
+         and line.bucket = 'paid_reserved'
+    `;
+    return Math.max(Number(row?.paid ?? 0), 0);
+  }
+
+  private async scheduleTimezone(db: Tx | PrismaService, context: ClassroomContext) {
+    if (!context.scheduleIds.length) return context.timezone;
+    const [row] = await db.$queryRaw<Array<{ timezone: string | null }>>`
+      select coalesce(recurrence.timezone, schedule.timezone) as timezone
+        from public.class_schedules schedule
+        left join public.class_schedule_recurrence recurrence
+          on recurrence.org_id = schedule.org_id and recurrence.schedule_id = schedule.id
+         and recurrence.deleted_at is null
+       where schedule.org_id = ${context.orgId}::uuid
+         and schedule.id = ${context.scheduleIds[context.scheduleIds.length - 1]}::uuid
+    `;
+    return row?.timezone ?? context.timezone;
+  }
+}
+
+/** Midnight at the start of a local date in the billing timezone. */
+function localStart(date: string, timezone: string) {
+  const iso = toUtcFromLocal(date, '00:00', timezone);
+  if (!iso) throw new BadRequestException('Invalid date or billing timezone');
+  return new Date(iso);
+}
+
+/** The weekly lessons of a new time between two instants, through the shared expander. */
+function newTimeLessons(
+  input: EnrollmentChangeInput,
+  scheduleTimezone: string,
+  from: Date,
+  to: Date,
+) {
+  const startAt = new Date(input.newStartAt!);
+  const schedule = proposedSchedule({
+    id: 'proposed-time-change',
+    orgId: 'proposed',
+    startAt: startAt.toISOString(),
+    endAt: new Date(input.newEndAt!).toISOString(),
+    timezone: scheduleTimezone,
+    recurrence: {
+      frequency: 'weekly',
+      timezone: scheduleTimezone,
+      byday: [weekdayOf(localDateOf(startAt, scheduleTimezone))],
+    },
+  });
+  return expandRecurringEvents([schedule], from, to, 'UTC')
+    .filter((event) => event.status !== 'cancelled')
+    .map((event) => ({ startAt: new Date(event.startAt), endAt: new Date(event.endAt) }));
+}
+
+const REFUSALS: Record<NonNullable<EnrollmentChangePreviewVM['refusal']>, string> = {
+  effective_date_past: 'A change cannot start before today.',
+  classroom_not_active: 'Only an active weekly classroom can change.',
+  no_change: 'The classroom already has that on that date.',
+  missing_detail: 'Fill in the details this change needs.',
+  schedule_conflict: 'The tutor or learner is busy at some of the new times.',
+  no_lessons_affected: 'No lessons fall on or after that date.',
+  not_paused: 'This classroom has no pause to end.',
+  no_rate: 'There is no rate for that tutor or subject yet.',
+};

@@ -17,6 +17,8 @@ export type NotificationConfig = {
     messageId?: string | null;
     /** True for thread-reply notifications, which open and highlight the reply. */
     threadReply?: boolean;
+    /** Billing notices: `?family=…&items=…&classroom=…` for the Billing screen. */
+    billingQuery?: string | null;
   }) => string;
 };
 
@@ -64,7 +66,24 @@ const feedbackNotificationConfig: NotificationConfig = {
       : '/(app)/(tabs)/inbox',
 };
 
+/** TASK-025: billing notices open Billing with the notice's items preselected. */
+const billingNotificationConfig: NotificationConfig = {
+  label: 'Billing',
+  getRoute: ({ billingQuery }) => {
+    // TASK-031: a tutor's earnings statement opens Earnings on its month.
+    const earningsMonth = billingQuery?.startsWith('?')
+      ? new URLSearchParams(billingQuery.slice(1)).get('earningsMonth')
+      : null;
+    if (earningsMonth)
+      return `/(app)/earnings?month=${encodeURIComponent(earningsMonth)}`;
+    return billingQuery && billingQuery.startsWith('?')
+      ? `/(app)/billing${billingQuery}`
+      : '/(app)/billing';
+  },
+};
+
 export const NOTIFICATION_REGISTRY: Record<string, NotificationConfig> = {
+  billing: billingNotificationConfig,
   'message.posted': messageNotificationConfig,
   'message.mentioned': messageNotificationConfig,
   'message.thread_reply.posted': messageNotificationConfig,

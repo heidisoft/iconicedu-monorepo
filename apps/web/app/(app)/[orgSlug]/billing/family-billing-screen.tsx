@@ -1,0 +1,802 @@
+'use client';
+
+import * as React from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import {
+  AUTOPAY_CONSENT_TEXT,
+  LESSON_CREDIT_EXPLAINER,
+  type FamilyBillingAccountVM,
+  type FamilyBillingSummaryVM,
+  type FamilyPaymentSelection,
+  type FamilyRefundRequestVM,
+  type MyBillingFamilyVM,
+} from '@iconicedu/shared-types';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Checkbox,
+  Input,
+  Label,
+  Loader2,
+  Switch,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  Textarea,
+  toast,
+} from '@iconicedu/ui-web';
+import { ApiHttpError, createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { CreditHistoryCard } from './credit-history-card';
+import {
+  DOCUMENT_KIND_LABELS,
+  PAYMENT_STATUS_LABELS,
+  REFUND_STATUS_LABELS,
+  familyBillingApi,
+  formatMinor,
+  parseMajorToMinor,
+} from '@iconicedu/web/lib/billing/family-billing.api';
+import { classroomCostLine } from '@iconicedu/web/lib/billing/classroom-cost';
+import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
+
+type FamilyBillingApi = ReturnType<typeof familyBillingApi>;
+
+type FamilyBillingScreenProps = {
+  orgId: string;
+  orgSlug: string;
+  /** Replaceable in tests. */
+  api?: FamilyBillingApi;
+  /** Leaves the app for Stripe. Replaceable in tests. */
+  navigate?: (url: string) => void;
+};
+
+type LoadState =
+  | { kind: 'loading' }
+  | { kind: 'no_family' }
+  | { kind: 'managed_elsewhere'; families: MyBillingFamilyVM[] }
+  | {
+      kind: 'ready';
+      families: MyBillingFamilyVM[];
+      familyId: string;
+      summary: FamilyBillingSummaryVM;
+      refunds: FamilyRefundRequestVM[];
+    }
+  | { kind: 'unavailable' }
+  | { kind: 'error'; message: string };
+
+function errorMessage(error: unknown, fallback: string) {
+  return error instanceof Error && error.message ? error.message : fallback;
+}
+
+function formatDate(date: string) {
+  return new Date(`${date.slice(0, 10)}T12:00:00Z`).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+/**
+ * The family Billing screen (TASK-022, REQ-011): what is due now, credit on
+ * hand and the next payment date at the top; Pay all due as the main action
+ * with a breakdown; each classroom; the saved card and autopay; history and
+ * refunds of unused credit. Every amount comes from the API.
+ */
+export function FamilyBillingScreen({
+  orgId,
+  orgSlug,
+  api: injectedApi,
+  navigate = (url) => window.location.assign(url),
+}: FamilyBillingScreenProps) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const returned = searchParams.get('payment') ?? searchParams.get('card');
+  // TASK-025 and TASK-022: a notice or a classroom opens Billing on a family,
+  // with its open items preselected or one classroom highlighted.
+  const linkedFamily = searchParams.get('family') ?? undefined;
+  const linkedItems = React.useMemo(
+    () => (searchParams.get('items') ?? '').split(',').filter(Boolean),
+    [searchParams],
+  );
+  const linkedClassroom = searchParams.get('classroom');
+  const api = React.useMemo(
+    () =>
+      injectedApi ??
+      familyBillingApi(createApiClient(createSupabaseBrowserClient()), orgId),
+    [injectedApi, orgId],
+  );
+  const billingPath = `/${orgSlug}/billing`;
+  const [state, setState] = React.useState<LoadState>({ kind: 'loading' });
+  const [busy, setBusy] = React.useState<string | null>(null);
+
+  const load = React.useCallback(
+    async (preferredFamilyId?: string) => {
+      try {
+        const { families } = await api.myFamilies();
+        const manageable = families.filter((family) => family.canManageBilling);
+        if (!families.length) return setState({ kind: 'no_family' });
+        if (!manageable.length) return setState({ kind: 'managed_elsewhere', families });
+        const familyId =
+          manageable.find((family) => family.familyId === preferredFamilyId)?.familyId ??
+          manageable[0]!.familyId;
+        const [summary, { refunds }] = await Promise.all([
+          api.summary(familyId),
+          api.refunds(familyId),
+        ]);
+        setState({ kind: 'ready', families, familyId, summary, refunds });
+      } catch (error) {
+        if (error instanceof ApiHttpError && error.status === 404)
+          setState({ kind: 'unavailable' });
+        else
+          setState({
+            kind: 'error',
+            message: errorMessage(error, 'Could not load billing.'),
+          });
+      }
+    },
+    [api],
+  );
+
+  React.useEffect(() => {
+    if (returned === 'success')
+      toast.success('Payment received. It can take a moment to show.');
+    else if (returned === 'saved') toast.success('Card saved');
+    if (returned) router.replace(billingPath);
+    void load(linkedFamily);
+    // Runs once per return from Stripe.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [returned]);
+
+  const run = React.useCallback(
+    async (action: string, work: () => Promise<unknown>, success?: string) => {
+      setBusy(action);
+      try {
+        await work();
+        if (success) toast.success(success);
+      } catch (error) {
+        toast.error(errorMessage(error, 'That did not work. Try again.'));
+      } finally {
+        setBusy(null);
+      }
+    },
+    [],
+  );
+
+  if (state.kind === 'loading')
+    return (
+      <Card>
+        <CardContent className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
+          <Loader2 className="size-4 animate-spin" />
+          Loading billing...
+        </CardContent>
+      </Card>
+    );
+  if (state.kind === 'unavailable' || state.kind === 'no_family')
+    return (
+      <Card>
+        <CardContent className="py-6 text-sm text-muted-foreground">
+          There is nothing to bill yet. Booked classes and their payments will show here.
+        </CardContent>
+      </Card>
+    );
+  if (state.kind === 'managed_elsewhere')
+    return (
+      <Card>
+        <CardContent className="py-6 text-sm text-muted-foreground">
+          Billing is managed by another guardian in your family.
+        </CardContent>
+      </Card>
+    );
+  if (state.kind === 'error')
+    return (
+      <Card>
+        <CardContent className="flex items-center justify-between gap-4 py-6 text-sm">
+          <span className="text-destructive">{state.message}</span>
+          <Button variant="outline" size="sm" onClick={() => void load()}>
+            Try again
+          </Button>
+        </CardContent>
+      </Card>
+    );
+
+  const { summary, familyId, refunds, families } = state;
+  const manageable = families.filter((family) => family.canManageBilling);
+
+  const pay = (account: FamilyBillingAccountVM, selection: FamilyPaymentSelection) =>
+    run(
+      `pay:${'payAll' in selection ? 'all' : selection.itemIds.join(',')}`,
+      async () => {
+        const quote = await api.quote(familyId, account.currency, selection);
+        const { url } = await api.pay(familyId, {
+          currency: account.currency,
+          selection,
+          quoteVersion: quote.quoteVersion,
+          returnPath: billingPath,
+        });
+        navigate(url);
+      },
+    );
+
+  return (
+    <div className="flex flex-col gap-6">
+      {manageable.length > 1 ? (
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Family">
+          {manageable.map((family) => (
+            <Button
+              key={family.familyId}
+              size="sm"
+              variant={family.familyId === familyId ? 'default' : 'outline'}
+              onClick={() => void load(family.familyId)}
+            >
+              {family.displayName ?? 'Family'}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+
+      {summary.accounts.length === 0 ? (
+        <Card>
+          <CardContent className="py-6 text-sm text-muted-foreground">
+            Nothing is due. Payments for booked classes will show here.
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {summary.accounts.map((account) => (
+        <AccountSection
+          key={account.currency}
+          account={account}
+          summary={summary}
+          refunds={refunds.filter((refund) => refund.currency === account.currency)}
+          busy={busy}
+          preselectedItemIds={linkedItems}
+          highlightClassroomId={linkedClassroom}
+          onPay={(selection) => pay(account, selection)}
+          onSaveCard={() =>
+            run('card', async () => {
+              const { url } = await api.saveCard(familyId, {
+                currency: account.currency,
+                returnPath: billingPath,
+              });
+              navigate(url);
+            })
+          }
+          onAutopay={(enabled) =>
+            run(
+              'autopay',
+              async () => {
+                const next = await api.setAutopay(familyId, {
+                  currency: account.currency,
+                  enabled,
+                  consentText: enabled ? AUTOPAY_CONSENT_TEXT : undefined,
+                });
+                setState({ ...state, summary: next });
+              },
+              enabled ? 'Autopay is on' : 'Autopay is off',
+            )
+          }
+          onRemoveCard={(methodId) =>
+            run(
+              'remove-card',
+              async () => {
+                const next = await api.removeCard(familyId, methodId);
+                setState({ ...state, summary: next });
+              },
+              'Card removed',
+            )
+          }
+          onRefund={(amountMinor, reason) =>
+            run(
+              'refund',
+              async () => {
+                await api.requestRefund(familyId, {
+                  currency: account.currency,
+                  amountMinor,
+                  reason: reason || undefined,
+                });
+                await load(familyId);
+              },
+              'Refund requested',
+            )
+          }
+        />
+      ))}
+      {summary.accounts.map((account) => (
+        <CreditHistoryCard
+          key={`credit-history-${account.currency}`}
+          load={api.creditHistory}
+          familyId={familyId}
+          currency={account.currency}
+        />
+      ))}
+    </div>
+  );
+}
+
+function AccountSection({
+  account,
+  summary,
+  refunds,
+  busy,
+  preselectedItemIds = [],
+  highlightClassroomId = null,
+  onPay,
+  onSaveCard,
+  onAutopay,
+  onRemoveCard,
+  onRefund,
+}: {
+  account: FamilyBillingAccountVM;
+  summary: FamilyBillingSummaryVM;
+  refunds: FamilyRefundRequestVM[];
+  busy: string | null;
+  preselectedItemIds?: string[];
+  highlightClassroomId?: string | null;
+  onPay: (selection: FamilyPaymentSelection) => void;
+  onSaveCard: () => void;
+  onAutopay: (enabled: boolean) => void;
+  onRemoveCard: (methodId: string) => void;
+  onRefund: (amountMinor: number, reason: string) => void;
+}) {
+  const money = (minor: number) => formatMinor(minor, account.currency);
+  const preselected = account.openItems.filter((item) =>
+    preselectedItemIds.includes(item.id),
+  );
+  const preselectedMinor = preselected.reduce(
+    (total, item) => total + item.outstandingMinor,
+    0,
+  );
+  const [showBreakdown, setShowBreakdown] = React.useState(preselected.length > 0);
+  const [consent, setConsent] = React.useState(false);
+  const [refundAmount, setRefundAmount] = React.useState('');
+  const [refundReason, setRefundReason] = React.useState('');
+  const nextDue = account.openItems[0]?.dueDate ?? null;
+  const classrooms = summary.classrooms.filter(
+    (classroom) => classroom.currency === account.currency,
+  );
+  const learners = [
+    ...new Set(classrooms.map((classroom) => classroom.learnerName ?? '')),
+  ];
+  const refundMinor = parseMajorToMinor(refundAmount, account.currency);
+  const card = account.savedCard;
+
+  return (
+    <section
+      className="flex flex-col gap-4"
+      aria-label={`Billing in ${account.currency}`}
+    >
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Card>
+          <CardHeader>
+            <CardDescription>Due now</CardDescription>
+            <CardTitle className="text-2xl">{money(account.totalDueMinor)}</CardTitle>
+          </CardHeader>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardDescription>Credit available</CardDescription>
+            <CardTitle className="text-2xl">
+              {money(account.availableCreditMinor + account.promoCreditMinor)}
+            </CardTitle>
+            {account.reservedCreditMinor > 0 ? (
+              <p className="text-xs text-muted-foreground">
+                {money(account.reservedCreditMinor)} set aside for booked lessons
+              </p>
+            ) : null}
+          </CardHeader>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardDescription>Next payment date</CardDescription>
+            <CardTitle className="text-2xl">
+              {nextDue ? formatDate(nextDue) : '—'}
+            </CardTitle>
+          </CardHeader>
+        </Card>
+      </div>
+
+      {classrooms.some((classroom) => classroom.paymentOption === 'lesson_credit') ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>{LESSON_CREDIT_EXPLAINER.title}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+              {LESSON_CREDIT_EXPLAINER.points.map((point) => (
+                <li key={point}>{point}</li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {account.openItems.length ? (
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between gap-4">
+            <div>
+              <CardTitle>What is due</CardTitle>
+              <CardDescription>
+                Amounts owed for lessons already taken are paid first.
+              </CardDescription>
+            </div>
+            {summary.onlinePayments ? (
+              <Button onClick={() => onPay({ payAll: true })} disabled={busy !== null}>
+                {busy === 'pay:all' ? <Loader2 className="size-4 animate-spin" /> : null}
+                Pay all due · {money(account.totalDueMinor)}
+              </Button>
+            ) : null}
+          </CardHeader>
+          {summary.onlinePayments &&
+          preselected.length > 0 &&
+          preselected.length < account.openItems.length ? (
+            <CardContent className="pb-0">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy !== null}
+                onClick={() => onPay({ itemIds: preselected.map((item) => item.id) })}
+              >
+                Pay the items from your notice · {money(preselectedMinor)}
+              </Button>
+            </CardContent>
+          ) : null}
+          <CardContent className="flex flex-col gap-2">
+            <Button
+              variant="link"
+              className="self-start px-0"
+              aria-expanded={showBreakdown}
+              onClick={() => setShowBreakdown((open) => !open)}
+            >
+              {showBreakdown ? 'Hide breakdown' : 'Show breakdown'}
+            </Button>
+            {showBreakdown ? (
+              <ul className="flex flex-col divide-y rounded-md border">
+                {account.openItems.map((item) => (
+                  <li
+                    key={item.id}
+                    data-preselected={preselectedItemIds.includes(item.id) || undefined}
+                    className={`flex items-center justify-between gap-4 px-3 py-2 text-sm ${
+                      preselectedItemIds.includes(item.id) ? 'bg-muted' : ''
+                    }`}
+                  >
+                    <div>
+                      <p className="font-medium">{item.description}</p>
+                      <p className="text-xs text-muted-foreground">
+                        Due {formatDate(item.dueDate)}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span>{money(item.outstandingMinor)}</span>
+                      {summary.onlinePayments && item.kind === 'document' ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy !== null}
+                          onClick={() => onPay({ itemIds: [item.id] })}
+                        >
+                          Pay
+                        </Button>
+                      ) : null}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {!summary.onlinePayments ? (
+              <p className="text-sm text-muted-foreground">
+                Your organization takes payment directly. Contact them to pay.
+              </p>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {learners.map((learner) => (
+        <Card key={learner || 'learner'}>
+          <CardHeader>
+            <CardTitle>{learner || 'Classes'}</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-3 sm:grid-cols-2">
+            {classrooms
+              .filter((classroom) => (classroom.learnerName ?? '') === learner)
+              .map((classroom) => (
+                <ClassroomCard
+                  key={classroom.enrollmentId}
+                  classroom={classroom}
+                  highlighted={
+                    Boolean(highlightClassroomId) &&
+                    classroom.classroomId === highlightClassroomId
+                  }
+                  openItemIds={account.openItems
+                    .filter((item) => classroom.openDocumentIds?.includes(item.id))
+                    .map((item) => item.id)}
+                  canPay={summary.onlinePayments && busy === null}
+                  onPay={onPay}
+                />
+              ))}
+          </CardContent>
+        </Card>
+      ))}
+
+      {summary.onlinePayments ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Saved card and autopay</CardTitle>
+            <CardDescription>
+              Autopay charges your saved card on each due date. You can turn it off at any
+              time.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3 text-sm">
+            {card ? (
+              <>
+                <div className="flex items-center justify-between gap-4">
+                  <span>
+                    {(card.brand ?? 'Card').toUpperCase()} ending {card.last4 ?? '····'}
+                    {card.expMonth && card.expYear
+                      ? ` · expires ${String(card.expMonth).padStart(2, '0')}/${card.expYear}`
+                      : ''}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy !== null}
+                    onClick={() => onRemoveCard(card.id)}
+                  >
+                    Remove card
+                  </Button>
+                </div>
+                {card.autopayPaused ? (
+                  <Badge variant="destructive" className="self-start">
+                    Autopay paused after failed charges
+                  </Badge>
+                ) : null}
+                {card.autopay && !card.autopayPaused ? (
+                  <div className="flex items-center gap-2">
+                    <Switch
+                      id={`autopay-${account.currency}`}
+                      checked
+                      disabled={busy !== null}
+                      onCheckedChange={(checked) => !checked && onAutopay(false)}
+                    />
+                    <Label htmlFor={`autopay-${account.currency}`}>Autopay is on</Label>
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    <div className="flex items-start gap-2">
+                      <Checkbox
+                        id={`consent-${account.currency}`}
+                        checked={consent}
+                        onCheckedChange={(checked) => setConsent(checked === true)}
+                      />
+                      <Label
+                        htmlFor={`consent-${account.currency}`}
+                        className="font-normal leading-snug"
+                      >
+                        {AUTOPAY_CONSENT_TEXT}
+                      </Label>
+                    </div>
+                    <Button
+                      size="sm"
+                      className="self-start"
+                      disabled={!consent || busy !== null}
+                      onClick={() => onAutopay(true)}
+                    >
+                      {card.autopayPaused ? 'Turn autopay back on' : 'Turn on autopay'}
+                    </Button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <Button
+                variant="outline"
+                className="self-start"
+                disabled={busy !== null}
+                onClick={onSaveCard}
+              >
+                Save a card
+              </Button>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>History</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <Tabs defaultValue="documents">
+            <TabsList>
+              <TabsTrigger value="documents">Bills and top-ups</TabsTrigger>
+              <TabsTrigger value="payments">Payments</TabsTrigger>
+              <TabsTrigger value="refunds">Refunds</TabsTrigger>
+            </TabsList>
+            <TabsContent value="documents">
+              <HistoryList
+                empty="No bills or top-ups yet."
+                rows={account.documents.map((document) => ({
+                  id: document.id,
+                  title: `${DOCUMENT_KIND_LABELS[document.kind]} #${document.number ?? '—'}`,
+                  detail: document.dueDate ? `Due ${formatDate(document.dueDate)}` : '',
+                  amount: money(
+                    document.kind === 'credit_note'
+                      ? -document.subtotalMinor
+                      : document.totalDueMinor,
+                  ),
+                  status: document.status === 'issued' ? 'Open' : document.status,
+                }))}
+              />
+            </TabsContent>
+            <TabsContent value="payments">
+              <HistoryList
+                empty="No payments yet."
+                rows={account.payments.map((payment) => ({
+                  id: payment.id,
+                  title:
+                    payment.origin === 'autopay'
+                      ? 'Autopay'
+                      : payment.origin === 'legacy_link'
+                        ? 'Earlier payment link'
+                        : 'Payment',
+                  detail: formatDate(payment.paidAt ?? payment.createdAt),
+                  amount: money(payment.amountMinor),
+                  status: PAYMENT_STATUS_LABELS[payment.status],
+                }))}
+              />
+            </TabsContent>
+            <TabsContent value="refunds">
+              <HistoryList
+                empty="No refunds."
+                rows={refunds.map((refund) => ({
+                  id: refund.id,
+                  title: 'Refund of unused credit',
+                  detail: formatDate(refund.createdAt),
+                  amount: money(refund.amountMinor),
+                  status: REFUND_STATUS_LABELS[refund.status],
+                }))}
+              />
+            </TabsContent>
+          </Tabs>
+        </CardContent>
+      </Card>
+
+      {account.availableCreditMinor > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Request a refund of unused credit</CardTitle>
+            <CardDescription>
+              Up to {money(account.availableCreditMinor)} of paid credit can be refunded.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1">
+              <Label htmlFor={`refund-${account.currency}`}>Amount</Label>
+              <Input
+                id={`refund-${account.currency}`}
+                inputMode="decimal"
+                value={refundAmount}
+                onChange={(event) => setRefundAmount(event.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor={`refund-reason-${account.currency}`}>
+                Reason (optional)
+              </Label>
+              <Textarea
+                id={`refund-reason-${account.currency}`}
+                maxLength={1000}
+                value={refundReason}
+                onChange={(event) => setRefundReason(event.target.value)}
+              />
+            </div>
+            <Button
+              variant="outline"
+              className="self-start"
+              disabled={
+                busy !== null ||
+                !refundMinor ||
+                refundMinor > account.availableCreditMinor
+              }
+              onClick={() => {
+                onRefund(refundMinor!, refundReason.trim());
+                setRefundAmount('');
+                setRefundReason('');
+              }}
+            >
+              Request refund
+            </Button>
+          </CardContent>
+        </Card>
+      ) : null}
+    </section>
+  );
+}
+
+/** One classroom on Billing, with what it costs (TASK-022). */
+function ClassroomCard({
+  classroom,
+  highlighted,
+  openItemIds,
+  canPay,
+  onPay,
+}: {
+  classroom: FamilyBillingSummaryVM['classrooms'][number];
+  highlighted: boolean;
+  openItemIds: string[];
+  canPay: boolean;
+  onPay: (selection: FamilyPaymentSelection) => void;
+}) {
+  const ref = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (highlighted) ref.current?.scrollIntoView?.({ block: 'center' });
+  }, [highlighted]);
+  return (
+    <div
+      ref={ref}
+      aria-current={highlighted ? 'true' : undefined}
+      className={`rounded-md border p-3 text-sm ${highlighted ? 'ring-2 ring-primary' : ''}`}
+    >
+      <p className="font-medium">{classroom.classroomTitle ?? 'Classroom'}</p>
+      <p className="text-xs text-muted-foreground">
+        {classroom.paymentOption === 'lesson_credit'
+          ? 'Lesson credit: paid before each month'
+          : 'Pay after lessons: billed monthly'}
+        {classroom.status === 'paused' ? ' · Paused' : ''}
+      </p>
+      <p className="text-xs text-muted-foreground">{classroomCostLine(classroom)}</p>
+      {canPay && openItemIds.length ? (
+        <Button
+          size="sm"
+          variant="outline"
+          className="mt-2"
+          onClick={() => onPay({ itemIds: openItemIds })}
+        >
+          Pay for this classroom
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+function HistoryList({
+  rows,
+  empty,
+}: {
+  rows: Array<{
+    id: string;
+    title: string;
+    detail: string;
+    amount: string;
+    status: string;
+  }>;
+  empty: string;
+}) {
+  if (!rows.length) return <p className="py-3 text-sm text-muted-foreground">{empty}</p>;
+  return (
+    <ul className="flex flex-col divide-y">
+      {rows.map((row) => (
+        <li key={row.id} className="flex items-center justify-between gap-4 py-2 text-sm">
+          <div>
+            <p className="font-medium">{row.title}</p>
+            {row.detail ? (
+              <p className="text-xs text-muted-foreground">{row.detail}</p>
+            ) : null}
+          </div>
+          <div className="flex items-center gap-3">
+            <span>{row.amount}</span>
+            <Badge variant="secondary" className="capitalize">
+              {row.status}
+            </Badge>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}

@@ -1,5 +1,6 @@
 'use client';
 import { LiveSessionJoinProvider } from '@iconicedu/web/components/live-sessions/live-session-join-provider';
+import { ClassRequestBookingBoundary } from '@iconicedu/web/components/booking/class-request-booking-boundary';
 
 import * as React from 'react';
 import type { ReactNode } from 'react';
@@ -38,6 +39,7 @@ import { addPersonaAction } from '@iconicedu/web/app/actions/add-persona';
 import { switchActivePersonaAction } from '@iconicedu/web/app/actions/switch-active-persona';
 import { switchFamilyViewAction } from '@iconicedu/web/app/actions/switch-family-view';
 import { determineOnboardingStep } from '@iconicedu/web/lib/onboarding/determineOnboardingStep';
+import { onboardingCompletionDestination } from '@iconicedu/web/lib/onboarding/completion-destination';
 import {
   markDirectMessageChannelRead,
   touchDirectMessageChannelOrder,
@@ -162,6 +164,7 @@ export function SidebarShell({
   children,
   data,
   initialOnboardingStatus,
+  bookingEnabledForGuardian = false,
   isPersonaSwitchEnabled,
   isPersonaAddEnabled,
   adminSections,
@@ -170,6 +173,7 @@ export function SidebarShell({
   children: ReactNode;
   data: SidebarLeftDataVM;
   initialOnboardingStatus?: UserOnboardingStatusVM | null;
+  bookingEnabledForGuardian?: boolean;
   isPersonaSwitchEnabled?: boolean;
   isPersonaAddEnabled?: boolean;
   adminSections?: AdminMenuSectionVM[] | null;
@@ -345,8 +349,19 @@ export function SidebarShell({
   }, [dashboardBasePath, onboardingStatus?.completed, supabase]);
 
   const handleOnboardingComplete = React.useCallback(() => {
-    void router.push(dashboardBasePath);
-  }, [dashboardBasePath, router]);
+    const destination = onboardingCompletionDestination(
+      dashboardBasePath,
+      sidebarData.user.profile.kind,
+      bookingEnabledForGuardian,
+    );
+    router.push(destination.href);
+    return destination.closeSettings;
+  }, [
+    bookingEnabledForGuardian,
+    dashboardBasePath,
+    router,
+    sidebarData.user.profile.kind,
+  ]);
 
   const handlePersonaSwitch = React.useCallback(
     async (input: { profileId: string }) => {
@@ -2596,7 +2611,11 @@ export function SidebarShell({
   );
 
   return (
-    <>
+    <ClassRequestBookingBoundary
+      enabled={bookingEnabledForGuardian}
+      orgId={sidebarData.user.profile.ids.orgId}
+      bookPath={`${dashboardBasePath.replace(/\/$/, '')}/book`}
+    >
       <SidebarLeft
         data={sidebarData}
         subjectOptions={subjectOptions}
@@ -2637,6 +2656,6 @@ export function SidebarShell({
           {children}
         </LiveSessionJoinProvider>
       </SidebarInset>
-    </>
+    </ClassRequestBookingBoundary>
   );
 }

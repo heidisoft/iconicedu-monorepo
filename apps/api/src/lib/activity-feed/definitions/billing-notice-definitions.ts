@@ -1,0 +1,420 @@
+import type {
+  BillingNoticeVerbVM,
+  InboxLeadingVM,
+  NotificationDeliveryChannel,
+} from '@iconicedu/shared-types';
+import type { ActivityEventRow } from '@iconicedu/shared-types';
+import type { SupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
+import { resolveRecipientsForActivityEvent } from '@iconicedu/api/lib/activity-feed/projector/recipient-resolution';
+
+/**
+ * Family billing notices (TASK-025). A notice is written to the event outbox in
+ * the same transaction as the billing change it reports, with the guardians who
+ * may pay for the family as its recipients, and published here as one activity
+ * per guardian in the Payments tab.
+ *
+ * `mandatory` notices carry money the family must know about (a bill, a receipt,
+ * a failure, a refund). They always email, even when the guardian has muted
+ * billing: preferences choose the extra channels, never whether the record
+ * reaches them.
+ */
+type BillingNoticeSpec = {
+  mandatory: boolean;
+  tone: NonNullable<Extract<InboxLeadingVM, { kind: 'icon' }>['tone']>;
+  importance: 'normal' | 'important' | 'urgent';
+  headline: (notice: BillingNoticeCopyInput) => string;
+  summary: (notice: BillingNoticeCopyInput) => string;
+  action: string;
+};
+
+export type BillingNoticeCopyInput = {
+  amount: string | null;
+  /** Nothing left to pay: credit covered it. */
+  paidInFull: boolean;
+  documentNumber: string | null;
+  dueDate: string | null;
+  familyName: string | null;
+  /** Payment option switches (TASK-010). */
+  toOption: string | null;
+  effectiveFrom: string | null;
+  classroomTitle: string | null;
+  /** Classroom changes (TASK-016). */
+  changeKind: string | null;
+  /** How many open items a combined notice covers (TASK-017). */
+  itemCount: number;
+  /** The month a family statement covers, as a label ("December 2026"). */
+  statementMonth: string | null;
+  /** Card expiry reminders: the card's last four digits and MM/YYYY. */
+  cardLast4: string | null;
+  cardExpiry: string | null;
+  /** Coming-up notice: the estimated pay-after total for the month that is ending. */
+  estimate: string | null;
+  /** Tutor earnings statement (TASK-031): YYYY-MM. */
+  earningsMonth: string | null;
+};
+
+const due = (notice: BillingNoticeCopyInput) =>
+  notice.dueDate ? ` by ${notice.dueDate}` : '';
+const amountOr = (notice: BillingNoticeCopyInput, fallback: string) =>
+  notice.amount ?? fallback;
+const bill = (notice: BillingNoticeCopyInput) =>
+  notice.itemCount > 1
+    ? `your ${notice.itemCount} open items`
+    : notice.documentNumber
+      ? `bill ${notice.documentNumber}`
+      : 'your bill';
+
+const CLASSROOM_CHANGE_COPY: Record<string, string> = {
+  tutor: 'a new tutor teaches the class.',
+  time: 'the weekly lesson moves to a new time.',
+  subject: 'the class covers a new subject.',
+  pause: 'lessons are paused and no credit is used for them.',
+  resume: 'lessons start again.',
+  withdrawal: 'the class ends and no further lessons are charged.',
+  billing_family: 'lessons are billed to another family account.',
+};
+
+export const BILLING_NOTICE_SPECS: Record<BillingNoticeVerbVM, BillingNoticeSpec> = {
+  'billing.top_up.issued': {
+    mandatory: true,
+    tone: 'info',
+    importance: 'important',
+    headline: (n) => `Top-up of ${amountOr(n, 'lessons')} is ready`,
+    summary: (n) =>
+      `We keep your scheduled lessons paid a month ahead. A top-up of ${amountOr(n, 'the amount shown')} covers the lessons your credit does not${due(n)}. More or fewer weekly classes change the next top-up.`,
+    action: 'View bill',
+  },
+  'billing.top_up.not_needed': {
+    mandatory: false,
+    tone: 'success',
+    importance: 'normal',
+    headline: () => 'No top-up needed this month',
+    summary: () =>
+      'Your credit already covers next month’s scheduled lessons, so nothing is due.',
+    action: 'View billing',
+  },
+  'billing.statement.ready': {
+    mandatory: true,
+    tone: 'info',
+    importance: 'important',
+    // TASK-023: one family statement a month across every learner and classroom.
+    headline: (n) =>
+      n.statementMonth
+        ? `Your ${n.statementMonth} family statement is ready`
+        : `Your ${bill(n)} is ready`,
+    summary: (n) =>
+      n.paidInFull
+        ? 'Every classroom is covered. There is nothing to pay.'
+        : `${amountOr(n, 'A balance')} is due${due(n)}. One payment covers every learner and classroom.`,
+    action: 'Pay all due',
+  },
+  'billing.payment.due_soon': {
+    mandatory: false,
+    tone: 'info',
+    importance: 'normal',
+    headline: (n) => `${amountOr(n, 'A payment')} is due soon`,
+    summary: (n) => `Pay ${bill(n)}${due(n)} to keep lessons going.`,
+    action: 'Pay all due',
+  },
+  'billing.payment.due_today': {
+    mandatory: true,
+    tone: 'warning',
+    importance: 'important',
+    headline: (n) => `${amountOr(n, 'A payment')} is due today`,
+    summary: (n) => `Pay ${bill(n)} today to keep lessons going.`,
+    action: 'Pay all due',
+  },
+  'billing.payment.past_due': {
+    mandatory: true,
+    tone: 'danger',
+    importance: 'urgent',
+    headline: (n) => `${amountOr(n, 'A payment')} is past due`,
+    summary: (n) =>
+      `${n.dueDate ? `It was due on ${n.dueDate}.` : 'It is past due.'} Pay all due to keep lessons going; staff may pause a classroom after the grace period.`,
+    action: 'Pay all due',
+  },
+  'billing.payment.received': {
+    mandatory: true,
+    tone: 'success',
+    importance: 'normal',
+    headline: (n) => `Payment of ${amountOr(n, 'your bill')} received`,
+    summary: () => 'Thank you. Your receipt is in Billing.',
+    action: 'View receipt',
+  },
+  'billing.payment.failed': {
+    mandatory: true,
+    tone: 'danger',
+    importance: 'urgent',
+    headline: (n) => `Payment of ${amountOr(n, 'your bill')} didn’t go through`,
+    summary: () => 'Update your payment method or pay another way.',
+    action: 'Fix payment',
+  },
+  'billing.autopay.upcoming': {
+    mandatory: false,
+    tone: 'info',
+    importance: 'normal',
+    headline: (n) => `Autopay will take ${amountOr(n, 'your balance')} tomorrow`,
+    summary: (n) => `Autopay pays ${bill(n)} on its due date.`,
+    action: 'View bill',
+  },
+  'billing.refund.upcoming': {
+    mandatory: false,
+    tone: 'info',
+    importance: 'normal',
+    headline: (n) => `A refund of ${amountOr(n, 'unused credit')} is on its way`,
+    summary: () => 'Unused credit will be refunded to your payment method soon.',
+    action: 'View billing',
+  },
+  'billing.classroom.changed': {
+    mandatory: true,
+    tone: 'info',
+    importance: 'important',
+    headline: (n) => `${n.classroomTitle ?? 'Your class'} is changing`,
+    summary: (n) =>
+      `From ${n.effectiveFrom ?? 'the date shown'}, ${CLASSROOM_CHANGE_COPY[n.changeKind ?? ''] ?? 'the class changes as staff described.'} Lessons before then are unchanged.`,
+    action: 'View billing',
+  },
+  'billing.payment_option.changed': {
+    mandatory: true,
+    tone: 'info',
+    importance: 'important',
+    headline: (n) => `How you pay for ${n.classroomTitle ?? 'a class'} is changing`,
+    summary: (n) =>
+      `From ${n.effectiveFrom ?? 'the date shown'}, ${
+        n.toOption === 'pay_after'
+          ? 'lessons are billed after each month instead of paid from credit.'
+          : 'lessons are paid from credit you add in advance.'
+      }`,
+    action: 'View billing',
+  },
+  'billing.booking.payment_request': {
+    mandatory: true,
+    tone: 'info',
+    importance: 'important',
+    headline: () => 'Finish your booking',
+    summary: (n) =>
+      n.toOption === 'pay_after'
+        ? `Review and accept the pay-after terms to confirm it. We hold the time until ${n.dueDate ?? 'the date shown'}.`
+        : `Add ${amountOr(n, 'the starting credit')} to confirm it. We hold the time until ${n.dueDate ?? 'the date shown'}.`,
+    action: 'Finish booking',
+  },
+  'billing.coming_up': {
+    mandatory: false,
+    tone: 'info',
+    importance: 'normal',
+    // TASK-023: the notice window before the 1st (REQ-012 "Coming up").
+    headline: (n) =>
+      n.amount === null
+        ? `Coming up: your lessons bill${n.estimate ? ` of about ${n.estimate}` : ''}`
+        : n.paidInFull
+          ? 'Coming up: your credit covers next month'
+          : `Coming up: ${n.amount} top-up for next month’s lessons`,
+    summary: (n) =>
+      `${
+        n.amount === null
+          ? ''
+          : n.paidInFull
+            ? 'No top-up is needed for next month’s lessons. '
+            : `Next month’s top-up is due${due(n)}. `
+      }${n.estimate ? `Pay-after lessons this month come to about ${n.estimate} so far; that bill follows after the month ends.` : ''}`.trim(),
+    action: 'View billing',
+  },
+  'billing.card.expiring': {
+    mandatory: false,
+    tone: 'warning',
+    importance: 'important',
+    headline: (n) =>
+      `Your card${n.cardLast4 ? ` ending ${n.cardLast4}` : ''} expires soon`,
+    summary: (n) =>
+      `It expires ${n.cardExpiry ?? 'soon'}. Save a new card so autopay keeps paying top-ups and bills.`,
+    action: 'Update card',
+  },
+  'billing.tutor_earnings.ready': {
+    mandatory: false,
+    tone: 'info',
+    importance: 'normal',
+    headline: (n) =>
+      `Your earnings statement${n.earningsMonth ? ` for ${n.earningsMonth}` : ''} is ready`,
+    summary: () =>
+      'Family statements went out. See what is payable, what waits for family payment, and any late adjustments.',
+    action: 'View earnings',
+  },
+  'billing.refund.sent': {
+    mandatory: true,
+    tone: 'success',
+    importance: 'normal',
+    headline: (n) => `Refund of ${amountOr(n, 'your credit')} sent`,
+    summary: () => 'It can take 5–10 business days to reach your account.',
+    action: 'View billing',
+  },
+};
+
+export const BILLING_NOTICE_VERBS = Object.keys(
+  BILLING_NOTICE_SPECS,
+) as BillingNoticeVerbVM[];
+
+export function isBillingNoticeVerb(value: unknown): value is BillingNoticeVerbVM {
+  return typeof value === 'string' && value in BILLING_NOTICE_SPECS;
+}
+
+/** Formats minor units in the currency's own precision; null when either is missing. */
+export function formatBillingAmount(amountMinor: unknown, currency: unknown) {
+  if (typeof amountMinor !== 'number' || typeof currency !== 'string' || !currency) {
+    return null;
+  }
+  try {
+    const formatter = new Intl.NumberFormat('en', {
+      style: 'currency',
+      currency: currency.toUpperCase(),
+    });
+    const digits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
+    return formatter.format(amountMinor / 10 ** digits);
+  } catch {
+    return null;
+  }
+}
+
+function asText(value: unknown) {
+  return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+export function billingNoticeCopy(
+  payload: Record<string, unknown>,
+): BillingNoticeCopyInput {
+  return {
+    amount: formatBillingAmount(payload.amountMinor, payload.currency),
+    paidInFull: payload.amountMinor === 0,
+    documentNumber: asText(payload.documentNumber),
+    dueDate: asText(payload.dueDate),
+    familyName: asText(payload.familyName),
+    toOption: asText(payload.toOption),
+    effectiveFrom: asText(payload.effectiveFrom),
+    classroomTitle: asText(payload.classroomTitle),
+    changeKind: asText(payload.changeKind),
+    itemCount: Array.isArray(payload.documentIds) ? payload.documentIds.length : 0,
+    statementMonth: asText(payload.statementMonth),
+    cardLast4: asText(payload.cardLast4),
+    cardExpiry: asText(payload.cardExpiry),
+    estimate: formatBillingAmount(payload.estimateMinor, payload.currency),
+    earningsMonth: asText(payload.earningsMonth),
+  };
+}
+
+function billingHref(payload: Record<string, unknown>) {
+  const orgSlug = asText(payload.orgSlug);
+  // A staff-made booking opens in the booking flow, on its hold (TASK-033).
+  const holdId = asText(payload.holdId);
+  // A tutor's earnings statement opens the Earnings screen on its month (TASK-031).
+  const earningsMonth = asText(payload.earningsMonth);
+  if (earningsMonth)
+    return `${orgSlug ? `/${orgSlug}` : '..'}/earnings?month=${encodeURIComponent(earningsMonth)}`;
+  if (holdId)
+    return `${orgSlug ? `/${orgSlug}` : '..'}/book?hold=${encodeURIComponent(holdId)}`;
+  const base = orgSlug ? `/${orgSlug}/billing` : '../billing';
+  return `${base}${billingQuery(payload)}`;
+}
+
+/**
+ * The Billing screen's query for a notice (TASK-025): the family, the open
+ * items to preselect for **Pay all due**, and the classroom to highlight.
+ * Web and mobile Billing read the same `family`, `items` and `classroom`.
+ */
+export function billingQuery(payload: Record<string, unknown>) {
+  const params = new URLSearchParams();
+  const familyId = asText(payload.familyId);
+  if (familyId) params.set('family', familyId);
+  const ids = Array.isArray(payload.documentIds)
+    ? payload.documentIds.filter((value): value is string => typeof value === 'string')
+    : [];
+  const documentId = asText(payload.documentId);
+  const items = ids.length ? ids : documentId ? [documentId] : [];
+  if (items.length) params.set('items', items.slice(0, 20).join(','));
+  const classroomId = asText(payload.classroomId);
+  if (classroomId) params.set('classroom', classroomId);
+  // TASK-031: a tutor earnings statement opens Earnings on its month instead.
+  const earningsMonth = asText(payload.earningsMonth);
+  if (earningsMonth) params.set('earningsMonth', earningsMonth);
+  const query = params.toString();
+  return query ? `?${query}` : '';
+}
+
+type BillingDefinition = {
+  eventType: BillingNoticeVerbVM;
+  tabKey: 'payment';
+  importance: 'normal' | 'important' | 'urgent';
+  notification: {
+    defaultChannels: NotificationDeliveryChannel[];
+    mandatoryChannels?: NotificationDeliveryChannel[];
+    timing: 'immediate';
+    presenceAware: false;
+    prefKey: 'billing';
+  };
+  resolveRecipients: (
+    supabase: SupabaseServiceClient,
+    event: ActivityEventRow,
+  ) => Promise<string[]>;
+  render: (event: ActivityEventRow) => {
+    verb: BillingNoticeVerbVM;
+    leading: InboxLeadingVM;
+    headline: { primary: string; secondary?: string };
+    summary: string;
+    actionButton: { label: string; variant: 'default'; href: string };
+    metadata: Record<string, unknown>;
+  };
+};
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+export function buildBillingNoticeDefinitions(): Record<string, BillingDefinition> {
+  const definitions: Record<string, BillingDefinition> = {};
+  for (const verb of BILLING_NOTICE_VERBS) {
+    const spec = BILLING_NOTICE_SPECS[verb];
+    definitions[verb] = {
+      eventType: verb,
+      tabKey: 'payment',
+      importance: spec.importance,
+      notification: {
+        defaultChannels: ['push', 'email'],
+        ...(spec.mandatory ? { mandatoryChannels: ['email'] } : {}),
+        timing: 'immediate',
+        // A bill is not a chat: being online does not mean they have seen it.
+        presenceAware: false,
+        prefKey: 'billing',
+      },
+      resolveRecipients: (supabase, event) =>
+        resolveRecipientsForActivityEvent(supabase, event),
+      render: (event) => {
+        const payload = asRecord(event.payload);
+        const copy = billingNoticeCopy(payload);
+        return {
+          verb,
+          leading: { kind: 'icon', iconKey: 'CreditCard', tone: spec.tone },
+          headline: {
+            primary: spec.headline(copy),
+            ...(copy.familyName ? { secondary: copy.familyName } : {}),
+          },
+          summary: spec.summary(copy),
+          actionButton: {
+            label: spec.action,
+            variant: 'default',
+            href: billingHref(payload),
+          },
+          metadata: {
+            familyId: asText(payload.familyId),
+            documentId: asText(payload.documentId),
+            paymentId: asText(payload.paymentId),
+            refundId: asText(payload.refundId),
+            holdId: asText(payload.holdId),
+            // Push carries these so mobile opens Billing with items preselected.
+            billingQuery: billingQuery(payload),
+          },
+        };
+      },
+    };
+  }
+  return definitions;
+}

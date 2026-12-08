@@ -1,6 +1,11 @@
 import { formatDateTime, formatTime, resolveViewerTimezone } from '@iconicedu/utils';
 import { formatSessionReminderStartCopy } from '@iconicedu/api/lib/notifications/session-reminder-copy';
 import { buildSessionCompletionCopy } from '@iconicedu/api/lib/notifications/session-completion-copy';
+import {
+  BILLING_NOTICE_SPECS,
+  billingNoticeCopy,
+  isBillingNoticeVerb,
+} from '@iconicedu/api/lib/activity-feed/definitions/billing-notice-definitions';
 
 type SessionMember = Record<string, unknown> & {
   profileId?: string;
@@ -317,6 +322,12 @@ export function buildPersonalizedSessionCopy(
   recipientProfileId: string,
 ): PersonalizedCopy | null {
   const payload = asRecord(eventPayload);
+  // Billing notices (TASK-025) carry their own copy: amount, bill, due date.
+  if (isBillingNoticeVerb(eventType)) {
+    const spec = BILLING_NOTICE_SPECS[eventType];
+    const copy = billingNoticeCopy(payload);
+    return { title: spec.headline(copy), summary: spec.summary(copy) };
+  }
   const members = normalizeMembers(payload.members);
   const recipient = members.find(
     (member) => asString(member.profileId) === recipientProfileId,

@@ -223,7 +223,7 @@ export function NavUser({
   }) => Promise<void> | void;
   isPersonaSwitchEnabled?: boolean;
   isPersonaAddEnabled?: boolean;
-  onOnboardingComplete?: () => void;
+  onOnboardingComplete?: () => boolean | void;
   isViewingAsChild?: boolean;
   viewingAsProfileId?: string | null;
   childHasAuthAccount?: boolean;

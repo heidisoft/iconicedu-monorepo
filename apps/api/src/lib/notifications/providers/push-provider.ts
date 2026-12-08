@@ -1,5 +1,6 @@
 import { buildReminderPushCollapseId } from '@iconicedu/api/lib/notifications/push-collapse';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
+import { billingQuery } from '@iconicedu/api/lib/activity-feed/definitions/billing-notice-definitions';
 
 type PushNotificationPayload = {
   orgId: string;
@@ -340,6 +341,14 @@ export async function sendPushNotification(payload: PushNotificationPayload) {
       senderName,
       senderAvatarUrl,
       preview,
+      // TASK-025: a billing push opens Billing with its items preselected.
+      ...(payload.prefKey === 'billing'
+        ? {
+            billingQuery: billingQuery(
+              asRecord(asRecord(payload.metadata).rawEventPayload),
+            ),
+          }
+        : {}),
     },
     sound: 'default',
   }));

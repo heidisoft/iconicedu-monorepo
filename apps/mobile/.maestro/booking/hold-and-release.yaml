@@ -1,0 +1,29 @@
+appId: ${APP_ID}
+name: Hold a prepaid Math time, see the charge, then release it
+tags:
+  - booking
+---
+- runFlow: sign-in-guardian.yaml
+- runFlow: open-explore-classes.yaml
+- tapOn: Book Math
+- extendedWaitUntil:
+    visible: Book a class
+    timeout: 30000
+- tapOn: ${LEARNER}
+- tapOn: Find times
+- extendedWaitUntil:
+    visible:
+      id: booking-slot-0
+    timeout: 30000
+- assertVisible: '.*\$45\.00 a lesson.*'
+- tapOn:
+    id: booking-slot-0
+- extendedWaitUntil:
+    visible: Time held for you
+    timeout: 30000
+- assertVisible: '(Pay in browser|Book using your credit)'
+# Leaving releases the hold, so the time is free for the next run.
+- tapOn: Choose another time
+- extendedWaitUntil:
+    visible: Find times
+    timeout: 30000

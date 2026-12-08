@@ -1,0 +1,124 @@
+import React from 'react';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+
+import { TutorEarningsPanel } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/tutor-earnings-panel';
+import type { StaffTutorEarningsApi } from '@iconicedu/web/lib/billing/tutor-earnings.api';
+
+vi.mock('@iconicedu/web/lib/supabase/client', () => ({
+  createSupabaseBrowserClient: () => ({}),
+}));
+
+const totals = {
+  earnedMinor: 8000,
+  pendingMinor: 0,
+  scheduledMinor: 0,
+  payableMinor: 4000,
+  waitingMinor: 4000,
+  adjustmentsMinor: 0,
+  notPaidCount: 0,
+};
+
+function api(): StaffTutorEarningsApi & Record<string, ReturnType<typeof vi.fn>> {
+  return {
+    report: vi.fn().mockResolvedValue({
+      month: '2026-12',
+      rows: [
+        {
+          tutorProfileId: 'tutor-1',
+          tutorName: 'Sam',
+          currency: 'USD',
+          totals,
+          paidOutMinor: 0,
+          lessonCount: 2,
+        },
+      ],
+    }),
+    margins: vi.fn().mockResolvedValue({
+      month: '2026-12',
+      groupBy: 'tutor',
+      rows: [
+        {
+          groupId: 'tutor-1',
+          groupName: 'Sam',
+          currency: 'USD',
+          lessonCount: 2,
+          familyPriceMinor: 8000,
+          tutorPayMinor: 8000,
+          marginMinor: 1000,
+          discountMinor: 2000,
+          netMarginMinor: -1000,
+          lossLessonCount: 1,
+        },
+      ],
+      lossLessons: [],
+    }),
+    payouts: vi.fn().mockResolvedValue({ payouts: [] }),
+    coverUps: vi.fn().mockResolvedValue({
+      coverUps: [
+        {
+          id: 'cover-1',
+          enrollmentId: 'e',
+          startAt: '2026-12-02T17:00:00.000Z',
+          learnerName: 'Maya',
+          originalTutorProfileId: 'tutor-1',
+          originalTutorName: 'Sam',
+          coveringTutorProfileId: 'tutor-1',
+          coveringTutorName: 'Sam',
+          currency: 'USD',
+          missingMinutes: 15,
+          owedPayMinor: 1000,
+          familyShareMinor: 1125,
+          coveringPayMinor: null,
+          deadline: '2027-01-01',
+          status: 'owed',
+          scheduledFor: null,
+          overdue: false,
+        },
+      ],
+    }),
+    exportPayroll: vi.fn().mockResolvedValue({ filename: 'p.csv', csv: 'a\n' }),
+    recordPayout: vi.fn().mockResolvedValue({ id: 'p1' }),
+    resolveCoverUp: vi.fn().mockResolvedValue({ id: 'cover-1' }),
+    payTiming: vi.fn(),
+    publishPayTiming: vi.fn(),
+  } as never;
+}
+
+describe('TutorEarningsPanel', () => {
+  it('lists tutor totals, flags lessons sold at a loss, and confirms a cover-up', async () => {
+    const earningsApi = api();
+    render(<TutorEarningsPanel earningsApi={earningsApi} />);
+    expect(await screen.findByText('Sam', { selector: 'td' })).toBeTruthy();
+    expect(screen.getByText('1 at a loss')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm delivered' }));
+    await waitFor(() =>
+      expect(earningsApi.resolveCoverUp).toHaveBeenCalledWith('cover-1', {
+        action: 'confirm',
+        reason: 'Cover-up delivered',
+      }),
+    );
+    expect(await screen.findByText('Cover-up confirmed.')).toBeTruthy();
+  });
+
+  it('records a payout for the chosen tutor in minor units', async () => {
+    const earningsApi = api();
+    render(<TutorEarningsPanel earningsApi={earningsApi} />);
+    await screen.findByText('Sam', { selector: 'td' });
+    await userEvent.type(screen.getByLabelText('Amount'), '40.50');
+    await userEvent.type(screen.getByLabelText('Reference'), 'TRX-9');
+    await userEvent.click(screen.getByRole('button', { name: 'Record payout' }));
+    await waitFor(() =>
+      expect(earningsApi.recordPayout).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tutorProfileId: 'tutor-1',
+          currency: 'USD',
+          amountMinor: 4050,
+          method: 'bank_transfer',
+          reference: 'TRX-9',
+        }),
+      ),
+    );
+  });
+});

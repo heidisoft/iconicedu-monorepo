@@ -154,61 +154,61 @@ model AssessmentSkill {
 }
 
 model AssessmentItem {
-  id                   String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  orgId                String   @map("org_id") @db.Uuid
-  skillId              String   @map("skill_id") @db.Uuid
+  id                   String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                String    @map("org_id") @db.Uuid
+  skillId              String    @map("skill_id") @db.Uuid
   title                String
   type                 String
-  content              Json     @default("{}")
+  content              Json      @default("{}")
   explanation          String?
-  difficulty           Int      @default(3)
-  estimatedTimeSeconds Int?     @map("estimated_time_seconds")
-  createdBy            String?  @map("created_by") @db.Uuid
-  createdAt            DateTime @default(now()) @map("created_at")
-  updatedAt            DateTime @default(now()) @map("updated_at")
+  difficulty           Int       @default(3)
+  estimatedTimeSeconds Int?      @map("estimated_time_seconds")
+  createdBy            String?   @map("created_by") @db.Uuid
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @default(now()) @map("updated_at")
   deletedAt            DateTime? @map("deleted_at")
 
   @@map("assessment_items")
 }
 
 model AssessmentTest {
-  id                       String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  orgId                    String    @map("org_id") @db.Uuid
-  title                    String
-  description              String?
-  instructions             String?
-  mode                     String    @default("standard")
-  timeLimitMinutes         Int?      @map("time_limit_minutes")
-  passingScorePercent      Int?      @map("passing_score_percent")
-  shuffleSections          Boolean   @default(false) @map("shuffle_sections")
-  showResultsImmediately   Boolean   @default(true) @map("show_results_immediately")
-  showCorrectAnswers       Boolean   @default(false) @map("show_correct_answers")
-  adaptiveConfig           Json?     @map("adaptive_config")
-  createdBy                String?   @map("created_by") @db.Uuid
-  createdAt                DateTime  @default(now()) @map("created_at")
-  updatedAt                DateTime  @default(now()) @map("updated_at")
-  deletedAt                DateTime? @map("deleted_at")
+  id                     String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                  String    @map("org_id") @db.Uuid
+  title                  String
+  description            String?
+  instructions           String?
+  mode                   String    @default("standard")
+  timeLimitMinutes       Int?      @map("time_limit_minutes")
+  passingScorePercent    Int?      @map("passing_score_percent")
+  shuffleSections        Boolean   @default(false) @map("shuffle_sections")
+  showResultsImmediately Boolean   @default(true) @map("show_results_immediately")
+  showCorrectAnswers     Boolean   @default(false) @map("show_correct_answers")
+  adaptiveConfig         Json?     @map("adaptive_config")
+  createdBy              String?   @map("created_by") @db.Uuid
+  createdAt              DateTime  @default(now()) @map("created_at")
+  updatedAt              DateTime  @default(now()) @map("updated_at")
+  deletedAt              DateTime? @map("deleted_at")
 
   @@map("assessment_tests")
 }
 
 model AssessmentDelivery {
-  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  orgId              String    @map("org_id") @db.Uuid
-  testId             String    @map("test_id") @db.Uuid
-  title              String
-  accessType         String    @default("authenticated") @map("access_type")
-  accessToken        String?   @unique @map("access_token")
-  channelId          String?   @map("channel_id") @db.Uuid
-  startsAt           DateTime? @map("starts_at")
-  endsAt             DateTime? @map("ends_at")
-  maxAttempts        Int       @default(1) @map("max_attempts")
-  collectNameEmail   Boolean   @default(false) @map("collect_name_email")
-  allowResume        Boolean   @default(true) @map("allow_resume")
-  createdBy          String?   @map("created_by") @db.Uuid
-  createdAt          DateTime  @default(now()) @map("created_at")
-  updatedAt          DateTime  @default(now()) @map("updated_at")
-  deletedAt          DateTime? @map("deleted_at")
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId            String    @map("org_id") @db.Uuid
+  testId           String    @map("test_id") @db.Uuid
+  title            String
+  accessType       String    @default("authenticated") @map("access_type")
+  accessToken      String?   @unique @map("access_token")
+  channelId        String?   @map("channel_id") @db.Uuid
+  startsAt         DateTime? @map("starts_at")
+  endsAt           DateTime? @map("ends_at")
+  maxAttempts      Int       @default(1) @map("max_attempts")
+  collectNameEmail Boolean   @default(false) @map("collect_name_email")
+  allowResume      Boolean   @default(true) @map("allow_resume")
+  createdBy        String?   @map("created_by") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @default(now()) @map("updated_at")
+  deletedAt        DateTime? @map("deleted_at")
 
   @@map("assessment_deliveries")
 }
@@ -234,22 +234,22 @@ model AssessmentSession {
 }
 
 model AssessmentResult {
-  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  sessionId           String    @unique @map("session_id") @db.Uuid
-  deliveryId          String    @map("delivery_id") @db.Uuid
-  profileId           String?   @map("profile_id") @db.Uuid
-  totalScore          Float     @default(0) @map("total_score")
-  maxScore            Float     @default(0) @map("max_score")
-  percentage          Float     @default(0)
-  passed              Boolean?
-  needsManualGrading  Boolean   @default(false) @map("needs_manual_grading")
-  feedbackReport      Json?     @map("feedback_report")
-  parentReport        Json?     @map("parent_report")
-  tutorReport         Json?     @map("tutor_report")
-  learningPlan        Json?     @map("learning_plan")
-  completedAt         DateTime? @map("completed_at")
-  createdAt           DateTime  @default(now()) @map("created_at")
-  updatedAt           DateTime  @default(now()) @map("updated_at")
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sessionId          String    @unique @map("session_id") @db.Uuid
+  deliveryId         String    @map("delivery_id") @db.Uuid
+  profileId          String?   @map("profile_id") @db.Uuid
+  totalScore         Float     @default(0) @map("total_score")
+  maxScore           Float     @default(0) @map("max_score")
+  percentage         Float     @default(0)
+  passed             Boolean?
+  needsManualGrading Boolean   @default(false) @map("needs_manual_grading")
+  feedbackReport     Json?     @map("feedback_report")
+  parentReport       Json?     @map("parent_report")
+  tutorReport        Json?     @map("tutor_report")
+  learningPlan       Json?     @map("learning_plan")
+  completedAt        DateTime? @map("completed_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @default(now()) @map("updated_at")
 
   @@map("assessment_results")
 }
@@ -271,11 +271,11 @@ model ScreenAnnotationSession {
 }
 
 model ScreenAnnotationLaser {
-  roomId String @map("room_id") @db.Uuid
-  userId String @map("user_id") @db.Uuid
-  strokes Json @default("[]")
-  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
-  room ScreenAnnotationSession @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  roomId    String                  @map("room_id") @db.Uuid
+  userId    String                  @map("user_id") @db.Uuid
+  strokes   Json                    @default("[]")
+  expiresAt DateTime                @map("expires_at") @db.Timestamptz(6)
+  room      ScreenAnnotationSession @relation(fields: [roomId], references: [id], onDelete: Cascade)
 
   @@id([roomId, userId])
   @@map("screen_annotation_lasers")
@@ -323,18 +323,18 @@ model ClassroomWhiteboard {
 }
 
 model ClassroomWhiteboardAccess {
-  tokenHash     String   @id @map("token_hash")
-  boardId       String   @map("board_id") @db.Uuid
-  liveSessionId String   @map("live_session_id") @db.Uuid
-  role          String
-  displayName   String   @map("display_name")
-  expiresAt     DateTime @map("expires_at") @db.Timestamptz(6)
-  lastSeenAt    DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  tokenHash      String    @id @map("token_hash")
+  boardId        String    @map("board_id") @db.Uuid
+  liveSessionId  String    @map("live_session_id") @db.Uuid
+  role           String
+  displayName    String    @map("display_name")
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(6)
+  lastSeenAt     DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  laserSamples   Json      @default("[]") @map("laser_samples")
+  laserUpdatedAt DateTime? @map("laser_updated_at") @db.Timestamptz(6)
 
   @@index([boardId, lastSeenAt])
   @@map("classroom_whiteboard_access")
-  laserSamples Json @default("[]") @map("laser_samples")
-  laserUpdatedAt DateTime? @map("laser_updated_at") @db.Timestamptz(6)
 }
 
 model ScreenAnnotationAccess {
@@ -348,7 +348,6 @@ model ScreenAnnotationAccess {
   @@index([liveSessionId], map: "screen_annotation_access_session_idx")
   @@map("screen_annotation_access")
 }
-
 
 model LiveSessionBrowserLink {
   tokenHash      String   @id @map("token_hash")
@@ -376,6 +375,468 @@ model LiveSessionAdmission {
 
   @@index([liveSessionId, status, expiresAt], map: "live_session_admissions_waiting_idx")
   @@map("live_session_admissions")
+}
+
+model OrgBillingStaff {
+  orgId     String @map("org_id") @db.Uuid
+  accountId String @map("account_id") @db.Uuid
+
+  @@id([orgId, accountId])
+  @@map("org_billing_staff")
+}
+
+model BillingAuditEvent {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId         String   @map("org_id") @db.Uuid
+  actorKind     String   @map("actor_kind")
+  actorId       String?  @map("actor_id") @db.Uuid
+  action        String
+  targetId      String   @map("target_id") @db.Uuid
+  reason        String
+  requestSource String   @map("request_source")
+  beforeValues  Json     @map("before_values")
+  afterValues   Json     @map("after_values")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([orgId, createdAt(sort: Desc), id], map: "billing_audit_events_org_created_idx")
+  @@map("billing_audit_events")
+}
+
+model OrgPaymentProvider {
+  id                        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                     String    @map("org_id") @db.Uuid
+  provider                  String
+  status                    String
+  externalAccountId         String?   @map("external_account_id")
+  connectionMethod          String?   @map("connection_method")
+  chargesEnabled            Boolean   @default(false) @map("charges_enabled")
+  payoutsEnabled            Boolean   @default(false) @map("payouts_enabled")
+  detailsSubmitted          Boolean   @default(false) @map("details_submitted")
+  requirementsDue           String[]  @default([]) @map("requirements_due")
+  disabledReason            String?   @map("disabled_reason")
+  paymentInstructions       String?   @map("payment_instructions")
+  oauthStateHash            String?   @map("oauth_state_hash")
+  oauthStateExpiresAt       DateTime? @map("oauth_state_expires_at") @db.Timestamptz(6)
+  statusSyncedAt            DateTime? @map("status_synced_at") @db.Timestamptz(6)
+  applicationFeeBasisPoints Int       @default(0) @map("application_fee_basis_points")
+  createdAt                 DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                 DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([orgId, provider])
+  @@unique([orgId, id])
+  @@map("org_payment_providers")
+}
+
+model PaymentProviderEvent {
+  provider          String
+  eventId           String    @map("event_id")
+  eventType         String    @map("event_type")
+  externalAccountId String?   @map("external_account_id")
+  receivedAt        DateTime  @default(now()) @map("received_at") @db.Timestamptz(6)
+  processedAt       DateTime? @map("processed_at") @db.Timestamptz(6)
+
+  @@id([provider, eventId])
+  @@map("payment_provider_events")
+}
+
+model TutoringRateBound {
+  id                   String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                String   @map("org_id") @db.Uuid
+  currency             String
+  effectiveFrom        DateTime @map("effective_from") @db.Date
+  minimum              Int
+  maximum              Int
+  allowTutorSubmission Boolean  @default(false) @map("allow_tutor_submission")
+  requireStaffApproval Boolean  @default(true) @map("require_staff_approval")
+
+  @@unique([orgId, currency, effectiveFrom])
+  @@map("tutoring_rate_bounds")
+}
+
+model OrgBillingSetting {
+  id                       String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                    String   @map("org_id") @db.Uuid
+  effectiveFrom            DateTime @map("effective_from") @db.Date
+  currency                 String
+  billingTimezone          String   @map("billing_timezone")
+  selfHoldMinutes          Int      @default(20) @map("self_hold_minutes")
+  staffHoldHours           Int      @default(48) @map("staff_hold_hours")
+  noticeWindowDays         Int      @default(5) @map("notice_window_days")
+  completionCutoffDays     Int      @default(3) @map("completion_cutoff_days")
+  dueWindowDays            Int      @default(10) @map("due_window_days")
+  gracePeriodDays          Int      @default(7) @map("grace_period_days")
+  refundTargetBusinessDays Int      @default(5) @map("refund_target_business_days")
+  paymentAllowanceWeeks    Int      @default(1) @map("payment_allowance_weeks")
+  monthEndReview           String   @default("staff_review") @map("month_end_review")
+  newClassNoticeDays       Int      @default(7) @map("new_class_notice_days")
+  /// TASK-030: tutor pay timing, short-lesson policy, cover-up deadline, family price visibility.
+  tutorPayTiming           String   @default("on_delivery") @map("tutor_pay_timing")
+  shortLessonPolicy        String   @default("cover_up") @map("short_lesson_policy")
+  coverUpDeadlineDays      Int      @default(30) @map("cover_up_deadline_days")
+  tutorsSeeFamilyPrice     Boolean  @default(false) @map("tutors_see_family_price")
+  createdByAccountId       String   @map("created_by_account_id") @db.Uuid
+  createdAt                DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([orgId, effectiveFrom])
+  @@map("org_billing_settings")
+}
+
+model TutoringClassOffering {
+  id                       String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                    String   @map("org_id") @db.Uuid
+  subjectId                String?  @map("subject_id") @db.Uuid
+  effectiveFrom            DateTime @map("effective_from") @db.Date
+  durationMinutes          Int      @map("duration_minutes")
+  baseMinutes              Int      @map("base_minutes")
+  bookingHorizonWeeks      Int      @default(8) @map("booking_horizon_weeks")
+  minNoticeHours           Int      @default(24) @map("min_notice_hours")
+  newClassNoticeDays       Int?     @map("new_class_notice_days")
+  cancellationCutoffHours  Int      @default(24) @map("cancellation_cutoff_hours")
+  lateCancellationBillable Boolean  @default(true) @map("late_cancellation_billable")
+  noShowBillable           Boolean  @default(true) @map("no_show_billable")
+  defaultPaymentOption     String   @map("default_payment_option")
+  allowedFirstPurchases    String[] @map("allowed_first_purchases")
+  defaultFirstPurchase     String   @map("default_first_purchase")
+  firstPurchaseLessonCount Int?     @map("first_purchase_lesson_count")
+  meetingProvider          String?  @map("meeting_provider")
+  meetingMode              String   @default("video") @map("meeting_mode")
+  trialEnabled             Boolean  @default(false) @map("trial_enabled")
+  trialPriceMinor          BigInt?  @map("trial_price_minor")
+  createdByAccountId       String   @map("created_by_account_id") @db.Uuid
+  createdAt                DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([orgId, id])
+  @@map("tutoring_class_offerings")
+}
+
+model OrgClosure {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId              String    @map("org_id") @db.Uuid
+  startsAt           DateTime  @map("starts_at") @db.Timestamptz(6)
+  endsAt             DateTime  @map("ends_at") @db.Timestamptz(6)
+  reason             String
+  createdByAccountId String    @map("created_by_account_id") @db.Uuid
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  cancelledAt        DateTime? @map("cancelled_at") @db.Timestamptz(6)
+
+  @@map("org_closures")
+}
+
+model TutorBookingCode {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId              String    @map("org_id") @db.Uuid
+  tutorProfileId     String    @map("tutor_profile_id") @db.Uuid
+  code               String
+  createdByAccountId String    @map("created_by_account_id") @db.Uuid
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  revokedAt          DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  @@unique([orgId, code])
+  @@map("tutor_booking_codes")
+}
+
+model TutorBookingCodeAttempt {
+  id          BigInt   @id @default(autoincrement())
+  orgId       String   @map("org_id") @db.Uuid
+  accountId   String   @map("account_id") @db.Uuid
+  attemptedAt DateTime @default(now()) @map("attempted_at") @db.Timestamptz(6)
+
+  @@index([orgId, accountId, attemptedAt(sort: Desc)], map: "tutor_booking_code_attempts_window_idx")
+  @@map("tutor_booking_code_attempts")
+}
+
+model BookingHold {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId              String    @map("org_id") @db.Uuid
+  operationKey       String    @map("operation_key")
+  kind               String
+  billingFamilyId    String    @map("billing_family_id") @db.Uuid
+  learnerProfileId   String    @map("learner_profile_id") @db.Uuid
+  tutorProfileId     String    @map("tutor_profile_id") @db.Uuid
+  subjectId          String    @map("subject_id") @db.Uuid
+  offeringId         String    @map("offering_id") @db.Uuid
+  paymentOption      String    @map("payment_option")
+  firstPurchase      String?   @map("first_purchase")
+  weekday            String?
+  tutorLocalTime     String    @map("tutor_local_time")
+  tutorTimezone      String    @map("tutor_timezone")
+  currency           String
+  quoteVersion       String    @map("quote_version")
+  quote              Json
+  status             String    @default("held")
+  expiresAt          DateTime  @map("expires_at") @db.Timestamptz(6)
+  createdByKind      String    @map("created_by_kind")
+  createdByAccountId String    @map("created_by_account_id") @db.Uuid
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  resolvedAt         DateTime? @map("resolved_at") @db.Timestamptz(6)
+
+  @@unique([orgId, operationKey])
+  @@unique([orgId, id])
+  @@map("booking_holds")
+}
+
+/// Claims are written with raw SQL: Prisma cannot write the tstzrange column.
+model BookingOccurrenceClaim {
+  id               BigInt                   @id @default(autoincrement())
+  orgId            String                   @map("org_id") @db.Uuid
+  holdId           String                   @map("hold_id") @db.Uuid
+  tutorProfileId   String                   @map("tutor_profile_id") @db.Uuid
+  learnerProfileId String                   @map("learner_profile_id") @db.Uuid
+  slot             Unsupported("tstzrange")
+  active           Boolean                  @default(true)
+
+  @@index([holdId], map: "booking_occurrence_claims_hold_idx")
+  @@map("booking_occurrence_claims")
+}
+
+model TutoringEnrollment {
+  id                         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                      String    @map("org_id") @db.Uuid
+  holdId                     String    @map("hold_id") @db.Uuid
+  kind                       String
+  billingFamilyId            String    @map("billing_family_id") @db.Uuid
+  learnerProfileId           String    @map("learner_profile_id") @db.Uuid
+  tutorProfileId             String    @map("tutor_profile_id") @db.Uuid
+  subjectId                  String    @map("subject_id") @db.Uuid
+  offeringId                 String    @map("offering_id") @db.Uuid
+  paymentOption              String    @map("payment_option")
+  firstPurchase              String?   @map("first_purchase")
+  billingStartDate           DateTime  @map("billing_start_date") @db.Date
+  policySnapshot             Json      @map("policy_snapshot")
+  quote                      Json
+  payingGuardianAccountId    String?   @map("paying_guardian_account_id") @db.Uuid
+  acceptedTermsVersion       String?   @map("accepted_terms_version")
+  confirmedByKind            String    @map("confirmed_by_kind")
+  confirmedByAccountId       String?   @map("confirmed_by_account_id") @db.Uuid
+  confirmationMethod         String    @map("confirmation_method")
+  classroomId                String?   @map("classroom_id") @db.Uuid
+  status                     String    @default("active")
+  provisioningStatus         String    @default("pending") @map("provisioning_status")
+  provisioningAttempts       Int       @default(0) @map("provisioning_attempts")
+  lastProvisioningError      String?   @map("last_provisioning_error")
+  provisionedAt              DateTime? @map("provisioned_at") @db.Timestamptz(6)
+  provisioningNextAttemptAt  DateTime  @default(now()) @map("provisioning_next_attempt_at") @db.Timestamptz(6)
+  provisioningLeaseOwner     String?   @map("provisioning_lease_owner")
+  provisioningLeaseExpiresAt DateTime? @map("provisioning_lease_expires_at") @db.Timestamptz(6)
+  membersSyncRequestedAt     DateTime? @map("members_sync_requested_at") @db.Timestamptz(6)
+  membersSyncLeaseOwner      String?   @map("members_sync_lease_owner")
+  membersSyncLeaseExpiresAt  DateTime? @map("members_sync_lease_expires_at") @db.Timestamptz(6)
+  createdAt                  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([orgId, holdId])
+  @@unique([orgId, id])
+  @@map("tutoring_enrollments")
+}
+
+/// TASK-010: effective-dated payment option switches; append-only.
+model TutoringPaymentOptionChange {
+  id                      String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                   String   @map("org_id") @db.Uuid
+  enrollmentId            String   @map("enrollment_id") @db.Uuid
+  fromOption              String   @map("from_option")
+  toOption                String   @map("to_option")
+  effectiveFrom           DateTime @map("effective_from") @db.Date
+  reason                  String
+  actorAccountId          String   @map("actor_account_id") @db.Uuid
+  operationKey            String   @map("operation_key")
+  payingGuardianAccountId String?  @map("paying_guardian_account_id") @db.Uuid
+  acceptedTermsVersion    String?  @map("accepted_terms_version")
+  releasedCreditMinor     BigInt   @default(0) @map("released_credit_minor")
+  createdAt               DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([orgId, operationKey])
+  @@unique([orgId, enrollmentId, effectiveFrom])
+  @@index([orgId, enrollmentId, effectiveFrom(sort: Desc)], map: "tutoring_payment_option_changes_enrollment_idx")
+  @@map("tutoring_payment_option_changes")
+}
+
+/// TASK-014: staff lesson cancellations and make-ups; append-only.
+model TutoringLessonChange {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId              String    @map("org_id") @db.Uuid
+  enrollmentId       String    @map("enrollment_id") @db.Uuid
+  scheduleId         String    @map("schedule_id") @db.Uuid
+  occurrenceKey      DateTime  @map("occurrence_key") @db.Timestamptz(6)
+  kind               String
+  cancellation       String?
+  policySnapshot     Json      @default("{}") @map("policy_snapshot")
+  scheduledStartAt   DateTime  @map("scheduled_start_at") @db.Timestamptz(6)
+  scheduledEndAt     DateTime  @map("scheduled_end_at") @db.Timestamptz(6)
+  replacementStartAt DateTime? @map("replacement_start_at") @db.Timestamptz(6)
+  replacementEndAt   DateTime? @map("replacement_end_at") @db.Timestamptz(6)
+  reservedAgainMinor BigInt    @default(0) @map("reserved_again_minor")
+  reason             String
+  actorAccountId     String    @map("actor_account_id") @db.Uuid
+  operationKey       String    @map("operation_key")
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([orgId, operationKey])
+  @@unique([orgId, id])
+  @@index([orgId, enrollmentId, occurrenceKey, createdAt(sort: Desc)], map: "tutoring_lesson_changes_lesson_idx")
+  @@map("tutoring_lesson_changes")
+}
+
+/// TASK-016: effective-dated tutor, time, subject, pause, withdrawal and billing-family changes; append-only.
+model TutoringEnrollmentChange {
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId               String    @map("org_id") @db.Uuid
+  enrollmentId        String    @map("enrollment_id") @db.Uuid
+  kind                String
+  effectiveFrom       DateTime  @map("effective_from") @db.Date
+  tutorProfileId      String?   @map("tutor_profile_id") @db.Uuid
+  subjectId           String?   @map("subject_id") @db.Uuid
+  billingFamilyId     String?   @map("billing_family_id") @db.Uuid
+  applyNewRate        Boolean   @default(false) @map("apply_new_rate")
+  newStartAt          DateTime? @map("new_start_at") @db.Timestamptz(6)
+  newEndAt            DateTime? @map("new_end_at") @db.Timestamptz(6)
+  resumeOn            DateTime? @map("resume_on") @db.Date
+  creditChoice        String?   @map("credit_choice")
+  refundRequestId     String?   @map("refund_request_id") @db.Uuid
+  releasedCreditMinor BigInt    @default(0) @map("released_credit_minor")
+  releasedLessonCount Int       @default(0) @map("released_lesson_count")
+  slotReleasedOn      DateTime? @map("slot_released_on") @db.Date
+  preview             Json      @default("{}")
+  reason              String
+  actorAccountId      String    @map("actor_account_id") @db.Uuid
+  operationKey        String    @map("operation_key")
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([orgId, operationKey])
+  @@index([orgId, enrollmentId, effectiveFrom], map: "tutoring_enrollment_changes_enrollment_idx")
+  @@map("tutoring_enrollment_changes")
+}
+
+model BookingCheckoutAttempt {
+  id                    String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                 String    @map("org_id") @db.Uuid
+  holdId                String    @map("hold_id") @db.Uuid
+  payerAccountId        String    @map("payer_account_id") @db.Uuid
+  quoteVersion          String    @map("quote_version")
+  currency              String
+  amountMinor           BigInt    @map("amount_minor")
+  stripeAccountId       String    @map("stripe_account_id")
+  stripeSessionId       String?   @map("stripe_session_id")
+  stripePaymentIntentId String?   @map("stripe_payment_intent_id")
+  paymentVerifiedAt     DateTime? @map("payment_verified_at") @db.Timestamptz(6)
+  settledAt             DateTime? @map("settled_at") @db.Timestamptz(6)
+  settlementOutcome     String?   @map("settlement_outcome")
+  enrollmentId          String?   @map("enrollment_id") @db.Uuid
+  purchasePostingId     String?   @map("purchase_posting_id") @db.Uuid
+  unreservedLessonCount Int       @default(0) @map("unreserved_lesson_count")
+  settlementAttempts    Int       @default(0) @map("settlement_attempts")
+  settlementLastError   String?   @map("settlement_last_error")
+  applicationFeeMinor   BigInt    @default(0) @map("application_fee_minor")
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([orgId, holdId])
+  @@unique([stripeAccountId, stripeSessionId])
+  @@unique([stripeAccountId, stripePaymentIntentId])
+  @@map("booking_checkout_attempts")
+}
+
+model FamilyBillingAccount {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId     String   @map("org_id") @db.Uuid
+  familyId  String   @map("family_id") @db.Uuid
+  currency  String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([orgId, familyId, currency])
+  @@unique([orgId, id])
+  @@unique([orgId, id, currency])
+  @@map("family_billing_accounts")
+}
+
+model BillingLedgerPosting {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId             String    @map("org_id") @db.Uuid
+  billingAccountId  String    @map("billing_account_id") @db.Uuid
+  operationKey      String    @map("operation_key")
+  entryType         String    @map("entry_type")
+  reversesPostingId String?   @map("reverses_posting_id") @db.Uuid
+  enrollmentId      String?   @map("enrollment_id") @db.Uuid
+  occurrenceKey     DateTime? @map("occurrence_key") @db.Timestamptz(6)
+  learnerProfileId  String?   @map("learner_profile_id") @db.Uuid
+  classroomId       String?   @map("classroom_id") @db.Uuid
+  externalReference String?   @map("external_reference")
+  actorKind         String    @map("actor_kind")
+  actorId           String?   @map("actor_id") @db.Uuid
+  reason            String?
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([orgId, operationKey])
+  @@unique([orgId, reversesPostingId])
+  @@unique([orgId, id])
+  @@unique([orgId, id, billingAccountId])
+  @@index([billingAccountId, createdAt, id], map: "billing_ledger_postings_account_idx")
+  @@map("billing_ledger_postings")
+}
+
+model BillingLedgerLine {
+  id               BigInt @id @default(autoincrement())
+  orgId            String @map("org_id") @db.Uuid
+  postingId        String @map("posting_id") @db.Uuid
+  billingAccountId String @map("billing_account_id") @db.Uuid
+  currency         String
+  bucket           String
+  amount           BigInt
+
+  @@index([billingAccountId, bucket], map: "billing_ledger_lines_balance_idx")
+  @@index([postingId], map: "billing_ledger_lines_posting_idx")
+  @@map("billing_ledger_lines")
+}
+
+model BillingCreditAllocation {
+  id               BigInt @id @default(autoincrement())
+  orgId            String @map("org_id") @db.Uuid
+  billingAccountId String @map("billing_account_id") @db.Uuid
+  sourcePostingId  String @map("source_posting_id") @db.Uuid
+  targetPostingId  String @map("target_posting_id") @db.Uuid
+  amount           BigInt
+
+  @@index([sourcePostingId], map: "billing_credit_allocations_source_idx")
+  @@index([targetPostingId], map: "billing_credit_allocations_target_idx")
+  @@map("billing_credit_allocations")
+}
+
+model TutoringPricingSetting {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId          String    @map("org_id") @db.Uuid
+  subjectId      String?   @map("subject_id") @db.Uuid
+  tutorProfileId String?   @map("tutor_profile_id") @db.Uuid
+  classroomId    String?   @map("classroom_id") @db.Uuid
+  kind           String
+  currency       String
+  effectiveFrom  DateTime  @map("effective_from") @db.Date
+  amount         Int
+  marginUnit     String?   @map("margin_unit")
+  approvedAt     DateTime? @map("approved_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// TASK-027: family discounts are scoped to a billing family.
+  billingFamilyId String?  @map("billing_family_id") @db.Uuid
+  /// TASK-027: discount reason shown on documents, or the tax label (such as GST).
+  label           String?
+  /// TASK-027: for `tax_rate` rows, whether prices already include the tax.
+  taxInclusive    Boolean? @map("tax_inclusive")
+
+  @@map("tutoring_pricing_settings")
+}
+
+/// TASK-027: receipt identity and branding, effective-dated per organization (REQ-013).
+model OrgReceiptIdentity {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId              String   @map("org_id") @db.Uuid
+  effectiveFrom      DateTime @map("effective_from") @db.Date
+  legalName          String   @map("legal_name")
+  address            String
+  taxId              String?  @map("tax_id")
+  supportEmail       String   @map("support_email")
+  logoUrl            String?  @map("logo_url")
+  createdByAccountId String   @map("created_by_account_id") @db.Uuid
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([orgId, effectiveFrom])
+  @@map("org_receipt_identities")
 }
 
 model ParentReferralLink {
@@ -415,4 +876,437 @@ model ParentReferralEvent {
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   @@map("parent_referral_events")
+}
+
+model LessonBillingResolution {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId           String   @map("org_id") @db.Uuid
+  enrollmentId    String   @map("enrollment_id") @db.Uuid
+  occurrenceKey   DateTime @map("occurrence_key") @db.Timestamptz(6)
+  decision        String
+  verifiedMinutes Int?     @map("verified_minutes")
+  actorAccountId  String   @map("actor_account_id") @db.Uuid
+  reason          String
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([orgId, enrollmentId, occurrenceKey, createdAt(sort: Desc)])
+  @@map("lesson_billing_resolutions")
+}
+
+model LessonCharge {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId             String   @map("org_id") @db.Uuid
+  enrollmentId      String   @map("enrollment_id") @db.Uuid
+  occurrenceKey     DateTime @map("occurrence_key") @db.Timestamptz(6)
+  version           Int
+  scheduleId        String   @map("schedule_id") @db.Uuid
+  learnerProfileId  String   @map("learner_profile_id") @db.Uuid
+  tutorProfileId    String   @map("tutor_profile_id") @db.Uuid
+  classroomId       String?  @map("classroom_id") @db.Uuid
+  billingFamilyId   String   @map("billing_family_id") @db.Uuid
+  billingAccountId  String   @map("billing_account_id") @db.Uuid
+  currency          String
+  billingDate       DateTime @map("billing_date") @db.Date
+  paymentOption     String   @map("payment_option")
+  outcome           String
+  scheduledMinutes  Int      @map("scheduled_minutes")
+  chargeMinutes     Int      @default(0) @map("charge_minutes")
+  coverUpMinutes    Int      @default(0) @map("cover_up_minutes")
+  familyPriceMinor  BigInt   @default(0) @map("family_price_minor")
+  tutorPayMinor     BigInt   @default(0) @map("tutor_pay_minor")
+  marginMinor       BigInt   @default(0) @map("margin_minor")
+  discountMinor     BigInt   @default(0) @map("discount_minor")
+  taxMinor          BigInt   @default(0) @map("tax_minor")
+  pricing           Json     @default("{}")
+  creditUsedMinor   BigInt   @default(0) @map("credit_used_minor")
+  owedMinor         BigInt   @default(0) @map("owed_minor")
+  inputsFingerprint String   @map("inputs_fingerprint")
+  actorKind         String   @map("actor_kind")
+  actorId           String?  @map("actor_id") @db.Uuid
+  /// TASK-030: on_delivery or on_collection; null on charges written before it existed.
+  payTiming         String?  @map("pay_timing")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([orgId, enrollmentId, occurrenceKey, version])
+  @@unique([orgId, id])
+  @@index([orgId, billingAccountId, billingDate])
+  @@map("lesson_charges")
+}
+
+model LessonBillingState {
+  orgId          String    @map("org_id") @db.Uuid
+  enrollmentId   String    @map("enrollment_id") @db.Uuid
+  occurrenceKey  DateTime  @map("occurrence_key") @db.Timestamptz(6)
+  scheduleId     String    @map("schedule_id") @db.Uuid
+  status         String
+  currentVersion Int?      @map("current_version")
+  inputsSeenAt   DateTime? @map("inputs_seen_at") @db.Timestamptz(6)
+  evaluatedAt    DateTime  @default(now()) @map("evaluated_at") @db.Timestamptz(6)
+  nextCheckAt    DateTime? @map("next_check_at") @db.Timestamptz(6)
+  attempts       Int       @default(0)
+  lastError      String?   @map("last_error")
+
+  @@id([orgId, enrollmentId, occurrenceKey])
+  @@map("lesson_billing_states")
+}
+
+model CreditRefundRequest {
+  id                       String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                    String    @map("org_id") @db.Uuid
+  billingAccountId         String    @map("billing_account_id") @db.Uuid
+  currency                 String
+  amountMinor              BigInt    @map("amount_minor")
+  origin                   String
+  status                   String    @default("requested")
+  requestedByKind          String    @map("requested_by_kind")
+  requestedByAccountId     String?   @map("requested_by_account_id") @db.Uuid
+  requestReason            String?   @map("request_reason")
+  bookingCheckoutAttemptId String?   @unique @map("booking_checkout_attempt_id") @db.Uuid
+  decidedByKind            String?   @map("decided_by_kind")
+  decidedByAccountId       String?   @map("decided_by_account_id") @db.Uuid
+  decidedAt                DateTime? @map("decided_at") @db.Timestamptz(6)
+  decisionReason           String?   @map("decision_reason")
+  sendBy                   DateTime? @map("send_by") @db.Timestamptz(6)
+  completedAt              DateTime? @map("completed_at") @db.Timestamptz(6)
+  createdAt                DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([orgId, id])
+  @@map("credit_refund_requests")
+}
+
+model CreditRefundPortion {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId              String    @map("org_id") @db.Uuid
+  requestId          String    @map("request_id") @db.Uuid
+  billingAccountId   String    @map("billing_account_id") @db.Uuid
+  sourcePostingId    String    @map("source_posting_id") @db.Uuid
+  ledgerPostingId    String    @map("ledger_posting_id") @db.Uuid
+  amountMinor        BigInt    @map("amount_minor")
+  method             String
+  stripeAccountId    String?   @map("stripe_account_id")
+  paymentIntentId    String?   @map("payment_intent_id")
+  providerRefundId   String?   @unique @map("provider_refund_id")
+  status             String
+  failureReason      String?   @map("failure_reason")
+  manualReference    String?   @map("manual_reference")
+  paidOutByAccountId String?   @map("paid_out_by_account_id") @db.Uuid
+  paidOutAt          DateTime? @map("paid_out_at") @db.Timestamptz(6)
+  attempts           Int       @default(0)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([orgId, requestId, sourcePostingId])
+  @@map("credit_refund_portions")
+}
+
+model BillingDocumentSequence {
+  orgId      String @id @map("org_id") @db.Uuid
+  nextNumber BigInt @default(1) @map("next_number")
+
+  @@map("billing_document_sequences")
+}
+
+model BillingDocument {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId              String    @map("org_id") @db.Uuid
+  billingAccountId   String    @map("billing_account_id") @db.Uuid
+  currency           String
+  kind               String
+  periodMonth        DateTime  @map("period_month") @db.Date
+  status             String    @default("draft")
+  number             BigInt?
+  issuedAt           DateTime? @map("issued_at") @db.Timestamptz(6)
+  dueDate            DateTime? @map("due_date") @db.Date
+  subtotalMinor      BigInt    @map("subtotal_minor")
+  creditAppliedMinor BigInt    @default(0) @map("credit_applied_minor")
+  totalDueMinor      BigInt    @map("total_due_minor")
+  coversFrom         DateTime? @map("covers_from") @db.Timestamptz(6)
+  generationKey      String    @map("generation_key")
+  paidAt             DateTime? @map("paid_at") @db.Timestamptz(6)
+  voidedAt           DateTime? @map("voided_at") @db.Timestamptz(6)
+  voidReason         String?   @map("void_reason")
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([orgId, id])
+  @@unique([orgId, number])
+  @@unique([orgId, generationKey])
+  @@map("billing_documents")
+}
+
+model BillingDocumentLine {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId            String   @map("org_id") @db.Uuid
+  documentId       String   @map("document_id") @db.Uuid
+  lineKind         String   @map("line_kind")
+  enrollmentId     String?  @map("enrollment_id") @db.Uuid
+  learnerProfileId String?  @map("learner_profile_id") @db.Uuid
+  classroomId      String?  @map("classroom_id") @db.Uuid
+  description      String
+  lessonChargeId   String?  @map("lesson_charge_id") @db.Uuid
+  adjustsLineId    String?  @unique @map("adjusts_line_id") @db.Uuid
+  lessons          Json     @default("[]")
+  lessonCount      Int      @default(0) @map("lesson_count")
+  amountMinor      BigInt   @map("amount_minor")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([documentId, lessonChargeId])
+  @@map("billing_document_lines")
+}
+
+model FamilyPayment {
+  id                    String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                 String    @map("org_id") @db.Uuid
+  billingAccountId      String    @map("billing_account_id") @db.Uuid
+  currency              String
+  payerAccountId        String?   @map("payer_account_id") @db.Uuid
+  provider              String
+  origin                String
+  quoteVersion          String    @map("quote_version")
+  amountMinor           BigInt    @map("amount_minor")
+  applicationFeeMinor   BigInt    @default(0) @map("application_fee_minor")
+  status                String    @default("open")
+  stripeAccountId       String?   @map("stripe_account_id")
+  stripeSessionId       String?   @map("stripe_session_id")
+  stripePaymentIntentId String?   @map("stripe_payment_intent_id")
+  stripeCustomerId      String?   @map("stripe_customer_id")
+  externalReference     String?   @map("external_reference")
+  failureReason         String?   @map("failure_reason")
+  paidAt                DateTime? @map("paid_at") @db.Timestamptz(6)
+  settledAt             DateTime? @map("settled_at") @db.Timestamptz(6)
+  purchasePostingId     String?   @map("purchase_posting_id") @db.Uuid
+  unappliedMinor        BigInt    @default(0) @map("unapplied_minor")
+  unreservedLessonCount Int       @default(0) @map("unreserved_lesson_count")
+  reconciledAt          DateTime? @map("reconciled_at") @db.Timestamptz(6)
+  reconciledByAccountId String?   @map("reconciled_by_account_id") @db.Uuid
+  reconciliationNote    String?   @map("reconciliation_note")
+  settlementAttempts    Int       @default(0) @map("settlement_attempts")
+  settlementLastError   String?   @map("settlement_last_error")
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([orgId, id])
+  @@unique([stripeAccountId, stripeSessionId])
+  @@unique([stripeAccountId, stripePaymentIntentId])
+  @@map("family_payments")
+}
+
+model FamilyPaymentItem {
+  id              String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId           String  @map("org_id") @db.Uuid
+  paymentId       String  @map("payment_id") @db.Uuid
+  itemKind        String  @map("item_kind")
+  documentId      String? @map("document_id") @db.Uuid
+  lessonChargeId  String? @map("lesson_charge_id") @db.Uuid
+  quotedMinor     BigInt  @map("quoted_minor")
+  appliedMinor    BigInt? @map("applied_minor")
+  ledgerPostingId String? @map("ledger_posting_id") @db.Uuid
+  position        Int
+
+  @@unique([paymentId, position])
+  @@map("family_payment_items")
+}
+
+model FamilyPaymentMethod {
+  id                          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                       String    @map("org_id") @db.Uuid
+  billingAccountId            String    @map("billing_account_id") @db.Uuid
+  currency                    String
+  provider                    String
+  stripeAccountId             String    @map("stripe_account_id")
+  stripeCustomerId            String    @map("stripe_customer_id")
+  stripePaymentMethodId       String?   @map("stripe_payment_method_id")
+  stripeSetupSessionId        String?   @unique @map("stripe_setup_session_id")
+  status                      String    @default("pending")
+  cardBrand                   String?   @map("card_brand")
+  cardLast4                   String?   @map("card_last4")
+  cardExpMonth                Int?      @map("card_exp_month")
+  cardExpYear                 Int?      @map("card_exp_year")
+  autopayConsentedByAccountId String?   @map("autopay_consented_by_account_id") @db.Uuid
+  autopayConsentedAt          DateTime? @map("autopay_consented_at") @db.Timestamptz(6)
+  autopayConsentText          String?   @map("autopay_consent_text")
+  createdAt                   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                   DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@map("family_payment_methods")
+}
+
+/// TASK-032: staff allowance overrides per classroom or family; append-only.
+model PaymentAllowanceOverride {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId          String   @map("org_id") @db.Uuid
+  enrollmentId   String?  @map("enrollment_id") @db.Uuid
+  familyId       String?  @map("family_id") @db.Uuid
+  allowanceWeeks Int      @map("allowance_weeks")
+  reason         String
+  actorAccountId String   @map("actor_account_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("payment_allowance_overrides")
+}
+
+/// TASK-032: staff let a learner join one uncovered lesson; append-only.
+model LessonJoinOverride {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId          String   @map("org_id") @db.Uuid
+  enrollmentId   String   @map("enrollment_id") @db.Uuid
+  occurrenceKey  DateTime @map("occurrence_key") @db.Timestamptz(6)
+  reason         String
+  actorAccountId String   @map("actor_account_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([orgId, enrollmentId, occurrenceKey])
+  @@map("lesson_join_overrides")
+}
+
+/// TASK-028: one daily provider reconciliation per organization.
+model BillingReconciliationRun {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId             String   @map("org_id") @db.Uuid
+  provider          String
+  providerAccountId String   @map("provider_account_id")
+  runDate           DateTime @map("run_date") @db.Date
+  status            String
+  providerCount     Int      @default(0) @map("provider_count")
+  ledgerCount       Int      @default(0) @map("ledger_count")
+  differenceCount   Int      @default(0) @map("difference_count")
+  error             String?
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([orgId, id])
+  @@index([orgId, provider, runDate])
+  @@map("billing_reconciliation_runs")
+}
+
+/// TASK-028: a payment or refund that Stripe and billing disagree on.
+model BillingReconciliationDifference {
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId               String    @map("org_id") @db.Uuid
+  runId               String    @map("run_id") @db.Uuid
+  kind                String
+  objectKind          String    @map("object_kind")
+  providerObjectId    String    @map("provider_object_id")
+  providerAmountMinor BigInt?   @map("provider_amount_minor")
+  ledgerAmountMinor   BigInt?   @map("ledger_amount_minor")
+  currency            String
+  occurredAt          DateTime  @map("occurred_at") @db.Timestamptz(6)
+  resolvedAt          DateTime? @map("resolved_at") @db.Timestamptz(6)
+  resolvedByAccountId String?   @map("resolved_by_account_id") @db.Uuid
+  resolutionNote      String?   @map("resolution_note")
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([orgId, runId, objectKind, providerObjectId])
+  @@map("billing_reconciliation_differences")
+}
+
+model LegacyStripePayment {
+  id                   String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                String    @map("org_id") @db.Uuid
+  familyId             String    @map("family_id") @db.Uuid
+  billingAccountId     String    @map("billing_account_id") @db.Uuid
+  currency             String
+  classroomId          String?   @map("classroom_id") @db.Uuid
+  sourceAccountId      String    @map("source_account_id")
+  transactionId        String    @map("transaction_id")
+  paymentLinkReference String?   @map("payment_link_reference")
+  amountMinor          BigInt    @map("amount_minor")
+  refundedMinor        BigInt    @default(0) @map("refunded_minor")
+  paidOn               DateTime  @map("paid_on") @db.Date
+  billDocumentId       String?   @map("bill_document_id") @db.Uuid
+  billAppliedMinor     BigInt    @default(0) @map("bill_applied_minor")
+  creditMinor          BigInt    @default(0) @map("credit_minor")
+  historicalMinor      BigInt    @default(0) @map("historical_minor")
+  coveredUntil         DateTime? @map("covered_until") @db.Date
+  verification         String
+  evidence             String?
+  verifiedDetails      Json?     @map("verified_details")
+  familyPaymentId      String?   @map("family_payment_id") @db.Uuid
+  importSource         String    @map("import_source")
+  importBatchId        String?   @map("import_batch_id") @db.Uuid
+  importFileName       String?   @map("import_file_name")
+  recordedByAccountId  String    @map("recorded_by_account_id") @db.Uuid
+  reason               String
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([orgId, id])
+  @@unique([orgId, sourceAccountId, transactionId])
+  @@unique([orgId, familyPaymentId])
+  @@index([orgId, familyId, paidOn(sort: Desc)], map: "legacy_stripe_payments_family_idx")
+  @@map("legacy_stripe_payments")
+}
+
+/// TASK-030: per-tutor and per-classroom pay timing; append-only.
+model TutorPayTimingOverride {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId              String   @map("org_id") @db.Uuid
+  tutorProfileId     String?  @map("tutor_profile_id") @db.Uuid
+  classroomId        String?  @map("classroom_id") @db.Uuid
+  payTiming          String   @map("pay_timing")
+  effectiveFrom      DateTime @map("effective_from") @db.Date
+  reason             String
+  createdByAccountId String   @map("created_by_account_id") @db.Uuid
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("tutor_pay_timing_overrides")
+}
+
+/// TASK-030: minutes owed after a short lesson, made up by a cover-up session.
+model LessonCoverUp {
+  id                      String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                   String    @map("org_id") @db.Uuid
+  enrollmentId            String    @map("enrollment_id") @db.Uuid
+  occurrenceKey           DateTime  @map("occurrence_key") @db.Timestamptz(6)
+  originalLessonChargeId  String    @map("original_lesson_charge_id") @db.Uuid
+  originalTutorProfileId  String    @map("original_tutor_profile_id") @db.Uuid
+  coveringTutorProfileId  String    @map("covering_tutor_profile_id") @db.Uuid
+  currency                String
+  missingMinutes          Int       @map("missing_minutes")
+  owedPayMinor            BigInt    @map("owed_pay_minor")
+  familyShareMinor        BigInt    @map("family_share_minor")
+  deadline                DateTime  @db.Date
+  status                  String    @default("owed")
+  scheduledFor            DateTime? @map("scheduled_for") @db.Timestamptz(6)
+  coveringPayMinor        BigInt?   @map("covering_pay_minor")
+  confirmedAt             DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  resolvedByAccountId     String?   @map("resolved_by_account_id") @db.Uuid
+  resolutionNote          String?   @map("resolution_note")
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([orgId, enrollmentId, occurrenceKey])
+  @@unique([orgId, id])
+  @@map("lesson_cover_ups")
+}
+
+/// TASK-031: tutor pay fixed when the family's statement is approved; append-only.
+model TutorPayLock {
+  orgId          String   @map("org_id") @db.Uuid
+  lessonChargeId String   @map("lesson_charge_id") @db.Uuid
+  documentId     String   @map("document_id") @db.Uuid
+  tutorProfileId String   @map("tutor_profile_id") @db.Uuid
+  periodMonth    DateTime @map("period_month") @db.Date
+  tutorPayMinor  BigInt   @map("tutor_pay_minor")
+  lockedAt       DateTime @default(now()) @map("locked_at") @db.Timestamptz(6)
+
+  @@id([orgId, lessonChargeId])
+  @@map("tutor_pay_locks")
+}
+
+/// TASK-031: payouts staff made to tutors outside the app; append-only.
+model TutorPayout {
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId               String    @map("org_id") @db.Uuid
+  tutorProfileId      String    @map("tutor_profile_id") @db.Uuid
+  currency            String
+  amountMinor         BigInt    @map("amount_minor")
+  paidOn              DateTime  @map("paid_on") @db.Date
+  method              String
+  reference           String?
+  periodMonth         DateTime? @map("period_month") @db.Date
+  note                String?
+  recordedByAccountId String    @map("recorded_by_account_id") @db.Uuid
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("tutor_payouts")
 }

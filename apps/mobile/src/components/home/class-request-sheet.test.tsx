@@ -249,3 +249,34 @@ it('does not navigate after an in-flight request completes on an unmounted scree
   expect(mockCreated).not.toHaveBeenCalled();
   expect(mockClose).not.toHaveBeenCalled();
 });
+it('sends a guardian to booking for a subject with tutors and requests only the rest', () => {
+  const book = jest.fn();
+  const sheet = (visible: boolean) => (
+    <ClassRequestSheet
+      {...props}
+      visible={visible}
+      bookableSubjects={[{ subjectId: 'subject-math', name: 'Math' }]}
+      onBook={book}
+    />
+  );
+  const view = render(sheet(true));
+  expect(screen.getByText('Book a class now')).toBeTruthy();
+  expect(screen.getByText('Request another subject')).toBeTruthy();
+  fireEvent.press(screen.getByLabelText('Select subjects'));
+  expect(screen.queryByLabelText('Math')).toBeNull();
+  expect(screen.getByLabelText('Science')).toBeTruthy();
+  fireEvent.press(screen.getByLabelText('Cancel selection'));
+  fireEvent.press(screen.getByLabelText('Book Math'));
+  expect(mockClose).toHaveBeenCalled();
+  // Booking opens only once the sheet has gone, so its dismissal cannot pop it.
+  expect(book).not.toHaveBeenCalled();
+  view.rerender(sheet(false));
+  expect(book).toHaveBeenCalledWith('subject-math');
+  expect(mockSubmit).not.toHaveBeenCalled();
+});
+it('stays a request when no subject can be booked', () => {
+  render(<ClassRequestSheet {...props} bookableSubjects={[]} onBook={jest.fn()} />);
+  expect(screen.queryByText('Book a class now')).toBeNull();
+  fireEvent.press(screen.getByLabelText('Select subjects'));
+  expect(screen.getByLabelText('Math')).toBeTruthy();
+});

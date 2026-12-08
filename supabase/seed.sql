@@ -1253,3 +1253,89 @@ ON CONFLICT DO NOTHING;
 -- ---------------------------------------------------------------------------
 
 RESET ALL;
+
+-- ---------------------------------------------------------------------------
+-- TUTORING BOOKING AND BILLING SEED DATA (local testing)
+-- ---------------------------------------------------------------------------
+-- Org: ICONIC Academy (6d121c93-6deb-4130-8fb0-fb449999d21b)
+--
+-- Makes the two seeded tutors bookable, so Explore Classes offers "Book a class
+-- now" for their subjects and keeps the request form for the rest:
+--   Denise R  (Asia/Colombo)        Math, Science                  Grades 1-4, 6-9
+--   Barbara Y (America/Los_Angeles) English Language Arts, Study Skills  Grades 1-12
+-- Social Studies, Computer Science, Test Prep, Languages and Arts have no tutor,
+-- so they stay request-only.
+--
+-- Offerings:
+--   * Organization-wide (Math, Science, Study Skills): lesson credit, paid at
+--     Stripe Checkout. Families choose the first lesson, the rest of the month,
+--     or this and next month. Free trial lesson.
+--   * English Language Arts: pay after lessons (no checkout).
+-- Prices: subject rate $40 per 60-minute lesson plus a $5 organization margin.
+--
+-- Payment gateway: no provider row is seeded. A Stripe connected account id
+-- belongs to one Stripe platform account, so connect your own test account from
+-- Admin -> Billing settings (see docs/operations/tutoring-booking-billing.md,
+-- "Local Testing With Stripe Test Mode"). Pay-after and credit bookings work
+-- without Stripe.
+--
+-- Billing staff: Marc F (owner) and Harold B (staff1).
+-- Guardians who can book: Lura H (guardian1) and Jessica K (guardian2).
+-- Password for every seed user: Seed123!
+-- ---------------------------------------------------------------------------
+
+-- One-to-one weekly hours. Hours are in each tutor's own timezone and wide
+-- enough that a family in any US timezone sees open times.
+UPDATE public.educator_availabilities
+   SET class_types = '{one-one}',
+       weekly_commitment = '20',
+       availability = '{"Mon": [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21], "Tue": [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21], "Wed": [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21], "Thu": [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21], "Fri": [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21], "Sat": [8, 9, 10, 11, 12, 13], "Sun": []}'
+ WHERE org_id = '6d121c93-6deb-4130-8fb0-fb449999d21b'
+   AND profile_id IN ('20153b53-c8b9-4558-8472-146bedb9f76b', 'f59bebaa-0e3b-4fd7-8f75-f23e1913d23b');
+
+-- A second subject for each tutor.
+INSERT INTO public.educator_profile_subjects (id, org_id, profile_id, subject, created_by) VALUES
+  ('b1000000-0000-0000-0000-000000000001', '6d121c93-6deb-4130-8fb0-fb449999d21b', '20153b53-c8b9-4558-8472-146bedb9f76b', 'Science',      'bc1fbf5e-cdd7-4244-adda-2cbd666433be'),
+  ('b1000000-0000-0000-0000-000000000002', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'f59bebaa-0e3b-4fd7-8f75-f23e1913d23b', 'Study Skills', 'c107a6b5-730c-4b71-87a8-2d629268d5de')
+ON CONFLICT DO NOTHING;
+
+-- Who may run billing operations and staff bookings.
+INSERT INTO public.org_billing_staff (org_id, account_id) VALUES
+  ('6d121c93-6deb-4130-8fb0-fb449999d21b', 'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c'),
+  ('6d121c93-6deb-4130-8fb0-fb449999d21b', 'e11bc035-57c9-4c7f-8190-a598edd44e48')
+ON CONFLICT DO NOTHING;
+
+-- Billing settings. A 2-day new-class notice keeps the first bookable lesson close.
+INSERT INTO public.org_billing_settings (id, org_id, effective_from, currency, billing_timezone, new_class_notice_days, created_by_account_id) VALUES
+  ('b2000000-0000-0000-0000-000000000001', '6d121c93-6deb-4130-8fb0-fb449999d21b', '2026-01-01', 'USD', 'America/New_York', 2, 'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c')
+ON CONFLICT DO NOTHING;
+
+-- Class offerings: organization-wide lesson credit, and pay-after for English Language Arts.
+INSERT INTO public.tutoring_class_offerings (
+  id, org_id, subject_id, effective_from, duration_minutes, base_minutes, booking_horizon_weeks,
+  min_notice_hours, new_class_notice_days, default_payment_option, allowed_first_purchases,
+  default_first_purchase, meeting_provider, trial_enabled, trial_price_minor, created_by_account_id
+) VALUES
+  ('b3000000-0000-0000-0000-000000000001', '6d121c93-6deb-4130-8fb0-fb449999d21b', NULL,
+   '2026-01-01', 60, 60, 8, 24, 2, 'lesson_credit',
+   '{first_lesson,rest_of_month,this_and_next_month}', 'rest_of_month', 'zoom', true, 0,
+   'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c'),
+  ('b3000000-0000-0000-0000-000000000002', '6d121c93-6deb-4130-8fb0-fb449999d21b', '3d320137-d9a4-4242-b007-250508d6253c',
+   '2026-01-01', 60, 60, 8, 24, 2, 'pay_after',
+   '{first_lesson}', 'first_lesson', 'zoom', false, NULL,
+   'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c')
+ON CONFLICT DO NOTHING;
+
+-- Prices: $40 per lesson for each bookable subject plus a fixed $5 margin.
+INSERT INTO public.tutoring_pricing_settings (id, org_id, subject_id, kind, currency, effective_from, amount, margin_unit, created_at) VALUES
+  ('b4000000-0000-0000-0000-000000000001', '6d121c93-6deb-4130-8fb0-fb449999d21b', '391c8024-5fd4-41ce-afd2-8b2cd90cf22e', 'subject_rate', 'USD', '2026-01-01', 4000, NULL, '2026-01-01'),
+  ('b4000000-0000-0000-0000-000000000002', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'dd461b96-6bb0-4cba-9447-dd940745677e', 'subject_rate', 'USD', '2026-01-01', 4000, NULL, '2026-01-01'),
+  ('b4000000-0000-0000-0000-000000000003', '6d121c93-6deb-4130-8fb0-fb449999d21b', '3d320137-d9a4-4242-b007-250508d6253c', 'subject_rate', 'USD', '2026-01-01', 4000, NULL, '2026-01-01'),
+  ('b4000000-0000-0000-0000-000000000004', '6d121c93-6deb-4130-8fb0-fb449999d21b', '59423a61-6742-4783-b349-3eba6c5e976c', 'subject_rate', 'USD', '2026-01-01', 4000, NULL, '2026-01-01'),
+  ('b4000000-0000-0000-0000-000000000005', '6d121c93-6deb-4130-8fb0-fb449999d21b', NULL,                                   'organization_margin', 'USD', '2026-01-01', 500, 'fixed', '2026-01-01')
+ON CONFLICT DO NOTHING;
+
+-- The range staff may approve per-tutor rates within.
+INSERT INTO public.tutoring_rate_bounds (id, org_id, currency, effective_from, minimum, maximum) VALUES
+  ('b5000000-0000-0000-0000-000000000001', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'USD', '2026-01-01', 2000, 8000)
+ON CONFLICT DO NOTHING;
