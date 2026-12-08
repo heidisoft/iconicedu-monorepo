@@ -19,6 +19,11 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
   Input,
   Select,
   SelectContent,
@@ -46,20 +51,47 @@ import {
   User,
   Users,
 } from '@iconicedu/ui-web';
-import { Clock3, Link2, MailPlus, MapPin } from 'lucide-react';
+import { Clock3, Link2, MailPlus, MapPin, MoreHorizontal } from 'lucide-react';
 
 import { AdminFilterBar } from '@iconicedu/web/components/admin/admin-filter-bar';
 import { AdminPageHeading } from '@iconicedu/web/components/admin/admin-page-layout';
 import { InviteUserDialog } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/invite-dialog';
-import { buildAdminUserDmPath } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/users-table.utils';
-import type { AdminUserRow } from '@iconicedu/web/lib/admin/users';
+import {
+  buildAdminUserDmPath,
+  USERS_PAGE_SIZE,
+} from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/users-table.utils';
+import type { AdminUserRow, AdminUserRowsPage } from '@iconicedu/web/lib/admin/users';
 import type { AvatarSource, ThemeKey } from '@iconicedu/shared-types';
 
 export type UserRow = AdminUserRow;
 
 type UsersTableProps = {
   orgSlug: string;
+  /** Default first page rendered on the server; skips the initial client fetch. */
+  initialPage?: AdminUserRowsPage | null;
 };
+
+type SortBy = 'recently_active' | 'created';
+
+type ListQuery = {
+  page: number;
+  search: string;
+  status: string;
+  role: string;
+  sortBy: SortBy;
+};
+
+const DEFAULT_QUERY_KEY = queryKey({
+  page: 1,
+  search: '',
+  status: 'all',
+  role: 'all',
+  sortBy: 'recently_active',
+});
+
+function queryKey(query: ListQuery) {
+  return JSON.stringify(query);
+}
 
 type BadgeVariant =
   | 'default'
@@ -84,7 +116,7 @@ const PROFILE_ICON_MAP: Record<string, React.ComponentType<{ className?: string 
   default: User,
 };
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE = USERS_PAGE_SIZE;
 const ROLE_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'guardian', label: 'Parent' },
   { value: 'educator', label: 'Tutor' },
@@ -154,7 +186,7 @@ function getUserDisplayName(row: AdminUserRow): string {
   return row.displayName?.trim() || row.email || 'Unnamed';
 }
 
-export function UsersTable({ orgSlug }: UsersTableProps) {
+export function UsersTable({ orgSlug, initialPage }: UsersTableProps) {
   const router = useRouter();
   const [confirmDeleteUser, setConfirmDeleteUser] = React.useState<UserRow | null>(null);
   const [rowActionLoading, setRowActionLoading] = React.useState<string | null>(null);
@@ -173,19 +205,17 @@ export function UsersTable({ orgSlug }: UsersTableProps) {
   const [editSaving, setEditSaving] = React.useState(false);
 
   // Lazy-load state
-  const [rows, setRows] = React.useState<AdminUserRow[]>([]);
-  const [total, setTotal] = React.useState(0);
-  const [pageCount, setPageCount] = React.useState(1);
-  const [loading, setLoading] = React.useState(true);
+  const [rows, setRows] = React.useState<AdminUserRow[]>(initialPage?.rows ?? []);
+  const [total, setTotal] = React.useState(initialPage?.total ?? 0);
+  const [pageCount, setPageCount] = React.useState(initialPage?.pageCount ?? 1);
+  const [loading, setLoading] = React.useState(!initialPage);
   const [fetchError, setFetchError] = React.useState<string | null>(null);
 
   const [search, setSearch] = React.useState('');
   const [debouncedSearch, setDebouncedSearch] = React.useState('');
   const [statusFilter, setStatusFilter] = React.useState<'all' | string>('all');
   const [roleFilter, setRoleFilter] = React.useState('all');
-  const [sortBy, setSortBy] = React.useState<'recently_active' | 'created'>(
-    'recently_active',
-  );
+  const [sortBy, setSortBy] = React.useState<SortBy>('recently_active');
   const [pageIndex, setPageIndex] = React.useState(1);
 
   // Debounce search input
@@ -199,9 +229,27 @@ export function UsersTable({ orgSlug }: UsersTableProps) {
     setPageIndex(1);
   }, [debouncedSearch, statusFilter, roleFilter, sortBy]);
 
-  // Fetch page from API
+  // The query whose rows are on screen; the server-rendered page counts as loaded.
+  const loadedKeyRef = React.useRef<string | null>(
+    initialPage ? DEFAULT_QUERY_KEY : null,
+  );
+  const abortRef = React.useRef<AbortController | null>(null);
+  React.useEffect(() => () => abortRef.current?.abort(), []);
+
+  // Fetch a page from the API. Newer requests cancel older ones so a slow response
+  // for a previous filter can never overwrite the current results.
   const fetchPage = React.useCallback(
     async (page: number) => {
+      const query: ListQuery = {
+        page,
+        search: debouncedSearch,
+        status: statusFilter,
+        role: roleFilter,
+        sortBy,
+      };
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
       setLoading(true);
       setFetchError(null);
       try {
@@ -213,26 +261,36 @@ export function UsersTable({ orgSlug }: UsersTableProps) {
           ...(roleFilter !== 'all' ? { role: roleFilter } : {}),
           ...(sortBy !== 'recently_active' ? { sortBy } : {}),
         });
-        const res = await fetch(`/api/admin/users/list?${params.toString()}`);
+        const res = await fetch(`/api/admin/users/list?${params.toString()}`, {
+          signal: controller.signal,
+        });
         const json = await res.json();
         if (!res.ok || !json.success) throw new Error(json.message ?? 'Failed to load');
         setRows(json.rows);
         setTotal(json.total);
         setPageCount(json.pageCount);
+        loadedKeyRef.current = queryKey(query);
       } catch (err) {
+        if (controller.signal.aborted) return;
         setFetchError(err instanceof Error ? err.message : 'Failed to load users');
       } finally {
-        setLoading(false);
+        if (abortRef.current === controller) setLoading(false);
       }
     },
     [orgSlug, debouncedSearch, statusFilter, roleFilter, sortBy],
   );
 
   React.useEffect(() => {
+    const key = queryKey({
+      page: pageIndex,
+      search: debouncedSearch,
+      status: statusFilter,
+      role: roleFilter,
+      sortBy,
+    });
+    if (key === loadedKeyRef.current) return;
     void fetchPage(pageIndex);
-  }, [fetchPage, pageIndex]);
-
-  const handleRefresh = () => void fetchPage(pageIndex);
+  }, [fetchPage, pageIndex, debouncedSearch, statusFilter, roleFilter, sortBy]);
 
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
 
@@ -474,7 +532,10 @@ export function UsersTable({ orgSlug }: UsersTableProps) {
                   </span>
                 )}
                 {relativeLastSeen && (
-                  <span className="inline-flex items-center gap-1 rounded-full border bg-background px-2 py-0.5 text-xs text-muted-foreground">
+                  <span
+                    suppressHydrationWarning
+                    className="inline-flex items-center gap-1 rounded-full border bg-background px-2 py-0.5 text-xs text-muted-foreground"
+                  >
                     <Clock3 className="h-3 w-3 shrink-0" aria-hidden />
                     {relativeLastSeen}
                   </span>
@@ -497,43 +558,48 @@ export function UsersTable({ orgSlug }: UsersTableProps) {
               >
                 <Pencil className="size-4" />
               </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-8 w-8 p-0"
-                aria-label={`Send message to ${displayName}`}
-                title="Send message"
-                onClick={() => handleStartDirectMessage(row)}
-                disabled={
-                  Boolean(rowActionLoading) || deletingId === row.id || !row.profileId
-                }
-              >
-                <MessageCircle className="size-4" />
-              </Button>
-              {row.status === 'invited' && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 w-8 p-0"
-                  aria-label={`Resend invite to ${displayName}`}
-                  title="Resend invite"
-                  onClick={() => handleRowInviteAction(row, 'invite')}
-                  disabled={Boolean(rowActionLoading) || deletingId === row.id}
-                >
-                  <MailPlus className="size-4" />
-                </Button>
-              )}
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-8 w-8 p-0"
-                aria-label={`Generate login link for ${displayName}`}
-                title="Generate login link"
-                onClick={() => handleRowInviteAction(row, 'link')}
-                disabled={Boolean(rowActionLoading) || deletingId === row.id}
-              >
-                <Link2 className="size-4" />
-              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-8 w-8 p-0"
+                    aria-label={`More actions for ${displayName}`}
+                    title="More actions"
+                    disabled={Boolean(rowActionLoading) || deletingId === row.id}
+                  >
+                    {rowActionLoading === row.id ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <MoreHorizontal className="size-4" />
+                    )}
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-52">
+                  <DropdownMenuItem
+                    disabled={!row.profileId}
+                    onSelect={() => handleStartDirectMessage(row)}
+                  >
+                    <MessageCircle className="size-4" />
+                    Send message
+                  </DropdownMenuItem>
+                  {row.status === 'invited' && (
+                    <DropdownMenuItem
+                      onSelect={() => void handleRowInviteAction(row, 'invite')}
+                    >
+                      <MailPlus className="size-4" />
+                      Resend invite
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onSelect={() => void handleRowInviteAction(row, 'link')}
+                  >
+                    <Link2 className="size-4" />
+                    Generate login link
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
               <Button
                 variant="destructive"
                 size="sm"
@@ -604,20 +670,37 @@ export function UsersTable({ orgSlug }: UsersTableProps) {
       <div className="rounded-xl border bg-card overflow-hidden">
         <div className="relative">
           {loading && (
-            <div className="absolute inset-0 rounded-xl bg-card/90 flex items-center justify-center z-10">
-              <Loader2 className="size-5 animate-spin text-muted-foreground" />
+            <div
+              role="status"
+              aria-label="Loading users"
+              className="absolute inset-x-0 top-0 z-10 h-0.5 overflow-hidden bg-primary/10"
+            >
+              <div className="h-full w-1/3 animate-pulse bg-primary" />
             </div>
           )}
           {/* Container header */}
           <div className="flex items-center justify-between px-6 py-4 border-b bg-muted/30">
             <h2 className="text-sm font-semibold">Members</h2>
           </div>
-          <div className="divide-y divide-border">
+          <div
+            aria-busy={loading}
+            className={`divide-y divide-border transition-opacity ${loading && rows.length ? 'pointer-events-none opacity-60' : ''}`}
+          >
             {fetchError ? (
               <div className="px-6 py-10 text-center text-sm text-destructive">
                 {fetchError}
               </div>
-            ) : !loading && rows.length === 0 ? (
+            ) : loading && rows.length === 0 ? (
+              Array.from({ length: 4 }, (_, i) => (
+                <div key={i} className="flex items-center gap-4 px-6 py-4">
+                  <div className="size-9 shrink-0 animate-pulse rounded-full bg-muted" />
+                  <div className="flex-1 space-y-2">
+                    <div className="h-3.5 w-40 animate-pulse rounded bg-muted" />
+                    <div className="h-3 w-56 animate-pulse rounded bg-muted" />
+                  </div>
+                </div>
+              ))
+            ) : rows.length === 0 ? (
               <div className="px-6 py-10 text-center text-sm text-muted-foreground">
                 No users found.
               </div>

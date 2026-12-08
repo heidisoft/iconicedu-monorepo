@@ -1,6 +1,6 @@
 /* @vitest-environment jsdom */
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 
 import { UsersTable } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/users-table';
@@ -97,9 +97,76 @@ describe('UsersTable', () => {
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
-    expect(fetchMock).toHaveBeenCalledWith('/api/admin/users/list?orgSlug=i&page=1');
+    expect(fetchMock).toHaveBeenCalledWith('/api/admin/users/list?orgSlug=i&page=1', {
+      signal: expect.any(AbortSignal),
+    });
     expect(
       fetchMock.mock.calls.some(([url]) => String(url).includes('profile-preview')),
     ).toBe(false);
+  });
+
+  it('renders the server-provided first page without fetching it again', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <UsersTable
+        orgSlug="i"
+        initialPage={{
+          rows: [
+            buildRow({
+              id: 'ssr-user',
+              displayName: 'SSR User',
+              updatedAt: '2026-01-01T00:00:00.000Z',
+            }),
+          ],
+          total: 1,
+          pageCount: 1,
+        }}
+      />,
+    );
+
+    expect(screen.getAllByText('SSR User').length).toBeGreaterThan(0);
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps edit and delete inline and moves other actions into a menu', async () => {
+    vi.stubGlobal('fetch', vi.fn());
+    render(
+      <UsersTable
+        orgSlug="i"
+        initialPage={{
+          rows: [
+            buildRow({
+              id: 'invited-user',
+              displayName: 'Invited User',
+              updatedAt: '2026-01-01T00:00:00.000Z',
+            }),
+          ].map((row) => ({ ...row, status: 'invited' })),
+          total: 1,
+          pageCount: 1,
+        }}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Edit Invited User' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Delete Invited User' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Send message to Invited User' }),
+    ).not.toBeInTheDocument();
+
+    const more = screen.getByRole('button', { name: 'More actions for Invited User' });
+    more.focus();
+    fireEvent.keyDown(more, { key: 'Enter' });
+    expect(
+      await screen.findByRole('menuitem', { name: 'Send message' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Resend invite' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('menuitem', { name: 'Generate login link' }),
+    ).toBeInTheDocument();
   });
 });

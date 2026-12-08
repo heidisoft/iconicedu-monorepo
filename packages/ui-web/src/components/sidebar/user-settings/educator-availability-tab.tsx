@@ -9,6 +9,7 @@ import { Input } from '@iconicedu/ui-web/ui/input';
 import { Slider } from '@iconicedu/ui-web/ui/slider';
 import { Label } from '@iconicedu/ui-web/ui/label';
 import { UserSettingsTabSection } from '@iconicedu/ui-web/components/sidebar/user-settings/components/user-settings-tab-section';
+import { ProfileFormActions } from './components/profile-form-actions';
 import { cn } from '@iconicedu/ui-web/lib/utils';
 import { AvailabilityScheduler } from '@iconicedu/ui-web/components/shared/availability-scheduler';
 import {
@@ -75,6 +76,8 @@ type EducatorAvailabilityTabProps = {
   initialAvailability?: EducatorAvailabilityVM['availability'];
   onSave?: (input: EducatorAvailabilityInput) => Promise<void> | void;
   isEducatorAvailabilityOnboarding?: boolean;
+  embedded?: boolean;
+  onCancel?: () => void;
 };
 
 export function EducatorAvailabilityTab({
@@ -83,6 +86,8 @@ export function EducatorAvailabilityTab({
   initialAvailability,
   onSave,
   isEducatorAvailabilityOnboarding = false,
+  embedded = false,
+  onCancel,
 }: EducatorAvailabilityTabProps) {
   const normalizeClassTypes = React.useCallback(
     (values?: EducatorAvailabilityVM['classTypes']): ClassTypeValue[] => {
@@ -220,7 +225,8 @@ export function EducatorAvailabilityTab({
   return (
     <div className="space-y-4">
       <UserSettingsTabSection
-        title="Teaching Preferences"
+        staticSection={embedded}
+        title={embedded ? 'Class types and weekly hours' : 'Teaching Preferences'}
         subtitle={classPreferencesSubtitle}
         icon={<SlidersHorizontal className="h-5 w-5" />}
         disabled={isTeachingPreferencesDisabled}
@@ -373,7 +379,8 @@ export function EducatorAvailabilityTab({
         </div>
       </UserSettingsTabSection>
       <UserSettingsTabSection
-        title="Teaching Availability"
+        staticSection={embedded}
+        title={embedded ? 'Weekly schedule' : 'Teaching Availability'}
         subtitle={availabilitySubtitle}
         icon={<CalendarDays className="h-5 w-5" />}
         defaultOpen={isEducatorAvailabilityOnboarding}
@@ -412,6 +419,15 @@ export function EducatorAvailabilityTab({
           </div>
         </div>
       </UserSettingsTabSection>
+      {embedded && (
+        <ProfileFormActions
+          onCancel={onCancel}
+          onSave={handleSave}
+          saving={isSaving}
+          saveDisabled={!onSave}
+          saveLabel="Save availability"
+        />
+      )}
     </div>
   );
 }

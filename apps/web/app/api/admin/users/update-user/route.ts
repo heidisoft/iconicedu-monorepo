@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { AccountRoleStatus, RoleKey } from '@iconicedu/shared-types';
+import { PROFILE_THEME_OPTIONS } from '@iconicedu/ui-web/components/sidebar/user-settings/constants';
 
 import { getFamilyInviteAdminClient } from '@iconicedu/web/lib/family/queries/invite.query';
 import { upsertUserRole } from '@iconicedu/web/lib/profile/queries/roles.query';
@@ -11,9 +12,69 @@ type UpdateUserRequestBody = {
   displayName?: string;
   firstName?: string;
   lastName?: string;
+  bio?: string;
+  timezone?: string;
+  countryName?: string;
+  countryCode?: string;
   primaryRole?: string;
   roleStatus?: string;
+  // contact (accounts)
+  phoneE164?: string | null;
+  whatsappE164?: string | null;
+  // preferences and address (profiles), matching the user's own settings tabs
+  locale?: string | null;
+  languagesSpoken?: string[];
+  themeKey?: string | null;
+  city?: string | null;
+  region?: string | null;
+  postalCode?: string | null;
 };
+
+const E164 = /^\+[1-9]\d{6,14}$/;
+const THEME_KEYS = new Set(PROFILE_THEME_OPTIONS.map(({ value }) => value));
+
+/** Optional nullable text: undefined = leave as is, '' or null = clear. */
+const optionalText = (value: unknown, max = 120): string | null | undefined => {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== 'string' || value.length > max) throw new Error('invalid');
+  return value.trim() || null;
+};
+
+/** Validates the contact, preference and address fields; returns column updates. */
+function parseExtendedFields(body: UpdateUserRequestBody) {
+  const phone = optionalText(body.phoneE164, 20);
+  const whatsapp = optionalText(body.whatsappE164, 20);
+  if ((phone && !E164.test(phone)) || (whatsapp && !E164.test(whatsapp)))
+    throw new Error('Phone numbers must be in international format, e.g. +14155550123');
+  const themeKey = optionalText(body.themeKey, 20);
+  if (themeKey && !THEME_KEYS.has(themeKey)) throw new Error('Unknown accent color');
+  const languages = body.languagesSpoken;
+  if (
+    languages !== undefined &&
+    (!Array.isArray(languages) ||
+      languages.length > 20 ||
+      languages.some(
+        (item) => typeof item !== 'string' || !item.trim() || item.length > 40,
+      ))
+  )
+    throw new Error('Invalid languages');
+  const drop = <T extends Record<string, unknown>>(row: T) =>
+    Object.fromEntries(Object.entries(row).filter(([, v]) => v !== undefined));
+  return {
+    account: drop({ phone_e164: phone, whatsapp_e164: whatsapp }),
+    profile: drop({
+      locale: optionalText(body.locale, 35),
+      languages_spoken: languages
+        ? [...new Set(languages.map((l) => l.trim()))]
+        : undefined,
+      ui_theme_key: themeKey,
+      city: optionalText(body.city),
+      region: optionalText(body.region),
+      postal_code: optionalText(body.postalCode, 20),
+    }),
+  };
+}
 
 const normalizeNullableField = (value?: string) => {
   const trimmed = value?.trim() ?? '';
@@ -61,12 +122,31 @@ export async function POST(request: Request) {
   const normalizedDisplayName = normalizeNullableField(body.displayName);
   const normalizedFirstName = normalizeNullableField(body.firstName);
   const normalizedLastName = normalizeNullableField(body.lastName);
+  const normalizedBio = normalizeNullableField(body.bio);
+  const normalizedTimezone = normalizeNullableField(body.timezone);
+  const normalizedCountryName = normalizeNullableField(body.countryName);
   const normalizedPrimaryRole = normalizePrimaryRole(body.primaryRole);
   const normalizedRoleStatus = normalizeRoleStatus(body.roleStatus);
 
   if (!accountId) {
     return NextResponse.json(
       { success: false, message: 'accountId is required' },
+      { status: 400 },
+    );
+  }
+
+  let extended: ReturnType<typeof parseExtendedFields>;
+  try {
+    extended = parseExtendedFields(body);
+  } catch (error) {
+    return NextResponse.json(
+      {
+        success: false,
+        message:
+          error instanceof Error && error.message !== 'invalid'
+            ? error.message
+            : 'Invalid profile details',
+      },
       { status: 400 },
     );
   }
@@ -81,7 +161,7 @@ export async function POST(request: Request) {
   const adminClient = getFamilyInviteAdminClient();
   const { data: account, error: accountError } = await adminClient
     .from('accounts')
-    .select('id, org_id, auth_user_id, email')
+    .select('id, org_id, auth_user_id, email, phone_e164, whatsapp_e164')
     .eq('id', accountId)
     .is('deleted_at', null)
     .limit(1)
@@ -90,6 +170,8 @@ export async function POST(request: Request) {
       org_id: string;
       auth_user_id?: string | null;
       email?: string | null;
+      phone_e164?: string | null;
+      whatsapp_e164?: string | null;
     }>();
 
   if (accountError) {
@@ -144,6 +226,16 @@ export async function POST(request: Request) {
       email: normalizedEmail,
       primary_role: normalizedPrimaryRole,
       role_status: normalizedRoleStatus,
+      ...extended.account,
+      // A changed number has not been verified by the user.
+      ...('phone_e164' in extended.account &&
+      extended.account.phone_e164 !== (account.phone_e164 ?? null)
+        ? { phone_verified: false, phone_verified_at: null }
+        : {}),
+      ...('whatsapp_e164' in extended.account &&
+      extended.account.whatsapp_e164 !== (account.whatsapp_e164 ?? null)
+        ? { whatsapp_verified: false, whatsapp_verified_at: null }
+        : {}),
     })
     .eq('id', account.id)
     .eq('org_id', account.org_id);
@@ -174,6 +266,15 @@ export async function POST(request: Request) {
       display_name: normalizedDisplayName,
       first_name: normalizedFirstName,
       last_name: normalizedLastName,
+      ...(body.bio !== undefined ? { bio: normalizedBio } : {}),
+      ...(body.timezone !== undefined ? { timezone: normalizedTimezone } : {}),
+      ...(body.countryName !== undefined ? { country_name: normalizedCountryName } : {}),
+      ...(typeof body.countryCode === 'string'
+        ? {
+            country_code: normalizeNullableField(body.countryCode)?.toUpperCase() ?? null,
+          }
+        : {}),
+      ...extended.profile,
     })
     .eq('account_id', account.id)
     .eq('org_id', account.org_id)

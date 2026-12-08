@@ -1,14 +1,12 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ArrowLeft, Pencil } from 'lucide-react';
+import { ArrowLeft, Clock, Mail, MapPin } from 'lucide-react';
 import { Button, Badge } from '@iconicedu/ui-web';
+import { cn } from '@iconicedu/ui-web/lib/utils';
 
 import { getDashboardAccountContext } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
 import { getAdminUserProfilePreview } from '@iconicedu/web/lib/admin/user-profile-preview';
-import { getChildProfile } from '@iconicedu/web/lib/profile/queries/child.query';
-import { getEducatorProfile } from '@iconicedu/web/lib/profile/queries/educator.query';
-import { getStaffProfile } from '@iconicedu/web/lib/profile/queries/staff.query';
 import { createSupabaseServiceClient } from '@iconicedu/web/lib/supabase/service';
 import { UserEditForm } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/[accountId]/user-edit-form';
 import type { UserEditInitialData } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/[accountId]/user-edit-form';
@@ -16,12 +14,44 @@ import { AdminPageShell } from '@iconicedu/web/components/admin/admin-page-layou
 
 export const metadata: Metadata = { title: 'Admin · Edit User' };
 
+const KIND_LABEL: Record<string, string> = {
+  educator: 'Tutor',
+  guardian: 'Parent',
+  child: 'Student',
+  staff: 'Staff',
+  system: 'System',
+};
+
+const STATUS_BADGE: Record<string, { label: string; className: string }> = {
+  active: {
+    label: 'Approved',
+    className: 'border-success/30 bg-success/10 text-success',
+  },
+  pending: {
+    label: 'Pending review',
+    className: 'border-warning/30 bg-warning/10 text-warning',
+  },
+  blocked: {
+    label: 'Blocked',
+    className: 'border-destructive/30 bg-destructive/10 text-destructive',
+  },
+  unassigned: { label: 'Unassigned', className: 'text-muted-foreground' },
+};
+
+function initials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  return ((parts[0]?.[0] ?? '') + (parts[1]?.[0] ?? '')).toUpperCase() || '?';
+}
+
 export default async function EditUserPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ orgSlug: string; accountId: string }>;
+  searchParams: Promise<{ tab?: string | string[] }>;
 }) {
   const { orgSlug, accountId } = await params;
+  const { tab } = await searchParams;
   const { account: dashboardAccount } = await getDashboardAccountContext(orgSlug);
 
   const preview = await getAdminUserProfilePreview(accountId, {
@@ -48,17 +78,9 @@ export default async function EditUserPage({
       email: string | null;
     }>();
 
-  const [childExt, educatorExt, staffExt] = await Promise.all([
-    kind === 'child' && profileId
-      ? getChildProfile(supabase, profileId).then((r) => r.data)
-      : Promise.resolve(null),
-    kind === 'educator' && profileId
-      ? getEducatorProfile(supabase, profileId).then((r) => r.data)
-      : Promise.resolve(null),
-    kind === 'staff' && profileId
-      ? getStaffProfile(supabase, profileId).then((r) => r.data)
-      : Promise.resolve(null),
-  ]);
+  const childExt = profile?.kind === 'child' ? profile : null;
+  const educatorExt = profile?.kind === 'educator' ? profile : null;
+  const staffExt = profile?.kind === 'staff' ? profile : null;
 
   const accountEmail = rawAccount?.email ?? account.contacts.email ?? '';
   const displayName = profile?.profile.displayName ?? (accountEmail || 'Unknown User');
@@ -77,23 +99,46 @@ export default async function EditUserPage({
     roleStatus: rawAccount?.role_status ?? 'unassigned',
     timezone: profile?.prefs.timezone ?? '',
     countryName: profile?.location?.countryName ?? '',
+    // contact, preferences and address — same fields as the user's own settings
+    phoneE164: account.contacts.phoneE164 ?? '',
+    whatsappE164: account.contacts.whatsappE164 ?? '',
+    locale: profile?.prefs.locale ?? '',
+    languagesSpoken: profile?.prefs.languagesSpoken ?? [],
+    themeKey: profile?.ui?.themeKey ?? '',
+    city: profile?.location?.city ?? '',
+    region: profile?.location?.region ?? '',
+    postalCode: profile?.location?.postalCode ?? '',
     // child-specific
-    birthYear: childExt?.birth_year ?? null,
-    schoolName: childExt?.school_name ?? '',
-    schoolYear: childExt?.school_year ?? '',
+    birthYear: childExt?.birthYear ?? null,
+    schoolName: childExt?.schoolName ?? '',
+    schoolYear: childExt?.schoolYear ?? '',
+    gradeLevel: childExt?.gradeLevel ?? '',
+    countryCode: profile?.location?.countryCode ?? '',
     interests: childExt?.interests ?? [],
     strengths: childExt?.strengths ?? [],
-    learningPreferences: childExt?.learning_preferences ?? [],
-    confidenceLevel: childExt?.confidence_level ?? '',
+    learningPreferences: childExt?.learningPreferences ?? [],
+    motivationStyles: childExt?.motivationStyles ?? [],
+    communicationStyles: childExt?.communicationStyles ?? [],
+    confidenceLevel: childExt?.confidenceLevel ?? '',
     // guardian info for child rows
     guardianNames: profile?.kind === 'child' ? (profile.guardianNames ?? []) : [],
     // educator-specific
-    headline: educatorExt?.headline ?? '',
-    education: educatorExt?.education ?? '',
-    experienceYears: educatorExt?.experience_years ?? null,
+    tutorProfile: educatorExt && {
+      ids: educatorExt.ids,
+      location: educatorExt.location,
+      headline: educatorExt.headline,
+      subjects: educatorExt.subjects,
+      gradesSupported: educatorExt.gradesSupported,
+      featuredVideoIntroUrl: educatorExt.featuredVideoIntroUrl,
+      education: educatorExt.education,
+      experienceYears: educatorExt.experienceYears,
+      certifications: educatorExt.certifications,
+      ageGroupsComfortableWith: educatorExt.ageGroupsComfortableWith,
+      curriculumTags: educatorExt.curriculumTags,
+      availability: educatorExt.availability,
+    },
     // staff-specific
-    jobTitle: staffExt?.job_title ?? '',
-    department: staffExt?.department ?? '',
+    staffProfile: staffExt,
     // guardian: linked children
     linkedChildNames:
       profile?.kind === 'guardian'
@@ -101,9 +146,16 @@ export default async function EditUserPage({
         : [],
   };
 
+  const status = STATUS_BADGE[initialData.roleStatus] ?? STATUS_BADGE.unassigned;
+  const facts = [
+    { icon: Mail, label: 'Email', value: accountEmail },
+    { icon: MapPin, label: 'Country', value: initialData.countryName },
+    { icon: Clock, label: 'Timezone', value: initialData.timezone },
+  ].filter((fact) => fact.value);
+
   return (
-    <AdminPageShell title="Edit User" className="max-w-3xl">
-      <div className="flex flex-col gap-4">
+    <AdminPageShell title="Edit User" className="max-w-6xl">
+      <div className="flex flex-col gap-3">
         <Button
           asChild
           variant="ghost"
@@ -114,23 +166,47 @@ export default async function EditUserPage({
             <ArrowLeft className="mr-1.5 h-3.5 w-3.5" /> Users
           </Link>
         </Button>
-        <div>
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <h1 className="text-2xl font-semibold tracking-tight">{displayName}</h1>
-            <Badge variant="secondary" className="gap-1 shrink-0">
-              <Pencil className="h-3 w-3" /> Editing
-            </Badge>
-            {kind && (
-              <Badge variant="outline" className="shrink-0 capitalize">
-                {kind}
+        <header className="flex min-w-0 items-start gap-4 rounded-2xl border border-border/60 bg-card/70 p-4 sm:p-5 dark:border-white/10">
+          <span
+            aria-hidden
+            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary/10 text-base font-semibold text-primary sm:h-14 sm:w-14 sm:text-lg"
+          >
+            {initials(displayName)}
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="truncate text-xl font-semibold tracking-tight sm:text-2xl">
+                {displayName}
+              </h1>
+              {kind && (
+                <Badge variant="outline" className="shrink-0">
+                  {KIND_LABEL[kind] ?? kind}
+                </Badge>
+              )}
+              <Badge variant="outline" className={cn('shrink-0', status.className)}>
+                {status.label}
               </Badge>
-            )}
+            </div>
+            <dl className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted-foreground">
+              {facts.map(({ icon: Icon, label, value }) => (
+                <div key={label} className="flex min-w-0 items-center gap-1.5">
+                  <dt>
+                    <Icon className="h-3.5 w-3.5" aria-hidden />
+                    <span className="sr-only">{label}</span>
+                  </dt>
+                  <dd className="truncate">{value}</dd>
+                </div>
+              ))}
+            </dl>
           </div>
-          <p className="text-sm text-muted-foreground mt-1">{accountEmail}</p>
-        </div>
+        </header>
       </div>
 
-      <UserEditForm orgSlug={orgSlug} initialData={initialData} />
+      <UserEditForm
+        orgSlug={orgSlug}
+        initialData={initialData}
+        initialTab={typeof tab === 'string' ? tab : undefined}
+      />
     </AdminPageShell>
   );
 }

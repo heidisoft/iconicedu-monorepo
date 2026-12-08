@@ -74,12 +74,6 @@
       "profiles"
     ],
     "apps/web/app/api/admin/users/invite-row/route.ts": ["accounts"],
-    "apps/web/app/api/admin/users/update-profile-ext/route.ts": [
-      "child_profiles",
-      "educator_profiles",
-      "profiles",
-      "staff_profiles"
-    ],
     "apps/web/app/api/admin/users/update-user/route.ts": ["accounts", "profiles"],
     "apps/web/app/api/messages/channel-files/route.ts": ["messages"],
     "apps/web/app/api/messages/file-download/route.ts": ["channel_members"],
