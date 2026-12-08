@@ -75,7 +75,7 @@ function scheduleRestart() {
   clearTimeout(restartTimer);
   restartTimer = setTimeout(() => {
     spawnApp();
-  }, 75);
+  }, 300);
 }
 
 const compiler = spawnCompiler();
@@ -83,13 +83,19 @@ const compiler = spawnCompiler();
 await waitForEntryFile();
 spawnApp();
 
-const watcher = watch(path.dirname(entryFile), (eventType, filename) => {
-  if (!filename || eventType !== 'change' || filename !== 'main.js') {
-    return;
-  }
+// Restart when any compiled module changes, not only main.js: incremental
+// builds leave main.js untouched when a new module or route is added elsewhere.
+const watcher = watch(
+  path.join(cwd, 'dist'),
+  { recursive: true },
+  (_eventType, filename) => {
+    if (!filename || !filename.endsWith('.js')) {
+      return;
+    }
 
-  scheduleRestart();
-});
+    scheduleRestart();
+  },
+);
 
 function shutdown(signal) {
   shuttingDown = true;
