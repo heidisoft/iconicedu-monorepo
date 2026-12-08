@@ -25,6 +25,7 @@ import {
   STRENGTH_OPTIONS,
   LEARNING_PREFERENCES_OPTIONS,
   getProfileCountryOptions,
+  getProfileStateOptions,
   Input,
   Label,
   ProfileSaveBar,
@@ -627,6 +628,13 @@ export function UserEditForm({
       initialData.countryCode,
   );
   const gradeOptions = optionsForCountry(gradeCountry);
+  const countryIsoCode =
+    countries.find(({ name }) => name === values.countryName)?.isoCode ??
+    (values.countryName === initialData.countryName ? initialData.countryCode : null);
+  const stateOptions = React.useMemo(
+    () => getProfileStateOptions(countryIsoCode),
+    [countryIsoCode],
+  );
 
   // Warn before leaving with unsaved changes.
   React.useEffect(() => {
@@ -1068,7 +1076,7 @@ export function UserEditForm({
                               aria-hidden
                               className={cn(
                                 `theme-${value}`,
-                                'h-3 w-3 shrink-0 rounded-full bg-primary',
+                                'theme-swatch h-3.5 w-3.5 shrink-0 rounded-full',
                               )}
                             />
                             {label}
@@ -1100,17 +1108,39 @@ export function UserEditForm({
                   <ProfileSelect
                     id="edit-country"
                     value={values.countryName}
-                    onChange={set('countryName')}
+                    onChange={(countryName) => {
+                      const nextStates = getProfileStateOptions(
+                        countries.find(({ name }) => name === countryName)?.isoCode,
+                      );
+                      setValues((prev) => ({
+                        ...prev,
+                        countryName,
+                        // A state from the previous country no longer applies.
+                        region:
+                          nextStates.length && !nextStates.includes(prev.region)
+                            ? ''
+                            : prev.region,
+                      }));
+                    }}
                     options={countryOptions}
                   />
                 </Field>
                 <Field id="edit-region" label="State / region">
-                  <Input
-                    id="edit-region"
-                    value={values.region}
-                    onChange={(e) => set('region')(e.target.value)}
-                    placeholder="e.g. California"
-                  />
+                  {stateOptions.length ? (
+                    <ProfileSelect
+                      id="edit-region"
+                      value={values.region}
+                      onChange={set('region')}
+                      options={stateOptions}
+                    />
+                  ) : (
+                    <Input
+                      id="edit-region"
+                      value={values.region}
+                      onChange={(e) => set('region')(e.target.value)}
+                      placeholder="State or region"
+                    />
+                  )}
                 </Field>
                 <Field id="edit-city" label="City">
                   <Input
