@@ -172,3 +172,125 @@ describe('parseAdminProfileDetails', () => {
     expect(() => parseAdminProfileDetails(body)).toThrow(BadRequestException);
   });
 });
+
+describe('AdminUsersService.getFamily', () => {
+  const service = new AdminUsersService();
+  const CHILD = '00000000-0000-4000-8000-0000000000c1';
+  const GUARDIAN = '00000000-0000-4000-8000-0000000000a1';
+  const SECOND_GUARDIAN = '00000000-0000-4000-8000-0000000000a2';
+
+  function familySupabase(tables: Record<string, unknown[]>) {
+    const filters: Record<string, unknown[][]> = {};
+    const from = (table: string) => {
+      filters[table] = [];
+      const chain: Record<string, unknown> = {
+        then: (resolve: (value: unknown) => unknown) =>
+          resolve({ data: tables[table] ?? [], error: null }),
+      };
+      for (const op of ['select', 'eq', 'is', 'in', 'or', 'returns']) {
+        chain[op] = (...args: unknown[]) => {
+          if (op !== 'select' && op !== 'returns') filters[table].push([op, ...args]);
+          return chain;
+        };
+      }
+      return chain;
+    };
+    return { client: { from }, filters };
+  }
+
+  beforeEach(() => {
+    jest.resetAllMocks();
+    jest.mocked(requireAdminAccount).mockResolvedValue({ accountId: 'admin-account' });
+  });
+
+  it('lists a student’s guardians with names and emails, sorted by name', async () => {
+    const { client, filters } = familySupabase({
+      family_links: [
+        {
+          guardian_account_id: SECOND_GUARDIAN,
+          child_account_id: CHILD,
+          relation: 'parent',
+        },
+        { guardian_account_id: GUARDIAN, child_account_id: CHILD, relation: 'guardian' },
+      ],
+      profiles: [
+        { id: 'p-a1', account_id: GUARDIAN, display_name: 'Alex Parent' },
+        { id: 'p-a2', account_id: SECOND_GUARDIAN, display_name: 'Zoe Parent' },
+      ],
+      accounts: [
+        { id: GUARDIAN, email: 'alex@example.com' },
+        { id: SECOND_GUARDIAN, email: 'zoe@example.com' },
+      ],
+    });
+    jest.mocked(createSupabaseServiceClient).mockReturnValue(client as never);
+
+    const family = await service.getFamily('auth-user', ORG, CHILD);
+
+    expect(requireAdminAccount).toHaveBeenCalledWith('auth-user', ORG);
+    expect(filters.family_links).toEqual(
+      expect.arrayContaining([
+        ['eq', 'org_id', ORG],
+        ['is', 'deleted_at', null],
+        ['or', `guardian_account_id.eq.${CHILD},child_account_id.eq.${CHILD}`],
+      ]),
+    );
+    expect(family.children).toEqual([]);
+    expect(family.guardians).toEqual([
+      {
+        accountId: GUARDIAN,
+        profileId: 'p-a1',
+        displayName: 'Alex Parent',
+        email: 'alex@example.com',
+        relation: 'guardian',
+      },
+      {
+        accountId: SECOND_GUARDIAN,
+        profileId: 'p-a2',
+        displayName: 'Zoe Parent',
+        email: 'zoe@example.com',
+        relation: 'parent',
+      },
+    ]);
+  });
+
+  it('lists a guardian’s children and skips accounts that no longer exist', async () => {
+    const { client } = familySupabase({
+      family_links: [
+        { guardian_account_id: GUARDIAN, child_account_id: CHILD, relation: 'guardian' },
+        {
+          guardian_account_id: GUARDIAN,
+          child_account_id: 'deleted-child',
+          relation: 'guardian',
+        },
+      ],
+      profiles: [{ id: 'p-c1', account_id: CHILD, display_name: null }],
+      accounts: [{ id: CHILD, email: 'kid@example.com' }],
+    });
+    jest.mocked(createSupabaseServiceClient).mockReturnValue(client as never);
+
+    const family = await service.getFamily('auth-user', ORG, GUARDIAN);
+
+    expect(family.guardians).toEqual([]);
+    expect(family.children).toEqual([
+      expect.objectContaining({ accountId: CHILD, displayName: 'kid@example.com' }),
+    ]);
+  });
+
+  it('returns empty lists without loading members when there are no links', async () => {
+    const { client, filters } = familySupabase({ family_links: [] });
+    jest.mocked(createSupabaseServiceClient).mockReturnValue(client as never);
+
+    await expect(service.getFamily('auth-user', ORG, CHILD)).resolves.toEqual({
+      guardians: [],
+      children: [],
+    });
+    expect(filters.profiles).toBeUndefined();
+  });
+
+  it('refuses callers who are not org admins', async () => {
+    jest.mocked(requireAdminAccount).mockRejectedValue(new ForbiddenException());
+    await expect(service.getFamily('auth-user', ORG, CHILD)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+  });
+});

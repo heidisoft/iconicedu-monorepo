@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Get,
   Param,
   ParseUUIDPipe,
   Put,
@@ -16,6 +17,16 @@ import { AdminUsersService } from './admin-users.service';
 @UseGuards(AuthGuard)
 export class AdminUsersController {
   constructor(private readonly adminUsers: AdminUsersService) {}
+
+  /** Parents/guardians and children linked to an account, for the admin Family tab. */
+  @Get('accounts/:accountId/family')
+  getFamily(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('accountId', ParseUUIDPipe) accountId: string,
+  ) {
+    return this.adminUsers.getFamily(req.user.id, orgId, accountId);
+  }
 
   /** Admin edit of a user's role-specific profile sections (student, tutor, staff). */
   @Put('profiles/:profileId/details')

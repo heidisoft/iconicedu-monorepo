@@ -54,8 +54,7 @@ const initialData: UserEditInitialData = {
   strengths: [],
   learningPreferences: [],
   confidenceLevel: '',
-  guardianNames: [],
-  linkedChildNames: [],
+  familyMembers: [],
 };
 
 describe('UserEditForm', () => {
@@ -112,7 +111,15 @@ describe('UserEditForm', () => {
           kind: 'child',
           schoolName: 'Example School',
           schoolYear: '2025–2026',
-          guardianNames: ['Example Guardian'],
+          familyMembers: [
+            {
+              accountId: 'guardian-1',
+              profileId: 'guardian-profile-1',
+              displayName: 'Example Guardian',
+              email: 'guardian@example.com',
+              relation: 'guardian',
+            },
+          ],
           motivationStyles: ['Goal-oriented'],
           communicationStyles: ['Direct'],
         }}
@@ -141,7 +148,27 @@ describe('UserEditForm', () => {
     expect(screen.getByLabelText('School name')).toHaveValue('Draft School');
     expect(screen.getByRole('combobox', { name: 'Birth year' })).toBeInTheDocument();
     openTab('Family');
-    expect(screen.getByText('Example Guardian')).toBeInTheDocument();
+    const guardianLink = screen.getByRole('link', { name: /Example Guardian/ });
+    expect(guardianLink).toHaveAttribute('href', '/i/admin/users/guardian-1');
+    expect(guardianLink).toHaveTextContent('guardian@example.com');
+  });
+
+  it.each([
+    { familyMembers: [], message: 'No linked children.' },
+    {
+      familyMembers: null,
+      message: 'Family links could not be loaded. Refresh the page to try again.',
+    },
+  ])('explains an empty or unavailable family list', ({ familyMembers, message }) => {
+    render(
+      <UserEditForm
+        orgSlug="i"
+        initialData={{ ...initialData, kind: 'guardian', familyMembers }}
+        initialTab="family"
+      />,
+    );
+    expect(screen.getByText(message)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Manage family links' })).toBeVisible();
   });
 
   it('groups and displays common fields', () => {

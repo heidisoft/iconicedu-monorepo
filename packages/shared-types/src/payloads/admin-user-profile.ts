@@ -54,3 +54,19 @@ export type AdminProfileDetailsInput =
   | AdminStaffDetailsInput;
 
 export type AdminProfileDetailsResponse = { success: true };
+
+/** A parent/guardian or child linked to the account an admin is viewing. */
+export type AdminFamilyMemberVM = {
+  accountId: string;
+  profileId: string | null;
+  displayName: string;
+  email: string | null;
+  /** Relation recorded on the family link, e.g. "guardian" or "parent". */
+  relation: string;
+};
+
+/** `GET /admin/users/:orgId/accounts/:accountId/family` */
+export type AdminUserFamilyResponse = {
+  guardians: AdminFamilyMemberVM[];
+  children: AdminFamilyMemberVM[];
+};
