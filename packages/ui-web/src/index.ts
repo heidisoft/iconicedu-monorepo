@@ -5,6 +5,10 @@ export {
 } from '@iconicedu/ui-web/components/sidebar/user-settings/educator-profile-tab';
 export { EducatorAvailabilityTab } from '@iconicedu/ui-web/components/sidebar/user-settings/educator-availability-tab';
 export { StaffProfileTab } from '@iconicedu/ui-web/components/sidebar/user-settings/staff-profile-tab';
+export {
+  ProfileSaveBar,
+  useProfileDraft,
+} from '@iconicedu/ui-web/components/sidebar/user-settings/components/profile-save-bar';
 export * from '@iconicedu/ui-web/components/sidebar/user-settings/profile-country-options';
 export {
   BIRTH_YEAR_OPTIONS,
