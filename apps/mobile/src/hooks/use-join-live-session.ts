@@ -1,5 +1,9 @@
 import { useMutation } from '@tanstack/react-query';
 import { apiPost } from '@/lib/api/http-client';
+import {
+  explainJoinPaymentNeeded,
+  paymentNeededCoverage,
+} from '@/lib/billing/join-payment-needed';
 import { useAccount } from './use-account';
 import { useProfile } from './use-profile';
 
@@ -28,6 +32,12 @@ export function useJoinLiveSession() {
         orgId,
         profileId,
       });
+    },
+    // A lesson that must be paid first is explained once here; callers then
+    // skip their static-link fallback (isJoinPaymentNeeded).
+    onError: (error) => {
+      const coverage = paymentNeededCoverage(error);
+      if (coverage) explainJoinPaymentNeeded(coverage);
     },
   });
 }

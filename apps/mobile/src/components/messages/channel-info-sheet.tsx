@@ -48,6 +48,11 @@ import {
 import { useAccount } from '@/hooks/use-account';
 import { useProfile } from '@/hooks/use-profile';
 import { useJoinLiveSession } from '@/hooks/use-join-live-session';
+import { paymentNeededCoverage } from '@/lib/billing/join-payment-needed';
+import {
+  ClassroomBillingRow,
+  type ClassroomBillingTarget,
+} from '@/components/billing/classroom-billing-row';
 import {
   isExternalJoinHref,
   resolveExternalJoinProviderLabel,
@@ -1284,6 +1289,15 @@ export function ChannelInfoSheet({
   const joinTransitionTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
+  // TASK-022: Billing opens once the sheet has finished dismissing; pushing in
+  // the same tick as closing this router-backed sheet would pop the new screen.
+  const pendingBillingRef = React.useRef<ClassroomBillingTarget | null>(null);
+  const openBillingAfterDismiss = useCallback(() => {
+    const target = pendingBillingRef.current;
+    if (!target) return;
+    pendingBillingRef.current = null;
+    router.push({ pathname: '/(app)/billing', params: target } as never);
+  }, [router]);
 
   const enableNotificationConversationControls = useMobileFeatureFlag(
     mobileFeatureFlagKeys.enableNotificationConversationControls,
@@ -1354,7 +1368,12 @@ export function ChannelInfoSheet({
             joinHref = result.joinPath;
             providerHint = result.provider;
             passcode = result.passcode;
-          } catch {
+          } catch (error) {
+            // Payment needed: already explained; don't bypass it with the static link.
+            if (paymentNeededCoverage(error)) {
+              setIsJoining(false);
+              return;
+            }
             joinHref = null;
           }
         }
@@ -1606,7 +1625,12 @@ export function ChannelInfoSheet({
     <>
       {/* Channels/classrooms open at the medium detent (drag up for more); a DM is
           a short profile-style card, so it fits its content. */}
-      <NativeSheet visible={visible} onClose={onClose} expandable={!isDm}>
+      <NativeSheet
+        visible={visible}
+        onClose={onClose}
+        onDidDismiss={openBillingAfterDismiss}
+        expandable={!isDm}
+      >
         {isDm ? (
           /* ── DM: the other person, profile-style ── */
           <ScrollView
@@ -1715,6 +1739,18 @@ export function ChannelInfoSheet({
               colors={colors}
               s={s}
             />
+
+            {kind === 'space' && !!channelId && !!orgId && (
+              <ClassroomBillingRow
+                orgId={orgId}
+                channelId={channelId}
+                colors={colors}
+                onOpen={(target) => {
+                  pendingBillingRef.current = target;
+                  onClose();
+                }}
+              />
+            )}
 
             {/* Per-conversation notification controls */}
             {showNotificationControls && (

@@ -1,0 +1,74 @@
+import type {
+  DayAvailability,
+  PendingTutorRateVM,
+  TutorAwayPeriodInput,
+  TutorAwayPeriodVM,
+  TutorAwayPeriodsVM,
+  TutorAwayPreviewVM,
+  TutorCalendarVM,
+  TutorPricingWithBoundsVM,
+} from '@iconicedu/shared-types';
+
+type ApiClient = {
+  get<T>(path: string, params?: Record<string, string | undefined>): Promise<T>;
+  post<T>(path: string, body: unknown): Promise<T>;
+  put<T>(path: string, body?: unknown): Promise<T>;
+  delete<T>(path: string, body?: unknown): Promise<T>;
+};
+
+const tutorBase = (orgId: string) => `/booking/${encodeURIComponent(orgId)}/tutor`;
+const pricingBase = (orgId: string) => `/billing/${encodeURIComponent(orgId)}/pricing`;
+
+/** Typed calls for the signed-in tutor's calendar, away times and rates (TASK-029/037/038). */
+export function tutorBookingApi(api: ApiClient, orgId: string) {
+  return {
+    calendar: (weekStart?: string) =>
+      api.get<TutorCalendarVM>(`${tutorBase(orgId)}/calendar`, { weekStart }),
+    saveAvailability: (availability: DayAvailability) =>
+      api.put<{ availability: DayAvailability }>(`${tutorBase(orgId)}/availability`, {
+        availability,
+      }),
+    listAway: () => api.get<TutorAwayPeriodsVM>(`${tutorBase(orgId)}/away-periods`),
+    previewAway: (input: TutorAwayPeriodInput) =>
+      api.post<TutorAwayPreviewVM>(`${tutorBase(orgId)}/away-periods/preview`, input),
+    createAway: (input: TutorAwayPeriodInput) =>
+      api.post<TutorAwayPeriodVM>(`${tutorBase(orgId)}/away-periods`, input),
+    updateAway: (id: string, input: TutorAwayPeriodInput) =>
+      api.put<TutorAwayPeriodVM>(
+        `${tutorBase(orgId)}/away-periods/${encodeURIComponent(id)}`,
+        input,
+      ),
+    removeAway: (id: string) =>
+      api.delete<{ id: string; removed: boolean }>(
+        `${tutorBase(orgId)}/away-periods/${encodeURIComponent(id)}`,
+      ),
+    rates: (asOf: string) =>
+      api.get<TutorPricingWithBoundsVM>(`${pricingBase(orgId)}/tutor-rates/self`, {
+        asOf,
+      }),
+    submitRate: (input: {
+      subjectId: string;
+      currency: string;
+      amount: number;
+      effectiveFrom: string;
+      reason: string;
+    }) => api.post<{ id: string }>(`${pricingBase(orgId)}/tutor-rates/self`, input),
+  };
+}
+
+export type TutorBookingApi = ReturnType<typeof tutorBookingApi>;
+
+/** Staff review of tutor rates awaiting approval. */
+export function tutorRateApprovalsApi(api: ApiClient, orgId: string) {
+  return {
+    listPending: () =>
+      api.get<PendingTutorRateVM[]>(`${pricingBase(orgId)}/tutor-rates/pending`),
+    approve: (settingId: string, reason: string) =>
+      api.post<{ status: string }>(
+        `${pricingBase(orgId)}/tutor-rates/${encodeURIComponent(settingId)}/approve`,
+        { reason },
+      ),
+  };
+}
+
+export type TutorRateApprovalsApi = ReturnType<typeof tutorRateApprovalsApi>;

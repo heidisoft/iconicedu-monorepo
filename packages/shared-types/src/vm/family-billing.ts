@@ -1,0 +1,378 @@
+import type { BillingDocumentIssuerVM } from './billing-settings';
+/**
+ * Family billing contracts (TASK-009, TASK-011, TASK-013, TASK-020):
+ * monthly top-ups and bills, what a family owes, family payments, and the
+ * saved card used for autopay. Amounts are integer minor units.
+ */
+import type { TutoringPaymentOption } from './tutoring-booking';
+
+export type BillingDocumentKind =
+  | 'credit_top_up'
+  | 'catch_up_top_up'
+  | 'lessons_bill'
+  | 'credit_note';
+
+export type BillingDocumentStatus = 'draft' | 'issued' | 'paid' | 'void';
+
+export interface BillingDocumentVM {
+  id: string;
+  kind: BillingDocumentKind;
+  status: BillingDocumentStatus;
+  /** Gapless per organization; null for a draft. */
+  number: number | null;
+  currency: string;
+  familyId: string;
+  familyName: string | null;
+  /** YYYY-MM */
+  periodMonth: string;
+  /** YYYY-MM-DD */
+  dueDate: string | null;
+  subtotalMinor: number;
+  creditAppliedMinor: number;
+  totalDueMinor: number;
+  outstandingMinor: number;
+  issuedAt: string | null;
+}
+
+export interface BillingDocumentLineVM {
+  id: string;
+  kind: 'lessons_credit' | 'lesson' | 'adjustment';
+  description: string;
+  lessonCount: number;
+  amountMinor: number;
+}
+
+export interface BillingDocumentDetailVM extends BillingDocumentVM {
+  lines: Array<BillingDocumentLineVM & { taxMinor?: number }>;
+  /** Tax within the document's amounts (REQ-017); 0 when no tax applies. */
+  taxMinor?: number;
+  /** The organization's tax rate on the document's date, or null for no tax. */
+  tax?: { label: string; basisPoints: number; inclusive: boolean } | null;
+  /** Legal name, address, tax ID and branding on the document's date (REQ-013). */
+  issuer?: BillingDocumentIssuerVM | null;
+}
+
+export interface BillingDocumentsVM {
+  documents: BillingDocumentVM[];
+}
+
+/** Something a family can pay now. Owed lessons are always paid first (REQ-026). */
+export interface FamilyOpenItemVM {
+  kind: 'document' | 'owed_lesson';
+  id: string;
+  outstandingMinor: number;
+  dueDate: string;
+  description: string;
+}
+
+export interface FamilyPaymentQuoteVM {
+  currency: string;
+  items: Array<FamilyOpenItemVM & { position: number }>;
+  totalMinor: number;
+  /** Echo it when paying; a changed total is refused as `stale_quote`. */
+  quoteVersion: string;
+}
+
+export type FamilyPaymentSelection = { payAll: true } | { itemIds: string[] };
+
+export interface StartFamilyPaymentPayload {
+  currency: string;
+  selection: FamilyPaymentSelection;
+  quoteVersion: string;
+  /** A path on the web app to return to after Stripe Checkout. */
+  returnPath: string;
+}
+
+export interface RecordExternalFamilyPaymentPayload {
+  currency: string;
+  selection: FamilyPaymentSelection;
+  quoteVersion: string;
+  amountMinor: number;
+  externalReference: string;
+  reason?: string;
+}
+
+export interface FamilyPaymentVM {
+  id: string;
+  origin: 'checkout' | 'autopay' | 'staff_record' | 'legacy_link';
+  status: 'open' | 'paid' | 'failed' | 'expired';
+  currency: string;
+  amountMinor: number;
+  unappliedMinor: number;
+  failureReason: string | null;
+  createdAt: string;
+  paidAt: string | null;
+}
+
+export interface SavedCardVM {
+  id: string;
+  brand: string | null;
+  last4: string | null;
+  expMonth: number | null;
+  expYear: number | null;
+  autopay: boolean;
+  /** Autopay stops after repeated failures until the family pays or re-enables it. */
+  autopayPaused: boolean;
+}
+
+export interface FamilyBillingAccountVM {
+  currency: string;
+  availableCreditMinor: number;
+  promoCreditMinor: number;
+  reservedCreditMinor: number;
+  totalDueMinor: number;
+  openItems: FamilyOpenItemVM[];
+  documents: BillingDocumentVM[];
+  payments: FamilyPaymentVM[];
+  savedCard: SavedCardVM | null;
+}
+
+export interface FamilyBillingClassroomVM {
+  enrollmentId: string;
+  classroomId: string | null;
+  classroomTitle: string | null;
+  learnerName: string | null;
+  currency: string;
+  paymentOption: 'lesson_credit' | 'pay_after';
+  status: 'active' | 'paused';
+  /** What one lesson in this classroom costs (its latest booked price), TASK-022. */
+  lessonPriceMinor?: number | null;
+  /** Credit set aside for this classroom's upcoming lessons. */
+  reservedCreditMinor?: number;
+  /** This classroom's share of top-ups and bills that are still open. */
+  openMinor?: number;
+  /** Open top-ups and bills that include this classroom, to preselect on Billing. */
+  openDocumentIds?: string[];
+  /** The classroom's conversation channels, so an app can find it from a channel. */
+  channelIds?: string[];
+}
+
+export interface FamilyBillingSummaryVM {
+  familyId: string;
+  /** Booked classrooms this family pays for, for the per-classroom cards. */
+  classrooms: FamilyBillingClassroomVM[];
+  accounts: FamilyBillingAccountVM[];
+  /** Whether this organization takes card payments and can save cards. */
+  onlinePayments: boolean;
+}
+
+export interface StartCardSetupPayload {
+  currency: string;
+  returnPath: string;
+}
+
+export interface SetAutopayPayload {
+  currency: string;
+  enabled: boolean;
+  /** The consent text the guardian accepted, stored with the consent. */
+  consentText?: string;
+}
+
+export const AUTOPAY_CONSENT_TEXT =
+  'I authorize this organization to charge my saved card for top-ups and bills on their due date. I can turn this off at any time.';
+
+export interface MyBillingFamilyVM {
+  familyId: string;
+  displayName: string | null;
+  /** False: "Billing is managed by another guardian". */
+  canManageBilling: boolean;
+}
+
+export interface MyBillingFamiliesVM {
+  families: MyBillingFamilyVM[];
+  /** The organization's web path segment, for payment return links from mobile. */
+  orgSlug: string | null;
+}
+
+export interface FamilyRefundRequestVM {
+  id: string;
+  status: 'requested' | 'approved' | 'rejected' | 'cancelled' | 'completed';
+  currency: string;
+  amountMinor: number;
+  createdAt: string;
+}
+
+/**
+ * A family payment staff must reconcile (TASK-024, REQ-026): settlement keeps
+ * failing, money was left unapplied because an item changed after the quote,
+ * or a paid top-up could not reserve all its lessons.
+ */
+export type FamilyPaymentExceptionKind =
+  | 'settlement_failed'
+  | 'unapplied_remainder'
+  | 'lessons_not_reserved';
+
+export interface FamilyPaymentExceptionVM {
+  paymentId: string;
+  kinds: FamilyPaymentExceptionKind[];
+  familyId: string;
+  familyName: string | null;
+  origin: FamilyPaymentVM['origin'];
+  currency: string;
+  amountMinor: number;
+  unappliedMinor: number;
+  unreservedLessonCount: number;
+  paidAt: string | null;
+  settlementAttempts: number;
+  lastError: string | null;
+}
+
+export interface FamilyPaymentExceptionsVM {
+  exceptions: FamilyPaymentExceptionVM[];
+}
+
+export interface ReconcileFamilyPaymentPayload {
+  /** What staff did: refunded, kept as credit with the family, booked another time. */
+  note: string;
+}
+
+/** TASK-010: one recorded payment option switch for a classroom. */
+export interface PaymentOptionChangeVM {
+  changeId: string;
+  fromOption: TutoringPaymentOption;
+  toOption: TutoringPaymentOption;
+  /** Billing-timezone date the new option starts, YYYY-MM-DD. */
+  effectiveFrom: string;
+  reason: string;
+  releasedCreditMinor: number;
+  createdAt: string;
+}
+
+/** What a switch would do, shown to staff before they confirm it. */
+export interface PaymentOptionSwitchPreviewVM {
+  enrollmentId: string;
+  classroomTitle: string | null;
+  familyId: string;
+  currency: string;
+  /** The option on the effective date before the switch. */
+  fromOption: TutoringPaymentOption;
+  toOption: TutoringPaymentOption;
+  effectiveFrom: string;
+  /** Credit reserved for lessons on or after the date, returned to available credit. */
+  releasedCreditMinor: number;
+  releasedLessonCount: number;
+  /** Pay-after needs the guardian who pays and the terms they accepted. */
+  needsPayAfterConsent: boolean;
+  /** Set when the switch cannot be made, with the reason. */
+  refusal:
+    | 'effective_date_past'
+    | 'no_change'
+    | 'later_switch_exists'
+    | 'classroom_not_active'
+    | null;
+  history: PaymentOptionChangeVM[];
+}
+
+export interface SwitchPaymentOptionPayload {
+  toOption: TutoringPaymentOption;
+  effectiveFrom: string;
+  reason: string;
+  operationKey: string;
+  payingGuardianAccountId?: string;
+  acceptedTermsVersion?: string;
+}
+
+/** TASK-036: why a drafted lessons bill needs staff review. */
+export type MonthEndReviewFlag =
+  | 'lessons_on_hold'
+  | 'lessons_waiting'
+  | 'adjustments'
+  | 'credit_note'
+  | 'first_bill'
+  | 'large_change';
+
+export interface MonthEndReviewItemVM {
+  documentId: string;
+  familyId: string;
+  familyName: string | null;
+  kind: string;
+  periodMonth: string;
+  currency: string;
+  subtotalMinor: number;
+  flags: MonthEndReviewFlag[];
+  /** Unflagged drafts send themselves on this date. */
+  autoSendOn: string;
+}
+
+export interface MonthEndReviewVM {
+  reviewDays: number;
+  items: MonthEndReviewItemVM[];
+}
+
+/**
+ * TASK-032 (REQ-021): whether a learner may join a lesson-credit lesson now.
+ * `payment_needed` blocks the join until credit covers it; the family pays
+ * `amountMinor` (owed lessons and this lesson) from Billing.
+ */
+export type JoinCoverageStatus =
+  | 'not_applicable'
+  | 'covered'
+  | 'within_allowance'
+  | 'payment_needed';
+
+export interface JoinCoverageVM {
+  status: JoinCoverageStatus;
+  familyId: string | null;
+  currency: string | null;
+  /** What to pay to join (payment needed) or to clear the allowance (within it). */
+  amountMinor: number;
+  /** Last date the learner can join unpaid, YYYY-MM-DD (within allowance). */
+  allowanceEndsOn: string | null;
+  lessonStartAt: string | null;
+  /** Covered by staff letting this one lesson through. */
+  overridden: boolean;
+}
+
+/** TASK-028: what the daily provider reconciliation found. */
+export type ReconciliationDifferenceKind =
+  | 'missing_in_ledger'
+  | 'missing_at_provider'
+  | 'amount_mismatch';
+
+export interface ReconciliationDifferenceVM {
+  id: string;
+  runDate: string;
+  kind: ReconciliationDifferenceKind;
+  objectKind: 'payment' | 'refund';
+  providerObjectId: string;
+  providerAmountMinor: number | null;
+  ledgerAmountMinor: number | null;
+  currency: string;
+  occurredAt: string;
+  resolvedAt: string | null;
+  resolutionNote: string | null;
+}
+
+export interface ReconciliationRunVM {
+  id: string;
+  runDate: string;
+  status: 'clean' | 'differences' | 'failed';
+  providerCount: number;
+  ledgerCount: number;
+  differenceCount: number;
+  error: string | null;
+  createdAt: string;
+}
+
+export interface ReconciliationOverviewVM {
+  runs: ReconciliationRunVM[];
+  differences: ReconciliationDifferenceVM[];
+}
+
+export interface ResolveReconciliationDifferencePayload {
+  note: string;
+}
+
+/**
+ * Why a lesson-credit family holds about a month of credit (REQ-004). Web and
+ * mobile show the same words on the Billing screen.
+ */
+export const LESSON_CREDIT_EXPLAINER = {
+  title: 'Why you keep a month of credit',
+  points: [
+    'Lessons are paid a month ahead. Before each month starts, we add up the lessons scheduled for it and ask only for what your credit does not already cover.',
+    'Credit is set aside for each lesson as it is booked and used when the lesson takes place.',
+    'If you add weekly classes, the next top-up grows, and lessons added mid-month get a small catch-up top-up. If you have fewer classes, it shrinks or is skipped.',
+    'Credit you do not use stays on your account and pays for future lessons first.',
+  ],
+} as const;

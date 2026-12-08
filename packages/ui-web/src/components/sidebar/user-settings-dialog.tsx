@@ -136,7 +136,8 @@ type UserSettingsDialogProps = {
   onEducatorAvailabilitySave?: (input: EducatorAvailabilityInput) => Promise<void> | void;
   onStaffProfileSave?: (input: StaffProfileSaveInput) => Promise<void> | void;
   onboardingStep?: OnboardingStep | null;
-  onOnboardingComplete?: () => void;
+  /** Return true to close the dialog when onboarding continues on another page. */
+  onOnboardingComplete?: () => boolean | void;
   isViewingAsChild?: boolean;
   viewingAsProfileId?: string | null;
   childHasAuthAccount?: boolean;
@@ -224,9 +225,9 @@ export function UserSettingsDialog({
     }
     if (!onboardingStep) {
       const stayOpenOnFamilyTab = activeTab === 'family';
-      onOnboardingComplete?.();
+      const closeAfterNavigation = onOnboardingComplete?.() === true;
       onboardingStartedRef.current = false;
-      if (stayOpenOnFamilyTab) {
+      if (stayOpenOnFamilyTab && !closeAfterNavigation) {
         return;
       }
       onOpenChange(false);

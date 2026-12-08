@@ -46,6 +46,13 @@ export function getNotificationDefaultChannels(
   );
 }
 
+/** Channels this event always uses, whatever the recipient's preference says. */
+export function getNotificationMandatoryChannels(
+  eventType: string,
+): NotificationDeliveryChannel[] {
+  return getNotificationDefinition(eventType)?.mandatoryChannels ?? [];
+}
+
 export function getNotificationPolicyConfig(eventType: string): NotificationPolicyConfig {
   const notification = getNotificationDefinition(eventType);
   const critical = notification?.isCritical === true;

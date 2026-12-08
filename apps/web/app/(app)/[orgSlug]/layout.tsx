@@ -21,7 +21,11 @@ import {
   listActiveOrgSubjectCatalog,
   mapOrgSubjectRowsToOptions,
 } from '@iconicedu/web/lib/subjects/queries/org-subject-catalog.query';
-import { enableAssessments } from '@iconicedu/web/flags';
+import {
+  enableAssessments,
+  enablePaymentProviders,
+  enableTutoringBooking,
+} from '@iconicedu/web/flags';
 
 export const metadata: Metadata = {
   title: {
@@ -97,18 +101,65 @@ export default async function Layout({
   const assessmentsEnabled = await enableAssessments.run({
     identify: { profileId: familyViewResolution.effectiveProfile.id },
   });
+  const paymentsEnabled = await enablePaymentProviders.run({
+    identify: { orgId: account.org_id },
+  });
+  // Guardians see booking and Billing; the API checks billing permission per family.
+  const billingEnabled =
+    Boolean(familyViewResolution.guardianProfile) &&
+    !familyViewResolution.isViewingAsChild &&
+    (await enableTutoringBooking.run({ identify: { orgId: account.org_id } }));
+  // Staff billing operations need payments and booking; asked only when payments are on.
+  const billingOperationsEnabled =
+    paymentsEnabled &&
+    (await enableTutoringBooking.run({ identify: { orgId: account.org_id } }));
+  // Tutors manage availability, away times and rates once booking is on (TASK-029/037/038).
+  const teachingEnabled =
+    familyViewResolution.effectiveProfile.kind === 'educator' &&
+    (await enableTutoringBooking.run({ identify: { orgId: account.org_id } }));
+  const extraNav = [
+    ...(billingEnabled
+      ? [
+          { title: 'Book a class', url: `/${orgSlug}/book`, icon: 'book' as const },
+          { title: 'Billing', url: `/${orgSlug}/billing`, icon: 'billing' as const },
+        ]
+      : []),
+    ...(teachingEnabled
+      ? [
+          {
+            title: 'Teaching',
+            url: `/${orgSlug}/teaching`,
+            icon: 'class-schedule' as const,
+          },
+          // TASK-031: estimated pay, payable lessons and cover-ups owed.
+          { title: 'Earnings', url: `/${orgSlug}/earnings`, icon: 'billing' as const },
+        ]
+      : []),
+  ];
+  const navData = extraNav.length
+    ? {
+        ...sidebarData,
+        navigation: {
+          ...sidebarData.navigation,
+          navMain: [...sidebarData.navigation.navMain, ...extraNav],
+        },
+      }
+    : sidebarData;
   const includeReports = false;
 
   return (
     <SidebarProvider>
       <SidebarShell
-        data={sidebarData}
+        data={navData}
         initialOnboardingStatus={onboardingStatus}
+        bookingEnabledForGuardian={billingEnabled}
         isPersonaSwitchEnabled
         isPersonaAddEnabled
         adminSections={buildAdminMenuSections(`/${orgSlug}`, {
           includeReports,
           includeAssessments: assessmentsEnabled,
+          includePayments: paymentsEnabled,
+          includeBillingOperations: billingOperationsEnabled,
         })}
         subjectOptions={subjectOptions}
       >

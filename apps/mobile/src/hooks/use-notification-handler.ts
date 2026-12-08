@@ -25,6 +25,7 @@ type NotificationData = {
   messageId?: string | null;
   channelRouteKind?: 'space' | 'dm' | 'channel';
   orgId?: string;
+  billingQuery?: string | null;
 };
 
 async function markNotificationRead(input: {
@@ -93,6 +94,7 @@ export function useNotificationHandler() {
               activityFeedItemId: data.activityFeedItemId,
               messageId: data.messageId,
               threadReply: data.prefKey === 'message.thread_reply.posted',
+              billingQuery: data.billingQuery,
             })
           : DEFAULT_NOTIFICATION_ROUTE;
         router.push(route as Parameters<typeof router.push>[0]);

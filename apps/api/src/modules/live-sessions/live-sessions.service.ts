@@ -25,7 +25,9 @@ import {
   InternalServerErrorException,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { JoinCoverageService } from '@iconicedu/api/modules/billing/join-coverage.service';
 import {
   createOrJoinLiveSession,
   hasOrgStaffRole,
@@ -238,6 +240,39 @@ function checkAuditEventRateLimit(key: string) {
 
 @Injectable()
 export class LiveSessionsService {
+  constructor(@Optional() private readonly joinCoverage?: JoinCoverageService) {}
+
+  /**
+   * TASK-032 (REQ-021): a learner in a lesson-credit classroom joins only when
+   * the lesson is covered or within the payment allowance. Only learners are
+   * checked; invitations and browser handoffs end in a guest join or member
+   * access, which check again, so a shared link cannot skip it.
+   */
+  private async requireJoinCoverage(
+    orgId: string,
+    channelId: string | null | undefined,
+    profileId: string | null | undefined,
+    kind?: string | null,
+  ) {
+    if (!this.joinCoverage || !channelId || !profileId) return;
+    let profileKind = kind;
+    if (profileKind === undefined) {
+      const result = await createSupabaseServiceClient()
+        .from('profiles')
+        .select('kind')
+        .eq('org_id', orgId)
+        .eq('id', profileId)
+        .maybeSingle<{ kind: string }>();
+      profileKind = result.data?.kind ?? null;
+    }
+    await this.joinCoverage.assertLearnerMayJoin({
+      orgId,
+      channelId,
+      profileId,
+      profileKind,
+    });
+  }
+
   /** Optional collaboration failures cannot prevent authorized audio/video joins. */
   private async whiteboardAccess(
     sessionId: string,
@@ -306,6 +341,7 @@ export class LiveSessionsService {
       ? parseLiveSessionSettings(config.settings)
       : undefined;
 
+    await this.requireJoinCoverage(input.orgId, channelId, profile.id, profile.kind);
     try {
       return await createOrJoinLiveSession({
         serviceSupabase,
@@ -374,6 +410,12 @@ export class LiveSessionsService {
     });
     if (!(await verifyChannelMembership(db, input.orgId, session.channel_id, ids)))
       throw new ForbiddenException('Classroom access is required');
+    await this.requireJoinCoverage(
+      input.orgId,
+      session.channel_id,
+      profile.id,
+      profile.kind,
+    );
     const channelResult = await db
       .from('channels')
       .select('topic, purpose, kind, live_session_config')
@@ -734,6 +776,13 @@ export class LiveSessionsService {
       throw new BadRequestException('Choose which student is joining');
     }
     const joiningProfileId = student?.profileId ?? identity?.profileId;
+    if (!isHost && !isStaff)
+      await this.requireJoinCoverage(
+        session.org_id,
+        session.channel_id,
+        joiningProfileId,
+        student ? 'child' : undefined,
+      );
     if (!settings.invite.enabled && !isHost && !isStaff) {
       if (!joiningProfileId || !session.channel_id)
         throw new ForbiddenException('Shared invitations are disabled');

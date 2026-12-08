@@ -15,6 +15,8 @@ const {
   mapOrgSubjectRowsToOptionsMock,
   buildAdminMenuSectionsMock,
   enableAssessmentsRunMock,
+  enablePaymentProvidersRunMock,
+  enableTutoringBookingRunMock,
   shouldRedirectToAuthResumeMock,
   resolveOrgDashboardPathMock,
   redirectMock,
@@ -34,6 +36,8 @@ const {
   mapOrgSubjectRowsToOptionsMock: vi.fn(),
   buildAdminMenuSectionsMock: vi.fn(),
   enableAssessmentsRunMock: vi.fn(),
+  enablePaymentProvidersRunMock: vi.fn(),
+  enableTutoringBookingRunMock: vi.fn(),
   shouldRedirectToAuthResumeMock: vi.fn(),
   resolveOrgDashboardPathMock: vi.fn(),
   redirectMock: vi.fn(),
@@ -101,6 +105,12 @@ vi.mock('@iconicedu/web/flags', () => ({
   enableAssessments: {
     run: (...args: unknown[]) => enableAssessmentsRunMock(...args),
   },
+  enablePaymentProviders: {
+    run: (...args: unknown[]) => enablePaymentProvidersRunMock(...args),
+  },
+  enableTutoringBooking: {
+    run: (...args: unknown[]) => enableTutoringBookingRunMock(...args),
+  },
 }));
 
 vi.mock('@iconicedu/web/app/(app)/[orgSlug]/layout-auth-gate', () => ({
@@ -140,6 +150,8 @@ describe('org layout persona flags', () => {
     mapOrgSubjectRowsToOptionsMock.mockReset();
     buildAdminMenuSectionsMock.mockReset();
     enableAssessmentsRunMock.mockReset();
+    enablePaymentProvidersRunMock.mockReset();
+    enableTutoringBookingRunMock.mockReset();
     shouldRedirectToAuthResumeMock.mockReset();
     resolveOrgDashboardPathMock.mockReset();
     redirectMock.mockReset();
@@ -191,6 +203,8 @@ describe('org layout persona flags', () => {
     mapOrgSubjectRowsToOptionsMock.mockReturnValue([]);
     buildAdminMenuSectionsMock.mockReturnValue([]);
     enableAssessmentsRunMock.mockResolvedValue(false);
+    enablePaymentProvidersRunMock.mockResolvedValue(false);
+    enableTutoringBookingRunMock.mockResolvedValue(false);
     resolveOrgDashboardPathMock.mockResolvedValue('/iconic-academy');
   });
 
@@ -207,7 +221,89 @@ describe('org layout persona flags', () => {
     expect(buildAdminMenuSectionsMock).toHaveBeenCalledWith('/iconic-academy', {
       includeReports: false,
       includeAssessments: false,
+      includePayments: false,
+      includeBillingOperations: false,
     });
+  });
+
+  it('shows payment settings when the flag is on for the organization', async () => {
+    enablePaymentProvidersRunMock.mockResolvedValue(true);
+    await Layout({
+      children: null,
+      params: Promise.resolve({ orgSlug: 'iconic-academy' }),
+    });
+    expect(enablePaymentProvidersRunMock).toHaveBeenCalledWith({
+      identify: { orgId: 'org-1' },
+    });
+    expect(buildAdminMenuSectionsMock).toHaveBeenCalledWith(
+      '/iconic-academy',
+      expect.objectContaining({ includePayments: true }),
+    );
+  });
+
+  it('adds booking and Billing for guardians when tutoring booking is on for the organization', async () => {
+    enableTutoringBookingRunMock.mockResolvedValue(true);
+    resolveEffectiveProfileForAccountInOrgMock.mockResolvedValue({
+      effectiveProfile: { id: 'profile-1', account_id: 'account-1', org_id: 'org-1' },
+      guardianProfile: { id: 'profile-1' },
+      familySwitchOptions: [],
+      isViewingAsChild: false,
+      viewingAsProfileId: null,
+    });
+    loadSidebarContextMock.mockResolvedValue({
+      sidebarData: {
+        user: { profile: { ids: { id: 'profile-1', orgId: 'org-1' } } },
+        navigation: {
+          navMain: [{ title: 'Home', url: '/iconic-academy', icon: 'home' }],
+        },
+      },
+      onboardingStatus: null,
+    });
+    const element = await Layout({
+      children: null,
+      params: Promise.resolve({ orgSlug: 'iconic-academy' }),
+    });
+    expect(enableTutoringBookingRunMock).toHaveBeenCalledWith({
+      identify: { orgId: 'org-1' },
+    });
+    const shell = (
+      element as {
+        props?: {
+          children?: { props?: { data?: unknown; bookingEnabledForGuardian?: boolean } };
+        };
+      }
+    ).props?.children;
+    expect(shell?.props?.bookingEnabledForGuardian).toBe(true);
+    expect(shell?.props?.data).toMatchObject({
+      navigation: {
+        navMain: [
+          { title: 'Home' },
+          { title: 'Book a class', url: '/iconic-academy/book', icon: 'book' },
+          { title: 'Billing', url: '/iconic-academy/billing', icon: 'billing' },
+        ],
+      },
+    });
+  });
+
+  it('shows billing operations to staff when payments and booking are on', async () => {
+    enablePaymentProvidersRunMock.mockResolvedValue(true);
+    enableTutoringBookingRunMock.mockResolvedValue(true);
+    await Layout({
+      children: null,
+      params: Promise.resolve({ orgSlug: 'iconic-academy' }),
+    });
+    expect(buildAdminMenuSectionsMock).toHaveBeenCalledWith(
+      '/iconic-academy',
+      expect.objectContaining({ includePayments: true, includeBillingOperations: true }),
+    );
+  });
+
+  it('does not ask for the booking flag for someone who is not a guardian', async () => {
+    await Layout({
+      children: null,
+      params: Promise.resolve({ orgSlug: 'iconic-academy' }),
+    });
+    expect(enableTutoringBookingRunMock).not.toHaveBeenCalled();
   });
 
   it('does not emit layout debug logs', async () => {

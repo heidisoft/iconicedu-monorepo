@@ -48,7 +48,8 @@
     "pg": "^8.20.0",
     "posthog-node": "^5.28.0",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.2"
+    "rxjs": "^7.8.2",
+    "stripe": "^23.2.0"
   },
   "jest": {
     "testPathIgnorePatterns": [

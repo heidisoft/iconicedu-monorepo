@@ -5,6 +5,9 @@ export function buildAdminMenuSections(
   options: {
     includeReports?: boolean;
     includeAssessments?: boolean;
+    includePayments?: boolean;
+    /** Staff billing operations (review, refunds, exceptions); needs tutoring booking on. */
+    includeBillingOperations?: boolean;
   } = {},
 ): AdminMenuSectionVM[] {
   const activityLinks = [
@@ -72,8 +75,14 @@ export function buildAdminMenuSections(
       links: [
         { title: 'General', url: `${basePath}/admin/settings/general` },
         { title: 'Subjects', url: `${basePath}/admin/settings/subjects` },
+        ...(options.includePayments
+          ? [{ title: 'Payments', url: `${basePath}/admin/settings/payments` }]
+          : []),
+        ...(options.includeBillingOperations
+          ? [{ title: 'Billing operations', url: `${basePath}/admin/billing` }]
+          : []),
         { title: 'Activity controls', url: `${basePath}/admin/settings/activity` },
-        { title: 'Roles & policies', url: `${basePath}/admin/settings/roles` },
+        { title: 'Roles & permissions', url: `${basePath}/admin/settings/roles` },
         { title: 'Tools', url: `${basePath}/admin/tools` },
       ],
     },

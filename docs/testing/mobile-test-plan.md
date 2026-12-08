@@ -23,6 +23,8 @@ Automated local iOS coverage: `pnpm --filter mobile test:e2e:auth`. Prerequisite
 - [ ] Session expiry message is shown after returning to login with an expired session
 - [ ] Successful OTP routes to Profile Setup if onboarding is incomplete
 - [ ] Successful OTP routes directly to Home if onboarding is already complete
+- [ ] Complete guardian profile setup and add a learner. An organization with bookable subjects and tutoring booking enabled opens **Book a class**. Choose a subject, hold a time, accept the pay-after terms or complete a test-mode checkout, and open the classroom once it is ready.
+- [ ] **Skip for now** on that booking screen opens Home. With the flag off or no eligible offerings, completed signup goes straight to Home.
 - [ ] Profile Setup shows editable Display Name alongside First Name and Last Name; Jane Smith defaults to Jane S, name edits update the suggestion, and a custom display name is preserved and saved. Blank display names cannot continue.
 
 ### 1.2 Google OAuth

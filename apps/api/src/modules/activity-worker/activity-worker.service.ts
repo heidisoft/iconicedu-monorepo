@@ -14,6 +14,16 @@ import {
   resolveVisibilityAudienceFromMessageRow,
 } from '@iconicedu/api/lib/messages/message-activity';
 import { publishActivityEvent } from '@iconicedu/api/lib/activity-feed/activity-publisher';
+import {
+  CLASSROOM_READY_EVENT_KIND,
+  parseClassroomReadyEvent,
+  publishClassroomReadyActivity,
+} from '@iconicedu/api/modules/booking/classroom-ready-event';
+import {
+  BILLING_NOTICE_EVENT_KIND,
+  parseBillingNoticeEvent,
+  publishBillingNoticeActivity,
+} from '@iconicedu/api/modules/billing/billing-notice-event';
 import { type SupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { resolveUnviewedMessageAlertThresholdHours } from '@iconicedu/api/lib/messages/unviewed-message-alert-config';
 
@@ -64,6 +74,26 @@ export class ActivityWorkerService {
         : typeof payload.eventKind === 'string'
           ? payload.eventKind
           : job.source_kind;
+    // A booked classroom is ready (TASK-039): announce it to its members.
+    if (rawSourceKind === CLASSROOM_READY_EVENT_KIND) {
+      await publishClassroomReadyActivity(
+        supabase,
+        job.org_id,
+        parseClassroomReadyEvent(payload.payload),
+      );
+      return;
+    }
+    // A family billing notice (TASK-025): one activity per guardian who pays.
+    if (rawSourceKind === BILLING_NOTICE_EVENT_KIND) {
+      await publishBillingNoticeActivity(
+        supabase,
+        job.org_id,
+        job.dedupe_key,
+        parseBillingNoticeEvent(payload.payload),
+      );
+      return;
+    }
+
     if (
       rawSourceKind !== 'message' &&
       rawSourceKind !== 'message_unviewed_check' &&

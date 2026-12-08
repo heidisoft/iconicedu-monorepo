@@ -1,0 +1,117 @@
+/** Staff billing settings screen (TASK-027): what is in effect now and what is scheduled. */
+
+export type PriceAdjustmentUnit = 'fixed' | 'percentage';
+
+export const DISCOUNT_SCOPES = [
+  'organization',
+  'subject',
+  'classroom',
+  'family',
+] as const;
+export type DiscountScopeVM = (typeof DISCOUNT_SCOPES)[number];
+
+export interface EffectiveRowVM {
+  id: string;
+  effectiveFrom: string;
+  /** True for the row in effect today; false for one scheduled to start later. */
+  current: boolean;
+}
+
+export interface BillingSettingsRowVM extends EffectiveRowVM {
+  currency: string;
+  billingTimezone: string;
+  selfHoldMinutes: number;
+  staffHoldHours: number;
+  noticeWindowDays: number;
+  completionCutoffDays: number;
+  dueWindowDays: number;
+  gracePeriodDays: number;
+  refundTargetBusinessDays: number;
+  paymentAllowanceWeeks: number;
+  newClassNoticeDays: number;
+  monthEndReview: 'auto_send' | 'staff_review';
+}
+
+export interface ClassOfferingRowVM extends EffectiveRowVM {
+  subjectId: string | null;
+  durationMinutes: number;
+  baseMinutes: number;
+  bookingHorizonWeeks: number;
+  cancellationCutoffHours: number;
+  lateCancellationBillable: boolean;
+  noShowBillable: boolean;
+  defaultPaymentOption: 'lesson_credit' | 'pay_after';
+  allowedFirstPurchases: string[];
+  defaultFirstPurchase: string;
+  firstPurchaseLessonCount: number | null;
+  meetingProvider: 'daily' | 'zoom' | null;
+  trialEnabled: boolean;
+  trialPriceMinor: number | null;
+}
+
+export interface PricingDefaultRowVM extends EffectiveRowVM {
+  kind: 'subject_rate' | 'subject_margin' | 'organization_margin';
+  subjectId: string | null;
+  currency: string;
+  amount: number;
+  marginUnit: PriceAdjustmentUnit | null;
+}
+
+export interface RateBoundsRowVM extends EffectiveRowVM {
+  currency: string;
+  minimum: number;
+  maximum: number;
+  allowTutorSubmission: boolean;
+  requireStaffApproval: boolean;
+}
+
+export interface DiscountRowVM extends EffectiveRowVM {
+  scope: DiscountScopeVM;
+  /** Subject, classroom or billing family id; null for the organization. */
+  scopeId: string | null;
+  currency: string;
+  unit: PriceAdjustmentUnit;
+  /** Minor units for a fixed discount, basis points for a percentage. Zero ends the discount. */
+  amount: number;
+  label: string | null;
+}
+
+export interface TaxRateRowVM extends EffectiveRowVM {
+  currency: string;
+  /** Basis points; zero means no tax from this date. */
+  basisPoints: number;
+  inclusive: boolean;
+  label: string;
+}
+
+export interface ReceiptIdentityRowVM extends EffectiveRowVM {
+  legalName: string;
+  address: string;
+  taxId: string | null;
+  supportEmail: string;
+  logoUrl: string | null;
+}
+
+export interface BillingSettingsOverviewVM {
+  today: string;
+  /** Currency of the settings in effect today, or null before any are published. */
+  currency: string | null;
+  subjects: Array<{ id: string; name: string }>;
+  families: Array<{ id: string; name: string }>;
+  settings: BillingSettingsRowVM[];
+  offerings: ClassOfferingRowVM[];
+  pricingDefaults: PricingDefaultRowVM[];
+  rateBounds: RateBoundsRowVM[];
+  discounts: DiscountRowVM[];
+  taxRates: TaxRateRowVM[];
+  receiptIdentities: ReceiptIdentityRowVM[];
+}
+
+/** Issuer details and tax shown on a billing document or receipt (REQ-013, REQ-017). */
+export interface BillingDocumentIssuerVM {
+  legalName: string;
+  address: string;
+  taxId: string | null;
+  supportEmail: string;
+  logoUrl: string | null;
+}

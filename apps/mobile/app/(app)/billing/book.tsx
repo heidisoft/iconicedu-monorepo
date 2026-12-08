@@ -1,0 +1,713 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  ScrollView,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import * as WebBrowser from 'expo-web-browser';
+import { ChevronLeft } from 'lucide-react-native';
+import {
+  optionsForCountry,
+  type BookingHoldVM,
+  type BookingOptionsVM,
+  type WeeklySlotSearchVM,
+  type WeeklySlotVM,
+} from '@iconicedu/shared-types';
+import { useBillingFamilies } from '@/hooks/use-billing-families';
+import {
+  acceptPayAfter,
+  confirmBookingWithCredit,
+  createBookingHold,
+  fetchBookableTutors,
+  fetchBookingHold,
+  fetchBookingOptions,
+  releaseBookingHold,
+  searchBookingSlots,
+  setLearnerGrade,
+  startBookingCheckout,
+} from '@/lib/api/billing';
+import { ApiError } from '@/lib/api/http-client';
+import {
+  addWeeks,
+  formatMinor,
+  operationKey,
+  webReturnPath,
+  weekStartOf,
+  weeklyLabel,
+} from '@/lib/billing/billing-format';
+import { makeBillingStyles } from '@/lib/billing/billing-screen-styles';
+import { useFamilyView } from '@/providers/family-view-provider';
+import { useTheme } from '@/providers/theme-provider';
+
+const GRADE_OPTIONS = optionsForCountry('global');
+
+function messageOf(error: unknown, fallback: string) {
+  return error instanceof ApiError && error.status < 500 ? error.message : fallback;
+}
+
+/**
+ * Book a class on mobile (TASK-003 to TASK-007): choose the learner and
+ * subject, pick a weekly time, then either pay for the first credit in the
+ * browser (DEP-005) or accept the pay-after terms.
+ */
+export default function BookScreen() {
+  const router = useRouter();
+  // Explore Classes on Home sends a guardian here with the subject they chose.
+  const { from, subject: requestedSubjectId } = useLocalSearchParams<{
+    from?: string;
+    subject?: string;
+  }>();
+  const fromSignup = from === 'signup';
+  const queryClient = useQueryClient();
+  const { colors } = useTheme();
+  const s = useMemo(() => makeBillingStyles(colors), [colors]);
+  const { account, isViewingAsChild } = useFamilyView();
+  const orgId = (account?.org_id as string | undefined) ?? '';
+  const families = useBillingFamilies(orgId, !isViewingAsChild);
+  const orgSlug = families.data?.orgSlug ?? null;
+  const displayTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+  const options = useQuery({
+    queryKey: ['booking-options', orgId],
+    enabled: Boolean(orgId) && !isViewingAsChild && Boolean(families.data),
+    queryFn: () => fetchBookingOptions(orgId),
+  });
+  const [selectedLearnerId, setLearnerId] = useState<string>();
+  const [selectedSubjectId, setSubjectId] = useState<string | undefined>(
+    requestedSubjectId,
+  );
+  // A subject in the link that is not bookable is ignored.
+  const subjectId = options.data?.subjects.some(
+    (subject) => subject.subjectId === selectedSubjectId,
+  )
+    ? selectedSubjectId
+    : undefined;
+  const [chosenTutorId, setChosenTutorId] = useState<string>();
+  const [weekStart, setWeekStart] = useState(() => weekStartOf(new Date()));
+  const [slots, setSlots] = useState<WeeklySlotSearchVM>();
+  const [hold, setHold] = useState<BookingHoldVM>();
+  // The time a hold was made for, and the one that stopped being available
+  // (taken, repriced or no longer giving the tutor notice), for TASK-018.
+  const [heldSlot, setHeldSlot] = useState<WeeklySlotVM>();
+  const [previousSlot, setPreviousSlot] = useState<WeeklySlotVM>();
+  const [checkoutOpened, setCheckoutOpened] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+
+  const learnerId =
+    selectedLearnerId ??
+    (options.data?.learners.length === 1
+      ? options.data.learners[0]?.learnerProfileId
+      : undefined);
+  const learner = options.data?.learners.find(
+    (item) => item.learnerProfileId === learnerId,
+  );
+  // Browse by teacher: who teaches this subject at the learner's grade.
+  const tutors = useQuery({
+    queryKey: ['booking-tutors', orgId, learnerId, subjectId],
+    enabled: Boolean(learnerId && subjectId && learner && !learner.gradeRequired),
+    queryFn: () =>
+      fetchBookableTutors(orgId, {
+        learnerProfileId: learnerId!,
+        subjectId: subjectId!,
+      }),
+  });
+  const tutorChoices = tutors.data?.status === 'ready' ? tutors.data.tutors : [];
+  const goHome = () => router.replace('/(app)/(tabs)');
+  const polledHoldId =
+    hold &&
+    ((checkoutOpened && hold.status === 'held') ||
+      (hold.status === 'confirmed' && hold.classroom?.status === 'setting_up'))
+      ? hold.holdId
+      : null;
+  useEffect(() => {
+    if (!polledHoldId || !orgId) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      try {
+        const next = await fetchBookingHold(orgId, polledHoldId);
+        if (!active) return;
+        setHold((current) => (current?.holdId === polledHoldId ? next : current));
+      } catch {
+        // The next poll retries a transient failure.
+      }
+      if (active) timer = setTimeout(() => void poll(), 3000);
+    };
+    timer = setTimeout(() => void poll(), 3000);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [orgId, polledHoldId]);
+
+  const act = useCallback(
+    async (
+      action: () => Promise<void>,
+      fallback: string,
+      onConflict?: () => Promise<void>,
+    ) => {
+      setBusy(true);
+      setProblem('');
+      try {
+        await action();
+      } catch (error) {
+        setProblem(messageOf(error, fallback));
+        // 409: the time, its price or the tutor's notice changed (TASK-018).
+        if (onConflict && error instanceof ApiError && error.status === 409)
+          await onConflict().catch(() => undefined);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [],
+  );
+
+  const search = async (week: string) => {
+    if (!learnerId || !subjectId) return;
+    setWeekStart(week);
+    setSlots(
+      await searchBookingSlots(orgId, {
+        learnerProfileId: learnerId,
+        subjectId,
+        weekStart: week,
+        displayTimezone,
+        tutorProfileId: chosenTutorId,
+      }),
+    );
+  };
+  const find = (week: string) => {
+    setPreviousSlot(undefined);
+    return act(() => search(week), 'Could not find times. Try again.');
+  };
+
+  /** Drops a hold that no longer stands and shows fresh times; choices stay. */
+  const recover = async (lost: WeeklySlotVM | undefined) => {
+    if (hold?.status === 'held')
+      await releaseBookingHold(orgId, hold.holdId).catch(() => undefined);
+    setHold(undefined);
+    setHeldSlot(undefined);
+    setCheckoutOpened(false);
+    setPreviousSlot(lost);
+    await search(weekStart);
+  };
+
+  const chooseGrade = (gradeLevel: string) =>
+    act(async () => {
+      if (!learnerId) return;
+      const refreshed: BookingOptionsVM = await setLearnerGrade(
+        orgId,
+        learnerId,
+        gradeLevel,
+      );
+      queryClient.setQueryData(['booking-options', orgId], refreshed);
+    }, 'Could not save the grade.');
+
+  const holdSlot = (slot: WeeklySlotVM) =>
+    act(
+      async () => {
+        if (!learnerId || !subjectId || !slot.lessons[0]) return;
+        setTermsAccepted(false);
+        setCheckoutOpened(false);
+        setHold(
+          await createBookingHold(orgId, {
+            operationKey: operationKey('hold'),
+            learnerProfileId: learnerId,
+            subjectId,
+            tutorProfileId: slot.tutor.profileId,
+            firstLessonAt: slot.lessons[0].startAt,
+            quoteVersion: slot.quoteVersion,
+          }),
+        );
+        setHeldSlot(slot);
+        setPreviousSlot(undefined);
+      },
+      'That time was just taken. Choose another.',
+      () => recover(slot),
+    );
+
+  const pay = () =>
+    act(
+      async () => {
+        if (!hold) return;
+        if (coveredByCredit) {
+          setHold(await confirmBookingWithCredit(orgId, hold.holdId));
+          return;
+        }
+        if (!orgSlug) return;
+        const { url } = await startBookingCheckout(orgId, hold.holdId, {
+          quoteVersion: hold.quoteVersion,
+          returnPath: `${webReturnPath(orgSlug, 'book')}${fromSignup ? '?from=signup' : ''}`,
+        });
+        await WebBrowser.openBrowserAsync(url);
+        setCheckoutOpened(true);
+        setHold(await fetchBookingHold(orgId, hold.holdId));
+      },
+      'Could not start the payment. Try again.',
+      () => recover(heldSlot),
+    );
+
+  const confirmPayAfter = () =>
+    act(
+      async () => {
+        if (!hold?.payAfterTerms) return;
+        setHold(await acceptPayAfter(orgId, hold.holdId, hold.payAfterTerms.version));
+      },
+      'Could not confirm the booking.',
+      () => recover(heldSlot),
+    );
+
+  const checkAgain = () =>
+    act(async () => {
+      if (hold) setHold(await fetchBookingHold(orgId, hold.holdId));
+    }, 'Could not check the booking.');
+
+  const leaveHold = () =>
+    act(async () => {
+      if (hold?.status === 'held') await releaseBookingHold(orgId, hold.holdId);
+      setHold(undefined);
+      setHeldSlot(undefined);
+      setPreviousSlot(undefined);
+      setCheckoutOpened(false);
+    }, 'Could not release the time.');
+
+  // The same weekly time with the same tutor, if it is still open after a conflict.
+  const replacement =
+    previousSlot && slots?.status === 'ready'
+      ? slots.slots.find(
+          (slot) =>
+            slot.tutor.profileId === previousSlot.tutor.profileId &&
+            slot.weekday === previousSlot.weekday &&
+            slot.tutorLocalTime === previousSlot.tutorLocalTime,
+        )
+      : undefined;
+
+  const selectedPurchase = hold?.firstPurchaseOptions.find(
+    (option) => option.option === hold.selectedFirstPurchase,
+  );
+  const coveredByCredit = selectedPurchase?.chargeTodayMinor === 0;
+
+  // The family lands in the new classroom as soon as it is ready.
+  const readyChannelId =
+    hold?.status === 'confirmed' && hold.classroom?.status === 'ready'
+      ? (hold.classroom.channelId ?? null)
+      : null;
+  const openedChannel = useRef<string | null>(null);
+  useEffect(() => {
+    if (!readyChannelId || openedChannel.current === readyChannelId) return;
+    openedChannel.current = readyChannelId;
+    router.replace({
+      pathname: '/(app)/spaces/[channelId]',
+      params: { channelId: readyChannelId },
+    });
+  }, [readyChannelId, router]);
+
+  return (
+    <SafeAreaView style={s.safe} edges={['top']}>
+      <View style={s.nav}>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          onPress={() => (fromSignup ? goHome() : router.back())}
+          style={s.navBack}
+        >
+          <ChevronLeft size={24} color={colors.text} />
+        </TouchableOpacity>
+        <Text style={s.navTitle}>Book a class</Text>
+      </View>
+      <ScrollView contentContainerStyle={s.scroll}>
+        {fromSignup && !hold && (
+          <TouchableOpacity
+            accessibilityRole="button"
+            onPress={goHome}
+            style={s.secondaryButton}
+          >
+            <Text style={s.secondaryButtonText}>Skip for now</Text>
+          </TouchableOpacity>
+        )}
+        {(families.isPending || options.isPending) && families.data !== null && (
+          <ActivityIndicator accessibilityLabel="Loading" />
+        )}
+        {(isViewingAsChild || families.data === null) && (
+          <Text style={s.body}>Booking is not available for your organization yet.</Text>
+        )}
+        {options.isError && families.data !== null && (
+          <Text accessibilityRole="alert" style={s.error}>
+            Could not load booking options.
+          </Text>
+        )}
+        {problem ? (
+          <Text accessibilityRole="alert" style={s.error}>
+            {problem}
+          </Text>
+        ) : null}
+
+        {hold ? (
+          <View style={s.card}>
+            <Text style={s.title}>
+              {hold.status === 'confirmed'
+                ? 'Booked'
+                : hold.status === 'held'
+                  ? 'Time held for you'
+                  : 'This hold has ended'}
+            </Text>
+            <Text style={s.muted}>
+              {hold.lessons.length} lesson(s) quoted · first{' '}
+              {new Date(hold.lessons[0]?.startAt ?? hold.expiresAt).toLocaleString()}
+            </Text>
+            {hold.status === 'held' && (
+              <Text style={s.muted}>
+                Held until {new Date(hold.expiresAt).toLocaleTimeString()}.
+              </Text>
+            )}
+            {hold.status === 'confirmed' && (
+              <>
+                <Text style={s.body}>
+                  {hold.classroom?.status === 'ready'
+                    ? 'Your classroom is ready.'
+                    : 'We are setting up your classroom. It appears in Spaces shortly.'}
+                </Text>
+                {hold.classroom?.channelId && (
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    style={s.button}
+                    onPress={() =>
+                      router.replace({
+                        pathname: '/(app)/spaces/[channelId]',
+                        params: { channelId: hold.classroom!.channelId! },
+                      })
+                    }
+                  >
+                    <Text style={s.buttonText}>Open classroom</Text>
+                  </TouchableOpacity>
+                )}
+                {fromSignup && (
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    onPress={goHome}
+                    style={s.secondaryButton}
+                  >
+                    <Text style={s.secondaryButtonText}>Continue to home</Text>
+                  </TouchableOpacity>
+                )}
+              </>
+            )}
+            {hold.status === 'held' &&
+              hold.paymentOption === 'lesson_credit' &&
+              selectedPurchase && (
+                <>
+                  <Text style={s.body}>
+                    {coveredByCredit
+                      ? `Nothing to pay today: ${formatMinor(selectedPurchase.availableCreditAppliedMinor, hold.currency)} of your credit covers ${selectedPurchase.lessonCount} lesson(s).`
+                      : `Charged today ${formatMinor(selectedPurchase.chargeTodayMinor, hold.currency)} for ${selectedPurchase.lessonCount} lesson(s).`}
+                  </Text>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityState={{
+                      disabled: busy || (!coveredByCredit && !orgSlug),
+                    }}
+                    disabled={busy || (!coveredByCredit && !orgSlug)}
+                    onPress={() => void pay()}
+                    style={[
+                      s.button,
+                      (busy || (!coveredByCredit && !orgSlug)) && s.disabled,
+                    ]}
+                  >
+                    <Text style={s.buttonText}>
+                      {coveredByCredit ? 'Book using your credit' : 'Pay in browser'}
+                    </Text>
+                  </TouchableOpacity>
+                  {!coveredByCredit && (
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      disabled={busy}
+                      onPress={() => void checkAgain()}
+                      style={s.secondaryButton}
+                    >
+                      <Text style={s.secondaryButtonText}>I have paid: check again</Text>
+                    </TouchableOpacity>
+                  )}
+                </>
+              )}
+            {hold.status === 'held' &&
+              hold.paymentOption === 'pay_after' &&
+              hold.payAfterTerms && (
+                <>
+                  <Text style={s.body}>
+                    You pay after lessons. The first bill (about{' '}
+                    {formatMinor(
+                      hold.payAfterTerms.estimate.firstBillEstimateMinor,
+                      hold.currency,
+                    )}
+                    ) is issued {hold.payAfterTerms.estimate.firstBillIssueDate} and due{' '}
+                    {hold.payAfterTerms.estimate.firstBillDueDate}. Cancel at least{' '}
+                    {hold.payAfterTerms.cancellationCutoffHours} hours ahead to avoid a
+                    charge.
+                  </Text>
+                  <TouchableOpacity
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: termsAccepted }}
+                    onPress={() => setTermsAccepted((value) => !value)}
+                    style={[s.chip, termsAccepted && s.chipSelected]}
+                  >
+                    <Text style={s.chipText}>
+                      {termsAccepted ? '✓ ' : ''}I agree to the pay-after terms
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: busy || !termsAccepted }}
+                    disabled={busy || !termsAccepted}
+                    onPress={() => void confirmPayAfter()}
+                    style={[s.button, (busy || !termsAccepted) && s.disabled]}
+                  >
+                    <Text style={s.buttonText}>Confirm booking</Text>
+                  </TouchableOpacity>
+                </>
+              )}
+            {hold.status !== 'confirmed' && (
+              <TouchableOpacity
+                accessibilityRole="button"
+                disabled={busy}
+                onPress={() => void leaveHold()}
+                style={s.secondaryButton}
+              >
+                <Text style={s.secondaryButtonText}>Choose another time</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        ) : (
+          !isViewingAsChild &&
+          options.data && (
+            <>
+              {options.data.learners.length === 0 && (
+                <Text style={s.body}>
+                  Add a learner to your family before booking. Only a guardian who manages
+                  billing can book.
+                </Text>
+              )}
+              <Text style={s.sectionLabel}>Subject</Text>
+              <View style={s.chips}>
+                {options.data.subjects.map((subject) => (
+                  <TouchableOpacity
+                    key={subject.subjectId}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: subject.subjectId === subjectId }}
+                    onPress={() => {
+                      setSubjectId(subject.subjectId);
+                      setChosenTutorId(undefined);
+                      setSlots(undefined);
+                    }}
+                    style={[s.chip, subject.subjectId === subjectId && s.chipSelected]}
+                  >
+                    <Text style={s.chipText}>{subject.name}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <Text style={s.body}>
+                {options.data.subjects.length
+                  ? 'Need a different subject? Request it from Explore Classes on Home.'
+                  : 'No subjects have tutors to book yet. Request one from Explore Classes on Home and our team will find a tutor.'}
+              </Text>
+              <Text style={s.sectionLabel}>Learner</Text>
+              <View style={s.chips}>
+                {options.data.learners.map((item) => (
+                  <TouchableOpacity
+                    key={item.learnerProfileId}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: item.learnerProfileId === learnerId }}
+                    onPress={() => {
+                      setLearnerId(item.learnerProfileId);
+                      setChosenTutorId(undefined);
+                      setSlots(undefined);
+                    }}
+                    style={[
+                      s.chip,
+                      item.learnerProfileId === learnerId && s.chipSelected,
+                    ]}
+                  >
+                    <Text style={s.chipText}>{item.displayName ?? 'Learner'}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              {learner?.gradeRequired && (
+                <>
+                  <Text style={s.body}>
+                    Which grade is {learner.displayName ?? 'the learner'} in?
+                  </Text>
+                  <View style={s.chips}>
+                    {GRADE_OPTIONS.map((grade) => (
+                      <TouchableOpacity
+                        key={grade.value}
+                        accessibilityRole="button"
+                        disabled={busy}
+                        onPress={() => void chooseGrade(grade.value)}
+                        style={s.chip}
+                      >
+                        <Text style={s.chipText}>{grade.label}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </>
+              )}
+              {tutorChoices.length > 1 && (
+                <>
+                  <Text style={s.sectionLabel}>Teacher</Text>
+                  <View style={s.chips}>
+                    {[
+                      { tutorProfileId: undefined, displayName: 'Any teacher' },
+                      ...tutorChoices,
+                    ].map((choice) => (
+                      <TouchableOpacity
+                        key={choice.tutorProfileId ?? 'any'}
+                        accessibilityRole="button"
+                        accessibilityState={{
+                          selected: choice.tutorProfileId === chosenTutorId,
+                        }}
+                        onPress={() => {
+                          setChosenTutorId(choice.tutorProfileId);
+                          setSlots(undefined);
+                        }}
+                        style={[
+                          s.chip,
+                          choice.tutorProfileId === chosenTutorId && s.chipSelected,
+                        ]}
+                      >
+                        <Text style={s.chipText}>{choice.displayName}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </>
+              )}
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{
+                  disabled:
+                    busy || !learnerId || !subjectId || Boolean(learner?.gradeRequired),
+                }}
+                disabled={
+                  busy || !learnerId || !subjectId || Boolean(learner?.gradeRequired)
+                }
+                onPress={() => void find(weekStart)}
+                style={[
+                  s.button,
+                  (busy || !learnerId || !subjectId || learner?.gradeRequired) &&
+                    s.disabled,
+                ]}
+              >
+                <Text style={s.buttonText}>Find times</Text>
+              </TouchableOpacity>
+
+              {slots?.status === 'not_offered' && (
+                <Text style={s.body}>
+                  This subject is not open for booking right now.
+                </Text>
+              )}
+              {slots?.status === 'grade_required' && (
+                <Text style={s.body}>Add the learner&apos;s grade first.</Text>
+              )}
+              {slots?.status === 'ready' && (
+                <>
+                  {previousSlot && (
+                    <View style={s.card} testID="booking-time-changed">
+                      <Text style={s.title}>That time is no longer available</Text>
+                      {replacement ? (
+                        <>
+                          <Text style={s.body}>
+                            {weeklyLabel(
+                              replacement.displayWeekday,
+                              replacement.displayLocalTime,
+                            )}{' '}
+                            with {replacement.tutor.displayName} is still open. It was{' '}
+                            {formatMinor(
+                              previousSlot.firstLessonPriceMinor,
+                              previousSlot.currency,
+                            )}{' '}
+                            a lesson and is now{' '}
+                            {formatMinor(
+                              replacement.firstLessonPriceMinor,
+                              replacement.currency,
+                            )}
+                            , first lesson{' '}
+                            {new Date(
+                              replacement.lessons[0]?.startAt ?? '',
+                            ).toLocaleDateString()}
+                            .
+                          </Text>
+                          <TouchableOpacity
+                            accessibilityRole="button"
+                            disabled={busy}
+                            onPress={() => void holdSlot(replacement)}
+                            style={s.button}
+                          >
+                            <Text style={s.buttonText}>Choose the updated time</Text>
+                          </TouchableOpacity>
+                        </>
+                      ) : (
+                        <Text style={s.body}>Choose another time below.</Text>
+                      )}
+                    </View>
+                  )}
+                  <View style={s.row}>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      disabled={busy || weekStart <= weekStartOf(new Date())}
+                      onPress={() => void find(addWeeks(weekStart, -1))}
+                      style={[
+                        s.secondaryButton,
+                        weekStart <= weekStartOf(new Date()) && s.disabled,
+                      ]}
+                    >
+                      <Text style={s.secondaryButtonText}>Earlier</Text>
+                    </TouchableOpacity>
+                    <Text style={s.muted}>Week of {weekStart}</Text>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      disabled={busy}
+                      onPress={() => void find(addWeeks(weekStart, 1))}
+                      style={s.secondaryButton}
+                    >
+                      <Text style={s.secondaryButtonText}>Later</Text>
+                    </TouchableOpacity>
+                  </View>
+                  {slots.slots.length === 0 && (
+                    <Text style={s.body}>
+                      No times are free this week. Try another week.
+                    </Text>
+                  )}
+                  {slots.slots.map((slot, index) => (
+                    <TouchableOpacity
+                      key={`${slot.tutor.profileId}:${slot.lessons[0]?.startAt}`}
+                      testID={`booking-slot-${index}`}
+                      accessibilityRole="button"
+                      disabled={busy}
+                      onPress={() => void holdSlot(slot)}
+                      style={s.card}
+                    >
+                      <Text style={s.title}>
+                        {weeklyLabel(slot.displayWeekday, slot.displayLocalTime)}
+                      </Text>
+                      <Text style={s.muted}>
+                        {slot.tutor.displayName} · {slot.durationMinutes} min ·{' '}
+                        {formatMinor(slot.firstLessonPriceMinor, slot.currency)} a lesson
+                        {slot.displayTimeVaries
+                          ? ' · time shifts with daylight saving'
+                          : ''}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </>
+              )}
+            </>
+          )
+        )}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}

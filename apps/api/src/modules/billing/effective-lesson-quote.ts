@@ -1,0 +1,308 @@
+import { createHash } from 'node:crypto';
+import {
+  calculateLessonDiscounts,
+  calculateLessonPrice,
+  calculateLineTax,
+  resolveLessonPricing,
+  type AppliedLessonDiscount,
+  type DiscountScope,
+  type LessonDiscountRule,
+  type LessonPriceInput,
+  type LessonTaxSetting,
+} from './lesson-price';
+
+interface EffectiveSetting<T> {
+  id: string;
+  effectiveFrom: string;
+  value: T;
+}
+
+interface TutorRate extends EffectiveSetting<number> {
+  approvedAt: Date | null;
+}
+
+export interface QuoteInput {
+  /** Date in the tenant billing timezone, formatted as YYYY-MM-DD. */
+  lessonDate: string;
+  quotedAt: Date;
+  baseMinutes: number;
+  lessonMinutes: number;
+  curriculum: {
+    subjectRates: readonly EffectiveSetting<number>[];
+    tutorRates: readonly TutorRate[];
+    classroomRates: readonly EffectiveSetting<number>[];
+    organizationMargins: readonly EffectiveSetting<LessonPriceInput['margin']>[];
+    subjectMargins: readonly EffectiveSetting<LessonPriceInput['margin']>[];
+    classroomMargins: readonly EffectiveSetting<LessonPriceInput['margin']>[];
+    /**
+     * Discount rules already scoped to this lesson (REQ-014). For each scope and
+     * scope id the latest rule effective on the lesson date wins; an amount of
+     * zero ends the discount from its date.
+     */
+    discounts?: readonly DiscountSetting[];
+    /** Organization tax rates (REQ-017). A zero rate means no tax from that date. */
+    taxRates?: readonly EffectiveSetting<Omit<LessonTaxSetting, 'settingId'>>[];
+  };
+}
+
+export interface DiscountSetting extends EffectiveSetting<LessonPriceInput['margin']> {
+  scope: DiscountScope;
+  /** Identifies the scoped record (subject, classroom or family); empty for the organization. */
+  scopeId: string;
+  label?: string;
+}
+
+/** Discount and tax fields a quote adds only when they apply, so unchanged quotes keep their versions. */
+export interface LessonPriceAdjustments {
+  discounts?: AppliedLessonDiscount[];
+  taxSettingId?: string;
+  taxBasisPoints?: number;
+  taxInclusive?: boolean;
+  taxLabel?: string;
+  taxMinor?: number;
+  /** What the family pays for the lesson, tax included. Absent when no tax applies. */
+  familyTotalMinor?: number;
+}
+
+const DISCOUNT_ORDER: readonly DiscountScope[] = [
+  'organization',
+  'subject',
+  'classroom',
+  'family',
+];
+
+/** The discount rules in effect on a date, one per scope and scope id, in a stable order. */
+export function discountRulesAt(
+  rows: readonly DiscountSetting[],
+  date: string,
+): LessonDiscountRule[] {
+  const groups = new Map<string, DiscountSetting[]>();
+  for (const row of rows) {
+    const key = `${row.scope}|${row.scopeId}`;
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+  const rules: Array<LessonDiscountRule & { scopeId: string }> = [];
+  for (const group of groups.values()) {
+    const row = effectiveAt(group, date);
+    if (!row) continue;
+    const amount =
+      row.value.kind === 'fixed' ? row.value.minorUnits : row.value.basisPoints;
+    if (amount === 0) continue;
+    rules.push({
+      settingId: row.id,
+      scope: row.scope,
+      scopeId: row.scopeId,
+      ...(row.label ? { label: row.label } : {}),
+      value: row.value,
+    });
+  }
+  return rules
+    .sort(
+      (a, b) =>
+        DISCOUNT_ORDER.indexOf(a.scope) - DISCOUNT_ORDER.indexOf(b.scope) ||
+        a.scopeId.localeCompare(b.scopeId),
+    )
+    .map(({ scopeId: _scopeId, ...rule }) => rule);
+}
+
+/** The tax setting in effect on a date, or null for no tax. */
+export function taxSettingAt(
+  rows: QuoteInput['curriculum']['taxRates'],
+  date: string,
+): LessonTaxSetting | null {
+  const row = effectiveAt(rows ?? [], date);
+  if (!row || row.value.basisPoints === 0) return null;
+  return { settingId: row.id, ...row.value };
+}
+
+/** The tax fields for a family subtotal; empty when no tax applies. */
+export function taxAdjustments(
+  familySubtotalMinor: number,
+  tax: LessonTaxSetting | null,
+): LessonPriceAdjustments {
+  if (!tax) return {};
+  const { taxMinor, totalMinor } = calculateLineTax(familySubtotalMinor, tax);
+  return {
+    taxSettingId: tax.settingId,
+    taxBasisPoints: tax.basisPoints,
+    taxInclusive: tax.inclusive,
+    taxLabel: tax.label,
+    taxMinor,
+    familyTotalMinor: totalMinor,
+  };
+}
+
+/**
+ * What the family pays for a priced lesson, tax included. Snapshots written
+ * before tax settings existed, or with no tax, pay the family subtotal.
+ */
+export function familyPayableMinor(snapshot: {
+  familySubtotalMinor: number;
+  familyTotalMinor?: number;
+}) {
+  return snapshot.familyTotalMinor ?? snapshot.familySubtotalMinor;
+}
+
+function effectiveAt<R extends EffectiveSetting<unknown>>(
+  rows: readonly R[],
+  date: string,
+) {
+  let selected: R | undefined;
+  for (const row of rows) {
+    if (
+      row.effectiveFrom <= date &&
+      (!selected || row.effectiveFrom > selected.effectiveFrom)
+    ) {
+      selected = row;
+    }
+  }
+  return selected;
+}
+
+/** Prices one occurrence from settings already scoped to its tenant, subject, tutor and classroom. */
+export function buildEffectiveLessonQuote(input: QuoteInput) {
+  const { curriculum, lessonDate, quotedAt } = input;
+  const subjectRate = effectiveAt(curriculum.subjectRates, lessonDate);
+  const organizationMargin = effectiveAt(curriculum.organizationMargins, lessonDate);
+  if (!subjectRate || !organizationMargin) return null;
+
+  const tutorRate = effectiveAt(
+    curriculum.tutorRates.filter(
+      (rate) => rate.approvedAt && rate.approvedAt <= quotedAt,
+    ),
+    lessonDate,
+  );
+  const classroomRate = effectiveAt(curriculum.classroomRates, lessonDate);
+  const subjectMargin = effectiveAt(curriculum.subjectMargins, lessonDate);
+  const classroomMargin = effectiveAt(curriculum.classroomMargins, lessonDate);
+  const settings = resolveLessonPricing({
+    subjectTutorRateMinor: subjectRate.value,
+    approvedTutorRateMinor: tutorRate?.value,
+    classroomTutorRateMinor: classroomRate?.value,
+    organizationMargin: organizationMargin.value,
+    subjectMargin: subjectMargin?.value,
+    classroomMargin: classroomMargin?.value,
+  });
+  const undiscounted = calculateLessonPrice({
+    ...settings,
+    baseMinutes: input.baseMinutes,
+    lessonMinutes: input.lessonMinutes,
+    discountMinor: 0,
+  });
+  const { discountMinor, discounts } = calculateLessonDiscounts(
+    undiscounted.familySubtotalMinor,
+    discountRulesAt(curriculum.discounts ?? [], lessonDate),
+  );
+  const price = {
+    ...undiscounted,
+    discountMinor,
+    familySubtotalMinor: undiscounted.familySubtotalMinor - discountMinor,
+  };
+  const snapshot = {
+    lessonDate,
+    baseMinutes: input.baseMinutes,
+    lessonMinutes: input.lessonMinutes,
+    tutorRateSettingId: (classroomRate ?? tutorRate ?? subjectRate).id,
+    marginSettingId: (classroomMargin ?? subjectMargin ?? organizationMargin).id,
+    ...settings,
+    ...price,
+    ...(discounts.length ? { discounts } : {}),
+    ...taxAdjustments(
+      price.familySubtotalMinor,
+      taxSettingAt(curriculum.taxRates, lessonDate),
+    ),
+  };
+  const version = createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
+  return { version, snapshot };
+}
+
+interface AdjustableSnapshot extends LessonPriceAdjustments {
+  tutorPayMinor: number;
+  marginMinor: number;
+  discountMinor: number;
+  familySubtotalMinor: number;
+}
+
+function sumDiscounts(discounts: readonly AppliedLessonDiscount[] | undefined) {
+  return (discounts ?? []).reduce((total, item) => total + item.discountMinor, 0);
+}
+
+/**
+ * Re-applies the discount rules and tax in effect now to a snapshot priced
+ * earlier (such as a booking quote), keeping its locked rate, margin and any
+ * discount that is not a rule (a trial price). Discounts and tax follow their
+ * effective dates for existing classrooms (REQ-014, REQ-017); rates and
+ * margins stay locked at booking (REQ-019). Returns the snapshot itself when
+ * nothing changed, so existing charges keep their fingerprints.
+ */
+export function withCurrentAdjustments<T extends AdjustableSnapshot>(
+  priced: T,
+  current: Pick<
+    AdjustableSnapshot,
+    'discounts' | 'taxSettingId' | 'taxBasisPoints' | 'taxInclusive' | 'taxLabel'
+  >,
+): T {
+  const sameDiscounts =
+    JSON.stringify(priced.discounts ?? []) === JSON.stringify(current.discounts ?? []);
+  const sameTax =
+    priced.taxSettingId === current.taxSettingId &&
+    priced.taxBasisPoints === current.taxBasisPoints &&
+    priced.taxInclusive === current.taxInclusive &&
+    priced.taxLabel === current.taxLabel;
+  if (sameDiscounts && sameTax) return priced;
+  const otherDiscountMinor = Math.max(
+    priced.discountMinor - sumDiscounts(priced.discounts),
+    0,
+  );
+  const undiscounted = priced.tutorPayMinor + priced.marginMinor;
+  // Re-cap the current rules against what is left after the non-rule discount.
+  const ruleBudget = Math.max(undiscounted - otherDiscountMinor, 0);
+  const rules: LessonDiscountRule[] = (current.discounts ?? []).map((item) => ({
+    settingId: item.settingId,
+    scope: item.scope,
+    ...(item.label ? { label: item.label } : {}),
+    value: { kind: 'fixed', minorUnits: item.discountMinor },
+  }));
+  const { discountMinor, discounts } = calculateLessonDiscounts(ruleBudget, rules);
+  const familySubtotalMinor = ruleBudget - discountMinor;
+  const {
+    discounts: _discounts,
+    taxSettingId: _taxSettingId,
+    taxBasisPoints: _taxBasisPoints,
+    taxInclusive: _taxInclusive,
+    taxLabel: _taxLabel,
+    taxMinor: _taxMinor,
+    familyTotalMinor: _familyTotalMinor,
+    ...rest
+  } = priced;
+  const tax =
+    current.taxSettingId && current.taxBasisPoints
+      ? {
+          settingId: current.taxSettingId,
+          basisPoints: current.taxBasisPoints,
+          inclusive: current.taxInclusive ?? false,
+          label: current.taxLabel ?? 'Tax',
+        }
+      : null;
+  return {
+    ...rest,
+    discountMinor: otherDiscountMinor + discountMinor,
+    familySubtotalMinor,
+    ...(discounts.length ? { discounts } : {}),
+    ...taxAdjustments(familySubtotalMinor, tax),
+  } as T;
+}
+
+/** Recomputes the tax fields after a snapshot's family subtotal changed (such as a trial price). */
+export function retaxSnapshot<T extends AdjustableSnapshot>(snapshot: T): T {
+  if (!snapshot.taxSettingId || !snapshot.taxBasisPoints) return snapshot;
+  return {
+    ...snapshot,
+    ...taxAdjustments(snapshot.familySubtotalMinor, {
+      settingId: snapshot.taxSettingId,
+      basisPoints: snapshot.taxBasisPoints,
+      inclusive: snapshot.taxInclusive ?? false,
+      label: snapshot.taxLabel ?? 'Tax',
+    }),
+  };
+}

@@ -33,7 +33,9 @@ import {
   enableThreadReplyFocus,
   enableMessageSendReliability,
   enableChannelCommunications,
+  enableTutoringBooking,
 } from '@iconicedu/web/flags';
+import { ClassroomBillingLink } from '@iconicedu/web/app/(app)/[orgSlug]/s/[channelId]/classroom-billing-link';
 import { resolveThreadReplyFocusParams } from '@iconicedu/web/lib/messages/thread-reply-focus';
 
 const INITIAL_MESSAGES_PAGE_SIZE = 40;
@@ -85,6 +87,7 @@ export default async function Page({
     threadReplyFocusEnabled,
     messageSendReliabilityEnabled,
     messageAudienceEnabled,
+    tutoringBookingEnabled,
   ] = await Promise.all([
     enableMessageTypeComposer.run({ identify }),
     enableAiRefine.run({ identify }),
@@ -98,6 +101,7 @@ export default async function Page({
     enableThreadReplyFocus.run({ identify }),
     enableMessageSendReliability.run({ identify }),
     enableChannelCommunications.run({ identify }),
+    enableTutoringBooking.run({ identify: { orgId: account.org_id } }),
   ]);
   const isStaffReadOnly = isStaffObserverReadOnlyChannel(
     channel,
@@ -112,6 +116,14 @@ export default async function Page({
   return (
     <div className="flex h-[calc(100vh-1.0rem)] flex-col">
       <DashboardHeader title={LEARNING_SPACE_MESSAGES_SECTION_TITLE} />
+      {tutoringBookingEnabled && learningSpace ? (
+        // TASK-022: a billing guardian opens Billing on this classroom.
+        <ClassroomBillingLink
+          orgId={account.org_id}
+          orgSlug={orgSlug}
+          classroomId={learningSpace.ids.id}
+        />
+      ) : null}
       <LearningSpaceShell
         orgSlug={orgSlug}
         channel={channel}

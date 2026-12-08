@@ -9,7 +9,9 @@ import {
   Check,
   ChefHat,
   ChevronDown,
+  CalendarPlus,
   ClipboardList,
+  CreditCard,
   Earth,
   Home,
   Languages,
@@ -100,6 +102,8 @@ const ICONS = {
   'life-buoy': LifeBuoy,
   send: Send,
   assessments: ClipboardList,
+  billing: CreditCard,
+  book: CalendarPlus,
 } as const;
 
 function resolveDashboardBasePath(activePath?: string | null): string {
@@ -369,7 +373,7 @@ export function SidebarLeft({
   }) => Promise<void> | void;
   isPersonaSwitchEnabled?: boolean;
   isPersonaAddEnabled?: boolean;
-  onOnboardingComplete?: () => void;
+  onOnboardingComplete?: () => boolean | void;
 }) {
   const dashboardBasePath = React.useMemo(
     () => resolveDashboardBasePath(activePath),

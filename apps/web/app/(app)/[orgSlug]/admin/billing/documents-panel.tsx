@@ -1,0 +1,257 @@
+'use client';
+
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import type { BillingDocumentStatus, BillingDocumentVM } from '@iconicedu/shared-types';
+import { Button, Input, Label } from '@iconicedu/ui-web';
+import { ApiHttpError } from '@iconicedu/web/lib/api/http-client';
+import type { BillingOperationsApi } from '@iconicedu/web/lib/billing/billing-operations.api';
+import {
+  DOCUMENT_KIND_LABELS,
+  formatMinor,
+} from '@iconicedu/web/lib/billing/family-billing.api';
+import type { BillingStaffOps } from '@iconicedu/web/lib/billing/billing-staff-area.api';
+import { DocumentFileActions } from './staff-area-panels';
+import { ActionStatus, useStaffAction } from './use-staff-action';
+
+const STATUSES: Array<{ value: BillingDocumentStatus | ''; label: string }> = [
+  { value: '', label: 'All' },
+  { value: 'draft', label: 'Draft' },
+  { value: 'issued', label: 'Issued' },
+  { value: 'paid', label: 'Paid' },
+  { value: 'void', label: 'Void' },
+];
+
+/** TASK-009: every top-up, catch-up top-up, bill and credit note, with run and void. */
+export function DocumentsPanel({ ops }: { ops: BillingOperationsApi }) {
+  const [status, setStatus] = useState<BillingDocumentStatus | ''>('issued');
+  const [documents, setDocuments] = useState<BillingDocumentVM[]>();
+  const [voiding, setVoiding] = useState<string>();
+  const [recording, setRecording] = useState<string>();
+  const { busy, error, notice, run } = useStaffAction();
+
+  const load = useCallback(
+    async (next: BillingDocumentStatus | '') => {
+      const result = await run(() => ops.documents(next || undefined), {
+        fallback: 'Could not load bills and top-ups.',
+        keepMessages: true,
+      });
+      if (result) setDocuments(result.documents);
+    },
+    [ops, run],
+  );
+
+  useEffect(() => {
+    void load(status);
+  }, [load, status]);
+
+  async function runBilling() {
+    const result = await run(() => ops.runBilling(), {
+      fallback: 'Could not run monthly billing.',
+      done: 'Monthly billing ran. New drafts and top-ups are listed below.',
+    });
+    if (result !== undefined) await load(status);
+  }
+
+  async function voidDocument(event: FormEvent<HTMLFormElement>, documentId: string) {
+    event.preventDefault();
+    const reason = String(new FormData(event.currentTarget).get('reason') ?? '').trim();
+    const result = await run(() => ops.voidDocument(documentId, reason), {
+      fallback: 'Could not void this document.',
+      done: 'Document voided.',
+    });
+    if (result) {
+      setVoiding(undefined);
+      await load(status);
+    }
+  }
+
+  async function recordPayment(
+    event: FormEvent<HTMLFormElement>,
+    document: BillingDocumentVM,
+  ) {
+    event.preventDefault();
+    const externalReference = String(
+      new FormData(event.currentTarget).get('reference') ?? '',
+    ).trim();
+    const result = await run(
+      async () => {
+        const quote = await ops.quoteDocumentPayment(
+          document.familyId,
+          document.id,
+          document.currency,
+        );
+        if (
+          quote.items.length !== 1 ||
+          quote.items[0]?.id !== document.id ||
+          quote.totalMinor !== document.outstandingMinor
+        ) {
+          throw new ApiHttpError(
+            409,
+            'The current quote differs from this bill. Refresh the list and review the family balance.',
+          );
+        }
+        return ops.recordDocumentPayment(document.familyId, {
+          documentId: document.id,
+          currency: document.currency,
+          quoteVersion: quote.quoteVersion,
+          amountMinor: document.outstandingMinor,
+          externalReference,
+        });
+      },
+      {
+        fallback: 'Could not record the payment.',
+        done: 'Payment received and recorded.',
+      },
+    );
+    if (result) {
+      setRecording(undefined);
+      await load(status);
+    }
+  }
+
+  return (
+    <section aria-labelledby="documents-heading" className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <h2 id="documents-heading" className="text-lg font-semibold">
+          Bills and top-ups
+        </h2>
+        <div className="flex flex-wrap items-end gap-3">
+          <Label className="grid gap-2">
+            Status
+            <select
+              className="h-9 rounded-md border bg-background px-2"
+              value={status}
+              onChange={(event) =>
+                setStatus(event.target.value as BillingDocumentStatus | '')
+              }
+            >
+              {STATUSES.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </Label>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={() => void runBilling()}
+          >
+            Run monthly billing now
+          </Button>
+        </div>
+      </div>
+      <ActionStatus error={error} notice={notice} />
+      {documents && documents.length === 0 && <p>No documents match.</p>}
+      <ul className="space-y-3">
+        {documents?.map((document) => (
+          <li key={document.id} className="space-y-2 rounded-md border p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-medium">
+                {document.number !== null ? `#${document.number} · ` : ''}
+                {DOCUMENT_KIND_LABELS[document.kind]} · {document.familyName ?? 'Family'}{' '}
+                · {document.periodMonth}
+              </span>
+              <span>
+                {formatMinor(document.totalDueMinor, document.currency)}
+                {document.outstandingMinor > 0 &&
+                  document.status === 'issued' &&
+                  ` (${formatMinor(document.outstandingMinor, document.currency)} outstanding)`}
+              </span>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              {document.status}
+              {document.dueDate ? ` · due ${document.dueDate}` : ''}
+            </p>
+            {/* TASK-009: PDF and resend; the staff-area calls exist on the full screen's ops. */}
+            {'documentPdf' in ops && (
+              <DocumentFileActions
+                ops={ops as BillingStaffOps}
+                documentId={document.id}
+                status={document.status}
+                kind={document.kind}
+                fileName={`${document.kind.replace(/_/g, '-')}-${document.number ?? 'draft'}-${document.periodMonth}.pdf`}
+              />
+            )}
+            {document.status === 'issued' &&
+              document.outstandingMinor > 0 &&
+              (recording === document.id ? (
+                <form
+                  className="flex flex-wrap items-end gap-2"
+                  onSubmit={(event) => void recordPayment(event, document)}
+                >
+                  <Label className="grid gap-2">
+                    External transaction reference
+                    <Input name="reference" required minLength={2} maxLength={200} />
+                  </Label>
+                  <Button type="submit" size="sm" disabled={busy}>
+                    Record {formatMinor(document.outstandingMinor, document.currency)}{' '}
+                    received
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => setRecording(undefined)}
+                  >
+                    Cancel
+                  </Button>
+                </form>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => {
+                    setRecording(document.id);
+                    setVoiding(undefined);
+                  }}
+                >
+                  Mark payment received…
+                </Button>
+              ))}
+            {(document.status === 'draft' || document.status === 'issued') &&
+              (voiding === document.id ? (
+                <form
+                  className="flex flex-wrap items-end gap-2"
+                  onSubmit={(event) => void voidDocument(event, document.id)}
+                >
+                  <Label className="grid gap-2">
+                    Reason for voiding
+                    <Input name="reason" required minLength={3} maxLength={1000} />
+                  </Label>
+                  <Button type="submit" size="sm" variant="destructive" disabled={busy}>
+                    Void
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setVoiding(undefined)}
+                  >
+                    Cancel
+                  </Button>
+                </form>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => {
+                    setVoiding(document.id);
+                    setRecording(undefined);
+                  }}
+                >
+                  Void…
+                </Button>
+              ))}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

@@ -1,0 +1,335 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import type {
+  MarginReportGroup,
+  MarginReportVM,
+  StaffCoverUpVM,
+  TutorEarningsReportVM,
+  TutorPayoutMethod,
+  TutorPayoutVM,
+} from '@iconicedu/shared-types';
+import { Badge, Button, Input } from '@iconicedu/ui-web';
+import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { formatMinor } from '@iconicedu/web/lib/billing/family-billing.api';
+import {
+  downloadCsv,
+  PAYOUT_METHOD_LABELS,
+  staffTutorEarningsApi,
+  type StaffTutorEarningsApi,
+} from '@iconicedu/web/lib/billing/tutor-earnings.api';
+import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
+import { ActionStatus, useStaffAction } from './use-staff-action';
+
+const currentMonth = () => new Date().toISOString().slice(0, 7);
+
+/**
+ * TASK-031: all tutors' earnings for a month (payable and waiting), the payroll
+ * CSV, the margin report with lessons where discounts exceeded the margin,
+ * payouts recorded outside the app, and open cover-ups (TASK-030).
+ */
+export function TutorEarningsPanel({
+  orgId,
+  earningsApi,
+}: {
+  orgId?: string;
+  /** Test seam; defaults to the signed-in API client. */
+  earningsApi?: StaffTutorEarningsApi;
+}) {
+  const api = useMemo(
+    () =>
+      earningsApi ??
+      staffTutorEarningsApi(createApiClient(createSupabaseBrowserClient()), orgId ?? ''),
+    [earningsApi, orgId],
+  );
+  const [month, setMonth] = useState(currentMonth);
+  const [groupBy, setGroupBy] = useState<MarginReportGroup>('tutor');
+  const [report, setReport] = useState<TutorEarningsReportVM>();
+  const [margins, setMargins] = useState<MarginReportVM>();
+  const [payouts, setPayouts] = useState<TutorPayoutVM[]>([]);
+  const [coverUps, setCoverUps] = useState<StaffCoverUpVM[]>([]);
+  const { busy, error, notice, run } = useStaffAction();
+
+  const load = useCallback(async () => {
+    const result = await run(
+      () =>
+        Promise.all([
+          api.report(month),
+          api.margins(month, groupBy),
+          api.payouts(month),
+          api.coverUps(),
+        ]),
+      { fallback: 'Could not load tutor earnings.', keepMessages: true },
+    );
+    if (!result) return;
+    setReport(result[0]);
+    setMargins(result[1]);
+    setPayouts(result[2].payouts);
+    setCoverUps(result[3].coverUps);
+  }, [api, month, groupBy, run]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function exportCsv() {
+    const file = await run(() => api.exportPayroll(month), {
+      fallback: 'Could not export the payroll CSV.',
+    });
+    if (file) downloadCsv(file);
+  }
+
+  async function resolve(cover: StaffCoverUpVM, action: 'confirm' | 'credit') {
+    const reason =
+      action === 'confirm'
+        ? 'Cover-up delivered'
+        : 'Cover-up not delivered; minutes returned to the family';
+    const done = await run(() => api.resolveCoverUp(cover.id, { action, reason }), {
+      fallback: 'Could not update the cover-up.',
+      done:
+        action === 'confirm' ? 'Cover-up confirmed.' : 'Credit returned to the family.',
+    });
+    if (done) await load();
+  }
+
+  async function recordPayout(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const [tutorProfileId, currency] = String(form.get('tutor') ?? '').split('|');
+    const amount = Math.round(Number(form.get('amount')) * 100);
+    if (!tutorProfileId || !currency || !(amount > 0)) return;
+    const target = event.currentTarget;
+    const done = await run(
+      () =>
+        api.recordPayout({
+          tutorProfileId,
+          currency,
+          amountMinor: amount,
+          paidOn: String(form.get('paidOn')),
+          method: String(form.get('method')) as TutorPayoutMethod,
+          reference: String(form.get('reference') ?? '').trim() || undefined,
+          periodMonth: month,
+        }),
+      { fallback: 'Could not record the payout.', done: 'Payout recorded.' },
+    );
+    if (done) {
+      target.reset();
+      await load();
+    }
+  }
+
+  return (
+    <section aria-labelledby="tutor-earnings-heading" className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <h2 id="tutor-earnings-heading" className="text-lg font-semibold">
+          Tutor earnings
+        </h2>
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="text-sm">
+            Month
+            <Input
+              type="month"
+              aria-label="Month"
+              value={month}
+              onChange={(event) => event.target.value && setMonth(event.target.value)}
+            />
+          </label>
+          <Button type="button" disabled={busy} onClick={() => void exportCsv()}>
+            Export payroll CSV
+          </Button>
+        </div>
+      </div>
+      <ActionStatus error={error} notice={notice} />
+
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead className="text-xs text-muted-foreground">
+            <tr>
+              <th className="py-1 pr-3">Tutor</th>
+              <th className="py-1 pr-3">Earned</th>
+              <th className="py-1 pr-3">Payable</th>
+              <th className="py-1 pr-3">Waiting for family payment</th>
+              <th className="py-1 pr-3">Pending</th>
+              <th className="py-1 pr-3">Adjustments</th>
+              <th className="py-1 pr-3">Paid out</th>
+            </tr>
+          </thead>
+          <tbody>
+            {report?.rows.map((row) => {
+              const money = (amount: number) => formatMinor(amount, row.currency);
+              return (
+                <tr key={`${row.tutorProfileId}-${row.currency}`} className="border-t">
+                  <td className="py-1 pr-3">{row.tutorName ?? 'Tutor'}</td>
+                  <td className="py-1 pr-3">{money(row.totals.earnedMinor)}</td>
+                  <td className="py-1 pr-3">{money(row.totals.payableMinor)}</td>
+                  <td className="py-1 pr-3">{money(row.totals.waitingMinor)}</td>
+                  <td className="py-1 pr-3">{money(row.totals.pendingMinor)}</td>
+                  <td className="py-1 pr-3">{money(row.totals.adjustmentsMinor)}</td>
+                  <td className="py-1 pr-3">{money(row.paidOutMinor)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {report && report.rows.length === 0 && (
+          <p className="text-sm text-muted-foreground">No tutor earnings this month.</p>
+        )}
+      </div>
+
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="font-medium">Margin</h3>
+          {(['tutor', 'subject', 'classroom'] as const).map((group) => (
+            <Button
+              key={group}
+              type="button"
+              size="sm"
+              variant={group === groupBy ? 'default' : 'outline'}
+              onClick={() => setGroupBy(group)}
+            >
+              By {group}
+            </Button>
+          ))}
+        </div>
+        <ul className="space-y-1 text-sm">
+          {margins?.rows.map((row) => (
+            <li key={`${row.groupId}-${row.currency}`}>
+              {row.groupName ?? 'Unassigned'}: {row.lessonCount} lessons, margin{' '}
+              {formatMinor(row.marginMinor, row.currency)}, discounts{' '}
+              {formatMinor(row.discountMinor, row.currency)}, net{' '}
+              {formatMinor(row.netMarginMinor, row.currency)}
+              {row.lossLessonCount > 0 && (
+                <Badge variant="destructive" className="ml-2">
+                  {row.lossLessonCount} at a loss
+                </Badge>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div className="space-y-2">
+        <h3 className="font-medium">Cover-ups owed</h3>
+        {coverUps.length === 0 && (
+          <p className="text-sm text-muted-foreground">No cover-ups are owed.</p>
+        )}
+        <ul className="space-y-2">
+          {coverUps.map((cover) => (
+            <li key={cover.id} className="space-y-1 rounded-md border p-3 text-sm">
+              <div>
+                {cover.coveringTutorName ?? 'Tutor'} owes {cover.missingMinutes} minutes
+                to {cover.learnerName ?? 'a learner'} (lesson on{' '}
+                {cover.startAt.slice(0, 10)}) by {cover.deadline}
+                {cover.overdue && (
+                  <Badge variant="destructive" className="ml-2">
+                    Overdue
+                  </Badge>
+                )}
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void resolve(cover, 'confirm')}
+                >
+                  Confirm delivered
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void resolve(cover, 'credit')}
+                >
+                  Return {formatMinor(cover.familyShareMinor, cover.currency)} as credit
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div className="space-y-2">
+        <h3 className="font-medium">Payouts</h3>
+        <form
+          aria-label="Record a payout"
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={(event) => void recordPayout(event)}
+        >
+          <label className="text-sm">
+            Tutor
+            <select
+              name="tutor"
+              aria-label="Tutor"
+              className="block rounded-md border p-2"
+              required
+            >
+              {report?.rows.map((row) => (
+                <option
+                  key={`${row.tutorProfileId}-${row.currency}`}
+                  value={`${row.tutorProfileId}|${row.currency}`}
+                >
+                  {row.tutorName ?? 'Tutor'} ({row.currency})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-sm">
+            Amount
+            <Input
+              name="amount"
+              aria-label="Amount"
+              type="number"
+              min="0.01"
+              step="0.01"
+              required
+            />
+          </label>
+          <label className="text-sm">
+            Paid on
+            <Input
+              name="paidOn"
+              aria-label="Paid on"
+              type="date"
+              defaultValue={new Date().toISOString().slice(0, 10)}
+              required
+            />
+          </label>
+          <label className="text-sm">
+            Method
+            <select
+              name="method"
+              aria-label="Method"
+              className="block rounded-md border p-2"
+            >
+              {Object.entries(PAYOUT_METHOD_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-sm">
+            Reference
+            <Input name="reference" aria-label="Reference" maxLength={200} />
+          </label>
+          <Button type="submit" disabled={busy || !report?.rows.length}>
+            Record payout
+          </Button>
+        </form>
+        <ul className="space-y-1 text-sm">
+          {payouts.map((payout) => (
+            <li key={payout.id}>
+              {payout.paidOn}: {payout.tutorName ?? 'Tutor'}{' '}
+              {formatMinor(payout.amountMinor, payout.currency)} by{' '}
+              {PAYOUT_METHOD_LABELS[payout.method]}
+              {payout.reference ? ` (${payout.reference})` : ''}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}

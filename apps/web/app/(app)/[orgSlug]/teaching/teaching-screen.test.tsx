@@ -1,0 +1,241 @@
+import React from 'react';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TutorCalendarVM } from '@iconicedu/shared-types';
+
+import {
+  AvailabilityPanel,
+  AwayTimesPanel,
+  RatesPanel,
+} from '@iconicedu/web/app/(app)/[orgSlug]/teaching/teaching-screen';
+import { ApiHttpError } from '@iconicedu/web/lib/api/http-client';
+import type { TutorBookingApi } from '@iconicedu/web/lib/booking/tutor-booking.api';
+
+vi.mock('@iconicedu/web/lib/supabase/client', () => ({
+  createSupabaseBrowserClient: () => ({}),
+}));
+
+function fakeApi(overrides: Partial<Record<keyof TutorBookingApi, unknown>> = {}) {
+  return new Proxy(overrides, {
+    get: (target, key: string) => {
+      if (!(key in target)) target[key as keyof TutorBookingApi] = vi.fn();
+      return target[key as keyof TutorBookingApi];
+    },
+  }) as unknown as TutorBookingApi & Record<string, ReturnType<typeof vi.fn>>;
+}
+
+const EMPTY = { Mon: [], Tue: [], Wed: [], Thu: [], Fri: [], Sat: [], Sun: [] };
+
+const calendar: TutorCalendarVM = {
+  timezone: 'UTC',
+  weekStart: '2026-12-07',
+  availability: { ...EMPTY, Mon: [9, 10] },
+  busy: [
+    {
+      kind: 'lesson',
+      startAt: '2026-12-07T10:00:00.000Z',
+      endAt: '2026-12-07T11:00:00.000Z',
+      title: 'Algebra with Maya',
+      awayPeriodId: null,
+    },
+  ],
+  busyHours: [{ date: '2026-12-07', day: 'Mon', hour: 10, kinds: ['lesson'] }],
+};
+
+beforeEach(() => vi.clearAllMocks());
+
+describe('AvailabilityPanel', () => {
+  it('shows existing classes as busy over the editable availability and saves through the API', async () => {
+    const api = fakeApi({
+      calendar: vi.fn().mockResolvedValue(calendar),
+      saveAvailability: vi.fn().mockResolvedValue({
+        availability: { ...EMPTY, Mon: [9, 10, 11] },
+      }),
+    });
+    render(<AvailabilityPanel api={api} />);
+
+    const busyHour = await screen.findByRole('button', { name: '10:00 (busy: Class)' });
+    expect(busyHour).toHaveAttribute('data-busy', 'lesson');
+    expect(screen.getByText('Algebra with Maya')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: '11:00' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save availability' }));
+    await waitFor(() =>
+      expect(api.saveAvailability).toHaveBeenCalledWith(
+        expect.objectContaining({ Mon: [9, 10, 11] }),
+      ),
+    );
+    expect(await screen.findByText('Availability saved.')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Next week' }));
+    expect(api.calendar).toHaveBeenLastCalledWith('2026-12-14');
+  });
+});
+
+describe('AwayTimesPanel', () => {
+  it('previews an away time and refuses to save while a family holds the time', async () => {
+    const api = fakeApi({
+      listAway: vi.fn().mockResolvedValue({ timezone: 'UTC', periods: [] }),
+      previewAway: vi.fn().mockResolvedValue({
+        startAt: '2027-01-04T00:00:00.000Z',
+        endAt: '2027-01-05T00:00:00.000Z',
+        timezone: 'UTC',
+        affectedLessons: [],
+        activeHolds: [
+          { startAt: '2027-01-04T10:00:00.000Z', endAt: '2027-01-04T11:00:00.000Z' },
+        ],
+        canSave: false,
+      }),
+    });
+    render(<AwayTimesPanel api={api} />);
+    await screen.findByText('No upcoming away times.');
+
+    await userEvent.type(screen.getByLabelText('First day'), '2027-01-04');
+    await userEvent.type(screen.getByLabelText('Reason (optional, private)'), 'Trip');
+    await userEvent.click(screen.getByRole('button', { name: 'Check this time' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('holding a time');
+    expect(api.previewAway).toHaveBeenCalledWith({
+      allDay: true,
+      startDate: '2027-01-04',
+      endDate: '2027-01-04',
+      reason: 'Trip',
+    });
+    expect(screen.getByRole('button', { name: 'Add away time' })).toBeDisabled();
+    expect(api.createAway).not.toHaveBeenCalled();
+  });
+
+  it('keeps booked classes, saves after the preview and lists the new period', async () => {
+    const period = {
+      id: 'away-1',
+      allDay: false,
+      timezone: 'UTC',
+      startAt: '2027-01-04T09:00:00.000Z',
+      endAt: '2027-01-04T12:00:00.000Z',
+      startDate: '2027-01-04',
+      endDate: '2027-01-04',
+      startTime: '09:00',
+      endTime: '12:00',
+      reason: null,
+    };
+    const api = fakeApi({
+      listAway: vi
+        .fn()
+        .mockResolvedValueOnce({ timezone: 'UTC', periods: [] })
+        .mockResolvedValueOnce({ timezone: 'UTC', periods: [period] }),
+      previewAway: vi.fn().mockResolvedValue({
+        startAt: period.startAt,
+        endAt: period.endAt,
+        timezone: 'UTC',
+        affectedLessons: [
+          {
+            title: 'Algebra with Maya',
+            startAt: '2027-01-04T10:00:00.000Z',
+            endAt: '2027-01-04T11:00:00.000Z',
+          },
+        ],
+        activeHolds: [],
+        canSave: true,
+      }),
+      createAway: vi.fn().mockResolvedValue(period),
+    });
+    render(<AwayTimesPanel api={api} />);
+    await screen.findByText('No upcoming away times.');
+
+    await userEvent.click(screen.getByLabelText('All day'));
+    await userEvent.type(screen.getByLabelText('Start date'), '2027-01-04');
+    await userEvent.type(screen.getByLabelText('Start time'), '09:00');
+    await userEvent.type(screen.getByLabelText('End time'), '12:00');
+    await userEvent.click(screen.getByRole('button', { name: 'Check this time' }));
+
+    expect(
+      await screen.findByText(/These booked classes stay booked/),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Add away time' }));
+    await waitFor(() =>
+      expect(api.createAway).toHaveBeenCalledWith(
+        expect.objectContaining({ allDay: false, startTime: '09:00', endTime: '12:00' }),
+      ),
+    );
+    expect(
+      await screen.findByText('2027-01-04 09:00 to 2027-01-04 12:00'),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('RatesPanel', () => {
+  const pricing = {
+    currency: 'USD',
+    asOf: '2026-12-07',
+    bounds: {
+      effectiveFrom: '2026-01-01',
+      minimumMinor: 3000,
+      maximumMinor: 6000,
+      allowTutorSubmission: true,
+      requireStaffApproval: true,
+    },
+    subjects: [
+      {
+        subjectId: 'math',
+        subject: 'Math',
+        defaultRate: { amountMinor: 4000, effectiveFrom: '2026-01-01' },
+        currentRate: null,
+        upcomingRate: null,
+        pendingRate: { amountMinor: 4500, effectiveFrom: '2027-01-01' },
+      },
+    ],
+  };
+
+  it('shows the pending rate and keeps a new rate within the academy bounds', async () => {
+    const api = fakeApi({
+      rates: vi.fn().mockResolvedValue(pricing),
+      submitRate: vi.fn().mockResolvedValue({ id: 'rate-2' }),
+    });
+    render(<RatesPanel api={api} />);
+
+    expect(await screen.findByText('Awaiting approval')).toBeInTheDocument();
+    expect(screen.getByText(/waiting for staff approval/)).toBeInTheDocument();
+    expect(screen.getByText(/\$30\.00 to \$60\.00/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Change rate' }));
+    await userEvent.type(screen.getByLabelText('New rate (USD)'), '75');
+    await userEvent.click(screen.getByRole('button', { name: 'Send for approval' }));
+    expect(
+      await screen.findByText(/Choose a rate from \$30\.00 to \$60\.00/),
+    ).toBeInTheDocument();
+    expect(api.submitRate).not.toHaveBeenCalled();
+
+    await userEvent.clear(screen.getByLabelText('New rate (USD)'));
+    await userEvent.type(screen.getByLabelText('New rate (USD)'), '50');
+    await userEvent.click(screen.getByRole('button', { name: 'Send for approval' }));
+    await waitFor(() =>
+      expect(api.submitRate).toHaveBeenCalledWith(
+        expect.objectContaining({ subjectId: 'math', currency: 'USD', amount: 5000 }),
+      ),
+    );
+    expect(await screen.findByText(/Sent for approval/)).toBeInTheDocument();
+  });
+
+  it('hides rate changes when the academy sets rates', async () => {
+    const api = fakeApi({
+      rates: vi.fn().mockResolvedValue({
+        ...pricing,
+        bounds: { ...pricing.bounds, allowTutorSubmission: false },
+      }),
+    });
+    render(<RatesPanel api={api} />);
+    expect(await screen.findByText(/Rates are set by the academy/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change rate' })).not.toBeInTheDocument();
+  });
+
+  it('reports an API refusal', async () => {
+    const api = fakeApi({
+      rates: vi
+        .fn()
+        .mockRejectedValue(new ApiHttpError(403, 'Active tutor account required')),
+    });
+    render(<RatesPanel api={api} />);
+    expect(await screen.findByText('Active tutor account required')).toBeInTheDocument();
+  });
+});

@@ -1,0 +1,164 @@
+import type { WeekdayVM } from './class-schedule';
+
+export const TUTORING_PAYMENT_OPTIONS = ['lesson_credit', 'pay_after'] as const;
+export type TutoringPaymentOption = (typeof TUTORING_PAYMENT_OPTIONS)[number];
+
+export const FIRST_CREDIT_PURCHASE_OPTIONS = [
+  'first_lesson',
+  'rest_of_month',
+  'this_and_next_month',
+  'lesson_count',
+] as const;
+export type FirstCreditPurchaseOption = (typeof FIRST_CREDIT_PURCHASE_OPTIONS)[number];
+
+export interface BookingIntervalVM {
+  startAt: string;
+  endAt: string;
+}
+
+export interface BookingLessonVM extends BookingIntervalVM {
+  /** Lesson date in the organization's billing timezone (YYYY-MM-DD). */
+  billingDate: string;
+  /** What the family pays for the lesson, discounts applied and tax included. */
+  priceMinor: number;
+  /** Tax within `priceMinor`, present only when the organization charges tax (REQ-017). */
+  taxMinor?: number;
+}
+
+export interface WeeklySlotVM {
+  tutor: { profileId: string; displayName: string };
+  weekday: WeekdayVM;
+  tutorLocalTime: string;
+  tutorTimezone: string;
+  /** Weekday and time in the family's display timezone for the first lesson. */
+  displayWeekday: WeekdayVM;
+  displayLocalTime: string;
+  /** True when a daylight-saving change moves later lessons to a different local time. */
+  displayTimeVaries: boolean;
+  durationMinutes: number;
+  currency: string;
+  paymentOption: TutoringPaymentOption;
+  firstLessonPriceMinor: number;
+  lessons: BookingLessonVM[];
+  skippedForClosure: BookingIntervalVM[];
+  /** Send back when holding the slot; a changed price or schedule returns a fresh quote. */
+  quoteVersion: string;
+}
+
+export type WeeklySlotSearchVM =
+  | {
+      status: 'ready';
+      weekStart: string;
+      displayTimezone: string;
+      slots: WeeklySlotVM[];
+      nextTutorCursor: string | null;
+    }
+  | { status: 'grade_required' }
+  | { status: 'not_offered' };
+
+/** A tutor a family can pick before searching that tutor's weekly times. */
+export interface BookableTutorVM {
+  tutorProfileId: string;
+  displayName: string;
+}
+
+export type BookableTutorsVM =
+  | { status: 'ready'; tutors: BookableTutorVM[] }
+  | { status: 'grade_required' }
+  | { status: 'not_offered' };
+
+export interface TutorCodeLookupVM {
+  tutorProfileId: string;
+  displayName: string;
+}
+
+export interface FirstCreditPurchaseQuoteVM {
+  option: FirstCreditPurchaseOption;
+  /** Starts of the lessons this option funds, from the hold's quote. Older holds may omit them. */
+  coveredLessonStarts?: string[];
+  /** First quoted lesson outside the option, or null when it covers the whole quote. */
+  nextLessonOutsidePurchase?: BookingLessonVM | null;
+  lessonCount: number;
+  lessonsMinor: number;
+  availableCreditAppliedMinor: number;
+  chargeTodayMinor: number;
+  isDefault: boolean;
+}
+
+export interface PayAfterEstimateVM {
+  /** Lessons in the first billing month, labelled as an estimate. */
+  firstBillEstimateMinor: number;
+  firstBillMonth: string;
+  /** Date the first bill is issued after the month closes and the completion cutoff passes. */
+  firstBillIssueDate: string;
+  firstBillDueDate: string;
+}
+
+/** The pay-after-lessons terms shown with a hold. Accepting must echo `version`. */
+export interface PayAfterTermsVM {
+  /** Changes whenever the terms document or any term shown below changes. */
+  version: string;
+  documentVersion: string;
+  cancellationCutoffHours: number;
+  lateCancellationBillable: boolean;
+  noShowBillable: boolean;
+  completionCutoffDays: number;
+  dueWindowDays: number;
+  gracePeriodDays: number;
+  estimate: PayAfterEstimateVM;
+}
+
+/** The classroom a confirmed booking becomes; `setting_up` until it is created. */
+export interface BookingClassroomVM {
+  status: 'setting_up' | 'ready';
+  classroomId: string | null;
+  /** Channel for opening a classroom provisioned by this booking. */
+  channelId?: string;
+}
+
+export interface BookingHoldVM {
+  holdId: string;
+  status: 'held' | 'confirmed' | 'expired' | 'released';
+  expiresAt: string;
+  paymentOption: TutoringPaymentOption;
+  currency: string;
+  quoteVersion: string;
+  lessons: BookingLessonVM[];
+  firstPurchaseOptions: FirstCreditPurchaseQuoteVM[];
+  selectedFirstPurchase: FirstCreditPurchaseOption | null;
+  payAfterEstimate: PayAfterEstimateVM | null;
+  payAfterTerms: PayAfterTermsVM | null;
+  enrollmentId: string | null;
+  classroom: BookingClassroomVM | null;
+}
+
+export interface FamilyCreditBalanceVM {
+  currency: string;
+  paidAvailableMinor: number;
+  promoAvailableMinor: number;
+  reservedMinor: number;
+  usedMinor: number;
+}
+
+/** What a guardian can book (TASK-003): learners, and subjects open for booking. */
+export interface BookingOptionsVM {
+  /** The organization's billing currency, for showing trial prices. */
+  currency: string | null;
+  learners: Array<{
+    learnerProfileId: string;
+    displayName: string | null;
+    /** Slot search needs the learner's grade first. */
+    gradeRequired: boolean;
+  }>;
+  /**
+   * Subjects a family can book now: an offering exists and at least one
+   * active tutor teaches the subject. Other subjects go through a class request.
+   */
+  subjects: Array<{
+    subjectId: string;
+    name: string;
+    paymentOption: TutoringPaymentOption;
+    /** TASK-033: the trial lesson's price (0 = free), or null when trials are not offered. */
+    trialPriceMinor: number | null;
+  }>;
+}

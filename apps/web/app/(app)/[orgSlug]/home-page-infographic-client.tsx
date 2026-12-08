@@ -9,6 +9,7 @@ import { ExternalLiveSessionJoinDialog } from '@iconicedu/ui-web/components/mess
 import { useLiveSessionNavigation } from '@iconicedu/web/components/live-sessions/use-live-session-navigation';
 
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { joinOrExplainPayment } from '@iconicedu/web/lib/live-sessions/join-payment-needed';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 
 type HomePageInfographicClientProps = ComponentProps<
@@ -39,13 +40,16 @@ export function HomePageInfographicClient({
         throw new Error('Current user is required');
       }
 
-      const payload = await createApiClient(supabase).post<LiveSessionJoinLinkVM>(
-        `/channels/${item.channelId}/live-sessions/join`,
-        {
-          orgId,
-          profileId: currentUserId,
-        },
+      const payload = await joinOrExplainPayment(() =>
+        createApiClient(supabase).post<LiveSessionJoinLinkVM>(
+          `/channels/${item.channelId}/live-sessions/join`,
+          {
+            orgId,
+            profileId: currentUserId,
+          },
+        ),
       );
+      if (!payload) return;
 
       handleResolvedJoinHref(payload.joinPath, payload.provider, payload.passcode);
     },

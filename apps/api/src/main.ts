@@ -7,7 +7,11 @@ import { requestContextMiddleware } from '@iconicedu/api/observability/request-c
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, { cors: true });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    cors: true,
+    // Keeps the exact request bytes on req.rawBody for webhook signature checks (Stripe).
+    rawBody: true,
+  });
   // Trust exactly one hop (the platform's own edge proxy, e.g. Railway)
   // so req.ip reflects the real client IP rather than the proxy's, and
   // so a client can't spoof X-Forwarded-For to defeat IP-keyed rate

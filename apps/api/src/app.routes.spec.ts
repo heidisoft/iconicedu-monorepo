@@ -87,6 +87,7 @@ function routeInventory() {
  */
 const PUBLIC_ROUTES: Record<string, string> = {
   'GET /healthz': 'liveness probe',
+  'POST /webhooks/stripe/connect': 'Stripe signature over the raw body',
   'GET /referrals/offer': 'public referral offer copy',
   'GET /referrals/links/:code': 'resolve a referral code',
   'GET /assessment-deliveries/by-token/:token': 'assessment share link (token)',

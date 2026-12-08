@@ -122,6 +122,67 @@ describe('buildNotificationDecision', () => {
     expect(withEmail.shouldWriteInbox).toBe(true);
   });
 
+  it('always emails a mandatory billing notice, even when billing is muted', async () => {
+    const { client } = createSupabaseMock({});
+    const event = {
+      id: 'event-1',
+      org_id: 'org-1',
+      event_type: 'billing.payment.failed',
+      occurred_at: '2026-04-21T11:59:30.000Z',
+      payload: {},
+      scope: { kind: 'user', userId: 'profile-1' },
+    };
+    resolveEffectivePreferenceMock.mockResolvedValueOnce({
+      source: 'global_preference',
+      muted: true,
+      channels: [],
+      scopeKind: 'org',
+      scopeId: 'org-1',
+    });
+    const muted = await buildNotificationDecision({
+      supabase: client as never,
+      event: event as never,
+      recipientProfileId: 'profile-1',
+    });
+    expect(muted.deliveryChannels).toEqual(['email']);
+    expect(muted.reasonCodes).toContain('mandatory_channel');
+    expect(muted.prefKey).toBe('billing');
+    // Not presence-aware: being online does not hold a bill back.
+    expect(muted.deliveryTiming).toBe('immediate');
+
+    const pushToo = await buildNotificationDecision({
+      supabase: client as never,
+      event: event as never,
+      recipientProfileId: 'profile-1',
+    });
+    expect(pushToo.deliveryChannels).toEqual(['push', 'email']);
+  });
+
+  it('lets a guardian mute an optional billing reminder entirely', async () => {
+    const { client } = createSupabaseMock({});
+    resolveEffectivePreferenceMock.mockResolvedValueOnce({
+      source: 'global_preference',
+      muted: true,
+      channels: [],
+      scopeKind: 'org',
+      scopeId: 'org-1',
+    });
+    const result = await buildNotificationDecision({
+      supabase: client as never,
+      event: {
+        id: 'event-1',
+        org_id: 'org-1',
+        event_type: 'billing.payment.due_soon',
+        occurred_at: '2026-04-21T11:59:30.000Z',
+        payload: {},
+        scope: { kind: 'user', userId: 'profile-1' },
+      } as never,
+      recipientProfileId: 'profile-1',
+    });
+    expect(result.deliveryChannels).toEqual([]);
+    expect(result.shouldWriteInbox).toBe(true);
+  });
+
   it('suppresses a non-mention event when the conversation is set to mentions-only', async () => {
     const { client } = createSupabaseMock({});
     resolveEffectivePreferenceMock.mockResolvedValueOnce({

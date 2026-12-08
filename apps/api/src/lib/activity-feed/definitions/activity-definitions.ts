@@ -13,6 +13,7 @@ import { resolveRecipientsForActivityEvent } from '@iconicedu/api/lib/activity-f
 import { formatDateTime, resolveViewerTimezone } from '@iconicedu/utils';
 import { formatSessionReminderStartCopy } from '@iconicedu/api/lib/notifications/session-reminder-copy';
 import { buildSessionCompletionCopy } from '@iconicedu/api/lib/notifications/session-completion-copy';
+import { buildBillingNoticeDefinitions } from '@iconicedu/api/lib/activity-feed/definitions/billing-notice-definitions';
 
 export type ActivityRenderResult = {
   verb: ActivityVerbVM;
@@ -35,6 +36,11 @@ export type ActivityEventDefinition = {
     isCritical?: boolean;
     presenceAware?: boolean;
     prefKey?: string;
+    /**
+     * Channels that deliver even when the recipient muted this kind or chose
+     * other channels (billing records they must receive, TASK-025).
+     */
+    mandatoryChannels?: NotificationDeliveryChannel[];
   };
   resolveRecipients: (
     supabase: SupabaseServiceClient,
@@ -1120,6 +1126,7 @@ export const ACTIVITY_EVENT_DEFINITIONS: Record<string, ActivityEventDefinition>
       } satisfies ActivityRenderResult;
     },
   },
+  ...buildBillingNoticeDefinitions(),
 };
 
 export const ActivityEventCatalog = ACTIVITY_EVENT_DEFINITIONS;

@@ -42,6 +42,8 @@ export class ApiHttpError extends Error {
   constructor(
     public readonly status: number,
     message: string,
+    /** The parsed JSON error body, for errors that carry details (e.g. 402 join coverage). */
+    public readonly body?: unknown,
   ) {
     super(message);
     this.name = 'ApiHttpError';
@@ -56,6 +58,7 @@ async function parseResponse<T>(response: Response): Promise<T> {
     throw new ApiHttpError(
       response.status,
       errorBody?.message ?? `API error ${response.status}`,
+      errorBody ?? undefined,
     );
   }
 
@@ -87,11 +90,11 @@ export function createPublicApiClient(accessToken?: string | null) {
 function createHttpClient(getHeaders: () => Promise<Record<string, string>>) {
   const apiUrl = resolveApiUrl();
 
-  async function get<T>(
+  async function getResponse(
     path: string,
     params?: QueryParams,
     options?: Pick<RequestInit, 'cache'>,
-  ): Promise<T> {
+  ): Promise<Response> {
     const query = new URLSearchParams();
     Object.entries(params ?? {}).forEach(([key, value]) => {
       if (value === undefined || value === null || value === '') return;
@@ -99,13 +102,28 @@ function createHttpClient(getHeaders: () => Promise<Record<string, string>>) {
     });
 
     const url = `${apiUrl}${path}${query.size ? `?${query.toString()}` : ''}`;
-    const response = await fetch(url, {
+    return fetch(url, {
       ...options,
       method: 'GET',
       headers: await getHeaders(),
     });
+  }
 
-    return parseResponse<T>(response);
+  async function get<T>(...args: Parameters<typeof getResponse>): Promise<T> {
+    return parseResponse<T>(await getResponse(...args));
+  }
+
+  async function getText(...args: Parameters<typeof getResponse>): Promise<string> {
+    const response = await getResponse(...args);
+    if (!response.ok) await parseResponse(response);
+    return response.text();
+  }
+
+  /** A binary download (a PDF, for example); errors still carry the API's message. */
+  async function getBlob(...args: Parameters<typeof getResponse>): Promise<Blob> {
+    const response = await getResponse(...args);
+    if (!response.ok) await parseResponse(response);
+    return response.blob();
   }
 
   async function post<T>(path: string, body: unknown): Promise<T> {
@@ -148,5 +166,5 @@ function createHttpClient(getHeaders: () => Promise<Record<string, string>>) {
     return parseResponse<T>(response);
   }
 
-  return { get, post, put, patch, delete: del };
+  return { get, getText, getBlob, post, put, patch, delete: del };
 }

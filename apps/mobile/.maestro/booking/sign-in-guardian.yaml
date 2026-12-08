@@ -1,0 +1,83 @@
+appId: ${APP_ID}
+name: Sign in as the seed guardian
+---
+# Mark the newest existing email so only a fresh code is used.
+- runScript:
+    file: read-seed-otp.js
+    env:
+      MARK_ONLY: 'true'
+# Restart so the flow begins on Home or sign-in, not wherever the app was left.
+# The deep link starts the development client and loads the bundle from Metro;
+# launching first and then linking can crash the client mid-load.
+- stopApp
+- openLink:
+    link: ${DEV_CLIENT_URL}
+    autoVerify: true
+- runFlow:
+    when:
+      visible: '^Open$'
+    commands:
+      - tapOn: '^Open$'
+- extendedWaitUntil:
+    visible:
+      id: '(auth-email-input|auth-home-screen|whats-new-dismiss)'
+    timeout: 90000
+- tapOn:
+    id: whats-new-dismiss
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: '(auth-email-input|auth-home-screen)'
+    timeout: 60000
+# A different person may already be signed in on this simulator: sign out first.
+- runFlow:
+    when:
+      visible:
+        id: auth-home-screen
+    commands:
+      - tapOn: Account.*
+      - scrollUntilVisible:
+          element: Sign out
+          direction: DOWN
+          centerElement: true
+      - tapOn: Sign out
+      - tapOn:
+          text: Sign out
+          rightOf: Cancel
+          below: Are you sure you want to sign out?
+          retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible:
+      id: auth-email-input
+    timeout: 30000
+- tapOn:
+    id: auth-email-input
+- inputText: ${GUARDIAN_EMAIL}
+- hideKeyboard
+# Hiding the keyboard can submit the email already.
+- runFlow:
+    when:
+      visible:
+        id: auth-submit
+        enabled: true
+    commands:
+      - tapOn:
+          id: auth-submit
+- extendedWaitUntil:
+    visible:
+      id: auth-otp-input
+    timeout: 30000
+- retry:
+    maxRetries: 5
+    commands:
+      - runScript: read-seed-otp.js
+- tapOn:
+    id: auth-otp-input
+- inputText: ${output.otp}
+- extendedWaitUntil:
+    visible:
+      id: auth-home-screen
+    timeout: 60000
+- tapOn:
+    id: whats-new-dismiss
+    optional: true

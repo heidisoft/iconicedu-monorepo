@@ -118,6 +118,24 @@ describe('NOTIFICATION_REGISTRY', () => {
     expect(route).toBe('/(app)/(tabs)/inbox');
   });
 
+  it('opens Billing with the notice items preselected (TASK-025)', () => {
+    expect(
+      NOTIFICATION_REGISTRY.billing.getRoute({
+        billingQuery: '?family=f1&items=d1%2Cd2',
+      }),
+    ).toBe('/(app)/billing?family=f1&items=d1%2Cd2');
+    expect(NOTIFICATION_REGISTRY.billing.getRoute({})).toBe('/(app)/billing');
+  });
+
+  it('opens Earnings on its month for a tutor earnings statement (TASK-031)', () => {
+    expect(
+      NOTIFICATION_REGISTRY.billing.getRoute({ billingQuery: '?earningsMonth=2026-11' }),
+    ).toBe('/(app)/earnings?month=2026-11');
+    expect(NOTIFICATION_REGISTRY.billing.getRoute({ billingQuery: '?family=f1' })).toBe(
+      '/(app)/billing?family=f1',
+    );
+  });
+
   it('falls back to DEFAULT_NOTIFICATION_ROUTE for unknown prefKeys', () => {
     expect(DEFAULT_NOTIFICATION_ROUTE).toBe('/(app)/(tabs)/inbox');
   });

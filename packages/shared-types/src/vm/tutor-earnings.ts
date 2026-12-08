@@ -1,0 +1,228 @@
+/**
+ * Tutor earnings (TASK-030, TASK-031, REQ-020). Amounts are integer minor units
+ * in `currency`. A tutor's view never carries the academy margin, family
+ * balances or payment amounts: on-collection lessons show only whether the
+ * family's payment is received.
+ */
+
+export type TutorPayTiming = 'on_delivery' | 'on_collection';
+export type ShortLessonPolicy = 'cover_up' | 'prorate';
+
+/** Earned: delivered and billable. Pending: awaiting confirmation, on hold, or a cover-up owed. */
+export type TutorEarningStatus = 'earned' | 'pending' | 'scheduled' | 'not_paid';
+
+export type TutorEarningKind = 'lesson' | 'cover_up' | 'cover_up_owed';
+
+export interface TutorEarningLessonVM {
+  /** Stable per row: enrollment, occurrence and kind. */
+  key: string;
+  kind: TutorEarningKind;
+  startAt: string;
+  /** Calendar date in the billing timezone. */
+  date: string;
+  learnerName: string | null;
+  subjectName: string | null;
+  classroomTitle: string | null;
+  minutes: number;
+  status: TutorEarningStatus;
+  /** Why a lesson is pending or not paid, in plain words. */
+  statusReason: string | null;
+  payMinor: number;
+  payTiming: TutorPayTiming;
+  /** On collection only: whether the family has paid for this lesson (never an amount). */
+  familyPayment: 'received' | 'pending' | null;
+  /** Earned and payable now (on delivery, or on collection and paid). */
+  payable: boolean;
+  /** Only when the organization lets tutors see it. */
+  familyPriceMinor: number | null;
+  /** The month was approved: pay is fixed and any later change is an adjustment. */
+  locked: boolean;
+}
+
+export interface TutorEarningAdjustmentVM {
+  key: string;
+  startAt: string;
+  learnerName: string | null;
+  /** The month whose approved pay this corrects (YYYY-MM). */
+  forMonth: string;
+  deltaMinor: number;
+  reason: string;
+}
+
+export interface TutorCoverUpOwedVM {
+  id: string;
+  startAt: string;
+  learnerName: string | null;
+  missingMinutes: number;
+  deadline: string;
+  status: 'owed' | 'scheduled';
+  scheduledFor: string | null;
+  overdue: boolean;
+}
+
+export interface TutorEarningsTotalsVM {
+  earnedMinor: number;
+  pendingMinor: number;
+  scheduledMinor: number;
+  payableMinor: number;
+  waitingMinor: number;
+  adjustmentsMinor: number;
+  notPaidCount: number;
+}
+
+export interface TutorEarningsPeriodVM {
+  /** YYYY-MM */
+  month: string;
+  currency: string;
+  totals: TutorEarningsTotalsVM;
+  payable: TutorEarningLessonVM[];
+  waitingForFamilyPayment: TutorEarningLessonVM[];
+  /** Pending, scheduled and not-paid lessons. */
+  other: TutorEarningLessonVM[];
+  adjustments: TutorEarningAdjustmentVM[];
+}
+
+export interface TutorPayoutVM {
+  id: string;
+  tutorProfileId: string;
+  tutorName: string | null;
+  currency: string;
+  amountMinor: number;
+  paidOn: string;
+  method: TutorPayoutMethod;
+  reference: string | null;
+  periodMonth: string | null;
+  note: string | null;
+  createdAt: string;
+}
+
+export type TutorPayoutMethod = 'bank_transfer' | 'cash' | 'cheque' | 'payroll' | 'other';
+
+export interface TutorEarningsVM {
+  tutorProfileId: string;
+  showsFamilyPrice: boolean;
+  periods: TutorEarningsPeriodVM[];
+  coverUpsOwed: TutorCoverUpOwedVM[];
+  payouts: TutorPayoutVM[];
+}
+
+/** Staff: one row per tutor and currency for a month. */
+export interface TutorEarningsReportRowVM {
+  tutorProfileId: string;
+  tutorName: string | null;
+  currency: string;
+  totals: TutorEarningsTotalsVM;
+  paidOutMinor: number;
+  lessonCount: number;
+}
+
+export interface TutorEarningsReportVM {
+  month: string;
+  rows: TutorEarningsReportRowVM[];
+}
+
+export interface TutorEarningsExportVM {
+  filename: string;
+  csv: string;
+}
+
+export type MarginReportGroup = 'tutor' | 'subject' | 'classroom';
+
+export interface MarginReportLossLessonVM {
+  chargeId: string;
+  startAt: string;
+  tutorName: string | null;
+  learnerName: string | null;
+  marginMinor: number;
+  discountMinor: number;
+}
+
+export interface MarginReportRowVM {
+  groupId: string | null;
+  groupName: string | null;
+  currency: string;
+  lessonCount: number;
+  familyPriceMinor: number;
+  tutorPayMinor: number;
+  marginMinor: number;
+  discountMinor: number;
+  /** Margin less discounts; negative when the academy lost money. */
+  netMarginMinor: number;
+  lossLessonCount: number;
+}
+
+export interface MarginReportVM {
+  month: string;
+  groupBy: MarginReportGroup;
+  rows: MarginReportRowVM[];
+  lossLessons: MarginReportLossLessonVM[];
+}
+
+export type CoverUpStatus = 'owed' | 'scheduled' | 'confirmed' | 'credited' | 'cancelled';
+
+export interface StaffCoverUpVM {
+  id: string;
+  enrollmentId: string;
+  startAt: string;
+  learnerName: string | null;
+  originalTutorProfileId: string;
+  originalTutorName: string | null;
+  coveringTutorProfileId: string;
+  coveringTutorName: string | null;
+  currency: string;
+  missingMinutes: number;
+  owedPayMinor: number;
+  familyShareMinor: number;
+  coveringPayMinor: number | null;
+  deadline: string;
+  status: CoverUpStatus;
+  scheduledFor: string | null;
+  overdue: boolean;
+}
+
+export interface StaffCoverUpsVM {
+  coverUps: StaffCoverUpVM[];
+}
+
+export type CoverUpAction = 'schedule' | 'confirm' | 'credit';
+
+export interface ResolveCoverUpPayload {
+  action: CoverUpAction;
+  reason: string;
+  coveringTutorProfileId?: string;
+  scheduledFor?: string;
+  /** schedule: move the deadline (YYYY-MM-DD). */
+  deadline?: string;
+}
+
+export interface RecordTutorPayoutPayload {
+  tutorProfileId: string;
+  currency: string;
+  amountMinor: number;
+  paidOn: string;
+  method: TutorPayoutMethod;
+  reference?: string;
+  periodMonth?: string;
+  note?: string;
+}
+
+export interface TutorPayTimingOverrideVM {
+  id: string;
+  scope: 'tutor' | 'classroom';
+  tutorProfileId: string | null;
+  classroomId: string | null;
+  name: string | null;
+  payTiming: TutorPayTiming;
+  effectiveFrom: string;
+  reason: string;
+  createdAt: string;
+}
+
+export interface PublishPayTimingOverridePayload {
+  scope: 'tutor' | 'classroom';
+  tutorProfileId?: string;
+  classroomId?: string;
+  payTiming: TutorPayTiming;
+  effectiveFrom: string;
+  reason: string;
+}

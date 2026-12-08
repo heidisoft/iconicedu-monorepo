@@ -1,0 +1,309 @@
+import React from 'react';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  AUTOPAY_CONSENT_TEXT,
+  type FamilyBillingAccountVM,
+  type FamilyBillingSummaryVM,
+} from '@iconicedu/shared-types';
+
+import { FamilyBillingScreen } from '@iconicedu/web/app/(app)/[orgSlug]/billing/family-billing-screen';
+import { ApiHttpError } from '@iconicedu/web/lib/api/http-client';
+import type { familyBillingApi } from '@iconicedu/web/lib/billing/family-billing.api';
+
+const { replaceMock, searchParams } = vi.hoisted(() => ({
+  replaceMock: vi.fn(),
+  searchParams: { value: new URLSearchParams() },
+}));
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ replace: replaceMock }),
+  useSearchParams: () => searchParams.value,
+}));
+
+vi.mock('@iconicedu/web/lib/supabase/client', () => ({
+  createSupabaseBrowserClient: () => ({}),
+}));
+
+type Api = ReturnType<typeof familyBillingApi>;
+
+function account(
+  overrides: Partial<FamilyBillingAccountVM> = {},
+): FamilyBillingAccountVM {
+  return {
+    currency: 'USD',
+    availableCreditMinor: 500,
+    promoCreditMinor: 0,
+    reservedCreditMinor: 4500,
+    totalDueMinor: 17000,
+    openItems: [
+      {
+        kind: 'owed_lesson',
+        id: 'owed-1',
+        outstandingMinor: 4000,
+        dueDate: '2026-12-15',
+        description: 'Maya: lesson on 2026-12-15',
+      },
+      {
+        kind: 'document',
+        id: 'doc-1',
+        outstandingMinor: 13000,
+        dueDate: '2027-01-01',
+        description: 'January 2027 top-up #1',
+      },
+    ],
+    documents: [],
+    payments: [],
+    savedCard: null,
+    ...overrides,
+  };
+}
+
+function summary(
+  overrides: Partial<FamilyBillingSummaryVM> = {},
+): FamilyBillingSummaryVM {
+  return {
+    familyId: 'family-1',
+    onlinePayments: true,
+    classrooms: [
+      {
+        enrollmentId: 'enrollment-1',
+        classroomId: 'room-1',
+        classroomTitle: 'Algebra with Sam',
+        learnerName: 'Maya',
+        currency: 'USD',
+        paymentOption: 'lesson_credit',
+        status: 'active',
+      },
+    ],
+    accounts: [account()],
+    ...overrides,
+  };
+}
+
+function fakeApi(overrides: Partial<Api> = {}): Api {
+  return {
+    myFamilies: vi.fn().mockResolvedValue({
+      families: [{ familyId: 'family-1', displayName: 'Lee', canManageBilling: true }],
+    }),
+    summary: vi.fn().mockResolvedValue(summary()),
+    document: vi.fn(),
+    quote: vi.fn().mockResolvedValue({
+      currency: 'USD',
+      items: [],
+      totalMinor: 17000,
+      quoteVersion: 'a'.repeat(64),
+    }),
+    pay: vi.fn().mockResolvedValue({ url: 'https://checkout.stripe.test/pay' }),
+    saveCard: vi.fn().mockResolvedValue({ url: 'https://checkout.stripe.test/setup' }),
+    setAutopay: vi.fn(),
+    removeCard: vi.fn(),
+    refunds: vi.fn().mockResolvedValue({ refunds: [] }),
+    requestRefund: vi.fn().mockResolvedValue({}),
+    ...overrides,
+  } as Api;
+}
+
+function renderScreen(api: Api, navigate = vi.fn()) {
+  render(
+    <FamilyBillingScreen orgId="org-1" orgSlug="iconic" api={api} navigate={navigate} />,
+  );
+  return navigate;
+}
+
+describe('FamilyBillingScreen', () => {
+  beforeEach(() => {
+    replaceMock.mockReset();
+    searchParams.value = new URLSearchParams();
+  });
+
+  it('shows what is due, credit and the next payment date, and pays all due through Stripe', async () => {
+    const api = fakeApi();
+    const navigate = renderScreen(api);
+
+    expect(await screen.findByText('$170.00')).toBeTruthy();
+    expect(screen.getByText('$5.00')).toBeTruthy();
+    expect(screen.getByText('$45.00 set aside for booked lessons')).toBeTruthy();
+    expect(screen.getByText('Dec 15, 2026')).toBeTruthy();
+    expect(screen.getByText('Algebra with Sam')).toBeTruthy();
+    // Lesson-credit families are told why they keep a month of credit.
+    expect(screen.getByText('Why you keep a month of credit')).toBeTruthy();
+    expect(
+      screen.getByText(/If you add weekly classes, the next top-up grows/),
+    ).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: /Pay all due/ }));
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith('https://checkout.stripe.test/pay'),
+    );
+    expect(api.quote).toHaveBeenCalledWith('family-1', 'USD', { payAll: true });
+    expect(api.pay).toHaveBeenCalledWith('family-1', {
+      currency: 'USD',
+      selection: { payAll: true },
+      quoteVersion: 'a'.repeat(64),
+      returnPath: '/iconic/billing',
+    });
+  });
+
+  it('pays a single item from the breakdown', async () => {
+    const api = fakeApi();
+    renderScreen(api);
+    await userEvent.click(await screen.findByRole('button', { name: 'Show breakdown' }));
+    expect(screen.getByText('Maya: lesson on 2026-12-15')).toBeTruthy();
+    // Owed lessons are always included, so only documents get their own Pay button.
+    const payButtons = screen.getAllByRole('button', { name: 'Pay' });
+    expect(payButtons).toHaveLength(1);
+    await userEvent.click(payButtons[0]!);
+    await waitFor(() =>
+      expect(api.quote).toHaveBeenCalledWith('family-1', 'USD', { itemIds: ['doc-1'] }),
+    );
+  });
+
+  it('tells a guardian without billing permission who manages it', async () => {
+    renderScreen(
+      fakeApi({
+        myFamilies: vi.fn().mockResolvedValue({
+          families: [
+            { familyId: 'family-1', displayName: 'Lee', canManageBilling: false },
+          ],
+        }),
+      }),
+    );
+    expect(
+      await screen.findByText('Billing is managed by another guardian in your family.'),
+    ).toBeTruthy();
+  });
+
+  it('turns on autopay only after the guardian accepts the consent', async () => {
+    const withCard = summary({
+      accounts: [
+        account({
+          savedCard: {
+            id: 'card-1',
+            brand: 'visa',
+            last4: '4242',
+            expMonth: 4,
+            expYear: 2030,
+            autopay: false,
+            autopayPaused: false,
+          },
+        }),
+      ],
+    });
+    const api = fakeApi({
+      summary: vi.fn().mockResolvedValue(withCard),
+      setAutopay: vi.fn().mockResolvedValue(withCard),
+    });
+    renderScreen(api);
+    const turnOn = await screen.findByRole('button', { name: 'Turn on autopay' });
+    expect(screen.getByText('VISA ending 4242 · expires 04/2030')).toBeTruthy();
+    expect((turnOn as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.click(screen.getByRole('checkbox'));
+    await userEvent.click(turnOn);
+    await waitFor(() =>
+      expect(api.setAutopay).toHaveBeenCalledWith('family-1', {
+        currency: 'USD',
+        enabled: true,
+        consentText: AUTOPAY_CONSENT_TEXT,
+      }),
+    );
+  });
+
+  it('requests a refund of no more than the paid credit available', async () => {
+    const api = fakeApi();
+    renderScreen(api);
+    const amount = await screen.findByLabelText('Amount');
+    const submit = screen.getByRole('button', { name: 'Request refund' });
+    await userEvent.type(amount, '6');
+    expect((submit as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.clear(amount);
+    await userEvent.type(amount, '5');
+    await userEvent.click(submit);
+    await waitFor(() =>
+      expect(api.requestRefund).toHaveBeenCalledWith('family-1', {
+        currency: 'USD',
+        amountMinor: 500,
+        reason: undefined,
+      }),
+    );
+  });
+
+  it('shows an empty state when booking is off for the organization', async () => {
+    renderScreen(
+      fakeApi({
+        myFamilies: vi.fn().mockRejectedValue(new ApiHttpError(404, 'Not found')),
+      }),
+    );
+    expect(await screen.findByText(/There is nothing to bill yet/)).toBeTruthy();
+  });
+
+  it('clears the Stripe return marker after a payment', async () => {
+    searchParams.value = new URLSearchParams('payment=success');
+    renderScreen(fakeApi());
+    await waitFor(() => expect(replaceMock).toHaveBeenCalledWith('/iconic/billing'));
+  });
+
+  it('opens on the family and items from a notice, preselected for payment (TASK-025)', async () => {
+    searchParams.value = new URLSearchParams('family=family-2&items=doc-1');
+    const api = fakeApi({
+      myFamilies: vi.fn().mockResolvedValue({
+        families: [
+          { familyId: 'family-1', displayName: 'Lee', canManageBilling: true },
+          { familyId: 'family-2', displayName: 'Park', canManageBilling: true },
+        ],
+      }),
+    });
+    const navigate = renderScreen(api);
+
+    const pay = await screen.findByRole('button', {
+      name: 'Pay the items from your notice · $130.00',
+    });
+    expect(api.summary).toHaveBeenCalledWith('family-2');
+    // The breakdown is open, with the notice's item marked.
+    expect(
+      screen.getByText('January 2027 top-up #1').closest('li')?.dataset.preselected,
+    ).toBe('true');
+    await userEvent.click(pay);
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(api.quote).toHaveBeenCalledWith('family-2', 'USD', { itemIds: ['doc-1'] });
+  });
+
+  it('highlights the classroom it was opened from and shows what it costs (TASK-022)', async () => {
+    searchParams.value = new URLSearchParams('family=family-1&classroom=room-1');
+    const api = fakeApi({
+      summary: vi.fn().mockResolvedValue(
+        summary({
+          classrooms: [
+            {
+              enrollmentId: 'enrollment-1',
+              classroomId: 'room-1',
+              classroomTitle: 'Algebra with Sam',
+              learnerName: 'Maya',
+              currency: 'USD',
+              paymentOption: 'lesson_credit',
+              status: 'active',
+              lessonPriceMinor: 4500,
+              reservedCreditMinor: 4500,
+              openMinor: 13000,
+              openDocumentIds: ['doc-1'],
+            },
+          ],
+        }),
+      ),
+    });
+    renderScreen(api);
+
+    const card = (await screen.findByText('Algebra with Sam')).parentElement!;
+    expect(card.getAttribute('aria-current')).toBe('true');
+    expect(
+      screen.getByText(
+        'Lesson credit · $45.00 a lesson · $45.00 set aside · $130.00 on open bills',
+      ),
+    ).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Pay for this classroom' }));
+    await waitFor(() =>
+      expect(api.quote).toHaveBeenCalledWith('family-1', 'USD', { itemIds: ['doc-1'] }),
+    );
+  });
+});

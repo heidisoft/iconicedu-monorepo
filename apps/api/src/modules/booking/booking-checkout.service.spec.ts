@@ -1,0 +1,394 @@
+import { ConflictException, ServiceUnavailableException } from '@nestjs/common';
+import { PaidCheckoutObservers } from '@iconicedu/api/modules/payments/paid-checkout-observers';
+import type { PaymentProvidersService } from '@iconicedu/api/modules/payments/payment-providers.service';
+import type { StripePaymentProvider } from '@iconicedu/api/modules/payments/stripe/stripe-payment-provider';
+import type { PrismaService } from '@iconicedu/api/prisma/prisma.service';
+import { confirmationBlocker } from './booking-checkout-settlement';
+import {
+  BookingCheckoutService,
+  checkoutSessionExpiry,
+} from './booking-checkout.service';
+import type { ClassroomProvisioningService } from './classroom-provisioning.service';
+
+jest.mock('./booking-access', () => ({
+  assertTutoringBookingEnabled: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock('@iconicedu/api/modules/billing/require-billing-staff', () => ({
+  requireBillingStaff: jest.fn().mockResolvedValue('staff-1'),
+}));
+jest.mock('./booking-checkout.repository', () => ({
+  prepareBookingCheckout: jest.fn(),
+  attachBookingCheckoutSession: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock('./booking-checkout-settlement', () => ({
+  ...jest.requireActual('./booking-checkout-settlement'),
+  settleVerifiedCheckout: jest.fn(),
+}));
+
+const repository = require('./booking-checkout.repository') as {
+  prepareBookingCheckout: jest.Mock;
+  attachBookingCheckoutSession: jest.Mock;
+};
+const settlement = require('./booking-checkout-settlement') as {
+  settleVerifiedCheckout: jest.Mock;
+};
+
+const now = new Date('2027-02-01T10:00:00.000Z');
+const minutes = (count: number) => new Date(now.getTime() + count * 60_000);
+
+describe('checkout session expiry', () => {
+  it('stays open at least as long as Stripe requires, even past a short hold', () => {
+    expect(checkoutSessionExpiry(minutes(20), now)).toEqual(minutes(31));
+  });
+  it('ends with a longer hold, and never beyond Stripe’s limit', () => {
+    expect(checkoutSessionExpiry(minutes(90), now)).toEqual(minutes(90));
+    expect(checkoutSessionExpiry(minutes(48 * 60), now)).toEqual(minutes(23 * 60));
+  });
+});
+
+describe('confirmation blocker', () => {
+  const ready = {
+    holdStatus: 'held',
+    holdQuoteVersion: 'a',
+    attemptQuoteVersion: 'a',
+    paymentOption: 'lesson_credit',
+    firstLessonAt: '2027-02-20T10:00:00.000Z',
+    noticeDays: 7,
+    tutorTimezone: 'UTC',
+    now,
+  };
+  it('confirms a held, unchanged quote with the tutor’s notice', () => {
+    expect(confirmationBlocker(ready)).toBeNull();
+  });
+  it('keeps the money as credit when the hold is gone, changed or too soon', () => {
+    expect(confirmationBlocker({ ...ready, holdStatus: 'expired' })).toBe(
+      'hold_not_held',
+    );
+    expect(confirmationBlocker({ ...ready, holdStatus: 'released' })).toBe(
+      'hold_not_held',
+    );
+    expect(confirmationBlocker({ ...ready, attemptQuoteVersion: 'b' })).toBe(
+      'quote_changed',
+    );
+    expect(
+      confirmationBlocker({ ...ready, firstLessonAt: '2027-02-03T10:00:00.000Z' }),
+    ).toBe('notice_too_short');
+  });
+  it('keeps a paid trial as credit when the learner already has a trial', () => {
+    expect(confirmationBlocker({ ...ready, trialTaken: true })).toBe('trial_used');
+    expect(confirmationBlocker({ ...ready, trialTaken: false })).toBeNull();
+  });
+});
+
+describe('BookingCheckoutService', () => {
+  const gateway = {
+    createBookingCheckoutSession: jest.fn(),
+    openCheckoutSessionUrl: jest.fn(),
+  };
+  const prisma = {
+    bookingCheckoutAttempt: {
+      findUniqueOrThrow: jest.fn(),
+      findMany: jest.fn(),
+      update: jest.fn(),
+    },
+    bookingHold: { findUniqueOrThrow: jest.fn() },
+    orgPaymentProvider: { findUnique: jest.fn() },
+    familyBillingAccount: { findUnique: jest.fn() },
+    familyPaymentMethod: { findFirst: jest.fn() },
+  };
+  const payments = { requireStripeCheckoutAccount: jest.fn() };
+  const classrooms = { provisionNow: jest.fn() };
+  const observers = new PaidCheckoutObservers();
+  const input = { quoteVersion: 'f'.repeat(64), returnPath: '/iconic/book' };
+
+  function service(withGateway = true) {
+    return new BookingCheckoutService(
+      prisma as unknown as PrismaService,
+      payments as unknown as PaymentProvidersService,
+      { gateway: withGateway ? gateway : null } as unknown as StripePaymentProvider,
+      observers,
+      classrooms as unknown as ClassroomProvisioningService,
+    );
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    process.env.WEB_URL = 'https://academy.example.invalid';
+    payments.requireStripeCheckoutAccount.mockResolvedValue('acct_org');
+    prisma.bookingCheckoutAttempt.findUniqueOrThrow.mockResolvedValue({
+      id: 'attempt-1',
+      amountMinor: 4500n,
+      currency: 'USD',
+    });
+    prisma.bookingHold.findUniqueOrThrow.mockResolvedValue({
+      expiresAt: minutes(20),
+      billingFamilyId: 'family-1',
+      currency: 'USD',
+    });
+    prisma.familyBillingAccount.findUnique.mockResolvedValue(null);
+    prisma.familyPaymentMethod.findFirst.mockResolvedValue(null);
+    prisma.orgPaymentProvider.findUnique.mockResolvedValue({
+      applicationFeeBasisPoints: 0,
+    });
+  });
+
+  afterAll(() => delete process.env.WEB_URL);
+
+  it('opens one Stripe payment for the held quote and records its session', async () => {
+    repository.prepareBookingCheckout.mockResolvedValue({
+      id: 'attempt-1',
+      stripeSessionId: null,
+    });
+    gateway.createBookingCheckoutSession.mockResolvedValue({
+      id: 'cs_1',
+      url: 'https://checkout.stripe.test/cs_1',
+    });
+    await expect(service().start('user-1', 'org-1', 'hold-1', input)).resolves.toEqual({
+      url: 'https://checkout.stripe.test/cs_1',
+    });
+    expect(gateway.createBookingCheckoutSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        attemptId: 'attempt-1',
+        accountId: 'acct_org',
+        amountMinor: 4500,
+        currency: 'USD',
+        successUrl:
+          'https://academy.example.invalid/iconic/book?checkout=success&hold=hold-1',
+        cancelUrl:
+          'https://academy.example.invalid/iconic/book?checkout=cancelled&hold=hold-1',
+      }),
+    );
+    expect(repository.attachBookingCheckoutSession).toHaveBeenCalledWith(
+      prisma,
+      expect.objectContaining({ attemptId: 'attempt-1', stripeSessionId: 'cs_1' }),
+    );
+  });
+
+  it('offers the card the family saved on this organization’s account', async () => {
+    repository.prepareBookingCheckout.mockResolvedValue({
+      id: 'attempt-1',
+      stripeSessionId: null,
+    });
+    prisma.familyBillingAccount.findUnique.mockResolvedValue({ id: 'account-1' });
+    prisma.familyPaymentMethod.findFirst.mockResolvedValue({
+      stripeCustomerId: 'cus_family',
+    });
+    gateway.createBookingCheckoutSession.mockResolvedValue({
+      id: 'cs_1',
+      url: 'https://x',
+    });
+    await service().start('user-1', 'org-1', 'hold-1', input);
+    expect(prisma.familyBillingAccount.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          orgId_familyId_currency: {
+            orgId: 'org-1',
+            familyId: 'family-1',
+            currency: 'USD',
+          },
+        },
+      }),
+    );
+    expect(prisma.familyPaymentMethod.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          billingAccountId: 'account-1',
+          stripeAccountId: 'acct_org',
+          status: 'active',
+        }),
+      }),
+    );
+    expect(gateway.createBookingCheckoutSession).toHaveBeenCalledWith(
+      expect.objectContaining({ customerId: 'cus_family' }),
+    );
+  });
+
+  it('lets Checkout create a customer when the family has no saved card', async () => {
+    repository.prepareBookingCheckout.mockResolvedValue({
+      id: 'attempt-1',
+      stripeSessionId: null,
+    });
+    gateway.createBookingCheckoutSession.mockResolvedValue({
+      id: 'cs_1',
+      url: 'https://x',
+    });
+    await service().start('user-1', 'org-1', 'hold-1', input);
+    expect(gateway.createBookingCheckoutSession).toHaveBeenCalledWith(
+      expect.objectContaining({ customerId: undefined }),
+    );
+  });
+
+  it('charges and records the platform fee the organization is set up with', async () => {
+    repository.prepareBookingCheckout.mockResolvedValue({
+      id: 'attempt-1',
+      stripeSessionId: null,
+    });
+    prisma.orgPaymentProvider.findUnique.mockResolvedValue({
+      applicationFeeBasisPoints: 250,
+    });
+    gateway.createBookingCheckoutSession.mockResolvedValue({
+      id: 'cs_1',
+      url: 'https://x',
+    });
+    await service().start('user-1', 'org-1', 'hold-1', input);
+    // 2.5% of 45.00, rounded down.
+    expect(gateway.createBookingCheckoutSession).toHaveBeenCalledWith(
+      expect.objectContaining({ applicationFeeMinor: 112 }),
+    );
+    expect(repository.attachBookingCheckoutSession).toHaveBeenCalledWith(
+      prisma,
+      expect.objectContaining({ applicationFeeMinor: 112 }),
+    );
+  });
+
+  it('returns the same payment page to a repeated click, and refuses a closed one', async () => {
+    repository.prepareBookingCheckout.mockResolvedValue({
+      id: 'attempt-1',
+      stripeSessionId: 'cs_1',
+    });
+    gateway.openCheckoutSessionUrl.mockResolvedValueOnce(
+      'https://checkout.stripe.test/cs_1',
+    );
+    await expect(service().start('user-1', 'org-1', 'hold-1', input)).resolves.toEqual({
+      url: 'https://checkout.stripe.test/cs_1',
+    });
+    gateway.openCheckoutSessionUrl.mockResolvedValueOnce(null);
+    await expect(
+      service().start('user-1', 'org-1', 'hold-1', input),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(gateway.createBookingCheckoutSession).not.toHaveBeenCalled();
+  });
+
+  it('refuses return paths off the web app before touching Stripe', async () => {
+    await expect(
+      service().start('user-1', 'org-1', 'hold-1', {
+        ...input,
+        returnPath: '//evil.example',
+      }),
+    ).rejects.toThrow('Return path');
+    expect(repository.prepareBookingCheckout).not.toHaveBeenCalled();
+  });
+
+  it('is unavailable without Stripe', async () => {
+    await expect(
+      service(false).start('user-1', 'org-1', 'hold-1', input),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
+  it('provisions the classroom once a payment confirms the booking', async () => {
+    settlement.settleVerifiedCheckout.mockResolvedValue({
+      outcome: 'confirmed',
+      attemptId: 'attempt-1',
+      orgId: 'org-1',
+      enrollmentId: 'enrollment-1',
+      unreservedLessonCount: 0,
+      alreadySettled: false,
+    });
+    await service().settle('attempt-1');
+    expect(classrooms.provisionNow).toHaveBeenCalledWith(
+      'org-1',
+      'enrollment-1',
+      'checkout-settlement',
+    );
+
+    classrooms.provisionNow.mockClear();
+    settlement.settleVerifiedCheckout.mockResolvedValue({
+      outcome: 'credit_only',
+      attemptId: 'attempt-2',
+      orgId: 'org-1',
+      alreadySettled: false,
+    });
+    await service().settle('attempt-2');
+    expect(classrooms.provisionNow).not.toHaveBeenCalled();
+  });
+
+  it('settles from the webhook through the observer it registers', async () => {
+    settlement.settleVerifiedCheckout.mockResolvedValue(null);
+    const checkout = service();
+    checkout.onModuleInit();
+    await observers.notify('attempt-9');
+    expect(settlement.settleVerifiedCheckout).toHaveBeenCalledWith(prisma, 'attempt-9');
+  });
+
+  it('sweeps unsettled payments and records why one failed', async () => {
+    prisma.bookingCheckoutAttempt.findMany.mockResolvedValue([{ id: 'a' }, { id: 'b' }]);
+    settlement.settleVerifiedCheckout
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(new Error('database unavailable'));
+    await expect(service().settleDue()).resolves.toEqual({
+      due: 2,
+      settled: 1,
+      failed: 1,
+    });
+    expect(prisma.bookingCheckoutAttempt.update).toHaveBeenCalledWith({
+      where: { id: 'b' },
+      data: {
+        settlementAttempts: { increment: 1 },
+        settlementLastError: 'database unavailable',
+      },
+    });
+  });
+});
+
+describe('checkout exceptions', () => {
+  it('names what staff must do for each paid checkout', async () => {
+    const verified = new Date('2027-02-01T10:00:00.000Z');
+    const row = {
+      holdId: 'hold',
+      payerAccountId: 'payer',
+      amountMinor: 4500n,
+      currency: 'USD',
+      paymentVerifiedAt: verified,
+      enrollmentId: null,
+      unreservedLessonCount: 0,
+      settlementAttempts: 0,
+      settlementLastError: null,
+      stripePaymentIntentId: 'pi_1',
+    };
+    const findMany = jest.fn().mockResolvedValue([
+      {
+        ...row,
+        id: 'a',
+        settledAt: null,
+        settlementOutcome: null,
+        settlementAttempts: 3,
+      },
+      { ...row, id: 'b', settledAt: verified, settlementOutcome: 'credit_only' },
+      {
+        ...row,
+        id: 'c',
+        settledAt: verified,
+        settlementOutcome: 'confirmed',
+        enrollmentId: 'enrollment',
+        unreservedLessonCount: 1,
+      },
+    ]);
+    const checkout = new BookingCheckoutService(
+      { bookingCheckoutAttempt: { findMany } } as unknown as PrismaService,
+      {} as PaymentProvidersService,
+      { gateway: null } as unknown as StripePaymentProvider,
+      new PaidCheckoutObservers(),
+      {} as ClassroomProvisioningService,
+    );
+    const { exceptions } = await checkout.listExceptions('user', 'org-1');
+    expect(exceptions.map((item) => [item.attemptId, item.kind])).toEqual([
+      ['a', 'settlement_failed'],
+      ['b', 'paid_after_hold_ended'],
+      ['c', 'lessons_not_reserved'],
+    ]);
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ orgId: 'org-1' }) }),
+    );
+  });
+});
+
+describe('PaidCheckoutObservers', () => {
+  it('does not let one failing observer stop the webhook or the others', async () => {
+    const observers = new PaidCheckoutObservers();
+    const second = jest.fn().mockResolvedValue(undefined);
+    observers.register({ onVerifiedCheckout: () => Promise.reject(new Error('boom')) });
+    observers.register({ onVerifiedCheckout: second });
+    await expect(observers.notify('attempt-1')).resolves.toBeUndefined();
+    expect(second).toHaveBeenCalledWith('attempt-1');
+  });
+});

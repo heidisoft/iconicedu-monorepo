@@ -26,6 +26,24 @@ describe('buildAdminMenuSections', () => {
     expect(settingsSection?.links.map((link) => link.title)).toContain('Subjects');
   });
 
+  it('shows payment settings only when the organization has the flag', () => {
+    const settingsLinks = (includePayments?: boolean) =>
+      buildAdminMenuSections('/iconic-academy', { includePayments })
+        .find((section) => section.title === 'Settings')
+        ?.links.map((link) => link.url);
+    expect(settingsLinks()).not.toContain('/iconic-academy/admin/settings/payments');
+    expect(settingsLinks(true)).toContain('/iconic-academy/admin/settings/payments');
+  });
+
+  it('shows billing operations only when the organization has the flag', () => {
+    const settingsLinks = (includeBillingOperations?: boolean) =>
+      buildAdminMenuSections('/iconic-academy', { includeBillingOperations })
+        .find((section) => section.title === 'Settings')
+        ?.links.map((link) => link.url);
+    expect(settingsLinks()).not.toContain('/iconic-academy/admin/billing');
+    expect(settingsLinks(true)).toContain('/iconic-academy/admin/billing');
+  });
+
   it('includes admin tools under settings', () => {
     const sections = buildAdminMenuSections('/iconic-academy');
     const settingsSection = sections.find((section) => section.title === 'Settings');

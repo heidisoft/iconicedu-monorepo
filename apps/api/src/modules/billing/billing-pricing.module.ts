@@ -1,0 +1,101 @@
+import { Module } from '@nestjs/common';
+import { AuthModule } from '@iconicedu/api/modules/auth/auth.module';
+import { PaymentProvidersModule } from '@iconicedu/api/modules/payments/payment-providers.module';
+import {
+  FamilyRefundsController,
+  StaffRefundsController,
+} from './credit-refunds.controller';
+import { CreditRefundsService } from './credit-refunds.service';
+import { BillingAdjustmentsController } from './billing-adjustments.controller';
+import { BillingAdjustmentsService } from './billing-adjustments.service';
+import { BillingAuditController } from './billing-audit.controller';
+import { BillingPricingController } from './billing-pricing.controller';
+import { BillingPricingService } from './billing-pricing.service';
+import { BillingSettingsController } from './billing-settings.controller';
+import { BillingSettingsService } from './billing-settings.service';
+import { BillingStaffController } from './billing-staff.controller';
+import { BillingStaffAreaController } from './billing-staff-area.controller';
+import { BillingStaffAreaService } from './billing-staff-area.service';
+import { BillingStaffService } from './billing-staff.service';
+import { LessonBillingOutcomeController } from './lesson-billing-outcome.controller';
+import { LessonChargesService } from './lesson-charges.service';
+import { BillingDocumentsService } from './billing-documents.service';
+import {
+  FamilyBillingController,
+  MyBillingFamiliesController,
+  StaffBillingDocumentsController,
+  StaffFamilyPaymentsController,
+} from './family-billing.controller';
+import { FamilyBillingService } from './family-billing.service';
+import {
+  FamilyCreditHistoryController,
+  LegacyPaymentsController,
+} from './legacy-payments.controller';
+import { LegacyPaymentsService } from './legacy-payments.service';
+import { JoinCoverageController } from './join-coverage.controller';
+import { JoinCoverageService } from './join-coverage.service';
+import { PaymentOptionSwitchController } from './payment-option-switch.controller';
+import { PaymentOptionSwitchService } from './payment-option-switch.service';
+import { FamilyStatementController, PastDueController } from './past-due.controller';
+import { PastDueService } from './past-due.service';
+import { ProviderReconciliationController } from './provider-reconciliation.controller';
+import { ProviderReconciliationService } from './provider-reconciliation.service';
+
+import {
+  MyTutorEarningsController,
+  StaffTutorEarningsController,
+} from './tutor-earnings.controller';
+import { TutorEarningsService } from './tutor-earnings.service';
+
+@Module({
+  imports: [AuthModule, PaymentProvidersModule],
+  controllers: [
+    MyTutorEarningsController,
+    StaffTutorEarningsController,
+    LegacyPaymentsController,
+    FamilyCreditHistoryController,
+    BillingAdjustmentsController,
+    ProviderReconciliationController,
+    PaymentOptionSwitchController,
+    PastDueController,
+    FamilyStatementController,
+    JoinCoverageController,
+    BillingAuditController,
+    BillingPricingController,
+    BillingStaffController,
+    BillingStaffAreaController,
+    BillingSettingsController,
+    LessonBillingOutcomeController,
+    FamilyRefundsController,
+    StaffRefundsController,
+    FamilyBillingController,
+    MyBillingFamiliesController,
+    StaffBillingDocumentsController,
+    StaffFamilyPaymentsController,
+  ],
+  providers: [
+    TutorEarningsService,
+    LegacyPaymentsService,
+    BillingAdjustmentsService,
+    ProviderReconciliationService,
+    PaymentOptionSwitchService,
+    PastDueService,
+    JoinCoverageService,
+    BillingPricingService,
+    BillingStaffService,
+    BillingStaffAreaService,
+    BillingSettingsService,
+    LessonChargesService,
+    CreditRefundsService,
+    BillingDocumentsService,
+    FamilyBillingService,
+  ],
+  exports: [
+    ProviderReconciliationService,
+    LessonChargesService,
+    CreditRefundsService,
+    BillingDocumentsService,
+    FamilyBillingService,
+  ],
+})
+export class BillingPricingModule {}

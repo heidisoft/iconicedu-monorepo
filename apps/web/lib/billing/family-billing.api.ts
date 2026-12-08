@@ -1,0 +1,125 @@
+import type {
+  BillingDocumentDetailVM,
+  FamilyBillingSummaryVM,
+  FamilyCreditHistoryVM,
+  FamilyPaymentQuoteVM,
+  FamilyPaymentSelection,
+  FamilyRefundRequestVM,
+  MyBillingFamiliesVM,
+} from '@iconicedu/shared-types';
+
+type ApiClient = {
+  get<T>(path: string): Promise<T>;
+  post<T>(path: string, body: unknown): Promise<T>;
+  put<T>(path: string, body?: unknown): Promise<T>;
+  delete<T>(path: string, body?: unknown): Promise<T>;
+};
+
+const org = (orgId: string) => `/billing/${encodeURIComponent(orgId)}`;
+
+function selectionBody(selection: FamilyPaymentSelection) {
+  return 'payAll' in selection ? { payAll: true } : { itemIds: selection.itemIds };
+}
+
+/** Typed calls for a family's billing (apps/api `billing/:orgId/families/:familyId/billing`). */
+export function familyBillingApi(api: ApiClient, orgId: string) {
+  const family = (familyId: string) =>
+    `${org(orgId)}/families/${encodeURIComponent(familyId)}`;
+  return {
+    myFamilies: () => api.get<MyBillingFamiliesVM>(`${org(orgId)}/my-families`),
+    summary: (familyId: string) =>
+      api.get<FamilyBillingSummaryVM>(`${family(familyId)}/billing`),
+    document: (familyId: string, documentId: string) =>
+      api.get<BillingDocumentDetailVM>(
+        `${family(familyId)}/billing/documents/${encodeURIComponent(documentId)}`,
+      ),
+    quote: (familyId: string, currency: string, selection: FamilyPaymentSelection) =>
+      api.post<FamilyPaymentQuoteVM>(`${family(familyId)}/billing/quote`, {
+        currency,
+        ...selectionBody(selection),
+      }),
+    pay: (
+      familyId: string,
+      input: {
+        currency: string;
+        selection: FamilyPaymentSelection;
+        quoteVersion: string;
+        returnPath: string;
+      },
+    ) =>
+      api.post<{ url: string }>(`${family(familyId)}/billing/payments`, {
+        currency: input.currency,
+        ...selectionBody(input.selection),
+        quoteVersion: input.quoteVersion,
+        returnPath: input.returnPath,
+      }),
+    saveCard: (familyId: string, input: { currency: string; returnPath: string }) =>
+      api.post<{ url: string }>(`${family(familyId)}/billing/card`, input),
+    setAutopay: (
+      familyId: string,
+      input: { currency: string; enabled: boolean; consentText?: string },
+    ) => api.put<FamilyBillingSummaryVM>(`${family(familyId)}/billing/autopay`, input),
+    removeCard: (familyId: string, methodId: string) =>
+      api.delete<FamilyBillingSummaryVM>(
+        `${family(familyId)}/billing/card/${encodeURIComponent(methodId)}`,
+      ),
+    refunds: (familyId: string) =>
+      api.get<{ refunds: FamilyRefundRequestVM[] }>(
+        `${family(familyId)}/refund-requests`,
+      ),
+    requestRefund: (
+      familyId: string,
+      input: { currency: string; amountMinor: number; reason?: string },
+    ) => api.post<FamilyRefundRequestVM>(`${family(familyId)}/refund-requests`, input),
+    /** Earlier payment-link payments and which payment paid each lesson (TASK-008, TASK-042). */
+    creditHistory: (familyId: string, currency: string) =>
+      api.get<FamilyCreditHistoryVM>(
+        `${family(familyId)}/credit-history?currency=${encodeURIComponent(currency)}`,
+      ),
+  };
+}
+
+/** Integer minor units as money, e.g. 4500 USD → "$45.00". */
+export function formatMinor(amountMinor: number, currency: string, locale?: string) {
+  try {
+    const formatter = new Intl.NumberFormat(locale, { style: 'currency', currency });
+    const digits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
+    return formatter.format(amountMinor / 10 ** digits);
+  } catch {
+    return `${(amountMinor / 100).toFixed(2)} ${currency}`;
+  }
+}
+
+/** Parses an amount typed in major units into minor units; null when not a valid amount. */
+export function parseMajorToMinor(value: string, currency: string): number | null {
+  const trimmed = value.trim();
+  if (!/^\d+(\.\d{1,3})?$/.test(trimmed)) return null;
+  const digits =
+    new Intl.NumberFormat(undefined, { style: 'currency', currency }).resolvedOptions()
+      .maximumFractionDigits ?? 2;
+  const [whole, fraction = ''] = trimmed.split('.');
+  if (fraction.length > digits) return null;
+  return Number(whole) * 10 ** digits + Number(fraction.padEnd(digits, '0') || 0);
+}
+
+export const DOCUMENT_KIND_LABELS = {
+  credit_top_up: 'Top-up',
+  catch_up_top_up: 'Catch-up top-up',
+  lessons_bill: 'Lessons bill',
+  credit_note: 'Credit note',
+} as const;
+
+export const PAYMENT_STATUS_LABELS = {
+  open: 'Processing',
+  paid: 'Paid',
+  failed: 'Failed',
+  expired: 'Not completed',
+} as const;
+
+export const REFUND_STATUS_LABELS = {
+  requested: 'Requested',
+  approved: 'Being sent',
+  rejected: 'Declined',
+  cancelled: 'Cancelled',
+  completed: 'Refunded',
+} as const;

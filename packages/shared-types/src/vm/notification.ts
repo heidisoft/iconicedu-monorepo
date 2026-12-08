@@ -13,7 +13,8 @@ export type NotificationDecisionReason =
   | 'presence_active'
   | 'channel_recently_read'
   | 'critical_override'
-  | 'source_suppressed';
+  | 'source_suppressed'
+  | 'mandatory_channel';
 
 export interface NotificationPolicyConfig {
   prefKey: string;

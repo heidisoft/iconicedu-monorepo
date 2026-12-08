@@ -12,6 +12,9 @@ import { LiveSessionsModule } from '@iconicedu/api/modules/live-sessions/live-se
 import { MessagesModule } from '@iconicedu/api/modules/messages/messages.module';
 import { AiAssistModule } from '@iconicedu/api/modules/ai-assist/ai-assist.module';
 import { OrgAiSettingsModule } from '@iconicedu/api/modules/org-ai-settings/org-ai-settings.module';
+import { BillingPricingModule } from '@iconicedu/api/modules/billing/billing-pricing.module';
+import { BookingModule } from '@iconicedu/api/modules/booking/booking.module';
+import { PaymentProvidersModule } from '@iconicedu/api/modules/payments/payment-providers.module';
 import { MessagePinsModule } from '@iconicedu/api/modules/message-pins/message-pins.module';
 import { MessageSearchModule } from '@iconicedu/api/modules/message-search/message-search.module';
 import { ScheduledMessagesModule } from '@iconicedu/api/modules/scheduled-messages/scheduled-messages.module';
@@ -53,6 +56,9 @@ import { RequestLoggingInterceptor } from '@iconicedu/api/observability/request-
     MessagesModule,
     AiAssistModule,
     OrgAiSettingsModule,
+    BillingPricingModule,
+    BookingModule,
+    PaymentProvidersModule,
     MessagePinsModule,
     MessageSearchModule,
     ScheduledMessagesModule,

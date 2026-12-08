@@ -27,6 +27,7 @@ import { ExternalLiveSessionJoinDialog } from '@iconicedu/ui-web/components/mess
 import { useLiveSessionNavigation } from '@iconicedu/web/components/live-sessions/use-live-session-navigation';
 
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { joinOrExplainPayment } from '@iconicedu/web/lib/live-sessions/join-payment-needed';
 import {
   unwrapMessageSendResult,
   type MessageSendRejection,
@@ -481,13 +482,16 @@ export function MessagesShellClient({
       throw new Error('Current user is required');
     }
 
-    const payload = await createApiClient(presenceClient).post<LiveSessionJoinLinkVM>(
-      `/channels/${channelState.ids.id}/live-sessions/join`,
-      {
-        orgId: channelState.ids.orgId,
-        profileId: currentUserId,
-      },
+    const payload = await joinOrExplainPayment(() =>
+      createApiClient(presenceClient).post<LiveSessionJoinLinkVM>(
+        `/channels/${channelState.ids.id}/live-sessions/join`,
+        {
+          orgId: channelState.ids.orgId,
+          profileId: currentUserId,
+        },
+      ),
     );
+    if (!payload) return;
 
     handleResolvedJoinHref(payload.joinPath, payload.provider, payload.passcode);
   }, [

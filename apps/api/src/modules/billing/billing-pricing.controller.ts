@@ -1,0 +1,213 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  IsIn,
+  IsBoolean,
+  IsInt,
+  IsString,
+  IsUUID,
+  Length,
+  Matches,
+  Max,
+  Min,
+  ValidateIf,
+} from 'class-validator';
+import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
+import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
+import {
+  BillingPricingService,
+  type ClassroomPriceOverride,
+  type PricingDefaultSubmission,
+} from './billing-pricing.service';
+
+class ApproveTutorRateDto {
+  @IsString()
+  @Length(1, 500)
+  @Matches(/\S/)
+  reason!: string;
+}
+
+class EffectivePricingDto extends ApproveTutorRateDto {
+  @Matches(/^[A-Z]{3}$/)
+  currency!: string;
+
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  effectiveFrom!: string;
+}
+
+class PricingAmountDto extends EffectivePricingDto {
+  @IsInt()
+  @Min(0)
+  @Max(2_147_483_647)
+  amount!: number;
+}
+
+class PublishRateBoundsDto extends EffectivePricingDto {
+  @ValidateIf((_, value) => value !== undefined)
+  @IsBoolean()
+  allowTutorSubmission?: boolean;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsBoolean()
+  requireStaffApproval?: boolean;
+  @IsInt()
+  @Min(0)
+  @Max(2_147_483_647)
+  minimum!: number;
+
+  @IsInt()
+  @Min(0)
+  @Max(2_147_483_647)
+  maximum!: number;
+}
+
+class SubmitOwnTutorRateDto extends PricingAmountDto {
+  @IsUUID()
+  subjectId!: string;
+}
+
+class SubmitTutorRateDto extends SubmitOwnTutorRateDto {
+  @IsUUID()
+  tutorProfileId!: string;
+}
+
+class TutorRatesQueryDto {
+  /** Defaults to the organization's billing currency on `asOf`. */
+  @ValidateIf((_, value) => value !== undefined)
+  @Matches(/^[A-Z]{3}$/)
+  currency?: string;
+
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  asOf!: string;
+}
+
+class PublishPricingDefaultDto
+  extends PricingAmountDto
+  implements PricingDefaultSubmission
+{
+  @IsIn(['subject_rate', 'subject_margin', 'organization_margin'])
+  kind!: PricingDefaultSubmission['kind'];
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsUUID()
+  subjectId?: string;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsIn(['fixed', 'percentage'])
+  marginUnit?: PricingDefaultSubmission['marginUnit'];
+}
+
+class PublishClassroomOverrideDto
+  extends PricingAmountDto
+  implements ClassroomPriceOverride
+{
+  @IsIn(['classroom_rate', 'classroom_margin'])
+  kind!: ClassroomPriceOverride['kind'];
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsIn(['fixed', 'percentage'])
+  marginUnit?: ClassroomPriceOverride['marginUnit'];
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  @Length(1, 500)
+  @Matches(/\S/)
+  tutorAgreement?: string;
+}
+
+@Controller('billing/:orgId/pricing')
+@UseGuards(AuthGuard)
+export class BillingPricingController {
+  constructor(private readonly pricing: BillingPricingService) {}
+
+  @Get('tutor-rates/pending')
+  @Header('Cache-Control', 'no-store')
+  listPending(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+  ) {
+    return this.pricing.listPending(req.user.id, orgId);
+  }
+
+  @Post('tutor-rates/:settingId/approve')
+  @Header('Cache-Control', 'no-store')
+  approve(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('settingId', ParseUUIDPipe) settingId: string,
+    @Body() body: ApproveTutorRateDto,
+  ) {
+    return this.pricing.approve(req.user.id, orgId, settingId, body.reason);
+  }
+
+  @Post('tutor-rates')
+  @Header('Cache-Control', 'no-store')
+  submit(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Body() body: SubmitTutorRateDto,
+  ) {
+    return this.pricing.submit(req.user.id, orgId, body);
+  }
+
+  @Post('defaults')
+  @Header('Cache-Control', 'no-store')
+  publishDefault(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Body() body: PublishPricingDefaultDto,
+  ) {
+    return this.pricing.publishDefault(req.user.id, orgId, body);
+  }
+
+  @Post('tutor-rates/self')
+  @Header('Cache-Control', 'no-store')
+  submitOwnRate(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Body() body: SubmitOwnTutorRateDto,
+  ) {
+    return this.pricing.submitAsTutor(req.user.id, orgId, body);
+  }
+
+  @Get('tutor-rates/self')
+  @Header('Cache-Control', 'no-store')
+  listOwnRates(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Query() query: TutorRatesQueryDto,
+  ) {
+    return this.pricing.listOwnRates(req.user.id, orgId, query.currency, query.asOf);
+  }
+
+  @Post('classrooms/:classroomId/overrides')
+  @Header('Cache-Control', 'no-store')
+  publishClassroomOverride(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('classroomId', ParseUUIDPipe) classroomId: string,
+    @Body() body: PublishClassroomOverrideDto,
+  ) {
+    return this.pricing.publishClassroomOverride(req.user.id, orgId, classroomId, body);
+  }
+
+  @Post('rate-bounds')
+  @Header('Cache-Control', 'no-store')
+  publishRateBounds(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Body() body: PublishRateBoundsDto,
+  ) {
+    return this.pricing.publishRateBounds(req.user.id, orgId, body);
+  }
+}

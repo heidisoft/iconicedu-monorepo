@@ -43,6 +43,7 @@ import { useAuth } from '@/providers/auth-provider';
 import { useTheme } from '@/providers/theme-provider';
 import { useAnalytics } from '@/providers/analytics-provider';
 import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
+import { loadSignupBookingOptions } from '@/lib/billing/signup-booking';
 import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import { queryKeys } from '@/lib/api/query-keys';
 import {
@@ -1984,14 +1985,20 @@ export default function ProfileSetupScreen() {
         analytics.capture(AnalyticsEvent.ONBOARDING_COMPLETED, { role: kind });
       }
     },
-    onSuccess: (_, { isLast }) => {
+    onSuccess: async (_, { isLast }) => {
       setError(null);
       if (isLast) {
         if (onboardingStatusQueryKey) {
           queryClient.invalidateQueries({ queryKey: onboardingStatusQueryKey });
         }
         queryClient.invalidateQueries({ queryKey: ['account-base', sessionUserId] });
-        router.replace('/(app)/(tabs)');
+        const orgId = onboarding?.orgId ?? null;
+        const bookingOptions = await loadSignupBookingOptions(kind, orgId);
+        if (bookingOptions && orgId) {
+          router.replace({ pathname: '/(app)/billing/book', params: { from: 'signup' } });
+        } else {
+          router.replace('/(app)/(tabs)');
+        }
       } else {
         setStepIdx((i) => i + 1);
       }

@@ -69,7 +69,9 @@ export function ActivityWithButton({
     setIsJoinPending(true);
     try {
       const payload = await joinContext.joinChannel(joinChannelId);
-      handleResolvedJoinHref(payload.joinPath, payload.provider, payload.passcode);
+      if (payload) {
+        handleResolvedJoinHref(payload.joinPath, payload.provider, payload.passcode);
+      }
     } finally {
       setIsJoinPending(false);
     }

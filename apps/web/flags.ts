@@ -31,6 +31,23 @@ function isChannelCommunicationsForcedOn() {
   );
 }
 
+/**
+ * Flags the API also gates by organization (booking and billing) are evaluated
+ * with the API's identity, `org:<orgId>` and the `org_id` person property, so
+ * the web and the API agree for every member of the organization.
+ */
+async function evaluateOrgBooleanFlag(input: { flagKey: string; orgId?: string | null }) {
+  const orgId = input.orgId?.trim();
+  if (!orgId) return false;
+  const { evaluatePosthogBooleanFlag } =
+    await import('@iconicedu/web/lib/flags/posthog-flags');
+  return evaluatePosthogBooleanFlag({
+    flagKey: input.flagKey,
+    distinctId: `org:${orgId}`,
+    personProperties: { org_id: orgId },
+  });
+}
+
 async function evaluateWebBooleanFlag(input: {
   flagKey: string;
   profileId?: string | null;
@@ -372,7 +389,43 @@ export const enableSessionCompletionReports = flag<
   },
 });
 
+export const enablePaymentProviders = flag<boolean, { orgId?: string | null }>({
+  key: platformFeatureFlagKeys.enablePaymentProviders,
+  description:
+    'Billing staff connect Stripe and set up manual payments for their organization (ADR-008).',
+  options: [
+    { label: 'Off', value: false },
+    { label: 'On', value: true },
+  ],
+  defaultValue: false,
+  async decide({ entities }) {
+    return evaluateOrgBooleanFlag({
+      flagKey: platformFeatureFlagKeys.enablePaymentProviders,
+      orgId: entities?.orgId,
+    });
+  },
+});
+
+export const enableTutoringBooking = flag<boolean, { orgId?: string | null }>({
+  key: platformFeatureFlagKeys.enableTutoringBooking,
+  description:
+    'Families book tutoring, pay for lessons and manage billing (top-ups, bills, saved card and autopay).',
+  options: [
+    { label: 'Off', value: false },
+    { label: 'On', value: true },
+  ],
+  defaultValue: false,
+  async decide({ entities }) {
+    return evaluateOrgBooleanFlag({
+      flagKey: platformFeatureFlagKeys.enableTutoringBooking,
+      orgId: entities?.orgId,
+    });
+  },
+});
+
 export const webFlags = {
+  enablePaymentProviders,
+  enableTutoringBooking,
   enableClassroomWhiteboard,
   enableClassroomMeetingSettings,
   enableAiRefine,

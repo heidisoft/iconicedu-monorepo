@@ -27,6 +27,8 @@ import {
   GraduationCap,
   Home,
   MessageCircle,
+  CreditCard,
+  CalendarPlus,
 } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { Card, SettingsRow } from '@iconicedu/ui-native';
@@ -34,6 +36,8 @@ import { useAuth } from '@/providers/auth-provider';
 import { useFamilyView } from '@/providers/family-view-provider';
 import { useTheme } from '@/providers/theme-provider';
 import { useAccount } from '@/hooks/use-account';
+import { useBillingFamilies } from '@/hooks/use-billing-families';
+import { useTutorTeaching } from '@/hooks/use-tutor-teaching';
 import { useProfile } from '@/hooks/use-profile';
 import type { AppColors } from '@/lib/theme';
 import { createHeaderSurface } from '@/lib/header-surface';
@@ -304,6 +308,18 @@ export default function AccountScreen() {
   );
   const profileKind = (prof?.kind as string) ?? (acc?.primary_role as string);
   const isGuardian = profileKind === 'guardian';
+  // Shown only while tutoring booking is on for the organization (the API decides).
+  const billingFamilies = useBillingFamilies(
+    (account?.org_id as string | undefined) ?? null,
+    isGuardian && !isViewingAsChild,
+  );
+  const showBilling = Boolean(billingFamilies.data);
+  // Tutors manage availability, away times and rates while booking is on.
+  const tutorTeaching = useTutorTeaching(
+    (account?.org_id as string | undefined) ?? null,
+    profileKind === 'educator' && !isViewingAsChild,
+  );
+  const showTeaching = tutorTeaching.data === true;
   const activeFamilySwitchOption =
     familySwitchOptions.find((option) => option.isActive) ?? null;
   const canSwitchFamilyView = familySwitchOptions.length > 1;
@@ -490,6 +506,53 @@ export default function AccountScreen() {
                 labelColor={colors.text}
                 chevronColor={colors.textFaint}
                 onPress={() => router.push('/(app)/settings/family' as never)}
+              />
+            </View>
+          </>
+        )}
+
+        {/* Teaching — tutors, when the organization has booking on */}
+        {showTeaching && (
+          <>
+            <Text style={s.sectionLabel}>Teaching</Text>
+            <View style={s.card}>
+              <SettingsRow
+                icon={<CalendarPlus size={20} color={colors.textMuted} />}
+                label="Availability, away times and rates"
+                labelColor={colors.text}
+                chevronColor={colors.textFaint}
+                onPress={() => router.push('/(app)/teaching' as never)}
+              />
+              <SettingsRow
+                icon={<CreditCard size={20} color={colors.textMuted} />}
+                label="Earnings"
+                labelColor={colors.text}
+                chevronColor={colors.textFaint}
+                onPress={() => router.push('/(app)/earnings' as never)}
+              />
+            </View>
+          </>
+        )}
+
+        {/* Booking and Billing — guardians, when the organization has them */}
+        {showBilling && (
+          <>
+            <Text style={s.sectionLabel}>Classes & billing</Text>
+            <View style={s.card}>
+              <SettingsRow
+                icon={<CalendarPlus size={20} color={colors.textMuted} />}
+                label="Book a class"
+                labelColor={colors.text}
+                chevronColor={colors.textFaint}
+                onPress={() => router.push('/(app)/billing/book' as never)}
+              />
+              <View style={s.divider} />
+              <SettingsRow
+                icon={<CreditCard size={20} color={colors.textMuted} />}
+                label="Billing"
+                labelColor={colors.text}
+                chevronColor={colors.textFaint}
+                onPress={() => router.push('/(app)/billing' as never)}
               />
             </View>
           </>

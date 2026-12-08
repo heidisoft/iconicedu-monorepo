@@ -1,0 +1,170 @@
+import { test as base, expect, type Page } from '@playwright/test';
+import { createClient } from '@supabase/supabase-js';
+import { createServerClient } from '@supabase/ssr';
+
+// Runs against the local Supabase seed (supabase/seed.sql): ICONIC Academy, whose
+// tutors teach Math, Science, English Language Arts and Study Skills. Start it with
+// `pnpm --filter web test:e2e:booking`, which turns the booking flags on.
+const ORG_SLUG = 'i';
+const GUARDIAN_EMAIL = 'iconicedudev+guardian1@gmail.com';
+const SEED_PASSWORD = 'Seed123!';
+const LEARNER = 'Andrea S';
+const TUTOR_SUBJECTS = ['Math', 'Science', 'English Language Arts', 'Study Skills'];
+
+function local(value: string | undefined, name: string) {
+  if (!value) throw new Error(`${name} is not set; run through the booking E2E runner`);
+  const url = new URL(value);
+  if (!['localhost', '127.0.0.1'].includes(url.hostname))
+    throw new Error('Booking E2E only runs against local services');
+  return url.origin;
+}
+
+const test = base.extend<{ guardian: Page }>({
+  guardian: async ({ browser, baseURL }, runScenario) => {
+    const webUrl = local(baseURL, 'PLAYWRIGHT_BASE_URL');
+    const authUrl = local(
+      process.env.NEXT_PUBLIC_SUPABASE_URL,
+      'NEXT_PUBLIC_SUPABASE_URL',
+    );
+    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
+    const signedIn = await createClient(authUrl, anonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    }).auth.signInWithPassword({ email: GUARDIAN_EMAIL, password: SEED_PASSWORD });
+    if (signedIn.error || !signedIn.data.session)
+      throw new Error('Seed guardian sign-in failed. Is the local seed applied?');
+
+    const context = await browser.newContext({ baseURL: webUrl });
+    context.setDefaultNavigationTimeout(60_000);
+    const cookies = createServerClient(authUrl, anonKey, {
+      cookies: {
+        getAll: () => [],
+        setAll: async (values) => {
+          await context.addCookies(
+            values.map(({ name, value }) => ({ name, value, url: webUrl })),
+          );
+        },
+      },
+    });
+    const { error } = await cookies.auth.setSession(signedIn.data.session);
+    if (error) throw new Error('Unable to establish the browser session');
+    const page = await context.newPage();
+    await runScenario(page);
+    await context.close();
+  },
+});
+
+async function openBooking(page: Page, query = '') {
+  await page.goto(`/${ORG_SLUG}/book${query}`);
+  await expect(page.getByText('What would you like to book?')).toBeVisible({
+    timeout: 60_000,
+  });
+}
+
+async function findWeeklyTimes(page: Page, subject: string) {
+  const subjects = page.getByRole('group', { name: 'Subject' });
+  await subjects.getByRole('button', { name: subject, exact: true }).click();
+  await page.getByLabel(LEARNER, { exact: true }).check();
+  await page.getByRole('button', { name: 'Find a weekly time' }).click();
+  await expect(page.getByText('Weekly times')).toBeVisible({ timeout: 30_000 });
+  const choose = page.getByRole('button', { name: 'Choose this time' });
+  await expect(choose.first()).toBeVisible({ timeout: 30_000 });
+  return choose;
+}
+
+test.describe('tutoring booking on the local seed', () => {
+  test.describe.configure({ mode: 'serial', timeout: 120_000 });
+  test.skip(
+    process.env.BOOKING_E2E_LOCAL !== '1',
+    'Run with `pnpm --filter web test:e2e:booking` against the local seed',
+  );
+
+  test('Explore Classes books tutor subjects and keeps requests for the rest', async ({
+    guardian: page,
+  }) => {
+    await page.goto(`/${ORG_SLUG}`);
+    await page.getByRole('button', { name: 'Explore Classes' }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Explore Classes' });
+    const bookNow = dialog.getByRole('region', { name: 'Book a class now' });
+    for (const subject of TUTOR_SUBJECTS)
+      await expect(
+        bookNow.getByRole('link', { name: subject, exact: true }),
+      ).toBeVisible();
+    await expect(dialog.getByText('Request another subject')).toBeVisible();
+
+    // The request form only offers subjects without a bookable tutor.
+    await dialog.getByRole('combobox').nth(1).click();
+    const options = page.getByRole('listbox');
+    await expect(options.getByText('Social Studies', { exact: true })).toBeVisible();
+    for (const subject of TUTOR_SUBJECTS)
+      await expect(options.getByText(subject, { exact: true })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    const math = bookNow.getByRole('link', { name: 'Math', exact: true });
+    const href = await math.getAttribute('href');
+    expect(href).toMatch(new RegExp(`^/${ORG_SLUG}/book\\?subject=`));
+    await math.click();
+    await page.waitForURL(`**/${ORG_SLUG}/book?subject=*`);
+    await expect(
+      page
+        .getByRole('group', { name: 'Subject' })
+        .getByRole('button', { name: 'Math', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true', { timeout: 60_000 });
+  });
+
+  test('ignores a subject link for a subject nobody teaches', async ({
+    guardian: page,
+  }) => {
+    await openBooking(page, '?subject=00000000-0000-0000-0000-000000000000');
+    const subjects = page.getByRole('group', { name: 'Subject' });
+    for (const subject of TUTOR_SUBJECTS)
+      await expect(
+        subjects.getByRole('button', { name: subject, exact: true }),
+      ).toHaveAttribute('aria-pressed', 'false');
+    await expect(
+      page.getByText('Need a different subject? Request it from Explore Classes'),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Find a weekly time' })).toBeDisabled();
+  });
+
+  test('holds a prepaid Math time with credit options, then releases it', async ({
+    guardian: page,
+  }) => {
+    await openBooking(page);
+    const choose = await findWeeklyTimes(page, 'Math');
+    await expect(page.getByText(/\$45\.00 a lesson/).first()).toBeVisible();
+    await choose.first().click();
+
+    await expect(page.getByText(/Held for you until/)).toBeVisible({ timeout: 30_000 });
+    const credit = page.getByRole('radiogroup', { name: 'Starting credit' });
+    await expect(credit.getByRole('radio').first()).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: /credit and book|Book using your credit/ }),
+    ).toBeVisible();
+
+    // Leaving releases the hold, so the time is free for the next run.
+    await page.getByRole('button', { name: 'Choose a different time' }).click();
+    await expect(page.getByText('Weekly times')).toBeVisible();
+  });
+
+  test('books a pay-after English Language Arts class', async ({ guardian: page }) => {
+    test.skip(
+      process.env.BOOKING_E2E_CONFIRM !== '1',
+      'Confirming writes a real booking to the seed; set BOOKING_E2E_CONFIRM=1',
+    );
+    await openBooking(page);
+    const choose = await findWeeklyTimes(page, 'English Language Arts');
+    await choose.first().click();
+
+    await expect(page.getByText('Nothing to pay today', { exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
+    const confirm = page.getByRole('button', {
+      name: 'Confirm booking · nothing to pay today',
+    });
+    await expect(confirm).toBeDisabled();
+    await page.getByLabel(/I agree to pay monthly/).check();
+    await confirm.click();
+    await expect(page.getByText('Booking confirmed')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('Upcoming lessons')).toBeVisible();
+  });
+});
