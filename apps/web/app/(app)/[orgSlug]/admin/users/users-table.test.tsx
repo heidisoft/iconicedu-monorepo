@@ -53,6 +53,66 @@ function buildRow(
 describe('UsersTable', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    window.sessionStorage.clear();
+  });
+
+  it('restores the page, search, filters, and sort after a refresh', async () => {
+    window.sessionStorage.setItem(
+      'admin-list:users:i',
+      JSON.stringify({
+        pageIndex: 2,
+        search: 'Tutor',
+        statusFilter: 'active',
+        roleFilter: 'educator',
+        sortBy: 'created',
+      }),
+    );
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ success: true, rows: [], total: 80, pageCount: 4 }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { unmount } = render(<UsersTable orgSlug="i" />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/admin/users/list?orgSlug=i&page=2&search=Tutor&status=active&role=educator&sortBy=created',
+      { signal: expect.any(AbortSignal) },
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Next page' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    unmount();
+    render(<UsersTable orgSlug="i" />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/admin/users/list?orgSlug=i&page=3&search=Tutor&status=active&role=educator&sortBy=created',
+      { signal: expect.any(AbortSignal) },
+    );
+    fireEvent.change(screen.getByDisplayValue('Tutor'), { target: { value: 'New' } });
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        '/api/admin/users/list?orgSlug=i&page=1&search=New&status=active&role=educator&sortBy=created',
+        { signal: expect.any(AbortSignal) },
+      ),
+    );
+    const clearFilters = screen.getByRole('button', { name: 'Clear filters' });
+    fireEvent.click(clearFilters);
+    expect(clearFilters).toBeDisabled();
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        '/api/admin/users/list?orgSlug=i&page=1',
+        {
+          signal: expect.any(AbortSignal),
+        },
+      ),
+    );
+    expect(JSON.parse(window.sessionStorage.getItem('admin-list:users:i')!)).toEqual({
+      search: '',
+      pageIndex: 1,
+      statusFilter: 'all',
+      roleFilter: 'all',
+      sortBy: 'recently_active',
+    });
   });
 
   it('renders user names as text without opening a profile preview', async () => {
@@ -131,7 +191,7 @@ describe('UsersTable', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('keeps edit and delete inline and moves other actions into a menu', async () => {
+  it('keeps edit inline and moves delete and other actions into a menu', async () => {
     vi.stubGlobal('fetch', vi.fn());
     render(
       <UsersTable
@@ -150,15 +210,14 @@ describe('UsersTable', () => {
       />,
     );
 
-    expect(screen.getByRole('button', { name: 'Edit Invited User' })).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: 'Delete Invited User' }),
-    ).toBeInTheDocument();
+    const edit = screen.getByRole('button', { name: 'Edit Invited User' });
+    expect(screen.queryByRole('button', { name: 'Delete Invited User' })).toBeNull();
     expect(
       screen.queryByRole('button', { name: 'Send message to Invited User' }),
     ).not.toBeInTheDocument();
 
     const more = screen.getByRole('button', { name: 'More actions for Invited User' });
+    expect(edit.compareDocumentPosition(more)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     more.focus();
     fireEvent.keyDown(more, { key: 'Enter' });
     expect(
@@ -168,5 +227,6 @@ describe('UsersTable', () => {
     expect(
       screen.getByRole('menuitem', { name: 'Generate login link' }),
     ).toBeInTheDocument();
+    expect(screen.getAllByRole('menuitem').at(-1)).toHaveTextContent('Delete');
   });
 });

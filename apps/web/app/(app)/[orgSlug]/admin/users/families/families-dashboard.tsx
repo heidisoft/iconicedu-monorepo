@@ -1,5 +1,7 @@
 'use client';
 
+import { useAdminListState } from '@iconicedu/web/components/admin/use-admin-list-state';
+
 import * as React from 'react';
 import { Button, Loader2 } from '@iconicedu/ui-web';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -15,6 +17,8 @@ type FamiliesDashboardProps = {
   orgSlug: string;
 };
 
+const LIST_DEFAULTS = { search: '', pageIndex: 1, invitesFilter: 'all' };
+
 export function FamiliesDashboard({ orgSlug }: FamiliesDashboardProps) {
   const [rows, setRows] = React.useState<AdminFamilyRow[]>([]);
   const [total, setTotal] = React.useState(0);
@@ -22,19 +26,15 @@ export function FamiliesDashboard({ orgSlug }: FamiliesDashboardProps) {
   const [loading, setLoading] = React.useState(true);
   const [fetchError, setFetchError] = React.useState<string | null>(null);
 
-  const [search, setSearch] = React.useState('');
-  const [debouncedSearch, setDebouncedSearch] = React.useState('');
-  const [invitesFilter, setInvitesFilter] = React.useState('all');
-  const [pageIndex, setPageIndex] = React.useState(1);
-
-  React.useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(search), 400);
-    return () => clearTimeout(timer);
-  }, [search]);
-
-  React.useEffect(() => {
-    setPageIndex(1);
-  }, [debouncedSearch, invitesFilter]);
+  const {
+    state: { search, pageIndex, invitesFilter },
+    setFilter,
+    setPageIndex,
+    debouncedSearch,
+    ready,
+  } = useAdminListState(`families:${orgSlug}`, LIST_DEFAULTS);
+  const setSearch = (value: string) => setFilter('search', value);
+  const setInvitesFilter = (value: string) => setFilter('invitesFilter', value);
 
   const fetchPage = React.useCallback(
     async (page: number) => {
@@ -69,8 +69,8 @@ export function FamiliesDashboard({ orgSlug }: FamiliesDashboardProps) {
   );
 
   React.useEffect(() => {
-    void fetchPage(pageIndex);
-  }, [fetchPage, pageIndex]);
+    if (ready) void fetchPage(pageIndex);
+  }, [ready, fetchPage, pageIndex]);
 
   return (
     <div className="flex flex-col gap-4">
