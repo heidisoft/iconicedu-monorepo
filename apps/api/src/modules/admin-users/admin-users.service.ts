@@ -11,6 +11,8 @@ import {
   type AdminStaffDetailsInput,
   type AdminStudentDetailsInput,
   type AdminTutorDetailsInput,
+  type AdminFamilyMemberVM,
+  type AdminUserFamilyResponse,
   type GradeLevel,
 } from '@iconicedu/shared-types';
 import { requireAdminAccount } from '@iconicedu/api/lib/auth/require-admin-account';
@@ -34,6 +36,87 @@ function defined<T extends Record<string, unknown>>(row: T): Partial<T> {
  */
 @Injectable()
 export class AdminUsersService {
+  /** Parents/guardians and children linked to an account through active family links. */
+  async getFamily(
+    authUserId: string,
+    orgId: string,
+    accountId: string,
+  ): Promise<AdminUserFamilyResponse> {
+    await requireAdminAccount(authUserId, orgId);
+    const supabase = createSupabaseServiceClient();
+
+    const { data: links, error } = await supabase
+      .from('family_links')
+      .select('guardian_account_id, child_account_id, relation')
+      .eq('org_id', orgId)
+      .is('deleted_at', null)
+      .or(`guardian_account_id.eq.${accountId},child_account_id.eq.${accountId}`)
+      .returns<
+        { guardian_account_id: string; child_account_id: string; relation: string }[]
+      >();
+    if (error) throw new InternalServerErrorException('Unable to load family links');
+
+    const guardianRelations = new Map<string, string>();
+    const childRelations = new Map<string, string>();
+    for (const link of links ?? []) {
+      if (link.child_account_id === accountId && link.guardian_account_id !== accountId)
+        guardianRelations.set(link.guardian_account_id, link.relation);
+      if (link.guardian_account_id === accountId && link.child_account_id !== accountId)
+        childRelations.set(link.child_account_id, link.relation);
+    }
+    const memberIds = [
+      ...new Set([...guardianRelations.keys(), ...childRelations.keys()]),
+    ];
+    if (!memberIds.length) return { guardians: [], children: [] };
+
+    const [profilesResult, accountsResult] = await Promise.all([
+      supabase
+        .from('profiles')
+        .select('id, account_id, display_name')
+        .eq('org_id', orgId)
+        .in('account_id', memberIds)
+        .is('deleted_at', null)
+        .returns<{ id: string; account_id: string; display_name: string | null }[]>(),
+      supabase
+        .from('accounts')
+        .select('id, email')
+        .eq('org_id', orgId)
+        .in('id', memberIds)
+        .is('deleted_at', null)
+        .returns<{ id: string; email: string | null }[]>(),
+    ]);
+    if (profilesResult.error || accountsResult.error)
+      throw new InternalServerErrorException('Unable to load family members');
+
+    const profileByAccount = new Map(
+      (profilesResult.data ?? []).map((row) => [row.account_id, row]),
+    );
+    const emailByAccount = new Map(
+      (accountsResult.data ?? []).map((row) => [row.id, row.email]),
+    );
+    const toMembers = (relations: Map<string, string>): AdminFamilyMemberVM[] =>
+      [...relations]
+        // Accounts deleted since the link was made drop out of the list.
+        .filter(([id]) => emailByAccount.has(id) || profileByAccount.has(id))
+        .map(([id, relation]) => {
+          const profile = profileByAccount.get(id);
+          const email = emailByAccount.get(id) ?? null;
+          return {
+            accountId: id,
+            profileId: profile?.id ?? null,
+            displayName: profile?.display_name?.trim() || email || 'Unnamed user',
+            email,
+            relation,
+          };
+        })
+        .sort((a, b) => a.displayName.localeCompare(b.displayName));
+
+    return {
+      guardians: toMembers(guardianRelations),
+      children: toMembers(childRelations),
+    };
+  }
+
   async saveProfileDetails(
     authUserId: string,
     orgId: string,

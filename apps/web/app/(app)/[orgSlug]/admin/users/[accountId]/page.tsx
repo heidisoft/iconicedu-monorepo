@@ -6,6 +6,8 @@ import { Button, Badge } from '@iconicedu/ui-web';
 import { cn } from '@iconicedu/ui-web/lib/utils';
 
 import { getDashboardAccountContext } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
+import type { AdminUserFamilyResponse } from '@iconicedu/shared-types';
+import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { getAdminUserProfilePreview } from '@iconicedu/web/lib/admin/user-profile-preview';
 import { createSupabaseServiceClient } from '@iconicedu/web/lib/supabase/service';
 import { UserEditForm } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/[accountId]/user-edit-form';
@@ -52,11 +54,19 @@ export default async function EditUserPage({
 }) {
   const { orgSlug, accountId } = await params;
   const { tab } = await searchParams;
-  const { account: dashboardAccount } = await getDashboardAccountContext(orgSlug);
+  const { supabase: sessionClient, account: dashboardAccount } =
+    await getDashboardAccountContext(orgSlug);
 
-  const preview = await getAdminUserProfilePreview(accountId, {
-    orgId: dashboardAccount.org_id,
-  });
+  // Family links load from apps/api alongside the profile; a failure only
+  // affects the Family tab, so it degrades to an error state there.
+  const [preview, family] = await Promise.all([
+    getAdminUserProfilePreview(accountId, { orgId: dashboardAccount.org_id }),
+    createApiClient(sessionClient)
+      .get<AdminUserFamilyResponse>(
+        `/admin/users/${dashboardAccount.org_id}/accounts/${encodeURIComponent(accountId)}/family`,
+      )
+      .catch(() => null),
+  ]);
   if (!preview) notFound();
 
   const { account, profile } = preview;
@@ -120,8 +130,12 @@ export default async function EditUserPage({
     motivationStyles: childExt?.motivationStyles ?? [],
     communicationStyles: childExt?.communicationStyles ?? [],
     confidenceLevel: childExt?.confidenceLevel ?? '',
-    // guardian info for child rows
-    guardianNames: profile?.kind === 'child' ? (profile.guardianNames ?? []) : [],
+    // family links: a student's parents/guardians, a parent's children
+    familyMembers: family
+      ? profile?.kind === 'child'
+        ? family.guardians
+        : family.children
+      : null,
     // educator-specific
     tutorProfile: educatorExt && {
       ids: educatorExt.ids,
@@ -139,11 +153,6 @@ export default async function EditUserPage({
     },
     // staff-specific
     staffProfile: staffExt,
-    // guardian: linked children
-    linkedChildNames:
-      profile?.kind === 'guardian'
-        ? (profile.children?.items?.map((c) => c.profile.displayName) ?? [])
-        : [],
   };
 
   const status = STATUS_BADGE[initialData.roleStatus] ?? STATUS_BADGE.unassigned;

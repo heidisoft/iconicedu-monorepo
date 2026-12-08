@@ -44,6 +44,7 @@ import {
 import {
   BriefcaseBusiness,
   CalendarDays,
+  ChevronRight,
   GraduationCap,
   Lightbulb,
   MapPin,
@@ -61,6 +62,7 @@ import {
   normalizeCountryCode,
   optionsForCountry,
   gradeLabel,
+  type AdminFamilyMemberVM,
   type AdminProfileDetailsInput,
   type AdminProfileDetailsResponse,
   type EducatorAvailabilityInput,
@@ -106,13 +108,15 @@ export type UserEditInitialData = {
   strengths: string[];
   learningPreferences: string[];
   confidenceLevel: string;
-  guardianNames: string[];
+  /**
+   * Family links: a student's parents/guardians or a parent's children.
+   * `null` when they could not be loaded.
+   */
+  familyMembers: AdminFamilyMemberVM[] | null;
   // educator
   tutorProfile?: (EducatorProfileFields & Pick<EducatorProfileVM, 'availability'>) | null;
   // staff
   staffProfile?: StaffProfileVM | null;
-  // guardian
-  linkedChildNames: string[];
 };
 
 const ROLE_OPTIONS = [
@@ -793,8 +797,7 @@ export function UserEditForm({
       'Staff profile saved',
     );
 
-  const familyNames =
-    kind === 'child' ? initialData.guardianNames : initialData.linkedChildNames;
+  const familyMembers = initialData.familyMembers;
 
   const renderTrigger = ({ id, label, icon: Icon }: TabDef) => (
     <TabsTrigger
@@ -1283,20 +1286,39 @@ export function UserEditForm({
                 }
               >
                 <SectionCard className="p-0 sm:p-0">
-                  {familyNames.length ? (
+                  {familyMembers?.length ? (
                     <ul className="divide-y divide-border/60">
-                      {familyNames.map((name) => (
-                        <li
-                          key={name}
-                          className="flex items-center gap-3 px-4 py-3 sm:px-5"
-                        >
-                          <span
-                            aria-hidden
-                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium"
+                      {familyMembers.map((member) => (
+                        <li key={member.accountId}>
+                          <Link
+                            href={`/${orgSlug}/admin/users/${member.accountId}`}
+                            className="group flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-none sm:px-5"
                           >
-                            {initials(name)}
-                          </span>
-                          <span className="text-sm font-medium">{name}</span>
+                            <span
+                              aria-hidden
+                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary"
+                            >
+                              {initials(member.displayName)}
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-sm font-medium">
+                                {member.displayName}
+                              </span>
+                              {member.email && member.email !== member.displayName && (
+                                <span className="block truncate text-xs text-muted-foreground">
+                                  {member.email}
+                                </span>
+                              )}
+                            </span>
+                            <span className="hidden shrink-0 rounded-full border border-border/70 px-2 py-0.5 text-xs capitalize text-muted-foreground sm:inline">
+                              {member.relation ||
+                                (kind === 'child' ? 'Guardian' : 'Child')}
+                            </span>
+                            <ChevronRight
+                              aria-hidden
+                              className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
+                            />
+                          </Link>
                         </li>
                       ))}
                     </ul>
@@ -1304,9 +1326,11 @@ export function UserEditForm({
                     <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
                       <Users className="h-6 w-6 text-muted-foreground" aria-hidden />
                       <p className="text-sm text-muted-foreground">
-                        {kind === 'child'
-                          ? 'No linked parents or guardians.'
-                          : 'No linked children.'}
+                        {familyMembers === null
+                          ? 'Family links could not be loaded. Refresh the page to try again.'
+                          : kind === 'child'
+                            ? 'No linked parents or guardians.'
+                            : 'No linked children.'}
                       </p>
                     </div>
                   )}
