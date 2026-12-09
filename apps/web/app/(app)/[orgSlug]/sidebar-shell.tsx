@@ -26,6 +26,8 @@ import { SidebarLeft, SidebarInset } from '@iconicedu/ui-web';
 import { toast } from '@iconicedu/ui-web';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
+import { tutorBookingApi } from '@iconicedu/web/lib/booking/tutor-booking.api';
+import { RatesPanel } from '@iconicedu/web/app/(app)/[orgSlug]/teaching/teaching-screen';
 import { initPostHog, posthog } from '@iconicedu/web/lib/analytics/posthog-browser';
 import {
   revokeFamilyInviteAction,
@@ -169,6 +171,7 @@ export function SidebarShell({
   isPersonaAddEnabled,
   adminSections,
   subjectOptions,
+  teachingEnabled = false,
 }: {
   children: ReactNode;
   data: SidebarLeftDataVM;
@@ -178,6 +181,8 @@ export function SidebarShell({
   isPersonaAddEnabled?: boolean;
   adminSections?: AdminMenuSectionVM[] | null;
   subjectOptions?: string[];
+  /** A tutor with booking on: their settings get a Rates tab (TASK-029). */
+  teachingEnabled?: boolean;
 }) {
   const pathname = usePathname();
   const supabase = React.useMemo(() => createSupabaseBrowserClient(), []);
@@ -2610,6 +2615,15 @@ export function SidebarShell({
     [supabase],
   );
 
+  const sidebarOrgId = sidebarData.user.profile.ids.orgId;
+  const educatorRatesContent = React.useMemo(
+    () =>
+      teachingEnabled && sidebarOrgId ? (
+        <RatesPanel api={tutorBookingApi(createApiClient(supabase), sidebarOrgId)} />
+      ) : undefined,
+    [supabase, sidebarOrgId, teachingEnabled],
+  );
+
   return (
     <ClassRequestBookingBoundary
       enabled={bookingEnabledForGuardian}
@@ -2639,6 +2653,7 @@ export function SidebarShell({
         onFamilyMemberRemove={handleFamilyMemberRemove}
         onEducatorProfileSave={handleEducatorProfileSave}
         onEducatorAvailabilitySave={handleEducatorAvailabilitySave}
+        educatorRatesContent={educatorRatesContent}
         onStaffProfileSave={handleStaffProfileSave}
         onStatusOverrideSave={handleStatusOverrideSave}
         onPersonaSwitch={handlePersonaSwitch}

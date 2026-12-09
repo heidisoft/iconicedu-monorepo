@@ -74,11 +74,49 @@ describe('readEffectiveLessonQuote', () => {
         createdAt: { lte: request.quotedAt },
       },
       {
+        kind: 'tutor_classroom_rate',
+        classroomId: 'class-a',
+        tutorProfileId: 'tutor-a',
+        approvedAt: { lte: request.quotedAt },
+        createdAt: { lte: request.quotedAt },
+      },
+      {
         kind: { in: ['classroom_rate', 'classroom_margin', 'classroom_discount'] },
         classroomId: 'class-a',
         createdAt: { lte: request.quotedAt },
       },
     ]);
+  });
+
+  it("reads only that tutor's classroom rate, approved by the classroom read time", async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+    const asOf = new Date('2027-01-10T00:00:00Z');
+    await readEffectiveLessonQuote(
+      { findMany },
+      { ...request, classroomId: 'class-a', classroomSettingsAsOf: asOf },
+    );
+    expect(
+      findMany.mock.calls[0][0].where.OR.some(
+        (scope: { kind?: unknown }) => scope.kind === 'tutor_classroom_rate',
+      ),
+    ).toBe(false);
+
+    await readEffectiveLessonQuote(
+      { findMany },
+      {
+        ...request,
+        qualifiedTutorProfileId: 'tutor-a',
+        classroomId: 'class-a',
+        classroomSettingsAsOf: asOf,
+      },
+    );
+    expect(findMany.mock.calls[1][0].where.OR).toContainEqual({
+      kind: 'tutor_classroom_rate',
+      classroomId: 'class-a',
+      tutorProfileId: 'tutor-a',
+      approvedAt: { lte: asOf },
+      createdAt: { lte: asOf },
+    });
   });
 
   it('reads classroom overrides added after booking, but keeps other settings locked', async () => {

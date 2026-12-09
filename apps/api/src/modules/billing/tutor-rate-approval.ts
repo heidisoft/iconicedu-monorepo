@@ -30,7 +30,7 @@ export async function approveTutorRateWithAudit(
       where: {
         id: input.settingId,
         orgId: input.orgId,
-        kind: 'tutor_rate',
+        kind: { in: ['tutor_rate', 'tutor_classroom_rate'] },
         approvedAt: null,
       },
       select: { orgId: true, currency: true, effectiveFrom: true, amount: true },
@@ -72,7 +72,7 @@ export async function approvePendingTutorRate(
     where: {
       orgId,
       id: settingId,
-      kind: 'tutor_rate',
+      kind: { in: ['tutor_rate', 'tutor_classroom_rate'] },
       approvedAt: null,
       createdAt: { lte: approvedAt },
     },

@@ -320,6 +320,10 @@ export class FamilyBillingService implements OnModuleInit {
         payment.quote.items.length === 1
           ? payment.quote.items[0]!.description
           : `${payment.quote.items.length} items`,
+      lines: payment.quote.items.map((item) => ({
+        name: item.description,
+        amountMinor: item.outstandingMinor,
+      })),
       successUrl: withQuery(returnUrl, { payment: 'success' }),
       cancelUrl: withQuery(returnUrl, { payment: 'cancelled' }),
       applicationFeeMinor: Number(payment.created.applicationFeeMinor) || undefined,

@@ -818,6 +818,10 @@ model TutoringPricingSetting {
   label           String?
   /// TASK-027: for `tax_rate` rows, whether prices already include the tax.
   taxInclusive    Boolean?  @map("tax_inclusive")
+  /// ADR-009: null when staff entered the tax rate, 'stripe' when Stripe Tax calculated it.
+  taxSource              String? @map("tax_source")
+  /// ADR-009: the Stripe Tax calculation a Stripe-sourced rate was read from.
+  stripeTaxCalculationId String? @map("stripe_tax_calculation_id")
 
   @@map("tutoring_pricing_settings")
 }

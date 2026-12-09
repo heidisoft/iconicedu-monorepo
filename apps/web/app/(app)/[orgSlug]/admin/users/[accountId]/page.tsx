@@ -13,6 +13,7 @@ import { createSupabaseServiceClient } from '@iconicedu/web/lib/supabase/service
 import { UserEditForm } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/[accountId]/user-edit-form';
 import type { UserEditInitialData } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/[accountId]/user-edit-form';
 import { AdminPageShell } from '@iconicedu/web/components/admin/admin-page-layout';
+import { enableTutoringBooking } from '@iconicedu/web/flags';
 
 export const metadata: Metadata = { title: 'Admin · Edit User' };
 
@@ -76,6 +77,9 @@ export default async function EditUserPage({
   const profileId = profile?.ids.id ?? null;
   const orgId = account.ids.orgId;
   const kind = profile?.kind ?? null;
+  // Staff see a tutor's rates once tutoring booking is on; the API checks billing permission.
+  const tutorRatesEnabled =
+    kind === 'educator' && (await enableTutoringBooking.run({ identify: { orgId } }));
 
   const { data: rawAccount } = await supabase
     .from('accounts')
@@ -215,6 +219,7 @@ export default async function EditUserPage({
         orgSlug={orgSlug}
         initialData={initialData}
         initialTab={typeof tab === 'string' ? tab : undefined}
+        tutorRatesEnabled={tutorRatesEnabled}
       />
     </AdminPageShell>
   );

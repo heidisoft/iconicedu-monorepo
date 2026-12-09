@@ -4,6 +4,7 @@ import {
   BookOpen,
   Briefcase,
   CalendarDays,
+  Coins,
   Lightbulb,
   MapPin,
   SlidersHorizontal,
@@ -19,6 +20,7 @@ export type UserSettingsTab =
   | 'staff-profile'
   | 'educator-profile'
   | 'educator-availability'
+  | 'educator-rates'
   | 'student-profile'
   | 'preferences'
   | 'location'
@@ -37,6 +39,7 @@ export const SETTINGS_TABS: Array<{
   { value: 'staff-profile', label: 'Staff profile', icon: Briefcase },
   { value: 'educator-profile', label: 'Educator profile', icon: Lightbulb },
   { value: 'educator-availability', label: 'Availability', icon: CalendarDays },
+  { value: 'educator-rates', label: 'Rates', icon: Coins },
   { value: 'student-profile', label: 'Student profile', icon: BookOpen },
   { value: 'preferences', label: 'Preferences', icon: SlidersHorizontal },
   { value: 'location', label: 'Location', icon: MapPin },

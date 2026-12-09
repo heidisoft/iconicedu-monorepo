@@ -1,4 +1,4 @@
-import { buildEffectiveLessonQuote } from './effective-lesson-quote';
+import { buildEffectiveLessonQuote, type QuoteInput } from './effective-lesson-quote';
 
 const quotedAt = new Date('2026-12-05T12:00:00Z');
 const input = {
@@ -75,5 +75,58 @@ describe('buildEffectiveLessonQuote', () => {
       previous?.snapshot.familySubtotalMinor,
     );
     expect(updated?.version).not.toBe(previous?.version);
+  });
+
+  describe('tutor classroom rates', () => {
+    const approvedAt = new Date('2026-12-01T00:00:00Z');
+    const withRates = (
+      classroomRates: QuoteInput['curriculum']['classroomRates'],
+      tutorClassroomRates: QuoteInput['curriculum']['tutorClassroomRates'],
+    ) =>
+      buildEffectiveLessonQuote({
+        ...input,
+        curriculum: { ...input.curriculum, classroomRates, tutorClassroomRates },
+      });
+
+    it('overrides the tutor subject rate once approved', () => {
+      const quote = withRates(
+        [],
+        [{ id: 'tutor-class', effectiveFrom: '2026-12-01', value: 5200, approvedAt }],
+      );
+      expect(quote?.snapshot).toMatchObject({
+        tutorRateSettingId: 'tutor-class',
+        tutorRateMinor: 5200,
+        tutorRateSource: 'classroom',
+      });
+    });
+
+    it('is ignored while it waits for approval', () => {
+      const quote = withRates(
+        [],
+        [{ id: 'pending', effectiveFrom: '2026-12-01', value: 5200, approvedAt: null }],
+      );
+      expect(quote?.snapshot.tutorRateSettingId).not.toBe('pending');
+    });
+
+    it('competes with the staff classroom agreement: the newer one wins, staff on a tie', () => {
+      const staff = { id: 'staff', effectiveFrom: '2026-12-01', value: 4800 };
+      const tutorNewer = {
+        id: 'tutor-class',
+        effectiveFrom: '2026-12-03',
+        value: 5200,
+        approvedAt,
+      };
+      expect(withRates([staff], [tutorNewer])?.snapshot.tutorRateSettingId).toBe(
+        'tutor-class',
+      );
+      expect(
+        withRates([{ ...staff, effectiveFrom: '2026-12-04' }], [tutorNewer])?.snapshot
+          .tutorRateSettingId,
+      ).toBe('staff');
+      expect(
+        withRates([staff], [{ ...tutorNewer, effectiveFrom: '2026-12-01' }])?.snapshot
+          .tutorRateSettingId,
+      ).toBe('staff');
+    });
   });
 });

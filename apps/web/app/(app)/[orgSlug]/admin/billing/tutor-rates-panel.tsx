@@ -65,7 +65,10 @@ export function TutorRatesPanel({
         {pending?.map((rate) => (
           <li key={rate.id} className="space-y-2 rounded-lg border p-4">
             <p className="font-medium">
-              {rate.tutorDisplayName ?? 'Tutor'}: {rate.subject ?? 'Subject'}
+              {rate.tutorDisplayName ?? 'Tutor'}:{' '}
+              {rate.classroomId
+                ? `${rate.classroom ?? 'Classroom'} (classroom rate)`
+                : (rate.subject ?? 'Subject')}
             </p>
             <p className="text-sm">
               {formatMinor(rate.amountMinor, rate.currency)} per lesson from{' '}

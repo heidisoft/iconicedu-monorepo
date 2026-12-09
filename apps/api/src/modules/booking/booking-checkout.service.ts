@@ -22,7 +22,25 @@ import {
 } from './booking-checkout.repository';
 import { settleVerifiedCheckout } from './booking-checkout-settlement';
 import { BOOKING_FUNNEL_EVENTS, BookingFunnel } from './booking-funnel';
+import { toHoldVM } from './booking-holds.service';
+import { bookingCheckoutBreakdown } from './checkout-price-breakdown';
 import { ClassroomProvisioningService } from './classroom-provisioning.service';
+import type { LessonPricingProvenance } from './weekly-slot-pricing';
+
+/**
+ * Discounts and tax of the purchase the hold selected, for Stripe's payment
+ * page (ADR-009). Display only: a hold without a readable quote pays without it.
+ */
+function holdCheckoutBreakdown(hold: Parameters<typeof toHoldVM>[0]) {
+  if (!hold.quote || typeof hold.quote !== 'object') return undefined;
+  const vm = toHoldVM(hold);
+  const option = vm.firstPurchaseOptions.find(
+    (candidate) => candidate.option === vm.selectedFirstPurchase,
+  );
+  if (!option) return undefined;
+  const { pricing } = hold.quote as unknown as { pricing?: LessonPricingProvenance[] };
+  return bookingCheckoutBreakdown({ lessons: vm.lessons, pricing }, option);
+}
 
 /** Stripe keeps a Checkout session open for at least 30 minutes and at most 24 hours. */
 const MIN_SESSION_MS = 31 * 60_000;
@@ -147,10 +165,7 @@ export class BookingCheckoutService implements OnModuleInit {
 
     const [row, hold, provider] = await Promise.all([
       this.prisma.bookingCheckoutAttempt.findUniqueOrThrow({ where: { id: attempt.id } }),
-      this.prisma.bookingHold.findUniqueOrThrow({
-        where: { id: holdId },
-        select: { expiresAt: true, billingFamilyId: true, currency: true },
-      }),
+      this.prisma.bookingHold.findUniqueOrThrow({ where: { id: holdId } }),
       this.prisma.orgPaymentProvider.findUnique({
         where: { orgId_provider: { orgId, provider: 'stripe' } },
         select: { applicationFeeBasisPoints: true },
@@ -176,6 +191,7 @@ export class BookingCheckoutService implements OnModuleInit {
       cancelUrl: withQuery(returnUrl, { checkout: 'cancelled', hold: holdId }),
       expiresAt: checkoutSessionExpiry(hold.expiresAt, new Date()),
       applicationFeeMinor,
+      breakdown: holdCheckoutBreakdown(hold),
     });
     await attachBookingCheckoutSession(this.prisma, {
       orgId,

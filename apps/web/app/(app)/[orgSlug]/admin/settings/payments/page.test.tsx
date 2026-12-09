@@ -9,6 +9,7 @@ const { bookingEnabled } = vi.hoisted(() => ({ bookingEnabled: vi.fn() }));
 vi.mock('@iconicedu/web/flags', () => ({
   enablePaymentProviders: { run: async () => true },
   enableTutoringBooking: { run: bookingEnabled },
+  enableStripeTax: { run: async () => false },
 }));
 vi.mock('@iconicedu/web/lib/supabase/server', () => ({
   createSupabaseServerClient: async () => ({}),

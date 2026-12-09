@@ -82,6 +82,28 @@ export interface TaxRateRowVM extends EffectiveRowVM {
   basisPoints: number;
   inclusive: boolean;
   label: string;
+  /** Who set the rate: staff, or Stripe Tax on the organization's account (ADR-009). */
+  source: 'manual' | 'stripe';
+}
+
+/** Staff ask Stripe Tax for the organization's rate (ADR-009). */
+export interface StripeTaxSyncPayload {
+  currency: string;
+  effectiveFrom: string;
+  /** Whether lesson prices already include the tax. */
+  inclusive: boolean;
+  reason: string;
+}
+
+export interface StripeTaxSyncResultVM {
+  /** False when the rate in effect on that date already matches Stripe's. */
+  published: boolean;
+  settingId: string | null;
+  basisPoints: number;
+  inclusive: boolean;
+  label: string;
+  calculationId: string;
+  effectiveFrom: string;
 }
 
 export interface ReceiptIdentityRowVM extends EffectiveRowVM {

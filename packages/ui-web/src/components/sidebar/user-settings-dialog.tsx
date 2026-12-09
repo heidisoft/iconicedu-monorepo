@@ -134,6 +134,7 @@ type UserSettingsDialogProps = {
   onFamilyMemberRemove?: (input: { childAccountId: string }) => Promise<void> | void;
   onEducatorProfileSave?: (input: EducatorProfileSaveInput) => Promise<void> | void;
   onEducatorAvailabilitySave?: (input: EducatorAvailabilityInput) => Promise<void> | void;
+  educatorRatesContent?: React.ReactNode;
   onStaffProfileSave?: (input: StaffProfileSaveInput) => Promise<void> | void;
   onboardingStep?: OnboardingStep | null;
   /** Return true to close the dialog when onboarding continues on another page. */
@@ -170,6 +171,7 @@ export function UserSettingsDialog({
   onFamilyMemberRemove,
   onEducatorProfileSave,
   onEducatorAvailabilitySave,
+  educatorRatesContent,
   onStaffProfileSave,
   onboardingStep,
   onOnboardingComplete,
@@ -281,6 +283,7 @@ export function UserSettingsDialog({
       onFamilyMemberRemove={onFamilyMemberRemove}
       onEducatorProfileSave={onEducatorProfileSave}
       onEducatorAvailabilitySave={onEducatorAvailabilitySave}
+      educatorRatesContent={educatorRatesContent}
       onStaffProfileSave={onStaffProfileSave}
       onboardingStep={onboardingStep}
       scrollToken={scrollToken}

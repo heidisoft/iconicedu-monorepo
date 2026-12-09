@@ -162,6 +162,7 @@ export default async function Layout({
           includeBillingOperations: billingOperationsEnabled,
         })}
         subjectOptions={subjectOptions}
+        teachingEnabled={teachingEnabled}
       >
         {children}
       </SidebarShell>

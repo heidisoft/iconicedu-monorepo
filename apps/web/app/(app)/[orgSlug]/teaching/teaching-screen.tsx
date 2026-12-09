@@ -8,7 +8,6 @@ import type {
   TutorAwayPreviewVM,
   TutorCalendarVM,
   TutorPricingWithBoundsVM,
-  TutorSubjectRateVM,
 } from '@iconicedu/shared-types';
 import {
   Badge,
@@ -22,6 +21,12 @@ import {
   TabsTrigger,
   Textarea,
 } from '@iconicedu/ui-web';
+import { BookOpen, School } from 'lucide-react';
+import {
+  RateNotice,
+  RateRow,
+  RateSection,
+} from '@iconicedu/web/components/rates/rate-list';
 import { AvailabilityScheduler } from '@iconicedu/ui-web/components/shared/availability-scheduler';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import {
@@ -452,13 +457,11 @@ export function AwayTimesPanel({ api }: { api: TutorBookingApi }) {
   );
 }
 
-function rateStatus(subject: TutorSubjectRateVM) {
-  if (subject.pendingRate) return 'pending' as const;
-  if (subject.upcomingRate) return 'upcoming' as const;
-  return null;
-}
-
-/** TASK-029: the tutor's rate for each subject they teach, within the academy's bounds. */
+/**
+ * TASK-029: the tutor's rate for each subject they teach, within the academy's
+ * bounds, and their own rate for each classroom, which overrides the subject
+ * rate there.
+ */
 export function RatesPanel({ api }: { api: TutorBookingApi }) {
   const [pricing, setPricing] = useState<TutorPricingWithBoundsVM>();
   const [editing, setEditing] = useState<string | null>(null);
@@ -479,12 +482,23 @@ export function RatesPanel({ api }: { api: TutorBookingApi }) {
 
   const bounds = pricing?.bounds ?? null;
   const canSubmit = !!bounds?.allowTutorSubmission;
+  const requireStaffApproval = !!bounds?.requireStaffApproval;
   const money = (amount: number) =>
     pricing ? formatMinor(amount, pricing.currency) : '';
+  const subjectRates = new Map(
+    pricing?.subjects.map((subject) => [subject.subjectId, subject]) ?? [],
+  );
+  const classrooms = pricing?.classrooms ?? null;
 
-  const onSubmit = async (
+  const submit = async (
     event: FormEvent<HTMLFormElement>,
-    subject: TutorSubjectRateVM,
+    send: (input: {
+      currency: string;
+      amount: number;
+      effectiveFrom: string;
+      reason: string;
+    }) => Promise<unknown>,
+    reason: string,
   ) => {
     event.preventDefault();
     if (!pricing) return;
@@ -499,17 +513,10 @@ export function RatesPanel({ api }: { api: TutorBookingApi }) {
     }
     setFormError('');
     const saved = await run(
-      () =>
-        api.submitRate({
-          subjectId: subject.subjectId,
-          currency: pricing.currency,
-          amount,
-          effectiveFrom,
-          reason: 'Tutor rate update',
-        }),
+      () => send({ currency: pricing.currency, amount, effectiveFrom, reason }),
       {
         fallback: 'Could not submit your rate.',
-        done: bounds?.requireStaffApproval
+        done: requireStaffApproval
           ? `Sent for approval. It applies from ${effectiveFrom} once staff approve it.`
           : `Saved. It applies to lessons from ${effectiveFrom}.`,
       },
@@ -520,113 +527,135 @@ export function RatesPanel({ api }: { api: TutorBookingApi }) {
     }
   };
 
+  const rowProps = (key: string) => ({
+    money,
+    currency: pricing?.currency ?? '',
+    canSubmit,
+    requireStaffApproval,
+    busy,
+    editing: editing === key,
+    onToggle: () => setEditing(editing === key ? null : key),
+  });
+
   return (
-    <section className="space-y-4" aria-label="Your rates">
-      <div>
+    <section className="space-y-6" aria-label="Your rates">
+      <div className="space-y-1">
         <h2 className="text-lg font-semibold">Your rates</h2>
         <p className="text-sm text-muted-foreground">
-          What you are paid per lesson for each subject you teach.
-          {bounds
-            ? ` The academy allows ${money(bounds.minimumMinor)} to ${money(bounds.maximumMinor)}.`
-            : ''}
-          {bounds && !bounds.allowTutorSubmission
-            ? ' Rates are set by the academy; contact staff to change yours.'
-            : ''}
+          What you are paid per lesson for each subject and classroom you teach.
         </p>
       </div>
-      <ActionStatus error={error || formError} notice={notice} />
-      {pricing && !pricing.subjects.length ? (
-        <p className="text-sm text-muted-foreground">
-          You have no subjects set up for booking yet.
-        </p>
+      {bounds ? (
+        <RateNotice>
+          {bounds.allowTutorSubmission ? (
+            <>
+              The academy allows{' '}
+              <span className="font-medium text-foreground">
+                {money(bounds.minimumMinor)} to {money(bounds.maximumMinor)}
+              </span>
+              .
+              {requireStaffApproval
+                ? ' Staff approve each change before it applies.'
+                : ''}
+            </>
+          ) : (
+            'Rates are set by the academy; contact staff to change yours.'
+          )}
+        </RateNotice>
       ) : null}
-      <ul className="space-y-3">
-        {pricing?.subjects.map((subject) => {
-          const current = subject.currentRate ?? subject.defaultRate;
-          const status = rateStatus(subject);
-          return (
-            <li key={subject.subjectId} className="space-y-2 rounded-lg border p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="font-medium">{subject.subject}</p>
-                  <p className="text-sm text-muted-foreground">
-                    {current
-                      ? `${money(current.amountMinor)} per lesson${subject.currentRate ? '' : ' (academy default)'}`
-                      : 'No rate set yet'}
-                  </p>
-                  {subject.upcomingRate ? (
-                    <p className="text-sm">
-                      {money(subject.upcomingRate.amountMinor)} from{' '}
-                      {subject.upcomingRate.effectiveFrom}
-                    </p>
-                  ) : null}
-                  {subject.pendingRate ? (
-                    <p className="text-sm">
-                      {money(subject.pendingRate.amountMinor)} from{' '}
-                      {subject.pendingRate.effectiveFrom}, waiting for staff approval
-                    </p>
-                  ) : null}
-                </div>
-                <div className="flex items-center gap-2">
-                  {status === 'pending' ? (
-                    <Badge variant="outline">Awaiting approval</Badge>
-                  ) : null}
-                  {status === 'upcoming' ? (
-                    <Badge variant="secondary">Change scheduled</Badge>
-                  ) : null}
-                  {canSubmit ? (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() =>
-                        setEditing(
-                          editing === subject.subjectId ? null : subject.subjectId,
-                        )
-                      }
-                    >
-                      Change rate
-                    </Button>
-                  ) : null}
-                </div>
-              </div>
-              {editing === subject.subjectId && pricing ? (
-                <form
-                  className="flex flex-wrap items-end gap-3"
-                  onSubmit={(event) => void onSubmit(event, subject)}
-                >
-                  <div className="space-y-1">
-                    <Label htmlFor={`rate-${subject.subjectId}`}>
-                      New rate ({pricing.currency})
-                    </Label>
-                    <Input
-                      id={`rate-${subject.subjectId}`}
-                      name="amount"
-                      inputMode="decimal"
-                      required
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label htmlFor={`rate-from-${subject.subjectId}`}>
-                      Takes effect on
-                    </Label>
-                    <Input
-                      id={`rate-from-${subject.subjectId}`}
-                      name="effectiveFrom"
-                      type="date"
-                      required
-                      min={shiftDate(today(), 1)}
-                      defaultValue={shiftDate(today(), 7)}
-                    />
-                  </div>
-                  <Button type="submit" disabled={busy}>
-                    {bounds?.requireStaffApproval ? 'Send for approval' : 'Save rate'}
-                  </Button>
-                </form>
-              ) : null}
-            </li>
-          );
-        })}
-      </ul>
+      <ActionStatus error={error || formError} notice={notice} />
+      <RateSection
+        icon={BookOpen}
+        title="Subjects"
+        count={pricing?.subjects.length}
+        empty={
+          pricing && !pricing.subjects.length
+            ? {
+                title: 'No subjects yet',
+                description: 'You have no subjects set up for booking yet.',
+              }
+            : null
+        }
+      >
+        {pricing?.subjects.map((subject) => (
+          <RateRow
+            key={subject.subjectId}
+            id={subject.subjectId}
+            title={subject.subject}
+            rates={subject}
+            fallback={subject.defaultRate}
+            fallbackLabel="Academy default"
+            currentLabel="Your rate"
+            {...rowProps(`subject:${subject.subjectId}`)}
+            onSubmit={(event) =>
+              void submit(
+                event,
+                (input) => api.submitRate({ ...input, subjectId: subject.subjectId }),
+                'Tutor rate update',
+              )
+            }
+          />
+        ))}
+      </RateSection>
+
+      {classrooms ? (
+        <RateSection
+          icon={School}
+          title="Classroom rates"
+          aria-label="Classroom rates"
+          role="group"
+          description="A different rate for one classroom. It replaces your subject rate for that classroom's lessons from the date you choose."
+          count={classrooms.length}
+          empty={
+            classrooms.length
+              ? null
+              : {
+                  title: 'No one-to-one classrooms yet',
+                  description:
+                    'You are not teaching any one-to-one classrooms yet. They appear here once you do.',
+                }
+          }
+        >
+          {classrooms.map((classroom) => {
+            const subjectRate = classroom.subjectId
+              ? subjectRates.get(classroom.subjectId)
+              : undefined;
+            const fallback =
+              classroom.academyRate ??
+              subjectRate?.currentRate ??
+              subjectRate?.defaultRate ??
+              null;
+            return (
+              <RateRow
+                key={classroom.classroomId}
+                id={`classroom-${classroom.classroomId}`}
+                title={classroom.classroom}
+                detail={[
+                  classroom.learnerDisplayName,
+                  classroom.subject,
+                  classroom.inBilling ? null : 'Not in billing yet',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+                rates={classroom}
+                fallback={fallback}
+                fallbackLabel={
+                  classroom.academyRate ? 'Agreed with the academy' : 'Your subject rate'
+                }
+                currentLabel="Your classroom rate"
+                {...rowProps(`classroom:${classroom.classroomId}`)}
+                onSubmit={(event) =>
+                  void submit(
+                    event,
+                    (input) => api.submitClassroomRate(classroom.classroomId, input),
+                    'Tutor classroom rate update',
+                  )
+                }
+              />
+            );
+          })}
+        </RateSection>
+      ) : null}
     </section>
   );
 }

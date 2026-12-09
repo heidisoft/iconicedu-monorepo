@@ -1,4 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { requireAdminAccount } from '@iconicedu/api/lib/auth/require-admin-account';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import type { PrismaService } from '@iconicedu/api/prisma/prisma.service';
@@ -254,6 +255,8 @@ describe('BillingPricingService', () => {
             orgId: 'org-a',
             kind: 'tutor_rate',
             amount: 4500,
+            // Approval reviews tutor proposals; a staff-set rate applies at once.
+            approvedAt: expect.any(Date),
           }),
         }),
       );
@@ -302,7 +305,11 @@ describe('BillingPricingService', () => {
     );
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { orgId: 'org-a', kind: 'tutor_rate', approvedAt: null },
+        where: {
+          orgId: 'org-a',
+          kind: { in: ['tutor_rate', 'tutor_classroom_rate'] },
+          approvedAt: null,
+        },
       }),
     );
   });
@@ -361,6 +368,8 @@ describe('BillingPricingService', () => {
         subject: 'Math',
         tutorProfileId: 'tutor-1',
         tutorDisplayName: 'Sam Tutor',
+        classroomId: null,
+        classroom: null,
         currency: 'USD',
         effectiveFrom: '2027-01-01',
         amountMinor: 4500,
@@ -392,5 +401,171 @@ describe('BillingPricingService', () => {
     await expect(
       service.listOwnRates('auth-tutor', 'org-a', undefined, '2026-12-06'),
     ).rejects.toThrow('Billing is not set up');
+  });
+
+  describe('tutor classroom rates', () => {
+    const submission = {
+      amount: 5200,
+      effectiveFrom: '2999-01-01',
+      currency: 'USD',
+      reason: 'Classroom rate update',
+    };
+    const signInTutor = () =>
+      queryTutor.mockResolvedValue([
+        { id: 'signed-in-tutor', account_id: 'tutor-account' },
+      ]);
+    const bounds = (requireStaffApproval: boolean) =>
+      tx.tutoringRateBound.findFirst.mockResolvedValue({
+        minimum: 3000,
+        maximum: 6000,
+        allowTutorSubmission: true,
+        requireStaffApproval,
+      });
+
+    beforeEach(() => {
+      tx.tutoringPricingSetting.create.mockResolvedValue({ id: 'class-rate' });
+    });
+
+    it('refuses a backdated rate', async () => {
+      signInTutor();
+      await expect(
+        service.submitClassroomRateAsTutor('auth-tutor', 'org-a', 'class-a', {
+          ...submission,
+          effectiveFrom: '2020-01-01',
+        }),
+      ).rejects.toThrow('cannot start in the past');
+    });
+
+    it('refuses a classroom the tutor does not teach now', async () => {
+      signInTutor();
+      bounds(true);
+      tx.$queryRaw.mockResolvedValueOnce([]);
+      await expect(
+        service.submitClassroomRateAsTutor('auth-tutor', 'org-a', 'class-a', submission),
+      ).rejects.toThrow('classrooms you teach');
+      expect(tx.tutoringPricingSetting.create).not.toHaveBeenCalled();
+    });
+
+    it('follows the tenant opt-in for tutor submissions', async () => {
+      signInTutor();
+      tx.$queryRaw.mockResolvedValueOnce([{ id: 'class-a' }]);
+      await expect(
+        service.submitClassroomRateAsTutor('auth-tutor', 'org-a', 'class-a', submission),
+      ).rejects.toThrow('Tutor rate submission is disabled');
+    });
+
+    it.each([true, false])(
+      'records the rate for that tutor and classroom (staff approval required: %s)',
+      async (requireStaffApproval) => {
+        signInTutor();
+        bounds(requireStaffApproval);
+        tx.$queryRaw.mockResolvedValueOnce([{ id: 'class-a' }]);
+        await expect(
+          service.submitClassroomRateAsTutor(
+            'auth-tutor',
+            'org-a',
+            'class-a',
+            submission,
+          ),
+        ).resolves.toEqual({ id: 'class-rate', approved: !requireStaffApproval });
+        expect(tx.tutoringPricingSetting.create).toHaveBeenCalledWith({
+          data: expect.objectContaining({
+            orgId: 'org-a',
+            kind: 'tutor_classroom_rate',
+            classroomId: 'class-a',
+            tutorProfileId: 'signed-in-tutor',
+            amount: 5200,
+            approvedAt: requireStaffApproval ? null : expect.any(Date),
+          }),
+          select: { id: true },
+        });
+        expect(tx.billingAuditEvent.create).toHaveBeenCalledWith({
+          data: expect.objectContaining({
+            actorKind: 'tutor',
+            actorId: 'tutor-account',
+            action: 'tutor_classroom_rate_submitted',
+          }),
+        });
+      },
+    );
+
+    it('lists the classrooms the tutor teaches with their rates', async () => {
+      const classrooms = [
+        {
+          classroomId: 'class-a',
+          classroom: 'Ava · Maths',
+          learnerDisplayName: 'Ava',
+          subjectId: 'math',
+          subject: 'Math',
+          inBilling: true,
+          academyRate: null,
+          currentRate: { amountMinor: 5000, effectiveFrom: '2026-12-01' },
+          upcomingRate: null,
+          pendingRate: null,
+        },
+      ];
+      queryTutor
+        .mockResolvedValueOnce([{ id: 'signed-in-tutor', account_id: 'tutor-account' }])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce(classrooms);
+      const result = await service.listOwnRates(
+        'auth-tutor',
+        'org-a',
+        'USD',
+        '2026-12-06',
+      );
+      expect(result.classrooms).toEqual(classrooms);
+      const [strings, ...values] = queryTutor.mock.calls[2];
+      expect(Prisma.sql(strings, ...values).values).toEqual(
+        expect.arrayContaining(['org-a', 'signed-in-tutor', 'USD']),
+      );
+    });
+  });
+
+  describe("staff view of a tutor's rates", () => {
+    beforeEach(() => {
+      query.maybeSingle.mockResolvedValue({
+        data: { account_id: 'staff-account' },
+        error: null,
+      });
+    });
+
+    it("returns the tutor's subject and classroom rates", async () => {
+      queryTutor
+        .mockResolvedValueOnce([{ id: 'tutor-a' }])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]);
+      const result = await service.listTutorRates(
+        'auth-user',
+        'org-a',
+        'tutor-a',
+        'USD',
+        '2026-12-06',
+      );
+      expect(result).toMatchObject({ currency: 'USD', subjects: [], classrooms: [] });
+      const [strings, ...values] = queryTutor.mock.calls[2];
+      expect(Prisma.sql(strings, ...values).values).toEqual(
+        expect.arrayContaining(['org-a', 'tutor-a']),
+      );
+    });
+
+    it('refuses a profile that is not a tutor in this organization', async () => {
+      queryTutor.mockResolvedValueOnce([]);
+      await expect(
+        service.listTutorRates('auth-user', 'org-a', 'someone', 'USD', '2026-12-06'),
+      ).rejects.toThrow('Tutor not found');
+      expect(queryTutor).toHaveBeenCalledTimes(1);
+    });
+
+    it('needs billing staff', async () => {
+      query.maybeSingle.mockResolvedValue({ data: null, error: null });
+      jest
+        .mocked(requireAdminAccount)
+        .mockRejectedValueOnce(new ForbiddenException('Billing permission required'));
+      await expect(
+        service.listTutorRates('auth-user', 'org-a', 'tutor-a', 'USD', '2026-12-06'),
+      ).rejects.toThrow(ForbiddenException);
+      expect(queryTutor).not.toHaveBeenCalled();
+    });
   });
 });

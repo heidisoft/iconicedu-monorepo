@@ -1,7 +1,12 @@
 'use client';
 
 import * as React from 'react';
-import type { BillingSettingsOverviewVM, EffectiveRowVM } from '@iconicedu/shared-types';
+import type {
+  BillingSettingsOverviewVM,
+  EffectiveRowVM,
+  StripeTaxSyncPayload,
+  StripeTaxSyncResultVM,
+} from '@iconicedu/shared-types';
 import {
   Badge,
   Button,
@@ -177,7 +182,8 @@ function Section({
   title: string;
   description: string;
   submitLabel: string;
-  onSubmit: (fields: Fields) => Promise<void>;
+  /** Resolves to a message to show instead of the default "Saved". */
+  onSubmit: (fields: Fields) => Promise<void | string>;
   current: React.ReactNode;
   children: React.ReactNode;
   today: string;
@@ -192,10 +198,10 @@ function Section({
     setBusy(true);
     setMessage(null);
     try {
-      await onSubmit(readFields(form));
+      const saved = await onSubmit(readFields(form));
       setMessage({
         ok: true,
-        text: 'Saved. The change applies from its effective date.',
+        text: saved || 'Saved. The change applies from its effective date.',
       });
     } catch (error) {
       setMessage({
@@ -251,9 +257,12 @@ function Section({
 export function BillingSettingsEditor({
   orgId,
   section,
+  stripeTax = false,
 }: {
   orgId: string;
   section: BillingSection;
+  /** ADR-009: offer taking the tax rate from Stripe Tax (the `enable-stripe-tax` flag). */
+  stripeTax?: boolean;
 }) {
   const [load, setLoad] = React.useState<Load>({ kind: 'loading' });
   const base = `/billing/${encodeURIComponent(orgId)}`;
@@ -703,9 +712,11 @@ export function BillingSettingsEditor({
               rows={data.taxRates}
               empty="No tax."
               describe={(row) =>
-                row.basisPoints === 0
-                  ? 'No tax'
-                  : `${row.label} ${percentLabel(row.basisPoints)}, ${row.inclusive ? 'included in prices' : 'added to prices'}`
+                `${
+                  row.basisPoints === 0
+                    ? 'No tax'
+                    : `${row.label} ${percentLabel(row.basisPoints)}, ${row.inclusive ? 'included in prices' : 'added to prices'}`
+                }${row.source === 'stripe' ? ' (from Stripe Tax)' : ''}`
               }
             />
           }
@@ -721,6 +732,35 @@ export function BillingSettingsEditor({
         >
           <Field label="Tax name" name="label" defaultValue="Tax" required />
           <Field label="Rate (%)" name="rate" type="number" step="0.01" required />
+          <Check label="Prices include tax" name="inclusive" />
+        </Section>
+      )}
+
+      {section === 'tax' && stripeTax && (
+        <Section
+          title="Use Stripe Tax"
+          description="Stripe Tax works out the rate from the registrations, head office and default tax code in your Stripe Dashboard. It is checked once and published as your tax rate from the date you choose, and again whenever you press the button. Families are taxed at your head office's rate."
+          submitLabel="Get rate from Stripe"
+          today={data.today}
+          current={null}
+          onSubmit={async (fields) => {
+            const api = createApiClient(createSupabaseBrowserClient());
+            const body: StripeTaxSyncPayload = {
+              ...dated(fields),
+              currency,
+              inclusive: text(fields, 'inclusive') === 'true',
+            };
+            const result = await api.post<StripeTaxSyncResultVM>(
+              `${base}/pricing/tax/stripe-sync`,
+              body,
+            );
+            await refresh();
+            const rate = `${result.label} ${percentLabel(result.basisPoints)}`;
+            return result.published
+              ? `Published ${rate} from Stripe Tax, from ${result.effectiveFrom}.`
+              : `Stripe Tax still gives ${rate}. Nothing changed.`;
+          }}
+        >
           <Check label="Prices include tax" name="inclusive" />
         </Section>
       )}

@@ -443,6 +443,8 @@ export class BillingAdjustmentsService {
             basisPoints: row.amount,
             inclusive: row.taxInclusive ?? false,
             label: row.label ?? 'Tax',
+            source:
+              row.taxSource === 'stripe' ? ('stripe' as const) : ('manual' as const),
           })),
         (row) => row.currency,
         today,

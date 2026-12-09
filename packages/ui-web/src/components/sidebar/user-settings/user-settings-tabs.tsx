@@ -141,6 +141,11 @@ export type UserSettingsTabsProps = {
   onFamilyMemberRemove?: (input: { childAccountId: string }) => Promise<void> | void;
   onEducatorProfileSave?: (input: EducatorProfileSaveInput) => Promise<void> | void;
   onEducatorAvailabilitySave?: (input: EducatorAvailabilityInput) => Promise<void> | void;
+  /**
+   * The tutor's rates panel, rendered by the app (it calls the API). The
+   * Rates tab shows only for a tutor and only when this is given.
+   */
+  educatorRatesContent?: React.ReactNode;
   onStaffProfileSave?: (input: StaffProfileSaveInput) => Promise<void> | void;
   onboardingStep?: OnboardingStep | null;
   scrollToken?: number;
@@ -189,6 +194,7 @@ export function UserSettingsTabs({
   onFamilyMemberRemove,
   onEducatorProfileSave,
   onEducatorAvailabilitySave,
+  educatorRatesContent,
   onStaffProfileSave,
   onboardingStep,
   scrollToken = 0,
@@ -380,6 +386,9 @@ export function UserSettingsTabs({
     if (tab.value === 'educator-availability') {
       return profile.kind === 'educator';
     }
+    if (tab.value === 'educator-rates') {
+      return profile.kind === 'educator' && Boolean(educatorRatesContent);
+    }
     if (tab.value === 'staff-profile') {
       return profile.kind === 'staff';
     }
@@ -518,6 +527,11 @@ export function UserSettingsTabs({
                 onSave={onEducatorAvailabilitySave}
                 isEducatorAvailabilityOnboarding={isEducatorAvailabilityOnboarding}
               />
+            </TabsContent>
+          ) : null}
+          {profile.kind === 'educator' && educatorRatesContent ? (
+            <TabsContent value="educator-rates" className="mt-0 space-y-8 w-full px-1">
+              {educatorRatesContent}
             </TabsContent>
           ) : null}
           {childProfile ? (

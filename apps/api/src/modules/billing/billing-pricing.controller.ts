@@ -180,6 +180,17 @@ export class BillingPricingController {
     return this.pricing.submitAsTutor(req.user.id, orgId, body);
   }
 
+  @Post('tutor-rates/self/classrooms/:classroomId')
+  @Header('Cache-Control', 'no-store')
+  submitOwnClassroomRate(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('classroomId', ParseUUIDPipe) classroomId: string,
+    @Body() body: PricingAmountDto,
+  ) {
+    return this.pricing.submitClassroomRateAsTutor(req.user.id, orgId, classroomId, body);
+  }
+
   @Get('tutor-rates/self')
   @Header('Cache-Control', 'no-store')
   listOwnRates(
@@ -188,6 +199,23 @@ export class BillingPricingController {
     @Query() query: TutorRatesQueryDto,
   ) {
     return this.pricing.listOwnRates(req.user.id, orgId, query.currency, query.asOf);
+  }
+
+  @Get('tutors/:tutorProfileId/rates')
+  @Header('Cache-Control', 'no-store')
+  listTutorRates(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('tutorProfileId', ParseUUIDPipe) tutorProfileId: string,
+    @Query() query: TutorRatesQueryDto,
+  ) {
+    return this.pricing.listTutorRates(
+      req.user.id,
+      orgId,
+      tutorProfileId,
+      query.currency,
+      query.asOf,
+    );
   }
 
   @Post('classrooms/:classroomId/overrides')

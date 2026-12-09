@@ -21,6 +21,14 @@ vi.mock('@iconicedu/web/lib/api/http-client', () => ({
 vi.mock('@iconicedu/web/lib/supabase/client', () => ({
   createSupabaseBrowserClient: () => ({}),
 }));
+vi.mock(
+  '@iconicedu/web/app/(app)/[orgSlug]/admin/users/[accountId]/tutor-rates-admin-panel',
+  () => ({
+    TutorRatesAdminPanel: ({ tutorProfileId }: { tutorProfileId: string }) => (
+      <p>Rates for {tutorProfileId}</p>
+    ),
+  }),
+);
 
 const staffProfile =
   STAFF_SUPPORT_PROFILE.kind === 'staff' ? STAFF_SUPPORT_PROFILE : undefined;
@@ -100,6 +108,27 @@ describe('UserEditForm', () => {
     expect(screen.getByRole('heading', { name: 'Weekly schedule' })).toBeVisible();
     expect(screen.getAllByRole('button', { name: 'Save changes' })).toHaveLength(1);
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+  });
+
+  it('adds a Rates tab for a tutor once tutoring booking is on', () => {
+    const tutor = EDUCATOR_PRIYA_PROFILE;
+    if (tutor.kind !== 'educator') throw new Error('Expected educator fixture');
+    const { unmount } = render(
+      <UserEditForm orgSlug="i" initialData={{ ...initialData, tutorProfile: tutor }} />,
+    );
+    expect(screen.queryByRole('tab', { name: 'Rates' })).not.toBeInTheDocument();
+    unmount();
+
+    render(
+      <UserEditForm
+        orgSlug="i"
+        initialData={{ ...initialData, tutorProfile: tutor }}
+        tutorRatesEnabled
+      />,
+    );
+    openTab('Rates');
+    expect(screen.getByRole('heading', { name: 'Rates' })).toBeInTheDocument();
+    expect(screen.getByText('Rates for profile-1')).toBeVisible();
   });
 
   it('shows the student school and learning details', () => {
