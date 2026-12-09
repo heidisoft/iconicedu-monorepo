@@ -123,6 +123,28 @@ export interface RecordPastDueDecisionPayload {
   effectiveFrom?: string;
 }
 
+/**
+ * TASK-017: pause or release a past-due classroom so the decision takes effect.
+ * Pause cancels the classroom's lessons from today until `resumeOn` (releasing
+ * their reserved credit and telling the family); release puts the paused
+ * lessons back from today. `operationKey` makes a retry safe.
+ */
+export interface EnforcePastDueDecisionPayload {
+  decision: 'pause' | 'release';
+  reason: string;
+  /** Pause only: the first lesson date back (YYYY-MM-DD). */
+  resumeOn?: string;
+  operationKey: string;
+}
+
+export interface EnforcePastDueDecisionResultVM {
+  enrollmentId: string;
+  decision: 'pause' | 'release';
+  status: 'active' | 'paused';
+  /** The classroom change that moved the lessons, when there was one. */
+  changeId: string | null;
+}
+
 /** The refusal code a pay-after confirmation gets while the family is past due. */
 export const PAST_DUE_APPROVAL_CODE = 'past_due_needs_approval';
 

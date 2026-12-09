@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -9,6 +10,7 @@ import {
   Post,
   Query,
   Req,
+  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import { IsIn, IsOptional, IsString, Length, Matches } from 'class-validator';
@@ -24,6 +26,7 @@ import {
   requireGuardianForFamily,
 } from '@iconicedu/api/modules/booking/booking-access';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
+import { familyStatementFileName, renderFamilyStatementPdf } from './billing-pdf';
 import { readFamilyStatement } from './family-statement';
 import { PastDueService } from './past-due.service';
 
@@ -61,6 +64,13 @@ export class PastDueController {
     @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
     @Body() body: DecisionDto,
   ) {
+    // Pause and release change the schedule too, which the booking module owns:
+    // POST /booking/:orgId/admin/enrollments/:enrollmentId/past-due (TASK-017).
+    if (body.decision !== 'move_to_credit')
+      throw new BadRequestException({
+        code: 'use_classroom_route',
+        message: 'Pause or release the classroom from its booking tools.',
+      });
     return this.pastDue.decide(req.user.id, orgId, enrollmentId, body);
   }
 }
@@ -91,5 +101,26 @@ export class FamilyStatementController {
     });
     if (!account) throw new NotFoundException('No billing in this currency');
     return readFamilyStatement(this.prisma, account, `${query.month}-01`);
+  }
+
+  /** REQ-011: the statement's downloadable copy, for a billing guardian. */
+  @Get('pdf')
+  @Header('Cache-Control', 'no-store')
+  async statementPdf(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('familyId', ParseUUIDPipe) familyId: string,
+    @Query() query: StatementQuery,
+  ) {
+    const statement = await this.statement(req, orgId, familyId, query);
+    const [org] = await this.prisma.$queryRaw<Array<{ name: string }>>`
+      select name from public.orgs where id = ${orgId}::uuid`;
+    return new StreamableFile(
+      renderFamilyStatementPdf(statement, org?.name ?? 'Billing'),
+      {
+        type: 'application/pdf',
+        disposition: `attachment; filename="${familyStatementFileName(statement)}"`,
+      },
+    );
   }
 }

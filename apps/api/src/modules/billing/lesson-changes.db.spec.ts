@@ -368,6 +368,110 @@ describeDb('lesson changes through billing (database)', () => {
         await tx.billingDocumentLine.count({ where: { documentId: draft.id } }),
       ).toBe(1);
     }));
+
+  it('moves a lesson already on the old family’s draft to the new family’s draft (TASK-015)', () =>
+    inRollback(async (service, tx, ids) => {
+      await tx.tutoringPaymentOptionChange.create({
+        data: {
+          orgId: ids.org,
+          enrollmentId: ids.enrollment,
+          fromOption: 'lesson_credit',
+          toOption: 'pay_after',
+          effectiveFrom: new Date('2027-01-01T00:00:00Z'),
+          reason: 'Spec',
+          actorAccountId: ids.staff,
+          operationKey: 'switch-pay-after',
+          payingGuardianAccountId: ids.staff,
+          acceptedTermsVersion: 'terms-1',
+        },
+      });
+      for (const key of [FIRST, SECOND])
+        await completion(
+          tx,
+          ids,
+          ids.tutor,
+          'educator',
+          key,
+          'auto_confirmed',
+          minutesAfter(key, 65),
+        );
+      await service.sweep(minutesAfter(SECOND, 120));
+      const [oldAccount, newAccount] = await Promise.all(
+        [ids.family, ids.otherFamily].map((familyId) =>
+          ensureBillingAccount(tx, { orgId: ids.org, familyId, currency: 'USD' }),
+        ),
+      );
+      const charges = await tx.lessonCharge.findMany({
+        where: { orgId: ids.org },
+        orderBy: { occurrenceKey: 'asc' },
+      });
+      const draft = (accountId: string, subtotal: bigint) =>
+        tx.billingDocument.create({
+          data: {
+            orgId: ids.org,
+            billingAccountId: accountId,
+            currency: 'USD',
+            kind: 'lessons_bill',
+            periodMonth: new Date('2027-01-01T00:00:00Z'),
+            subtotalMinor: subtotal,
+            totalDueMinor: subtotal,
+            generationKey: `bill:${accountId}:2027-01-01`,
+          },
+        });
+      const oldDraft = await draft(oldAccount!.id, 9000n);
+      const newDraft = await draft(newAccount!.id, 0n);
+      await tx.billingDocumentLine.createMany({
+        data: charges.map((charge) => ({
+          orgId: ids.org,
+          documentId: oldDraft.id,
+          lineKind: 'lesson',
+          enrollmentId: ids.enrollment,
+          learnerProfileId: ids.learner,
+          description: `Lesson on ${charge.billingDate.toISOString().slice(0, 10)}`,
+          lessonChargeId: charge.id,
+          lessonCount: 1,
+          amountMinor: 4500n,
+        })),
+      });
+
+      // Staff move billing to the other family from 10 January; the change
+      // re-queues lessons already evaluated (enrollment-changes.service.ts).
+      await tx.tutoringEnrollmentChange.create({
+        data: {
+          orgId: ids.org,
+          enrollmentId: ids.enrollment,
+          kind: 'billing_family',
+          effectiveFrom: new Date('2027-01-10T00:00:00Z'),
+          billingFamilyId: ids.otherFamily,
+          reason: 'Custody change',
+          actorAccountId: ids.staff,
+          operationKey: 'family-change',
+        },
+      });
+      await tx.$executeRaw`
+        update public.lesson_billing_states set next_check_at = now()
+         where org_id = ${ids.org}::uuid and enrollment_id = ${ids.enrollment}::uuid
+      `;
+      await expect(service.sweep(minutesAfter(SECOND, 140))).resolves.toMatchObject({
+        changed: 1,
+      });
+      expect(
+        await tx.billingDocument.findUniqueOrThrow({ where: { id: oldDraft.id } }),
+      ).toMatchObject({ status: 'draft', subtotalMinor: 4500n });
+      expect(
+        await tx.billingDocument.findUniqueOrThrow({ where: { id: newDraft.id } }),
+      ).toMatchObject({ status: 'draft', subtotalMinor: 4500n, totalDueMinor: 4500n });
+      const moved = await tx.billingDocumentLine.findFirstOrThrow({
+        where: { documentId: newDraft.id },
+      });
+      expect(
+        await tx.lessonCharge.findUniqueOrThrow({ where: { id: moved.lessonChargeId! } }),
+      ).toMatchObject({
+        billingFamilyId: ids.otherFamily,
+        occurrenceKey: SECOND,
+        version: 2,
+      });
+    }));
 });
 
 type Fixture = Awaited<ReturnType<typeof seed>>;

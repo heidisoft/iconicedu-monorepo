@@ -1,5 +1,8 @@
-import type { BillingDocumentDetailVM } from '@iconicedu/shared-types';
+import type { BillingDocumentDetailVM, FamilyStatementVM } from '@iconicedu/shared-types';
 import {
+  familyStatementFileName,
+  familyStatementPdfLines,
+  renderFamilyStatementPdf,
   billingDocumentFileName,
   billingDocumentPdfLines,
   formatMoney,
@@ -110,5 +113,90 @@ describe('billing document PDF', () => {
     );
     expect(formatMoney(123_456, 'GBP')).toBe('GBP 1,234.56');
     expect(formatMoney(-5, 'USD')).toBe('USD -0.05');
+  });
+});
+
+describe('family statement PDF (REQ-011)', () => {
+  const statement: FamilyStatementVM = {
+    familyId: 'family-1',
+    familyName: 'Rivera',
+    currency: 'USD',
+    month: '2026-12',
+    nextMonth: '2027-01',
+    learners: [
+      {
+        learnerProfileId: 'maya',
+        learnerName: 'Maya',
+        classrooms: [
+          {
+            enrollmentId: 'e1',
+            classroomId: 'c1',
+            classroomTitle: 'Algebra',
+            paymentOption: 'lesson_credit',
+            status: 'active',
+            billedMinor: 0,
+            billedLessonCount: 0,
+            topUpMinor: 16_000,
+            topUpLessonCount: 4,
+            reservedCreditMinor: 4_000,
+          },
+        ],
+      },
+      {
+        learnerProfileId: 'leo',
+        learnerName: 'Leo',
+        classrooms: [
+          {
+            enrollmentId: 'e2',
+            classroomId: 'c2',
+            classroomTitle: 'Piano',
+            paymentOption: 'pay_after',
+            status: 'paused',
+            billedMinor: 8_000,
+            billedLessonCount: 2,
+            topUpMinor: 0,
+            topUpLessonCount: 0,
+            reservedCreditMinor: 0,
+          },
+        ],
+      },
+    ],
+    openItems: [
+      {
+        kind: 'document',
+        id: 'doc-1',
+        outstandingMinor: 8_000,
+        dueDate: '2027-01-10',
+        description: 'December lessons',
+      },
+    ],
+    totalDueMinor: 24_000,
+    creditAvailableMinor: 1_000,
+    nextDueDate: '2027-01-01',
+    gracePeriodDays: 7,
+    graceEndsOn: '2027-01-08',
+    firstOfMonthLessons: [],
+    whileUnpaid: ['Maya can keep joining until Tue 6 Jan. Add credit any time.'],
+  };
+
+  it('lists every learner and classroom, the open items and that it is only a summary', () => {
+    const lines = familyStatementPdfLines(statement, 'Iconic Academy');
+    const text = lines.map((line) => `${line.text}|${line.right ?? ''}`).join('\n');
+    expect(text).toContain('Family statement, December 2026|');
+    expect(text).toContain('Due now|USD 240.00');
+    expect(text).toContain('Algebra - Lesson credit|');
+    expect(text).toContain('January 2027 top-up (4 lessons)|USD 160.00');
+    expect(text).toContain('Piano - Pay after lessons (paused)|');
+    expect(text).toContain('December 2026 lessons (2)|USD 80.00');
+    expect(text).toContain('December lessons (due 2027-01-10)|USD 80.00');
+    expect(text).toContain('Maya can keep joining');
+    expect(text).toContain('This statement is a summary.');
+  });
+
+  it('renders a PDF with a stable file name', () => {
+    expect(renderFamilyStatementPdf(statement, 'Iconic').toString('latin1')).toMatch(
+      /^%PDF-1.4/,
+    );
+    expect(familyStatementFileName(statement)).toBe('family-statement-2026-12-usd.pdf');
   });
 });

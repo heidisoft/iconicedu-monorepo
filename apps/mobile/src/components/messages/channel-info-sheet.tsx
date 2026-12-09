@@ -48,7 +48,10 @@ import {
 import { useAccount } from '@/hooks/use-account';
 import { useProfile } from '@/hooks/use-profile';
 import { useJoinLiveSession } from '@/hooks/use-join-live-session';
-import { paymentNeededCoverage } from '@/lib/billing/join-payment-needed';
+import {
+  isClassroomPaused,
+  paymentNeededCoverage,
+} from '@/lib/billing/join-payment-needed';
 import {
   ClassroomBillingRow,
   type ClassroomBillingTarget,
@@ -1370,7 +1373,7 @@ export function ChannelInfoSheet({
             passcode = result.passcode;
           } catch (error) {
             // Payment needed: already explained; don't bypass it with the static link.
-            if (paymentNeededCoverage(error)) {
+            if (paymentNeededCoverage(error) || isClassroomPaused(error)) {
               setIsJoining(false);
               return;
             }

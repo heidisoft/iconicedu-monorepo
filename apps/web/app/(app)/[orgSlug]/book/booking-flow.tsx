@@ -268,6 +268,8 @@ export function BookingFlow({
 
   const find = (
     opts: {
+      learnerProfileId?: string;
+      subjectId?: string;
       week?: string;
       after?: string;
       tutorCode?: string;
@@ -278,8 +280,8 @@ export function BookingFlow({
       const tutorCode = opts.tutorCode ?? (tutor ? code.trim() : undefined);
       const tutorProfileId = opts.tutorProfileId ?? chosenTutorId;
       const result = await api.searchSlots({
-        learnerProfileId: learnerId,
-        subjectId,
+        learnerProfileId: opts.learnerProfileId ?? learnerId,
+        subjectId: opts.subjectId ?? subjectId,
         weekStart: opts.week ?? weekStart,
         displayTimezone: timezone,
         tutorCode,
@@ -336,6 +338,7 @@ export function BookingFlow({
 
   /** Drops the hold and shows fresh times; the learner, subject and tutor stay chosen. */
   async function leaveHold() {
+    const replacement = hold?.replacementBooking ?? hold?.approvedRebooking;
     if (hold?.status === 'held')
       await api.releaseHold(hold.holdId).catch(() => undefined);
     setHold(null);
@@ -343,7 +346,11 @@ export function BookingFlow({
     setSearch(null);
     setSlots([]);
     if (returnedHold) router.replace(bookPath);
-    await find();
+    if (replacement) {
+      setLearnerId(replacement.learnerProfileId);
+      setSubjectId(replacement.subjectId);
+    }
+    if (replacement || (learnerId && subjectId)) await find(replacement);
   }
 
   const backToTimes = () => {
@@ -943,8 +950,11 @@ function HoldStep({
       <Card>
         <CardContent className="flex flex-col gap-3 py-6 text-sm">
           <p>
-            This time is no longer held. If you paid, the money is kept as credit; choose
-            a time again or ask for a refund from Billing.
+            {hold.replacementBooking
+              ? 'Your payment was added as family credit. Choose another time or request a refund from Billing.'
+              : hold.approvedRebooking
+                ? 'Pay-after booking was approved. Choose another time to review and confirm.'
+                : 'This time is no longer held. Check Billing if you already paid.'}
           </p>
           <Button variant="outline" className="self-start" onClick={onBack}>
             Choose a time again

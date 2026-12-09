@@ -529,6 +529,16 @@ describeDb('booking holds (database)', () => {
         const balances = await balancesOf(hold.holdId);
         expect(balances.paid_available).toBe(payment.amountMinor);
         expect(balances.paid_reserved ?? 0).toBe(0);
+        // TASK-006: the family is offered another time for the same learner and subject.
+        await expect(
+          holds.get(ids.guardianUsers[0]!, ids.org, hold.holdId),
+        ).resolves.toMatchObject({
+          status: 'released',
+          replacementBooking: {
+            learnerProfileId: input.learnerProfileId,
+            subjectId: input.subjectId,
+          },
+        });
       } finally {
         await prisma.$executeRaw`delete from public.booking_checkout_attempts where hold_id = ${hold.holdId}::uuid`;
         await holds.release(ids.guardianUsers[0]!, ids.org, hold.holdId);
@@ -1393,5 +1403,73 @@ describeDb('booking holds (database)', () => {
       confirmationMethod: 'self_service',
       payingGuardianAccountId: ids.guardians[1],
     });
+  });
+
+  it('declines a past-due pay-after booking, releasing the time and telling the family (TASK-023)', async () => {
+    requireBillingStaff.mockResolvedValue(ids.staff);
+    const account = await prisma.familyBillingAccount.upsert({
+      where: {
+        orgId_familyId_currency: {
+          orgId: ids.org,
+          familyId: ids.families[0]!,
+          currency: 'USD',
+        },
+      },
+      create: { orgId: ids.org, familyId: ids.families[0]!, currency: 'USD' },
+      update: {},
+    });
+    await prisma.billingDocument.create({
+      data: {
+        orgId: ids.org,
+        billingAccountId: account.id,
+        currency: 'USD',
+        kind: 'lessons_bill',
+        status: 'issued',
+        number: 902n,
+        issuedAt: new Date('2026-01-03T00:00:00Z'),
+        dueDate: new Date('2026-01-13T00:00:00Z'),
+        periodMonth: new Date('2025-12-01T00:00:00Z'),
+        subtotalMinor: 9000n,
+        totalDueMinor: 9000n,
+        generationKey: `past-due-decline-spec-${randomUUID()}`,
+      },
+    });
+    const [slot] = (await slotFor(0)).slice(-1);
+    const hold = await holds.create(ids.guardianUsers[0]!, ids.org, holdInput(0, slot!));
+    await expect(
+      holds.acceptPayAfter(ids.guardianUsers[0]!, ids.org, hold.holdId, {
+        termsVersion: hold.payAfterTerms!.version,
+      }),
+    ).rejects.toMatchObject({ response: { code: 'past_due_needs_approval' } });
+
+    for (let attempt = 0; attempt < 2; attempt += 1)
+      await expect(
+        holds.declinePastDueBooking(ids.staffUser, ids.org, hold.holdId, {
+          note: 'Balance unpaid since January',
+        }),
+      ).resolves.toEqual({ holdId: hold.holdId, declined: true });
+
+    await expect(
+      prisma.bookingHold.findUniqueOrThrow({ where: { id: hold.holdId } }),
+    ).resolves.toMatchObject({ status: 'released' });
+    expect(
+      await prisma.billingAuditEvent.count({
+        where: {
+          orgId: ids.org,
+          action: 'pay_after_past_due_declined',
+          targetId: ids.families[0]!,
+        },
+      }),
+    ).toBe(1);
+    const [notice] = await prisma.$queryRaw<Array<{ count: bigint }>>`
+      select count(*) as count from public.event_outbox
+       where dedupe_key = ${`billing_notice:hold:${hold.holdId}:past_due_declined`}
+    `;
+    expect(Number(notice!.count)).toBe(1);
+    await expect(
+      holds.approvePastDueBooking(ids.staffUser, ids.org, hold.holdId, {
+        note: 'Changed my mind',
+      }),
+    ).rejects.toMatchObject({ response: { code: 'approval_declined' } });
   });
 });

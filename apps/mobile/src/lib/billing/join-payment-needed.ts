@@ -4,6 +4,18 @@ import type { JoinCoverageVM } from '@iconicedu/shared-types';
 import { ApiError } from '@/lib/api/http-client';
 import { formatMinor } from '@/lib/billing/billing-format';
 
+export function isClassroomPaused(error: unknown) {
+  return (
+    error instanceof ApiError &&
+    error.status === 403 &&
+    (error.body as { code?: string } | undefined)?.code === 'classroom_paused'
+  );
+}
+
+export function explainClassroomPaused() {
+  Alert.alert('Classroom paused', 'Contact the academy to resume lessons.');
+}
+
 /**
  * TASK-032 (REQ-021): the API refuses a learner's join with 402 when an unpaid
  * lesson-credit lesson is past the family's allowance. Returns the coverage

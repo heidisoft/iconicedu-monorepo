@@ -16,6 +16,12 @@ const DECISION_LABELS: Record<PastDueDecision, string> = {
   move_to_credit: 'Move to lesson credit',
 };
 
+const DECISION_DONE: Record<PastDueDecision, string> = {
+  pause: 'Lessons paused. The family has been told, and reserved credit is released.',
+  release: 'Released. Paused lessons from today are back on the schedule.',
+  move_to_credit: 'Decision recorded.',
+};
+
 /**
  * TASK-017 and TASK-023: classrooms whose family has a top-up or bill past
  * due, where staff record a decision (pause, release, or move to lesson credit
@@ -25,6 +31,7 @@ const DECISION_LABELS: Record<PastDueDecision, string> = {
 export function PastDuePanel({ ops }: { ops: BillingOperationsApi }) {
   const [overview, setOverview] = useState<PastDueOverviewVM>();
   const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [resumeOn, setResumeOn] = useState<Record<string, string>>({});
   const { busy, error, notice, run } = useStaffAction();
 
   const load = useCallback(async () => {
@@ -42,16 +49,24 @@ export function PastDuePanel({ ops }: { ops: BillingOperationsApi }) {
   const reasonFor = (key: string) => reasons[key]?.trim() ?? '';
 
   async function decide(enrollmentId: string, decision: PastDueDecision) {
+    const reason = reasonFor(enrollmentId);
+    // Pause and release change the classroom's schedule (TASK-017); moving to
+    // lesson credit is a payment option switch from the next 1st.
     const result = await run(
       () =>
-        ops.decidePastDue(enrollmentId, {
-          decision,
-          reason: reasonFor(enrollmentId),
-          ...(decision === 'move_to_credit'
-            ? { operationKey: operationKey('past-due') }
-            : {}),
-        }),
-      { fallback: 'Could not record the decision.', done: 'Decision recorded.' },
+        decision === 'move_to_credit'
+          ? ops.decidePastDue(enrollmentId, {
+              decision,
+              reason,
+              operationKey: operationKey('past-due'),
+            })
+          : ops.enforcePastDue(enrollmentId, {
+              decision,
+              reason,
+              operationKey: operationKey('past-due'),
+              ...(decision === 'pause' ? { resumeOn: resumeOn[enrollmentId] } : {}),
+            }),
+      { fallback: 'Could not record the decision.', done: DECISION_DONE[decision] },
     );
     if (result) await load();
   }
@@ -63,6 +78,14 @@ export function PastDuePanel({ ops }: { ops: BillingOperationsApi }) {
         outcome.confirmed
           ? 'Approved and booked.'
           : 'Approved. The time is no longer held, so the family books again.',
+    });
+    if (result) await load();
+  }
+
+  async function decline(holdId: string) {
+    const result = await run(() => ops.declinePastDueBooking(holdId, reasonFor(holdId)), {
+      fallback: 'Could not decline the booking.',
+      done: 'Declined. The time is released and the family has been told.',
     });
     if (result) await load();
   }
@@ -101,15 +124,24 @@ export function PastDuePanel({ ops }: { ops: BillingOperationsApi }) {
               {formatMinor(request.pastDueMinor, request.currency)} past due. Held until{' '}
               {new Date(request.expiresAt).toLocaleString()}.
             </p>
-            {reasonInput(request.holdId, 'Reason for approval')}
-            <Button
-              size="sm"
-              className="self-start"
-              disabled={busy || reasonFor(request.holdId).length < 3}
-              onClick={() => void approve(request.holdId)}
-            >
-              Approve booking
-            </Button>
+            {reasonInput(request.holdId, 'Reason for your decision')}
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                disabled={busy || reasonFor(request.holdId).length < 3}
+                onClick={() => void approve(request.holdId)}
+              >
+                Approve booking
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || reasonFor(request.holdId).length < 3}
+                onClick={() => void decline(request.holdId)}
+              >
+                Decline booking
+              </Button>
+            </div>
           </li>
         ))}
       </ul>
@@ -148,6 +180,21 @@ export function PastDuePanel({ ops }: { ops: BillingOperationsApi }) {
               </p>
             ) : null}
             {reasonInput(row.enrollmentId, 'Reason')}
+            {row.status !== 'paused' ? (
+              <div className="flex flex-col gap-1">
+                <Label htmlFor={`resume-${row.enrollmentId}`}>
+                  Lessons resume on (for a pause)
+                </Label>
+                <Input
+                  id={`resume-${row.enrollmentId}`}
+                  type="date"
+                  value={resumeOn[row.enrollmentId] ?? ''}
+                  onChange={(event) =>
+                    setResumeOn({ ...resumeOn, [row.enrollmentId]: event.target.value })
+                  }
+                />
+              </div>
+            ) : null}
             <div className="flex flex-wrap gap-2">
               {(Object.keys(DECISION_LABELS) as PastDueDecision[])
                 .filter(
@@ -155,14 +202,20 @@ export function PastDuePanel({ ops }: { ops: BillingOperationsApi }) {
                     !(
                       decision === 'move_to_credit' &&
                       row.paymentOption === 'lesson_credit'
-                    ),
+                    ) &&
+                    !(decision === 'pause' && row.status === 'paused') &&
+                    !(decision === 'release' && row.status !== 'paused'),
                 )
                 .map((decision) => (
                   <Button
                     key={decision}
                     size="sm"
                     variant="outline"
-                    disabled={busy || reasonFor(row.enrollmentId).length < 3}
+                    disabled={
+                      busy ||
+                      reasonFor(row.enrollmentId).length < 3 ||
+                      (decision === 'pause' && !resumeOn[row.enrollmentId])
+                    }
                     onClick={() => void decide(row.enrollmentId, decision)}
                   >
                     {DECISION_LABELS[decision]}

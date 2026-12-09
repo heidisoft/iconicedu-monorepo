@@ -23,6 +23,7 @@ import type {
   TutorPayoutMethod,
   TutorPayoutVM,
   TutorPayTimingOverrideVM,
+  VoidTutorPayoutPayload,
 } from '@iconicedu/shared-types';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { assertTutoringBookingEnabled } from '@iconicedu/api/modules/booking/booking-access';
@@ -58,6 +59,11 @@ function requireDate(date: string, label: string) {
     throw new BadRequestException(`Invalid ${label}`);
   }
   return date;
+}
+
+function requirePayoutDates(input: { paidOn: string; periodMonth?: string }) {
+  requireDate(input.paidOn, 'payment date');
+  if (input.periodMonth) requireMonth(input.periodMonth);
 }
 
 /** Every tutor with something in the facts. */
@@ -222,6 +228,7 @@ export class TutorEarningsService {
           paidOutMinor: payouts
             .filter(
               (payout) =>
+                !payout.voided &&
                 payout.tutorProfileId === tutor.tutorProfileId &&
                 payout.currency === period.currency,
             )
@@ -380,6 +387,10 @@ export class TutorEarningsService {
         periodMonth: string | null;
         note: string | null;
         createdAt: Date;
+        voidedAt: Date | null;
+        voidReason: string | null;
+        replacesPayoutId: string | null;
+        replacedByPayoutId: string | null;
       }>
     >`
       select payout.id, payout.tutor_profile_id as "tutorProfileId",
@@ -388,8 +399,15 @@ export class TutorEarningsService {
              payout.currency, payout.amount_minor as "amountMinor",
              to_char(payout.paid_on, 'YYYY-MM-DD') as "paidOn", payout.method, payout.reference,
              to_char(payout.period_month, 'YYYY-MM') as "periodMonth", payout.note,
-             payout.created_at as "createdAt"
+             payout.created_at as "createdAt",
+             void.created_at as "voidedAt", void.reason as "voidReason",
+             payout.replaces_payout_id as "replacesPayoutId",
+             (select replacement.id from public.tutor_payouts replacement
+               where replacement.org_id = payout.org_id
+                 and replacement.replaces_payout_id = payout.id) as "replacedByPayoutId"
         from public.tutor_payouts payout
+        left join public.tutor_payout_voids void
+          on void.org_id = payout.org_id and void.payout_id = payout.id
        where payout.org_id = ${orgId}::uuid
          and (${filter.tutorProfileId ?? null}::uuid is null
               or payout.tutor_profile_id = ${filter.tutorProfileId ?? null}::uuid)
@@ -399,10 +417,11 @@ export class TutorEarningsService {
        order by payout.paid_on desc, payout.created_at desc
        limit 200
     `;
-    return rows.map((row) => ({
+    return rows.map(({ voidedAt, voidReason, ...row }) => ({
       ...row,
       amountMinor: Number(row.amountMinor),
       createdAt: row.createdAt.toISOString(),
+      voided: voidedAt ? { at: voidedAt.toISOString(), reason: voidReason ?? '' } : null,
     }));
   }
 
@@ -416,10 +435,98 @@ export class TutorEarningsService {
   /** Staff record a payout made outside the app (MVP: no transfers), audited. */
   async recordPayout(authUserId: string, orgId: string, input: RecordTutorPayoutPayload) {
     const actorId = await requireBillingStaff(authUserId, orgId);
-    requireDate(input.paidOn, 'payment date');
-    if (input.periodMonth) requireMonth(input.periodMonth);
+    requirePayoutDates(input);
     await this.requireEducatorProfile(orgId, input.tutorProfileId);
+    return this.prisma.$transaction((tx) =>
+      this.writePayout(tx, orgId, actorId, input, null),
+    );
+  }
+
+  /**
+   * TASK-031: void a payout recorded in error, optionally recording the
+   * corrected payout in the same transaction. The original row is kept
+   * (CON-008); reports stop counting it. A payout is voided once, and a voided
+   * payout cannot be corrected twice.
+   */
+  async voidPayout(
+    authUserId: string,
+    orgId: string,
+    payoutId: string,
+    input: VoidTutorPayoutPayload,
+  ) {
+    const actorId = await requireBillingStaff(authUserId, orgId);
+    const reason = input.reason.trim();
+    if (!reason) throw new BadRequestException('Give a reason for voiding the payout.');
+    if (input.replacement) requirePayoutDates(input.replacement);
     return this.prisma.$transaction(async (tx) => {
+      const [payout] = await tx.$queryRaw<
+        Array<{
+          id: string;
+          tutorProfileId: string;
+          amountMinor: bigint;
+          currency: string;
+        }>
+      >`
+        select id, tutor_profile_id as "tutorProfileId", amount_minor as "amountMinor", currency
+          from public.tutor_payouts
+         where org_id = ${orgId}::uuid and id = ${payoutId}::uuid
+         for update
+      `;
+      if (!payout) throw new NotFoundException('Payout not found');
+      const existing = await tx.tutorPayoutVoid.findUnique({
+        where: { orgId_payoutId: { orgId, payoutId } },
+        select: { payoutId: true },
+      });
+      if (existing)
+        throw new ConflictException({
+          code: 'payout_already_voided',
+          message: 'This payout was already voided.',
+        });
+      await tx.tutorPayoutVoid.create({
+        data: { orgId, payoutId, reason, voidedByAccountId: actorId },
+      });
+      await tx.billingAuditEvent.create({
+        data: {
+          orgId,
+          actorKind: 'staff',
+          actorId,
+          action: 'tutor_payout_voided',
+          targetId: payoutId,
+          reason,
+          requestSource: SOURCE,
+          beforeValues: {
+            tutorProfileId: payout.tutorProfileId,
+            currency: payout.currency,
+            amountMinor: Number(payout.amountMinor),
+          },
+          afterValues: { voided: true },
+        },
+      });
+      const replacement = input.replacement
+        ? await this.writePayout(
+            tx,
+            orgId,
+            actorId,
+            { ...input.replacement, tutorProfileId: payout.tutorProfileId },
+            payoutId,
+          )
+        : null;
+      return {
+        id: payoutId,
+        voided: true as const,
+        replacementId: replacement?.id ?? null,
+      };
+    });
+  }
+
+  private async writePayout(
+    tx: Prisma.TransactionClient,
+    orgId: string,
+    actorId: string,
+    input: RecordTutorPayoutPayload,
+    replacesPayoutId: string | null,
+  ) {
+    {
       const payout = await tx.tutorPayout.create({
         data: {
           orgId,
@@ -434,6 +541,7 @@ export class TutorEarningsService {
             : null,
           note: input.note?.trim() || null,
           recordedByAccountId: actorId,
+          replacesPayoutId,
         },
         select: { id: true },
       });
@@ -442,9 +550,11 @@ export class TutorEarningsService {
           orgId,
           actorKind: 'staff',
           actorId,
-          action: 'tutor_payout_recorded',
+          action: replacesPayoutId ? 'tutor_payout_corrected' : 'tutor_payout_recorded',
           targetId: payout.id,
-          reason: input.note?.trim() || 'Tutor payout recorded',
+          reason:
+            input.note?.trim() ||
+            (replacesPayoutId ? 'Corrected tutor payout' : 'Tutor payout recorded'),
           requestSource: SOURCE,
           beforeValues: {},
           afterValues: {
@@ -455,11 +565,12 @@ export class TutorEarningsService {
             method: input.method,
             reference: input.reference ?? null,
             periodMonth: input.periodMonth ?? null,
+            replacesPayoutId,
           },
         },
       });
       return { id: payout.id };
-    });
+    }
   }
 
   private async requireEducatorProfile(orgId: string, profileId: string) {

@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { AdminSectionNav } from '@iconicedu/web/components/admin/admin-section-nav';
 
 import { PaymentProvidersSettings } from '@iconicedu/web/app/(app)/[orgSlug]/admin/settings/payments/payment-providers-settings';
 import {
@@ -13,6 +14,7 @@ import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 import { BillingAudit } from './billing-audit';
 import { BillingSettingsEditor } from './billing-settings-editor';
+import { BILLING_SECTIONS } from './payment-settings-sections';
 
 export const metadata: Metadata = {
   title: 'Admin · Payments',
@@ -21,8 +23,10 @@ export const metadata: Metadata = {
 
 export default async function AdminPaymentSettingsPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ orgSlug: string }>;
+  searchParams: Promise<{ section?: string | string[]; stripe?: string | string[] }>;
 }) {
   const { orgSlug } = await params;
   const supabase = await createSupabaseServerClient();
@@ -40,17 +44,47 @@ export default async function AdminPaymentSettingsPage({
     identify: { orgId: org.id },
   });
 
+  const query = await searchParams;
+  const billingSections = tutoringBooking ? BILLING_SECTIONS : [];
+  const sections = [
+    { id: 'methods', label: 'Payment methods' },
+    ...billingSections,
+    { id: 'audit', label: 'Audit log' },
+  ];
+  const selectedBillingSection = query.stripe
+    ? undefined
+    : billingSections.find(({ id }) => id === query.section);
+  const activeSection =
+    selectedBillingSection?.id ??
+    (!query.stripe && query.section === 'audit' ? 'audit' : 'methods');
+  const settingsPath = `/${orgSlug}/admin/settings/payments`;
+
   return (
     <AdminPageShell title="Payments">
       <AdminPageHeading
         title="Payments"
         description="Choose how families pay your organisation. Changes are recorded in the billing audit log."
       />
-      <Suspense>
-        <PaymentProvidersSettings orgId={org.id} orgSlug={org.slug ?? orgSlug} />
-      </Suspense>
-      {tutoringBooking ? <BillingSettingsEditor orgId={org.id} /> : null}
-      <BillingAudit orgId={org.id} />
+      {/* flag-exempt: Navigation for existing payment settings retains their existing gates. */}
+      <AdminSectionNav
+        label="Payment settings"
+        sections={sections}
+        activeSection={activeSection}
+        basePath={settingsPath}
+      />
+      {activeSection === 'methods' && (
+        <Suspense>
+          <PaymentProvidersSettings orgId={org.id} orgSlug={org.slug ?? orgSlug} />
+        </Suspense>
+      )}
+      {selectedBillingSection && (
+        <BillingSettingsEditor
+          key={selectedBillingSection.id}
+          orgId={org.id}
+          section={selectedBillingSection.id}
+        />
+      )}
+      {activeSection === 'audit' && <BillingAudit orgId={org.id} />}
     </AdminPageShell>
   );
 }

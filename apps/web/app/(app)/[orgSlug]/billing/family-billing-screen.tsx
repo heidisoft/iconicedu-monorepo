@@ -33,6 +33,7 @@ import {
 } from '@iconicedu/ui-web';
 import { ApiHttpError, createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { CreditHistoryCard } from './credit-history-card';
+import { FamilyStatementCard } from './family-statement-card';
 import {
   DOCUMENT_KIND_LABELS,
   PAYMENT_STATUS_LABELS,
@@ -305,6 +306,15 @@ export function FamilyBillingScreen({
               'Refund requested',
             )
           }
+        />
+      ))}
+      {summary.accounts.map((account) => (
+        <FamilyStatementCard
+          key={`statement-${account.currency}`}
+          load={api.statement}
+          download={api.statementPdf}
+          familyId={familyId}
+          currency={account.currency}
         />
       ))}
       {summary.accounts.map((account) => (

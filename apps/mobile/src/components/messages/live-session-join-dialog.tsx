@@ -5,7 +5,10 @@ import { NativeSheet } from '@/components/sheets/native-sheet';
 import { SheetHeader } from '@/components/sheets/option-sheet';
 import { MeetingPasscode } from '@iconicedu/ui-native/components/MeetingPasscode';
 import { useTheme } from '@/providers/theme-provider';
-import { paymentNeededCoverage } from '@/lib/billing/join-payment-needed';
+import {
+  isClassroomPaused,
+  paymentNeededCoverage,
+} from '@/lib/billing/join-payment-needed';
 import type { AppColors } from '@/lib/theme';
 import { useMeetingDialogLaunch } from '@/hooks/use-meeting-dialog-launch';
 import {
@@ -73,7 +76,7 @@ export function useLiveSessionJoin(input: {
         passcode = resolved?.passcode;
       } catch (error) {
         // Payment needed: already explained; the static link must not bypass it.
-        if (paymentNeededCoverage(error)) return;
+        if (paymentNeededCoverage(error) || isClassroomPaused(error)) return;
         joinHref = null;
       } finally {
         setIsResolvingJoin(false);

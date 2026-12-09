@@ -48,6 +48,7 @@ export function TutorEarningsPanel({
   const [margins, setMargins] = useState<MarginReportVM>();
   const [payouts, setPayouts] = useState<TutorPayoutVM[]>([]);
   const [coverUps, setCoverUps] = useState<StaffCoverUpVM[]>([]);
+  const [voiding, setVoiding] = useState<string | null>(null);
   const { busy, error, notice, run } = useStaffAction();
 
   const load = useCallback(async () => {
@@ -114,6 +115,41 @@ export function TutorEarningsPanel({
     );
     if (done) {
       target.reset();
+      await load();
+    }
+  }
+
+  async function voidPayout(event: FormEvent<HTMLFormElement>, payout: TutorPayoutVM) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const reason = String(form.get('reason') ?? '').trim();
+    const corrected = String(form.get('corrected') ?? '').trim();
+    const amount = corrected ? Math.round(Number(corrected) * 100) : null;
+    if (!reason || (amount !== null && !(amount > 0))) return;
+    const done = await run(
+      () =>
+        api.voidPayout(payout.id, {
+          reason,
+          ...(amount !== null
+            ? {
+                replacement: {
+                  currency: payout.currency,
+                  amountMinor: amount,
+                  paidOn: payout.paidOn,
+                  method: payout.method,
+                  reference: payout.reference ?? undefined,
+                  periodMonth: payout.periodMonth ?? undefined,
+                },
+              }
+            : {}),
+        }),
+      {
+        fallback: 'Could not void the payout.',
+        done: amount !== null ? 'Payout corrected.' : 'Payout voided.',
+      },
+    );
+    if (done) {
+      setVoiding(null);
       await load();
     }
   }
@@ -321,11 +357,66 @@ export function TutorEarningsPanel({
         </form>
         <ul className="space-y-1 text-sm">
           {payouts.map((payout) => (
-            <li key={payout.id}>
-              {payout.paidOn}: {payout.tutorName ?? 'Tutor'}{' '}
-              {formatMinor(payout.amountMinor, payout.currency)} by{' '}
-              {PAYOUT_METHOD_LABELS[payout.method]}
-              {payout.reference ? ` (${payout.reference})` : ''}
+            <li key={payout.id} className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={payout.voided ? 'text-muted-foreground line-through' : ''}
+                >
+                  {payout.paidOn}: {payout.tutorName ?? 'Tutor'}{' '}
+                  {formatMinor(payout.amountMinor, payout.currency)} by{' '}
+                  {PAYOUT_METHOD_LABELS[payout.method]}
+                  {payout.reference ? ` (${payout.reference})` : ''}
+                </span>
+                {payout.voided ? (
+                  <Badge variant="outline">Voided: {payout.voided.reason}</Badge>
+                ) : null}
+                {payout.replacesPayoutId ? (
+                  <Badge variant="secondary">Correction</Badge>
+                ) : null}
+                {!payout.voided && voiding !== payout.id ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => setVoiding(payout.id)}
+                  >
+                    Void or correct
+                  </Button>
+                ) : null}
+              </div>
+              {voiding === payout.id ? (
+                <form
+                  aria-label="Void a payout"
+                  className="flex flex-wrap items-end gap-2"
+                  onSubmit={(event) => void voidPayout(event, payout)}
+                >
+                  <label className="text-sm">
+                    Reason
+                    <Input name="reason" aria-label="Reason" maxLength={1000} required />
+                  </label>
+                  <label className="text-sm">
+                    Corrected amount (optional)
+                    <Input
+                      name="corrected"
+                      aria-label="Corrected amount"
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                    />
+                  </label>
+                  <Button type="submit" size="sm" disabled={busy}>
+                    Void payout
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setVoiding(null)}
+                  >
+                    Cancel
+                  </Button>
+                </form>
+              ) : null}
             </li>
           ))}
         </ul>

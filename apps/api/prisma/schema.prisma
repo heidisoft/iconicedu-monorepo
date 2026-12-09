@@ -800,24 +800,24 @@ model BillingCreditAllocation {
 }
 
 model TutoringPricingSetting {
-  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  orgId          String    @map("org_id") @db.Uuid
-  subjectId      String?   @map("subject_id") @db.Uuid
-  tutorProfileId String?   @map("tutor_profile_id") @db.Uuid
-  classroomId    String?   @map("classroom_id") @db.Uuid
-  kind           String
-  currency       String
-  effectiveFrom  DateTime  @map("effective_from") @db.Date
-  amount         Int
-  marginUnit     String?   @map("margin_unit")
-  approvedAt     DateTime? @map("approved_at") @db.Timestamptz(6)
-  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId           String    @map("org_id") @db.Uuid
+  subjectId       String?   @map("subject_id") @db.Uuid
+  tutorProfileId  String?   @map("tutor_profile_id") @db.Uuid
+  classroomId     String?   @map("classroom_id") @db.Uuid
+  kind            String
+  currency        String
+  effectiveFrom   DateTime  @map("effective_from") @db.Date
+  amount          Int
+  marginUnit      String?   @map("margin_unit")
+  approvedAt      DateTime? @map("approved_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   /// TASK-027: family discounts are scoped to a billing family.
-  billingFamilyId String?  @map("billing_family_id") @db.Uuid
+  billingFamilyId String?   @map("billing_family_id") @db.Uuid
   /// TASK-027: discount reason shown on documents, or the tax label (such as GST).
   label           String?
   /// TASK-027: for `tax_rate` rows, whether prices already include the tax.
-  taxInclusive    Boolean? @map("tax_inclusive")
+  taxInclusive    Boolean?  @map("tax_inclusive")
 
   @@map("tutoring_pricing_settings")
 }
@@ -1253,26 +1253,26 @@ model TutorPayTimingOverride {
 
 /// TASK-030: minutes owed after a short lesson, made up by a cover-up session.
 model LessonCoverUp {
-  id                      String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  orgId                   String    @map("org_id") @db.Uuid
-  enrollmentId            String    @map("enrollment_id") @db.Uuid
-  occurrenceKey           DateTime  @map("occurrence_key") @db.Timestamptz(6)
-  originalLessonChargeId  String    @map("original_lesson_charge_id") @db.Uuid
-  originalTutorProfileId  String    @map("original_tutor_profile_id") @db.Uuid
-  coveringTutorProfileId  String    @map("covering_tutor_profile_id") @db.Uuid
-  currency                String
-  missingMinutes          Int       @map("missing_minutes")
-  owedPayMinor            BigInt    @map("owed_pay_minor")
-  familyShareMinor        BigInt    @map("family_share_minor")
-  deadline                DateTime  @db.Date
-  status                  String    @default("owed")
-  scheduledFor            DateTime? @map("scheduled_for") @db.Timestamptz(6)
-  coveringPayMinor        BigInt?   @map("covering_pay_minor")
-  confirmedAt             DateTime? @map("confirmed_at") @db.Timestamptz(6)
-  resolvedByAccountId     String?   @map("resolved_by_account_id") @db.Uuid
-  resolutionNote          String?   @map("resolution_note")
-  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt               DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  id                     String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                  String    @map("org_id") @db.Uuid
+  enrollmentId           String    @map("enrollment_id") @db.Uuid
+  occurrenceKey          DateTime  @map("occurrence_key") @db.Timestamptz(6)
+  originalLessonChargeId String    @map("original_lesson_charge_id") @db.Uuid
+  originalTutorProfileId String    @map("original_tutor_profile_id") @db.Uuid
+  coveringTutorProfileId String    @map("covering_tutor_profile_id") @db.Uuid
+  currency               String
+  missingMinutes         Int       @map("missing_minutes")
+  owedPayMinor           BigInt    @map("owed_pay_minor")
+  familyShareMinor       BigInt    @map("family_share_minor")
+  deadline               DateTime  @db.Date
+  status                 String    @default("owed")
+  scheduledFor           DateTime? @map("scheduled_for") @db.Timestamptz(6)
+  coveringPayMinor       BigInt?   @map("covering_pay_minor")
+  confirmedAt            DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  resolvedByAccountId    String?   @map("resolved_by_account_id") @db.Uuid
+  resolutionNote         String?   @map("resolution_note")
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
 
   @@unique([orgId, enrollmentId, occurrenceKey])
   @@unique([orgId, id])
@@ -1281,13 +1281,15 @@ model LessonCoverUp {
 
 /// TASK-031: tutor pay fixed when the family's statement is approved; append-only.
 model TutorPayLock {
-  orgId          String   @map("org_id") @db.Uuid
-  lessonChargeId String   @map("lesson_charge_id") @db.Uuid
-  documentId     String   @map("document_id") @db.Uuid
-  tutorProfileId String   @map("tutor_profile_id") @db.Uuid
-  periodMonth    DateTime @map("period_month") @db.Date
-  tutorPayMinor  BigInt   @map("tutor_pay_minor")
-  lockedAt       DateTime @default(now()) @map("locked_at") @db.Timestamptz(6)
+  orgId            String   @map("org_id") @db.Uuid
+  lessonChargeId   String   @map("lesson_charge_id") @db.Uuid
+  documentId       String?  @map("document_id") @db.Uuid
+  /// Set when the family's month closed without a lessons bill.
+  billingAccountId String?  @map("billing_account_id") @db.Uuid
+  tutorProfileId   String   @map("tutor_profile_id") @db.Uuid
+  periodMonth      DateTime @map("period_month") @db.Date
+  tutorPayMinor    BigInt   @map("tutor_pay_minor")
+  lockedAt         DateTime @default(now()) @map("locked_at") @db.Timestamptz(6)
 
   @@id([orgId, lessonChargeId])
   @@map("tutor_pay_locks")
@@ -1306,7 +1308,22 @@ model TutorPayout {
   periodMonth         DateTime? @map("period_month") @db.Date
   note                String?
   recordedByAccountId String    @map("recorded_by_account_id") @db.Uuid
+  /// A correcting payout names the voided payout it replaces.
+  replacesPayoutId    String?   @map("replaces_payout_id") @db.Uuid
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
+  @@unique([orgId, id])
   @@map("tutor_payouts")
+}
+
+/// TASK-031: a recorded payout staff marked as wrong; append-only.
+model TutorPayoutVoid {
+  orgId             String   @map("org_id") @db.Uuid
+  payoutId          String   @map("payout_id") @db.Uuid
+  reason            String
+  voidedByAccountId String   @map("voided_by_account_id") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@id([orgId, payoutId])
+  @@map("tutor_payout_voids")
 }

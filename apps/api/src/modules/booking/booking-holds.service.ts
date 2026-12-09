@@ -956,25 +956,53 @@ export class BookingHoldsService {
        order by created_at desc limit 1
     `;
     if (!request) throw new NotFoundException('No approval request for this booking');
-    await this.prisma.billingAuditEvent.create({
-      data: {
-        orgId,
-        actorKind: 'staff',
-        actorId: staffAccountId,
-        action: 'pay_after_past_due_approved',
-        targetId: request.familyId,
-        reason: note,
-        requestSource: 'booking-api',
-        beforeValues: {},
-        afterValues: { holdId, guardianAccountId: request.guardianAccountId },
-      },
-    });
     const hold = await this.prisma.bookingHold.findUnique({
-      where: { id: holdId },
-      select: { status: true, expiresAt: true },
+      where: { orgId_id: { orgId, id: holdId } },
+      select: { status: true, expiresAt: true, currency: true },
     });
-    if (hold?.status !== 'held' || hold.expiresAt <= new Date())
-      return { holdId, confirmed: false, hold: null };
+    const canConfirm = hold?.status === 'held' && hold.expiresAt > new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`select id from public.booking_holds
+        where org_id = ${orgId}::uuid and id = ${holdId}::uuid for update`;
+      if (await this.pastDueDecision(tx, orgId, holdId, 'pay_after_past_due_declined'))
+        throw new ConflictException({
+          code: 'approval_declined',
+          message: 'This booking request was already declined.',
+        });
+      const previous = await tx.billingAuditEvent.findFirst({
+        where: {
+          orgId,
+          targetId: request.familyId,
+          action: 'pay_after_past_due_approved',
+          afterValues: { path: ['holdId'], equals: holdId },
+        },
+      });
+      if (previous) return;
+      await tx.billingAuditEvent.create({
+        data: {
+          orgId,
+          actorKind: 'staff',
+          actorId: staffAccountId,
+          action: 'pay_after_past_due_approved',
+          targetId: request.familyId,
+          reason: note,
+          requestSource: 'booking-api',
+          beforeValues: {},
+          afterValues: { holdId, guardianAccountId: request.guardianAccountId },
+        },
+      });
+      if (hold && !canConfirm && hold.status !== 'confirmed')
+        await enqueueBillingNotice(tx, {
+          orgId,
+          familyId: request.familyId,
+          verb: 'billing.booking.past_due_approved',
+          dedupeKey: `billing_notice:hold:${holdId}:past_due_approved`,
+          amountMinor: null,
+          currency: hold.currency,
+          holdId,
+        });
+    });
+    if (!canConfirm) return { holdId, confirmed: false, hold: null };
     const confirmed = await this.confirmPayAfter(
       authUserId,
       orgId,
@@ -988,6 +1016,99 @@ export class BookingHoldsService {
       },
     );
     return { holdId, confirmed: true, hold: confirmed };
+  }
+
+  /**
+   * TASK-023: staff decline a pay-after booking requested by a family with a
+   * past-due balance. The decision is audited, the hold is released so its time
+   * is free again, and the family is told to settle what is past due (or choose
+   * lesson credit) before booking pay-after. Declining twice is a no-op; a
+   * request that was already approved cannot be declined.
+   */
+  async declinePastDueBooking(
+    authUserId: string,
+    orgId: string,
+    holdId: string,
+    input: { note: string },
+  ): Promise<{ holdId: string; declined: true }> {
+    await assertTutoringBookingEnabled(orgId);
+    const staffAccountId = await requireBillingStaff(authUserId, orgId);
+    const note = input.note.trim();
+    if (note.length < 3) throw new BadRequestException('Give a reason for declining.');
+    const [request] = await this.prisma.$queryRaw<
+      Array<{ familyId: string; guardianAccountId: string }>
+    >`
+      select after_values ->> 'familyId' as "familyId",
+             after_values ->> 'guardianAccountId' as "guardianAccountId"
+        from public.billing_audit_events
+       where org_id = ${orgId}::uuid and target_id = ${holdId}::uuid
+         and action = 'pay_after_approval_requested'
+       order by created_at desc limit 1
+    `;
+    if (!request) throw new NotFoundException('No approval request for this booking');
+    await this.prisma.$transaction(async (tx) => {
+      const [hold] = await tx.$queryRaw<Array<{ status: string; currency: string }>>`
+        select status, currency from public.booking_holds
+         where org_id = ${orgId}::uuid and id = ${holdId}::uuid for update`;
+      if (!hold) throw new NotFoundException('Booking hold not found');
+      if (await this.pastDueDecision(tx, orgId, holdId, 'pay_after_past_due_declined'))
+        return;
+      if (
+        hold.status === 'confirmed' ||
+        (await this.pastDueDecision(tx, orgId, holdId, 'pay_after_past_due_approved'))
+      )
+        throw new ConflictException({
+          code: 'already_approved',
+          message: 'This booking request was already approved.',
+        });
+      if (hold.status === 'held')
+        await tx.bookingHold.update({
+          where: { orgId_id: { orgId, id: holdId } },
+          data: { status: 'released', resolvedAt: new Date() },
+        });
+      await tx.billingAuditEvent.create({
+        data: {
+          orgId,
+          actorKind: 'staff',
+          actorId: staffAccountId,
+          action: 'pay_after_past_due_declined',
+          targetId: request.familyId,
+          reason: note,
+          requestSource: 'booking-api',
+          beforeValues: { holdStatus: hold.status },
+          afterValues: {
+            holdId,
+            guardianAccountId: request.guardianAccountId,
+            holdStatus: hold.status === 'held' ? 'released' : hold.status,
+          },
+        },
+      });
+      await enqueueBillingNotice(tx, {
+        orgId,
+        familyId: request.familyId,
+        verb: 'billing.booking.past_due_declined',
+        dedupeKey: `billing_notice:hold:${holdId}:past_due_declined`,
+        amountMinor: null,
+        currency: hold.currency,
+      });
+    });
+    return { holdId, declined: true };
+  }
+
+  /** The staff decision recorded for a past-due approval request, if any. */
+  private async pastDueDecision(
+    tx: Prisma.TransactionClient,
+    orgId: string,
+    holdId: string,
+    action: 'pay_after_past_due_approved' | 'pay_after_past_due_declined',
+  ) {
+    const [row] = await tx.$queryRaw<Array<{ id: string }>>`
+      select id from public.billing_audit_events
+       where org_id = ${orgId}::uuid and action = ${action}
+         and after_values ->> 'holdId' = ${holdId}
+       limit 1
+    `;
+    return Boolean(row);
   }
 
   /**
@@ -1365,7 +1486,42 @@ export class BookingHoldsService {
       where: { orgId_holdId: { orgId: hold.orgId, holdId: hold.id } },
       select: { id: true, classroomId: true, provisioningStatus: true },
     });
-    if (!enrollment) return toHoldVM(hold);
+    if (!enrollment) {
+      const vm = toHoldVM(hold);
+      if (hold.status === 'held' && hold.expiresAt > new Date()) return vm;
+      // TASK-006: a paid hold (weekly or trial) that lapsed kept the money as
+      // credit; the family is offered another time for the same learner and
+      // subject. Pay-after approvals (TASK-023) apply to weekly bookings only.
+      if (hold.paymentOption === 'pay_after' && hold.kind !== 'trial') {
+        const approval = await this.prisma.billingAuditEvent.findFirst({
+          where: {
+            orgId: hold.orgId,
+            targetId: hold.billingFamilyId,
+            action: 'pay_after_past_due_approved',
+            afterValues: { path: ['holdId'], equals: hold.id },
+          },
+          select: { id: true },
+        });
+        if (approval) {
+          if (vm.status === 'held') vm.status = 'expired';
+          vm.approvedRebooking = {
+            learnerProfileId: hold.learnerProfileId,
+            subjectId: hold.subjectId,
+          };
+        }
+        return vm;
+      }
+      const checkout = await this.prisma.bookingCheckoutAttempt.findUnique({
+        where: { orgId_holdId: { orgId: hold.orgId, holdId: hold.id } },
+        select: { settlementOutcome: true },
+      });
+      if (checkout?.settlementOutcome === 'credit_only')
+        vm.replacementBooking = {
+          learnerProfileId: hold.learnerProfileId,
+          subjectId: hold.subjectId,
+        };
+      return vm;
+    }
     return toHoldVM(hold, enrollment.id, classroomOf(enrollment));
   }
 

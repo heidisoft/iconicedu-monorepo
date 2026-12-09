@@ -48,26 +48,42 @@ function ops() {
   return {
     pastDue: vi.fn().mockResolvedValue(overview),
     decidePastDue: vi.fn().mockResolvedValue({ enrollmentId: 'enrollment-1' }),
+    enforcePastDue: vi
+      .fn()
+      .mockResolvedValue({ enrollmentId: 'enrollment-1', status: 'paused' }),
     approvePastDueBooking: vi
       .fn()
       .mockResolvedValue({ holdId: 'hold-1', confirmed: false }),
+    declinePastDueBooking: vi
+      .fn()
+      .mockResolvedValue({ holdId: 'hold-1', declined: true }),
   } as unknown as BillingOperationsApi & Record<string, ReturnType<typeof vi.fn>>;
 }
 
-it('records a staff decision for a past-due classroom with a reason (TASK-017)', async () => {
+it('pauses a past-due classroom until a date, through its schedule (TASK-017)', async () => {
   const api = ops();
   render(<PastDuePanel ops={api} />);
   expect(await screen.findByText('Past grace')).toBeTruthy();
   const pause = screen.getByRole('button', { name: 'Pause lessons' });
-  expect(pause).toHaveProperty('disabled', true);
+  // A paused classroom is only released, so Release is not offered yet.
+  expect(screen.queryByRole('button', { name: 'Release (lessons continue)' })).toBeNull();
   await userEvent.type(screen.getAllByLabelText('Reason')[0]!, 'Unpaid after grace');
+  // Pausing needs the date lessons resume.
+  expect(pause).toHaveProperty('disabled', true);
+  await userEvent.type(
+    screen.getByLabelText('Lessons resume on (for a pause)'),
+    '2027-02-01',
+  );
   await userEvent.click(pause);
   await waitFor(() =>
-    expect(api.decidePastDue).toHaveBeenCalledWith('enrollment-1', {
+    expect(api.enforcePastDue).toHaveBeenCalledWith('enrollment-1', {
       decision: 'pause',
       reason: 'Unpaid after grace',
+      resumeOn: '2027-02-01',
+      operationKey: expect.stringMatching(/^past-due:/),
     }),
   );
+  expect(api.decidePastDue).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole('button', { name: 'Move to lesson credit' }));
   await waitFor(() =>
     expect(api.decidePastDue).toHaveBeenLastCalledWith(
@@ -84,7 +100,7 @@ it('approves a pay-after booking from a past-due family (TASK-023)', async () =>
   const api = ops();
   render(<PastDuePanel ops={api} />);
   await userEvent.type(
-    await screen.findByLabelText('Reason for approval'),
+    await screen.findByLabelText('Reason for your decision'),
     'Payment plan agreed',
   );
   await userEvent.click(screen.getByRole('button', { name: 'Approve booking' }));
@@ -99,6 +115,30 @@ it('approves a pay-after booking from a past-due family (TASK-023)', async () =>
       'Approved. The time is no longer held, so the family books again.',
     ),
   ).toBeTruthy();
+});
+
+it('declines a pay-after booking from a past-due family with a reason (TASK-023)', async () => {
+  const api = ops();
+  render(<PastDuePanel ops={api} />);
+  const decline = await screen.findByRole('button', { name: 'Decline booking' });
+  expect(decline).toHaveProperty('disabled', true);
+  await userEvent.type(
+    screen.getByLabelText('Reason for your decision'),
+    'Balance unpaid since October',
+  );
+  await userEvent.click(decline);
+  await waitFor(() =>
+    expect(api.declinePastDueBooking).toHaveBeenCalledWith(
+      'hold-1',
+      'Balance unpaid since October',
+    ),
+  );
+  expect(
+    await screen.findByText(
+      'Declined. The time is released and the family has been told.',
+    ),
+  ).toBeTruthy();
+  expect(api.approvePastDueBooking).not.toHaveBeenCalled();
 });
 
 it('links a billing guardian from a classroom to Billing with what it costs (TASK-022)', async () => {

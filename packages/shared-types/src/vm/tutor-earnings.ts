@@ -94,6 +94,12 @@ export interface TutorPayoutVM {
   periodMonth: string | null;
   note: string | null;
   createdAt: string;
+  /** Set when staff voided the payout; it no longer counts as paid out. */
+  voided: { at: string; reason: string } | null;
+  /** The voided payout this one corrects, if any. */
+  replacesPayoutId: string | null;
+  /** The payout that corrected this one, if any. */
+  replacedByPayoutId: string | null;
 }
 
 export type TutorPayoutMethod = 'bank_transfer' | 'cash' | 'cheque' | 'payroll' | 'other';
@@ -204,6 +210,16 @@ export interface RecordTutorPayoutPayload {
   reference?: string;
   periodMonth?: string;
   note?: string;
+}
+
+/**
+ * TASK-031: void a recorded payout that was wrong. A payout is never edited;
+ * with `replacement`, the corrected payout is recorded in the same step and
+ * points at the one it replaces. The replacement is for the same tutor.
+ */
+export interface VoidTutorPayoutPayload {
+  reason: string;
+  replacement?: Omit<RecordTutorPayoutPayload, 'tutorProfileId'>;
 }
 
 export interface TutorPayTimingOverrideVM {

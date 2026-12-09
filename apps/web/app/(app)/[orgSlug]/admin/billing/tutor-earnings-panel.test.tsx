@@ -80,6 +80,9 @@ function api(): StaffTutorEarningsApi & Record<string, ReturnType<typeof vi.fn>>
     }),
     exportPayroll: vi.fn().mockResolvedValue({ filename: 'p.csv', csv: 'a\n' }),
     recordPayout: vi.fn().mockResolvedValue({ id: 'p1' }),
+    voidPayout: vi
+      .fn()
+      .mockResolvedValue({ id: 'p1', voided: true, replacementId: 'p2' }),
     resolveCoverUp: vi.fn().mockResolvedValue({ id: 'cover-1' }),
     payTiming: vi.fn(),
     publishPayTiming: vi.fn(),
@@ -120,5 +123,57 @@ describe('TutorEarningsPanel', () => {
         }),
       ),
     );
+  });
+
+  it('voids a wrong payout and records the corrected amount (TASK-031)', async () => {
+    const earningsApi = api();
+    const payout = {
+      id: 'p1',
+      tutorProfileId: 'tutor-1',
+      tutorName: 'Sam',
+      currency: 'USD',
+      amountMinor: 400000,
+      paidOn: '2026-12-31',
+      method: 'bank_transfer' as const,
+      reference: 'TRX-9',
+      periodMonth: '2026-12',
+      note: null,
+      createdAt: '2026-12-31T10:00:00.000Z',
+      voided: null,
+      replacesPayoutId: null,
+      replacedByPayoutId: null,
+    };
+    vi.mocked(earningsApi.payouts)
+      .mockResolvedValueOnce({ payouts: [payout] })
+      .mockResolvedValue({
+        payouts: [
+          {
+            ...payout,
+            voided: { at: '2027-01-02T00:00:00.000Z', reason: 'Extra zeros' },
+          },
+          { ...payout, id: 'p2', amountMinor: 4000, replacesPayoutId: 'p1' },
+        ],
+      });
+    render(<TutorEarningsPanel earningsApi={earningsApi} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Void or correct' }));
+    await userEvent.type(screen.getByLabelText('Reason'), 'Extra zeros');
+    await userEvent.type(screen.getByLabelText('Corrected amount'), '40');
+    await userEvent.click(screen.getByRole('button', { name: 'Void payout' }));
+    await waitFor(() =>
+      expect(earningsApi.voidPayout).toHaveBeenCalledWith('p1', {
+        reason: 'Extra zeros',
+        replacement: {
+          currency: 'USD',
+          amountMinor: 4000,
+          paidOn: '2026-12-31',
+          method: 'bank_transfer',
+          reference: 'TRX-9',
+          periodMonth: '2026-12',
+        },
+      }),
+    );
+    expect(await screen.findByText('Payout corrected.')).toBeTruthy();
+    expect(screen.getByText('Voided: Extra zeros')).toBeTruthy();
+    expect(screen.getByText('Correction')).toBeTruthy();
   });
 });

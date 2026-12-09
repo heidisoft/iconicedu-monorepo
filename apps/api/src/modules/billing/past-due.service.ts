@@ -150,7 +150,7 @@ export class PastDueService {
          and not exists (
            select 1 from public.billing_audit_events approval
             where approval.org_id = request.org_id
-              and approval.action = 'pay_after_past_due_approved'
+              and approval.action in ('pay_after_past_due_approved', 'pay_after_past_due_declined')
               and approval.after_values ->> 'holdId' = request.target_id::text
          )
        order by request.created_at desc

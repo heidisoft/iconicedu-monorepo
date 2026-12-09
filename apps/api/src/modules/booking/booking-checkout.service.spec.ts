@@ -49,6 +49,7 @@ describe('checkout session expiry', () => {
 describe('confirmation blocker', () => {
   const ready = {
     holdStatus: 'held',
+    holdExpiresAt: minutes(20),
     holdQuoteVersion: 'a',
     attemptQuoteVersion: 'a',
     paymentOption: 'lesson_credit',
@@ -59,6 +60,9 @@ describe('confirmation blocker', () => {
   };
   it('confirms a held, unchanged quote with the tutor’s notice', () => {
     expect(confirmationBlocker(ready)).toBeNull();
+  });
+  it('keeps payment as credit at the expiry boundary before the sweep runs', () => {
+    expect(confirmationBlocker({ ...ready, holdExpiresAt: now })).toBe('hold_not_held');
   });
   it('keeps the money as credit when the hold is gone, changed or too soon', () => {
     expect(confirmationBlocker({ ...ready, holdStatus: 'expired' })).toBe(

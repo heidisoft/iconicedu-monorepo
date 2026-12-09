@@ -1,4 +1,4 @@
-import type { BillingDocumentDetailVM } from '@iconicedu/shared-types';
+import type { BillingDocumentDetailVM, FamilyStatementVM } from '@iconicedu/shared-types';
 
 /**
  * TASK-009: a small, dependency-free PDF writer for top-ups, bills and credit
@@ -188,5 +188,102 @@ export function renderBillingDocumentPdf(
   return renderPdf(
     billingDocumentPdfLines(document, orgName),
     `${KIND_TITLE[document.kind]} ${document.number ?? 'draft'}`,
+  );
+}
+
+const monthLabel = (month: string) =>
+  new Date(`${month}-01T00:00:00.000Z`).toLocaleString('en-US', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+
+export function familyStatementFileName(statement: FamilyStatementVM) {
+  return `family-statement-${statement.month}-${statement.currency.toLowerCase()}.pdf`;
+}
+
+/**
+ * REQ-011 / TASK-023: the downloadable copy of the monthly family statement.
+ * It lists every learner and classroom, the open items **Pay all due**
+ * settles, and what happens while something is unpaid. It is a summary and
+ * says so: the statement itself is never payable.
+ */
+export function familyStatementPdfLines(
+  statement: FamilyStatementVM,
+  orgName: string,
+): PdfLine[] {
+  const money = (minor: number) => formatMoney(minor, statement.currency);
+  const lines: PdfLine[] = [
+    { text: orgName, bold: true, size: 16 },
+    { text: `Family statement, ${monthLabel(statement.month)}`, bold: true, size: 13 },
+    { text: '' },
+    { text: `Family: ${statement.familyName ?? 'Family'}` },
+    { text: 'Due now', bold: true, right: money(statement.totalDueMinor) },
+    { text: 'Credit available', right: money(statement.creditAvailableMinor) },
+  ];
+  if (statement.nextDueDate)
+    lines.push({ text: `Next payment date: ${statement.nextDueDate}` });
+  if (statement.graceEndsOn)
+    lines.push({
+      text: `Grace period: ${statement.gracePeriodDays} days, until ${statement.graceEndsOn}`,
+    });
+  for (const learner of statement.learners) {
+    lines.push(
+      { text: '' },
+      { text: learner.learnerName ?? 'Learner', bold: true, size: 12 },
+    );
+    for (const room of learner.classrooms) {
+      const title = room.classroomTitle ?? 'Classroom';
+      lines.push({
+        text: `${title} - ${room.paymentOption === 'pay_after' ? 'Pay after lessons' : 'Lesson credit'}${room.status === 'paused' ? ' (paused)' : ''}`,
+      });
+      if (room.paymentOption === 'pay_after')
+        lines.push({
+          text: `  ${monthLabel(statement.month)} lessons (${room.billedLessonCount})`,
+          right: money(room.billedMinor),
+        });
+      else
+        lines.push({
+          text: `  ${monthLabel(statement.nextMonth)} top-up (${room.topUpLessonCount} lessons)`,
+          right: money(room.topUpMinor),
+        });
+      if (room.reservedCreditMinor > 0)
+        lines.push({
+          text: '  Credit reserved for upcoming lessons',
+          right: money(room.reservedCreditMinor),
+        });
+    }
+  }
+  lines.push({ text: '' }, { text: 'Open items', bold: true, size: 12 });
+  if (!statement.openItems.length) lines.push({ text: 'Nothing is due.' });
+  for (const item of statement.openItems)
+    lines.push({
+      text: `${item.description} (due ${item.dueDate})`,
+      right: money(item.outstandingMinor),
+    });
+  if (statement.firstOfMonthLessons.length) {
+    lines.push({ text: '' }, { text: 'Lessons on the 1st', bold: true });
+    for (const lesson of statement.firstOfMonthLessons)
+      lines.push({
+        text: `${lesson.billingDate}: ${[lesson.learnerName, lesson.classroomTitle].filter(Boolean).join(', ')}`,
+      });
+  }
+  if (statement.whileUnpaid.length) {
+    lines.push({ text: '' }, { text: 'While something is unpaid', bold: true });
+    for (const text of statement.whileUnpaid) lines.push({ text });
+  }
+  lines.push(
+    { text: '' },
+    {
+      text: 'This statement is a summary. Pay the open items from Billing with Pay all due.',
+    },
+  );
+  return lines;
+}
+
+export function renderFamilyStatementPdf(statement: FamilyStatementVM, orgName: string) {
+  return renderPdf(
+    familyStatementPdfLines(statement, orgName),
+    `Family statement ${statement.month}`,
   );
 }

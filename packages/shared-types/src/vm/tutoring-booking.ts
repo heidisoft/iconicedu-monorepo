@@ -118,6 +118,11 @@ export interface BookingClassroomVM {
 
 export interface BookingHoldVM {
   holdId: string;
+  approvedRebooking?: { learnerProfileId: string; subjectId: string };
+  replacementBooking?: {
+    learnerProfileId: string;
+    subjectId: string;
+  };
   status: 'held' | 'confirmed' | 'expired' | 'released';
   expiresAt: string;
   paymentOption: TutoringPaymentOption;

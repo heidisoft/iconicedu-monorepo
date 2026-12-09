@@ -1109,6 +1109,12 @@ export class BillingDocumentsService {
          limit 1
       `;
       if (!billed) return false;
+      // TASK-031: no bill will lock this month's tutor pay, so the statement does.
+      await lockTutorPayAndNotify(tx, {
+        orgId: account.orgId,
+        billingAccountId: account.id,
+        periodMonth: month,
+      });
     }
     return enqueueFamilyStatement(tx, account, month);
   }

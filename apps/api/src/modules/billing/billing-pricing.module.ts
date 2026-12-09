@@ -92,6 +92,7 @@ import { TutorEarningsService } from './tutor-earnings.service';
   ],
   exports: [
     ProviderReconciliationService,
+    PastDueService,
     LessonChargesService,
     CreditRefundsService,
     BillingDocumentsService,

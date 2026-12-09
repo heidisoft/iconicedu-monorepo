@@ -3,6 +3,7 @@ import type {
   MarginReportVM,
   PublishPayTimingOverridePayload,
   RecordTutorPayoutPayload,
+  VoidTutorPayoutPayload,
   ResolveCoverUpPayload,
   StaffCoverUpsVM,
   TutorEarningKind,
@@ -62,6 +63,11 @@ export function staffTutorEarningsApi(api: ApiClient, orgId: string) {
       ),
     recordPayout: (payload: RecordTutorPayoutPayload) =>
       api.post<{ id: string }>(`${base}/payouts`, payload),
+    voidPayout: (payoutId: string, payload: VoidTutorPayoutPayload) =>
+      api.post<{ id: string; voided: true; replacementId: string | null }>(
+        `${base}/payouts/${id(payoutId)}/void`,
+        payload,
+      ),
     coverUps: () => api.get<StaffCoverUpsVM>(`${base}/cover-ups`, {}, NO_STORE),
     resolveCoverUp: (coverUpId: string, payload: ResolveCoverUpPayload) =>
       api.post<{ id: string }>(`${base}/cover-ups/${id(coverUpId)}/resolve`, payload),

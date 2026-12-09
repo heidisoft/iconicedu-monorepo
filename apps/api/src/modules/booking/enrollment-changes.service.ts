@@ -194,6 +194,17 @@ export class EnrollmentChangesService {
         });
         if (input.kind === 'withdrawal')
           await this.withdrawIfDue(tx, context, input.effectiveFrom);
+        // TASK-015: lessons already evaluated from the effective date are
+        // re-evaluated now, so their charge (and any draft bill line) moves to
+        // the new family. A day early covers timezones; unchanged lessons
+        // write nothing.
+        if (input.kind === 'billing_family')
+          await tx.$executeRaw`
+            update public.lesson_billing_states
+               set next_check_at = now()
+             where org_id = ${orgId}::uuid and enrollment_id = ${enrollmentId}::uuid
+               and occurrence_key >= ${input.effectiveFrom}::date - interval '1 day'
+          `;
         await tx.billingAuditEvent.create({
           data: {
             orgId,
@@ -253,6 +264,12 @@ export class EnrollmentChangesService {
       },
       refundRequestId: await this.refundAfter(authUserId, orgId, result.changeId),
     };
+  }
+
+  /** Today's date in the classroom's timezone, for changes that start now. */
+  async classroomToday(orgId: string, enrollmentId: string) {
+    const context = await readClassroomContext(this.prisma, orgId, enrollmentId);
+    return localDateOf(this.now(), context.timezone);
   }
 
   // ─── Planning ─────────────────────────────────────────────────────────────

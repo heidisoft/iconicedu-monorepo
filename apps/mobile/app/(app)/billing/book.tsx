@@ -361,6 +361,12 @@ export default function BookScreen() {
               {hold.lessons.length} lesson(s) quoted · first{' '}
               {new Date(hold.lessons[0]?.startAt ?? hold.expiresAt).toLocaleString()}
             </Text>
+            {hold.replacementBooking && (
+              <Text style={s.body}>
+                Your payment was added as family credit. Choose another time or request a
+                refund from Billing.
+              </Text>
+            )}
             {hold.status === 'held' && (
               <Text style={s.muted}>
                 Held until {new Date(hold.expiresAt).toLocaleTimeString()}.
@@ -475,7 +481,11 @@ export default function BookScreen() {
               <TouchableOpacity
                 accessibilityRole="button"
                 disabled={busy}
-                onPress={() => void leaveHold()}
+                onPress={() =>
+                  void (hold.replacementBooking
+                    ? act(() => recover(heldSlot), 'Could not find times. Try again.')
+                    : leaveHold())
+                }
                 style={s.secondaryButton}
               >
                 <Text style={s.secondaryButtonText}>Choose another time</Text>

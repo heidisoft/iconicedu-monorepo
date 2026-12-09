@@ -128,26 +128,63 @@ export async function lockTutorPayForDocument(
   db: Pick<Prisma.TransactionClient, '$queryRaw'>,
   documentId: string,
 ) {
+  const [document] = await db.$queryRaw<
+    Array<{ orgId: string; billingAccountId: string; periodMonth: Date | null }>
+  >`
+    select org_id as "orgId", billing_account_id as "billingAccountId",
+           period_month as "periodMonth"
+      from public.billing_documents where id = ${documentId}::uuid
+  `;
+  if (!document?.periodMonth) return [];
+  return lockTutorPay(db, {
+    orgId: document.orgId,
+    billingAccountId: document.billingAccountId,
+    periodMonth: document.periodMonth.toISOString().slice(0, 10),
+    documentId,
+  });
+}
+
+/**
+ * TASK-031: a family month that closes with no lessons bill (lesson credit
+ * only) still fixes its tutors' pay, at the same point its statement is sent.
+ * The lock records the billing account instead of a document.
+ */
+export async function lockTutorPayForFamilyMonth(
+  db: Pick<Prisma.TransactionClient, '$queryRaw'>,
+  input: { orgId: string; billingAccountId: string; periodMonth: string },
+) {
+  return lockTutorPay(db, { ...input, documentId: null });
+}
+
+async function lockTutorPay(
+  db: Pick<Prisma.TransactionClient, '$queryRaw'>,
+  input: {
+    orgId: string;
+    billingAccountId: string;
+    /** YYYY-MM-01 */
+    periodMonth: string;
+    documentId: string | null;
+  },
+) {
   const rows = await db.$queryRaw<
     Array<{ orgId: string; tutorProfileId: string; periodMonth: Date }>
   >`
-    with document as (
-      select id, org_id, billing_account_id, period_month
-        from public.billing_documents where id = ${documentId}::uuid
-    ), current_charge as (
+    with current_charge as (
       select distinct on (charge.enrollment_id, charge.occurrence_key) charge.*
         from public.lesson_charges charge
-        join document on document.org_id = charge.org_id
-         and document.billing_account_id = charge.billing_account_id
-       where charge.billing_date >= document.period_month
-         and charge.billing_date < document.period_month + interval '1 month'
+       where charge.org_id = ${input.orgId}::uuid
+         and charge.billing_account_id = ${input.billingAccountId}::uuid
+         and charge.billing_date >= ${input.periodMonth}::date
+         and charge.billing_date < ${input.periodMonth}::date + interval '1 month'
        order by charge.enrollment_id, charge.occurrence_key, charge.version desc
     )
     insert into public.tutor_pay_locks
-      (org_id, lesson_charge_id, document_id, tutor_profile_id, period_month, tutor_pay_minor)
-    select charge.org_id, charge.id, document.id, charge.tutor_profile_id,
-           document.period_month, charge.tutor_pay_minor
-      from current_charge charge cross join document
+      (org_id, lesson_charge_id, document_id, billing_account_id, tutor_profile_id,
+       period_month, tutor_pay_minor)
+    select charge.org_id, charge.id, ${input.documentId}::uuid,
+           case when ${input.documentId}::uuid is null then charge.billing_account_id end,
+           charge.tutor_profile_id, ${input.periodMonth}::date, charge.tutor_pay_minor
+      from current_charge charge
      where charge.outcome <> 'reversed'
        and not exists (
          select 1 from public.tutor_pay_locks lock
@@ -219,9 +256,12 @@ export async function enqueueTutorEarningsNotice(
 /** Locks tutor pay for an approved statement and tells each tutor once a month. */
 export async function lockTutorPayAndNotify(
   db: Pick<Prisma.TransactionClient, '$queryRaw'>,
-  documentId: string,
+  source: string | { orgId: string; billingAccountId: string; periodMonth: string },
 ) {
-  const locked = await lockTutorPayForDocument(db, documentId);
+  const locked =
+    typeof source === 'string'
+      ? await lockTutorPayForDocument(db, source)
+      : await lockTutorPayForFamilyMonth(db, source);
   for (const item of locked) await enqueueTutorEarningsNotice(db, item);
   return locked;
 }
