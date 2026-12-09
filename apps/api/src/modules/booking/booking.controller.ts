@@ -342,6 +342,17 @@ export class BookingAdminController {
     return this.holds.approvePastDueBooking(req.user.id, orgId, holdId, body);
   }
 
+  /** TASK-023: decline it, releasing the time and telling the family why. */
+  @Post('holds/:holdId/decline-past-due')
+  declinePastDueBooking(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('holdId', ParseUUIDPipe) holdId: string,
+    @Body() body: ApprovePastDueBookingDto,
+  ) {
+    return this.holds.declinePastDueBooking(req.user.id, orgId, holdId, body);
+  }
+
   /** TASK-033: confirm with the family's credit on hand, for the guardian who pays. */
   @Post('holds/:holdId/confirm-with-credit')
   confirmWithCreditForFamily(

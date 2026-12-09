@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo } from 'react';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@iconicedu/ui-web';
+import { AdminSectionNav } from '@iconicedu/web/components/admin/admin-section-nav';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { billingOperationsApi } from '@iconicedu/web/lib/billing/billing-operations.api';
 import {
@@ -28,7 +28,7 @@ import {
   ReportsPanel,
 } from './staff-area-panels';
 
-const TABS = [
+const OPERATIONS = [
   { value: 'overview', label: 'Overview', Panel: OverviewPanel },
   { value: 'exceptions', label: 'Exception queue', Panel: ExceptionQueuePanel },
   { value: 'families', label: 'Families', Panel: FamiliesPanel },
@@ -45,12 +45,26 @@ const TABS = [
   { value: 'past-due', label: 'Past due', Panel: PastDuePanel },
 ] as const;
 
-/** Staff billing operations; each tab loads its data only when opened. */
+const TUTOR_SECTIONS = [
+  { value: 'tutor-rates', label: 'Tutor rates', Panel: TutorRatesPanel },
+  { value: 'tutor-earnings', label: 'Tutor earnings', Panel: TutorEarningsPanel },
+] as const;
+
+const SECTIONS = [...OPERATIONS, ...TUTOR_SECTIONS].map(({ value, label }) => ({
+  id: value,
+  label,
+}));
+
+/** Staff billing operations; only the selected section loads its data. */
 export function BillingOperations({
   orgId,
+  basePath,
+  section,
   api,
 }: {
   orgId: string;
+  basePath: string;
+  section?: string;
   /** Test seam; defaults to the signed-in API client. */
   api?: BillingStaffOps;
 }) {
@@ -62,28 +76,24 @@ export function BillingOperations({
       ...billingStaffAreaApi(client, orgId),
     };
   }, [api, orgId]);
+
+  const tutorSection = TUTOR_SECTIONS.find(({ value }) => value === section);
+  const operation = OPERATIONS.find(({ value }) => value === section) ?? OPERATIONS[0];
+  const Panel = operation.Panel;
+
   return (
-    <Tabs defaultValue="overview" className="space-y-4">
-      <TabsList className="flex h-auto flex-wrap">
-        {TABS.map((tab) => (
-          <TabsTrigger key={tab.value} value={tab.value}>
-            {tab.label}
-          </TabsTrigger>
-        ))}
-        <TabsTrigger value="tutor-rates">Tutor rates</TabsTrigger>
-        <TabsTrigger value="tutor-earnings">Tutor earnings</TabsTrigger>
-      </TabsList>
-      {TABS.map(({ value, Panel }) => (
-        <TabsContent key={value} value={value}>
-          <Panel ops={ops} />
-        </TabsContent>
-      ))}
-      <TabsContent value="tutor-rates">
-        <TutorRatesPanel orgId={orgId} />
-      </TabsContent>
-      <TabsContent value="tutor-earnings">
-        <TutorEarningsPanel orgId={orgId} />
-      </TabsContent>
-    </Tabs>
+    <>
+      <AdminSectionNav
+        label="Billing operations"
+        sections={SECTIONS}
+        activeSection={tutorSection?.value ?? operation.value}
+        basePath={basePath}
+      />
+      {tutorSection ? (
+        <tutorSection.Panel key={tutorSection.value} orgId={orgId} />
+      ) : (
+        <Panel key={operation.value} ops={ops} />
+      )}
+    </>
   );
 }

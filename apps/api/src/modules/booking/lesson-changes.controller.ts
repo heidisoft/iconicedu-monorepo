@@ -32,6 +32,7 @@ import {
   type AttendanceCorrection,
   type CancelLessonPayload,
   type CorrectAttendancePayload,
+  type EnforcePastDueDecisionPayload,
   type EnrollmentChangeInput,
   type EnrollmentChangeKind,
   type LessonCancelledBy,
@@ -44,10 +45,18 @@ import {
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 import { EnrollmentChangesService } from './enrollment-changes.service';
 import { LessonChangesService } from './lesson-changes.service';
+import { PastDueEnforcementService } from './past-due-enforcement.service';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const INSTANT = /T.*(?:Z|[+-]\d{2}:\d{2})$/;
 const OPERATION_KEY = /^[\w:.-]+$/;
+
+class EnforcePastDueDto implements EnforcePastDueDecisionPayload {
+  @IsIn(['pause', 'release']) decision!: 'pause' | 'release';
+  @IsString() @Length(3, 1000) reason!: string;
+  @IsOptional() @Matches(DATE) resumeOn?: string;
+  @IsString() @Length(8, 200) @Matches(OPERATION_KEY) operationKey!: string;
+}
 
 class CancelLessonDto implements CancelLessonPayload {
   @IsISO8601({ strict: true }) @Matches(INSTANT) occurrenceKey!: string;
@@ -105,6 +114,7 @@ export class LessonChangesController {
   constructor(
     private readonly lessons: LessonChangesService,
     private readonly changes: EnrollmentChangesService,
+    private readonly pastDue: PastDueEnforcementService,
   ) {}
 
   @Post('lessons/cancel')
@@ -158,6 +168,23 @@ export class LessonChangesController {
     @Query() query: EnrollmentChangeQuery,
   ) {
     return this.changes.preview(req.user.id, orgId, enrollmentId, query);
+  }
+
+  /** TASK-017: pause or release a past-due classroom, in the schedule too. */
+  @Post('past-due')
+  enforcePastDue(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
+    @Body() body: EnforcePastDueDto,
+  ) {
+    return this.pastDue.enforce(
+      req.user.id,
+      extractBearerToken(req.headers.authorization),
+      orgId,
+      enrollmentId,
+      body,
+    );
   }
 
   @Post('changes')

@@ -37,6 +37,7 @@ interface AttemptRow {
 /** Why a paid hold can no longer become a booking, or null when it still can. */
 export function confirmationBlocker(input: {
   holdStatus: string;
+  holdExpiresAt: Date;
   holdQuoteVersion: string;
   attemptQuoteVersion: string;
   paymentOption: string;
@@ -47,7 +48,11 @@ export function confirmationBlocker(input: {
   /** A trial hold whose learner had another trial confirmed meanwhile (CON-009). */
   trialTaken?: boolean;
 }): 'hold_not_held' | 'quote_changed' | 'notice_too_short' | 'trial_used' | null {
-  if (input.holdStatus !== 'held' || input.paymentOption !== 'lesson_credit')
+  if (
+    input.holdStatus !== 'held' ||
+    input.holdExpiresAt <= input.now ||
+    input.paymentOption !== 'lesson_credit'
+  )
     return 'hold_not_held';
   if (input.holdQuoteVersion !== input.attemptQuoteVersion) return 'quote_changed';
   if (input.trialTaken) return 'trial_used';
@@ -142,6 +147,7 @@ export async function settleVerifiedCheckout(
       const policy = (hold.quote as { policy?: { newClassNoticeDays?: number } }).policy;
       const blocker = confirmationBlocker({
         holdStatus: hold.status,
+        holdExpiresAt: hold.expiresAt,
         holdQuoteVersion: hold.quoteVersion,
         attemptQuoteVersion: attempt.quoteVersion,
         paymentOption: hold.paymentOption,

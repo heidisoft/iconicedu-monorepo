@@ -385,6 +385,100 @@ describeDb('tutor earnings (database)', () => {
         }),
       ).toBe(1);
     }));
+
+  it('voids a wrong payout and records its correction, keeping both (TASK-031)', () =>
+    inRollback(async ({ earnings }, tx, ids) => {
+      const now = new Date('2027-01-20T12:00:00Z');
+      const { id } = await earnings.recordPayout('auth', ids.org, {
+        tutorProfileId: ids.tutor,
+        currency: 'USD',
+        amountMinor: 80000,
+        paidOn: '2027-02-01',
+        method: 'bank_transfer',
+        reference: 'TRX-TYPO',
+        periodMonth: '2027-01',
+      });
+      const result = await earnings.voidPayout('auth', ids.org, id, {
+        reason: 'Typed an extra zero',
+        replacement: {
+          currency: 'USD',
+          amountMinor: 8000,
+          paidOn: '2027-02-01',
+          method: 'bank_transfer',
+          reference: 'TRX-1',
+          periodMonth: '2027-01',
+        },
+      });
+      expect(result).toMatchObject({
+        id,
+        voided: true,
+        replacementId: expect.any(String),
+      });
+      await expect(
+        earnings.voidPayout('auth', ids.org, id, { reason: 'Again' }),
+      ).rejects.toMatchObject({ response: { code: 'payout_already_voided' } });
+
+      const { payouts } = await earnings.listPayouts('auth', ids.org, '2027-01');
+      expect(payouts).toHaveLength(2);
+      const original = payouts.find((payout) => payout.id === id)!;
+      const replacement = payouts.find((payout) => payout.id === result.replacementId)!;
+      expect(original).toMatchObject({
+        amountMinor: 80000,
+        voided: { reason: 'Typed an extra zero' },
+        replacedByPayoutId: replacement.id,
+      });
+      expect(replacement).toMatchObject({
+        amountMinor: 8000,
+        tutorProfileId: ids.tutor,
+        voided: null,
+        replacesPayoutId: id,
+      });
+      const report = await earnings.report('auth', ids.org, '2027-01', now);
+      expect(report.rows[0]?.paidOutMinor ?? 0).toBe(8000);
+      const actions = await tx.billingAuditEvent.findMany({
+        where: { orgId: ids.org, action: { startsWith: 'tutor_payout_' } },
+        select: { action: true },
+        orderBy: { createdAt: 'asc' },
+      });
+      expect(actions.map((row) => row.action).sort()).toEqual([
+        'tutor_payout_corrected',
+        'tutor_payout_recorded',
+        'tutor_payout_voided',
+      ]);
+      // Voids are append-only; the savepoint keeps the test transaction usable.
+      await tx.$executeRaw`savepoint void_is_append_only`;
+      await expect(
+        tx.$executeRaw`delete from public.tutor_payout_voids where payout_id = ${id}::uuid`,
+      ).rejects.toThrow();
+      await tx.$executeRaw`rollback to savepoint void_is_append_only`;
+    }));
+
+  it('locks tutor pay for a family month that closed without a lessons bill (TASK-031)', () =>
+    inRollback(async ({ charges }, tx, ids) => {
+      await resolveDelivered(tx, ids, FIRST, 60);
+      await charges.evaluate(scope(ids, FIRST), minutesAfter(FIRST, 200));
+      const account = await ensureBillingAccount(tx, {
+        orgId: ids.org,
+        familyId: ids.family,
+        currency: 'USD',
+      });
+      const month = {
+        orgId: ids.org,
+        billingAccountId: account.id,
+        periodMonth: '2027-01-01',
+      };
+      expect(await lockTutorPayAndNotify(tx, month)).toEqual([
+        { orgId: ids.org, tutorProfileId: ids.tutor, month: '2027-01' },
+      ]);
+      expect(await lockTutorPayAndNotify(tx, month)).toEqual([]);
+      const [lock] = await tx.$queryRaw<
+        Array<{ documentId: string | null; billingAccountId: string | null }>
+      >`
+        select document_id as "documentId", billing_account_id as "billingAccountId"
+          from public.tutor_pay_locks where org_id = ${ids.org}::uuid
+      `;
+      expect(lock).toEqual({ documentId: null, billingAccountId: account.id });
+    }));
 });
 
 type Fixture = Awaited<ReturnType<typeof seed>>;

@@ -31,6 +31,8 @@ import type {
 import type {
   PastDueOverviewVM,
   RecordPastDueDecisionPayload,
+  EnforcePastDueDecisionPayload,
+  EnforcePastDueDecisionResultVM,
 } from '@iconicedu/shared-types';
 import { legacyPaymentsApi } from './legacy-payments.api';
 
@@ -256,9 +258,20 @@ export function billingOperationsApi(api: ApiClient, orgId: string) {
         `${billing}/past-due/enrollments/${id(enrollmentId)}/decision`,
         input,
       ),
+    /** TASK-017: pause (until a date) or release a past-due classroom, in its schedule too. */
+    enforcePastDue: (enrollmentId: string, input: EnforcePastDueDecisionPayload) =>
+      api.post<EnforcePastDueDecisionResultVM>(
+        `${admin}/enrollments/${id(enrollmentId)}/past-due`,
+        input,
+      ),
     approvePastDueBooking: (holdId: string, note: string) =>
       api.post<{ holdId: string; confirmed: boolean }>(
         `${admin}/holds/${id(holdId)}/approve-past-due`,
+        { note },
+      ),
+    declinePastDueBooking: (holdId: string, note: string) =>
+      api.post<{ holdId: string; declined: true }>(
+        `${admin}/holds/${id(holdId)}/decline-past-due`,
         { note },
       ),
     releaseHoldForFamily: (holdId: string) =>

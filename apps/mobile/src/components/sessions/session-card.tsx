@@ -23,7 +23,10 @@ import { useTheme } from '@/providers/theme-provider';
 import type { AppColors } from '@/lib/theme';
 import { fetchSpaceChannelMetaByChannelId } from '@/lib/api/queries';
 import { useJoinLiveSession } from '@/hooks/use-join-live-session';
-import { paymentNeededCoverage } from '@/lib/billing/join-payment-needed';
+import {
+  isClassroomPaused,
+  paymentNeededCoverage,
+} from '@/lib/billing/join-payment-needed';
 import { useSessionJoinState } from '@/hooks/use-session-join-state';
 import {
   isExternalJoinHref,
@@ -268,7 +271,7 @@ export function SessionCard({
                 return;
               } catch (error) {
                 // Payment needed: already explained; don't bypass it with the static link.
-                if (paymentNeededCoverage(error)) return;
+                if (paymentNeededCoverage(error) || isClassroomPaused(error)) return;
                 // Fall through to the static channel-level link below.
               }
 

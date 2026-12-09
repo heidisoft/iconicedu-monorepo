@@ -31,6 +31,7 @@ const NOT_APPLICABLE: JoinCoverageVM = {
 
 interface EnrollmentRow {
   id: string;
+  status: string;
   familyId: string;
   classroomId: string;
   currency: string;
@@ -70,6 +71,7 @@ export class JoinCoverageService {
         input.now,
       );
     } catch (error) {
+      if (error instanceof ForbiddenException) throw error;
       this.logger.error(
         `Join coverage check failed for learner ${input.profileId} in channel ${input.channelId}; letting them in: ${String(error)}`,
       );
@@ -94,7 +96,7 @@ export class JoinCoverageService {
     now = new Date(),
   ): Promise<JoinCoverageVM> {
     const [enrollment] = await this.prisma.$queryRaw<EnrollmentRow[]>`
-      select enrollment.id, enrollment.billing_family_id as "familyId",
+      select enrollment.id, enrollment.status, enrollment.billing_family_id as "familyId",
              enrollment.classroom_id as "classroomId", hold.currency,
              enrollment.policy_snapshot ->> 'billingTimezone' as timezone
         from public.learning_space_channels link
@@ -104,11 +106,16 @@ export class JoinCoverageService {
           on hold.org_id = enrollment.org_id and hold.id = enrollment.hold_id
        where link.org_id = ${orgId}::uuid and link.channel_id = ${channelId}::uuid
          and enrollment.learner_profile_id = ${learnerProfileId}::uuid
-         and enrollment.status = 'active' and enrollment.provisioning_status = 'provisioned'
+         and enrollment.status in ('active', 'paused') and enrollment.provisioning_status = 'provisioned'
        order by enrollment.created_at desc
        limit 1
     `;
     if (!enrollment) return NOT_APPLICABLE;
+    if (enrollment.status === 'paused')
+      throw new ForbiddenException({
+        code: 'classroom_paused',
+        message: 'This classroom is paused. Contact the academy to resume lessons.',
+      });
     const lesson = await this.currentLesson(orgId, enrollment, now);
     if (!lesson) return NOT_APPLICABLE;
     const account = await this.prisma.familyBillingAccount.findFirst({

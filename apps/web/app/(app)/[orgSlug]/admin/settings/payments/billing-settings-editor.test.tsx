@@ -54,11 +54,16 @@ beforeEach(() => {
   post.mockReset().mockResolvedValue({ id: 'new' });
 });
 
-it('shows discounts and tax in effect and scheduled', async () => {
-  render(<BillingSettingsEditor orgId="org-a" />);
+it('shows current and scheduled discounts without unrelated settings', async () => {
+  const { rerender } = render(
+    <BillingSettingsEditor orgId="org-a" section="discounts" />,
+  );
   expect(await screen.findByText('Sibling discount (Rivera): 10%')).toBeInTheDocument();
   expect(screen.getByText('From 2027-01-01')).toBeInTheDocument();
+  expect(screen.queryByRole('form', { name: 'Tax' })).not.toBeInTheDocument();
+  rerender(<BillingSettingsEditor orgId="org-a" section="tax" />);
   expect(screen.getByText('GST 10%, included in prices')).toBeInTheDocument();
+  expect(screen.queryByRole('form', { name: 'Discounts' })).not.toBeInTheDocument();
   expect(get).toHaveBeenCalledWith('/billing/org-a/settings/overview', undefined, {
     cache: 'no-store',
   });
@@ -66,7 +71,9 @@ it('shows discounts and tax in effect and scheduled', async () => {
 
 it('publishes a family discount in basis points and a tax rate', async () => {
   const user = userEvent.setup();
-  render(<BillingSettingsEditor orgId="org-a" />);
+  const { rerender } = render(
+    <BillingSettingsEditor orgId="org-a" section="discounts" />,
+  );
   const discounts = within(await screen.findByRole('form', { name: 'Discounts' }));
   await user.type(discounts.getByLabelText('Amount'), '12.5');
   await user.type(discounts.getByLabelText('Shown to families as'), 'Sibling discount');
@@ -83,7 +90,8 @@ it('publishes a family discount in basis points and a tax rate', async () => {
     label: 'Sibling discount',
   });
 
-  const tax = within(screen.getByRole('form', { name: 'Tax' }));
+  rerender(<BillingSettingsEditor orgId="org-a" section="tax" />);
+  const tax = within(await screen.findByRole('form', { name: 'Tax' }));
   await user.clear(tax.getByLabelText('Tax name'));
   await user.type(tax.getByLabelText('Tax name'), 'GST');
   await user.type(tax.getByLabelText('Rate (%)'), '10');
@@ -104,7 +112,7 @@ it('publishes a family discount in basis points and a tax rate', async () => {
 it('reports a refused change', async () => {
   post.mockRejectedValueOnce(new Error('Billing permission required'));
   const user = userEvent.setup();
-  render(<BillingSettingsEditor orgId="org-a" />);
+  render(<BillingSettingsEditor orgId="org-a" section="receipts" />);
   const receipts = within(
     await screen.findByRole('form', { name: 'Receipts and branding' }),
   );

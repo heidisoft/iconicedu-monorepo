@@ -46,6 +46,8 @@ export type BillingNoticeVerbVM =
   | 'billing.payment_option.changed'
   | 'billing.classroom.changed'
   | 'billing.booking.payment_request'
+  | 'billing.booking.past_due_approved'
+  | 'billing.booking.past_due_declined'
   | 'billing.tutor_earnings.ready'
   | 'billing.coming_up'
   | 'billing.card.expiring';

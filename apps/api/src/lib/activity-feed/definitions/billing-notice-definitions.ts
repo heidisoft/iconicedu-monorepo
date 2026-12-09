@@ -198,6 +198,24 @@ export const BILLING_NOTICE_SPECS: Record<BillingNoticeVerbVM, BillingNoticeSpec
         : `Add ${amountOr(n, 'the starting credit')} to confirm it. We hold the time until ${n.dueDate ?? 'the date shown'}.`,
     action: 'Finish booking',
   },
+  'billing.booking.past_due_approved': {
+    mandatory: true,
+    tone: 'info',
+    importance: 'important',
+    headline: () => 'Pay-after booking approved',
+    summary: () =>
+      'Your original hold ended. Choose another time within 7 days of approval.',
+    action: 'Choose another time',
+  },
+  'billing.booking.past_due_declined': {
+    mandatory: true,
+    tone: 'warning',
+    importance: 'important',
+    headline: () => 'We could not confirm your pay-after booking',
+    summary: () =>
+      'Your account has a past-due balance, so the time was released. Pay what is due, or book with lesson credit, and then choose a time again.',
+    action: 'View billing',
+  },
   'billing.coming_up': {
     mandatory: false,
     tone: 'info',

@@ -23,7 +23,9 @@ import {
   MaxLength,
   Min,
   ValidateIf,
+  ValidateNested,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 import type {
   CoverUpAction,
   MarginReportGroup,
@@ -32,6 +34,7 @@ import type {
   ResolveCoverUpPayload,
   TutorPayoutMethod,
   TutorPayTiming,
+  VoidTutorPayoutPayload,
 } from '@iconicedu/shared-types';
 import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
@@ -79,6 +82,24 @@ class RecordPayoutDto implements RecordTutorPayoutPayload {
   @IsOptional() @IsString() @Length(1, 200) reference?: string;
   @IsOptional() @Matches(MONTH) periodMonth?: string;
   @IsOptional() @IsString() @MaxLength(1000) note?: string;
+}
+
+class PayoutReplacementDto implements Omit<RecordTutorPayoutPayload, 'tutorProfileId'> {
+  @Matches(/^[A-Z]{3}$/) currency!: string;
+  @IsInt() @Min(1) @Max(1_000_000_000) amountMinor!: number;
+  @Matches(DATE) paidOn!: string;
+  @IsIn(['bank_transfer', 'cash', 'cheque', 'payroll', 'other'])
+  method!: TutorPayoutMethod;
+  @IsOptional() @IsString() @Length(1, 200) reference?: string;
+  @IsOptional() @Matches(MONTH) periodMonth?: string;
+  @IsOptional() @IsString() @MaxLength(1000) note?: string;
+}
+
+class VoidPayoutDto extends ReasonDto implements VoidTutorPayoutPayload {
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => PayoutReplacementDto)
+  replacement?: PayoutReplacementDto;
 }
 
 class PayTimingOverrideDto extends ReasonDto implements PublishPayTimingOverridePayload {
@@ -169,6 +190,18 @@ export class StaffTutorEarningsController {
     @Body() body: RecordPayoutDto,
   ) {
     return this.earnings.recordPayout(req.user.id, orgId, body);
+  }
+
+  /** TASK-031: void a payout recorded in error, optionally with its correction. */
+  @Post('payouts/:payoutId/void')
+  @Header('Cache-Control', 'no-store')
+  voidPayout(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('payoutId', ParseUUIDPipe) payoutId: string,
+    @Body() body: VoidPayoutDto,
+  ) {
+    return this.earnings.voidPayout(req.user.id, orgId, payoutId, body);
   }
 
   @Get('cover-ups')

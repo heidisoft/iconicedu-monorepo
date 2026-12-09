@@ -56,6 +56,16 @@ export async function joinOrExplainPayment<T>(
   try {
     return await join();
   } catch (error) {
+    if (
+      error instanceof ApiHttpError &&
+      error.status === 403 &&
+      (error.body as { code?: string } | undefined)?.code === 'classroom_paused'
+    ) {
+      toast.error('This classroom is paused', {
+        description: 'Contact the academy to resume lessons.',
+      });
+      return null;
+    }
     const coverage = joinCoverageFromError(error);
     if (!coverage) throw error;
     showPaymentNeeded(coverage, orgSlug);

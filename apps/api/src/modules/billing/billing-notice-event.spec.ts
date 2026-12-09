@@ -42,6 +42,8 @@ describe('billing notices', () => {
       (verb) => getActivityEventDefinition(verb)!.notification?.mandatoryChannels?.length,
     ).sort();
     expect(mandatory).toEqual([
+      'billing.booking.past_due_approved',
+      'billing.booking.past_due_declined',
       'billing.booking.payment_request',
       'billing.classroom.changed',
       'billing.payment.due_today',
@@ -53,6 +55,25 @@ describe('billing notices', () => {
       'billing.statement.ready',
       'billing.top_up.issued',
     ]);
+  });
+
+  it('tells an approved family to choose another time after their hold ended', () => {
+    const item = render('billing.booking.past_due_approved', {
+      ...notice,
+      orgSlug: 'acme',
+      holdId: 'hold-1',
+    });
+    expect(item.headline.primary).toBe('Pay-after booking approved');
+    expect(item.summary).toContain('Choose another time within 7 days');
+  });
+
+  it('tells a declined family the time was released and links to billing', () => {
+    const item = render('billing.booking.past_due_declined', {
+      ...notice,
+      orgSlug: 'acme',
+    });
+    expect(item.headline.primary).toBe('We could not confirm your pay-after booking');
+    expect(item.summary).toContain('the time was released');
   });
 
   it('renders the amount, bill number and due date, linking to the family’s billing', () => {

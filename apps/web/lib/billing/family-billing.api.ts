@@ -5,6 +5,7 @@ import type {
   FamilyPaymentQuoteVM,
   FamilyPaymentSelection,
   FamilyRefundRequestVM,
+  FamilyStatementVM,
   MyBillingFamiliesVM,
 } from '@iconicedu/shared-types';
 
@@ -13,6 +14,7 @@ type ApiClient = {
   post<T>(path: string, body: unknown): Promise<T>;
   put<T>(path: string, body?: unknown): Promise<T>;
   delete<T>(path: string, body?: unknown): Promise<T>;
+  getBlob(path: string): Promise<Blob>;
 };
 
 const org = (orgId: string) => `/billing/${encodeURIComponent(orgId)}`;
@@ -71,6 +73,15 @@ export function familyBillingApi(api: ApiClient, orgId: string) {
       familyId: string,
       input: { currency: string; amountMinor: number; reason?: string },
     ) => api.post<FamilyRefundRequestVM>(`${family(familyId)}/refund-requests`, input),
+    /** REQ-011: the family statement for a closed month (YYYY-MM), and its PDF copy. */
+    statement: (familyId: string, currency: string, month: string) =>
+      api.get<FamilyStatementVM>(
+        `${family(familyId)}/statement?currency=${encodeURIComponent(currency)}&month=${encodeURIComponent(month)}`,
+      ),
+    statementPdf: (familyId: string, currency: string, month: string) =>
+      api.getBlob(
+        `${family(familyId)}/statement/pdf?currency=${encodeURIComponent(currency)}&month=${encodeURIComponent(month)}`,
+      ),
     /** Earlier payment-link payments and which payment paid each lesson (TASK-008, TASK-042). */
     creditHistory: (familyId: string, currency: string) =>
       api.get<FamilyCreditHistoryVM>(

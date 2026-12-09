@@ -189,7 +189,14 @@ export async function applyLessonEvaluation(
       };
 
       if (!target && !standing) return finish(current?.version ?? null, false);
-      if (target && standing?.inputsFingerprint === fingerprint)
+      // TASK-015: the fingerprint covers what the lesson costs, not who pays, so
+      // a billing-family change is compared separately. A new version moves the
+      // lesson (and any draft line) to the family in force on its date.
+      if (
+        target &&
+        standing?.inputsFingerprint === fingerprint &&
+        standing.billingFamilyId === enrollment.billingFamilyId
+      )
         return finish(standing.version, false);
 
       const account = await ensureBillingAccount(tx, {

@@ -55,7 +55,9 @@ export async function refreshDraftLessonLines(
     occurrenceKey: Date;
     charge: ChargeForDraft;
   },
-): Promise<Array<{ documentId: string; action: 'replaced' | 'removed' | 'voided' }>> {
+): Promise<
+  Array<{ documentId: string; action: 'replaced' | 'removed' | 'voided' | 'moved' }>
+> {
   const stale = await tx.$queryRaw<
     Array<{
       lineId: string;
@@ -65,10 +67,12 @@ export async function refreshDraftLessonLines(
       description: string;
       learnerProfileId: string | null;
       classroomId: string | null;
+      periodMonth: Date | null;
     }>
   >`
     select line.id as "lineId", document.id as "documentId",
            document.billing_account_id as "billingAccountId",
+           document.period_month as "periodMonth",
            document.generation_key as "generationKey", line.description,
            line.learner_profile_id as "learnerProfileId", line.classroom_id as "classroomId"
       from public.billing_document_lines line
@@ -84,21 +88,21 @@ export async function refreshDraftLessonLines(
   `;
   const results: Array<{
     documentId: string;
-    action: 'replaced' | 'removed' | 'voided';
+    action: 'replaced' | 'removed' | 'voided' | 'moved';
   }> = [];
+  const { charge } = input;
+  const billable =
+    charge.outcome === 'billable' &&
+    charge.paymentOption === 'pay_after' &&
+    charge.amountMinor > 0;
   for (const line of stale) {
     await tx.billingDocumentLine.delete({ where: { id: line.lineId } });
-    const { charge } = input;
-    const keep =
-      charge.outcome === 'billable' &&
-      charge.paymentOption === 'pay_after' &&
-      charge.amountMinor > 0 &&
-      charge.billingAccountId === line.billingAccountId;
-    if (keep)
-      await tx.billingDocumentLine.create({
+    const keep = billable && charge.billingAccountId === line.billingAccountId;
+    const lessonLine = (documentId: string) =>
+      tx.billingDocumentLine.create({
         data: {
           orgId: input.orgId,
-          documentId: line.documentId,
+          documentId,
           lineKind: 'lesson',
           enrollmentId: input.enrollmentId,
           learnerProfileId: line.learnerProfileId,
@@ -109,34 +113,66 @@ export async function refreshDraftLessonLines(
           amountMinor: BigInt(charge.amountMinor),
         },
       });
-    const amounts = await tx.billingDocumentLine.findMany({
-      where: { documentId: line.documentId },
-      select: { amountMinor: true },
-    });
-    const totals = draftTotalsOf(amounts.map((row) => Number(row.amountMinor)));
-    if (totals.action === 'void') {
-      await tx.billingDocument.update({
-        where: { id: line.documentId },
-        data: {
-          status: 'void',
-          voidedAt: new Date(),
-          voidReason: 'Every lesson on this draft changed',
-          generationKey: `${line.generationKey}#void:${line.documentId}`,
-        },
-      });
-      results.push({ documentId: line.documentId, action: 'voided' });
-      continue;
+    if (keep) await lessonLine(line.documentId);
+    results.push(await retotal(tx, line, keep ? 'replaced' : 'removed'));
+    // TASK-015: a billing-family change moves the lesson onto the new family's
+    // open draft for the same month, if it has one; otherwise its next bill
+    // picks the lesson up.
+    if (billable && !keep && line.periodMonth) {
+      const [target] = await tx.$queryRaw<Array<{ id: string; generationKey: string }>>`
+        select id, generation_key as "generationKey" from public.billing_documents
+         where org_id = ${input.orgId}::uuid
+           and billing_account_id = ${charge.billingAccountId}::uuid
+           and status = 'draft' and kind in ('lessons_bill', 'credit_note')
+           and period_month = ${line.periodMonth}::date
+         limit 1
+           for update
+      `;
+      if (target) {
+        await lessonLine(target.id);
+        results.push(
+          await retotal(
+            tx,
+            { documentId: target.id, generationKey: target.generationKey },
+            'moved',
+          ),
+        );
+      }
     }
-    await tx.billingDocument.update({
-      where: { id: line.documentId },
-      data: {
-        kind: totals.kind,
-        subtotalMinor: BigInt(totals.subtotalMinor),
-        creditAppliedMinor: 0n,
-        totalDueMinor: BigInt(totals.totalDueMinor),
-      },
-    });
-    results.push({ documentId: line.documentId, action: keep ? 'replaced' : 'removed' });
   }
   return results;
+}
+
+async function retotal<A extends 'replaced' | 'removed' | 'moved'>(
+  tx: Tx,
+  document: { documentId: string; generationKey: string },
+  action: A,
+): Promise<{ documentId: string; action: A | 'voided' }> {
+  const amounts = await tx.billingDocumentLine.findMany({
+    where: { documentId: document.documentId },
+    select: { amountMinor: true },
+  });
+  const totals = draftTotalsOf(amounts.map((row) => Number(row.amountMinor)));
+  if (totals.action === 'void') {
+    await tx.billingDocument.update({
+      where: { id: document.documentId },
+      data: {
+        status: 'void',
+        voidedAt: new Date(),
+        voidReason: 'Every lesson on this draft changed',
+        generationKey: `${document.generationKey}#void:${document.documentId}`,
+      },
+    });
+    return { documentId: document.documentId, action: 'voided' };
+  }
+  await tx.billingDocument.update({
+    where: { id: document.documentId },
+    data: {
+      kind: totals.kind,
+      subtotalMinor: BigInt(totals.subtotalMinor),
+      creditAppliedMinor: 0n,
+      totalDueMinor: BigInt(totals.totalDueMinor),
+    },
+  });
+  return { documentId: document.documentId, action };
 }

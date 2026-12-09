@@ -543,6 +543,24 @@ describe('BookingFlow', () => {
     expect(await screen.findByText('Booking confirmed')).toBeTruthy();
   });
 
+  it('searches replacement times for the original learner and subject after late settlement', async () => {
+    searchParams.value = new URLSearchParams('checkout=success&hold=hold-1');
+    const api = fakeApi({
+      getHold: vi.fn().mockResolvedValue(
+        creditHold({
+          status: 'expired',
+          replacementBooking: { learnerProfileId: 'maya', subjectId: 'algebra' },
+        }),
+      ),
+    });
+    render(<BookingFlow orgId="org-1" orgSlug="iconic" api={api} timezone="UTC" />);
+    expect(await screen.findByText(/payment was added as family credit/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Choose a time again' }));
+    expect(api.searchSlots).toHaveBeenCalledWith(
+      expect.objectContaining({ learnerProfileId: 'maya', subjectId: 'algebra' }),
+    );
+  });
+
   it('books a free trial as one lesson with nothing to pay', async () => {
     const trialHold = {
       ...payAfterHold,

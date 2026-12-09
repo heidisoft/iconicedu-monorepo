@@ -18,8 +18,10 @@ export const metadata: Metadata = {
 
 export default async function AdminBillingOperationsPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ orgSlug: string }>;
+  searchParams: Promise<{ section?: string | string[] }>;
 }) {
   const { orgSlug } = await params;
   const supabase = await createSupabaseServerClient();
@@ -35,13 +37,19 @@ export default async function AdminBillingOperationsPage({
     (await enableTutoringBooking.run({ identify: { orgId: org.id } }));
   if (!enabled) notFound();
 
+  const { section } = await searchParams;
   return (
     <AdminPageShell title="Billing operations">
       <AdminPageHeading
         title="Billing operations"
         description="Month-end review, bills and top-ups, refunds, payment exceptions, classroom activation and booking for families. Every action is recorded in the billing audit log."
       />
-      <BillingOperations orgId={org.id} />
+      {/* flag-exempt: Navigation for existing billing operations retains their existing gates. */}
+      <BillingOperations
+        orgId={org.id}
+        basePath={`/${orgSlug}/admin/billing`}
+        section={typeof section === 'string' ? section : undefined}
+      />
     </AdminPageShell>
   );
 }

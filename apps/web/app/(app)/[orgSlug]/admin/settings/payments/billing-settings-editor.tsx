@@ -15,6 +15,7 @@ import {
 } from '@iconicedu/ui-web';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
+import type { BillingSection } from './payment-settings-sections';
 
 /**
  * Staff billing settings (TASK-027): tenant billing rules, class offerings,
@@ -247,7 +248,13 @@ function Section({
   );
 }
 
-export function BillingSettingsEditor({ orgId }: { orgId: string }) {
+export function BillingSettingsEditor({
+  orgId,
+  section,
+}: {
+  orgId: string;
+  section: BillingSection;
+}) {
   const [load, setLoad] = React.useState<Load>({ kind: 'loading' });
   const base = `/billing/${encodeURIComponent(orgId)}`;
 
@@ -306,433 +313,451 @@ export function BillingSettingsEditor({ orgId }: { orgId: string }) {
 
   return (
     <div className="grid gap-6">
-      <Section
-        title="Billing settings"
-        description="Currency, billing timezone, notice, due and grace periods, and month-end review."
-        submitLabel="Publish billing settings"
-        today={data.today}
-        current={
-          <Rows
-            rows={data.settings}
-            empty="No billing settings yet. Booking stays closed until you publish them."
-            describe={(row) =>
-              `${row.currency}, ${row.billingTimezone}; notice ${row.noticeWindowDays} days, due ${row.dueWindowDays} days, grace ${row.gracePeriodDays} days, month end: ${row.monthEndReview === 'auto_send' ? 'send automatically' : 'staff review'}`
-            }
+      {section === 'billing' && (
+        <Section
+          title="Billing settings"
+          description="Currency, billing timezone, notice, due and grace periods, and month-end review."
+          submitLabel="Publish billing settings"
+          today={data.today}
+          current={
+            <Rows
+              rows={data.settings}
+              empty="No billing settings yet. Booking stays closed until you publish them."
+              describe={(row) =>
+                `${row.currency}, ${row.billingTimezone}; notice ${row.noticeWindowDays} days, due ${row.dueWindowDays} days, grace ${row.gracePeriodDays} days, month end: ${row.monthEndReview === 'auto_send' ? 'send automatically' : 'staff review'}`
+              }
+            />
+          }
+          onSubmit={(fields) =>
+            publish('/settings', {
+              ...dated(fields),
+              currency: text(fields, 'currency').toUpperCase(),
+              billingTimezone: text(fields, 'billingTimezone'),
+              noticeWindowDays: optionalInt(text(fields, 'noticeWindowDays')),
+              completionCutoffDays: optionalInt(text(fields, 'completionCutoffDays')),
+              dueWindowDays: optionalInt(text(fields, 'dueWindowDays')),
+              gracePeriodDays: optionalInt(text(fields, 'gracePeriodDays')),
+              refundTargetBusinessDays: optionalInt(
+                text(fields, 'refundTargetBusinessDays'),
+              ),
+              newClassNoticeDays: optionalInt(text(fields, 'newClassNoticeDays')),
+              monthEndReview: text(fields, 'monthEndReview'),
+            })
+          }
+        >
+          <Field
+            label="Currency"
+            name="currency"
+            defaultValue={currentSettings?.currency ?? 'USD'}
+            required
           />
-        }
-        onSubmit={(fields) =>
-          publish('/settings', {
-            ...dated(fields),
-            currency: text(fields, 'currency').toUpperCase(),
-            billingTimezone: text(fields, 'billingTimezone'),
-            noticeWindowDays: optionalInt(text(fields, 'noticeWindowDays')),
-            completionCutoffDays: optionalInt(text(fields, 'completionCutoffDays')),
-            dueWindowDays: optionalInt(text(fields, 'dueWindowDays')),
-            gracePeriodDays: optionalInt(text(fields, 'gracePeriodDays')),
-            refundTargetBusinessDays: optionalInt(
-              text(fields, 'refundTargetBusinessDays'),
-            ),
-            newClassNoticeDays: optionalInt(text(fields, 'newClassNoticeDays')),
-            monthEndReview: text(fields, 'monthEndReview'),
-          })
-        }
-      >
-        <Field
-          label="Currency"
-          name="currency"
-          defaultValue={currentSettings?.currency ?? 'USD'}
-          required
-        />
-        <Field
-          label="Billing timezone"
-          name="billingTimezone"
-          defaultValue={currentSettings?.billingTimezone ?? 'UTC'}
-          required
-        />
-        <Field
-          label="Price change notice (days)"
-          name="noticeWindowDays"
-          type="number"
-          defaultValue={currentSettings?.noticeWindowDays}
-        />
-        <Field
-          label="Completion cutoff (days)"
-          name="completionCutoffDays"
-          type="number"
-          defaultValue={currentSettings?.completionCutoffDays}
-        />
-        <Field
-          label="Due window (days)"
-          name="dueWindowDays"
-          type="number"
-          defaultValue={currentSettings?.dueWindowDays}
-        />
-        <Field
-          label="Grace period (days)"
-          name="gracePeriodDays"
-          type="number"
-          defaultValue={currentSettings?.gracePeriodDays}
-        />
-        <Field
-          label="Refund target (business days)"
-          name="refundTargetBusinessDays"
-          type="number"
-          defaultValue={currentSettings?.refundTargetBusinessDays}
-        />
-        <Field
-          label="New class notice (days)"
-          name="newClassNoticeDays"
-          type="number"
-          defaultValue={currentSettings?.newClassNoticeDays}
-        />
-        <Select
-          label="Month-end bills"
-          name="monthEndReview"
-          defaultValue={currentSettings?.monthEndReview ?? 'staff_review'}
-          options={[
-            { value: 'staff_review', label: 'Staff review before sending' },
-            { value: 'auto_send', label: 'Send automatically' },
-          ]}
-        />
-      </Section>
+          <Field
+            label="Billing timezone"
+            name="billingTimezone"
+            defaultValue={currentSettings?.billingTimezone ?? 'UTC'}
+            required
+          />
+          <Field
+            label="Price change notice (days)"
+            name="noticeWindowDays"
+            type="number"
+            defaultValue={currentSettings?.noticeWindowDays}
+          />
+          <Field
+            label="Completion cutoff (days)"
+            name="completionCutoffDays"
+            type="number"
+            defaultValue={currentSettings?.completionCutoffDays}
+          />
+          <Field
+            label="Due window (days)"
+            name="dueWindowDays"
+            type="number"
+            defaultValue={currentSettings?.dueWindowDays}
+          />
+          <Field
+            label="Grace period (days)"
+            name="gracePeriodDays"
+            type="number"
+            defaultValue={currentSettings?.gracePeriodDays}
+          />
+          <Field
+            label="Refund target (business days)"
+            name="refundTargetBusinessDays"
+            type="number"
+            defaultValue={currentSettings?.refundTargetBusinessDays}
+          />
+          <Field
+            label="New class notice (days)"
+            name="newClassNoticeDays"
+            type="number"
+            defaultValue={currentSettings?.newClassNoticeDays}
+          />
+          <Select
+            label="Month-end bills"
+            name="monthEndReview"
+            defaultValue={currentSettings?.monthEndReview ?? 'staff_review'}
+            options={[
+              { value: 'staff_review', label: 'Staff review before sending' },
+              { value: 'auto_send', label: 'Send automatically' },
+            ]}
+          />
+        </Section>
+      )}
 
-      <Section
-        title="Class offerings"
-        description="Lesson length, booking options and first purchases, for every subject or one subject."
-        submitLabel="Publish offering"
-        today={data.today}
-        current={
-          <Rows
-            rows={data.offerings}
-            empty="No class offerings yet."
-            describe={(row) =>
-              `${subjectName(row.subjectId) ?? 'All subjects'}: ${row.durationMinutes} min lessons, ${row.defaultPaymentOption === 'lesson_credit' ? 'lesson credit' : 'pay after'}, first purchase ${row.defaultFirstPurchase.split('_').join(' ')}${row.trialEnabled ? `, trial ${row.trialPriceMinor ? fromMinor(row.trialPriceMinor) : 'free'}` : ''}`
-            }
-          />
-        }
-        onSubmit={(fields) => {
-          const allowed = ([] as string[]).concat(
-            fields['allowedFirstPurchases[]'] ?? [],
-          );
-          const trialPrice = text(fields, 'trialPrice');
-          return publish('/settings/offerings', {
-            ...dated(fields),
-            subjectId: text(fields, 'subjectId') || undefined,
-            durationMinutes: Number(text(fields, 'durationMinutes')),
-            baseMinutes: Number(text(fields, 'baseMinutes')),
-            defaultPaymentOption: text(fields, 'defaultPaymentOption'),
-            allowedFirstPurchases: allowed,
-            defaultFirstPurchase: text(fields, 'defaultFirstPurchase'),
-            firstPurchaseLessonCount: allowed.includes('lesson_count')
-              ? optionalInt(text(fields, 'firstPurchaseLessonCount'))
-              : undefined,
-            meetingProvider: text(fields, 'meetingProvider'),
-            trialEnabled: text(fields, 'trialEnabled') === 'true',
-            trialPriceMinor:
-              text(fields, 'trialEnabled') === 'true' && trialPrice
-                ? toMinor(trialPrice)
+      {section === 'offerings' && (
+        <Section
+          title="Class offerings"
+          description="Lesson length, booking options and first purchases, for every subject or one subject."
+          submitLabel="Publish offering"
+          today={data.today}
+          current={
+            <Rows
+              rows={data.offerings}
+              empty="No class offerings yet."
+              describe={(row) =>
+                `${subjectName(row.subjectId) ?? 'All subjects'}: ${row.durationMinutes} min lessons, ${row.defaultPaymentOption === 'lesson_credit' ? 'lesson credit' : 'pay after'}, first purchase ${row.defaultFirstPurchase.split('_').join(' ')}${row.trialEnabled ? `, trial ${row.trialPriceMinor ? fromMinor(row.trialPriceMinor) : 'free'}` : ''}`
+              }
+            />
+          }
+          onSubmit={(fields) => {
+            const allowed = ([] as string[]).concat(
+              fields['allowedFirstPurchases[]'] ?? [],
+            );
+            const trialPrice = text(fields, 'trialPrice');
+            return publish('/settings/offerings', {
+              ...dated(fields),
+              subjectId: text(fields, 'subjectId') || undefined,
+              durationMinutes: Number(text(fields, 'durationMinutes')),
+              baseMinutes: Number(text(fields, 'baseMinutes')),
+              defaultPaymentOption: text(fields, 'defaultPaymentOption'),
+              allowedFirstPurchases: allowed,
+              defaultFirstPurchase: text(fields, 'defaultFirstPurchase'),
+              firstPurchaseLessonCount: allowed.includes('lesson_count')
+                ? optionalInt(text(fields, 'firstPurchaseLessonCount'))
                 : undefined,
-          });
-        }}
-      >
-        <Select
-          label="Subject"
-          name="subjectId"
-          options={[{ value: '', label: 'All subjects' }, ...subjectOptions]}
-        />
-        <Field
-          label="Lesson length (minutes)"
-          name="durationMinutes"
-          type="number"
-          defaultValue={60}
-          required
-        />
-        <Field
-          label="Rate is per (minutes)"
-          name="baseMinutes"
-          type="number"
-          defaultValue={60}
-          required
-        />
-        <Select
-          label="Default payment option"
-          name="defaultPaymentOption"
-          options={[
-            { value: 'lesson_credit', label: 'Lesson credit' },
-            { value: 'pay_after', label: 'Pay after lessons' },
-          ]}
-        />
-        <fieldset className="grid gap-1">
-          <legend className="text-sm font-medium">Allowed first purchases</legend>
+              meetingProvider: text(fields, 'meetingProvider'),
+              trialEnabled: text(fields, 'trialEnabled') === 'true',
+              trialPriceMinor:
+                text(fields, 'trialEnabled') === 'true' && trialPrice
+                  ? toMinor(trialPrice)
+                  : undefined,
+            });
+          }}
+        >
+          <Select
+            label="Subject"
+            name="subjectId"
+            options={[{ value: '', label: 'All subjects' }, ...subjectOptions]}
+          />
+          <Field
+            label="Lesson length (minutes)"
+            name="durationMinutes"
+            type="number"
+            defaultValue={60}
+            required
+          />
+          <Field
+            label="Rate is per (minutes)"
+            name="baseMinutes"
+            type="number"
+            defaultValue={60}
+            required
+          />
+          <Select
+            label="Default payment option"
+            name="defaultPaymentOption"
+            options={[
+              { value: 'lesson_credit', label: 'Lesson credit' },
+              { value: 'pay_after', label: 'Pay after lessons' },
+            ]}
+          />
+          <fieldset className="grid gap-1">
+            <legend className="text-sm font-medium">Allowed first purchases</legend>
+            <Check
+              label="First lesson"
+              name="allowedFirstPurchases[]"
+              value="first_lesson"
+              defaultChecked
+            />
+            <Check
+              label="Rest of month"
+              name="allowedFirstPurchases[]"
+              value="rest_of_month"
+              defaultChecked
+            />
+            <Check
+              label="This and next month"
+              name="allowedFirstPurchases[]"
+              value="this_and_next_month"
+            />
+            <Check
+              label="Set number of lessons"
+              name="allowedFirstPurchases[]"
+              value="lesson_count"
+            />
+          </fieldset>
+          <Select
+            label="Default first purchase"
+            name="defaultFirstPurchase"
+            options={[
+              { value: 'rest_of_month', label: 'Rest of month' },
+              { value: 'first_lesson', label: 'First lesson' },
+              { value: 'this_and_next_month', label: 'This and next month' },
+              { value: 'lesson_count', label: 'Set number of lessons' },
+            ]}
+          />
+          <Field
+            label="Lessons in the set number"
+            name="firstPurchaseLessonCount"
+            type="number"
+          />
+          <Select
+            label="Meeting provider"
+            name="meetingProvider"
+            options={[
+              { value: 'daily', label: 'Daily' },
+              { value: 'zoom', label: 'Zoom' },
+            ]}
+          />
+          <Check label="Offer a trial lesson" name="trialEnabled" />
+          <Field
+            label={`Trial price (${currency}, empty for free)`}
+            name="trialPrice"
+            type="number"
+            step="0.01"
+          />
+        </Section>
+      )}
+
+      {section === 'rates' && (
+        <Section
+          title="Rates and margins"
+          description="Subject default tutor rates, and the academy margin for the organization or one subject. Families pay tutor rate + margin − discounts, then tax."
+          submitLabel="Publish rate or margin"
+          today={data.today}
+          current={
+            <Rows
+              rows={data.pricingDefaults}
+              empty="No subject rates or margins yet."
+              describe={(row) =>
+                `${row.kind === 'organization_margin' ? 'Organization margin' : `${subjectName(row.subjectId)} ${row.kind === 'subject_rate' ? 'tutor rate' : 'margin'}`}: ${adjustment(row.marginUnit, row.amount)}`
+              }
+            />
+          }
+          onSubmit={(fields) => {
+            const kind = text(fields, 'kind');
+            const unit = kind === 'subject_rate' ? 'fixed' : text(fields, 'unit');
+            return publish('/pricing/defaults', {
+              ...dated(fields),
+              currency,
+              kind,
+              subjectId:
+                kind === 'organization_margin' ? undefined : text(fields, 'subjectId'),
+              marginUnit: kind === 'subject_rate' ? undefined : unit,
+              amount: amountOf(fields, unit),
+            });
+          }}
+        >
+          <Select
+            label="Setting"
+            name="kind"
+            options={[
+              { value: 'subject_rate', label: 'Subject tutor rate' },
+              { value: 'subject_margin', label: 'Subject margin' },
+              { value: 'organization_margin', label: 'Organization margin' },
+            ]}
+          />
+          <Select label="Subject" name="subjectId" options={subjectOptions} />
+          <Select
+            label="Margin unit"
+            name="unit"
+            options={[
+              { value: 'fixed', label: `Fixed (${currency})` },
+              { value: 'percentage', label: 'Percentage of tutor pay' },
+            ]}
+          />
+          <Field label="Amount" name="amount" type="number" step="0.01" required />
+        </Section>
+      )}
+
+      {section === 'rates' && (
+        <Section
+          title="Tutor rate bounds"
+          description="The lowest and highest rate tutors may set, and whether staff approve them."
+          submitLabel="Publish rate bounds"
+          today={data.today}
+          current={
+            <Rows
+              rows={data.rateBounds}
+              empty="No rate bounds yet."
+              describe={(row) =>
+                `${row.currency} ${fromMinor(row.minimum)}–${fromMinor(row.maximum)}; tutors ${row.allowTutorSubmission ? 'may' : 'may not'} set rates${row.requireStaffApproval ? ', staff approve' : ''}`
+              }
+            />
+          }
+          onSubmit={(fields) =>
+            publish('/pricing/rate-bounds', {
+              ...dated(fields),
+              currency,
+              minimum: toMinor(text(fields, 'minimum')),
+              maximum: toMinor(text(fields, 'maximum')),
+              allowTutorSubmission: text(fields, 'allowTutorSubmission') === 'true',
+              requireStaffApproval: text(fields, 'requireStaffApproval') === 'true',
+            })
+          }
+        >
+          <Field label="Minimum rate" name="minimum" type="number" step="0.01" required />
+          <Field label="Maximum rate" name="maximum" type="number" step="0.01" required />
+          <Check label="Tutors may set their own rate" name="allowTutorSubmission" />
           <Check
-            label="First lesson"
-            name="allowedFirstPurchases[]"
-            value="first_lesson"
+            label="Staff approve tutor rates"
+            name="requireStaffApproval"
             defaultChecked
           />
-          <Check
-            label="Rest of month"
-            name="allowedFirstPurchases[]"
-            value="rest_of_month"
-            defaultChecked
-          />
-          <Check
-            label="This and next month"
-            name="allowedFirstPurchases[]"
-            value="this_and_next_month"
-          />
-          <Check
-            label="Set number of lessons"
-            name="allowedFirstPurchases[]"
-            value="lesson_count"
-          />
-        </fieldset>
-        <Select
-          label="Default first purchase"
-          name="defaultFirstPurchase"
-          options={[
-            { value: 'rest_of_month', label: 'Rest of month' },
-            { value: 'first_lesson', label: 'First lesson' },
-            { value: 'this_and_next_month', label: 'This and next month' },
-            { value: 'lesson_count', label: 'Set number of lessons' },
-          ]}
-        />
-        <Field
-          label="Lessons in the set number"
-          name="firstPurchaseLessonCount"
-          type="number"
-        />
-        <Select
-          label="Meeting provider"
-          name="meetingProvider"
-          options={[
-            { value: 'daily', label: 'Daily' },
-            { value: 'zoom', label: 'Zoom' },
-          ]}
-        />
-        <Check label="Offer a trial lesson" name="trialEnabled" />
-        <Field
-          label={`Trial price (${currency}, empty for free)`}
-          name="trialPrice"
-          type="number"
-          step="0.01"
-        />
-      </Section>
+        </Section>
+      )}
 
-      <Section
-        title="Rates and margins"
-        description="Subject default tutor rates, and the academy margin for the organization or one subject. Families pay tutor rate + margin − discounts, then tax."
-        submitLabel="Publish rate or margin"
-        today={data.today}
-        current={
-          <Rows
-            rows={data.pricingDefaults}
-            empty="No subject rates or margins yet."
-            describe={(row) =>
-              `${row.kind === 'organization_margin' ? 'Organization margin' : `${subjectName(row.subjectId)} ${row.kind === 'subject_rate' ? 'tutor rate' : 'margin'}`}: ${adjustment(row.marginUnit, row.amount)}`
-            }
+      {section === 'discounts' && (
+        <Section
+          title="Discounts"
+          description="Come out of the academy margin and never reduce tutor pay. Apply to existing classrooms from the effective date. Enter 0 to end a discount."
+          submitLabel="Publish discount"
+          today={data.today}
+          current={
+            <Rows
+              rows={data.discounts}
+              empty="No discounts."
+              describe={(row) =>
+                `${row.label ?? 'Discount'} (${row.scope === 'organization' ? 'everyone' : row.scope === 'subject' ? subjectName(row.scopeId) : row.scope === 'family' ? familyName(row.scopeId) : `classroom ${row.scopeId}`}): ${row.amount === 0 ? 'ended' : adjustment(row.unit, row.amount)}`
+              }
+            />
+          }
+          onSubmit={(fields) => {
+            const scope = text(fields, 'scope');
+            const unit = text(fields, 'unit');
+            const scopeId =
+              scope === 'subject'
+                ? text(fields, 'subjectId')
+                : scope === 'family'
+                  ? text(fields, 'familyId')
+                  : scope === 'classroom'
+                    ? text(fields, 'classroomId')
+                    : undefined;
+            return publish('/pricing/discounts', {
+              ...dated(fields),
+              currency,
+              scope,
+              scopeId,
+              unit,
+              amount: amountOf(fields, unit),
+              label: text(fields, 'label') || undefined,
+            });
+          }}
+        >
+          <Select
+            label="Applies to"
+            name="scope"
+            options={[
+              { value: 'family', label: 'One family (sibling, scholarship)' },
+              { value: 'classroom', label: 'One classroom' },
+              { value: 'subject', label: 'One subject' },
+              { value: 'organization', label: 'Everyone' },
+            ]}
           />
-        }
-        onSubmit={(fields) => {
-          const kind = text(fields, 'kind');
-          const unit = kind === 'subject_rate' ? 'fixed' : text(fields, 'unit');
-          return publish('/pricing/defaults', {
-            ...dated(fields),
-            currency,
-            kind,
-            subjectId:
-              kind === 'organization_margin' ? undefined : text(fields, 'subjectId'),
-            marginUnit: kind === 'subject_rate' ? undefined : unit,
-            amount: amountOf(fields, unit),
-          });
-        }}
-      >
-        <Select
-          label="Setting"
-          name="kind"
-          options={[
-            { value: 'subject_rate', label: 'Subject tutor rate' },
-            { value: 'subject_margin', label: 'Subject margin' },
-            { value: 'organization_margin', label: 'Organization margin' },
-          ]}
-        />
-        <Select label="Subject" name="subjectId" options={subjectOptions} />
-        <Select
-          label="Margin unit"
-          name="unit"
-          options={[
-            { value: 'fixed', label: `Fixed (${currency})` },
-            { value: 'percentage', label: 'Percentage of tutor pay' },
-          ]}
-        />
-        <Field label="Amount" name="amount" type="number" step="0.01" required />
-      </Section>
+          <Select
+            label="Family"
+            name="familyId"
+            options={data.families.map((family) => ({
+              value: family.id,
+              label: family.name,
+            }))}
+          />
+          <Select label="Subject" name="subjectId" options={subjectOptions} />
+          <Field label="Classroom ID" name="classroomId" />
+          <Select
+            label="Discount type"
+            name="unit"
+            options={[
+              { value: 'percentage', label: 'Percentage of the lesson price' },
+              { value: 'fixed', label: `Fixed per lesson (${currency})` },
+            ]}
+          />
+          <Field label="Amount" name="amount" type="number" step="0.01" required />
+          <Field
+            label="Shown to families as"
+            name="label"
+            placeholder="Sibling discount"
+          />
+        </Section>
+      )}
 
-      <Section
-        title="Tutor rate bounds"
-        description="The lowest and highest rate tutors may set, and whether staff approve them."
-        submitLabel="Publish rate bounds"
-        today={data.today}
-        current={
-          <Rows
-            rows={data.rateBounds}
-            empty="No rate bounds yet."
-            describe={(row) =>
-              `${row.currency} ${fromMinor(row.minimum)}–${fromMinor(row.maximum)}; tutors ${row.allowTutorSubmission ? 'may' : 'may not'} set rates${row.requireStaffApproval ? ', staff approve' : ''}`
-            }
-          />
-        }
-        onSubmit={(fields) =>
-          publish('/pricing/rate-bounds', {
-            ...dated(fields),
-            currency,
-            minimum: toMinor(text(fields, 'minimum')),
-            maximum: toMinor(text(fields, 'maximum')),
-            allowTutorSubmission: text(fields, 'allowTutorSubmission') === 'true',
-            requireStaffApproval: text(fields, 'requireStaffApproval') === 'true',
-          })
-        }
-      >
-        <Field label="Minimum rate" name="minimum" type="number" step="0.01" required />
-        <Field label="Maximum rate" name="maximum" type="number" step="0.01" required />
-        <Check label="Tutors may set their own rate" name="allowTutorSubmission" />
-        <Check
-          label="Staff approve tutor rates"
-          name="requireStaffApproval"
-          defaultChecked
-        />
-      </Section>
+      {section === 'tax' && (
+        <Section
+          title="Tax"
+          description="Worked out per lesson and rounded to the nearest cent. Inclusive prices already contain the tax; otherwise tax is added on top. A 0% rate means no tax."
+          submitLabel="Publish tax rate"
+          today={data.today}
+          current={
+            <Rows
+              rows={data.taxRates}
+              empty="No tax."
+              describe={(row) =>
+                row.basisPoints === 0
+                  ? 'No tax'
+                  : `${row.label} ${percentLabel(row.basisPoints)}, ${row.inclusive ? 'included in prices' : 'added to prices'}`
+              }
+            />
+          }
+          onSubmit={(fields) =>
+            publish('/pricing/tax', {
+              ...dated(fields),
+              currency,
+              basisPoints: toBasisPoints(text(fields, 'rate')),
+              inclusive: text(fields, 'inclusive') === 'true',
+              label: text(fields, 'label'),
+            })
+          }
+        >
+          <Field label="Tax name" name="label" defaultValue="Tax" required />
+          <Field label="Rate (%)" name="rate" type="number" step="0.01" required />
+          <Check label="Prices include tax" name="inclusive" />
+        </Section>
+      )}
 
-      <Section
-        title="Discounts"
-        description="Come out of the academy margin and never reduce tutor pay. Apply to existing classrooms from the effective date. Enter 0 to end a discount."
-        submitLabel="Publish discount"
-        today={data.today}
-        current={
-          <Rows
-            rows={data.discounts}
-            empty="No discounts."
-            describe={(row) =>
-              `${row.label ?? 'Discount'} (${row.scope === 'organization' ? 'everyone' : row.scope === 'subject' ? subjectName(row.scopeId) : row.scope === 'family' ? familyName(row.scopeId) : `classroom ${row.scopeId}`}): ${row.amount === 0 ? 'ended' : adjustment(row.unit, row.amount)}`
-            }
-          />
-        }
-        onSubmit={(fields) => {
-          const scope = text(fields, 'scope');
-          const unit = text(fields, 'unit');
-          const scopeId =
-            scope === 'subject'
-              ? text(fields, 'subjectId')
-              : scope === 'family'
-                ? text(fields, 'familyId')
-                : scope === 'classroom'
-                  ? text(fields, 'classroomId')
-                  : undefined;
-          return publish('/pricing/discounts', {
-            ...dated(fields),
-            currency,
-            scope,
-            scopeId,
-            unit,
-            amount: amountOf(fields, unit),
-            label: text(fields, 'label') || undefined,
-          });
-        }}
-      >
-        <Select
-          label="Applies to"
-          name="scope"
-          options={[
-            { value: 'family', label: 'One family (sibling, scholarship)' },
-            { value: 'classroom', label: 'One classroom' },
-            { value: 'subject', label: 'One subject' },
-            { value: 'organization', label: 'Everyone' },
-          ]}
-        />
-        <Select
-          label="Family"
-          name="familyId"
-          options={data.families.map((family) => ({
-            value: family.id,
-            label: family.name,
-          }))}
-        />
-        <Select label="Subject" name="subjectId" options={subjectOptions} />
-        <Field label="Classroom ID" name="classroomId" />
-        <Select
-          label="Discount type"
-          name="unit"
-          options={[
-            { value: 'percentage', label: 'Percentage of the lesson price' },
-            { value: 'fixed', label: `Fixed per lesson (${currency})` },
-          ]}
-        />
-        <Field label="Amount" name="amount" type="number" step="0.01" required />
-        <Field label="Shown to families as" name="label" placeholder="Sibling discount" />
-      </Section>
-
-      <Section
-        title="Tax"
-        description="Worked out per lesson and rounded to the nearest cent. Inclusive prices already contain the tax; otherwise tax is added on top. A 0% rate means no tax."
-        submitLabel="Publish tax rate"
-        today={data.today}
-        current={
-          <Rows
-            rows={data.taxRates}
-            empty="No tax."
-            describe={(row) =>
-              row.basisPoints === 0
-                ? 'No tax'
-                : `${row.label} ${percentLabel(row.basisPoints)}, ${row.inclusive ? 'included in prices' : 'added to prices'}`
-            }
-          />
-        }
-        onSubmit={(fields) =>
-          publish('/pricing/tax', {
-            ...dated(fields),
-            currency,
-            basisPoints: toBasisPoints(text(fields, 'rate')),
-            inclusive: text(fields, 'inclusive') === 'true',
-            label: text(fields, 'label'),
-          })
-        }
-      >
-        <Field label="Tax name" name="label" defaultValue="Tax" required />
-        <Field label="Rate (%)" name="rate" type="number" step="0.01" required />
-        <Check label="Prices include tax" name="inclusive" />
-      </Section>
-
-      <Section
-        title="Receipts and branding"
-        description="The legal name, address, tax ID, support contact and logo on top-ups, bills and receipts. Issued documents keep the details of their issue date."
-        submitLabel="Publish receipt details"
-        today={data.today}
-        current={
-          <Rows
-            rows={data.receiptIdentities}
-            empty="No receipt details yet. Documents show the organization name only."
-            describe={(row) =>
-              `${row.legalName}, ${row.supportEmail}${row.taxId ? `, tax ID ${row.taxId}` : ''}`
-            }
-          />
-        }
-        onSubmit={(fields) =>
-          publish('/settings/receipt-identity', {
-            ...dated(fields),
-            legalName: text(fields, 'legalName'),
-            address: text(fields, 'address'),
-            taxId: text(fields, 'taxId') || undefined,
-            supportEmail: text(fields, 'supportEmail'),
-            logoUrl: text(fields, 'logoUrl') || undefined,
-          })
-        }
-      >
-        <Field label="Legal name" name="legalName" required />
-        <Field label="Address" name="address" required />
-        <Field label="Tax ID" name="taxId" />
-        <Field label="Support email" name="supportEmail" type="email" required />
-        <Field label="Logo URL (https)" name="logoUrl" type="url" />
-      </Section>
+      {section === 'receipts' && (
+        <Section
+          title="Receipts and branding"
+          description="The legal name, address, tax ID, support contact and logo on top-ups, bills and receipts. Issued documents keep the details of their issue date."
+          submitLabel="Publish receipt details"
+          today={data.today}
+          current={
+            <Rows
+              rows={data.receiptIdentities}
+              empty="No receipt details yet. Documents show the organization name only."
+              describe={(row) =>
+                `${row.legalName}, ${row.supportEmail}${row.taxId ? `, tax ID ${row.taxId}` : ''}`
+              }
+            />
+          }
+          onSubmit={(fields) =>
+            publish('/settings/receipt-identity', {
+              ...dated(fields),
+              legalName: text(fields, 'legalName'),
+              address: text(fields, 'address'),
+              taxId: text(fields, 'taxId') || undefined,
+              supportEmail: text(fields, 'supportEmail'),
+              logoUrl: text(fields, 'logoUrl') || undefined,
+            })
+          }
+        >
+          <Field label="Legal name" name="legalName" required />
+          <Field label="Address" name="address" required />
+          <Field label="Tax ID" name="taxId" />
+          <Field label="Support email" name="supportEmail" type="email" required />
+          <Field label="Logo URL (https)" name="logoUrl" type="url" />
+        </Section>
+      )}
     </div>
   );
 }
