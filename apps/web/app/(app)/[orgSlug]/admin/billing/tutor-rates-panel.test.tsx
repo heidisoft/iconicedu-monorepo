@@ -15,6 +15,8 @@ it('approves a pending tutor rate with a reason and reloads the list', async () 
     subject: 'Math',
     tutorProfileId: 'tutor-1',
     tutorDisplayName: 'Sam Tutor',
+    classroomId: null,
+    classroom: null,
     currency: 'USD',
     effectiveFrom: '2027-01-01',
     amountMinor: 4500,
@@ -34,4 +36,29 @@ it('approves a pending tutor rate with a reason and reloads the list', async () 
   await waitFor(() => expect(api.approve).toHaveBeenCalledWith('rate-1', 'Within band'));
   expect(await screen.findByText(/Approved Sam Tutor's rate/)).toBeInTheDocument();
   expect(await screen.findByText('No tutor rates are waiting.')).toBeInTheDocument();
+});
+
+it('names the classroom on a classroom rate', async () => {
+  const api = {
+    listPending: vi.fn().mockResolvedValue([
+      {
+        id: 'rate-2',
+        subjectId: null,
+        subject: null,
+        tutorProfileId: 'tutor-1',
+        tutorDisplayName: 'Sam Tutor',
+        classroomId: 'class-a',
+        classroom: 'Maya — Algebra',
+        currency: 'USD',
+        effectiveFrom: '2027-01-01',
+        amountMinor: 5500,
+        createdAt: '2026-12-06T10:00:00.000Z',
+      },
+    ]),
+    approve: vi.fn(),
+  };
+  render(<TutorRatesPanel orgId="org-1" api={api} />);
+  expect(
+    await screen.findByText('Sam Tutor: Maya — Algebra (classroom rate)'),
+  ).toBeInTheDocument();
 });

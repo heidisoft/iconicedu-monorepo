@@ -138,6 +138,70 @@ describe('BookingCheckoutService', () => {
 
   afterAll(() => delete process.env.WEB_URL);
 
+  it('shows the held quote’s discounts and tax on the payment page (ADR-009)', async () => {
+    const start = '2027-01-05T17:00:00.000Z';
+    prisma.bookingHold.findUniqueOrThrow.mockResolvedValue({
+      id: 'hold-1',
+      status: 'held',
+      expiresAt: minutes(20),
+      billingFamilyId: 'family-1',
+      currency: 'USD',
+      paymentOption: 'lesson_credit',
+      quoteVersion: 'q1',
+      firstPurchase: 'first_lesson',
+      quote: {
+        lessons: [{ startAt: start, endAt: start, priceMinor: 4500, taxMinor: 409 }],
+        firstPurchaseOptions: [
+          {
+            option: 'first_lesson',
+            coveredLessonStarts: [start],
+            availableCreditAppliedMinor: 0,
+          },
+        ],
+        pricing: [
+          {
+            startAt: start,
+            billingDate: '2027-01-05',
+            pricingVersion: 'v1',
+            snapshot: {
+              discountMinor: 500,
+              discounts: [
+                {
+                  settingId: 's1',
+                  scope: 'family',
+                  label: 'Sibling',
+                  discountMinor: 500,
+                },
+              ],
+              taxMinor: 409,
+              taxLabel: 'GST',
+            },
+          },
+        ],
+      },
+    });
+    repository.prepareBookingCheckout.mockResolvedValue({
+      id: 'attempt-1',
+      stripeSessionId: null,
+    });
+    gateway.createBookingCheckoutSession.mockResolvedValue({
+      id: 'cs_1',
+      url: 'https://x',
+    });
+
+    await service().start('user-1', 'org-1', 'hold-1', input);
+
+    expect(gateway.createBookingCheckoutSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        breakdown: {
+          discounts: [{ label: 'Sibling', amountMinor: 500 }],
+          taxMinor: 409,
+          taxLabel: 'GST',
+        },
+      }),
+    );
+  });
+
   it('opens one Stripe payment for the held quote and records its session', async () => {
     repository.prepareBookingCheckout.mockResolvedValue({
       id: 'attempt-1',

@@ -31,6 +31,12 @@ export interface QuoteInput {
     subjectRates: readonly EffectiveSetting<number>[];
     tutorRates: readonly TutorRate[];
     classroomRates: readonly EffectiveSetting<number>[];
+    /**
+     * The lesson tutor's own approved rates for this classroom. They compete
+     * with staff classroom rates: the one effective most recently wins, and
+     * a staff rate wins a tie.
+     */
+    tutorClassroomRates?: readonly TutorRate[];
     organizationMargins: readonly EffectiveSetting<LessonPriceInput['margin']>[];
     subjectMargins: readonly EffectiveSetting<LessonPriceInput['margin']>[];
     classroomMargins: readonly EffectiveSetting<LessonPriceInput['margin']>[];
@@ -172,7 +178,13 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
     ),
     lessonDate,
   );
-  const classroomRate = effectiveAt(curriculum.classroomRates, lessonDate);
+  const classroomRate = effectiveAt(
+    [
+      ...curriculum.classroomRates,
+      ...(curriculum.tutorClassroomRates ?? []).filter((rate) => rate.approvedAt),
+    ],
+    lessonDate,
+  );
   const subjectMargin = effectiveAt(curriculum.subjectMargins, lessonDate);
   const classroomMargin = effectiveAt(curriculum.classroomMargins, lessonDate);
   const settings = resolveLessonPricing({

@@ -1,4 +1,90 @@
 import Stripe from 'stripe';
+import {
+  STRIPE_TAX_REFERENCE_MINOR,
+  type StripeTaxCalculationResult,
+} from './stripe-tax-rate';
+
+/**
+ * How a charge was priced, shown to the family on Stripe's payment page and
+ * receipt and kept on the payment in the Dashboard (ADR-009). Discounts and
+ * tax are decided by the API; Stripe only displays them.
+ */
+export interface StripePriceBreakdown {
+  /** Discounts applied, by label, in minor units. */
+  discounts: Array<{ label: string; amountMinor: number }>;
+  /** Tax included in the amount charged. */
+  taxMinor: number;
+  taxLabel: string | null;
+  /** Family credit already on hand that reduced this charge. */
+  creditAppliedMinor?: number;
+}
+
+/** The organization's Stripe Tax settings that a rate calculation needs (ADR-009). */
+export interface StripeTaxSettings {
+  /** 'active' once Stripe Tax can calculate; 'pending' while settings are missing. */
+  status: string;
+  headOffice: {
+    country: string;
+    line1: string | null;
+    line2: string | null;
+    city: string | null;
+    state: string | null;
+    postalCode: string | null;
+  } | null;
+}
+
+function money(currency: string, minor: number) {
+  return `${currency.toUpperCase()} ${(minor / 100).toFixed(2)}`;
+}
+
+/**
+ * One line describing a breakdown, such as "Includes Sibling discount −USD 5.00
+ * · GST USD 9.00". Null when there is nothing to show. Stripe caps a product
+ * description, so very long lists are cut.
+ */
+export function describePriceBreakdown(
+  currency: string,
+  breakdown: StripePriceBreakdown | undefined,
+): string | null {
+  if (!breakdown) return null;
+  const parts = [
+    ...breakdown.discounts
+      .filter((item) => item.amountMinor > 0)
+      .map((item) => `${item.label} −${money(currency, item.amountMinor)}`),
+    ...(breakdown.taxMinor > 0
+      ? [`${breakdown.taxLabel ?? 'Tax'} ${money(currency, breakdown.taxMinor)}`]
+      : []),
+    ...(breakdown.creditAppliedMinor
+      ? [`Credit applied −${money(currency, breakdown.creditAppliedMinor)}`]
+      : []),
+  ];
+  if (!parts.length) return null;
+  const text = `Includes ${parts.join(' · ')}`;
+  return text.length > 500 ? `${text.slice(0, 499)}…` : text;
+}
+
+/** Breakdown totals as Stripe metadata, so the Dashboard and exports carry them. */
+export function priceBreakdownMetadata(
+  breakdown: StripePriceBreakdown | undefined,
+): Record<string, string> {
+  if (!breakdown) return {};
+  const discountMinor = breakdown.discounts.reduce(
+    (total, item) => total + item.amountMinor,
+    0,
+  );
+  return {
+    ...(discountMinor > 0 ? { discount_minor: String(discountMinor) } : {}),
+    ...(breakdown.taxMinor > 0
+      ? {
+          tax_minor: String(breakdown.taxMinor),
+          tax_label: (breakdown.taxLabel ?? 'Tax').slice(0, 450),
+        }
+      : {}),
+    ...(breakdown.creditAppliedMinor
+      ? { credit_applied_minor: String(breakdown.creditAppliedMinor) }
+      : {}),
+  };
+}
 
 export interface BookingCheckoutSessionInput {
   attemptId: string;
@@ -12,6 +98,8 @@ export interface BookingCheckoutSessionInput {
   expiresAt: Date;
   /** Platform application fee on this direct charge (CON-005); omitted or 0 for none. */
   applicationFeeMinor?: number;
+  /** Discounts and tax shown on the payment page (ADR-009). */
+  breakdown?: StripePriceBreakdown;
 }
 
 /** What the platform needs to know about an organization's connected account. */
@@ -142,6 +230,35 @@ export interface FamilyCheckoutInput {
   successUrl: string;
   cancelUrl: string;
   applicationFeeMinor?: number;
+  /**
+   * One payment-page line per bill or lesson paid (ADR-009). Used only when the
+   * lines add up to `amountMinor` exactly; otherwise one line shows the total.
+   */
+  lines?: Array<{ name: string; amountMinor: number }>;
+}
+
+/** Checkout line items for a family payment: the itemized lines when they add up, else one. */
+export function familyCheckoutLines(input: FamilyCheckoutInput) {
+  const currency = input.currency.toLowerCase();
+  const lines = input.lines ?? [];
+  const itemized =
+    lines.length > 1 &&
+    lines.length <= 100 &&
+    lines.every(
+      (line) => Number.isSafeInteger(line.amountMinor) && line.amountMinor > 0,
+    ) &&
+    lines.reduce((total, line) => total + line.amountMinor, 0) === input.amountMinor;
+  const source = itemized
+    ? lines
+    : [{ name: input.description, amountMinor: input.amountMinor }];
+  return source.map((line) => ({
+    quantity: 1,
+    price_data: {
+      currency,
+      unit_amount: line.amountMinor,
+      product_data: { name: line.name.slice(0, 250) },
+    },
+  }));
 }
 
 export interface SavedCard {
@@ -318,6 +435,19 @@ export interface StripeConnectGateway {
   oauthAuthorizeUrl(input: { state: string; redirectUri: string }): string;
   exchangeOAuthCode(code: string): Promise<{ accountId: string }>;
   retrieveAccount(accountId: string): Promise<StripeConnectAccount>;
+  /** The organization's Stripe Tax status and head office (ADR-009). */
+  readTaxSettings?(accountId: string): Promise<StripeTaxSettings>;
+  /**
+   * One Stripe Tax calculation of a reference amount sold at the head office,
+   * on the organization's account, so its registrations and default tax code
+   * apply (ADR-009).
+   */
+  calculateReferenceTax?(input: {
+    accountId: string;
+    currency: string;
+    inclusive: boolean;
+    address: NonNullable<StripeTaxSettings['headOffice']>;
+  }): Promise<StripeTaxCalculationResult>;
   createBookingCheckoutSession(
     input: BookingCheckoutSessionInput,
   ): Promise<{ id: string; url: string }>;
@@ -464,6 +594,10 @@ export function toStripeConnectAccount(account: Stripe.Account): StripeConnectAc
   };
 }
 
+function productData(name: string, description: string | null) {
+  return description ? { name, description } : { name };
+}
+
 /** Events whose `data.object` is the connected account itself. */
 const ACCOUNT_EVENTS = new Set(['account.updated']);
 
@@ -535,6 +669,77 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
     return toStripeConnectAccount(await this.stripe.accounts.retrieve(accountId));
   }
 
+  async readTaxSettings(accountId: string): Promise<StripeTaxSettings> {
+    const settings = await this.stripe.tax.settings.retrieve(
+      {},
+      { stripeAccount: accountId },
+    );
+    const address = settings.head_office?.address;
+    return {
+      status: settings.status,
+      headOffice: address?.country
+        ? {
+            country: address.country,
+            line1: address.line1 ?? null,
+            line2: address.line2 ?? null,
+            city: address.city ?? null,
+            state: address.state ?? null,
+            postalCode: address.postal_code ?? null,
+          }
+        : null,
+    };
+  }
+
+  async calculateReferenceTax(input: {
+    accountId: string;
+    currency: string;
+    inclusive: boolean;
+    address: NonNullable<StripeTaxSettings['headOffice']>;
+  }): Promise<StripeTaxCalculationResult> {
+    const calculation = await this.stripe.tax.calculations.create(
+      {
+        currency: input.currency.toLowerCase(),
+        line_items: [
+          {
+            amount: STRIPE_TAX_REFERENCE_MINOR,
+            reference: 'tutoring-lesson-rate',
+            tax_behavior: input.inclusive ? 'inclusive' : 'exclusive',
+          },
+        ],
+        // Tutoring is sold from the academy, so the rate is read at its head
+        // office. Families elsewhere are a known gap (ADR-009).
+        customer_details: {
+          address: {
+            country: input.address.country,
+            line1: input.address.line1,
+            line2: input.address.line2,
+            city: input.address.city,
+            state: input.address.state,
+            postal_code: input.address.postalCode,
+          },
+          address_source: 'billing',
+        },
+        expand: ['line_items.data.tax_breakdown'],
+      },
+      { stripeAccount: input.accountId },
+    );
+    if (!calculation.id) throw new Error('Stripe returned no tax calculation');
+    const taxNames = (calculation.line_items?.data ?? []).flatMap((line) =>
+      (line.tax_breakdown ?? [])
+        .filter((part) => part.amount > 0)
+        .map((part) => part.tax_rate_details?.display_name ?? ''),
+    );
+    return {
+      calculationId: calculation.id,
+      amountMinor: STRIPE_TAX_REFERENCE_MINOR,
+      inclusive: input.inclusive,
+      taxMinor: input.inclusive
+        ? calculation.tax_amount_inclusive
+        : calculation.tax_amount_exclusive,
+      taxNames,
+    };
+  }
+
   async createBookingCheckoutSession(input: BookingCheckoutSessionInput) {
     const expiresAt = Math.floor(input.expiresAt.getTime() / 1000);
     const now = Math.floor(Date.now() / 1000);
@@ -566,14 +771,20 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
         success_url: input.successUrl,
         cancel_url: input.cancelUrl,
         client_reference_id: input.attemptId,
-        metadata: { booking_checkout_attempt_id: input.attemptId },
+        metadata: {
+          booking_checkout_attempt_id: input.attemptId,
+          ...priceBreakdownMetadata(input.breakdown),
+        },
         line_items: [
           {
             quantity: 1,
             price_data: {
               currency: input.currency.toLowerCase(),
               unit_amount: input.amountMinor,
-              product_data: { name: 'Tutoring lesson credit' },
+              product_data: productData(
+                'Tutoring lesson credit',
+                describePriceBreakdown(input.currency, input.breakdown),
+              ),
             },
           },
         ],
@@ -786,16 +997,7 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
         cancel_url: input.cancelUrl,
         client_reference_id: input.paymentId,
         metadata: { family_payment_id: input.paymentId },
-        line_items: [
-          {
-            quantity: 1,
-            price_data: {
-              currency: input.currency.toLowerCase(),
-              unit_amount: input.amountMinor,
-              product_data: { name: input.description },
-            },
-          },
-        ],
+        line_items: familyCheckoutLines(input),
       },
       {
         stripeAccount: input.accountId,

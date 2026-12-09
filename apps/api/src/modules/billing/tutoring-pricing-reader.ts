@@ -87,6 +87,17 @@ export async function readEffectiveLessonQuotes(
       ...lockedAt,
     });
   }
+  if (request.classroomId && request.qualifiedTutorProfileId) {
+    // The tutor's own rate for this classroom counts only while they teach it,
+    // once approved, and changes existing classrooms like a staff override.
+    scopes.push({
+      kind: 'tutor_classroom_rate',
+      classroomId: request.classroomId,
+      tutorProfileId: request.qualifiedTutorProfileId,
+      approvedAt: { lte: request.classroomSettingsAsOf ?? request.quotedAt },
+      ...adjustedAt,
+    });
+  }
   if (request.classroomId) {
     scopes.push({
       kind: { in: ['classroom_rate', 'classroom_margin', 'classroom_discount'] },
@@ -191,6 +202,7 @@ export async function readEffectiveLessonQuotes(
     subjectRates: rates('subject_rate'),
     tutorRates: rates('tutor_rate'),
     classroomRates: rates('classroom_rate'),
+    tutorClassroomRates: rates('tutor_classroom_rate'),
     organizationMargins: margins('organization_margin'),
     subjectMargins: margins('subject_margin'),
     classroomMargins: margins('classroom_margin'),

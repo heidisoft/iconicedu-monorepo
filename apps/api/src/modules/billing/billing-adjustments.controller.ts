@@ -25,6 +25,10 @@ import {
 import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 import {
+  StripeTaxRateService,
+  type StripeTaxSyncSubmission,
+} from './stripe-tax-rate.service';
+import {
   BillingAdjustmentsService,
   type DiscountSubmission,
   type ReceiptIdentitySubmission,
@@ -59,6 +63,11 @@ class PublishTaxRateDto extends EffectiveDto implements TaxRateSubmission {
   @IsString() @Length(1, 60) @Matches(/\S/) label!: string;
 }
 
+class SyncStripeTaxDto extends EffectiveDto implements StripeTaxSyncSubmission {
+  @Matches(/^[A-Z]{3}$/) currency!: string;
+  @IsBoolean() inclusive!: boolean;
+}
+
 class PublishReceiptIdentityDto
   extends EffectiveDto
   implements ReceiptIdentitySubmission
@@ -74,7 +83,10 @@ class PublishReceiptIdentityDto
 @Controller('billing/:orgId')
 @UseGuards(AuthGuard)
 export class BillingAdjustmentsController {
-  constructor(private readonly adjustments: BillingAdjustmentsService) {}
+  constructor(
+    private readonly adjustments: BillingAdjustmentsService,
+    private readonly stripeTax: StripeTaxRateService,
+  ) {}
 
   @Get('settings/overview')
   @Header('Cache-Control', 'no-store')
@@ -103,6 +115,17 @@ export class BillingAdjustmentsController {
     @Body() body: PublishTaxRateDto,
   ) {
     return this.adjustments.publishTaxRate(req.user.id, orgId, body);
+  }
+
+  /** ADR-009: publishes the tax rate Stripe Tax calculates for the organization. */
+  @Post('pricing/tax/stripe-sync')
+  @Header('Cache-Control', 'no-store')
+  syncStripeTax(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Body() body: SyncStripeTaxDto,
+  ) {
+    return this.stripeTax.sync(req.user.id, orgId, body);
   }
 
   @Post('settings/receipt-identity')

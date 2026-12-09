@@ -3,10 +3,12 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type {
   PendingTutorRateVM,
+  TutorClassroomRateVM,
   TutorPricingWithBoundsVM,
   TutorSubjectRateVM,
 } from '@iconicedu/shared-types';
@@ -27,6 +29,65 @@ interface PricingAmountSubmission {
 interface TutorRateSubmission extends PricingAmountSubmission {
   subjectId: string;
   tutorProfileId: string;
+}
+
+export type TutorClassroomRateSubmission = PricingAmountSubmission;
+
+/** The classroom's tutor today: the latest tutor change in effect, else the enrolled tutor. */
+const CURRENT_TUTOR_SQL = Prisma.sql`coalesce((
+  select change.tutor_profile_id from public.tutoring_enrollment_changes change
+   where change.org_id = enrollment.org_id and change.enrollment_id = enrollment.id
+     and change.kind = 'tutor' and change.tutor_profile_id is not null
+     and change.effective_from <= current_date
+   order by change.effective_from desc, change.created_at desc
+   limit 1
+), enrollment.tutor_profile_id)`;
+
+/**
+ * The active one-to-one classrooms a tutor teaches now, with the learner and
+ * subject to show. A classroom in billing follows its enrollment (the latest
+ * tutor change in effect, else the enrolled tutor). A classroom not yet in
+ * billing (awaiting activation) follows its participants, as activation does,
+ * so a rate set before activation is used in its projection and after it.
+ */
+function taughtClassroomsSql(orgId: string, tutorProfileId: string) {
+  return Prisma.sql`
+    select space.id as classroom_id, space.org_id, space.title,
+           learner.display_name as learner_name, enrollment.subject_id, true as in_billing
+      from public.tutoring_enrollments enrollment
+      join public.learning_spaces space
+        on space.org_id = enrollment.org_id and space.id = enrollment.classroom_id
+      join public.profiles learner
+        on learner.org_id = enrollment.org_id and learner.id = enrollment.learner_profile_id
+     where enrollment.org_id = ${orgId}::uuid and enrollment.status = 'active'
+       and space.kind = 'one_on_one' and space.status = 'active'
+       and space.deleted_at is null and space.archived_at is null
+       and ${CURRENT_TUTOR_SQL} = ${tutorProfileId}::uuid
+    union all
+    select space.id, space.org_id, space.title,
+           (select string_agg(child.display_name, ', ' order by child.display_name)
+              from public.learning_space_participants member
+              join public.profiles child
+                on child.org_id = member.org_id and child.id = member.profile_id
+               and child.kind = 'child' and child.deleted_at is null
+             where member.org_id = space.org_id and member.learning_space_id = space.id
+               and member.deleted_at is null),
+           catalog.id, false
+      from public.learning_spaces space
+      join public.learning_space_participants me
+        on me.org_id = space.org_id and me.learning_space_id = space.id
+       and me.profile_id = ${tutorProfileId}::uuid and me.deleted_at is null
+      left join public.org_subject_catalog catalog
+        on catalog.org_id = space.org_id and catalog.deleted_at is null
+       and catalog.subject_key = ${subjectKeySql('space.subject')}
+     where space.org_id = ${orgId}::uuid
+       and space.kind = 'one_on_one' and space.status = 'active'
+       and space.deleted_at is null and space.archived_at is null
+       and not exists (
+         select 1 from public.tutoring_enrollments enrollment
+          where enrollment.org_id = space.org_id and enrollment.classroom_id = space.id
+       )
+  `;
 }
 
 export interface PricingDefaultSubmission extends PricingAmountSubmission {
@@ -69,11 +130,16 @@ export class BillingPricingService {
   async listPending(authUserId: string, orgId: string): Promise<PendingTutorRateVM[]> {
     await this.requireBillingStaff(authUserId, orgId);
     const rows = await this.prisma.tutoringPricingSetting.findMany({
-      where: { orgId, kind: 'tutor_rate', approvedAt: null },
+      where: {
+        orgId,
+        kind: { in: ['tutor_rate', 'tutor_classroom_rate'] },
+        approvedAt: null,
+      },
       select: {
         id: true,
         subjectId: true,
         tutorProfileId: true,
+        classroomId: true,
         currency: true,
         effectiveFrom: true,
         amount: true,
@@ -85,7 +151,7 @@ export class BillingPricingService {
     if (!rows.length) return [];
     // Names staff need to decide; both reads stay inside this tenant.
     const names = await this.prisma.$queryRaw<
-      Array<{ kind: 'subject' | 'tutor'; id: string; name: string }>
+      Array<{ kind: 'subject' | 'tutor' | 'classroom'; id: string; name: string }>
     >`
       select 'subject' as kind, id::text as id, subject as name
         from public.org_subject_catalog
@@ -96,8 +162,13 @@ export class BillingPricingService {
         from public.profiles
        where org_id = ${orgId}::uuid
          and id = any(${rows.flatMap((row) => (row.tutorProfileId ? [row.tutorProfileId] : []))}::uuid[])
+      union all
+      select 'classroom', id::text, title
+        from public.learning_spaces
+       where org_id = ${orgId}::uuid
+         and id = any(${rows.flatMap((row) => (row.classroomId ? [row.classroomId] : []))}::uuid[])
     `;
-    const nameOf = (kind: 'subject' | 'tutor', id: string | null) =>
+    const nameOf = (kind: 'subject' | 'tutor' | 'classroom', id: string | null) =>
       (id && names.find((name) => name.kind === kind && name.id === id)?.name) ?? null;
     return rows.map((row) => ({
       id: row.id,
@@ -105,6 +176,8 @@ export class BillingPricingService {
       subject: nameOf('subject', row.subjectId),
       tutorProfileId: row.tutorProfileId,
       tutorDisplayName: nameOf('tutor', row.tutorProfileId),
+      classroomId: row.classroomId ?? null,
+      classroom: nameOf('classroom', row.classroomId),
       currency: row.currency,
       effectiveFrom: row.effectiveFrom.toISOString().slice(0, 10),
       amountMinor: row.amount,
@@ -150,6 +223,34 @@ export class BillingPricingService {
     asOf: string,
   ): Promise<TutorPricingWithBoundsVM> {
     const tutor = await this.requireTutor(authUserId, orgId);
+    return this.readTutorPricing(orgId, tutor.id, requestedCurrency, asOf);
+  }
+
+  /** Billing staff: one tutor's subject and classroom rates, as the tutor sees them. */
+  async listTutorRates(
+    authUserId: string,
+    orgId: string,
+    tutorProfileId: string,
+    requestedCurrency: string | undefined,
+    asOf: string,
+  ): Promise<TutorPricingWithBoundsVM> {
+    await this.requireBillingStaff(authUserId, orgId);
+    const tutor = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      select profile_id as id from public.educator_profiles
+       where org_id = ${orgId}::uuid and profile_id = ${tutorProfileId}::uuid
+         and deleted_at is null
+    `;
+    if (!tutor.length) throw new NotFoundException('Tutor not found');
+    return this.readTutorPricing(orgId, tutorProfileId, requestedCurrency, asOf);
+  }
+
+  private async readTutorPricing(
+    orgId: string,
+    tutorProfileId: string,
+    requestedCurrency: string | undefined,
+    asOf: string,
+  ): Promise<TutorPricingWithBoundsVM> {
+    const tutor = { id: tutorProfileId };
     const date = requirePricingDate(asOf);
     const currency =
       requestedCurrency ??
@@ -218,10 +319,12 @@ export class BillingPricingService {
         )
       order by subject.sort_order, subject.subject, subject.id
     `;
+    const classrooms = await this.readOwnClassroomRates(orgId, tutor.id, currency, date);
     return {
       currency,
       asOf,
       subjects,
+      classrooms,
       bounds: bounds
         ? {
             effectiveFrom: bounds.effectiveFrom.toISOString().slice(0, 10),
@@ -232,6 +335,128 @@ export class BillingPricingService {
           }
         : null,
     };
+  }
+
+  /** The classrooms this tutor teaches now (see `taughtClassroomsSql`), with their own and the academy's rates there. */
+  private readOwnClassroomRates(
+    orgId: string,
+    tutorProfileId: string,
+    currency: string,
+    date: Date,
+  ) {
+    const rate = (where: Prisma.Sql, order: Prisma.Sql) => Prisma.sql`(
+      select jsonb_build_object('amountMinor', amount, 'effectiveFrom', to_char(effective_from, 'YYYY-MM-DD'))
+        from public.tutoring_pricing_settings
+       where org_id = space.org_id and classroom_id = space.classroom_id and currency = ${currency}
+         and ${where}
+       order by ${order} limit 1
+    )`;
+    const own = Prisma.sql`kind = 'tutor_classroom_rate' and tutor_profile_id = ${tutorProfileId}::uuid`;
+    return this.prisma.$queryRaw<TutorClassroomRateVM[]>`
+      select space.classroom_id as "classroomId", space.title as classroom,
+             space.learner_name as "learnerDisplayName", subject.subject,
+             space.subject_id as "subjectId", space.in_billing as "inBilling",
+             ${rate(
+               Prisma.sql`kind = 'classroom_rate' and effective_from <= ${date}::date`,
+               Prisma.sql`effective_from desc`,
+             )} as "academyRate",
+             ${rate(
+               Prisma.sql`${own} and approved_at <= now() and effective_from <= ${date}::date`,
+               Prisma.sql`effective_from desc`,
+             )} as "currentRate",
+             ${rate(
+               Prisma.sql`${own} and approved_at <= now() and effective_from > ${date}::date`,
+               Prisma.sql`effective_from asc`,
+             )} as "upcomingRate",
+             ${rate(Prisma.sql`${own} and approved_at is null`, Prisma.sql`effective_from asc`)} as "pendingRate"
+        from (${taughtClassroomsSql(orgId, tutorProfileId)}) space
+        left join public.org_subject_catalog subject
+          on subject.org_id = space.org_id and subject.id = space.subject_id
+       order by space.title, space.learner_name, space.classroom_id
+    `;
+  }
+
+  /**
+   * The signed-in tutor's own rate for one classroom they teach now. It follows
+   * the academy's rate bounds and approval rule like a subject rate, overrides
+   * their subject rate there, and cannot be backdated: once in effect it
+   * reprices that classroom's unbilled lessons from its date.
+   */
+  async submitClassroomRateAsTutor(
+    authUserId: string,
+    orgId: string,
+    classroomId: string,
+    input: TutorClassroomRateSubmission,
+  ) {
+    const tutor = await this.requireTutor(authUserId, orgId);
+    const effectiveFrom = requirePricingDate(input.effectiveFrom);
+    if (input.effectiveFrom < new Date().toISOString().slice(0, 10)) {
+      throw new BadRequestException('A classroom rate cannot start in the past');
+    }
+
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const [teaches] = await tx.$queryRaw<Array<{ id: string }>>`
+          select taught.classroom_id as id
+            from (${taughtClassroomsSql(orgId, tutor.id)}) taught
+           where taught.classroom_id = ${classroomId}::uuid
+           limit 1
+        `;
+        if (!teaches) {
+          throw new BadRequestException(
+            'You can only set rates for classrooms you teach',
+          );
+        }
+        const bounds = await assertTutorRateWithinBounds(tx.tutoringRateBound, {
+          orgId,
+          currency: input.currency,
+          effectiveFrom,
+          amount: input.amount,
+        });
+        if (!bounds?.allowTutorSubmission) {
+          throw new ForbiddenException('Tutor rate submission is disabled');
+        }
+        const createdAt = new Date();
+        const approvedAt = bounds.requireStaffApproval === false ? createdAt : null;
+        const rate = await tx.tutoringPricingSetting.create({
+          data: {
+            orgId,
+            kind: 'tutor_classroom_rate',
+            classroomId,
+            tutorProfileId: tutor.id,
+            effectiveFrom,
+            currency: input.currency,
+            amount: input.amount,
+            createdAt,
+            approvedAt,
+          },
+          select: { id: true },
+        });
+        await tx.billingAuditEvent.create({
+          data: {
+            orgId,
+            actorId: tutor.account_id,
+            actorKind: 'tutor',
+            action: 'tutor_classroom_rate_submitted',
+            targetId: rate.id,
+            reason: input.reason.trim(),
+            requestSource: 'billing-api',
+            beforeValues: {},
+            afterValues: {
+              classroomId,
+              tutorProfileId: tutor.id,
+              effectiveFrom: input.effectiveFrom,
+              currency: input.currency,
+              amount: input.amount,
+              approvedAt: approvedAt?.toISOString() ?? null,
+            },
+          },
+        });
+        return { id: rate.id, approved: approvedAt !== null };
+      });
+    } catch (error) {
+      rethrowPricingConflict(error);
+    }
   }
 
   private async requireTutor(authUserId: string, orgId: string) {
@@ -290,8 +515,9 @@ export class BillingPricingService {
           throw new ForbiddenException('Tutor rate submission is disabled');
         }
         const createdAt = new Date();
+        // Approval reviews rates tutors propose; a rate staff set applies at once.
         const approvedAt =
-          actor.kind === 'tutor' && bounds?.requireStaffApproval === false
+          actor.kind === 'staff' || bounds?.requireStaffApproval === false
             ? createdAt
             : null;
         const rate = await tx.tutoringPricingSetting.create({

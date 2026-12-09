@@ -53,10 +53,49 @@ export function tutorBookingApi(api: ApiClient, orgId: string) {
       effectiveFrom: string;
       reason: string;
     }) => api.post<{ id: string }>(`${pricingBase(orgId)}/tutor-rates/self`, input),
+    submitClassroomRate: (
+      classroomId: string,
+      input: { currency: string; amount: number; effectiveFrom: string; reason: string },
+    ) =>
+      api.post<{ id: string; approved: boolean }>(
+        `${pricingBase(orgId)}/tutor-rates/self/classrooms/${encodeURIComponent(classroomId)}`,
+        input,
+      ),
   };
 }
 
 export type TutorBookingApi = ReturnType<typeof tutorBookingApi>;
+
+interface RateChangeInput {
+  currency: string;
+  amount: number;
+  effectiveFrom: string;
+  reason: string;
+}
+
+/** Billing staff: one tutor's rates, with direct subject rates and classroom agreements. */
+export function tutorRatesAdminApi(api: ApiClient, orgId: string) {
+  return {
+    rates: (tutorProfileId: string, asOf: string) =>
+      api.get<TutorPricingWithBoundsVM>(
+        `${pricingBase(orgId)}/tutors/${encodeURIComponent(tutorProfileId)}/rates`,
+        { asOf },
+      ),
+    setSubjectRate: (
+      input: RateChangeInput & { subjectId: string; tutorProfileId: string },
+    ) => api.post<{ id: string }>(`${pricingBase(orgId)}/tutor-rates`, input),
+    setClassroomRate: (
+      classroomId: string,
+      input: RateChangeInput & { tutorAgreement: string },
+    ) =>
+      api.post<{ id: string }>(
+        `${pricingBase(orgId)}/classrooms/${encodeURIComponent(classroomId)}/overrides`,
+        { ...input, kind: 'classroom_rate' },
+      ),
+  };
+}
+
+export type TutorRatesAdminApi = ReturnType<typeof tutorRatesAdminApi>;
 
 /** Staff review of tutor rates awaiting approval. */
 export function tutorRateApprovalsApi(api: ApiClient, orgId: string) {

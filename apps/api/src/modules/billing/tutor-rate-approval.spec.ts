@@ -20,7 +20,7 @@ describe('approvePendingTutorRate', () => {
       where: {
         orgId: input.orgId,
         id: input.settingId,
-        kind: 'tutor_rate',
+        kind: { in: ['tutor_rate', 'tutor_classroom_rate'] },
         approvedAt: null,
         createdAt: { lte: input.approvedAt },
       },

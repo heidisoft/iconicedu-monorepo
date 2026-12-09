@@ -2,6 +2,7 @@ export const platformFeatureFlagKeys = {
   enableParentReferrals: 'enable-parent-referrals',
   enableTutoringBooking: 'enable-tutoring-booking',
   enablePaymentProviders: 'enable-payment-providers',
+  enableStripeTax: 'enable-stripe-tax',
   enableClassroomWhiteboard: 'classroom-whiteboard',
   enableClassroomMeetingSettings: 'classroom-meeting-settings',
   enableMobileOnboardingAddressSearch: 'enable-mobile-onboarding-address-search',

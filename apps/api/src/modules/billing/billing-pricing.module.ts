@@ -8,6 +8,7 @@ import {
 import { CreditRefundsService } from './credit-refunds.service';
 import { BillingAdjustmentsController } from './billing-adjustments.controller';
 import { BillingAdjustmentsService } from './billing-adjustments.service';
+import { StripeTaxRateService } from './stripe-tax-rate.service';
 import { BillingAuditController } from './billing-audit.controller';
 import { BillingPricingController } from './billing-pricing.controller';
 import { BillingPricingService } from './billing-pricing.service';
@@ -77,6 +78,7 @@ import { TutorEarningsService } from './tutor-earnings.service';
     TutorEarningsService,
     LegacyPaymentsService,
     BillingAdjustmentsService,
+    StripeTaxRateService,
     ProviderReconciliationService,
     PaymentOptionSwitchService,
     PastDueService,

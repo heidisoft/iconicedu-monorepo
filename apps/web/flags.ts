@@ -413,6 +413,23 @@ export const enablePaymentProviders = flag<boolean, { orgId?: string | null }>({
   },
 });
 
+export const enableStripeTax = flag<boolean, { orgId?: string | null }>({
+  key: platformFeatureFlagKeys.enableStripeTax,
+  description:
+    'Billing staff take the tax rate from Stripe Tax on their connected account instead of entering it (ADR-009).',
+  options: [
+    { label: 'Off', value: false },
+    { label: 'On', value: true },
+  ],
+  defaultValue: false,
+  async decide({ entities }) {
+    return evaluateOrgBooleanFlag({
+      flagKey: platformFeatureFlagKeys.enableStripeTax,
+      orgId: entities?.orgId,
+    });
+  },
+});
+
 export const enableTutoringBooking = flag<boolean, { orgId?: string | null }>({
   key: platformFeatureFlagKeys.enableTutoringBooking,
   description:
@@ -433,6 +450,7 @@ export const enableTutoringBooking = flag<boolean, { orgId?: string | null }>({
 export const webFlags = {
   enableAdminJobStorage,
   enablePaymentProviders,
+  enableStripeTax,
   enableTutoringBooking,
   enableClassroomWhiteboard,
   enableClassroomMeetingSettings,

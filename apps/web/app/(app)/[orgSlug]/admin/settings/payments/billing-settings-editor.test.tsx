@@ -44,6 +44,7 @@ const overview: BillingSettingsOverviewVM = {
       basisPoints: 1000,
       inclusive: true,
       label: 'GST',
+      source: 'manual',
     },
   ],
   receiptIdentities: [],
@@ -124,4 +125,47 @@ it('reports a refused change', async () => {
   expect(await receipts.findByRole('alert')).toHaveTextContent(
     'Billing permission required',
   );
+});
+
+it('offers Stripe Tax only behind its flag', async () => {
+  const { rerender } = render(<BillingSettingsEditor orgId="org-a" section="tax" />);
+  await screen.findByRole('form', { name: 'Tax' });
+  expect(screen.queryByRole('form', { name: 'Use Stripe Tax' })).not.toBeInTheDocument();
+  rerender(<BillingSettingsEditor orgId="org-a" section="tax" stripeTax />);
+  expect(screen.getByRole('form', { name: 'Use Stripe Tax' })).toBeInTheDocument();
+});
+
+it('publishes the rate Stripe Tax calculates and says what changed (ADR-009)', async () => {
+  const user = userEvent.setup();
+  post.mockResolvedValueOnce({
+    published: true,
+    settingId: 'tax-b',
+    basisPoints: 1000,
+    inclusive: true,
+    label: 'GST',
+    calculationId: 'taxcalc_1',
+    effectiveFrom: '2026-12-07',
+  });
+  get.mockResolvedValue({
+    ...overview,
+    taxRates: [{ ...overview.taxRates[0]!, id: 'tax-b', source: 'stripe' }],
+  });
+  render(<BillingSettingsEditor orgId="org-a" section="tax" stripeTax />);
+  const stripe = within(await screen.findByRole('form', { name: 'Use Stripe Tax' }));
+  await user.click(stripe.getByLabelText('Prices include tax'));
+  await user.type(stripe.getByLabelText('Reason for the change'), 'Use Stripe Tax');
+  await user.click(stripe.getByRole('button', { name: 'Get rate from Stripe' }));
+
+  expect(post).toHaveBeenLastCalledWith('/billing/org-a/pricing/tax/stripe-sync', {
+    effectiveFrom: '2026-12-07',
+    reason: 'Use Stripe Tax',
+    currency: 'AUD',
+    inclusive: true,
+  });
+  expect(await stripe.findByRole('status')).toHaveTextContent(
+    'Published GST 10% from Stripe Tax, from 2026-12-07.',
+  );
+  expect(
+    screen.getByText('GST 10%, included in prices (from Stripe Tax)'),
+  ).toBeInTheDocument();
 });

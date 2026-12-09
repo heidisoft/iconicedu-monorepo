@@ -267,6 +267,7 @@ export function SidebarLeft({
   onFamilyMemberRemove,
   onEducatorProfileSave,
   onEducatorAvailabilitySave,
+  educatorRatesContent,
   onStaffProfileSave,
   onStatusOverrideSave,
   onPersonaSwitch,
@@ -357,6 +358,7 @@ export function SidebarLeft({
   onFamilyMemberRemove?: (input: { childAccountId: string }) => Promise<void> | void;
   onEducatorProfileSave?: (input: EducatorProfileSaveInput) => Promise<void> | void;
   onEducatorAvailabilitySave?: (input: EducatorAvailabilityInput) => Promise<void> | void;
+  educatorRatesContent?: React.ReactNode;
   adminSections?: AdminMenuSection[] | null;
   onStaffProfileSave?: (input: StaffProfileSaveInput) => Promise<void> | void;
   onStatusOverrideSave?: (input: {
@@ -1178,6 +1180,7 @@ export function SidebarLeft({
           onFamilyMemberRemove={onFamilyMemberRemove}
           onEducatorProfileSave={onEducatorProfileSave}
           onEducatorAvailabilitySave={onEducatorAvailabilitySave}
+          educatorRatesContent={educatorRatesContent}
           onStaffProfileSave={onStaffProfileSave}
           onStatusOverrideSave={onStatusOverrideSave}
           availablePersonas={data.user.availablePersonas ?? null}

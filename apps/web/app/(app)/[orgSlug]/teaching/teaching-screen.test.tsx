@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TutorCalendarVM } from '@iconicedu/shared-types';
@@ -237,5 +237,60 @@ describe('RatesPanel', () => {
     });
     render(<RatesPanel api={api} />);
     expect(await screen.findByText('Active tutor account required')).toBeInTheDocument();
+  });
+
+  describe('classroom rates', () => {
+    const withClassrooms = {
+      ...pricing,
+      subjects: [
+        {
+          ...pricing.subjects[0],
+          currentRate: { amountMinor: 4200, effectiveFrom: '2026-06-01' },
+          pendingRate: null,
+        },
+      ],
+      classrooms: [
+        {
+          classroomId: 'class-a',
+          classroom: 'Maya — Algebra',
+          learnerDisplayName: 'Maya',
+          subjectId: 'math',
+          subject: 'Math',
+          inBilling: true,
+          academyRate: null,
+          currentRate: null,
+          upcomingRate: null,
+          pendingRate: null,
+        },
+      ],
+    };
+
+    it('shows each classroom with the subject rate it falls back to and submits an override', async () => {
+      const api = fakeApi({
+        rates: vi.fn().mockResolvedValue(withClassrooms),
+        submitClassroomRate: vi.fn().mockResolvedValue({ id: 'c-1', approved: false }),
+      });
+      render(<RatesPanel api={api} />);
+
+      const group = await screen.findByRole('group', { name: 'Classroom rates' });
+      expect(within(group).getByText('Maya — Algebra')).toBeInTheDocument();
+      expect(within(group).getByText('Maya · Math')).toBeInTheDocument();
+      expect(within(group).getByText('$42.00')).toBeInTheDocument();
+      expect(within(group).getByText('Your subject rate')).toBeInTheDocument();
+
+      await userEvent.click(within(group).getByRole('button', { name: 'Change rate' }));
+      await userEvent.type(within(group).getByLabelText('New rate (USD)'), '55');
+      await userEvent.click(
+        within(group).getByRole('button', { name: 'Send for approval' }),
+      );
+      await waitFor(() =>
+        expect(api.submitClassroomRate).toHaveBeenCalledWith(
+          'class-a',
+          expect.objectContaining({ currency: 'USD', amount: 5500 }),
+        ),
+      );
+      expect(api.submitRate).not.toHaveBeenCalled();
+      expect(await screen.findByText(/Sent for approval/)).toBeInTheDocument();
+    });
   });
 });

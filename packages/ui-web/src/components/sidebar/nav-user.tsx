@@ -6,6 +6,7 @@ import {
   BadgeCheck,
   Bell,
   CalendarDays,
+  Coins,
   ChevronsUpDown,
   Clock3,
   Lightbulb,
@@ -110,6 +111,7 @@ export function NavUser({
   onFamilyMemberRemove,
   onEducatorProfileSave,
   onEducatorAvailabilitySave,
+  educatorRatesContent,
   onStaffProfileSave,
   onStatusOverrideSave,
   availablePersonas,
@@ -207,6 +209,7 @@ export function NavUser({
   onFamilyMemberRemove?: (input: { childAccountId: string }) => Promise<void> | void;
   onEducatorProfileSave?: (input: EducatorProfileSaveInput) => Promise<void> | void;
   onEducatorAvailabilitySave?: (input: EducatorAvailabilityInput) => Promise<void> | void;
+  educatorRatesContent?: React.ReactNode;
   onStaffProfileSave?: (input: StaffProfileSaveInput) => Promise<void> | void;
   onStatusOverrideSave?: (input: {
     status?: 'online' | 'away' | 'offline';
@@ -567,6 +570,12 @@ export function NavUser({
                   Availability
                 </DropdownMenuItem>
               ) : null}
+              {profile.kind === 'educator' && educatorRatesContent ? (
+                <DropdownMenuItem onSelect={() => openSettings('educator-rates')}>
+                  <Coins />
+                  Rates
+                </DropdownMenuItem>
+              ) : null}
               <DropdownMenuItem onSelect={() => openSettings('preferences')}>
                 <SlidersHorizontal />
                 Preferences
@@ -616,6 +625,7 @@ export function NavUser({
           onFamilyMemberRemove={onFamilyMemberRemove}
           onEducatorProfileSave={onEducatorProfileSave}
           onEducatorAvailabilitySave={onEducatorAvailabilitySave}
+          educatorRatesContent={educatorRatesContent}
           onStaffProfileSave={onStaffProfileSave}
           onboardingStep={onboardingStatus?.currentStep ?? null}
           onOnboardingComplete={onOnboardingComplete}

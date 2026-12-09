@@ -363,7 +363,32 @@ Routes (billing staff only):
 - exclusive: tax = subtotal × rate, and the family pays subtotal + tax;
 - inclusive: net = subtotal ÷ (1 + rate), tax = subtotal − net, and the family pays the subtotal.
 
-Quotes carry `taxMinor` and `familyTotalMinor` in the price snapshot, and lesson `priceMinor` is what the family pays (tax included) with `taxMinor` alongside. Lesson charges store `family_price_minor` excluding tax and `tax_minor`; credit used and bill lines are their sum. Top-up lines record each funded lesson's tax in `lessons[].taxMinor`. Snapshots and charges with no tax have no tax fields, so their versions and fingerprints are unchanged. Stripe stays the payment rail; Stripe Tax is not integrated.
+Quotes carry `taxMinor` and `familyTotalMinor` in the price snapshot, and lesson `priceMinor` is what the family pays (tax included) with `taxMinor` alongside. Lesson charges store `family_price_minor` excluding tax and `tax_minor`; credit used and bill lines are their sum. Top-up lines record each funded lesson's tax in `lessons[].taxMinor`. Snapshots and charges with no tax have no tax fields, so their versions and fingerprints are unchanged. Staff either enter the rate or take it from Stripe Tax (below).
+
+**Stripe Tax (ADR-009).** With the `enable-stripe-tax` flag on and an active Stripe provider, the Tax screen also shows **Use Stripe Tax**. `POST /billing/:orgId/pricing/tax/stripe-sync` (`currency`, `effectiveFrom`, `inclusive`, `reason`) does the following:
+
+1. Reads the organization's Stripe Tax settings on its connected account. It returns `409 stripe_tax_inactive` until Stripe Tax is active and has a head office address.
+2. Runs one Stripe Tax calculation of a reference amount sold at the head office, using the registrations and default product tax code in the organization's Stripe Dashboard.
+3. Publishes the combined rate (rounded to a basis point) and the tax names, such as "GST", as a `tax_rate` setting with `tax_source = 'stripe'` and the calculation id. It is audited as `tax_rate_synced_from_stripe`.
+
+When the rate in effect on that date already matches, nothing is published (`published: false`). A second rate on the same date returns `409 tax_rate_exists_for_date`.
+
+From there, tax is worked out per lesson exactly as for an entered rate.
+
+Limits:
+
+- Every family is taxed at the head office's rate.
+- The rate refreshes only when staff press the button.
+- No Stripe Tax transactions are recorded, so Stripe's tax reports don't include these payments.
+
+Before turning it on, set a tutoring or education product tax code as the default in the Stripe Dashboard.
+
+**Discounts and tax on Stripe's pages (ADR-009).** Discounts stay API rules, and Stripe only shows them:
+
+- **Booking checkout:** the line says what the payment includes (each discount by label, the trial price, the tax and any credit applied). The session carries the totals as `discount_minor`, `tax_minor`, `tax_label` and `credit_applied_minor` metadata.
+- **Family payments:** one Checkout line per bill or lesson paid.
+
+Amounts never change, so payment verification is unaffected.
 
 **Receipt identity (REQ-013).** `org_receipt_identities` holds the legal name, address, tax ID, support email and logo URL, effective-dated. Document detail returns the identity, the tax rate and the total tax in effect on the issue date (`issuer`, `tax`, `taxMinor`, and per-line `taxMinor`), and the document PDF prints them. Issued documents keep the identity of their issue date.
 
@@ -374,6 +399,10 @@ Tutors open **Teaching** (web sidebar, `/<org>/teaching`; mobile Account > Teach
 - **Calendar overlay (TASK-037).** `GET booking/:orgId/tutor/calendar?weekStart=YYYY-MM-DD` (a Monday in the tutor's timezone; defaults to the current week) returns the tutor's weekly availability and the week's busy periods: classes, active booking holds, away periods and academy closures. Busy time comes from `readBookingOccupancy(...).forTutor(...)`, the reader slot search and hold revalidation use, so the calendar and slot search agree. Lessons keep the title the tutor already sees as a participant; holds and closures carry no family details. `busyHours` lists the local hours each period touches so web and mobile overlay them on the availability grid without timezone maths. `PUT booking/:orgId/tutor/availability` saves the weekly grid through the API.
 - **Away times (TASK-038).** `GET|POST booking/:orgId/tutor/away-periods`, `PUT|DELETE booking/:orgId/tutor/away-periods/:id` and `POST .../away-periods/preview`. Each period is entered as local dates (all day) or local dates and times in the tutor's profile timezone; all-day periods run from local midnight to local midnight, so they stay whole days across daylight saving. A period is stored in `tutor_away_periods` (tutor, organization, timezone, interval, all-day flag, private reason) and owns one `availability_block` class schedule held by the tutor's auth user, titled only "Away". Booking already treats owner-held blocks as busy; one-off blocks are now also passed to slot coverage as plain intervals, so a vacation that started weeks earlier still blocks slots. Writes go through `BookingConflictGuard.runScheduleWrite`, so an away period overlapping an active hold is refused with `booking_conflict` (released holds no longer count). Confirmed bookings are ignored by that check and stay booked; the preview lists them for staff to move or cancel through the existing workflow. Reasons are only returned to the tutor.
 - **Rates (TASK-029 screens).** The Rates tab reads `GET billing/:orgId/pricing/tutor-rates/self?asOf=` (currency now defaults to the organization's billing currency and the response includes the rate bounds in force) and submits with `POST .../tutor-rates/self`. Tutors see their current, scheduled and pending rate per qualified subject, the allowed range, and the effective date; with approval required the change shows "Awaiting approval". Staff approve in **Admin > Billing operations > Tutor rates**, which now lists each pending rate with the tutor and subject names and records a reason.
+- **Classroom rates.** The Rates tab also lists each active one-to-one classroom the tutor teaches now: for a classroom in billing, the latest tutor change in effect, else the enrolled tutor; for a classroom awaiting activation, its tutor participant, marked "Not in billing yet" (activation prices with the classroom's rate, so a rate set beforehand applies from activation), and the same `GET .../tutor-rates/self` response carries `classrooms`. A tutor sets their own rate for one classroom with `POST .../tutor-rates/self/classrooms/:classroomId`. It is a `tutor_classroom_rate` row naming both the tutor and the classroom, follows the same rate bounds, tutor opt-in and approval rule as a subject rate, cannot start in the past, and is audited as `tutor_classroom_rate_submitted`. Staff approve it in the same **Tutor rates** queue, where it shows as "(classroom rate)".
+  - **Which rate pays the lesson.** Classroom level first, then the tutor's approved subject rate, then the subject default. At classroom level the staff `classroom_rate` agreement and the tutor's approved classroom rate compete: the one effective most recently on the lesson date wins, and staff win a tie. A tutor's classroom rate applies only while that tutor teaches the classroom, so a change of tutor falls back to the new tutor's rates.
+  - **Existing lessons.** Like staff classroom overrides, it is read as of now, so once approved it reprices that classroom's unbilled lessons from its effective date. Booking quotes and already-issued charges keep their locked rate.
+- **Rates on the tutor's profile.** A tutor with booking on also gets a **Rates** tab in their profile settings (the same panel as **Teaching → Rates**). Staff see a **Rates** tab on **Admin → Users → [tutor]**. It reads `GET billing/:orgId/pricing/tutors/:tutorProfileId/rates?asOf=` (billing staff; same response as the tutor's own) and shows each subject and classroom with the rate in effect. Staff set a subject rate with `POST .../tutor-rates` and a classroom agreement with `POST .../classrooms/:classroomId/overrides` (agreement note and reason required). A rate staff set applies from its date without approval: approval is only for rates tutors propose. Subject rates still follow the academy's bounds.
 
 Remaining: the staff preview of family price, margin and notices for classroom rate changes; the settings-dialog availability editor does not show the overlay (Teaching does); mobile date entry is typed (YYYY-MM-DD / HH:MM) rather than a picker.
 

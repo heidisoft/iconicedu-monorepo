@@ -12,10 +12,30 @@ export interface TutorSubjectRateVM {
   pendingRate: TutorRateVersionVM | null;
 }
 
+/**
+ * A classroom the tutor teaches now, with their own rate there. Their
+ * classroom rate overrides their subject rate for that classroom; the
+ * academy's classroom rate (agreed with staff) applies when it is newer.
+ */
+export interface TutorClassroomRateVM {
+  classroomId: string;
+  classroom: string;
+  learnerDisplayName: string | null;
+  subjectId: string | null;
+  subject: string | null;
+  /** False while the classroom awaits activation; its rate applies once it is in billing. */
+  inBilling: boolean;
+  academyRate: TutorRateVersionVM | null;
+  currentRate: TutorRateVersionVM | null;
+  upcomingRate: TutorRateVersionVM | null;
+  pendingRate: TutorRateVersionVM | null;
+}
+
 export interface TutorPricingVM {
   currency: string;
   asOf: string;
   subjects: TutorSubjectRateVM[];
+  classrooms: TutorClassroomRateVM[];
 }
 
 /** The tenant's tutor rate bounds in force on the requested date (TASK-029). */
@@ -38,6 +58,9 @@ export interface PendingTutorRateVM {
   subject: string | null;
   tutorProfileId: string | null;
   tutorDisplayName: string | null;
+  /** Set when the tutor asked for a rate in one classroom rather than a whole subject. */
+  classroomId: string | null;
+  classroom: string | null;
   currency: string;
   effectiveFrom: string;
   amountMinor: number;

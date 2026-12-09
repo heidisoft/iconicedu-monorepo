@@ -45,6 +45,7 @@ import {
 import {
   BriefcaseBusiness,
   CalendarDays,
+  Coins,
   ChevronRight,
   GraduationCap,
   Lightbulb,
@@ -73,6 +74,7 @@ import {
   type StaffProfileSaveInput,
   type StaffProfileVM,
 } from '@iconicedu/shared-types';
+import { TutorRatesAdminPanel } from './tutor-rates-admin-panel';
 
 export type UserEditInitialData = {
   accountId: string;
@@ -159,6 +161,7 @@ export type UserEditTabId =
   | 'family'
   | 'tutor'
   | 'availability'
+  | 'rates'
   | 'staff';
 
 type TabDef = { id: UserEditTabId; label: string; icon: LucideIcon };
@@ -183,7 +186,7 @@ const ROLE_GROUP_LABEL: Record<string, string> = {
  */
 export function getRoleTabs(
   kind: string | null,
-  { hasTutorProfile = false, hasStaffProfile = false } = {},
+  { hasTutorProfile = false, hasStaffProfile = false, hasTutorRates = false } = {},
 ): TabDef[] {
   switch (kind) {
     case 'child':
@@ -203,6 +206,9 @@ export function getRoleTabs(
         ? [
             { id: 'tutor', label: 'Tutor profile', icon: GraduationCap },
             { id: 'availability', label: 'Availability', icon: CalendarDays },
+            ...(hasTutorRates
+              ? [{ id: 'rates' as const, label: 'Rates', icon: Coins }]
+              : []),
           ]
         : [];
     default:
@@ -574,10 +580,13 @@ export function UserEditForm({
   orgSlug,
   initialData,
   initialTab,
+  tutorRatesEnabled = false,
 }: {
   orgSlug: string;
   initialData: UserEditInitialData;
   initialTab?: string;
+  /** Tutoring booking is on: staff see and set this tutor's rates. */
+  tutorRatesEnabled?: boolean;
 }) {
   const router = useRouter();
   const kind = initialData.kind;
@@ -590,8 +599,9 @@ export function UserEditForm({
       getRoleTabs(kind, {
         hasTutorProfile: Boolean(tutor),
         hasStaffProfile: Boolean(staffProfile),
+        hasTutorRates: tutorRatesEnabled && Boolean(initialData.profileId),
       }),
-    [kind, tutor, staffProfile],
+    [kind, tutor, staffProfile, tutorRatesEnabled, initialData.profileId],
   );
   const allTabs = React.useMemo(() => [...GENERAL_TABS, ...roleTabs], [roleTabs]);
   const [activeTab, setActiveTab] = React.useState<UserEditTabId>(
@@ -1407,6 +1417,23 @@ export function UserEditForm({
                   />
                 </Panel>
               </TabsContent>
+              {tutorRatesEnabled && initialData.profileId ? (
+                <TabsContent
+                  value="rates"
+                  hidden={activeTab !== 'rates'}
+                  className="data-[state=inactive]:hidden"
+                >
+                  <Panel
+                    title="Rates"
+                    description="What this tutor is paid per lesson, by subject and by classroom. Saved separately."
+                  >
+                    <TutorRatesAdminPanel
+                      orgId={initialData.orgId}
+                      tutorProfileId={initialData.profileId}
+                    />
+                  </Panel>
+                </TabsContent>
+              ) : null}
             </>
           )}
 

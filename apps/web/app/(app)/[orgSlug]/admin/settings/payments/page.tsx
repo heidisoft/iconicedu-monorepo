@@ -8,7 +8,11 @@ import {
   AdminPageHeading,
   AdminPageShell,
 } from '@iconicedu/web/components/admin/admin-page-layout';
-import { enablePaymentProviders, enableTutoringBooking } from '@iconicedu/web/flags';
+import {
+  enablePaymentProviders,
+  enableStripeTax,
+  enableTutoringBooking,
+} from '@iconicedu/web/flags';
 import { requireAdminOrgContext } from '@iconicedu/web/lib/admin/require-admin-org-context';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
@@ -43,6 +47,11 @@ export default async function AdminPaymentSettingsPage({
   const tutoringBooking = await enableTutoringBooking.run({
     identify: { orgId: org.id },
   });
+
+  // ADR-009: taking the tax rate from Stripe Tax; the API checks the same flag.
+  const stripeTax = tutoringBooking
+    ? await enableStripeTax.run({ identify: { orgId: org.id } })
+    : false;
 
   const query = await searchParams;
   const billingSections = tutoringBooking ? BILLING_SECTIONS : [];
@@ -82,6 +91,7 @@ export default async function AdminPaymentSettingsPage({
           key={selectedBillingSection.id}
           orgId={org.id}
           section={selectedBillingSection.id}
+          stripeTax={stripeTax}
         />
       )}
       {activeSection === 'audit' && <BillingAudit orgId={org.id} />}
