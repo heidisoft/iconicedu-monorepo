@@ -21,6 +21,7 @@ import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfea
 import type { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { ManualPaymentProvider } from './manual-payment-provider';
 import { PaymentProvidersService } from './payment-providers.service';
+import { StripeApiKeyStore } from './stripe/stripe-api-key-store';
 import type {
   StripeConnectAccount,
   StripeConnectGateway,
@@ -100,13 +101,58 @@ class FakeStripe implements StripeConnectGateway {
   verifyEvent(): never {
     throw new Error('not used');
   }
+  platformAvailable = true;
+  ownAccountId = 'acct_own_key';
+  webhooks: Array<{ url: string; events: readonly string[] }> = [];
+  deletedWebhooks: string[] = [];
+  forgotten = 0;
+  inspectApiKey(apiKey: string) {
+    if (apiKey.endsWith('REFUSED0')) return Promise.reject(new Error('Invalid API Key'));
+    return Promise.resolve({
+      account: {
+        id: this.ownAccountId,
+        chargesEnabled: true,
+        payoutsEnabled: true,
+        detailsSubmitted: true,
+        requirementsDue: [],
+        disabledReason: null,
+      },
+      livemode: !apiKey.includes('_test_'),
+    });
+  }
+  createAccountWebhook(input: { url: string; events: readonly string[] }) {
+    this.webhooks.push(input);
+    return Promise.resolve({
+      id: `we_${this.webhooks.length}`,
+      secret: `whsec_created_${this.webhooks.length}abcdefghijklmnop`,
+    });
+  }
+  deleteAccountWebhook(input: { endpointId: string }) {
+    this.deletedWebhooks.push(input.endpointId);
+    return Promise.resolve();
+  }
+  verifyAccountEvent(
+    _body: Buffer,
+    signature: string,
+    input: { webhookSecret: string; accountId: string },
+  ) {
+    if (signature !== input.webhookSecret) throw new Error('bad signature');
+    return {
+      id: `evt_spec_${randomUUID()}`,
+      type: 'account.updated',
+      accountId: input.accountId,
+    };
+  }
+  forgetApiKeys() {
+    this.forgotten += 1;
+  }
 }
 
 describeDb('payment providers (database)', () => {
   let prisma: PrismaClient;
   let stripe: FakeStripe;
   let service: PaymentProvidersService;
-  const orgs = [randomUUID(), randomUUID()];
+  const orgs = [randomUUID(), randomUUID(), randomUUID()];
   const user = randomUUID();
   const onboarding = {
     returnPath: '/admin/billing/payments',
@@ -128,6 +174,10 @@ describeDb('payment providers (database)', () => {
       prisma as unknown as PrismaService,
       new StripePaymentProvider(stripe),
       new ManualPaymentProvider(),
+      undefined,
+      undefined,
+      undefined,
+      new StripeApiKeyStore(prisma as unknown as PrismaService),
     );
   });
 
@@ -137,6 +187,9 @@ describeDb('payment providers (database)', () => {
       await prisma.$transaction(async (tx) => {
         await tx.$executeRaw`set local session_replication_role = replica`;
         await tx.$executeRaw`delete from public.billing_audit_events where org_id = any(${orgs}::uuid[])`;
+        await tx.$executeRaw`delete from vault.secrets where id in (
+          select api_key_secret_id from public.org_payment_providers where org_id = any(${orgs}::uuid[])
+          union select webhook_secret_id from public.org_payment_providers where org_id = any(${orgs}::uuid[]))`;
         await tx.$executeRaw`delete from public.org_payment_providers where org_id = any(${orgs}::uuid[])`;
         await tx.$executeRaw`delete from public.payment_provider_events where event_id like 'evt_spec_%'`;
         await tx.$executeRaw`delete from public.orgs where id = any(${orgs}::uuid[])`;
@@ -332,6 +385,137 @@ describeDb('payment providers (database)', () => {
       status: 'disabled',
       paymentInstructions: 'Transfer to account 000 with your family reference.',
     });
+  });
+
+  it('connects with the organization’s own key, kept in Vault, and registers its webhook', async () => {
+    const org = orgs[2]!;
+    const key = 'rk_test_abcdefghijklmnop1234';
+    const base = { reason: 'Use our own Stripe account' };
+    await expect(
+      service.connectStripeApiKey(user, org, {
+        ...base,
+        apiKey: 'pk_test_abcdefghijklmnop',
+      }),
+    ).rejects.toThrow('not a publishable key');
+    // A webhook URL must be this organization's path on https.
+    await expect(
+      service.connectStripeApiKey(user, org, {
+        ...base,
+        apiKey: key,
+        webhookUrl: `https://api.example.invalid/${orgs[1]}/webhooks/stripe/accounts`,
+      }),
+    ).rejects.toThrow('webhook signing secret');
+    await expect(
+      service.connectStripeApiKey(user, org, {
+        ...base,
+        apiKey: 'rk_test_abcdefghijklREFUSED0',
+        webhookUrl: `https://api.example.invalid/${org}/webhooks/stripe/accounts`,
+      }),
+    ).rejects.toThrow('did not accept this key');
+
+    await expect(
+      service.connectStripeApiKey(user, org, {
+        ...base,
+        apiKey: key,
+        webhookUrl: `https://api.example.invalid/${org}/webhooks/stripe/accounts`,
+      }),
+    ).resolves.toEqual({ status: 'active' });
+    expect(stripe.webhooks).toHaveLength(1);
+    expect(stripe.webhooks[0]!.events).toContain('checkout.session.completed');
+    // The organization's URL slug works as well as its id.
+    await expect(
+      service.connectStripeApiKey(user, org, {
+        ...base,
+        apiKey: key,
+        webhookUrl: `https://api.example.invalid/payments-spec-${org}/webhooks/stripe/accounts`,
+      }),
+    ).resolves.toEqual({ status: 'active' });
+    expect(stripe.webhooks.map((hook) => hook.url)).toEqual([
+      `https://api.example.invalid/${org}/webhooks/stripe/accounts`,
+      `https://api.example.invalid/payments-spec-${org}/webhooks/stripe/accounts`,
+    ]);
+    expect(stripe.deletedWebhooks).toEqual(['we_1']);
+    const row = await stripeRow(org);
+    expect(row).toMatchObject({
+      connectionMethod: 'api_key',
+      externalAccountId: 'acct_own_key',
+      apiKeyHint: 'rk_test_…1234',
+      livemode: false,
+      applicationFeeBasisPoints: 0,
+    });
+    // The key is in Vault, encrypted at rest, and only the gateway reads it back.
+    const store = new StripeApiKeyStore(prisma as unknown as PrismaService);
+    await expect(store.apiKeyForAccount('acct_own_key')).resolves.toBe(key);
+    const [stored] = await prisma.$queryRaw<Array<{ secret: string }>>`
+      select secret from vault.secrets where id = ${row.apiKeySecretId}::uuid`;
+    expect(stored!.secret).not.toContain('abcdefghijklmnop');
+    const [audit] = await prisma.billingAuditEvent.findMany({
+      where: { orgId: org, action: 'payment_provider_stripe_api_key_connected' },
+    });
+    expect(JSON.stringify(audit)).not.toContain('abcdefghijklmnop');
+
+    // Its webhook is verified with its own secret.
+    await expect(
+      service.handleAccountWebhook(org, Buffer.from('{}'), 'whsec_wrong'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.handleAccountWebhook(
+        `payments-spec-${org}`,
+        Buffer.from('{}'),
+        'whsec_created_2abcdefghijklmnop',
+      ),
+    ).resolves.toEqual({ duplicate: false });
+    await expect(
+      service.handleAccountWebhook(
+        org,
+        Buffer.from('{}'),
+        'whsec_created_2abcdefghijklmnop',
+      ),
+    ).resolves.toEqual({ duplicate: false });
+
+    // Connect onboarding is refused while the own key is in use.
+    await expect(
+      service.startStripeOnboarding(user, org, onboarding),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    // Replacing the key with a supplied signing secret drops the old secrets and webhook.
+    await service.connectStripeApiKey(user, org, {
+      ...base,
+      apiKey: 'sk_live_zyxwvutsrqponmlk9876',
+      webhookSecret: 'whsec_from_dashboard_0123456789',
+    });
+    const replaced = await stripeRow(org);
+    expect(replaced).toMatchObject({
+      apiKeyHint: 'sk_live_…9876',
+      webhookEndpointId: null,
+    });
+    expect(stripe.deletedWebhooks).toEqual(['we_1', 'we_2']);
+    const [{ count }] = await prisma.$queryRaw<Array<{ count: bigint }>>`
+      select count(*) from vault.secrets where id = any(${[row.apiKeySecretId!, row.webhookSecretId!]}::uuid[])`;
+    expect(Number(count)).toBe(0);
+
+    // Removing it stops payments and deletes the secrets.
+    await expect(
+      service.removeStripeApiKey(user, org, { reason: 'Moving to Connect' }),
+    ).resolves.toEqual({ status: 'disconnected' });
+    await expect(stripeRow(org)).resolves.toMatchObject({
+      status: 'disconnected',
+      apiKeySecretId: null,
+      webhookSecretId: null,
+    });
+    await expect(store.apiKeyForAccount('acct_own_key')).resolves.toBeNull();
+    expect(stripe.forgotten).toBeGreaterThanOrEqual(3);
+  });
+
+  it('offers only the own-key path when the platform has no Stripe Connect key', async () => {
+    stripe.platformAvailable = false;
+    await expect(
+      service.startStripeOnboarding(user, orgs[1]!, onboarding),
+    ).rejects.toThrow('own Stripe API key');
+    const stripeVM = (await service.list(user, orgs[1]!)).providers.find(
+      (p) => p.provider === 'stripe',
+    );
+    expect(stripeVM).toMatchObject({ available: true, connectAvailable: false });
   });
 
   it('hides payment settings while the flag is off', async () => {

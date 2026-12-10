@@ -1,11 +1,18 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useState, useId, type FormEvent } from 'react';
 import type {
   PaymentOptionSwitchPreviewVM,
   TutoringPaymentOption,
 } from '@iconicedu/shared-types';
-import { Button, Input, Label } from '@iconicedu/ui-web';
+import { Input } from '@iconicedu/ui-web';
+import {
+  AdminField,
+  AdminFormStatus,
+  AdminNativeSelect,
+  AdminSubmitButton,
+  adminFieldRowClass,
+} from '@iconicedu/web/components/admin/admin-form';
 import {
   operationKey,
   type BillingOperationsApi,
@@ -37,6 +44,7 @@ function field(event: FormEvent<HTMLFormElement>, name: string) {
  * the classroom's billing details.
  */
 export function EnrollmentToolsPanel({ ops }: { ops: BillingOperationsApi }) {
+  const fid = useId();
   const [preview, setPreview] = useState<PaymentOptionSwitchPreviewVM>();
   const [switchInput, setSwitchInput] = useState<{
     enrollmentId: string;
@@ -128,28 +136,34 @@ export function EnrollmentToolsPanel({ ops }: { ops: BillingOperationsApi }) {
 
       <div className="space-y-3">
         <h3 className="font-medium">Switch payment option</h3>
-        <form
-          className="flex flex-wrap items-end gap-3"
-          onSubmit={(e) => void previewSwitch(e)}
-        >
-          <Label className="grid gap-2">
-            Enrollment ID
-            <Input name="enrollmentId" required />
-          </Label>
-          <Label className="grid gap-2">
-            Switch to
-            <select name="toOption" className="h-9 rounded-md border bg-background px-2">
+        <form className={adminFieldRowClass} onSubmit={(e) => void previewSwitch(e)}>
+          <AdminField
+            id={`${fid}-previewSwitch-enrollmentId`}
+            label="Enrollment ID"
+            required
+          >
+            <Input
+              id={`${fid}-previewSwitch-enrollmentId`}
+              name="enrollmentId"
+              required
+            />
+          </AdminField>
+          <AdminField id={`${fid}-previewSwitch-toOption`} label="Switch to">
+            <AdminNativeSelect id={`${fid}-previewSwitch-toOption`} name="toOption">
               <option value="pay_after">Pay after lessons</option>
               <option value="lesson_credit">Lesson credit</option>
-            </select>
-          </Label>
-          <Label className="grid gap-2">
-            From (optional)
-            <Input type="date" name="effectiveFrom" />
-          </Label>
-          <Button type="submit" variant="outline" disabled={busy}>
+            </AdminNativeSelect>
+          </AdminField>
+          <AdminField id={`${fid}-previewSwitch-effectiveFrom`} label="From">
+            <Input
+              id={`${fid}-previewSwitch-effectiveFrom`}
+              type="date"
+              name="effectiveFrom"
+            />
+          </AdminField>
+          <AdminSubmitButton pending={busy} variant="outline">
             Preview switch
-          </Button>
+          </AdminSubmitButton>
         </form>
         {preview && (
           <div className="space-y-2 rounded-md border p-3">
@@ -165,33 +179,49 @@ export function EnrollmentToolsPanel({ ops }: { ops: BillingOperationsApi }) {
               </p>
             )}
             {preview.refusal ? (
-              <p role="alert" className="text-sm text-destructive">
-                {REFUSALS[preview.refusal]}
-              </p>
+              <AdminFormStatus error={REFUSALS[preview.refusal]} />
             ) : (
               <form
-                className="flex flex-wrap items-end gap-3"
+                className={adminFieldRowClass}
                 onSubmit={(e) => void confirmSwitch(e)}
               >
                 {preview.needsPayAfterConsent && (
                   <>
-                    <Label className="grid gap-2">
-                      Paying guardian account ID
-                      <Input name="payingGuardianAccountId" required />
-                    </Label>
-                    <Label className="grid gap-2">
-                      Accepted terms version
-                      <Input name="acceptedTermsVersion" required maxLength={100} />
-                    </Label>
+                    <AdminField
+                      id={`${fid}-confirmSwitch-payingGuardianAccountId`}
+                      label="Paying guardian account ID"
+                      required
+                    >
+                      <Input
+                        id={`${fid}-confirmSwitch-payingGuardianAccountId`}
+                        name="payingGuardianAccountId"
+                        required
+                      />
+                    </AdminField>
+                    <AdminField
+                      id={`${fid}-confirmSwitch-acceptedTermsVersion`}
+                      label="Accepted terms version"
+                      required
+                    >
+                      <Input
+                        id={`${fid}-confirmSwitch-acceptedTermsVersion`}
+                        name="acceptedTermsVersion"
+                        required
+                        maxLength={100}
+                      />
+                    </AdminField>
                   </>
                 )}
-                <Label className="grid gap-2">
-                  Reason
-                  <Input name="reason" required minLength={3} maxLength={1000} />
-                </Label>
-                <Button type="submit" disabled={busy}>
-                  Confirm switch
-                </Button>
+                <AdminField id={`${fid}-confirmSwitch-reason`} label="Reason" required>
+                  <Input
+                    id={`${fid}-confirmSwitch-reason`}
+                    name="reason"
+                    required
+                    minLength={3}
+                    maxLength={1000}
+                  />
+                </AdminField>
+                <AdminSubmitButton pending={busy}>Confirm switch</AdminSubmitButton>
               </form>
             )}
             {preview.history.length > 0 && (
@@ -210,48 +240,64 @@ export function EnrollmentToolsPanel({ ops }: { ops: BillingOperationsApi }) {
 
       <div className="space-y-3">
         <h3 className="font-medium">Let one lesson through without payment</h3>
-        <form
-          className="flex flex-wrap items-end gap-3"
-          onSubmit={(e) => void overrideLesson(e)}
-        >
-          <Label className="grid gap-2">
-            Enrollment ID
-            <Input name="enrollmentId" required />
-          </Label>
-          <Label className="grid gap-2">
-            Lesson start (your time)
-            <Input type="datetime-local" name="lessonStart" required />
-          </Label>
-          <Label className="grid gap-2">
-            Reason
-            <Input name="reason" required minLength={3} maxLength={1000} />
-          </Label>
-          <Button type="submit" variant="outline" disabled={busy}>
+        <form className={adminFieldRowClass} onSubmit={(e) => void overrideLesson(e)}>
+          <AdminField
+            id={`${fid}-overrideLesson-enrollmentId`}
+            label="Enrollment ID"
+            required
+          >
+            <Input
+              id={`${fid}-overrideLesson-enrollmentId`}
+              name="enrollmentId"
+              required
+            />
+          </AdminField>
+          <AdminField
+            id={`${fid}-overrideLesson-lessonStart`}
+            label="Lesson start (your time)"
+            required
+          >
+            <Input
+              id={`${fid}-overrideLesson-lessonStart`}
+              type="datetime-local"
+              name="lessonStart"
+              required
+            />
+          </AdminField>
+          <AdminField id={`${fid}-overrideLesson-reason`} label="Reason" required>
+            <Input
+              id={`${fid}-overrideLesson-reason`}
+              name="reason"
+              required
+              minLength={3}
+              maxLength={1000}
+            />
+          </AdminField>
+          <AdminSubmitButton pending={busy} variant="outline">
             Allow this lesson
-          </Button>
+          </AdminSubmitButton>
         </form>
       </div>
 
       <div className="space-y-3">
         <h3 className="font-medium">Unpaid lesson allowance</h3>
-        <form
-          className="flex flex-wrap items-end gap-3"
-          onSubmit={(e) => void overrideAllowance(e)}
-        >
-          <Label className="grid gap-2">
-            For
-            <select name="target" className="h-9 rounded-md border bg-background px-2">
+        <form className={adminFieldRowClass} onSubmit={(e) => void overrideAllowance(e)}>
+          <AdminField id={`${fid}-overrideAllowance-target`} label="For">
+            <AdminNativeSelect id={`${fid}-overrideAllowance-target`} name="target">
               <option value="enrollment">One classroom (enrollment ID)</option>
               <option value="family">A whole family (family ID)</option>
-            </select>
-          </Label>
-          <Label className="grid gap-2">
-            ID
-            <Input name="targetId" required />
-          </Label>
-          <Label className="grid gap-2">
-            Weeks (0–8)
+            </AdminNativeSelect>
+          </AdminField>
+          <AdminField id={`${fid}-overrideAllowance-targetId`} label="ID" required>
+            <Input id={`${fid}-overrideAllowance-targetId`} name="targetId" required />
+          </AdminField>
+          <AdminField
+            id={`${fid}-overrideAllowance-allowanceWeeks`}
+            label="Weeks (0–8)"
+            required
+          >
             <Input
+              id={`${fid}-overrideAllowance-allowanceWeeks`}
               type="number"
               name="allowanceWeeks"
               min={0}
@@ -259,14 +305,19 @@ export function EnrollmentToolsPanel({ ops }: { ops: BillingOperationsApi }) {
               required
               defaultValue={1}
             />
-          </Label>
-          <Label className="grid gap-2">
-            Reason
-            <Input name="reason" required minLength={3} maxLength={1000} />
-          </Label>
-          <Button type="submit" variant="outline" disabled={busy}>
+          </AdminField>
+          <AdminField id={`${fid}-overrideAllowance-reason`} label="Reason" required>
+            <Input
+              id={`${fid}-overrideAllowance-reason`}
+              name="reason"
+              required
+              minLength={3}
+              maxLength={1000}
+            />
+          </AdminField>
+          <AdminSubmitButton pending={busy} variant="outline">
             Set allowance
-          </Button>
+          </AdminSubmitButton>
         </form>
       </div>
 

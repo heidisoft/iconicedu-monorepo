@@ -1,8 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, useId, type FormEvent } from 'react';
 import type { BillingDocumentStatus, BillingDocumentVM } from '@iconicedu/shared-types';
-import { Button, Input, Label } from '@iconicedu/ui-web';
+import { Button, Input } from '@iconicedu/ui-web';
+import {
+  AdminField,
+  AdminNativeSelect,
+  AdminSubmitButton,
+  adminFieldRowClass,
+} from '@iconicedu/web/components/admin/admin-form';
 import { ApiHttpError } from '@iconicedu/web/lib/api/http-client';
 import type { BillingOperationsApi } from '@iconicedu/web/lib/billing/billing-operations.api';
 import {
@@ -23,6 +29,7 @@ const STATUSES: Array<{ value: BillingDocumentStatus | ''; label: string }> = [
 
 /** TASK-009: every top-up, catch-up top-up, bill and credit note, with run and void. */
 export function DocumentsPanel({ ops }: { ops: BillingOperationsApi }) {
+  const fid = useId();
   const [status, setStatus] = useState<BillingDocumentStatus | ''>('issued');
   const [documents, setDocuments] = useState<BillingDocumentVM[]>();
   const [voiding, setVoiding] = useState<string>();
@@ -116,10 +123,9 @@ export function DocumentsPanel({ ops }: { ops: BillingOperationsApi }) {
           Bills and top-ups
         </h2>
         <div className="flex flex-wrap items-end gap-3">
-          <Label className="grid gap-2">
-            Status
-            <select
-              className="h-9 rounded-md border bg-background px-2"
+          <AdminField id={`${fid}-filter-status`} label="Status">
+            <AdminNativeSelect
+              id={`${fid}-filter-status`}
               value={status}
               onChange={(event) =>
                 setStatus(event.target.value as BillingDocumentStatus | '')
@@ -130,8 +136,8 @@ export function DocumentsPanel({ ops }: { ops: BillingOperationsApi }) {
                   {option.label}
                 </option>
               ))}
-            </select>
-          </Label>
+            </AdminNativeSelect>
+          </AdminField>
           <Button
             type="button"
             variant="outline"
@@ -178,17 +184,26 @@ export function DocumentsPanel({ ops }: { ops: BillingOperationsApi }) {
               document.outstandingMinor > 0 &&
               (recording === document.id ? (
                 <form
-                  className="flex flex-wrap items-end gap-2"
+                  className={adminFieldRowClass}
                   onSubmit={(event) => void recordPayment(event, document)}
                 >
-                  <Label className="grid gap-2">
-                    External transaction reference
-                    <Input name="reference" required minLength={2} maxLength={200} />
-                  </Label>
-                  <Button type="submit" size="sm" disabled={busy}>
+                  <AdminField
+                    id={`${fid}-recordPayment-reference`}
+                    label="External transaction reference"
+                    required
+                  >
+                    <Input
+                      id={`${fid}-recordPayment-reference`}
+                      name="reference"
+                      required
+                      minLength={2}
+                      maxLength={200}
+                    />
+                  </AdminField>
+                  <AdminSubmitButton pending={busy} size="sm">
                     Record {formatMinor(document.outstandingMinor, document.currency)}{' '}
                     received
-                  </Button>
+                  </AdminSubmitButton>
                   <Button
                     type="button"
                     size="sm"
@@ -216,16 +231,25 @@ export function DocumentsPanel({ ops }: { ops: BillingOperationsApi }) {
             {(document.status === 'draft' || document.status === 'issued') &&
               (voiding === document.id ? (
                 <form
-                  className="flex flex-wrap items-end gap-2"
+                  className={adminFieldRowClass}
                   onSubmit={(event) => void voidDocument(event, document.id)}
                 >
-                  <Label className="grid gap-2">
-                    Reason for voiding
-                    <Input name="reason" required minLength={3} maxLength={1000} />
-                  </Label>
-                  <Button type="submit" size="sm" variant="destructive" disabled={busy}>
+                  <AdminField
+                    id={`${fid}-voidDocument-reason`}
+                    label="Reason for voiding"
+                    required
+                  >
+                    <Input
+                      id={`${fid}-voidDocument-reason`}
+                      name="reason"
+                      required
+                      minLength={3}
+                      maxLength={1000}
+                    />
+                  </AdminField>
+                  <AdminSubmitButton pending={busy} size="sm" variant="destructive">
                     Void
-                  </Button>
+                  </AdminSubmitButton>
                   <Button
                     type="button"
                     size="sm"

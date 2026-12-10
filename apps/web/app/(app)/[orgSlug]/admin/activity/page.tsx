@@ -7,6 +7,7 @@ import {
   AdminPageShell,
 } from '@iconicedu/web/components/admin/admin-page-layout';
 import { getAdminJobActivity } from '@iconicedu/web/lib/admin/job-activity';
+import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 
 export const metadata: Metadata = {
   title: 'Admin · Job activity',
@@ -25,7 +26,7 @@ export default async function AdminJobActivityOverviewPage({
   const overview = await getAdminJobActivity(account.org_id);
 
   return (
-    <AdminPageShell title="Job activity">
+    <AdminPageShell title="Job activity" menu={<AdminAreaMenu area="activity" />}>
       <AdminPageHeading
         title="Job activity"
         description="A shared view of every background job queue and the status of its most recent runs. Open a job for its last 50 processed records."

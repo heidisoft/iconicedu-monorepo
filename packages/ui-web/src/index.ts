@@ -56,6 +56,7 @@ export * from '@iconicedu/ui-web/ui/field';
 export * from '@iconicedu/ui-web/ui/scroll-area';
 export * from '@iconicedu/ui-web/ui/empty';
 export * from '@iconicedu/ui-web/providers/theme-provider';
+export * from '@iconicedu/ui-web/providers/app-link';
 export * from '@iconicedu/ui-web/ui/badge';
 export * from '@iconicedu/ui-web/ui/alert-dialog';
 export * from '@iconicedu/ui-web/ui/skeleton';

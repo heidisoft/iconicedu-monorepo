@@ -10,6 +10,7 @@ import {
   AdminPageHeading,
   AdminPageShell,
 } from '@iconicedu/web/components/admin/admin-page-layout';
+import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 
 export const metadata: Metadata = {
   title: 'Admin · Assessments',
@@ -97,7 +98,7 @@ export default async function AssessmentsOverviewPage({
   ];
 
   return (
-    <AdminPageShell title="Assessments">
+    <AdminPageShell title="Assessments" menu={<AdminAreaMenu area="assessments" />}>
       <AdminPageHeading
         title="Assessments"
         description="Build and deliver adaptive assessments, track skill mastery, and generate reports."

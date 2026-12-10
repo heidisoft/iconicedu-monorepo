@@ -228,7 +228,7 @@ export class AdminJobActivityService {
     orgId: string,
     options: { kind?: string; limit?: number } = {},
   ): Promise<AdminJobActivityOverviewVM> {
-    await requireAdminAccount(authUserId, orgId);
+    await requireAdminAccount(authUserId, orgId, 'activity.view');
 
     const limit = Math.min(
       Math.max(Math.trunc(options.limit ?? DEFAULT_SAMPLE_LIMIT), 1),

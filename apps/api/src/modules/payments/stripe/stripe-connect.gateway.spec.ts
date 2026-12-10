@@ -146,3 +146,59 @@ describe('stripe webhook controller', () => {
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 });
+
+describe('stripe gateway with an organization’s own key (ADR-011)', () => {
+  it('attributes an own-account webhook to that account, so payments and refunds are read', () => {
+    const own = new StripeSdkConnectGateway(null);
+    const ownSecret = 'whsec_org_own_spec';
+    const body = JSON.stringify({
+      id: 'evt_own',
+      object: 'event',
+      type: 'refund.updated',
+      data: { object: { id: 're_own', object: 'refund', status: 'succeeded' } },
+    });
+    const header = new Stripe('sk_test_spec_only').webhooks.generateTestHeaderString({
+      payload: body,
+      secret: ownSecret,
+    });
+    const event = own.verifyAccountEvent(Buffer.from(body), header, {
+      webhookSecret: ownSecret,
+      accountId: 'acct_own',
+    });
+    expect(event.accountId).toBe('acct_own');
+    expect(event.refundUpdate).toEqual({
+      refundId: 're_own',
+      status: 'succeeded',
+      failureReason: null,
+    });
+    expect(() =>
+      own.verifyAccountEvent(Buffer.from(body), header, {
+        webhookSecret: 'whsec_someone_else',
+        accountId: 'acct_own',
+      }),
+    ).toThrow();
+  });
+
+  it('works without platform keys for own-key accounts, and refuses Connect-only calls', async () => {
+    const lookups: string[] = [];
+    const own = new StripeSdkConnectGateway(null, {
+      apiKeyForAccount: (accountId) => {
+        lookups.push(accountId);
+        return Promise.resolve(null);
+      },
+    });
+    expect(own.platformAvailable).toBe(false);
+    await expect(own.createAccount({ orgId: 'org' }, 'key')).rejects.toThrow(
+      'Stripe Connect is not configured',
+    );
+    // A Connect account with no platform key cannot be reached.
+    await expect(
+      own.detachPaymentMethod({ accountId: 'acct_connect', paymentMethodId: 'pm_1' }),
+    ).rejects.toThrow('Stripe Connect is not configured');
+    await expect(
+      own.detachPaymentMethod({ accountId: 'acct_connect', paymentMethodId: 'pm_1' }),
+    ).rejects.toThrow();
+    // The key lookup is cached between calls.
+    expect(lookups).toEqual(['acct_connect']);
+  });
+});

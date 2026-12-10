@@ -116,7 +116,8 @@ function seed() {
       account('acc-staff', 'auth-staff'),
       account('acc-stranger', 'auth-stranger'),
     ],
-    user_roles: [{ account_id: 'acc-staff', org_id: ORG, role_key: 'staff' }],
+    // Assessments need the assessments permission: admins have it, built-in staff do not.
+    user_roles: [{ account_id: 'acc-staff', org_id: ORG, role_key: 'admin' }],
     profiles: [
       { id: 'prof-learner', account_id: 'acc-learner', org_id: ORG },
       { id: 'prof-guardian', account_id: 'acc-guardian', org_id: ORG },

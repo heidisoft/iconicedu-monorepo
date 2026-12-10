@@ -8,6 +8,7 @@ import {
 } from '@iconicedu/web/components/admin/admin-page-layout';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
+import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 
 export const metadata: Metadata = {
   title: 'Admin · Subjects',
@@ -28,7 +29,7 @@ export default async function AdminSubjectCatalogSettingsPage({
   }
 
   return (
-    <AdminPageShell title="Subjects">
+    <AdminPageShell title="Subjects" menu={<AdminAreaMenu area="settings" />}>
       <AdminPageHeading
         title="Subject Catalogue"
         description="Enable or disable subjects available to classrooms in this organisation."

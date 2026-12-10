@@ -62,6 +62,8 @@ export * from './vm/assessment-session';
 export * from './vm/assessment-result';
 export * from './payloads/admin-tools';
 export * from './payloads/admin-user-profile';
+export * from './payloads/admin-channels';
+export * from './payloads/org-access';
 
 export * from './vm/live-session-settings';
 export * from './vm/screen-annotation';

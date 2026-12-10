@@ -92,6 +92,96 @@ Administrative-area lists in `country-regions.ts` use the same upstream metadata
 
 `GET /profiles/location-hint?timezone=...` is authenticated and enriches a known timezone city through Nominatim. Requests contain the representative city/country, never device coordinates. Lookups are deduplicated, throttled, bounded, and cached; ambiguity, provider errors, and unsupported timezone IDs keep the offline city/country hint. Only returned, format-valid postal codes are suggested. Users must review these editable hints because a timezone covers more than one actual address. Device location continues to prefill native reverse-geocoding results. Country changes reset the previous country's region; asynchronous timezone hints preserve user edits and cannot supersede a newer device-location request.
 
+### Web admin page template
+
+Every page under `apps/web/app/(app)/[orgSlug]/admin` uses the components in
+`apps/web/components/admin/`:
+
+- `AdminPageShell` for the dashboard header and page frame.
+- `AdminPageHeading` for the page's only `h1`. On a detail page, pass `back` for the
+  link to the parent list and `badges` for status such as "Editing". Do not hand-roll
+  a back button or heading.
+- `AdminAreaMenu`, passed as the shell's `menu`, on every page an area's menu links
+  to. Each area (Settings, Billing operations, Assessments, Activity, Users,
+  Classrooms, Channels) has one grouped left-hand menu, defined in
+  `components/admin/admin-area-menu.tsx`. The current URL picks the highlighted
+  link. A page whose sections share one path (`?section=`) passes `activeId`.
+  Payments settings live in the Settings menu, so no page shows two side menus.
+  Detail and "new" pages keep their area's menu, with the parent list highlighted,
+  and add a back link, so editing feels like part of the same page. The org layout
+  supplies the menu's flags through `AdminMenuProvider`.
+- List areas (Users, Classrooms, Channels) offer preset views in their menu as
+  `?view=` links. A view fixes one filter (role, status or type), so that filter
+  is not offered on the list, and each view saves its own filters. Views only use
+  filters the list endpoint supports; a new filter goes into an `apps/api` list
+  endpoint, never into a legacy web route. The Channels list already loads from
+  `GET /admin/channels/:orgId` (type, purpose, status, participant and search,
+  paged in the database). Each area defines its views in a
+  `*-views.ts` module, using the helpers in `components/admin/admin-list-views.ts`.
+- A list's edit and "new" links carry `?from=<view>`, always, including `all`. The
+  editor highlights that view in the menu and returns to it from Back, Cancel and
+  Save. An editor opened by a direct link falls back to a sensible view, such as
+  the person's role or the channel's type.
+- An editor with several sections (users, classrooms, channels) shows them as a
+  horizontal tab bar (`AdminEditorTabList` in `components/admin/admin-editor-tabs.tsx`),
+  never as a second side menu. The open tab is kept in `?tab=`. When one Save covers
+  every tab, keep all tabs mounted (`forceMount`). On a failed save, open the first
+  tab with an error and mark it.
+- Every admin route that loads data has a `loading.tsx` that renders
+  `AdminPageLoading` (`components/admin/admin-page-loading.tsx`) with its title,
+  area and a skeleton variant (`list`, `editor`, `profile-editor`, `form`,
+  `overview`). It keeps the area's real side menu, which reads `?view=`/`?from=`
+  so the right item stays highlighted. Lists loaded in the browser show
+  `AdminLoadingBar` while fetching, `AdminRowsSkeleton` (or
+  `AdminTableRowsSkeleton` inside a table) on the first load, and dim existing
+  rows on a refresh (`ADMIN_LIST_REFRESHING_CLASS`), never a spinner over
+  the card. Other app pages fall back to `PageLoading`
+  (`components/page-loading.tsx`), which keeps the sidebar and shows a neutral or
+  chat-shaped skeleton.
+- The app sidebar's Administration menu has one link per area, built by
+  `apps/web/lib/data/admin-menu-sections.ts`, with no sub-links. An entry stays
+  highlighted on its area's other paths (`activePaths`). Add a new admin page to
+  its area's side menu, not to the sidebar.
+- Every admin form is built from the shared kit in
+  `components/admin/admin-form.tsx` on top of the ui-web `Field` primitives,
+  never from hand-styled `Label`/`<label>`/`<p>` wrappers:
+  - each control sits in `AdminField` (`id`, `label`, `description`, `error`,
+    `required`), and the control takes the same `id`. Group fields with
+    `AdminFieldGroup` (`columns={2}` for short fields side by side) or a
+    `FieldSet` with a `FieldLegend` for a titled section;
+  - checkboxes use `AdminToggleField` (control first, then its label); settings
+    turned on or off use `AdminSwitchField` (label and description left, switch
+    right). Native selects and checkboxes inside `FormData` forms use
+    `AdminNativeSelect` and `AdminNativeCheckbox`;
+  - mark required fields with `required`, which draws the marker in CSS so the
+    label text stays the field's name. Do not write "(optional)" or
+    "(required)" in labels;
+  - an error about one field goes to that field's `error`; an error about the
+    whole form, or a confirmation, goes to `AdminFormStatus` above the buttons;
+  - submit with a real `<form onSubmit>` so Enter works. The primary button is
+    `AdminSubmitButton` (`pending`, `pendingLabel`), never a hand-made spinner.
+    Buttons end the form in `AdminFormActions`, right-aligned, with an outline
+    Cancel before the primary button; full-page editors pass `divider`, and
+    dialogs use `DialogFooter` with the same order;
+  - a short form on one line (a reason and a button, a filter row) uses
+    `adminFieldRowClass` on the `<form>`.
+    The user editor keeps its sticky `ProfileSaveBar`, because it tracks unsaved
+    changes across tabs.
+- Admin list rows end with `AdminRowActions` (`apps/web/components/admin/admin-row-actions.tsx`):
+  one Edit button, then a "More actions" menu for everything else (archive,
+  hide, send message…), with the destructive item last as
+  `variant="destructive"`. Do not add more icon buttons beside Edit.
+- Shared navigation in `packages/ui-web` uses `AppLink`, never a plain `<a>` for
+  an in-app URL; the web app backs it with `next/link` so a click is a
+  client-side route change and the target's `loading.tsx` shows at once.
+- Every admin page belongs to a permission (ADR-010). Its API routes call
+  `requireAdminAccount(authUserId, orgId, '<permission>')` (or `requireBillingStaff`).
+  A new area also adds its path to `ADMIN_PATH_PERMISSIONS` in
+  `apps/web/lib/admin/admin-permissions.ts`, a `layout.tsx` that calls
+  `requireAdminPermission`, and a permission check in its menu entries. Menus and
+  layouts only hide things; the API decides. Role changes go through
+  `/org-roles/:orgId`; never write `user_roles` from the web.
+
 ### Native popup spacing
 
 Keep existing section layouts when adding mobile editing. Standalone page-sheet

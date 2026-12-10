@@ -1,7 +1,9 @@
-import type {
-  PaymentProviderStatus,
-  PaymentProvidersVM,
-  StripeConnectRedirectVM,
+import {
+  stripeAccountWebhookPath,
+  type ConnectStripeApiKeyPayload,
+  type PaymentProviderStatus,
+  type PaymentProvidersVM,
+  type StripeConnectRedirectVM,
 } from '@iconicedu/shared-types';
 
 type ApiClient = {
@@ -29,12 +31,47 @@ export function paymentProvidersApi(api: ApiClient, orgId: string) {
       api.post<{ status: PaymentProviderStatus }>(`${base(orgId)}/stripe/refresh`, {}),
     setStripeEnabled: (input: { enabled: boolean; reason: string }) =>
       api.put<{ status: PaymentProviderStatus }>(`${base(orgId)}/stripe/enabled`, input),
+    /** Self-serve Stripe with the organization's own key (ADR-011). */
+    connectStripeApiKey: (input: ConnectStripeApiKeyPayload) =>
+      api.put<{ status: PaymentProviderStatus }>(`${base(orgId)}/stripe/api-key`, input),
+    removeStripeApiKey: (input: { reason: string }) =>
+      api.post<{ status: PaymentProviderStatus }>(
+        `${base(orgId)}/stripe/api-key/remove`,
+        input,
+      ),
     configureManual: (input: {
       enabled: boolean;
       paymentInstructions?: string;
       reason: string;
     }) => api.put<{ status: PaymentProviderStatus }>(`${base(orgId)}/manual`, input),
   };
+}
+
+/**
+ * Where the organization's own Stripe account sends webhooks: the API's public
+ * address plus the organization's slug, like its app URLs. Null when the API
+ * address is unknown.
+ */
+export function stripeAccountWebhookUrl(
+  orgSlug: string,
+  apiBase = process.env.NEXT_PUBLIC_API_URL,
+) {
+  const trimmed = apiBase?.trim().replace(/\/+$/, '');
+  return trimmed ? `${trimmed}${stripeAccountWebhookPath(orgSlug)}` : null;
+}
+
+/** The API can register the webhook itself only on a public https address. */
+export function canRegisterWebhook(url: string | null) {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.protocol === 'https:' &&
+      !['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**

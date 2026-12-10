@@ -5,7 +5,8 @@ import type { AdminToolKind } from '@iconicedu/shared-types';
 import { dispatchAdminTool } from '@iconicedu/web/lib/api/admin-tools';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 
-import { Badge, Button, Input, Label, Loader2, toast } from '@iconicedu/ui-web';
+import { Badge, Button, Input, Loader2, toast } from '@iconicedu/ui-web';
+import { AdminField } from '@iconicedu/web/components/admin/admin-form';
 
 type RunStatus = 'idle' | 'running' | 'success' | 'error';
 
@@ -155,10 +156,7 @@ function FunctionCard({ orgId, config }: FunctionCardProps) {
 
         {config.hasDispatchParams && (
           <div className="flex flex-wrap gap-3">
-            <div className="flex flex-col gap-1">
-              <Label htmlFor={`${config.kind}-limit`} className="text-xs">
-                Limit
-              </Label>
+            <AdminField id={`${config.kind}-limit`} label="Limit">
               <Input
                 id={`${config.kind}-limit`}
                 type="number"
@@ -170,13 +168,10 @@ function FunctionCard({ orgId, config }: FunctionCardProps) {
                 max={200}
                 disabled={isRunning}
               />
-            </div>
+            </AdminField>
             {config.hasLeaseParams && (
               <>
-                <div className="flex flex-col gap-1">
-                  <Label htmlFor={`${config.kind}-lease-seconds`} className="text-xs">
-                    Lease seconds
-                  </Label>
+                <AdminField id={`${config.kind}-lease-seconds`} label="Lease seconds">
                   <Input
                     id={`${config.kind}-lease-seconds`}
                     type="number"
@@ -188,11 +183,8 @@ function FunctionCard({ orgId, config }: FunctionCardProps) {
                     max={600}
                     disabled={isRunning}
                   />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <Label htmlFor={`${config.kind}-lease-owner`} className="text-xs">
-                    Lease owner
-                  </Label>
+                </AdminField>
+                <AdminField id={`${config.kind}-lease-owner`} label="Lease owner">
                   <Input
                     id={`${config.kind}-lease-owner`}
                     type="text"
@@ -202,7 +194,7 @@ function FunctionCard({ orgId, config }: FunctionCardProps) {
                     className="w-52"
                     disabled={isRunning}
                   />
-                </div>
+                </AdminField>
               </>
             )}
           </div>

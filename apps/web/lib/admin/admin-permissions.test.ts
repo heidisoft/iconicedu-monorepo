@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  adminPermissionCheck,
+  firstAdminHref,
+  permissionForAdminPath,
+} from '@iconicedu/web/lib/admin/admin-permissions';
+
+describe('admin permissions', () => {
+  it('maps admin pages to the permission they need', () => {
+    expect(permissionForAdminPath('attendance')).toBe('classrooms.manage');
+    expect(permissionForAdminPath('tools')).toBe('settings.manage');
+    expect(permissionForAdminPath('settings/roles')).toBe('roles.manage');
+    expect(permissionForAdminPath('settings/payments')).toBe('billing.manage');
+    expect(permissionForAdminPath('nowhere')).toBeNull();
+  });
+
+  it('allows everything when access is unknown, and nothing extra otherwise', () => {
+    expect(adminPermissionCheck(null)('billing.manage')).toBe(true);
+    const can = adminPermissionCheck(['channels.manage']);
+    expect(can('channels.manage')).toBe(true);
+    expect(can('users.manage')).toBe(false);
+  });
+
+  it('sends people to the first admin page they may open', () => {
+    expect(firstAdminHref('/i', adminPermissionCheck(['channels.manage']))).toBe(
+      '/i/admin/channels',
+    );
+    expect(firstAdminHref('/i', adminPermissionCheck(['roles.manage']))).toBe(
+      '/i/admin/settings/roles',
+    );
+    expect(firstAdminHref('/i', adminPermissionCheck([]))).toBeNull();
+  });
+});

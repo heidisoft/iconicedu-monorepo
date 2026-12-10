@@ -1,13 +1,22 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useState, useId, type FormEvent } from 'react';
 import type {
   EnrollmentChangeInput,
   EnrollmentChangeKind,
   EnrollmentChangePreviewVM,
   LessonAdjustmentsVM,
 } from '@iconicedu/shared-types';
-import { Button, Input, Label } from '@iconicedu/ui-web';
+import { Button, Input } from '@iconicedu/ui-web';
+import {
+  AdminField,
+  AdminFormStatus,
+  AdminNativeCheckbox,
+  AdminNativeSelect,
+  AdminSubmitButton,
+  AdminToggleField,
+  adminFieldRowClass,
+} from '@iconicedu/web/components/admin/admin-form';
 import {
   operationKey,
   type BillingOperationsApi,
@@ -72,6 +81,7 @@ function when(iso: string | null) {
  * Billing applies each change (TASK-015); pending adjustments are listed.
  */
 export function LessonChangesPanel({ ops }: { ops: BillingOperationsApi }) {
+  const fid = useId();
   const { busy, error, notice, run } = useStaffAction();
   const [lessonAction, setLessonAction] = useState<LessonAction>('cancel_family');
   const [changeKind, setChangeKind] = useState<EnrollmentChangeKind>('tutor');
@@ -214,22 +224,32 @@ export function LessonChangesPanel({ ops }: { ops: BillingOperationsApi }) {
         <h3 className="font-medium">Change one lesson</h3>
         <form
           aria-label="Change one lesson"
-          className="flex flex-wrap items-end gap-3"
+          className={adminFieldRowClass}
           onSubmit={(e) => void changeLesson(e)}
         >
-          <Label className="grid gap-2">
-            Enrollment ID
-            <Input name="enrollmentId" required />
-          </Label>
-          <Label className="grid gap-2">
-            Lesson start (as booked, your time)
-            <Input type="datetime-local" name="lessonStart" required />
-          </Label>
-          <Label className="grid gap-2">
-            What happened
-            <select
+          <AdminField
+            id={`${fid}-changeLesson-enrollmentId`}
+            label="Enrollment ID"
+            required
+          >
+            <Input id={`${fid}-changeLesson-enrollmentId`} name="enrollmentId" required />
+          </AdminField>
+          <AdminField
+            id={`${fid}-changeLesson-lessonStart`}
+            label="Lesson start (as booked, your time)"
+            required
+          >
+            <Input
+              id={`${fid}-changeLesson-lessonStart`}
+              type="datetime-local"
+              name="lessonStart"
+              required
+            />
+          </AdminField>
+          <AdminField id={`${fid}-changeLesson-lessonAction`} label="What happened">
+            <AdminNativeSelect
+              id={`${fid}-changeLesson-lessonAction`}
               name="lessonAction"
-              className="h-9 rounded-md border bg-background px-2"
               value={lessonAction}
               onChange={(e) => setLessonAction(e.target.value as LessonAction)}
             >
@@ -238,33 +258,62 @@ export function LessonChangesPanel({ ops }: { ops: BillingOperationsApi }) {
                   {label}
                 </option>
               ))}
-            </select>
-          </Label>
+            </AdminNativeSelect>
+          </AdminField>
           {lessonAction === 'completed' && (
-            <Label className="grid gap-2">
-              Minutes taught (if short)
-              <Input type="number" name="verifiedMinutes" min={1} max={600} />
-            </Label>
+            <AdminField
+              id={`${fid}-changeLesson-verifiedMinutes`}
+              label="Minutes taught (if short)"
+            >
+              <Input
+                id={`${fid}-changeLesson-verifiedMinutes`}
+                type="number"
+                name="verifiedMinutes"
+                min={1}
+                max={600}
+              />
+            </AdminField>
           )}
           {lessonAction === 'make_up' && (
             <>
-              <Label className="grid gap-2">
-                Make-up starts
-                <Input type="datetime-local" name="makeUpStart" required />
-              </Label>
-              <Label className="grid gap-2">
-                Make-up ends
-                <Input type="datetime-local" name="makeUpEnd" required />
-              </Label>
+              <AdminField
+                id={`${fid}-changeLesson-makeUpStart`}
+                label="Make-up starts"
+                required
+              >
+                <Input
+                  id={`${fid}-changeLesson-makeUpStart`}
+                  type="datetime-local"
+                  name="makeUpStart"
+                  required
+                />
+              </AdminField>
+              <AdminField
+                id={`${fid}-changeLesson-makeUpEnd`}
+                label="Make-up ends"
+                required
+              >
+                <Input
+                  id={`${fid}-changeLesson-makeUpEnd`}
+                  type="datetime-local"
+                  name="makeUpEnd"
+                  required
+                />
+              </AdminField>
             </>
           )}
-          <Label className="grid gap-2">
-            Reason
-            <Input name="reason" required minLength={3} maxLength={1000} />
-          </Label>
-          <Button type="submit" variant="outline" disabled={busy}>
+          <AdminField id={`${fid}-changeLesson-reason`} label="Reason" required>
+            <Input
+              id={`${fid}-changeLesson-reason`}
+              name="reason"
+              required
+              minLength={3}
+              maxLength={1000}
+            />
+          </AdminField>
+          <AdminSubmitButton pending={busy} variant="outline">
             Record lesson change
-          </Button>
+          </AdminSubmitButton>
         </form>
       </div>
 
@@ -272,18 +321,24 @@ export function LessonChangesPanel({ ops }: { ops: BillingOperationsApi }) {
         <h3 className="font-medium">Change the classroom from a date</h3>
         <form
           aria-label="Change the classroom from a date"
-          className="flex flex-wrap items-end gap-3"
+          className={adminFieldRowClass}
           onSubmit={(e) => void previewChange(e)}
         >
-          <Label className="grid gap-2">
-            Enrollment ID
-            <Input name="enrollmentId" required />
-          </Label>
-          <Label className="grid gap-2">
-            Change
-            <select
+          <AdminField
+            id={`${fid}-previewChange-enrollmentId`}
+            label="Enrollment ID"
+            required
+          >
+            <Input
+              id={`${fid}-previewChange-enrollmentId`}
+              name="enrollmentId"
+              required
+            />
+          </AdminField>
+          <AdminField id={`${fid}-previewChange-kind`} label="Change">
+            <AdminNativeSelect
+              id={`${fid}-previewChange-kind`}
               name="kind"
-              className="h-9 rounded-md border bg-background px-2"
               value={changeKind}
               onChange={(e) => {
                 setChangeKind(e.target.value as EnrollmentChangeKind);
@@ -295,69 +350,118 @@ export function LessonChangesPanel({ ops }: { ops: BillingOperationsApi }) {
                   {label}
                 </option>
               ))}
-            </select>
-          </Label>
-          <Label className="grid gap-2">
-            From
-            <Input type="date" name="effectiveFrom" required />
-          </Label>
+            </AdminNativeSelect>
+          </AdminField>
+          <AdminField id={`${fid}-previewChange-effectiveFrom`} label="From" required>
+            <Input
+              id={`${fid}-previewChange-effectiveFrom`}
+              type="date"
+              name="effectiveFrom"
+              required
+            />
+          </AdminField>
           {changeKind === 'tutor' && (
-            <Label className="grid gap-2">
-              New tutor profile ID
-              <Input name="tutorProfileId" required />
-            </Label>
+            <AdminField
+              id={`${fid}-previewChange-tutorProfileId`}
+              label="New tutor profile ID"
+              required
+            >
+              <Input
+                id={`${fid}-previewChange-tutorProfileId`}
+                name="tutorProfileId"
+                required
+              />
+            </AdminField>
           )}
           {changeKind === 'subject' && (
-            <Label className="grid gap-2">
-              New subject ID
-              <Input name="subjectId" required />
-            </Label>
+            <AdminField
+              id={`${fid}-previewChange-subjectId`}
+              label="New subject ID"
+              required
+            >
+              <Input id={`${fid}-previewChange-subjectId`} name="subjectId" required />
+            </AdminField>
           )}
           {(changeKind === 'tutor' || changeKind === 'subject') && (
-            <Label className="flex items-center gap-2">
-              <input type="checkbox" name="applyNewRate" />
-              Use the new rate (otherwise the classroom keeps its rate)
-            </Label>
+            <AdminToggleField
+              id={`${fid}-previewChange-applyNewRate`}
+              label="Use the new rate (otherwise the classroom keeps its rate)"
+            >
+              <AdminNativeCheckbox
+                id={`${fid}-previewChange-applyNewRate`}
+                name="applyNewRate"
+              />
+            </AdminToggleField>
           )}
           {changeKind === 'time' && (
             <>
-              <Label className="grid gap-2">
-                First new lesson starts
-                <Input type="datetime-local" name="newStart" required />
-              </Label>
-              <Label className="grid gap-2">
-                First new lesson ends
-                <Input type="datetime-local" name="newEnd" required />
-              </Label>
+              <AdminField
+                id={`${fid}-previewChange-newStart`}
+                label="First new lesson starts"
+                required
+              >
+                <Input
+                  id={`${fid}-previewChange-newStart`}
+                  type="datetime-local"
+                  name="newStart"
+                  required
+                />
+              </AdminField>
+              <AdminField
+                id={`${fid}-previewChange-newEnd`}
+                label="First new lesson ends"
+                required
+              >
+                <Input
+                  id={`${fid}-previewChange-newEnd`}
+                  type="datetime-local"
+                  name="newEnd"
+                  required
+                />
+              </AdminField>
             </>
           )}
           {changeKind === 'pause' && (
-            <Label className="grid gap-2">
-              Lessons resume on
-              <Input type="date" name="resumeOn" required />
-            </Label>
+            <AdminField
+              id={`${fid}-previewChange-resumeOn`}
+              label="Lessons resume on"
+              required
+            >
+              <Input
+                id={`${fid}-previewChange-resumeOn`}
+                type="date"
+                name="resumeOn"
+                required
+              />
+            </AdminField>
           )}
           {changeKind === 'withdrawal' && (
-            <Label className="grid gap-2">
-              Unused credit
-              <select
+            <AdminField id={`${fid}-previewChange-creditChoice`} label="Unused credit">
+              <AdminNativeSelect
+                id={`${fid}-previewChange-creditChoice`}
                 name="creditChoice"
-                className="h-9 rounded-md border bg-background px-2"
               >
                 <option value="keep">Keep for the family’s other classes</option>
                 <option value="refund">Refund it</option>
-              </select>
-            </Label>
+              </AdminNativeSelect>
+            </AdminField>
           )}
           {changeKind === 'billing_family' && (
-            <Label className="grid gap-2">
-              New billing family ID
-              <Input name="billingFamilyId" required />
-            </Label>
+            <AdminField
+              id={`${fid}-previewChange-billingFamilyId`}
+              label="New billing family ID"
+              required
+            >
+              <Input
+                id={`${fid}-previewChange-billingFamilyId`}
+                name="billingFamilyId"
+                required
+              />
+            </AdminField>
           )}
-          <Button type="submit" variant="outline" disabled={busy}>
+          <AdminSubmitButton pending={busy} variant="outline">
             Preview change
-          </Button>
+          </AdminSubmitButton>
         </form>
 
         {result && preview && (
@@ -424,21 +528,26 @@ export function LessonChangesPanel({ ops }: { ops: BillingOperationsApi }) {
               </ul>
             )}
             {result.refusal ? (
-              <p role="alert" className="text-sm text-destructive">
-                {REFUSALS[result.refusal]}
-              </p>
+              <AdminFormStatus error={REFUSALS[result.refusal]} />
             ) : (
               <form
-                className="flex flex-wrap items-end gap-3"
+                className={adminFieldRowClass}
                 onSubmit={(e) => void confirmChange(e)}
               >
-                <Label className="grid gap-2">
-                  Reason for the change
-                  <Input name="reason" required minLength={3} maxLength={1000} />
-                </Label>
-                <Button type="submit" disabled={busy}>
-                  Confirm change
-                </Button>
+                <AdminField
+                  id={`${fid}-confirmChange-reason`}
+                  label="Reason for the change"
+                  required
+                >
+                  <Input
+                    id={`${fid}-confirmChange-reason`}
+                    name="reason"
+                    required
+                    minLength={3}
+                    maxLength={1000}
+                  />
+                </AdminField>
+                <AdminSubmitButton pending={busy}>Confirm change</AdminSubmitButton>
               </form>
             )}
             {result.history.length > 0 && (

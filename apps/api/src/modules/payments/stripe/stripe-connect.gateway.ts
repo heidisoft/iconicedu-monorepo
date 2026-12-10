@@ -540,6 +540,39 @@ export interface StripeConnectGateway {
     to: Date;
   }): Promise<ProviderPayout[]>;
   verifyEvent(rawBody: Buffer, signature: string): StripeConnectEvent;
+  /** Whether the platform's own Stripe key is set, so Connect onboarding and OAuth work. */
+  readonly platformAvailable: boolean;
+  /**
+   * Checks an organization's own key (ADR-011): the account it belongs to, and
+   * whether it is a live key. Throws when Stripe refuses the key.
+   */
+  inspectApiKey(
+    apiKey: string,
+  ): Promise<{ account: StripeConnectAccount; livemode: boolean }>;
+  /** Registers the webhook on the organization's own account; returns its id and signing secret. */
+  createAccountWebhook(input: {
+    apiKey: string;
+    url: string;
+    events: readonly string[];
+  }): Promise<{ id: string; secret: string }>;
+  /** Removes a webhook the API registered on an organization's own account. */
+  deleteAccountWebhook(input: { apiKey: string; endpointId: string }): Promise<void>;
+  /** Verifies a webhook from an organization's own account and attributes it to that account. */
+  verifyAccountEvent(
+    rawBody: Buffer,
+    signature: string,
+    input: { webhookSecret: string; accountId: string },
+  ): StripeConnectEvent;
+  /** Forgets cached own-key clients, after a key is connected, replaced or removed. */
+  forgetApiKeys(): void;
+}
+
+/**
+ * Where the gateway finds an organization's own Stripe key for an account id
+ * (ADR-011). Null for Connect accounts, which use the platform key.
+ */
+export interface StripeApiKeySource {
+  apiKeyForAccount(accountId: string): Promise<string | null>;
 }
 
 export interface LegacyStripePayment {
@@ -601,26 +634,130 @@ function productData(name: string, description: string | null) {
 /** Events whose `data.object` is the connected account itself. */
 const ACCOUNT_EVENTS = new Set(['account.updated']);
 
-/** Stripe SDK implementation. Each organization is a Standard (full-Dashboard) account. */
-export class StripeSdkConnectGateway implements StripeConnectGateway {
-  private readonly stripe: Stripe;
+const API_KEY_CACHE_MS = 60_000;
 
-  constructor(private readonly config: StripeConnectConfig) {
-    this.stripe = new Stripe(config.secretKey, {
-      appInfo: { name: 'iconicedu-api' },
-      maxNetworkRetries: 2,
-    });
+function newStripeClient(secretKey: string) {
+  return new Stripe(secretKey, {
+    appInfo: { name: 'iconicedu-api' },
+    maxNetworkRetries: 2,
+  });
+}
+
+/**
+ * Stripe SDK implementation. An organization is either a Standard connected
+ * account reached with the platform key and the `Stripe-Account` header
+ * (ADR-008), or its own account reached with its own key (ADR-011). Every
+ * account-scoped call resolves which by account id, so billing and booking
+ * never need to know.
+ */
+export class StripeSdkConnectGateway implements StripeConnectGateway {
+  private readonly stripe: Stripe | null;
+  private readonly apiKeyCache = new Map<
+    string,
+    { key: string | null; expiresAt: number }
+  >();
+  private readonly apiKeyClients = new Map<string, Stripe>();
+
+  constructor(
+    private readonly config: StripeConnectConfig | null,
+    private readonly apiKeys?: StripeApiKeySource,
+  ) {
+    this.stripe = config ? newStripeClient(config.secretKey) : null;
   }
 
   get oauthAvailable() {
-    return Boolean(this.config.clientId);
+    return Boolean(this.config?.clientId);
+  }
+
+  get platformAvailable() {
+    return Boolean(this.stripe);
+  }
+
+  forgetApiKeys() {
+    this.apiKeyCache.clear();
+    this.apiKeyClients.clear();
+  }
+
+  private platform(): Stripe {
+    if (!this.stripe)
+      throw new Error('Stripe Connect is not configured on this platform');
+    return this.stripe;
+  }
+
+  private clientForKey(key: string) {
+    let client = this.apiKeyClients.get(key);
+    if (!client) {
+      client = newStripeClient(key);
+      this.apiKeyClients.set(key, client);
+    }
+    return client;
+  }
+
+  /** The client and request options for one account: its own key, or the platform plus header. */
+  private async on(accountId: string): Promise<{
+    stripe: Stripe;
+    account: { stripeAccount?: string };
+    direct: boolean;
+  }> {
+    const cached = this.apiKeyCache.get(accountId);
+    let key = cached && cached.expiresAt > Date.now() ? cached.key : undefined;
+    if (key === undefined) {
+      key = (await this.apiKeys?.apiKeyForAccount(accountId)) ?? null;
+      this.apiKeyCache.set(accountId, { key, expiresAt: Date.now() + API_KEY_CACHE_MS });
+    }
+    if (key) return { stripe: this.clientForKey(key), account: {}, direct: true };
+    return {
+      stripe: this.platform(),
+      account: { stripeAccount: accountId },
+      direct: false,
+    };
+  }
+
+  async inspectApiKey(apiKey: string) {
+    const client = newStripeClient(apiKey);
+    // Without an id, this is the account the key belongs to.
+    const account = await client.accounts.retrieveCurrent();
+    return {
+      account: { ...toStripeConnectAccount(account), id: account.id },
+      livemode: !apiKey.includes('_test_'),
+    };
+  }
+
+  async createAccountWebhook(input: {
+    apiKey: string;
+    url: string;
+    events: readonly string[];
+  }) {
+    const endpoint = await newStripeClient(input.apiKey).webhookEndpoints.create({
+      url: input.url,
+      enabled_events: [
+        ...input.events,
+      ] as Stripe.WebhookEndpointCreateParams.EnabledEvent[],
+      description: 'IconicEdu billing',
+    });
+    if (!endpoint.secret) throw new Error('Stripe returned no webhook signing secret');
+    return { id: endpoint.id, secret: endpoint.secret };
+  }
+
+  async deleteAccountWebhook(input: { apiKey: string; endpointId: string }) {
+    await newStripeClient(input.apiKey).webhookEndpoints.del(input.endpointId);
+  }
+
+  verifyAccountEvent(
+    rawBody: Buffer,
+    signature: string,
+    input: { webhookSecret: string; accountId: string },
+  ): StripeConnectEvent {
+    const event = Stripe.webhooks.constructEvent(rawBody, signature, input.webhookSecret);
+    // Events from an account's own endpoint carry no `account`; it is the org's account.
+    return toConnectEvent({ ...event, account: input.accountId } as Stripe.Event);
   }
 
   async createAccount(
     input: { orgId: string; country?: string },
     idempotencyKey: string,
   ) {
-    const account = await this.stripe.accounts.create(
+    const account = await this.platform().accounts.create(
       {
         type: 'standard',
         ...(input.country ? { country: input.country } : {}),
@@ -636,7 +773,7 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
     returnUrl: string;
     refreshUrl: string;
   }) {
-    const link = await this.stripe.accountLinks.create({
+    const link = await this.platform().accountLinks.create({
       account: input.accountId,
       type: 'account_onboarding',
       return_url: input.returnUrl,
@@ -646,10 +783,11 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
   }
 
   oauthAuthorizeUrl(input: { state: string; redirectUri: string }) {
-    if (!this.config.clientId) throw new Error('Stripe OAuth is not configured');
-    return this.stripe.oauth.authorizeUrl({
+    const clientId = this.config?.clientId;
+    if (!clientId) throw new Error('Stripe OAuth is not configured');
+    return this.platform().oauth.authorizeUrl({
       response_type: 'code',
-      client_id: this.config.clientId,
+      client_id: clientId,
       scope: 'read_write',
       redirect_uri: input.redirectUri,
       state: input.state,
@@ -657,7 +795,7 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
   }
 
   async exchangeOAuthCode(code: string) {
-    const token = await this.stripe.oauth.token({
+    const token = await this.platform().oauth.token({
       grant_type: 'authorization_code',
       code,
     });
@@ -666,14 +804,16 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
   }
 
   async retrieveAccount(accountId: string) {
-    return toStripeConnectAccount(await this.stripe.accounts.retrieve(accountId));
+    const { stripe, direct } = await this.on(accountId);
+    const account = direct
+      ? await stripe.accounts.retrieveCurrent()
+      : await stripe.accounts.retrieve(accountId);
+    return toStripeConnectAccount(account);
   }
 
   async readTaxSettings(accountId: string): Promise<StripeTaxSettings> {
-    const settings = await this.stripe.tax.settings.retrieve(
-      {},
-      { stripeAccount: accountId },
-    );
+    const { stripe, account } = await this.on(accountId);
+    const settings = await stripe.tax.settings.retrieve({}, { ...account });
     const address = settings.head_office?.address;
     return {
       status: settings.status,
@@ -696,7 +836,8 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
     inclusive: boolean;
     address: NonNullable<StripeTaxSettings['headOffice']>;
   }): Promise<StripeTaxCalculationResult> {
-    const calculation = await this.stripe.tax.calculations.create(
+    const { stripe, account } = await this.on(input.accountId);
+    const calculation = await stripe.tax.calculations.create(
       {
         currency: input.currency.toLowerCase(),
         line_items: [
@@ -721,7 +862,7 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
         },
         expand: ['line_items.data.tax_breakdown'],
       },
-      { stripeAccount: input.accountId },
+      { ...account },
     );
     if (!calculation.id) throw new Error('Stripe returned no tax calculation');
     const taxNames = (calculation.line_items?.data ?? []).flatMap((line) =>
@@ -741,6 +882,7 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
   }
 
   async createBookingCheckoutSession(input: BookingCheckoutSessionInput) {
+    const { stripe, account, direct } = await this.on(input.accountId);
     const expiresAt = Math.floor(input.expiresAt.getTime() / 1000);
     const now = Math.floor(Date.now() / 1000);
     if (expiresAt - now < 30 * 60 || expiresAt - now > 24 * 60 * 60) {
@@ -748,7 +890,7 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
         'Booking expiry is outside the Stripe Checkout session window',
       );
     }
-    const session = await this.stripe.checkout.sessions.create(
+    const session = await stripe.checkout.sessions.create(
       {
         mode: 'payment',
         // Cards (with Apple Pay and Google Pay) and Link (ADR-008). Bank debits
@@ -764,7 +906,7 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
               },
             }
           : { customer_creation: 'always' as const }),
-        ...(input.applicationFeeMinor
+        ...(!direct && input.applicationFeeMinor
           ? { payment_intent_data: { application_fee_amount: input.applicationFeeMinor } }
           : {}),
         expires_at: expiresAt,
@@ -790,7 +932,7 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
         ],
       },
       {
-        stripeAccount: input.accountId,
+        ...account,
         idempotencyKey: `booking-checkout:${input.attemptId}`,
       },
     );
@@ -799,13 +941,10 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
   }
 
   async openCheckoutSessionUrl(input: { accountId: string; sessionId: string }) {
-    const session = await this.stripe.checkout.sessions.retrieve(
-      input.sessionId,
-      undefined,
-      {
-        stripeAccount: input.accountId,
-      },
-    );
+    const { stripe, account } = await this.on(input.accountId);
+    const session = await stripe.checkout.sessions.retrieve(input.sessionId, undefined, {
+      ...account,
+    });
     return session.status === 'open' ? session.url : null;
   }
 
@@ -816,16 +955,17 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
     idempotencyKey: string;
     metadata: Record<string, string>;
   }) {
-    const refund = await this.stripe.refunds.create(
+    const { stripe, account, direct } = await this.on(input.accountId);
+    const refund = await stripe.refunds.create(
       {
         payment_intent: input.paymentIntentId,
         amount: input.amountMinor,
         reason: 'requested_by_customer',
         // Return the platform fee in proportion: the platform keeps no fee on money given back.
-        refund_application_fee: true,
+        ...(direct ? {} : { refund_application_fee: true }),
         metadata: input.metadata,
       },
-      { stripeAccount: input.accountId, idempotencyKey: input.idempotencyKey },
+      { ...account, idempotencyKey: input.idempotencyKey },
     );
     return {
       id: refund.id,
@@ -835,8 +975,9 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
   }
 
   async retrieveRefund(input: { accountId: string; refundId: string }) {
-    const refund = await this.stripe.refunds.retrieve(input.refundId, undefined, {
-      stripeAccount: input.accountId,
+    const { stripe, account } = await this.on(input.accountId);
+    const refund = await stripe.refunds.retrieve(input.refundId, undefined, {
+      ...account,
     });
     return {
       id: refund.id,
@@ -849,13 +990,14 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
     accountId: string;
     transactionId: string;
   }): Promise<LegacyStripePayment | null> {
-    const options = { stripeAccount: input.accountId };
+    const { stripe, account } = await this.on(input.accountId);
+    const options = { ...account };
     const id = input.transactionId.trim();
     try {
       let intentId: string | null = null;
       let paymentLinkId: string | null = null;
       if (id.startsWith('cs_')) {
-        const session = await this.stripe.checkout.sessions.retrieve(id, {}, options);
+        const session = await stripe.checkout.sessions.retrieve(id, {}, options);
         intentId =
           typeof session.payment_intent === 'string'
             ? session.payment_intent
@@ -865,7 +1007,7 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
             ? session.payment_link
             : (session.payment_link?.id ?? null);
       } else if (id.startsWith('ch_') || id.startsWith('py_')) {
-        const charge = await this.stripe.charges.retrieve(id, {}, options);
+        const charge = await stripe.charges.retrieve(id, {}, options);
         intentId =
           typeof charge.payment_intent === 'string'
             ? charge.payment_intent
@@ -884,7 +1026,7 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
         intentId = id;
       }
       if (!intentId) return null;
-      const intent = await this.stripe.paymentIntents.retrieve(
+      const intent = await stripe.paymentIntents.retrieve(
         intentId,
         { expand: ['latest_charge'] },
         options,
@@ -909,16 +1051,17 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
   }
 
   async listSucceededActivity(input: { accountId: string; from: Date; to: Date }) {
+    const { stripe, account } = await this.on(input.accountId);
     const created = {
       gte: Math.floor(input.from.getTime() / 1000),
       lt: Math.floor(input.to.getTime() / 1000),
     };
-    const options = { stripeAccount: input.accountId };
+    const options = { ...account };
     const [intents, refunds] = await Promise.all([
-      this.stripe.paymentIntents
+      stripe.paymentIntents
         .list({ created, limit: 100 }, options)
         .autoPagingToArray({ limit: RECONCILIATION_PAGE_LIMIT }),
-      this.stripe.refunds
+      stripe.refunds
         .list({ created, limit: 100 }, options)
         .autoPagingToArray({ limit: RECONCILIATION_PAGE_LIMIT }),
     ]);
@@ -947,8 +1090,9 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
   }
 
   async listPayouts(input: { accountId: string; from: Date; to: Date }) {
-    const options = { stripeAccount: input.accountId };
-    const payouts = await this.stripe.payouts
+    const { stripe, account } = await this.on(input.accountId);
+    const options = { ...account };
+    const payouts = await stripe.payouts
       .list(
         {
           arrival_date: {
@@ -962,7 +1106,7 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
       .autoPagingToArray({ limit: PAYOUT_PAGE_LIMIT });
     const result: ProviderPayout[] = [];
     for (const payout of payouts) {
-      const transactions = await this.stripe.balanceTransactions
+      const transactions = await stripe.balanceTransactions
         .list({ payout: payout.id, limit: 100, expand: ['data.source'] }, options)
         .autoPagingToArray({ limit: RECONCILIATION_PAGE_LIMIT });
       result.push({
@@ -980,7 +1124,8 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
   }
 
   async createFamilyCheckoutSession(input: FamilyCheckoutInput) {
-    const session = await this.stripe.checkout.sessions.create(
+    const { stripe, account, direct } = await this.on(input.accountId);
+    const session = await stripe.checkout.sessions.create(
       {
         mode: 'payment',
         allowed_payment_method_types: ['card', 'link'],
@@ -989,7 +1134,7 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
           : { customer_creation: 'always' as const }),
         payment_intent_data: {
           metadata: { family_payment_id: input.paymentId, origin: 'checkout' },
-          ...(input.applicationFeeMinor
+          ...(!direct && input.applicationFeeMinor
             ? { application_fee_amount: input.applicationFeeMinor }
             : {}),
         },
@@ -1000,7 +1145,7 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
         line_items: familyCheckoutLines(input),
       },
       {
-        stripeAccount: input.accountId,
+        ...account,
         idempotencyKey: `family-payment:${input.paymentId}`,
       },
     );
@@ -1013,13 +1158,14 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
     billingAccountId: string;
     name?: string;
   }) {
-    const customer = await this.stripe.customers.create(
+    const { stripe, account } = await this.on(input.accountId);
+    const customer = await stripe.customers.create(
       {
         ...(input.name ? { name: input.name } : {}),
         metadata: { billing_account_id: input.billingAccountId },
       },
       {
-        stripeAccount: input.accountId,
+        ...account,
         idempotencyKey: `family-customer:${input.accountId}:${input.billingAccountId}`,
       },
     );
@@ -1034,7 +1180,8 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
     successUrl: string;
     cancelUrl: string;
   }) {
-    const session = await this.stripe.checkout.sessions.create(
+    const { stripe, account } = await this.on(input.accountId);
+    const session = await stripe.checkout.sessions.create(
       {
         mode: 'setup',
         currency: input.currency.toLowerCase(),
@@ -1047,7 +1194,7 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
         setup_intent_data: { metadata: { family_payment_method_id: input.methodId } },
       },
       {
-        stripeAccount: input.accountId,
+        ...account,
         idempotencyKey: `family-payment-method:${input.methodId}`,
       },
     );
@@ -1056,10 +1203,11 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
   }
 
   async readSetupResult(input: { accountId: string; setupIntentId: string }) {
-    const intent = await this.stripe.setupIntents.retrieve(
+    const { stripe, account } = await this.on(input.accountId);
+    const intent = await stripe.setupIntents.retrieve(
       input.setupIntentId,
       { expand: ['payment_method'] },
-      { stripeAccount: input.accountId },
+      { ...account },
     );
     const method = intent.payment_method;
     if (intent.status !== 'succeeded' || !method || typeof method === 'string')
@@ -1082,8 +1230,9 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
     currency: string;
     applicationFeeMinor?: number;
   }) {
+    const { stripe, account, direct } = await this.on(input.accountId);
     try {
-      const intent = await this.stripe.paymentIntents.create(
+      const intent = await stripe.paymentIntents.create(
         {
           amount: input.amountMinor,
           currency: input.currency.toLowerCase(),
@@ -1092,12 +1241,12 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
           off_session: true,
           confirm: true,
           metadata: { family_payment_id: input.paymentId, origin: 'autopay' },
-          ...(input.applicationFeeMinor
+          ...(!direct && input.applicationFeeMinor
             ? { application_fee_amount: input.applicationFeeMinor }
             : {}),
         },
         {
-          stripeAccount: input.accountId,
+          ...account,
           idempotencyKey: `family-payment:${input.paymentId}`,
         },
       );
@@ -1132,29 +1281,36 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
   }
 
   async detachPaymentMethod(input: { accountId: string; paymentMethodId: string }) {
-    await this.stripe.paymentMethods.detach(input.paymentMethodId, undefined, {
-      stripeAccount: input.accountId,
+    const { stripe, account } = await this.on(input.accountId);
+    await stripe.paymentMethods.detach(input.paymentMethodId, undefined, {
+      ...account,
     });
   }
 
   verifyEvent(rawBody: Buffer, signature: string): StripeConnectEvent {
-    if (!this.config.webhookSecret)
+    if (!this.config?.webhookSecret)
       throw new Error('Stripe webhook secret is not configured');
-    const event = this.stripe.webhooks.constructEvent(
-      rawBody,
-      signature,
-      this.config.webhookSecret,
+    return toConnectEvent(
+      this.platform().webhooks.constructEvent(
+        rawBody,
+        signature,
+        this.config.webhookSecret,
+      ),
     );
-    const object = event.data.object as { id?: string };
-    return {
-      id: event.id,
-      type: event.type,
-      accountId:
-        event.account ?? (ACCOUNT_EVENTS.has(event.type) && object.id ? object.id : null),
-      paidBookingCheckout: paidBookingCheckout(event),
-      refundUpdate: refundUpdate(event),
-      familyPayment: familyPaymentEvent(event),
-      savedPaymentMethod: savedPaymentMethodEvent(event),
-    };
   }
+}
+
+/** A verified Stripe event reduced to what the platform acts on. */
+function toConnectEvent(event: Stripe.Event): StripeConnectEvent {
+  const object = event.data.object as { id?: string };
+  return {
+    id: event.id,
+    type: event.type,
+    accountId:
+      event.account ?? (ACCOUNT_EVENTS.has(event.type) && object.id ? object.id : null),
+    paidBookingCheckout: paidBookingCheckout(event),
+    refundUpdate: refundUpdate(event),
+    familyPayment: familyPaymentEvent(event),
+    savedPaymentMethod: savedPaymentMethodEvent(event),
+  };
 }

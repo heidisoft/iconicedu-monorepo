@@ -42,7 +42,7 @@ export class AdminUsersService {
     orgId: string,
     accountId: string,
   ): Promise<AdminUserFamilyResponse> {
-    await requireAdminAccount(authUserId, orgId);
+    await requireAdminAccount(authUserId, orgId, 'users.manage');
     const supabase = createSupabaseServiceClient();
 
     const { data: links, error } = await supabase
@@ -123,7 +123,11 @@ export class AdminUsersService {
     profileId: string,
     input: AdminProfileDetailsInput,
   ): Promise<AdminProfileDetailsResponse> {
-    const { accountId: actorId } = await requireAdminAccount(authUserId, orgId);
+    const { accountId: actorId } = await requireAdminAccount(
+      authUserId,
+      orgId,
+      'users.manage',
+    );
     const supabase = createSupabaseServiceClient();
 
     const { data: profile, error } = await supabase

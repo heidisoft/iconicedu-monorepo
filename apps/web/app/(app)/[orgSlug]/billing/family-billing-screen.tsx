@@ -10,6 +10,7 @@ import {
   type FamilyPaymentSelection,
   type FamilyRefundRequestVM,
   type MyBillingFamilyVM,
+  type SetAutoReloadPayload,
 } from '@iconicedu/shared-types';
 import {
   Badge,
@@ -33,9 +34,11 @@ import {
 } from '@iconicedu/ui-web';
 import { ApiHttpError, createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { CreditHistoryCard } from './credit-history-card';
+import { AddCreditCard, AutoReloadCard } from './family-credit-cards';
 import { FamilyStatementCard } from './family-statement-card';
 import {
   DOCUMENT_KIND_LABELS,
+  PAYMENT_ORIGIN_LABELS,
   PAYMENT_STATUS_LABELS,
   REFUND_STATUS_LABELS,
   familyBillingApi,
@@ -282,6 +285,26 @@ export function FamilyBillingScreen({
               enabled ? 'Autopay is on' : 'Autopay is off',
             )
           }
+          onAddCredit={(amountMinor) =>
+            run('credit', async () => {
+              const { url } = await api.addCredit(familyId, {
+                currency: account.currency,
+                amountMinor,
+                returnPath: billingPath,
+              });
+              navigate(url);
+            })
+          }
+          onAutoReload={(input) =>
+            run(
+              'auto-reload',
+              async () => {
+                const next = await api.setAutoReload(familyId, input);
+                setState({ ...state, summary: next });
+              },
+              input.enabled ? 'Auto-reload is on' : 'Auto-reload is off',
+            )
+          }
           onRemoveCard={(methodId) =>
             run(
               'remove-card',
@@ -339,6 +362,8 @@ function AccountSection({
   onPay,
   onSaveCard,
   onAutopay,
+  onAddCredit,
+  onAutoReload,
   onRemoveCard,
   onRefund,
 }: {
@@ -351,6 +376,8 @@ function AccountSection({
   onPay: (selection: FamilyPaymentSelection) => void;
   onSaveCard: () => void;
   onAutopay: (enabled: boolean) => void;
+  onAddCredit: (amountMinor: number) => void;
+  onAutoReload: (input: SetAutoReloadPayload) => void;
   onRemoveCard: (methodId: string) => void;
   onRefund: (amountMinor: number, reason: string) => void;
 }) {
@@ -410,6 +437,18 @@ function AccountSection({
           </CardHeader>
         </Card>
       </div>
+
+      {summary.onlinePayments && account.creditLimits ? (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <AddCreditCard account={account} busy={busy} onAddCredit={onAddCredit} />
+          <AutoReloadCard
+            account={account}
+            busy={busy}
+            onSaveCard={onSaveCard}
+            onSave={onAutoReload}
+          />
+        </div>
+      ) : null}
 
       {classrooms.some((classroom) => classroom.paymentOption === 'lesson_credit') ? (
         <Card>
@@ -649,12 +688,7 @@ function AccountSection({
                 empty="No payments yet."
                 rows={account.payments.map((payment) => ({
                   id: payment.id,
-                  title:
-                    payment.origin === 'autopay'
-                      ? 'Autopay'
-                      : payment.origin === 'legacy_link'
-                        ? 'Earlier payment link'
-                        : 'Payment',
+                  title: PAYMENT_ORIGIN_LABELS[payment.origin] ?? 'Payment',
                   detail: formatDate(payment.paidAt ?? payment.createdAt),
                   amount: money(payment.amountMinor),
                   status: PAYMENT_STATUS_LABELS[payment.status],

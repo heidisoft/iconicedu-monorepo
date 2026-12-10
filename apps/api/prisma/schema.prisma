@@ -419,6 +419,12 @@ model OrgPaymentProvider {
   oauthStateExpiresAt       DateTime? @map("oauth_state_expires_at") @db.Timestamptz(6)
   statusSyncedAt            DateTime? @map("status_synced_at") @db.Timestamptz(6)
   applicationFeeBasisPoints Int       @default(0) @map("application_fee_basis_points")
+  /// Own-key Stripe (connection_method = api_key): Vault ids, never the secrets.
+  apiKeySecretId            String?   @map("api_key_secret_id") @db.Uuid
+  webhookSecretId           String?   @map("webhook_secret_id") @db.Uuid
+  webhookEndpointId         String?   @map("webhook_endpoint_id")
+  apiKeyHint                String?   @map("api_key_hint")
+  livemode                  Boolean?
   createdAt                 DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                 DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
 
@@ -454,28 +460,33 @@ model TutoringRateBound {
 }
 
 model OrgBillingSetting {
-  id                       String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  orgId                    String   @map("org_id") @db.Uuid
-  effectiveFrom            DateTime @map("effective_from") @db.Date
-  currency                 String
-  billingTimezone          String   @map("billing_timezone")
-  selfHoldMinutes          Int      @default(20) @map("self_hold_minutes")
-  staffHoldHours           Int      @default(48) @map("staff_hold_hours")
-  noticeWindowDays         Int      @default(5) @map("notice_window_days")
-  completionCutoffDays     Int      @default(3) @map("completion_cutoff_days")
-  dueWindowDays            Int      @default(10) @map("due_window_days")
-  gracePeriodDays          Int      @default(7) @map("grace_period_days")
-  refundTargetBusinessDays Int      @default(5) @map("refund_target_business_days")
-  paymentAllowanceWeeks    Int      @default(1) @map("payment_allowance_weeks")
-  monthEndReview           String   @default("staff_review") @map("month_end_review")
-  newClassNoticeDays       Int      @default(7) @map("new_class_notice_days")
+  id                          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                       String   @map("org_id") @db.Uuid
+  effectiveFrom               DateTime @map("effective_from") @db.Date
+  currency                    String
+  billingTimezone             String   @map("billing_timezone")
+  selfHoldMinutes             Int      @default(20) @map("self_hold_minutes")
+  staffHoldHours              Int      @default(48) @map("staff_hold_hours")
+  noticeWindowDays            Int      @default(5) @map("notice_window_days")
+  completionCutoffDays        Int      @default(3) @map("completion_cutoff_days")
+  dueWindowDays               Int      @default(10) @map("due_window_days")
+  gracePeriodDays             Int      @default(7) @map("grace_period_days")
+  refundTargetBusinessDays    Int      @default(5) @map("refund_target_business_days")
+  paymentAllowanceWeeks       Int      @default(1) @map("payment_allowance_weeks")
+  monthEndReview              String   @default("staff_review") @map("month_end_review")
+  newClassNoticeDays          Int      @default(7) @map("new_class_notice_days")
   /// TASK-030: tutor pay timing, short-lesson policy, cover-up deadline, family price visibility.
-  tutorPayTiming           String   @default("on_delivery") @map("tutor_pay_timing")
-  shortLessonPolicy        String   @default("cover_up") @map("short_lesson_policy")
-  coverUpDeadlineDays      Int      @default(30) @map("cover_up_deadline_days")
-  tutorsSeeFamilyPrice     Boolean  @default(false) @map("tutors_see_family_price")
-  createdByAccountId       String   @map("created_by_account_id") @db.Uuid
-  createdAt                DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  tutorPayTiming              String   @default("on_delivery") @map("tutor_pay_timing")
+  shortLessonPolicy           String   @default("cover_up") @map("short_lesson_policy")
+  coverUpDeadlineDays         Int      @default(30) @map("cover_up_deadline_days")
+  tutorsSeeFamilyPrice        Boolean  @default(false) @map("tutors_see_family_price")
+  /// Bounds families choose credit top-ups and auto-reload within.
+  creditTopUpMinMinor         BigInt   @default(1000) @map("credit_top_up_min_minor")
+  creditTopUpMaxMinor         BigInt   @default(100000) @map("credit_top_up_max_minor")
+  autoReloadWeeklyCapMaxMinor BigInt   @default(200000) @map("auto_reload_weekly_cap_max_minor")
+  autoReloadMaxPerDay         Int      @default(1) @map("auto_reload_max_per_day")
+  createdByAccountId          String   @map("created_by_account_id") @db.Uuid
+  createdAt                   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   @@unique([orgId, effectiveFrom])
   @@map("org_billing_settings")
@@ -800,28 +811,28 @@ model BillingCreditAllocation {
 }
 
 model TutoringPricingSetting {
-  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  orgId           String    @map("org_id") @db.Uuid
-  subjectId       String?   @map("subject_id") @db.Uuid
-  tutorProfileId  String?   @map("tutor_profile_id") @db.Uuid
-  classroomId     String?   @map("classroom_id") @db.Uuid
-  kind            String
-  currency        String
-  effectiveFrom   DateTime  @map("effective_from") @db.Date
-  amount          Int
-  marginUnit      String?   @map("margin_unit")
-  approvedAt      DateTime? @map("approved_at") @db.Timestamptz(6)
-  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  id                     String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                  String    @map("org_id") @db.Uuid
+  subjectId              String?   @map("subject_id") @db.Uuid
+  tutorProfileId         String?   @map("tutor_profile_id") @db.Uuid
+  classroomId            String?   @map("classroom_id") @db.Uuid
+  kind                   String
+  currency               String
+  effectiveFrom          DateTime  @map("effective_from") @db.Date
+  amount                 Int
+  marginUnit             String?   @map("margin_unit")
+  approvedAt             DateTime? @map("approved_at") @db.Timestamptz(6)
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   /// TASK-027: family discounts are scoped to a billing family.
-  billingFamilyId String?   @map("billing_family_id") @db.Uuid
+  billingFamilyId        String?   @map("billing_family_id") @db.Uuid
   /// TASK-027: discount reason shown on documents, or the tax label (such as GST).
-  label           String?
+  label                  String?
   /// TASK-027: for `tax_rate` rows, whether prices already include the tax.
-  taxInclusive    Boolean?  @map("tax_inclusive")
+  taxInclusive           Boolean?  @map("tax_inclusive")
   /// ADR-009: null when staff entered the tax rate, 'stripe' when Stripe Tax calculated it.
-  taxSource              String? @map("tax_source")
+  taxSource              String?   @map("tax_source")
   /// ADR-009: the Stripe Tax calculation a Stripe-sourced rate was read from.
-  stripeTaxCalculationId String? @map("stripe_tax_calculation_id")
+  stripeTaxCalculationId String?   @map("stripe_tax_calculation_id")
 
   @@map("tutoring_pricing_settings")
 }
@@ -1134,6 +1145,24 @@ model FamilyPaymentMethod {
   updatedAt                   DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
 
   @@map("family_payment_methods")
+}
+
+/// Auto-reload: add credit from the saved card when the balance drops below a threshold.
+model FamilyAutoReloadSetting {
+  billingAccountId     String    @id @map("billing_account_id") @db.Uuid
+  orgId                String    @map("org_id") @db.Uuid
+  currency             String
+  enabled              Boolean   @default(false)
+  thresholdMinor       BigInt    @map("threshold_minor")
+  reloadMinor          BigInt    @map("reload_minor")
+  weeklyCapMinor       BigInt    @map("weekly_cap_minor")
+  consentedByAccountId String?   @map("consented_by_account_id") @db.Uuid
+  consentedAt          DateTime? @map("consented_at") @db.Timestamptz(6)
+  consentText          String?   @map("consent_text")
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@map("family_auto_reload_settings")
 }
 
 /// TASK-032: staff allowance overrides per classroom or family; append-only.

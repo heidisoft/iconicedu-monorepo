@@ -10,7 +10,10 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
+  STRIPE_API_KEY_WEBHOOK_EVENTS,
   platformFeatureFlagKeys,
+  stripeAccountWebhookPath,
+  type ConnectStripeApiKeyPayload,
   type PaymentProviderKind,
   type PaymentProvidersVM,
   type StripeConnectRedirectVM,
@@ -29,6 +32,7 @@ import {
   StripePaymentProvider,
   stripeAccountStatus,
 } from './stripe/stripe-payment-provider';
+import { StripeApiKeyStore, maskApiKey } from './stripe/stripe-api-key-store';
 import { STRIPE_OAUTH_CALLBACK_PATH, webOrigin, webReturnUrl } from './web-return-url';
 import { recordVerifiedBookingPayment } from './verified-booking-payment';
 import {
@@ -45,6 +49,14 @@ type Tx = Prisma.TransactionClient;
 type Actor = { kind: 'staff'; id: string } | { kind: 'stripe' };
 
 const OAUTH_STATE_TTL_MS = 15 * 60_000;
+const STRIPE_API_KEY = /^(sk|rk)_(live|test)_[A-Za-z0-9]{16,247}$/;
+const STRIPE_WEBHOOK_SECRET = /^whsec_[A-Za-z0-9+/=_-]{16,200}$/;
+
+/** Stripe refused the key: wrong, rolled, or missing a permission. */
+function isStripeKeyRefusal(error: unknown) {
+  const type = (error as { type?: string } | null)?.type;
+  return type === 'StripeAuthenticationError' || type === 'StripePermissionError';
+}
 const STRIPE_TX = { timeout: 20_000, maxWait: 5_000 };
 
 export function hashOAuthState(state: string) {
@@ -78,6 +90,7 @@ export class PaymentProvidersService {
     @Optional() private readonly paidCheckouts?: PaidCheckoutObservers,
     @Optional() private readonly refundUpdates?: RefundUpdateObservers,
     @Optional() private readonly familyPayments?: FamilyPaymentObservers,
+    @Optional() private readonly apiKeys?: StripeApiKeyStore,
   ) {}
 
   async list(authUserId: string, orgId: string): Promise<PaymentProvidersVM> {
@@ -131,7 +144,7 @@ export class PaymentProvidersService {
     input: { returnPath: string; refreshPath: string; country?: string },
   ): Promise<StripeConnectRedirectVM> {
     const actorId = await this.authorize(authUserId, orgId);
-    const gateway = this.requireStripe();
+    const gateway = this.requireConnect();
     const origin = this.requireWebOrigin();
     const returnUrl = webReturnUrl(origin, input.returnPath);
     const refreshUrl = webReturnUrl(origin, input.refreshPath);
@@ -140,6 +153,7 @@ export class PaymentProvidersService {
 
     const accountId = await this.prisma.$transaction(async (tx) => {
       const row = await this.lockProvider(tx, orgId, 'stripe');
+      this.refuseWhileApiKey(row);
       if (row.connectionMethod === 'oauth' && row.status !== 'disconnected')
         throw new ConflictException(
           'This organization linked an existing Stripe account; manage it in Stripe.',
@@ -193,7 +207,7 @@ export class PaymentProvidersService {
     orgId: string,
   ): Promise<StripeConnectRedirectVM> {
     await this.authorize(authUserId, orgId);
-    const gateway = this.requireStripe();
+    const gateway = this.requireConnect();
     if (!gateway.oauthAvailable)
       throw new ServiceUnavailableException(
         'Linking an existing Stripe account is not configured.',
@@ -202,6 +216,7 @@ export class PaymentProvidersService {
     const state = randomBytes(32).toString('base64url');
     await this.prisma.$transaction(async (tx) => {
       const row = await this.lockProvider(tx, orgId, 'stripe');
+      this.refuseWhileApiKey(row);
       if (row.externalAccountId && row.status !== 'disconnected')
         throw new ConflictException('A Stripe account is already connected.');
       await tx.orgPaymentProvider.update({
@@ -226,7 +241,7 @@ export class PaymentProvidersService {
     input: { code: string; state: string },
   ) {
     const actorId = await this.authorize(authUserId, orgId);
-    const gateway = this.requireStripe();
+    const gateway = this.requireConnect();
     const rowId = await this.prisma.$transaction(async (tx) => {
       const row = await this.lockProvider(tx, orgId, 'stripe');
       const valid =
@@ -304,7 +319,20 @@ export class PaymentProvidersService {
     });
     if (!row?.externalAccountId)
       throw new NotFoundException('No Stripe account is connected.');
-    const account = await gateway.retrieveAccount(row.externalAccountId);
+    let account: StripeConnectAccount;
+    try {
+      account = await gateway.retrieveAccount(row.externalAccountId);
+    } catch (error) {
+      // An own key that was rolled or deleted in Stripe: payments stop until a new one is added.
+      if (row.connectionMethod === 'api_key' && isStripeKeyRefusal(error)) {
+        await this.markStripeDisconnected(
+          row.externalAccountId,
+          "Stripe no longer accepts the organization's API key",
+        );
+        return { status: 'disconnected' as const };
+      }
+      throw error;
+    }
     const status = await this.syncStripeAccount(account, { kind: 'staff', id: actorId });
     return { status };
   }
@@ -350,6 +378,275 @@ export class PaymentProvidersService {
       );
       return { status };
     });
+  }
+
+  /**
+   * Self-serve Stripe with the organization's own secret or restricted key
+   * (ADR-011). The key is checked against Stripe, its webhook is registered on
+   * the organization's account (or staff supply a signing secret), and both are
+   * stored in Vault. A Connect account still in use must be disconnected first;
+   * an own key can be replaced at any time.
+   */
+  async connectStripeApiKey(
+    authUserId: string,
+    orgId: string,
+    input: ConnectStripeApiKeyPayload,
+  ) {
+    const actorId = await this.authorize(authUserId, orgId);
+    const gateway = this.requireStripe();
+    const apiKeys = this.requireApiKeyStore();
+    const apiKey = input.apiKey.trim();
+    if (!STRIPE_API_KEY.test(apiKey))
+      throw new BadRequestException(
+        'Use a Stripe secret key (sk_) or restricted key (rk_), not a publishable key.',
+      );
+    const suppliedSecret = input.webhookSecret?.trim() || null;
+    if (suppliedSecret && !STRIPE_WEBHOOK_SECRET.test(suppliedSecret))
+      throw new BadRequestException('A webhook signing secret starts with whsec_.');
+    const webhookUrl = suppliedSecret
+      ? null
+      : await this.accountWebhookUrl(orgId, input.webhookUrl);
+    if (!suppliedSecret && !webhookUrl)
+      throw new BadRequestException(
+        'Add the webhook signing secret: the API is not on a public https address it can register.',
+      );
+
+    const current = await this.prisma.orgPaymentProvider.findUnique({
+      where: { orgId_provider: { orgId, provider: 'stripe' } },
+    });
+    if (
+      current?.externalAccountId &&
+      current.connectionMethod !== 'api_key' &&
+      current.status !== 'disconnected'
+    )
+      throw new ConflictException(
+        'A Stripe Connect account is connected. Disconnect it in Stripe before using your own key.',
+      );
+
+    let inspected: Awaited<ReturnType<StripeConnectGateway['inspectApiKey']>>;
+    try {
+      inspected = await gateway.inspectApiKey(apiKey);
+    } catch (error) {
+      this.logger.warn(
+        `Stripe refused an organization key for org ${orgId}: ${String(error)}`,
+      );
+      throw new BadRequestException(
+        'Stripe did not accept this key. Check it is correct and has the permissions listed.',
+      );
+    }
+    const { account, livemode } = inspected;
+
+    let webhook: { id: string | null; secret: string };
+    if (suppliedSecret) webhook = { id: null, secret: suppliedSecret };
+    else {
+      try {
+        webhook = await gateway.createAccountWebhook({
+          apiKey,
+          url: webhookUrl!,
+          events: STRIPE_API_KEY_WEBHOOK_EVENTS,
+        });
+      } catch (error) {
+        this.logger.warn(
+          `Registering a Stripe webhook failed for org ${orgId}: ${String(error)}`,
+        );
+        throw new BadRequestException(
+          'Stripe would not register the webhook. Give the key webhook write access, or add a signing secret.',
+        );
+      }
+    }
+
+    const previousKey =
+      current?.connectionMethod === 'api_key' ? await apiKeys.apiKeyForOrg(orgId) : null;
+    let previousEndpoint: string | null = null;
+    try {
+      const result = await this.prisma.$transaction(async (tx) => {
+        const row = await this.lockProvider(tx, orgId, 'stripe');
+        if (
+          row.externalAccountId &&
+          row.connectionMethod !== 'api_key' &&
+          row.status !== 'disconnected'
+        )
+          throw new ConflictException('A Stripe Connect account is connected.');
+        previousEndpoint = row.webhookEndpointId ?? null;
+        const apiKeySecretId = await apiKeys.put(tx, apiKey, `stripe-api-key:${row.id}`);
+        const webhookSecretId = await apiKeys.put(
+          tx,
+          webhook.secret,
+          `stripe-webhook-secret:${row.id}`,
+        );
+        await apiKeys.remove(tx, [row.apiKeySecretId, row.webhookSecretId]);
+        const status = stripeAccountStatus(account, null);
+        const apiKeyHint = maskApiKey(apiKey);
+        await tx.orgPaymentProvider.update({
+          where: { id: row.id },
+          data: {
+            ...this.accountFields(account),
+            status,
+            externalAccountId: account.id,
+            connectionMethod: 'api_key',
+            apiKeySecretId,
+            webhookSecretId,
+            webhookEndpointId: webhook.id,
+            apiKeyHint,
+            livemode,
+            applicationFeeBasisPoints: 0,
+            oauthStateHash: null,
+            oauthStateExpiresAt: null,
+          },
+        });
+        await this.audit(
+          tx,
+          orgId,
+          { kind: 'staff', id: actorId },
+          {
+            action: 'payment_provider_stripe_api_key_connected',
+            targetId: row.id,
+            reason: input.reason.trim(),
+            before: {
+              status: row.status,
+              externalAccountId: row.externalAccountId,
+              apiKeyHint: row.apiKeyHint ?? null,
+            },
+            after: {
+              status,
+              externalAccountId: account.id,
+              apiKeyHint,
+              livemode,
+              webhookManaged: Boolean(webhook.id),
+            },
+          },
+        );
+        return { status };
+      }, STRIPE_TX);
+      gateway.forgetApiKeys();
+      if (previousKey && previousEndpoint && previousEndpoint !== webhook.id)
+        await this.deleteWebhookQuietly(previousKey, previousEndpoint, orgId);
+      return result;
+    } catch (error) {
+      // Nothing was saved: take back the webhook this attempt registered.
+      if (webhook.id) await this.deleteWebhookQuietly(apiKey, webhook.id, orgId);
+      if (isUniqueViolation(error))
+        throw new ConflictException(
+          'This Stripe account is already connected to another organization.',
+        );
+      throw error;
+    }
+  }
+
+  /** Stops using the organization's own key: payments stop, the key and webhook are removed. */
+  async removeStripeApiKey(authUserId: string, orgId: string, input: { reason: string }) {
+    const actorId = await this.authorize(authUserId, orgId);
+    const apiKeys = this.requireApiKeyStore();
+    const apiKey = await apiKeys.apiKeyForOrg(orgId);
+    const endpoint = await this.prisma.$transaction(async (tx) => {
+      const row = await this.lockProvider(tx, orgId, 'stripe');
+      if (row.connectionMethod !== 'api_key')
+        throw new NotFoundException('This organization does not use its own Stripe key.');
+      await apiKeys.remove(tx, [row.apiKeySecretId, row.webhookSecretId]);
+      await tx.orgPaymentProvider.update({
+        where: { id: row.id },
+        data: {
+          status: 'disconnected',
+          chargesEnabled: false,
+          payoutsEnabled: false,
+          apiKeySecretId: null,
+          webhookSecretId: null,
+          webhookEndpointId: null,
+          statusSyncedAt: new Date(),
+        },
+      });
+      await this.audit(
+        tx,
+        orgId,
+        { kind: 'staff', id: actorId },
+        {
+          action: 'payment_provider_stripe_api_key_removed',
+          targetId: row.id,
+          reason: input.reason.trim(),
+          before: { status: row.status, apiKeyHint: row.apiKeyHint ?? null },
+          after: { status: 'disconnected' },
+        },
+      );
+      return row.webhookEndpointId ?? null;
+    });
+    this.stripe.gateway?.forgetApiKeys();
+    if (apiKey && endpoint) await this.deleteWebhookQuietly(apiKey, endpoint, orgId);
+    return { status: 'disconnected' as const };
+  }
+
+  /**
+   * A webhook from an organization's own Stripe account, verified with that
+   * organization's signing secret and handled like a Connect event.
+   */
+  async handleAccountWebhook(orgRef: string, rawBody: Buffer, signature: string) {
+    const gateway = this.requireStripe();
+    const orgId = await this.resolveOrgRef(orgRef);
+    const webhook = orgId ? await this.requireApiKeyStore().webhookForOrg(orgId) : null;
+    if (!webhook) throw new NotFoundException('No Stripe webhook is set up here.');
+    let event: StripeConnectEvent;
+    try {
+      event = gateway.verifyAccountEvent(rawBody, signature, webhook);
+    } catch {
+      throw new BadRequestException('Invalid Stripe signature');
+    }
+    return this.handleStripeEvent(event);
+  }
+
+  /**
+   * The webhook URL to register, only when it is this organization's path (by
+   * slug or id) on a public https address.
+   */
+  private async accountWebhookUrl(orgId: string, candidate: string | undefined) {
+    if (!candidate) return null;
+    let url: URL;
+    try {
+      url = new URL(candidate);
+    } catch {
+      return null;
+    }
+    if (
+      url.protocol !== 'https:' ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+    )
+      return null;
+    const org = await this.prisma.$queryRaw<Array<{ slug: string | null }>>`
+      select slug from public.orgs where id = ${orgId}::uuid
+    `;
+    const paths = [orgId, org[0]?.slug]
+      .filter((ref): ref is string => Boolean(ref))
+      .map((ref) => stripeAccountWebhookPath(ref));
+    return paths.some((path) => url.pathname.endsWith(path)) ? url.toString() : null;
+  }
+
+  /** An organization id from a webhook path segment: its id or its URL slug. */
+  private async resolveOrgRef(orgRef: string): Promise<string | null> {
+    const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(orgRef);
+    const [row] = uuid
+      ? await this.prisma.$queryRaw<Array<{ id: string }>>`
+          select id from public.orgs where id = ${orgRef}::uuid and deleted_at is null`
+      : await this.prisma.$queryRaw<Array<{ id: string }>>`
+          select id from public.orgs where slug = ${orgRef} and deleted_at is null`;
+    return row?.id ?? null;
+  }
+
+  private async deleteWebhookQuietly(apiKey: string, endpointId: string, orgId: string) {
+    await this.stripe.gateway
+      ?.deleteAccountWebhook({ apiKey, endpointId })
+      .catch((error: unknown) =>
+        this.logger.warn(
+          `Removing Stripe webhook for org ${orgId} failed: ${String(error)}`,
+        ),
+      );
+  }
+
+  private requireApiKeyStore() {
+    if (!this.apiKeys)
+      throw new ServiceUnavailableException('Stripe keys are unavailable.');
+    return this.apiKeys;
   }
 
   /** Bank transfer, cash and phone payments, with the instructions families see. */
@@ -488,7 +785,10 @@ export class PaymentProvidersService {
     });
   }
 
-  private async markStripeDisconnected(accountId: string) {
+  private async markStripeDisconnected(
+    accountId: string,
+    reason = 'The organization revoked platform access in Stripe',
+  ) {
     await this.prisma.$transaction(async (tx) => {
       const [row] = await tx.$queryRaw<
         Array<{ id: string; orgId: string; status: string }>
@@ -515,7 +815,7 @@ export class PaymentProvidersService {
         {
           action: 'payment_provider_status_changed',
           targetId: row.id,
-          reason: 'The organization revoked platform access in Stripe',
+          reason,
           before: { provider: 'stripe', status: row.status },
           after: { provider: 'stripe', status: 'disconnected' },
         },
@@ -546,6 +846,8 @@ export class PaymentProvidersService {
         PaymentProviderRecord & {
           oauthStateHash: string | null;
           oauthStateExpiresAt: Date | null;
+          apiKeySecretId: string | null;
+          webhookSecretId: string | null;
         }
       >
     >`
@@ -554,7 +856,9 @@ export class PaymentProvidersService {
              payouts_enabled as "payoutsEnabled", requirements_due as "requirementsDue",
              disabled_reason as "disabledReason", payment_instructions as "paymentInstructions",
              status_synced_at as "statusSyncedAt", oauth_state_hash as "oauthStateHash",
-             oauth_state_expires_at as "oauthStateExpiresAt"
+             oauth_state_expires_at as "oauthStateExpiresAt",
+             api_key_secret_id as "apiKeySecretId", webhook_secret_id as "webhookSecretId",
+             webhook_endpoint_id as "webhookEndpointId", api_key_hint as "apiKeyHint"
         from public.org_payment_providers
        where org_id = ${orgId}::uuid and provider = ${provider}
        for update
@@ -609,6 +913,23 @@ export class PaymentProvidersService {
     if (!this.stripe.gateway)
       throw new ServiceUnavailableException('Stripe is not configured.');
     return this.stripe.gateway;
+  }
+
+  /** Connect onboarding and OAuth need the platform's own Stripe key. */
+  private requireConnect(): StripeConnectGateway {
+    const gateway = this.requireStripe();
+    if (!gateway.platformAvailable)
+      throw new ServiceUnavailableException(
+        'Stripe Connect is not set up on this platform. Connect with your own Stripe API key instead.',
+      );
+    return gateway;
+  }
+
+  private refuseWhileApiKey(row: { connectionMethod: string | null; status: string }) {
+    if (row.connectionMethod === 'api_key' && row.status !== 'disconnected')
+      throw new ConflictException(
+        'This organization uses its own Stripe API key. Remove it before connecting another way.',
+      );
   }
 
   private requireWebOrigin() {

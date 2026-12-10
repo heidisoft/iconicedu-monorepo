@@ -1,10 +1,12 @@
+import { BookOpen, Coins, Palette, Percent, Receipt, Scale } from 'lucide-react';
+
 export const BILLING_SECTIONS = [
-  { id: 'billing', label: 'Billing rules' },
-  { id: 'offerings', label: 'Class offerings' },
-  { id: 'rates', label: 'Rates and margins' },
-  { id: 'discounts', label: 'Discounts' },
-  { id: 'tax', label: 'Tax' },
-  { id: 'receipts', label: 'Receipts and branding' },
+  { id: 'billing', label: 'Billing rules', icon: Scale },
+  { id: 'offerings', label: 'Class offerings', icon: BookOpen },
+  { id: 'rates', label: 'Rates and margins', icon: Coins },
+  { id: 'discounts', label: 'Discounts', icon: Percent },
+  { id: 'tax', label: 'Tax', icon: Receipt },
+  { id: 'receipts', label: 'Receipts and branding', icon: Palette },
 ] as const;
 
 export type BillingSection = (typeof BILLING_SECTIONS)[number]['id'];

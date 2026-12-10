@@ -1,7 +1,12 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
-import { Button, Input, Label } from '@iconicedu/ui-web';
+import { useState, useId, type FormEvent } from 'react';
+import { Button, Input } from '@iconicedu/ui-web';
+import {
+  AdminField,
+  AdminSubmitButton,
+  adminFieldRowClass,
+} from '@iconicedu/web/components/admin/admin-form';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 
@@ -30,6 +35,7 @@ type Filters = {
 };
 
 export function BillingAudit({ orgId }: { orgId: string }) {
+  const fid = useId();
   const [filters, setFilters] = useState<Filters>({});
   const [offset, setOffset] = useState(0);
   const [page, setPage] = useState<AuditPage>();
@@ -105,34 +111,26 @@ export function BillingAudit({ orgId }: { orgId: string }) {
       <h2 id="billing-audit-heading" className="text-lg font-semibold">
         Billing audit log
       </h2>
-      <form onSubmit={submit} className="flex flex-wrap items-end gap-3">
-        <Label className="grid gap-2">
-          Family ID (ledger events)
-          <Input name="familyId" />
-        </Label>
-        <Label className="grid gap-2">
-          Actor ID
-          <Input name="actorId" />
-        </Label>
-        <Label className="grid gap-2">
-          Target ID
-          <Input name="targetId" />
-        </Label>
-        <Label className="grid gap-2">
-          Action
-          <Input name="action" />
-        </Label>
-        <Label className="grid gap-2">
-          From (UTC)
-          <Input type="date" name="from" />
-        </Label>
-        <Label className="grid gap-2">
-          Before (UTC)
-          <Input type="date" name="before" />
-        </Label>
-        <Button type="submit" disabled={busy}>
-          Search audit log
-        </Button>
+      <form onSubmit={submit} className={adminFieldRowClass}>
+        <AdminField id={`${fid}-submit-familyId`} label="Family ID (ledger events)">
+          <Input id={`${fid}-submit-familyId`} name="familyId" />
+        </AdminField>
+        <AdminField id={`${fid}-submit-actorId`} label="Actor ID">
+          <Input id={`${fid}-submit-actorId`} name="actorId" />
+        </AdminField>
+        <AdminField id={`${fid}-submit-targetId`} label="Target ID">
+          <Input id={`${fid}-submit-targetId`} name="targetId" />
+        </AdminField>
+        <AdminField id={`${fid}-submit-action`} label="Action">
+          <Input id={`${fid}-submit-action`} name="action" />
+        </AdminField>
+        <AdminField id={`${fid}-submit-from`} label="From (UTC)">
+          <Input id={`${fid}-submit-from`} type="date" name="from" />
+        </AdminField>
+        <AdminField id={`${fid}-submit-before`} label="Before (UTC)">
+          <Input id={`${fid}-submit-before`} type="date" name="before" />
+        </AdminField>
+        <AdminSubmitButton pending={busy}>Search audit log</AdminSubmitButton>
       </form>
       {busy && <p role="status">Loading audit events…</p>}
       {error && <p role="alert">{error}</p>}

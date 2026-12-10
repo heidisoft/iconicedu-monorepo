@@ -2,7 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import type { PendingTutorRateVM } from '@iconicedu/shared-types';
-import { Button, Input, Label } from '@iconicedu/ui-web';
+import { Input } from '@iconicedu/ui-web';
+import {
+  AdminField,
+  AdminSubmitButton,
+  adminFieldRowClass,
+} from '@iconicedu/web/components/admin/admin-form';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { formatMinor } from '@iconicedu/web/lib/billing/family-billing.api';
 import {
@@ -75,21 +80,23 @@ export function TutorRatesPanel({
               {rate.effectiveFrom}
             </p>
             <form
-              className="flex flex-wrap items-end gap-2"
+              className={adminFieldRowClass}
               onSubmit={(event) => void approve(event, rate)}
             >
-              <div className="space-y-1">
-                <Label htmlFor={`approve-reason-${rate.id}`}>Reason</Label>
+              <AdminField
+                id={`approve-reason-${rate.id}`}
+                label="Reason"
+                required
+                className="min-w-48 flex-1"
+              >
                 <Input
                   id={`approve-reason-${rate.id}`}
                   name="reason"
                   required
                   maxLength={500}
                 />
-              </div>
-              <Button type="submit" disabled={busy}>
-                Approve
-              </Button>
+              </AdminField>
+              <AdminSubmitButton pending={busy}>Approve</AdminSubmitButton>
             </form>
           </li>
         ))}

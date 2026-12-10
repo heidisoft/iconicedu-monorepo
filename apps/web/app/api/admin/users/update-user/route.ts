@@ -3,7 +3,11 @@ import type { AccountRoleStatus, RoleKey } from '@iconicedu/shared-types';
 import { PROFILE_THEME_OPTIONS } from '@iconicedu/ui-web/components/sidebar/user-settings/constants';
 
 import { getFamilyInviteAdminClient } from '@iconicedu/web/lib/family/queries/invite.query';
-import { upsertUserRole } from '@iconicedu/web/lib/profile/queries/roles.query';
+import {
+  listUserRolesByAccountId,
+  upsertUserRole,
+} from '@iconicedu/web/lib/profile/queries/roles.query';
+import { getOrgAccess } from '@iconicedu/web/lib/admin/org-access.server';
 import { requireAdminOrgContext } from '@iconicedu/web/lib/admin/require-admin-org-context';
 
 type UpdateUserRequestBody = {
@@ -194,6 +198,53 @@ export async function POST(request: Request) {
       { success: false, message: authContext.message },
       { status: authContext.status },
     );
+  }
+
+  // Slack-style tiers: owners and admins are made in Settings → Roles & permissions,
+  // and only someone of their tier may edit them (their email signs them in).
+  const targetRolesResponse = await listUserRolesByAccountId(adminClient, {
+    orgId: account.org_id,
+    accountId: account.id,
+  });
+  if (targetRolesResponse.error) {
+    return NextResponse.json(
+      { success: false, message: targetRolesResponse.error.message },
+      { status: 500 },
+    );
+  }
+  const targetRoles = new Set(
+    (targetRolesResponse.data ?? []).map((row) => row.role_key),
+  );
+  if (
+    (normalizedPrimaryRole === 'owner' || normalizedPrimaryRole === 'admin') &&
+    !targetRoles.has(normalizedPrimaryRole)
+  ) {
+    return NextResponse.json(
+      {
+        success: false,
+        message: 'Make someone an owner or admin in Settings → Roles & permissions.',
+      },
+      { status: 403 },
+    );
+  }
+  if (targetRoles.has('owner') || targetRoles.has('admin')) {
+    const actor = await getOrgAccess(account.org_id);
+    const actorRoles = actor?.roles ?? [];
+    const allowed =
+      actor?.accountId === account.id ||
+      actorRoles.includes('owner') ||
+      (!targetRoles.has('owner') && actorRoles.includes('admin'));
+    if (!allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: targetRoles.has('owner')
+            ? "Only owners can edit an owner's details."
+            : "Only owners and admins can edit an admin's details.",
+        },
+        { status: 403 },
+      );
+    }
   }
 
   const { data: conflictingAccount, error: conflictError } = await adminClient

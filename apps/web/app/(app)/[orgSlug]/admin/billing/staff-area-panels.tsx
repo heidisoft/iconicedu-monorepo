@@ -1,6 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useState,
+  useId,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import type {
   BillingExceptionVM,
   BillingExceptionQueueVM,
@@ -13,7 +20,13 @@ import type {
   StaffFamilyFilter,
   StaffFamilySearchItemVM,
 } from '@iconicedu/shared-types';
-import { Badge, Button, Input, Label } from '@iconicedu/ui-web';
+import { Badge, Button, Input } from '@iconicedu/ui-web';
+import {
+  AdminField,
+  AdminNativeSelect,
+  AdminSubmitButton,
+  adminFieldRowClass,
+} from '@iconicedu/web/components/admin/admin-form';
 import { operationKey } from '@iconicedu/web/lib/billing/billing-operations.api';
 import {
   downloadFile,
@@ -126,6 +139,7 @@ function RefundForm({
   currency: string;
   onDone: () => void;
 }) {
+  const fid = useId();
   const { busy, error, notice, run } = useStaffAction();
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -146,21 +160,26 @@ function RefundForm({
     if (result) onDone();
   }
   return (
-    <form
-      className="flex flex-wrap items-end gap-2"
-      onSubmit={(event) => void submit(event)}
-    >
-      <Label className="grid gap-2">
-        Refund amount ({currency})
-        <Input name="amount" required inputMode="decimal" />
-      </Label>
-      <Label className="grid gap-2">
-        Reason
-        <Input name="reason" required minLength={3} maxLength={1000} />
-      </Label>
-      <Button type="submit" size="sm" disabled={busy}>
+    <form className={adminFieldRowClass} onSubmit={(event) => void submit(event)}>
+      <AdminField
+        id={`${fid}-submit-amount`}
+        label={<>Refund amount ({currency})</>}
+        required
+      >
+        <Input id={`${fid}-submit-amount`} name="amount" required inputMode="decimal" />
+      </AdminField>
+      <AdminField id={`${fid}-submit-reason`} label="Reason" required>
+        <Input
+          id={`${fid}-submit-reason`}
+          name="reason"
+          required
+          minLength={3}
+          maxLength={1000}
+        />
+      </AdminField>
+      <AdminSubmitButton pending={busy} size="sm">
         Refund
-      </Button>
+      </AdminSubmitButton>
       <ActionStatus error={error} notice={notice} />
     </form>
   );
@@ -237,16 +256,15 @@ function PaymentRow({
 }
 
 function RangeFields({ from, to }: { from?: string; to?: string }) {
+  const fid = useId();
   return (
     <>
-      <Label className="grid gap-2">
-        From
-        <Input name="from" type="date" defaultValue={from} />
-      </Label>
-      <Label className="grid gap-2">
-        To (not included)
-        <Input name="to" type="date" defaultValue={to} />
-      </Label>
+      <AdminField id={`${fid}-submit-from`} label="From">
+        <Input id={`${fid}-submit-from`} name="from" type="date" defaultValue={from} />
+      </AdminField>
+      <AdminField id={`${fid}-submit-to`} label="To (not included)">
+        <Input id={`${fid}-submit-to`} name="to" type="date" defaultValue={to} />
+      </AdminField>
     </>
   );
 }
@@ -289,13 +307,13 @@ export function PaymentsReceivedPanel({ ops }: PanelProps) {
   return (
     <Section id="payments-heading" title="Payments received">
       <form
-        className="flex flex-wrap items-end gap-3"
+        className={adminFieldRowClass}
         onSubmit={(event) => setRange(readRange(event))}
       >
         <RangeFields from={result?.from} to={result?.to} />
-        <Button type="submit" variant="outline" disabled={busy}>
+        <AdminSubmitButton pending={busy} variant="outline">
           Show
-        </Button>
+        </AdminSubmitButton>
         <Button
           type="button"
           variant="outline"
@@ -323,6 +341,7 @@ export function PaymentsReceivedPanel({ ops }: PanelProps) {
 
 /** TASK-035: Stripe payouts to the academy's bank, matched to billing. */
 export function PayoutsPanel({ ops }: PanelProps) {
+  const fid = useId();
   const [month, setMonth] = useState<string>();
   const [payouts, setPayouts] = useState<PayoutsVM>();
   const { error, notice, run } = useStaffAction();
@@ -333,14 +352,14 @@ export function PayoutsPanel({ ops }: PanelProps) {
   }, [ops, month, run]);
   return (
     <Section id="payouts-heading" title="Payouts to bank">
-      <Label className="grid w-48 gap-2">
-        Month
+      <AdminField id={`${fid}-month`} label="Month" className="w-48">
         <Input
+          id={`${fid}-month`}
           type="month"
           value={month ?? payouts?.month ?? ''}
           onChange={(event) => setMonth(event.target.value || undefined)}
         />
-      </Label>
+      </AdminField>
       <ActionStatus error={error} notice={notice} />
       {payouts && !payouts.connected && (
         <p>Connect Stripe in payment settings to see payouts.</p>
@@ -552,6 +571,7 @@ function FamilyDetail({ ops, familyId }: { ops: BillingStaffOps; familyId: strin
 
 /** TASK-019: search families, filter by what needs attention, and open one. */
 export function FamiliesPanel({ ops }: PanelProps) {
+  const fid = useId();
   const [query, setQuery] = useState<{ q?: string; filter?: StaffFamilyFilter }>({});
   const [families, setFamilies] = useState<StaffFamilySearchItemVM[]>();
   const [selected, setSelected] = useState<string>();
@@ -573,25 +593,23 @@ export function FamiliesPanel({ ops }: PanelProps) {
   }
   return (
     <Section id="families-heading" title="Families">
-      <form className="flex flex-wrap items-end gap-3" onSubmit={submit}>
-        <Label className="grid gap-2">
-          Family or learner
-          <Input name="q" maxLength={100} />
-        </Label>
-        <Label className="grid gap-2">
-          Needs attention
-          <select name="filter" className="h-9 rounded-md border bg-background px-2">
+      <form className={adminFieldRowClass} onSubmit={submit}>
+        <AdminField id={`${fid}-submit-q`} label="Family or learner">
+          <Input id={`${fid}-submit-q`} name="q" maxLength={100} />
+        </AdminField>
+        <AdminField id={`${fid}-submit-filter`} label="Needs attention">
+          <AdminNativeSelect id={`${fid}-submit-filter`} name="filter">
             <option value="">All families</option>
             {Object.entries(FAMILY_FILTER_LABELS).map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
               </option>
             ))}
-          </select>
-        </Label>
-        <Button type="submit" variant="outline" disabled={busy}>
+          </AdminNativeSelect>
+        </AdminField>
+        <AdminSubmitButton pending={busy} variant="outline">
           Search
-        </Button>
+        </AdminSubmitButton>
       </form>
       <ActionStatus error={error} notice={notice} />
       {families && families.length === 0 && <p>No families match.</p>}
@@ -704,21 +722,21 @@ function NoteAction({
   busy: boolean;
   onSubmit: (note: string) => void;
 }) {
+  const fid = useId();
   return (
     <form
-      className="flex flex-wrap items-end gap-2"
+      className={adminFieldRowClass}
       onSubmit={(event) => {
         event.preventDefault();
         onSubmit(String(new FormData(event.currentTarget).get('note') ?? '').trim());
       }}
     >
-      <Label className="grid gap-2">
-        {label}
-        <Input name="note" required minLength={3} maxLength={1000} />
-      </Label>
-      <Button type="submit" size="sm" disabled={busy}>
+      <AdminField id={`${fid}-note`} label={label} required>
+        <Input id={`${fid}-note`} name="note" required minLength={3} maxLength={1000} />
+      </AdminField>
+      <AdminSubmitButton pending={busy} size="sm">
         {submitLabel}
-      </Button>
+      </AdminSubmitButton>
     </form>
   );
 }
@@ -919,7 +937,7 @@ export function ExceptionQueuePanel({ ops }: PanelProps) {
                   {item.detail && (
                     <p className="text-sm text-muted-foreground">{item.detail}</p>
                   )}
-                  <div className="flex flex-wrap items-end gap-2">{actions(item)}</div>
+                  <div className={adminFieldRowClass}>{actions(item)}</div>
                 </li>
               ))}
           </ul>
@@ -931,6 +949,7 @@ export function ExceptionQueuePanel({ ops }: PanelProps) {
 
 /** TASK-035 / REQ-018: reports with CSV export. */
 export function ReportsPanel({ ops }: PanelProps) {
+  const fid = useId();
   const [report, setReport] = useState<BillingReportKind>('collected');
   const [range, setRange] = useState<{ from?: string; to?: string }>({});
   const [data, setData] = useState<BillingReportVM>();
@@ -950,13 +969,12 @@ export function ReportsPanel({ ops }: PanelProps) {
   return (
     <Section id="reports-heading" title="Reports">
       <form
-        className="flex flex-wrap items-end gap-3"
+        className={adminFieldRowClass}
         onSubmit={(event) => setRange(readRange(event))}
       >
-        <Label className="grid gap-2">
-          Report
-          <select
-            className="h-9 rounded-md border bg-background px-2"
+        <AdminField id={`${fid}-setRange-report`} label="Report">
+          <AdminNativeSelect
+            id={`${fid}-setRange-report`}
             value={report}
             onChange={(event) => setReport(event.target.value as BillingReportKind)}
           >
@@ -965,12 +983,12 @@ export function ReportsPanel({ ops }: PanelProps) {
                 {label}
               </option>
             ))}
-          </select>
-        </Label>
+          </AdminNativeSelect>
+        </AdminField>
         <RangeFields from={data?.from} to={data?.to} />
-        <Button type="submit" variant="outline" disabled={busy}>
+        <AdminSubmitButton pending={busy} variant="outline">
           Show
-        </Button>
+        </AdminSubmitButton>
         <Button
           type="button"
           variant="outline"

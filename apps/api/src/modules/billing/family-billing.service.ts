@@ -7,6 +7,7 @@ import {
   ServiceUnavailableException,
   type OnModuleInit,
 } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { getLocalDate } from '@iconicedu/utils';
 import type {
@@ -21,6 +22,7 @@ import type {
   MyBillingFamiliesVM,
   SavedCardVM,
 } from '@iconicedu/shared-types';
+import { autoReloadConsentText } from '@iconicedu/shared-types';
 import {
   assertTutoringBookingEnabled,
   requireGuardianForFamily,
@@ -53,6 +55,16 @@ import {
   sendCombinedPaymentReminders,
 } from './family-billing-notices';
 import { enqueueBillingNotice, notifyPaymentFailed } from './billing-notice-event';
+import {
+  autoReloadSettingsError,
+  planAutoReload,
+  topUpAmountError,
+} from './family-credit-plan';
+import {
+  readAutoReloadState,
+  readCreditBounds,
+  readCreditVM,
+} from './family-credit.repository';
 
 type Tx = Prisma.TransactionClient;
 type Db = Pick<Tx, '$queryRaw'>;
@@ -84,6 +96,8 @@ function monthLabel(periodMonth: Date) {
     timeZone: 'UTC',
   });
 }
+
+const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 
 function withQuery(url: string, params: Record<string, string>) {
   const next = new URL(url);
@@ -297,9 +311,127 @@ export class FamilyBillingService implements OnModuleInit {
       return { reuse: null, created, quote };
     });
 
+    return this.openCheckout(payment, {
+      stripeAccountId,
+      account,
+      returnUrl,
+      description:
+        payment.quote?.items.length === 1
+          ? payment.quote.items[0]!.description
+          : `${payment.quote?.items.length ?? 0} items`,
+      lines:
+        payment.quote?.items.map((item) => ({
+          name: item.description,
+          amountMinor: item.outstandingMinor,
+        })) ?? [],
+      retry: () => this.startPayment(authUserId, orgId, familyId, input),
+    });
+  }
+
+  /**
+   * Adds credit now through Stripe Checkout, like topping up a prepaid balance.
+   * The amount must be within the organization's bounds; a repeat for the same
+   * amount returns the same Checkout page while it is open.
+   */
+  async addCredit(
+    authUserId: string,
+    orgId: string,
+    familyId: string,
+    input: { currency: string; amountMinor: number; returnPath: string },
+  ): Promise<{ url: string }> {
+    await assertTutoringBookingEnabled(orgId);
+    const guardianId = await requireGuardianForFamily(this.prisma, {
+      authUserId,
+      orgId,
+      familyId,
+    });
+    const amountError = topUpAmountError(
+      input.amountMinor,
+      await readCreditBounds(this.prisma, orgId),
+    );
+    if (amountError) throw new BadRequestException(amountError);
+    const stripeAccountId = await this.payments.requireStripeCheckoutAccount(orgId);
+    const origin = webOrigin();
+    if (!this.stripe.gateway || !origin)
+      throw new ServiceUnavailableException('Online payment is unavailable.');
+    const returnUrl = webReturnUrl(origin, input.returnPath);
+    if (!returnUrl)
+      throw new BadRequestException('Return path must be a path on the web app');
+    const account = await this.account(orgId, familyId, input.currency);
+    const quoteVersion = sha256(`credit:${account.id}:${input.amountMinor}`);
+
+    const payment = await this.prisma.$transaction(async (tx) => {
+      await this.lockAccount(tx, account);
+      const reusable = await tx.familyPayment.findFirst({
+        where: {
+          orgId,
+          billingAccountId: account.id,
+          origin: 'checkout',
+          status: 'open',
+          quoteVersion,
+          stripeSessionId: { not: null },
+          createdAt: { gt: new Date(Date.now() - CHECKOUT_LIFETIME_MS + 60 * 60_000) },
+        },
+      });
+      if (reusable) return { reuse: reusable, created: null };
+      const provider = await tx.orgPaymentProvider.findUnique({
+        where: { orgId_provider: { orgId, provider: 'stripe' } },
+        select: { applicationFeeBasisPoints: true },
+      });
+      const created = await tx.familyPayment.create({
+        data: {
+          orgId,
+          billingAccountId: account.id,
+          currency: account.currency,
+          payerAccountId: guardianId,
+          provider: 'stripe',
+          origin: 'checkout',
+          quoteVersion,
+          amountMinor: BigInt(input.amountMinor),
+          applicationFeeMinor: BigInt(
+            applicationFeeFor(
+              input.amountMinor,
+              provider?.applicationFeeBasisPoints ?? 0,
+            ),
+          ),
+          stripeAccountId,
+        },
+      });
+      await this.createCreditItem(tx, created.id, orgId, input.amountMinor);
+      return { reuse: null, created };
+    });
+
+    return this.openCheckout(payment, {
+      stripeAccountId,
+      account,
+      returnUrl,
+      description: 'Account credit',
+      lines: [{ name: 'Account credit', amountMinor: input.amountMinor }],
+      retry: () => this.addCredit(authUserId, orgId, familyId, input),
+    });
+  }
+
+  /** Reopens an open Checkout page, or creates one for a new payment. */
+  private async openCheckout(
+    payment:
+      | { reuse: { id: string; stripeSessionId: string | null }; created: null }
+      | {
+          reuse: null;
+          created: { id: string; amountMinor: bigint; applicationFeeMinor: bigint };
+        },
+    input: {
+      stripeAccountId: string;
+      account: Account;
+      returnUrl: string;
+      description: string;
+      lines: Array<{ name: string; amountMinor: number }>;
+      retry: () => Promise<{ url: string }>;
+    },
+  ): Promise<{ url: string }> {
+    const gateway = this.stripe.gateway!;
     if (payment.reuse) {
       const url = await gateway.openCheckoutSessionUrl({
-        accountId: stripeAccountId,
+        accountId: input.stripeAccountId,
         sessionId: payment.reuse.stripeSessionId!,
       });
       if (url) return { url };
@@ -307,25 +439,20 @@ export class FamilyBillingService implements OnModuleInit {
         where: { id: payment.reuse.id, status: 'open' },
         data: { status: 'expired' },
       });
-      return this.startPayment(authUserId, orgId, familyId, input);
+      return input.retry();
     }
-    const customerId = await this.savedCustomerId(account.id);
+    const customerId = await this.savedCustomerId(input.account.id);
+    const amountMinor = Number(payment.created.amountMinor);
     const session = await gateway.createFamilyCheckoutSession({
       paymentId: payment.created.id,
-      accountId: stripeAccountId,
+      accountId: input.stripeAccountId,
       customerId: customerId ?? undefined,
-      amountMinor: payment.quote.totalMinor,
-      currency: account.currency,
-      description:
-        payment.quote.items.length === 1
-          ? payment.quote.items[0]!.description
-          : `${payment.quote.items.length} items`,
-      lines: payment.quote.items.map((item) => ({
-        name: item.description,
-        amountMinor: item.outstandingMinor,
-      })),
-      successUrl: withQuery(returnUrl, { payment: 'success' }),
-      cancelUrl: withQuery(returnUrl, { payment: 'cancelled' }),
+      amountMinor,
+      currency: input.account.currency,
+      description: input.description,
+      lines: input.lines,
+      successUrl: withQuery(input.returnUrl, { payment: 'success' }),
+      cancelUrl: withQuery(input.returnUrl, { payment: 'cancelled' }),
       applicationFeeMinor: Number(payment.created.applicationFeeMinor) || undefined,
     });
     await this.prisma.familyPayment.update({
@@ -445,6 +572,124 @@ export class FamilyBillingService implements OnModuleInit {
     return this.summaryOf(orgId, familyId);
   }
 
+  /**
+   * Turns auto-reload on or off. The amounts must fit the organization's
+   * bounds, and turning it on records the consent naming those amounts, which
+   * also clears a pause from earlier failed charges.
+   */
+  async setAutoReload(
+    authUserId: string,
+    orgId: string,
+    familyId: string,
+    input: {
+      currency: string;
+      enabled: boolean;
+      thresholdMinor?: number;
+      reloadMinor?: number;
+      weeklyCapMinor?: number;
+      consentText?: string;
+    },
+  ) {
+    await assertTutoringBookingEnabled(orgId);
+    const guardianId = await requireGuardianForFamily(this.prisma, {
+      authUserId,
+      orgId,
+      familyId,
+    });
+    const account = await this.account(orgId, familyId, input.currency);
+    const existing = await this.prisma.familyAutoReloadSetting.findUnique({
+      where: { billingAccountId: account.id },
+    });
+    const amounts = {
+      thresholdMinor: input.thresholdMinor ?? Number(existing?.thresholdMinor ?? NaN),
+      reloadMinor: input.reloadMinor ?? Number(existing?.reloadMinor ?? NaN),
+      weeklyCapMinor: input.weeklyCapMinor ?? Number(existing?.weeklyCapMinor ?? NaN),
+    };
+    if (!input.enabled && !existing) return this.summaryOf(orgId, familyId);
+    if (input.enabled) {
+      const method = await this.prisma.familyPaymentMethod.findFirst({
+        where: { orgId, billingAccountId: account.id, status: 'active' },
+        select: { id: true },
+      });
+      if (!method)
+        throw new ConflictException('Save a card before turning on auto-reload.');
+      const error = autoReloadSettingsError(
+        amounts,
+        await readCreditBounds(this.prisma, orgId),
+      );
+      if (error) throw new BadRequestException(error);
+      if (
+        input.consentText?.trim() !==
+        autoReloadConsentText({ currency: account.currency, ...amounts })
+      )
+        throw new BadRequestException(
+          'Auto-reload needs the consent for these amounts. Review them and try again.',
+        );
+    }
+    const now = new Date();
+    const values = input.enabled
+      ? {
+          enabled: true,
+          thresholdMinor: BigInt(amounts.thresholdMinor),
+          reloadMinor: BigInt(amounts.reloadMinor),
+          weeklyCapMinor: BigInt(amounts.weeklyCapMinor),
+          consentedByAccountId: guardianId,
+          consentedAt: now,
+          consentText: input.consentText!.trim(),
+          updatedAt: now,
+        }
+      : {
+          enabled: false,
+          consentedByAccountId: null,
+          consentedAt: null,
+          consentText: null,
+          updatedAt: now,
+        };
+    await this.prisma.$transaction(async (tx) => {
+      if (existing)
+        await tx.familyAutoReloadSetting.update({
+          where: { billingAccountId: account.id },
+          data: values,
+        });
+      // Without a row only turning it on gets here (turning off returned early).
+      else
+        await tx.familyAutoReloadSetting.create({
+          data: {
+            billingAccountId: account.id,
+            orgId,
+            currency: account.currency,
+            thresholdMinor: BigInt(amounts.thresholdMinor),
+            reloadMinor: BigInt(amounts.reloadMinor),
+            weeklyCapMinor: BigInt(amounts.weeklyCapMinor),
+            ...values,
+          },
+        });
+      await tx.billingAuditEvent.create({
+        data: {
+          orgId,
+          actorKind: 'guardian',
+          actorId: guardianId,
+          action: input.enabled ? 'auto_reload_enabled' : 'auto_reload_disabled',
+          targetId: account.id,
+          reason: input.enabled
+            ? 'Guardian turned on auto-reload'
+            : 'Guardian turned off auto-reload',
+          requestSource: 'billing-api',
+          beforeValues: existing
+            ? {
+                enabled: existing.enabled,
+                thresholdMinor: Number(existing.thresholdMinor),
+                reloadMinor: Number(existing.reloadMinor),
+                weeklyCapMinor: Number(existing.weeklyCapMinor),
+              }
+            : {},
+          afterValues: input.enabled ? { enabled: true, ...amounts } : { enabled: false },
+        },
+      });
+    });
+    return this.summaryOf(orgId, familyId);
+  }
+
   /** Removes the saved card; autopay stops with it. */
   async removeCard(
     authUserId: string,
@@ -459,9 +704,15 @@ export class FamilyBillingService implements OnModuleInit {
       familyId,
     });
     const [method] = await this.prisma.$queryRaw<
-      Array<{ id: string; stripeAccountId: string; paymentMethodId: string | null }>
+      Array<{
+        id: string;
+        billingAccountId: string;
+        stripeAccountId: string;
+        paymentMethodId: string | null;
+      }>
     >`
-      select method.id, method.stripe_account_id as "stripeAccountId",
+      select method.id, method.billing_account_id as "billingAccountId",
+             method.stripe_account_id as "stripeAccountId",
              method.stripe_payment_method_id as "paymentMethodId"
         from public.family_payment_methods method
         join public.family_billing_accounts account on account.id = method.billing_account_id
@@ -477,6 +728,17 @@ export class FamilyBillingService implements OnModuleInit {
           autopayConsentedByAccountId: null,
           autopayConsentedAt: null,
           autopayConsentText: null,
+        },
+      });
+      // Auto-reload charges the saved card; it stops with it.
+      await tx.familyAutoReloadSetting.updateMany({
+        where: { orgId, billingAccountId: method.billingAccountId, enabled: true },
+        data: {
+          enabled: false,
+          consentedByAccountId: null,
+          consentedAt: null,
+          consentText: null,
+          updatedAt: new Date(),
         },
       });
       await tx.billingAuditEvent.create({
@@ -1021,7 +1283,9 @@ export class FamilyBillingService implements OnModuleInit {
     // Reminders before autopay, so "autopay tomorrow" never trails the charge.
     const reminded = await this.sendPaymentReminders(now);
     const autopay = await this.runAutopay(now);
-    return { settled, expired: expired.count, reminded, ...autopay };
+    // After autopay, so credit paying a due bill is not reloaded twice.
+    const autoReload = await this.runAutoReload(now);
+    return { settled, expired: expired.count, reminded, ...autopay, ...autoReload };
   }
 
   /**
@@ -1068,7 +1332,6 @@ export class FamilyBillingService implements OnModuleInit {
     method: Awaited<ReturnType<PrismaService['familyPaymentMethod']['findFirstOrThrow']>>,
     now: Date,
   ) {
-    const gateway = this.stripe.gateway!;
     if (await this.autopayPaused(method.billingAccountId, method.autopayConsentedAt!))
       return null;
     const recent = await this.prisma.familyPayment.count({
@@ -1139,6 +1402,29 @@ export class FamilyBillingService implements OnModuleInit {
       return payment;
     });
     if (!created) return null;
+    return this.chargeSavedCard(created, method, account);
+  }
+
+  /**
+   * Charges the saved card for an automatic payment (autopay or auto-reload)
+   * and records the outcome: a failure is marked and the family told; a
+   * success settles at once; a charge still processing waits for the webhook.
+   */
+  private async chargeSavedCard(
+    created: {
+      id: string;
+      amountMinor: bigint;
+      applicationFeeMinor: bigint;
+      currency: string;
+    },
+    method: {
+      stripeAccountId: string;
+      stripeCustomerId: string;
+      stripePaymentMethodId: string | null;
+    },
+    account: Account,
+  ): Promise<'charged' | 'failed'> {
+    const gateway = this.stripe.gateway!;
     const result = await gateway.chargeSavedMethod({
       paymentId: created.id,
       accountId: method.stripeAccountId,
@@ -1176,7 +1462,7 @@ export class FamilyBillingService implements OnModuleInit {
         data: { status: 'paid', paidAt: new Date(), stripePaymentIntentId: intentId },
       });
       await this.settle(created.id).catch((error: unknown) =>
-        this.logger.error(`Settling autopay ${created.id} failed: ${String(error)}`),
+        this.logger.error(`Settling payment ${created.id} failed: ${String(error)}`),
       );
       return 'charged';
     }
@@ -1186,6 +1472,95 @@ export class FamilyBillingService implements OnModuleInit {
       data: { stripePaymentIntentId: intentId },
     });
     return 'charged';
+  }
+
+  /**
+   * Auto-reload: adds the family's reload amount from the saved card when
+   * available credit drops below their threshold, within the guard rails in
+   * family-credit-plan.ts. Every charge sends a receipt when it settles, and a
+   * failure tells the family; repeated failures pause it.
+   */
+  async runAutoReload(now = new Date()) {
+    if (!this.stripe.gateway) return { autoReloadCharged: 0, autoReloadFailed: 0 };
+    const settings = await this.prisma.familyAutoReloadSetting.findMany({
+      where: { enabled: true },
+      orderBy: { updatedAt: 'asc' },
+      take: 200,
+    });
+    let charged = 0;
+    let failed = 0;
+    for (const setting of settings) {
+      try {
+        const result = await this.autoReloadOne(setting.billingAccountId, now);
+        if (result === 'charged') charged += 1;
+        if (result === 'failed') failed += 1;
+      } catch (error) {
+        this.logger.error(
+          `Auto-reload for ${setting.billingAccountId} failed: ${String(error)}`,
+        );
+      }
+    }
+    return { autoReloadCharged: charged, autoReloadFailed: failed };
+  }
+
+  private async autoReloadOne(billingAccountId: string, now: Date) {
+    const account = await this.prisma.familyBillingAccount.findUniqueOrThrow({
+      where: { id: billingAccountId },
+    });
+    const method = await this.prisma.familyPaymentMethod.findFirst({
+      where: { billingAccountId, status: 'active' },
+    });
+    if (!method) return null;
+    const bounds = await readCreditBounds(this.prisma, account.orgId, now);
+    const created = await this.prisma.$transaction(async (tx) => {
+      // Locked, so two sweeps cannot both see room under the weekly maximum.
+      await this.lockAccount(tx, account);
+      const balances = await readBalances(tx, account.id);
+      const { setting, state } = await readAutoReloadState(tx, account, {
+        availableMinor: balances.paid_available + balances.promo_available,
+        bounds,
+        now,
+      });
+      if (!setting?.enabled || !state) return null;
+      const decision = planAutoReload(state);
+      if (decision.action !== 'charge') return null;
+      const provider = await tx.orgPaymentProvider.findUnique({
+        where: { orgId_provider: { orgId: account.orgId, provider: 'stripe' } },
+        select: {
+          applicationFeeBasisPoints: true,
+          status: true,
+          externalAccountId: true,
+        },
+      });
+      if (
+        provider?.status !== 'active' ||
+        provider.externalAccountId !== method.stripeAccountId
+      )
+        return null;
+      const payment = await tx.familyPayment.create({
+        data: {
+          orgId: account.orgId,
+          billingAccountId: account.id,
+          currency: account.currency,
+          payerAccountId: setting.consentedByAccountId,
+          provider: 'stripe',
+          origin: 'auto_reload',
+          // The sweep's clock, so the weekly and daily limits follow the run that charged.
+          createdAt: now,
+          quoteVersion: sha256(`auto_reload:${account.id}:${now.toISOString()}`),
+          amountMinor: BigInt(decision.amountMinor),
+          applicationFeeMinor: BigInt(
+            applicationFeeFor(decision.amountMinor, provider.applicationFeeBasisPoints),
+          ),
+          stripeAccountId: method.stripeAccountId,
+          stripeCustomerId: method.stripeCustomerId,
+        },
+      });
+      await this.createCreditItem(tx, payment.id, account.orgId, decision.amountMinor);
+      return payment;
+    });
+    if (!created) return null;
+    return this.chargeSavedCard(created, method, account);
   }
 
   /** Autopay pauses after repeated failures since consent or the last success. */
@@ -1245,6 +1620,24 @@ export class FamilyBillingService implements OnModuleInit {
         quotedMinor: BigInt(item.outstandingMinor),
         position: item.position,
       })),
+    });
+  }
+
+  /** One credit item: settlement adds it to available credit without paying a bill. */
+  private async createCreditItem(
+    tx: Tx,
+    paymentId: string,
+    orgId: string,
+    amountMinor: number,
+  ) {
+    await tx.familyPaymentItem.create({
+      data: {
+        orgId,
+        paymentId,
+        itemKind: 'credit',
+        quotedMinor: BigInt(amountMinor),
+        position: 0,
+      },
     });
   }
 
@@ -1408,7 +1801,13 @@ export class FamilyBillingService implements OnModuleInit {
     const items: FamilyOpenItemVM[] = [...openItems].sort((a, b) =>
       a.dueDate.localeCompare(b.dueDate),
     );
+    const credit = await readCreditVM(
+      this.prisma,
+      account,
+      balances.paid_available + balances.promo_available,
+    );
     return {
+      ...credit,
       currency: account.currency,
       availableCreditMinor: balances.paid_available,
       promoCreditMinor: balances.promo_available,

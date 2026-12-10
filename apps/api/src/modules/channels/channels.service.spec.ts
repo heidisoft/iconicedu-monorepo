@@ -1122,7 +1122,11 @@ describe('ChannelsService.archiveChannel', () => {
         channelId: CHANNEL_ID,
       }),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(mockRequireAdminAccount).toHaveBeenCalledWith('auth-user-1', ORG_ID);
+    expect(mockRequireAdminAccount).toHaveBeenCalledWith(
+      'auth-user-1',
+      ORG_ID,
+      'channels.manage',
+    );
     expect(mockServiceClient.update).not.toHaveBeenCalled();
   });
 

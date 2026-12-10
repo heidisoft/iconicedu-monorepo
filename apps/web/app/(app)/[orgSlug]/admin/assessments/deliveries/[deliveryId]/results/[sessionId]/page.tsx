@@ -1,13 +1,15 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getDashboardAccountContext } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createAssessmentApiClient } from '@iconicedu/web/lib/assessments/api';
-import { Button, Badge } from '@iconicedu/ui-web';
-import { ArrowLeft } from 'lucide-react';
+import { Badge } from '@iconicedu/ui-web';
 import { ResultsView } from '@iconicedu/web/components/assessments/results-view';
-import { AdminPageShell } from '@iconicedu/web/components/admin/admin-page-layout';
+import {
+  AdminPageHeading,
+  AdminPageShell,
+} from '@iconicedu/web/components/admin/admin-page-layout';
+import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 
 export const metadata: Metadata = { title: 'Admin · Session Results' };
 
@@ -27,20 +29,14 @@ export default async function SessionResultPage({
     const computed = await api.computeResult(sessionId).catch(() => null);
     if (!computed) notFound();
     return (
-      <AdminPageShell title="Session Results">
-        <div className="flex flex-col gap-4">
-          <Button
-            asChild
-            variant="ghost"
-            size="sm"
-            className="-ml-2 w-fit text-muted-foreground"
-          >
-            <Link href={`/${orgSlug}/admin/assessments/deliveries/${deliveryId}`}>
-              <ArrowLeft className="mr-1.5 h-3.5 w-3.5" /> Delivery
-            </Link>
-          </Button>
-          <h1 className="text-2xl font-semibold tracking-tight">Session Results</h1>
-        </div>
+      <AdminPageShell title="Session Results" menu={<AdminAreaMenu area="assessments" />}>
+        <AdminPageHeading
+          back={{
+            href: `/${orgSlug}/admin/assessments/deliveries/${deliveryId}`,
+            label: 'Delivery',
+          }}
+          title="Session Results"
+        />
         <ResultsView result={computed} showAllReports />
       </AdminPageShell>
     );
@@ -50,30 +46,26 @@ export default async function SessionResultPage({
   const skillCount = result.skillScores?.length ?? 0;
 
   return (
-    <AdminPageShell title="Session Results">
-      <div className="flex flex-col gap-4">
-        <Button
-          asChild
-          variant="ghost"
-          size="sm"
-          className="-ml-2 w-fit text-muted-foreground"
-        >
-          <Link href={`/${orgSlug}/admin/assessments/deliveries/${deliveryId}`}>
-            <ArrowLeft className="mr-1.5 h-3.5 w-3.5" /> Delivery
-          </Link>
-        </Button>
-        <div className="flex items-center gap-3 flex-wrap">
-          <h1 className="text-2xl font-semibold tracking-tight">Session Results</h1>
-          {result.passed !== null && result.passed !== undefined && (
-            <Badge variant={result.passed ? 'default' : 'destructive'}>
-              {result.passed ? 'Passed' : 'Not passed'}
-            </Badge>
-          )}
-          <span className="text-sm text-muted-foreground">
-            {pct}% · {skillCount} skill{skillCount !== 1 ? 's' : ''} assessed
-          </span>
-        </div>
-      </div>
+    <AdminPageShell title="Session Results" menu={<AdminAreaMenu area="assessments" />}>
+      <AdminPageHeading
+        back={{
+          href: `/${orgSlug}/admin/assessments/deliveries/${deliveryId}`,
+          label: 'Delivery',
+        }}
+        title="Session Results"
+        badges={
+          <>
+            {result.passed !== null && result.passed !== undefined && (
+              <Badge variant={result.passed ? 'default' : 'destructive'}>
+                {result.passed ? 'Passed' : 'Not passed'}
+              </Badge>
+            )}
+            <span className="text-sm text-muted-foreground">
+              {pct}% · {skillCount} skill{skillCount !== 1 ? 's' : ''} assessed
+            </span>
+          </>
+        }
+      />
       <ResultsView result={result} showAllReports />
     </AdminPageShell>
   );

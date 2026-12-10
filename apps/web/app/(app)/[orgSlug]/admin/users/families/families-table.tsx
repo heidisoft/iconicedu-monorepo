@@ -1,8 +1,22 @@
 'use client';
 
-import { Badge } from '@iconicedu/ui-web';
+import {
+  Badge,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@iconicedu/ui-web';
 import { Avatar, AvatarFallback, AvatarImage } from '@iconicedu/ui-web/ui/avatar';
+import { cn } from '@iconicedu/ui-web/lib/utils';
 import { Users } from 'lucide-react';
+import {
+  ADMIN_TABLE_HEAD_CLASS,
+  ADMIN_TABLE_HEADER_CLASS,
+  ADMIN_TABLE_ROW_CLASS,
+} from '@iconicedu/web/components/admin/admin-table';
 import type {
   AdminFamilyRow,
   AdminFamilyParticipant,
@@ -16,12 +30,12 @@ function getInitials(name: string) {
   return (name.trim()[0] ?? '?').toUpperCase();
 }
 
-function MemberChip({ participant }: { participant: AdminFamilyParticipant }) {
+function Member({ participant }: { participant: AdminFamilyParticipant }) {
   const name = participant.name ?? participant.label;
   const themeClass = participant.themeKey ? `theme-${participant.themeKey}` : '';
 
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-2 py-0.5 text-xs text-foreground">
+    <span className="inline-flex min-w-0 items-center gap-1.5 text-sm">
       <Avatar className={`size-5 shrink-0 ${themeClass}`}>
         {participant.avatarUrl ? (
           <AvatarImage src={participant.avatarUrl} alt={name} />
@@ -30,8 +44,19 @@ function MemberChip({ participant }: { participant: AdminFamilyParticipant }) {
           {getInitials(name)}
         </AvatarFallback>
       </Avatar>
-      <span className="max-w-[120px] truncate">{name}</span>
+      <span className="max-w-36 truncate">{name}</span>
     </span>
+  );
+}
+
+function Members({ people }: { people: AdminFamilyParticipant[] }) {
+  if (!people.length) return <span className="text-muted-foreground">—</span>;
+  return (
+    <div className="flex flex-col gap-1">
+      {people.map((person) => (
+        <Member key={person.id} participant={person} />
+      ))}
+    </div>
   );
 }
 
@@ -45,58 +70,70 @@ export function FamiliesTable({ rows }: FamiliesTableProps) {
   }
 
   return (
-    <div className="w-full">
-      {rows.map((row) => (
-        <div
-          key={row.familyId}
-          className="flex items-start justify-between gap-4 px-6 py-4 border-b border-border/60 last:border-b-0 hover:bg-muted/30 transition-colors"
-        >
-          {/* Left: family icon + name + member chips */}
-          <div className="min-w-0 flex-1 flex items-start gap-2.5">
-            <div className="flex size-9 shrink-0 items-center justify-center rounded-full border border-border bg-muted text-muted-foreground">
-              <Users className="size-4" aria-hidden />
-            </div>
-            <div className="min-w-0 flex-1 flex flex-col gap-1.5">
-              <p className="text-sm font-semibold leading-tight">{row.displayName}</p>
-              {(row.guardians.length > 0 || row.children.length > 0) && (
-                <div className="flex flex-wrap gap-1.5 -ml-2">
-                  {row.guardians.map((guardian) => (
-                    <MemberChip key={guardian.id} participant={guardian} />
-                  ))}
-                  {row.children.map((child) => (
-                    <MemberChip key={child.id} participant={child} />
+    <Table aria-label="Families">
+      <TableHeader className={ADMIN_TABLE_HEADER_CLASS}>
+        <TableRow>
+          <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pl-6')}>Family</TableHead>
+          <TableHead className={ADMIN_TABLE_HEAD_CLASS}>Guardians</TableHead>
+          <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'hidden md:table-cell')}>
+            Children
+          </TableHead>
+          <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'hidden sm:table-cell')}>
+            Members
+          </TableHead>
+          <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'hidden lg:table-cell pr-6')}>
+            Pending invites
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map((row) => (
+          <TableRow key={row.familyId} className={cn(ADMIN_TABLE_ROW_CLASS, 'align-top')}>
+            <TableCell className="py-3 pl-6">
+              <div className="flex items-center gap-3">
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-full border border-border bg-muted text-muted-foreground">
+                  <Users className="size-4" aria-hidden />
+                </div>
+                <span className="font-medium">{row.displayName}</span>
+              </div>
+            </TableCell>
+            <TableCell className="py-3">
+              <Members people={row.guardians} />
+            </TableCell>
+            <TableCell className="hidden py-3 md:table-cell">
+              <Members people={row.children} />
+            </TableCell>
+            <TableCell className="hidden py-3 text-muted-foreground sm:table-cell">
+              {row.familyLinkCount}
+            </TableCell>
+            <TableCell className="hidden py-3 pr-6 lg:table-cell">
+              {row.pendingInvites.length ? (
+                <div className="flex flex-col gap-1">
+                  {row.pendingInvites.map((invite) => (
+                    <div key={invite.id} className="flex items-center gap-1.5">
+                      <span className="max-w-44 truncate text-xs text-muted-foreground">
+                        {invite.invitedEmail ?? invite.invitedPhone ?? 'Invited'}
+                      </span>
+                      <Badge
+                        variant="outline"
+                        className={cn(
+                          'px-2 text-[11px] capitalize',
+                          invite.status === 'pending' &&
+                            'border-warning/30 bg-warning/10 text-warning',
+                        )}
+                      >
+                        {invite.status}
+                      </Badge>
+                    </div>
                   ))}
                 </div>
+              ) : (
+                <span className="text-muted-foreground">—</span>
               )}
-            </div>
-          </div>
-
-          {/* Right: member count + pending invites */}
-          <div className="flex shrink-0 flex-col items-end gap-2 pt-1">
-            <Badge variant="secondary" className="text-xs gap-1">
-              <Users className="size-3" />
-              {row.familyLinkCount} {row.familyLinkCount === 1 ? 'member' : 'members'}
-            </Badge>
-            {row.pendingInvites.length > 0 && (
-              <div className="flex flex-col items-end gap-1">
-                {row.pendingInvites.map((invite) => (
-                  <div key={invite.id} className="flex items-center gap-1.5">
-                    <span className="text-xs text-muted-foreground max-w-[140px] truncate">
-                      {invite.invitedEmail ?? invite.invitedPhone ?? 'Invited'}
-                    </span>
-                    <Badge
-                      variant={invite.status === 'pending' ? 'outline' : 'secondary'}
-                      className="text-[11px] px-2 capitalize"
-                    >
-                      {invite.status}
-                    </Badge>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      ))}
-    </div>
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }

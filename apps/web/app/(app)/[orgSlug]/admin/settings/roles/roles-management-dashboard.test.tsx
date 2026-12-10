@@ -1,151 +1,190 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { OrgRoleMemberVM, OrgRolesOverviewResponse } from '@iconicedu/shared-types';
 
 import { RolesManagementDashboard } from '@iconicedu/web/app/(app)/[orgSlug]/admin/settings/roles/roles-management-dashboard';
 
+const api = {
+  get: vi.fn(),
+  put: vi.fn(),
+  post: vi.fn(),
+  patch: vi.fn(),
+  delete: vi.fn(),
+};
+
+vi.mock('@iconicedu/web/lib/api/http-client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@iconicedu/web/lib/api/http-client')>()),
+  createApiClient: () => api,
+}));
+vi.mock('@iconicedu/web/lib/supabase/client', () => ({
+  createSupabaseBrowserClient: () => ({}),
+}));
+vi.mock('@iconicedu/ui-web', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@iconicedu/ui-web')>()),
+  toast: { success: vi.fn(), error: vi.fn() },
+}));
+
+const ORG_ID = 'org-1';
+
+function person(
+  accountId: string,
+  displayName: string,
+  roles: OrgRoleMemberVM['roles'],
+  extra: Partial<OrgRoleMemberVM> = {},
+): OrgRoleMemberVM {
+  return {
+    accountId,
+    displayName,
+    email: `${accountId}@example.test`,
+    profileKind: roles[0] ?? null,
+    roles,
+    isPrimaryOwner: false,
+    customRoleId: null,
+    billingGranted: false,
+    permissions: [],
+    ...extra,
+  };
+}
+
+function overview(viewer: Partial<OrgRolesOverviewResponse['viewer']> = {}) {
+  return {
+    members: [
+      person('owner', 'Olive Owner', ['owner'], {
+        isPrimaryOwner: true,
+        permissions: ['users.manage', 'billing.manage'],
+      }),
+      person('staff', 'Sam Staff', ['staff'], {
+        permissions: ['users.manage', 'classrooms.manage', 'channels.manage'],
+      }),
+      person('parent', 'Pat Parent', ['guardian']),
+    ],
+    customRoles: [],
+    primaryOwnerAccountId: 'owner',
+    viewer: {
+      accountId: 'admin',
+      canManageOwners: false,
+      canManageAdmins: false,
+      ...viewer,
+    },
+  } satisfies OrgRolesOverviewResponse;
+}
+
 describe('RolesManagementDashboard', () => {
   beforeEach(() => {
-    vi.restoreAllMocks();
+    vi.clearAllMocks();
+    window.history.replaceState(null, '', '/');
+    api.get.mockResolvedValue(overview());
+    api.put.mockResolvedValue({ status: 'changed' });
+    api.post.mockResolvedValue({});
   });
 
-  it('renders users from API and supports search filtering', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        success: true,
-        data: {
-          users: [
-            {
-              accountId: 'account-1',
-              email: 'iconicedudev+taylor@gmail.com',
-              displayName: 'Taylor Parent',
-              profileKind: 'guardian',
-              roles: ['guardian'],
-            },
-            {
-              accountId: 'account-2',
-              email: 'iconicedudev+sam@gmail.com',
-              displayName: 'Sam Tutor',
-              profileKind: 'educator',
-              roles: ['educator'],
-            },
-          ],
-        },
-      }),
-    } as Response);
-
+  it('lists the people who run the organization first, and finds anyone', async () => {
     const user = userEvent.setup();
-    render(<RolesManagementDashboard orgId="org-1" />);
+    render(<RolesManagementDashboard orgId={ORG_ID} />);
 
-    expect(await screen.findByText('User selector')).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: /Taylor Parent/i })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: /Sam Tutor/i })).toBeInTheDocument();
+    const table = await screen.findByRole('table', { name: 'People and their roles' });
+    expect(api.get).toHaveBeenCalledWith('/org-roles/org-1', {}, { cache: 'no-store' });
+    expect(within(table).getByText('Olive Owner')).toBeInTheDocument();
+    expect(within(table).getByText('Primary owner')).toBeInTheDocument();
+    expect(within(table).getByText('Sam Staff')).toBeInTheDocument();
+    expect(within(table).queryByText('Pat Parent')).not.toBeInTheDocument();
 
-    await user.type(
-      screen.getByPlaceholderText('Search users by name, email, or profile kind'),
-      'sam',
+    await user.type(screen.getByPlaceholderText('Search by name or email'), 'olive');
+    await waitFor(() =>
+      expect(within(table).queryByText('Sam Staff')).not.toBeInTheDocument(),
     );
-
-    await waitFor(() => {
-      expect(
-        screen.queryByRole('option', { name: /Taylor Parent/i }),
-      ).not.toBeInTheDocument();
-    });
-    expect(screen.getByRole('option', { name: /Sam Tutor/i })).toBeInTheDocument();
   });
 
-  it('assigns role and reloads data', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch');
-    fetchMock
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          success: true,
-          data: {
-            users: [
-              {
-                accountId: 'account-1',
-                email: 'iconicedudev+taylor@gmail.com',
-                displayName: 'Taylor Parent',
-                profileKind: 'guardian',
-                roles: ['guardian'],
-              },
-            ],
-          },
-        }),
-      } as Response)
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ success: true }),
-      } as Response)
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          success: true,
-          data: {
-            users: [
-              {
-                accountId: 'account-1',
-                email: 'iconicedudev+taylor@gmail.com',
-                displayName: 'Taylor Parent',
-                profileKind: 'guardian',
-                roles: ['guardian', 'educator'],
-              },
-            ],
-          },
-        }),
-      } as Response);
-
+  it('locks roles the viewer may not change and saves the ones they may', async () => {
     const user = userEvent.setup();
-    render(<RolesManagementDashboard orgId="org-1" />);
+    render(<RolesManagementDashboard orgId={ORG_ID} />);
 
-    await screen.findByRole('button', { name: 'Assign role' });
+    await user.click(
+      await screen.findByRole('button', { name: 'Manage roles for Sam Staff' }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('switch', { name: 'Admin' })).toBeDisabled();
+    expect(
+      within(dialog).getByText('Only owners can add or remove admins.'),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText('Staff permissions')).toBeInTheDocument();
 
-    await user.selectOptions(screen.getByLabelText('Role'), 'educator');
-    await user.click(screen.getByRole('button', { name: 'Assign role' }));
-
-    await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith('/api/admin/settings/roles', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          orgId: 'org-1',
-          accountId: 'account-1',
-          roleKey: 'educator',
-        }),
-      });
-    });
-
-    expect(await screen.findByLabelText('Remove Tutor role')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('switch', { name: 'Tutor' }));
+    await waitFor(() =>
+      expect(api.put).toHaveBeenCalledWith(
+        '/org-roles/org-1/members/staff/roles/educator',
+        {},
+      ),
+    );
+    expect(api.get).toHaveBeenCalledTimes(2);
   });
 
-  it('shows remove action for non-protected roles only', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        success: true,
-        data: {
-          users: [
-            {
-              accountId: 'account-1',
-              email: 'iconicedudev+admin@gmail.com',
-              displayName: 'Org Admin',
-              profileKind: 'staff',
-              roles: ['admin', 'staff'],
-            },
-          ],
-        },
+  it('keeps the primary owner an owner and offers the transfer to the primary owner', async () => {
+    api.get.mockResolvedValue({
+      ...overview({ accountId: 'owner', canManageOwners: true, canManageAdmins: true }),
+      members: [
+        ...overview().members,
+        person('owner-2', 'Quinn Owner', ['owner'], { permissions: ['users.manage'] }),
+      ],
+    });
+    const user = userEvent.setup();
+    render(<RolesManagementDashboard orgId={ORG_ID} />);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Manage roles for Olive Owner' }),
+    );
+    let dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('switch', { name: 'Owner' })).toBeDisabled();
+    await user.keyboard('{Escape}');
+
+    await user.click(
+      screen.getByRole('button', { name: 'Manage roles for Quinn Owner' }),
+    );
+    dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Make primary owner' }));
+    const confirm = await screen.findByRole('alertdialog');
+    await user.click(within(confirm).getByRole('button', { name: 'Make primary owner' }));
+    await waitFor(() =>
+      expect(api.put).toHaveBeenCalledWith('/org-roles/org-1/primary-owner', {
+        accountId: 'owner-2',
       }),
-    } as Response);
+    );
+  });
 
-    render(<RolesManagementDashboard orgId="org-1" />);
+  it('shows the built-in matrix and creates a custom role', async () => {
+    const user = userEvent.setup();
+    render(<RolesManagementDashboard orgId={ORG_ID} />);
 
-    await screen.findByText('Current roles');
-    expect(screen.getAllByText('Admin').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Staff').length).toBeGreaterThan(0);
-    expect(screen.queryByLabelText('Remove Admin role')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Remove Staff role')).toBeInTheDocument();
+    await user.click(await screen.findByRole('tab', { name: 'Roles' }));
+    expect(
+      screen.getByRole('table', { name: 'Built-in role permissions' }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'New role' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Name'), 'Coordinator');
+    await user.click(within(dialog).getByRole('checkbox', { name: /Assessments/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create role' }));
+
+    await waitFor(() =>
+      expect(api.post).toHaveBeenCalledWith('/org-roles/org-1/custom-roles', {
+        name: 'Coordinator',
+        description: null,
+        permissions: ['assessments.manage'],
+      }),
+    );
+  });
+
+  it('explains when the viewer may not manage roles', async () => {
+    const { ApiHttpError } = await import('@iconicedu/web/lib/api/http-client');
+    api.get.mockRejectedValue(
+      new ApiHttpError(403, 'Roles & permissions permission required'),
+    );
+    render(<RolesManagementDashboard orgId={ORG_ID} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'You need the Roles & permissions permission to manage roles.',
+    );
   });
 });

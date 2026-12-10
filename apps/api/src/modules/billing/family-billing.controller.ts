@@ -22,6 +22,7 @@ import {
   IsString,
   IsUUID,
   Matches,
+  Max,
   MaxLength,
   Min,
   MinLength,
@@ -63,6 +64,21 @@ class CardSetupDto {
 class AutopayDto {
   @Matches(/^[A-Za-z]{3}$/) currency!: string;
   @IsBoolean() enabled!: boolean;
+  @IsOptional() @IsString() @MaxLength(1000) consentText?: string;
+}
+
+class AddCreditDto {
+  @Matches(/^[A-Za-z]{3}$/) currency!: string;
+  @IsInt() @Min(1) @Max(100_000_000) amountMinor!: number;
+  @IsString() @MaxLength(300) returnPath!: string;
+}
+
+class AutoReloadDto {
+  @Matches(/^[A-Za-z]{3}$/) currency!: string;
+  @IsBoolean() enabled!: boolean;
+  @IsOptional() @IsInt() @Min(0) @Max(100_000_000) thresholdMinor?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(100_000_000) reloadMinor?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(100_000_000) weeklyCapMinor?: number;
   @IsOptional() @IsString() @MaxLength(1000) consentText?: string;
 }
 
@@ -160,6 +176,28 @@ export class FamilyBillingController {
     @Body() body: AutopayDto,
   ) {
     return this.billing.setAutopay(req.user.id, orgId, familyId, body);
+  }
+
+  /** Add credit now, through Stripe Checkout. */
+  @Post('credit')
+  addCredit(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('familyId', ParseUUIDPipe) familyId: string,
+    @Body() body: AddCreditDto,
+  ) {
+    return this.billing.addCredit(req.user.id, orgId, familyId, body);
+  }
+
+  /** Auto-reload: threshold, reload amount and weekly maximum, with consent. */
+  @Put('auto-reload')
+  autoReload(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('familyId', ParseUUIDPipe) familyId: string,
+    @Body() body: AutoReloadDto,
+  ) {
+    return this.billing.setAutoReload(req.user.id, orgId, familyId, body);
   }
 
   @Delete('card/:methodId')

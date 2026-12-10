@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, useId, type FormEvent } from 'react';
 import type {
   MarginReportGroup,
   MarginReportVM,
@@ -10,6 +10,12 @@ import type {
   TutorPayoutVM,
 } from '@iconicedu/shared-types';
 import { Badge, Button, Input } from '@iconicedu/ui-web';
+import {
+  AdminField,
+  AdminNativeSelect,
+  AdminSubmitButton,
+  adminFieldRowClass,
+} from '@iconicedu/web/components/admin/admin-form';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { formatMinor } from '@iconicedu/web/lib/billing/family-billing.api';
 import {
@@ -36,6 +42,7 @@ export function TutorEarningsPanel({
   /** Test seam; defaults to the signed-in API client. */
   earningsApi?: StaffTutorEarningsApi;
 }) {
+  const fid = useId();
   const api = useMemo(
     () =>
       earningsApi ??
@@ -160,16 +167,15 @@ export function TutorEarningsPanel({
         <h2 id="tutor-earnings-heading" className="text-lg font-semibold">
           Tutor earnings
         </h2>
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="text-sm">
-            Month
+        <div className={adminFieldRowClass}>
+          <AdminField id={`${fid}-filter-month`} label="Month">
             <Input
+              id={`${fid}-filter-month`}
               type="month"
-              aria-label="Month"
               value={month}
               onChange={(event) => event.target.value && setMonth(event.target.value)}
             />
-          </label>
+          </AdminField>
           <Button type="button" disabled={busy} onClick={() => void exportCsv()}>
             Export payroll CSV
           </Button>
@@ -291,17 +297,11 @@ export function TutorEarningsPanel({
         <h3 className="font-medium">Payouts</h3>
         <form
           aria-label="Record a payout"
-          className="flex flex-wrap items-end gap-2"
+          className={adminFieldRowClass}
           onSubmit={(event) => void recordPayout(event)}
         >
-          <label className="text-sm">
-            Tutor
-            <select
-              name="tutor"
-              aria-label="Tutor"
-              className="block rounded-md border p-2"
-              required
-            >
+          <AdminField id={`${fid}-recordPayout-tutor`} label="Tutor" required>
+            <AdminNativeSelect id={`${fid}-recordPayout-tutor`} name="tutor" required>
               {report?.rows.map((row) => (
                 <option
                   key={`${row.tutorProfileId}-${row.currency}`}
@@ -310,50 +310,46 @@ export function TutorEarningsPanel({
                   {row.tutorName ?? 'Tutor'} ({row.currency})
                 </option>
               ))}
-            </select>
-          </label>
-          <label className="text-sm">
-            Amount
+            </AdminNativeSelect>
+          </AdminField>
+          <AdminField id={`${fid}-recordPayout-amount`} label="Amount" required>
             <Input
+              id={`${fid}-recordPayout-amount`}
               name="amount"
-              aria-label="Amount"
               type="number"
               min="0.01"
               step="0.01"
               required
             />
-          </label>
-          <label className="text-sm">
-            Paid on
+          </AdminField>
+          <AdminField id={`${fid}-recordPayout-paidOn`} label="Paid on" required>
             <Input
+              id={`${fid}-recordPayout-paidOn`}
               name="paidOn"
-              aria-label="Paid on"
               type="date"
               defaultValue={new Date().toISOString().slice(0, 10)}
               required
             />
-          </label>
-          <label className="text-sm">
-            Method
-            <select
-              name="method"
-              aria-label="Method"
-              className="block rounded-md border p-2"
-            >
+          </AdminField>
+          <AdminField id={`${fid}-recordPayout-method`} label="Method">
+            <AdminNativeSelect id={`${fid}-recordPayout-method`} name="method">
               {Object.entries(PAYOUT_METHOD_LABELS).map(([value, label]) => (
                 <option key={value} value={value}>
                   {label}
                 </option>
               ))}
-            </select>
-          </label>
-          <label className="text-sm">
-            Reference
-            <Input name="reference" aria-label="Reference" maxLength={200} />
-          </label>
-          <Button type="submit" disabled={busy || !report?.rows.length}>
+            </AdminNativeSelect>
+          </AdminField>
+          <AdminField id={`${fid}-recordPayout-reference`} label="Reference">
+            <Input
+              id={`${fid}-recordPayout-reference`}
+              name="reference"
+              maxLength={200}
+            />
+          </AdminField>
+          <AdminSubmitButton pending={busy} disabled={!report?.rows.length}>
             Record payout
-          </Button>
+          </AdminSubmitButton>
         </form>
         <ul className="space-y-1 text-sm">
           {payouts.map((payout) => (
@@ -387,26 +383,30 @@ export function TutorEarningsPanel({
               {voiding === payout.id ? (
                 <form
                   aria-label="Void a payout"
-                  className="flex flex-wrap items-end gap-2"
+                  className={adminFieldRowClass}
                   onSubmit={(event) => void voidPayout(event, payout)}
                 >
-                  <label className="text-sm">
-                    Reason
-                    <Input name="reason" aria-label="Reason" maxLength={1000} required />
-                  </label>
-                  <label className="text-sm">
-                    Corrected amount (optional)
+                  <AdminField id={`${fid}-voidPayout-reason`} label="Reason" required>
                     <Input
+                      id={`${fid}-voidPayout-reason`}
+                      name="reason"
+                      maxLength={1000}
+                      required
+                    />
+                  </AdminField>
+                  <AdminField id={`${fid}-voidPayout-corrected`} label="Corrected amount">
+                    <Input
+                      id={`${fid}-voidPayout-corrected`}
                       name="corrected"
                       aria-label="Corrected amount"
                       type="number"
                       min="0.01"
                       step="0.01"
                     />
-                  </label>
-                  <Button type="submit" size="sm" disabled={busy}>
+                  </AdminField>
+                  <AdminSubmitButton pending={busy} size="sm">
                     Void payout
-                  </Button>
+                  </AdminSubmitButton>
                   <Button
                     type="button"
                     size="sm"

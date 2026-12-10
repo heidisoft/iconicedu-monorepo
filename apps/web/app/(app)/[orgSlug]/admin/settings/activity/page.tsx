@@ -8,6 +8,7 @@ import {
 } from '@iconicedu/web/components/admin/admin-page-layout';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
+import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 
 export const metadata: Metadata = {
   title: 'Admin · Activity Controls',
@@ -29,7 +30,7 @@ export default async function AdminActivityControlsPage({
   }
 
   return (
-    <AdminPageShell title="Activity controls">
+    <AdminPageShell title="Activity controls" menu={<AdminAreaMenu area="settings" />}>
       <AdminPageHeading
         title="Activity Controls"
         description="Enable or suppress specific activity verb types for this organisation."

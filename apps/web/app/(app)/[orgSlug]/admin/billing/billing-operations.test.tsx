@@ -40,28 +40,18 @@ const reviewItem = (documentId: string, flags: string[]) => ({
 
 beforeEach(() => vi.clearAllMocks());
 
-it('opens only the selected section and gives it a bookmarkable link', async () => {
+it('opens only the selected section, and the overview for an unknown one', async () => {
   const documents = vi.fn().mockResolvedValue({ documents: [] });
   const overview = vi.fn().mockResolvedValue(null);
   const api = { documents, overview } as unknown as BillingStaffOps;
-  const basePath = '/i/admin/billing';
   const { rerender } = render(
-    <BillingOperations orgId="org-a" api={api} basePath={basePath} section="documents" />,
+    <BillingOperations orgId="org-a" api={api} section="documents" />,
   );
 
-  expect(
-    screen.getByRole('link', { name: 'Bills and top-ups', current: 'page' }),
-  ).toHaveAttribute('href', `${basePath}?section=documents`);
   await waitFor(() => expect(documents).toHaveBeenCalledTimes(1));
   expect(overview).not.toHaveBeenCalled();
 
-  rerender(
-    <BillingOperations orgId="org-a" api={api} basePath={basePath} section="unknown" />,
-  );
-  expect(screen.getByRole('link', { name: 'Overview', current: 'page' })).toHaveAttribute(
-    'href',
-    basePath,
-  );
+  rerender(<BillingOperations orgId="org-a" api={api} section="unknown" />);
   await waitFor(() => expect(overview).toHaveBeenCalledTimes(1));
 });
 

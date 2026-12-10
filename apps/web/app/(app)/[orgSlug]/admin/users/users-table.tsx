@@ -21,18 +21,26 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DropdownMenu,
-  DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  DropdownMenuTrigger,
   Input,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
 } from '@iconicedu/ui-web';
+import {
+  AdminField,
+  AdminFieldGroup,
+  AdminSubmitButton,
+} from '@iconicedu/web/components/admin/admin-form';
 import { toast } from '@iconicedu/ui-web';
 import { AvatarWithStatus } from '@iconicedu/ui-web/components/shared/avatar-with-status';
 import {
@@ -47,16 +55,32 @@ import {
   GraduationCap,
   Loader2,
   MessageCircle,
-  Pencil,
   Shield,
   Trash2,
   User,
   Users,
 } from '@iconicedu/ui-web';
-import { Clock3, Link2, MailPlus, MapPin, MoreHorizontal } from 'lucide-react';
+import { Link2, MailPlus } from 'lucide-react';
+import { AdminRowActions } from '@iconicedu/web/components/admin/admin-row-actions';
 
 import { AdminFilterBar } from '@iconicedu/web/components/admin/admin-filter-bar';
+import {
+  ADMIN_TABLE_HEAD_CLASS,
+  ADMIN_TABLE_HEADER_CLASS,
+  ADMIN_TABLE_ROW_CLASS,
+} from '@iconicedu/web/components/admin/admin-table';
+import { cn } from '@iconicedu/ui-web/lib/utils';
+import {
+  ADMIN_LIST_REFRESHING_CLASS,
+  AdminLoadingBar,
+  AdminTableRowsSkeleton,
+} from '@iconicedu/web/components/admin/admin-skeletons';
 import { AdminPageHeading } from '@iconicedu/web/components/admin/admin-page-layout';
+import {
+  USER_VIEWS,
+  userEditHref,
+  type UserViewId,
+} from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/user-views';
 import { InviteUserDialog } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/invite-dialog';
 import {
   buildAdminUserDmPath,
@@ -71,6 +95,8 @@ type UsersTableProps = {
   orgSlug: string;
   /** Default first page rendered on the server; skips the initial client fetch. */
   initialPage?: AdminUserRowsPage | null;
+  /** The preset view from the People menu; it fixes the role or status filter. */
+  view?: UserViewId;
 };
 
 type SortBy = 'recently_active' | 'created';
@@ -83,30 +109,15 @@ type ListQuery = {
   sortBy: SortBy;
 };
 
-const DEFAULT_QUERY_KEY = queryKey({
-  page: 1,
-  search: '',
-  status: 'all',
-  role: 'all',
-  sortBy: 'recently_active',
-});
-
 function queryKey(query: ListQuery) {
   return JSON.stringify(query);
 }
 
-type BadgeVariant =
-  | 'default'
-  | 'secondary'
-  | 'destructive'
-  | 'outline'
-  | 'ghost'
-  | 'link';
-
-const STATUS_BADGE_VARIANTS: Record<string, BadgeVariant> = {
-  active: 'default',
-  invited: 'outline',
-  archived: 'destructive',
+/** Soft status pills, matching the user page's header. */
+const STATUS_BADGE_CLASSES: Record<string, string> = {
+  active: 'border-success/30 bg-success/10 text-success',
+  invited: 'border-warning/30 bg-warning/10 text-warning',
+  archived: 'border-destructive/30 bg-destructive/10 text-destructive',
 };
 
 const PROFILE_ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -196,8 +207,25 @@ const LIST_DEFAULTS = {
   sortBy: 'recently_active' as SortBy,
 };
 
-export function UsersTable({ orgSlug, initialPage }: UsersTableProps) {
+export function UsersTable({ orgSlug, initialPage, view = 'all' }: UsersTableProps) {
   const router = useRouter();
+  const preset = USER_VIEWS[view];
+  // Each view keeps its own saved filters; stable so the saved state restores once.
+  const listDefaults = React.useMemo(
+    () => ({
+      ...LIST_DEFAULTS,
+      roleFilter: preset.role as string,
+      statusFilter: preset.status as string,
+    }),
+    [preset],
+  );
+  const defaultQueryKey = queryKey({
+    page: 1,
+    search: '',
+    status: preset.status,
+    role: preset.role,
+    sortBy: 'recently_active',
+  });
   const [confirmDeleteUser, setConfirmDeleteUser] = React.useState<UserRow | null>(null);
   const [rowActionLoading, setRowActionLoading] = React.useState<string | null>(null);
   const [loginLink, setLoginLink] = React.useState<string | null>(null);
@@ -228,16 +256,17 @@ export function UsersTable({ orgSlug, initialPage }: UsersTableProps) {
     resetFilters,
     debouncedSearch,
     ready,
-  } = useAdminListState(`users:${orgSlug}`, LIST_DEFAULTS);
+  } = useAdminListState(
+    view === 'all' ? `users:${orgSlug}` : `users:${orgSlug}:${view}`,
+    listDefaults,
+  );
   const setSearch = (value: string) => setFilter('search', value);
   const setStatusFilter = (value: string) => setFilter('statusFilter', value);
   const setRoleFilter = (value: string) => setFilter('roleFilter', value);
   const setSortBy = (value: SortBy) => setFilter('sortBy', value);
 
   // The query whose rows are on screen; the server-rendered page counts as loaded.
-  const loadedKeyRef = React.useRef<string | null>(
-    initialPage ? DEFAULT_QUERY_KEY : null,
-  );
+  const loadedKeyRef = React.useRef<string | null>(initialPage ? defaultQueryKey : null);
   const abortRef = React.useRef<AbortController | null>(null);
   React.useEffect(() => () => abortRef.current?.abort(), []);
 
@@ -460,15 +489,16 @@ export function UsersTable({ orgSlug, initialPage }: UsersTableProps) {
     const relativeLastSeen = formatRelativeLastSeen(row.lastSeenAt);
     const Icon =
       PROFILE_ICON_MAP[row.profileKind ?? 'default'] ?? PROFILE_ICON_MAP.default;
+    const childCount = row.linkedChildAccountIds?.length ?? 0;
+    const guardianNames = row.linkedGuardianNames ?? [];
 
     return (
-      <div
+      <TableRow
         key={row.id}
-        className={`px-6 py-4 border-b border-border/60 last:border-b-0 hover:bg-muted/30 transition-colors ${deletingId === row.id ? 'opacity-50' : ''}`}
+        className={cn(ADMIN_TABLE_ROW_CLASS, deletingId === row.id && 'opacity-50')}
       >
-        <div className="flex items-start gap-4">
-          {/* Avatar */}
-          <div className="shrink-0 mt-0.5">
+        <TableCell className="py-3 pl-6">
+          <div className="flex min-w-0 items-center gap-3">
             <AvatarWithStatus
               accountId={row.id}
               profileId={row.profileId ?? null}
@@ -495,244 +525,227 @@ export function UsersTable({ orgSlug, initialPage }: UsersTableProps) {
               }
               sizeClassName="size-9"
             />
-          </div>
-
-          {/* Info */}
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-sm font-semibold">{displayName}</span>
-              {row.profileKind && (
-                <span className="inline-flex items-center gap-1 rounded-full border bg-background px-2 py-0.5 text-xs text-muted-foreground">
-                  <Icon className="h-3 w-3" aria-hidden />
-                  {row.profileKind.charAt(0).toUpperCase() + row.profileKind.slice(1)}
-                </span>
+            <div className="min-w-0">
+              <p className="truncate font-medium">{displayName}</p>
+              {(row.email || row.phone) && (
+                <p className="truncate text-xs text-muted-foreground">
+                  {row.email ?? row.phone}
+                </p>
               )}
-              <Badge
-                variant={STATUS_BADGE_VARIANTS[row.status] ?? 'ghost'}
-                className="text-xs capitalize"
-              >
-                {row.status}
-              </Badge>
-              {row.profileKind === 'guardian' &&
-                (row.linkedChildAccountIds?.length ?? 0) > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded-full border bg-background px-2 py-0.5 text-xs text-muted-foreground">
-                    <Users className="h-3 w-3" aria-hidden />
-                    {row.linkedChildAccountIds!.length}{' '}
-                    {row.linkedChildAccountIds!.length === 1 ? 'child' : 'children'}
-                  </span>
-                )}
-              {row.profileKind === 'child' &&
-                (row.linkedGuardianNames?.length ?? 0) > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded-full border bg-background px-2 py-0.5 text-xs text-muted-foreground">
-                    <Users className="h-3 w-3 shrink-0" aria-hidden />
-                    {row.linkedGuardianNames!.join(', ')}
-                  </span>
-                )}
-            </div>
-            {(row.email || row.phone) && (
-              <p className="text-xs text-muted-foreground mt-0.5">
-                {row.email ?? row.phone}
-              </p>
-            )}
-            {/* Chips */}
-            {(row.countryName || relativeLastSeen) && (
-              <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                {row.countryName && (
-                  <span className="inline-flex items-center gap-1 rounded-full border bg-background px-2 py-0.5 text-xs text-muted-foreground">
-                    <MapPin className="h-3 w-3 shrink-0" aria-hidden />
-                    {row.countryName}
-                  </span>
-                )}
-                {relativeLastSeen && (
-                  <span
-                    suppressHydrationWarning
-                    className="inline-flex items-center gap-1 rounded-full border bg-background px-2 py-0.5 text-xs text-muted-foreground"
-                  >
-                    <Clock3 className="h-3 w-3 shrink-0" aria-hidden />
-                    {relativeLastSeen}
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Right: actions */}
-          <div className="flex shrink-0 flex-col items-end gap-2 sm:flex-row sm:items-center">
-            <div className="flex flex-wrap justify-end gap-1.5">
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-8 w-8 p-0"
-                aria-label={`Edit ${displayName}`}
-                title="Edit profile"
-                onClick={() => router.push(`/${orgSlug}/admin/users/${row.id}`)}
-                disabled={Boolean(rowActionLoading) || deletingId === row.id}
-              >
-                <Pencil className="size-4" />
-              </Button>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-8 w-8 p-0"
-                    aria-label={`More actions for ${displayName}`}
-                    title="More actions"
-                    disabled={Boolean(rowActionLoading) || deletingId === row.id}
-                  >
-                    {rowActionLoading === row.id ? (
-                      <Loader2 className="size-4 animate-spin" />
-                    ) : (
-                      <MoreHorizontal className="size-4" />
-                    )}
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-52">
-                  <DropdownMenuItem
-                    disabled={!row.profileId}
-                    onSelect={() => handleStartDirectMessage(row)}
-                  >
-                    <MessageCircle className="size-4" />
-                    Send message
-                  </DropdownMenuItem>
-                  {row.status === 'invited' && (
-                    <DropdownMenuItem
-                      onSelect={() => void handleRowInviteAction(row, 'invite')}
-                    >
-                      <MailPlus className="size-4" />
-                      Resend invite
-                    </DropdownMenuItem>
-                  )}
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onSelect={() => void handleRowInviteAction(row, 'link')}
-                  >
-                    <Link2 className="size-4" />
-                    Generate login link
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    className="text-destructive focus:text-destructive"
-                    disabled={deletingId === row.id}
-                    onSelect={() => openDeleteDialog(row)}
-                  >
-                    <Trash2 className="size-4" />
-                    Delete
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
             </div>
           </div>
-        </div>
-      </div>
+        </TableCell>
+        <TableCell className="hidden sm:table-cell">
+          {row.profileKind ? (
+            <div className="min-w-0">
+              <span className="inline-flex items-center gap-1.5 text-sm">
+                <Icon className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
+                {row.profileKind.charAt(0).toUpperCase() + row.profileKind.slice(1)}
+              </span>
+              {row.profileKind === 'guardian' && childCount > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  {childCount} {childCount === 1 ? 'child' : 'children'}
+                </p>
+              )}
+              {row.profileKind === 'child' && guardianNames.length > 0 && (
+                <p
+                  className="max-w-48 truncate text-xs text-muted-foreground"
+                  title={guardianNames.join(', ')}
+                >
+                  {guardianNames.join(', ')}
+                </p>
+              )}
+            </div>
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          )}
+        </TableCell>
+        <TableCell>
+          <Badge
+            variant="outline"
+            className={cn(
+              'text-xs capitalize',
+              STATUS_BADGE_CLASSES[row.status] ?? 'text-muted-foreground',
+            )}
+          >
+            {row.status}
+          </Badge>
+        </TableCell>
+        <TableCell className="hidden text-muted-foreground md:table-cell">
+          {row.countryName ?? '—'}
+        </TableCell>
+        <TableCell
+          className="hidden text-muted-foreground lg:table-cell"
+          suppressHydrationWarning
+        >
+          {relativeLastSeen ?? '—'}
+        </TableCell>
+        <TableCell className="pr-6">
+          <AdminRowActions
+            name={displayName}
+            editTitle="Edit profile"
+            onEdit={() => router.push(userEditHref(orgSlug, row.id, view))}
+            pending={rowActionLoading === row.id}
+            disabled={Boolean(rowActionLoading) || deletingId === row.id}
+          >
+            <DropdownMenuItem
+              disabled={!row.profileId}
+              onSelect={() => handleStartDirectMessage(row)}
+            >
+              <MessageCircle className="size-4" />
+              Send message
+            </DropdownMenuItem>
+            {row.status === 'invited' && (
+              <DropdownMenuItem
+                onSelect={() => void handleRowInviteAction(row, 'invite')}
+              >
+                <MailPlus className="size-4" />
+                Resend invite
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem onSelect={() => void handleRowInviteAction(row, 'link')}>
+              <Link2 className="size-4" />
+              Generate login link
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              variant="destructive"
+              disabled={deletingId === row.id}
+              onSelect={() => openDeleteDialog(row)}
+            >
+              <Trash2 className="size-4" />
+              Delete
+            </DropdownMenuItem>
+          </AdminRowActions>
+        </TableCell>
+      </TableRow>
     );
   };
 
   return (
     <div className="flex flex-col gap-4">
       <AdminPageHeading
-        title="Users"
-        description="Manage all enrolled users, families, educators, and staff."
+        title={preset.title}
+        description={preset.description}
         actions={<InviteUserDialog />}
-      />
-
-      {/* Filter bar */}
-      <AdminFilterBar
-        layout="toolbar"
-        toolbarAction={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={resetFilters}
-            disabled={
-              !search &&
-              statusFilter === LIST_DEFAULTS.statusFilter &&
-              roleFilter === LIST_DEFAULTS.roleFilter &&
-              sortBy === LIST_DEFAULTS.sortBy
-            }
-          >
-            Clear filters
-          </Button>
-        }
-        search={search}
-        onSearchChange={setSearch}
-        filterGroups={[
-          {
-            label: 'Status',
-            value: statusFilter,
-            options: [
-              { value: 'all', label: 'All' },
-              { value: 'active', label: 'Active' },
-              { value: 'invited', label: 'Invited' },
-              { value: 'archived', label: 'Archived' },
-            ],
-            onChange: setStatusFilter,
-          },
-          {
-            label: 'Role',
-            value: roleFilter,
-            options: [
-              { value: 'all', label: 'All' },
-              { value: 'guardian', label: 'Parent' },
-              { value: 'educator', label: 'Tutor' },
-              { value: 'child', label: 'Student' },
-              { value: 'staff', label: 'Staff' },
-            ],
-            onChange: setRoleFilter,
-          },
-          {
-            label: 'Sort',
-            value: sortBy,
-            options: [
-              { value: 'recently_active', label: 'Recently active' },
-              { value: 'created', label: 'Newest first' },
-            ],
-            onChange: (v) => setSortBy(v as 'recently_active' | 'created'),
-          },
-        ]}
       />
 
       <div className="rounded-xl border bg-card overflow-hidden">
         <div className="relative">
-          {loading && (
-            <div
-              role="status"
-              aria-label="Loading users"
-              className="absolute inset-x-0 top-0 z-10 h-0.5 overflow-hidden bg-primary/10"
-            >
-              <div className="h-full w-1/3 animate-pulse bg-primary" />
-            </div>
-          )}
+          {loading && <AdminLoadingBar label="Loading users" />}
           {/* Container header */}
-          <div className="flex items-center justify-between px-6 py-4 border-b bg-muted/30">
-            <h2 className="text-sm font-semibold">Members</h2>
+          <div className="flex flex-col gap-3 border-b bg-muted/30 px-6 py-4 lg:flex-row lg:items-center lg:justify-between">
+            <h2 className="shrink-0 text-sm font-semibold">Members ({total})</h2>
+            <AdminFilterBar
+              embedded
+              layout="toolbar"
+              toolbarAction={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={resetFilters}
+                  disabled={
+                    !search &&
+                    statusFilter === listDefaults.statusFilter &&
+                    roleFilter === listDefaults.roleFilter &&
+                    sortBy === listDefaults.sortBy
+                  }
+                >
+                  Clear filters
+                </Button>
+              }
+              search={search}
+              onSearchChange={setSearch}
+              filterGroups={[
+                {
+                  label: 'Status',
+                  value: statusFilter,
+                  options: [
+                    { value: 'all', label: 'All' },
+                    { value: 'active', label: 'Active' },
+                    { value: 'invited', label: 'Invited' },
+                    { value: 'archived', label: 'Archived' },
+                  ],
+                  onChange: setStatusFilter,
+                },
+                {
+                  label: 'Role',
+                  value: roleFilter,
+                  options: [
+                    { value: 'all', label: 'All' },
+                    { value: 'guardian', label: 'Parent' },
+                    { value: 'educator', label: 'Tutor' },
+                    { value: 'child', label: 'Student' },
+                    { value: 'staff', label: 'Staff' },
+                  ],
+                  onChange: setRoleFilter,
+                },
+                {
+                  label: 'Sort',
+                  value: sortBy,
+                  options: [
+                    { value: 'recently_active', label: 'Recently active' },
+                    { value: 'created', label: 'Newest first' },
+                  ],
+                  onChange: (v: string) => setSortBy(v as 'recently_active' | 'created'),
+                },
+              ].filter(
+                // A view fixes its own role or status, so that filter is not offered.
+                (group) =>
+                  (group.label !== 'Status' || preset.status === 'all') &&
+                  (group.label !== 'Role' || preset.role === 'all'),
+              )}
+            />
           </div>
-          <div
+          <Table
             aria-busy={loading}
-            className={`divide-y divide-border transition-opacity ${loading && rows.length ? 'pointer-events-none opacity-60' : ''}`}
-          >
-            {fetchError ? (
-              <div className="px-6 py-10 text-center text-sm text-destructive">
-                {fetchError}
-              </div>
-            ) : loading && rows.length === 0 ? (
-              Array.from({ length: 4 }, (_, i) => (
-                <div key={i} className="flex items-center gap-4 px-6 py-4">
-                  <div className="size-9 shrink-0 animate-pulse rounded-full bg-muted" />
-                  <div className="flex-1 space-y-2">
-                    <div className="h-3.5 w-40 animate-pulse rounded bg-muted" />
-                    <div className="h-3 w-56 animate-pulse rounded bg-muted" />
-                  </div>
-                </div>
-              ))
-            ) : rows.length === 0 ? (
-              <div className="px-6 py-10 text-center text-sm text-muted-foreground">
-                No users found.
-              </div>
-            ) : (
-              rows.map((row) => renderUserRow(row))
+            aria-label="Members"
+            className={cn(
+              'transition-opacity',
+              loading && rows.length > 0 && ADMIN_LIST_REFRESHING_CLASS,
             )}
-          </div>
+          >
+            <TableHeader className={ADMIN_TABLE_HEADER_CLASS}>
+              <TableRow>
+                <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pl-6')}>Name</TableHead>
+                <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'hidden sm:table-cell')}>
+                  Role
+                </TableHead>
+                <TableHead className={ADMIN_TABLE_HEAD_CLASS}>Status</TableHead>
+                <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'hidden md:table-cell')}>
+                  Country
+                </TableHead>
+                <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'hidden lg:table-cell')}>
+                  Last seen
+                </TableHead>
+                <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pr-6 text-right')}>
+                  <span className="sr-only">Actions</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {fetchError ? (
+                <TableRow className="hover:bg-transparent">
+                  <TableCell colSpan={6} className="py-10 text-center text-destructive">
+                    {fetchError}
+                  </TableCell>
+                </TableRow>
+              ) : loading && rows.length === 0 ? (
+                <AdminTableRowsSkeleton columns={6} rows={5} label="Loading users…" />
+              ) : rows.length === 0 ? (
+                <TableRow className="hover:bg-transparent">
+                  <TableCell
+                    colSpan={6}
+                    className="py-10 text-center text-muted-foreground"
+                  >
+                    No users found.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                rows.map((row) => renderUserRow(row))
+              )}
+            </TableBody>
+          </Table>
         </div>
         {/* Pagination */}
         {total > 0 && (
@@ -876,60 +889,63 @@ export function UsersTable({ orgSlug, initialPage }: UsersTableProps) {
               Update account email and profile name fields.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-3">
-            <div className="space-y-1">
-              <p className="text-xs text-muted-foreground">Email</p>
-              <Input
-                value={editForm.email}
-                onChange={(event) =>
-                  setEditForm((prev) => ({ ...prev, email: event.target.value }))
-                }
-                placeholder="email@example.com"
-                type="email"
-              />
-            </div>
-            <div className="space-y-1">
-              <p className="text-xs text-muted-foreground">Display name</p>
-              <Input
-                value={editForm.displayName}
-                onChange={(event) =>
-                  setEditForm((prev) => ({ ...prev, displayName: event.target.value }))
-                }
-                placeholder="Display name"
-              />
-            </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="space-y-1">
-                <p className="text-xs text-muted-foreground">First name</p>
+          <form
+            id="quick-edit-user-form"
+            className="space-y-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void handleEditSave();
+            }}
+          >
+            <AdminFieldGroup>
+              <AdminField id="quick-edit-email" label="Email">
                 <Input
+                  id="quick-edit-email"
+                  value={editForm.email}
+                  onChange={(event) =>
+                    setEditForm((prev) => ({ ...prev, email: event.target.value }))
+                  }
+                  placeholder="email@example.com"
+                  type="email"
+                />
+              </AdminField>
+              <AdminField id="quick-edit-display-name" label="Display name">
+                <Input
+                  id="quick-edit-display-name"
+                  value={editForm.displayName}
+                  onChange={(event) =>
+                    setEditForm((prev) => ({ ...prev, displayName: event.target.value }))
+                  }
+                />
+              </AdminField>
+            </AdminFieldGroup>
+            <AdminFieldGroup columns={2}>
+              <AdminField id="quick-edit-first-name" label="First name">
+                <Input
+                  id="quick-edit-first-name"
                   value={editForm.firstName}
                   onChange={(event) =>
                     setEditForm((prev) => ({ ...prev, firstName: event.target.value }))
                   }
-                  placeholder="First name"
                 />
-              </div>
-              <div className="space-y-1">
-                <p className="text-xs text-muted-foreground">Last name</p>
+              </AdminField>
+              <AdminField id="quick-edit-last-name" label="Last name">
                 <Input
+                  id="quick-edit-last-name"
                   value={editForm.lastName}
                   onChange={(event) =>
                     setEditForm((prev) => ({ ...prev, lastName: event.target.value }))
                   }
-                  placeholder="Last name"
                 />
-              </div>
-            </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="space-y-1">
-                <p className="text-xs text-muted-foreground">Role</p>
+              </AdminField>
+              <AdminField id="quick-edit-role" label="Role">
                 <Select
                   value={editForm.primaryRole}
                   onValueChange={(value) =>
                     setEditForm((prev) => ({ ...prev, primaryRole: value }))
                   }
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="quick-edit-role" className="w-full">
                     <SelectValue placeholder="Select role" />
                   </SelectTrigger>
                   <SelectContent>
@@ -941,16 +957,15 @@ export function UsersTable({ orgSlug, initialPage }: UsersTableProps) {
                     ))}
                   </SelectContent>
                 </Select>
-              </div>
-              <div className="space-y-1">
-                <p className="text-xs text-muted-foreground">Role approval status</p>
+              </AdminField>
+              <AdminField id="quick-edit-role-status" label="Role approval status">
                 <Select
                   value={editForm.roleStatus}
                   onValueChange={(value) =>
                     setEditForm((prev) => ({ ...prev, roleStatus: value }))
                   }
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="quick-edit-role-status" className="w-full">
                     <SelectValue placeholder="Select status" />
                   </SelectTrigger>
                   <SelectContent>
@@ -961,20 +976,25 @@ export function UsersTable({ orgSlug, initialPage }: UsersTableProps) {
                     ))}
                   </SelectContent>
                 </Select>
-              </div>
-            </div>
-          </div>
+              </AdminField>
+            </AdminFieldGroup>
+          </form>
           <DialogFooter>
             <Button
-              variant="ghost"
+              type="button"
+              variant="outline"
               onClick={() => setEditUser(null)}
               disabled={editSaving}
             >
               Cancel
             </Button>
-            <Button onClick={handleEditSave} disabled={editSaving}>
-              {editSaving ? 'Saving…' : 'Save changes'}
-            </Button>
+            <AdminSubmitButton
+              form="quick-edit-user-form"
+              pending={editSaving}
+              pendingLabel="Saving…"
+            >
+              Save changes
+            </AdminSubmitButton>
           </DialogFooter>
         </DialogContent>
       </Dialog>

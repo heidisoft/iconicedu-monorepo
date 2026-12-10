@@ -4,6 +4,7 @@ import { ManualPaymentProvider } from './manual-payment-provider';
 import {
   PaymentProvidersController,
   StripeWebhookController,
+  StripeAccountWebhookController,
 } from './payment-providers.controller';
 import { PaymentProvidersService } from './payment-providers.service';
 import {
@@ -16,20 +17,26 @@ import {
   StripeSdkConnectGateway,
   stripeConnectConfigFromEnv,
 } from './stripe/stripe-connect.gateway';
+import { StripeApiKeyStore } from './stripe/stripe-api-key-store';
 import { StripePaymentProvider } from './stripe/stripe-payment-provider';
 
-/** Organization payment providers: Stripe Connect and manual payments (ADR-008). */
+/** Organization payment providers: Stripe (Connect or own key) and manual payments (ADR-008, ADR-011). */
 @Module({
   imports: [AuthModule],
-  controllers: [PaymentProvidersController, StripeWebhookController],
+  controllers: [
+    PaymentProvidersController,
+    StripeWebhookController,
+    StripeAccountWebhookController,
+  ],
   providers: [
+    StripeApiKeyStore,
     {
-      // Null without STRIPE_SECRET_KEY: the API still boots and Stripe shows as unavailable.
+      // Always present: without STRIPE_SECRET_KEY, Connect onboarding is off but an
+      // organization can still connect with its own key (ADR-011).
       provide: STRIPE_CONNECT_GATEWAY,
-      useFactory: () => {
-        const config = stripeConnectConfigFromEnv();
-        return config ? new StripeSdkConnectGateway(config) : null;
-      },
+      inject: [StripeApiKeyStore],
+      useFactory: (keys: StripeApiKeyStore) =>
+        new StripeSdkConnectGateway(stripeConnectConfigFromEnv(), keys),
     },
     StripePaymentProvider,
     ManualPaymentProvider,
@@ -39,6 +46,7 @@ import { StripePaymentProvider } from './stripe/stripe-payment-provider';
     FamilyPaymentObservers,
   ],
   exports: [
+    StripeApiKeyStore,
     PaymentProvidersService,
     StripePaymentProvider,
     ManualPaymentProvider,

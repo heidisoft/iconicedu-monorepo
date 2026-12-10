@@ -1828,7 +1828,7 @@ export class ChannelsService {
     if (!isUUID(input.orgId) || !isUUID(input.channelId)) {
       throw new BadRequestException('A valid orgId and channel id are required');
     }
-    await requireAdminAccount(authUserId, input.orgId);
+    await requireAdminAccount(authUserId, input.orgId, 'channels.manage');
     const serviceSupabase = createSupabaseServiceClient();
 
     const { data: channel, error: channelError } = await serviceSupabase

@@ -30,6 +30,11 @@ export interface BillingSettingsRowVM extends EffectiveRowVM {
   paymentAllowanceWeeks: number;
   newClassNoticeDays: number;
   monthEndReview: 'auto_send' | 'staff_review';
+  /** Bounds families choose credit top-ups and auto-reload within. */
+  creditTopUpMinMinor?: number;
+  creditTopUpMaxMinor?: number;
+  autoReloadWeeklyCapMaxMinor?: number;
+  autoReloadMaxPerDay?: number;
 }
 
 export interface ClassOfferingRowVM extends EffectiveRowVM {

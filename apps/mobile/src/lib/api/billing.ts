@@ -1,4 +1,5 @@
 import type {
+  AddFamilyCreditPayload,
   BookableTutorsVM,
   BookingHoldVM,
   BookingOptionsVM,
@@ -7,6 +8,7 @@ import type {
   FamilyPaymentQuoteVM,
   FirstCreditPurchaseOption,
   MyBillingFamiliesVM,
+  SetAutoReloadPayload,
   WeeklySlotSearchVM,
 } from '@iconicedu/shared-types';
 import { apiGet, apiPost, apiPut } from './http-client';
@@ -75,6 +77,20 @@ export const startFamilyItemsPayment = (
     returnPath: string;
   },
 ) => apiPost<{ url: string }>(`${family(orgId, familyId)}/payments`, input);
+
+/** Add credit now; Stripe Checkout opens in the browser (DEP-005). */
+export const startAddFamilyCredit = (
+  orgId: string,
+  familyId: string,
+  input: AddFamilyCreditPayload,
+) => apiPost<{ url: string }>(`${family(orgId, familyId)}/credit`, input);
+
+/** Auto-reload amounts and consent; returns the updated billing summary. */
+export const setFamilyAutoReload = (
+  orgId: string,
+  familyId: string,
+  input: SetAutoReloadPayload,
+) => apiPut<FamilyBillingSummaryVM>(`${family(orgId, familyId)}/auto-reload`, input);
 
 export const fetchBookingOptions = (orgId: string, signal?: AbortSignal) =>
   apiGet<BookingOptionsVM>(`${booking(orgId)}/options`, undefined, { signal });

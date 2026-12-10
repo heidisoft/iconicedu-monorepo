@@ -3,14 +3,12 @@
 import * as React from 'react';
 import type { AiProviderId, OrgAiSettingsVM } from '@iconicedu/shared-types';
 import {
-  Button,
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
   Input,
-  Label,
   Loader2,
   Select,
   SelectContent,
@@ -20,6 +18,12 @@ import {
   Switch,
   toast,
 } from '@iconicedu/ui-web';
+import {
+  AdminField,
+  AdminFormActions,
+  AdminSubmitButton,
+  AdminSwitchField,
+} from '@iconicedu/web/components/admin/admin-form';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 
@@ -117,85 +121,91 @@ export function AiSettingsSection({ orgId }: AiSettingsSectionProps) {
           organizations.
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-6">
-        <div className="flex items-center justify-between gap-4 rounded-lg border p-4">
-          <div className="min-w-0">
-            <p className="text-sm font-medium">Enable AI message features</p>
-            <p className="text-xs text-muted-foreground">
-              Turns on draft refinement and suggested replies for eligible profiles in
-              this organization. Requires an API key below.
-            </p>
-          </div>
-          <Switch
-            checked={messagingFeaturesEnabled}
-            disabled={isSaving || !willHaveApiKey}
-            onCheckedChange={setMessagingFeaturesEnabled}
-          />
-        </div>
+      <CardContent>
+        <form
+          className="flex flex-col gap-6"
+          aria-label="AI settings"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void handleSave();
+          }}
+        >
+          <AdminSwitchField
+            id="ai-messaging-enabled"
+            label="Enable AI message features"
+            description="Turns on draft refinement and suggested replies for eligible profiles in this organization. Requires an API key below."
+          >
+            <Switch
+              id="ai-messaging-enabled"
+              checked={messagingFeaturesEnabled}
+              disabled={isSaving || !willHaveApiKey}
+              onCheckedChange={setMessagingFeaturesEnabled}
+            />
+          </AdminSwitchField>
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="ai-provider">Provider</Label>
-            <Select
-              value={provider}
-              onValueChange={(value) => setProvider(value as AiProviderId)}
-              disabled={isSaving}
-            >
-              <SelectTrigger id="ai-provider" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {(Object.keys(PROVIDER_LABELS) as AiProviderId[]).map((id) => (
-                  <SelectItem key={id} value={id}>
-                    {PROVIDER_LABELS[id]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <AdminField id="ai-provider" label="Provider">
+              <Select
+                value={provider}
+                onValueChange={(value) => setProvider(value as AiProviderId)}
+                disabled={isSaving}
+              >
+                <SelectTrigger id="ai-provider" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {(Object.keys(PROVIDER_LABELS) as AiProviderId[]).map((id) => (
+                    <SelectItem key={id} value={id}>
+                      {PROVIDER_LABELS[id]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </AdminField>
+
+            <AdminField id="ai-model" label="Model">
+              <Input
+                id="ai-model"
+                value={model}
+                onChange={(event) => setModel(event.target.value)}
+                placeholder={PROVIDER_MODEL_PLACEHOLDERS[provider]}
+                disabled={isSaving}
+              />
+            </AdminField>
           </div>
 
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="ai-model">Model (optional)</Label>
+          <AdminField
+            id="ai-api-key"
+            label="API key"
+            description={
+              <>
+                {providerChanged
+                  ? 'Switching providers — enter a new API key for the selected provider.'
+                  : settings?.hasApiKey
+                    ? 'Leave blank to keep the currently saved key, or paste a new one to rotate it.'
+                    : 'This key is encrypted before it is stored and is never shown again.'}
+              </>
+            }
+          >
             <Input
-              id="ai-model"
-              value={model}
-              onChange={(event) => setModel(event.target.value)}
-              placeholder={PROVIDER_MODEL_PLACEHOLDERS[provider]}
+              id="ai-api-key"
+              type="password"
+              autoComplete="off"
+              value={apiKey}
+              onChange={(event) => setApiKey(event.target.value)}
+              placeholder={
+                settings?.hasApiKey && !providerChanged
+                  ? `Saved key ending in •••• ${settings.apiKeyLastFour}`
+                  : 'Paste the provider API key'
+              }
               disabled={isSaving}
             />
-          </div>
-        </div>
+          </AdminField>
 
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="ai-api-key">API key</Label>
-          <Input
-            id="ai-api-key"
-            type="password"
-            autoComplete="off"
-            value={apiKey}
-            onChange={(event) => setApiKey(event.target.value)}
-            placeholder={
-              settings?.hasApiKey && !providerChanged
-                ? `Saved key ending in •••• ${settings.apiKeyLastFour}`
-                : 'Paste the provider API key'
-            }
-            disabled={isSaving}
-          />
-          <p className="text-xs text-muted-foreground">
-            {providerChanged
-              ? 'Switching providers — enter a new API key for the selected provider.'
-              : settings?.hasApiKey
-                ? 'Leave blank to keep the currently saved key, or paste a new one to rotate it.'
-                : 'This key is encrypted before it is stored and is never shown again.'}
-          </p>
-        </div>
-
-        <div className="flex justify-end">
-          <Button type="button" onClick={() => void handleSave()} disabled={isSaving}>
-            {isSaving ? <Loader2 className="size-4 animate-spin" /> : null}
-            Save AI settings
-          </Button>
-        </div>
+          <AdminFormActions>
+            <AdminSubmitButton pending={isSaving}>Save AI settings</AdminSubmitButton>
+          </AdminFormActions>
+        </form>
       </CardContent>
     </Card>
   );

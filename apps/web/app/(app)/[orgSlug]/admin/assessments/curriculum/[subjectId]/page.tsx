@@ -1,13 +1,11 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getDashboardAccountContext } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createAssessmentApiClient } from '@iconicedu/web/lib/assessments/api';
-import { Button } from '@iconicedu/ui-web';
-import { ArrowLeft } from 'lucide-react';
 import { CurriculumTreeEditor } from '@iconicedu/web/components/assessments/curriculum-tree-editor';
 import { AdminPageShell } from '@iconicedu/web/components/admin/admin-page-layout';
+import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 
 export const metadata: Metadata = { title: 'Admin · Curriculum · Subject' };
 
@@ -26,22 +24,12 @@ export default async function SubjectTreePage({
   if (!tree) notFound();
 
   return (
-    <AdminPageShell title={tree.subject.name}>
-      <Button
-        asChild
-        variant="ghost"
-        size="sm"
-        className="-ml-2 w-fit text-muted-foreground"
-      >
-        <Link href={`/${orgSlug}/admin/assessments/curriculum`}>
-          <ArrowLeft className="mr-1.5 h-3.5 w-3.5" /> Curriculum
-        </Link>
-      </Button>
-
+    <AdminPageShell title={tree.subject.name} menu={<AdminAreaMenu area="assessments" />}>
       <CurriculumTreeEditor
         subject={tree.subject}
         domains={tree.domains}
         orgId={org.id}
+        back={{ href: `/${orgSlug}/admin/assessments/curriculum`, label: 'Curriculum' }}
       />
     </AdminPageShell>
   );

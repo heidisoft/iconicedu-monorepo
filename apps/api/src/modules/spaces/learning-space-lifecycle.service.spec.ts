@@ -65,7 +65,11 @@ describe('LearningSpaceLifecycleService', () => {
       learningSpaceId: SPACE_ID,
     });
 
-    expect(mockRequireAdminAccount).toHaveBeenCalledWith('auth-user-1', ORG_ID);
+    expect(mockRequireAdminAccount).toHaveBeenCalledWith(
+      'auth-user-1',
+      ORG_ID,
+      'classrooms.manage',
+    );
     expect(mockRpc).toHaveBeenCalledWith('archive_learning_space', {
       p_org_id: ORG_ID,
       p_learning_space_id: SPACE_ID,

@@ -8,6 +8,7 @@ import type {
   AdminToolsDispatchRequest,
   AdminToolsDispatchResponse,
 } from '@iconicedu/shared-types';
+import { resolveAccountAccess } from '@iconicedu/api/lib/auth/org-access';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { EventPipelineService } from '@iconicedu/api/modules/events/event-pipeline.service';
@@ -38,18 +39,10 @@ export class AdminToolsService {
       .maybeSingle<{ id: string }>();
     if (accountError) throw new InternalServerErrorException(accountError.message);
     if (!account) throw new ForbiddenException('Forbidden');
-    const adminRoles = ['owner', 'admin', 'staff'];
-    const { data: role, error } = await supabase
-      .from('user_roles')
-      .select('role_key')
-      .eq('org_id', input.orgId)
-      .eq('account_id', account.id)
-      .in('role_key', adminRoles)
-      .is('deleted_at', null)
-      .limit(1)
-      .maybeSingle<{ role_key: string }>();
-    if (error) throw new InternalServerErrorException(error.message);
-    if (!role) throw new ForbiddenException('Forbidden');
+    const access = await resolveAccountAccess(supabase, input.orgId, account);
+    if (!access.permissions.includes('settings.manage')) {
+      throw new ForbiddenException('Forbidden');
+    }
 
     const startedAt = Date.now();
     const options = {

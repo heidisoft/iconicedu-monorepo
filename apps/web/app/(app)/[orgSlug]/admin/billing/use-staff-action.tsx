@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useState } from 'react';
+import { AdminFormStatus } from '@iconicedu/web/components/admin/admin-form';
 import { ApiHttpError } from '@iconicedu/web/lib/api/http-client';
 
 /** The API's own message when it gives one (validation, conflicts), else a fallback. */
@@ -56,19 +57,7 @@ export function useStaffAction() {
   return { busy, error, notice, run };
 }
 
+/** The staff panels' result line: the shared admin form status. */
 export function ActionStatus({ error, notice }: { error: string; notice: string }) {
-  return (
-    <>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      {notice && (
-        <p role="status" className="text-sm text-muted-foreground">
-          {notice}
-        </p>
-      )}
-    </>
-  );
+  return <AdminFormStatus error={error} notice={notice} />;
 }

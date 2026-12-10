@@ -1,13 +1,14 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { vi } from 'vitest';
 
 import { ChannelsTable } from '@iconicedu/web/app/(app)/[orgSlug]/admin/channels/channels-table';
-import type { AdminChannelRow } from '@iconicedu/web/lib/admin/channels';
+import type { AdminChannelListRow as AdminChannelRow } from '@iconicedu/shared-types';
 
+const { push } = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('next/navigation', () => ({
   usePathname: () => '/iconic-academy/admin/channels',
-  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+  useRouter: () => ({ push, refresh: vi.fn() }),
 }));
 
 const baseRow: AdminChannelRow = {
@@ -42,15 +43,24 @@ describe('ChannelsTable', () => {
   it('renders channel rows', () => {
     render(<ChannelsTable rows={[baseRow]} orgSlug="iconic-academy" />);
     expect(screen.getByText('General')).toBeInTheDocument();
-    expect(screen.getByText('general')).toBeInTheDocument();
+    // Type column, and the type and size under the title.
+    expect(screen.getByRole('cell', { name: 'Channel' })).toBeInTheDocument();
+    expect(screen.getByText('Channel · 3 members')).toBeInTheDocument();
   });
 
-  it('shows direct row action buttons', () => {
+  it('shows Edit and puts the other row actions in the More menu', async () => {
     render(<ChannelsTable rows={[baseRow]} orgSlug="iconic-academy" />);
 
     expect(screen.getByRole('button', { name: 'Edit General' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Archive General' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Delete General' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Archive General' }),
+    ).not.toBeInTheDocument();
+
+    const more = screen.getByRole('button', { name: 'More actions for General' });
+    more.focus();
+    fireEvent.keyDown(more, { key: 'Enter' });
+    expect(await screen.findByRole('menuitem', { name: 'Archive' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
   });
 
   it('links class channels to class pages', () => {
@@ -69,5 +79,83 @@ describe('ChannelsTable', () => {
 
     const learningSpaceLink = screen.getByRole('link', { name: 'Algebra' });
     expect(learningSpaceLink).toHaveAttribute('href', '/iconic-academy/s/channel-2');
+  });
+
+  it('opens the editor remembering the list view it came from', () => {
+    render(<ChannelsTable rows={[baseRow]} orgSlug="iconic-academy" view="group-dms" />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit General' }));
+
+    expect(push).toHaveBeenCalledWith(
+      '/iconic-academy/admin/channels/channel-1?from=group-dms',
+    );
+  });
+
+  it('names direct and group messages after the people in them', () => {
+    const person = (id: string, displayName: string) => ({
+      id,
+      displayName,
+      kind: 'guardian' as const,
+      avatarUrl: null,
+      themeKey: null,
+    });
+    render(
+      <ChannelsTable
+        rows={[
+          {
+            ...baseRow,
+            id: 'dm-1',
+            kind: 'dm',
+            topic: 'Direct message',
+            participantCount: 2,
+            participantDetails: [person('p1', 'Maya C'), person('p2', 'Leo M')],
+          },
+          {
+            ...baseRow,
+            id: 'gdm-1',
+            kind: 'group_dm',
+            topic: 'Group message',
+            participantCount: 5,
+            participantDetails: ['Ana', 'Ben', 'Cy', 'Di', 'Ed'].map((n) => person(n, n)),
+          },
+        ]}
+        orgSlug="iconic-academy"
+      />,
+    );
+
+    expect(screen.getByRole('link', { name: 'Maya C & Leo M' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ana, Ben, Cy +2' })).toBeInTheDocument();
+    expect(screen.getByText('Direct message · 2 members')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Edit Maya C & Leo M' }),
+    ).toBeInTheDocument();
+  });
+
+  it('lists a named channel’s members under its title', () => {
+    render(
+      <ChannelsTable
+        rows={[
+          {
+            ...baseRow,
+            status: 'archived',
+            participantDetails: [
+              {
+                id: 'p1',
+                displayName: 'Maya C',
+                kind: 'child',
+                avatarUrl: null,
+                themeKey: null,
+              },
+            ],
+            participantCount: 1,
+          },
+        ]}
+        orgSlug="iconic-academy"
+      />,
+    );
+
+    expect(screen.getByText('Channel · 1 member')).toBeInTheDocument();
+    expect(screen.getByText('Maya C', { selector: 'span.truncate' })).toBeInTheDocument();
+    expect(screen.getByText('Archived')).toBeInTheDocument();
   });
 });

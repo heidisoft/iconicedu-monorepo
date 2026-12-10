@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { AppLink } from '@iconicedu/ui-web/providers/app-link';
 import {
   ArrowRightLeft,
   Bell,
@@ -408,10 +409,10 @@ export function SidebarLeft({
     () =>
       (adminSections ?? []).map((section) => ({
         ...section,
-        links: section.links.map((link) => ({
-          ...link,
-          url: normalizeDashboardUrl(link.url, dashboardBasePath),
-        })),
+        url: normalizeDashboardUrl(section.url, dashboardBasePath),
+        activePaths: section.activePaths?.map((path) =>
+          normalizeDashboardUrl(path, dashboardBasePath),
+        ),
       })),
     [adminSections, dashboardBasePath],
   );
@@ -1064,7 +1065,7 @@ export function SidebarLeft({
                           isActive={isActive}
                           className="px-2.5"
                         >
-                          <a href={`${dashboardBasePath}/s/${channel.ids.id}`}>
+                          <AppLink href={`${dashboardBasePath}/s/${channel.ids.id}`}>
                             <ThemedIconBadge
                               icon={Icon}
                               themeKey={channel.ui?.themeKey ?? null}
@@ -1093,7 +1094,7 @@ export function SidebarLeft({
                                 ) : null}
                               </span>
                             ) : null}
-                          </a>
+                          </AppLink>
                         </SidebarMenuButton>
                       </SidebarMenuItem>
                     );

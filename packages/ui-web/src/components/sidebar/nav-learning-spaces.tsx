@@ -1,4 +1,6 @@
 'use client';
+
+import { AppLink } from '@iconicedu/ui-web/providers/app-link';
 import {
   ChevronDown,
   ChevronUp,
@@ -126,18 +128,18 @@ export function NavLearningSpaces({
                           </Button>
                         ) : (
                           <Button size="lg" asChild>
-                            <a href={fallbackHref}>
+                            <AppLink href={fallbackHref}>
                               <Sparkle /> {exploreClassesLabel}
-                            </a>
+                            </AppLink>
                           </Button>
                         )
                       }
                     />
                   ) : (
                     <Button size="lg" asChild>
-                      <a href={`${dashboardBasePath}/s`}>
+                      <AppLink href={`${dashboardBasePath}/s`}>
                         <Sparkle /> {exploreClassesLabel}
-                      </a>
+                      </AppLink>
                     </Button>
                   )}
                 </div>
@@ -163,7 +165,7 @@ export function NavLearningSpaces({
                       isActive={isActive}
                       className="px-2.5"
                     >
-                      <a href={`${dashboardBasePath}/s/${channel.ids.id}`}>
+                      <AppLink href={`${dashboardBasePath}/s/${channel.ids.id}`}>
                         <ThemedIconBadge
                           icon={Icon}
                           themeKey={channel.ui?.themeKey ?? null}
@@ -192,7 +194,7 @@ export function NavLearningSpaces({
                             ) : null}
                           </span>
                         ) : null}
-                      </a>
+                      </AppLink>
                     </SidebarMenuButton>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>

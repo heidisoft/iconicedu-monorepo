@@ -1,8 +1,6 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ArrowLeft, Clock, Mail, MapPin } from 'lucide-react';
-import { Button, Badge } from '@iconicedu/ui-web';
+import { Badge } from '@iconicedu/ui-web';
 import { cn } from '@iconicedu/ui-web/lib/utils';
 
 import { getDashboardAccountContext } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
@@ -12,8 +10,17 @@ import { getAdminUserProfilePreview } from '@iconicedu/web/lib/admin/user-profil
 import { createSupabaseServiceClient } from '@iconicedu/web/lib/supabase/service';
 import { UserEditForm } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/[accountId]/user-edit-form';
 import type { UserEditInitialData } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/[accountId]/user-edit-form';
-import { AdminPageShell } from '@iconicedu/web/components/admin/admin-page-layout';
+import {
+  AdminBackLink,
+  AdminPageShell,
+} from '@iconicedu/web/components/admin/admin-page-layout';
 import { enableTutoringBooking } from '@iconicedu/web/flags';
+import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
+import {
+  USER_VIEWS,
+  editorListView,
+  userListHref,
+} from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/user-views';
 
 export const metadata: Metadata = { title: 'Admin · Edit User' };
 
@@ -51,10 +58,10 @@ export default async function EditUserPage({
   searchParams,
 }: {
   params: Promise<{ orgSlug: string; accountId: string }>;
-  searchParams: Promise<{ tab?: string | string[] }>;
+  searchParams: Promise<{ tab?: string | string[]; from?: string | string[] }>;
 }) {
   const { orgSlug, accountId } = await params;
-  const { tab } = await searchParams;
+  const { tab, from } = await searchParams;
   const { supabase: sessionClient, account: dashboardAccount } =
     await getDashboardAccountContext(orgSlug);
 
@@ -160,57 +167,64 @@ export default async function EditUserPage({
   };
 
   const status = STATUS_BADGE[initialData.roleStatus] ?? STATUS_BADGE.unassigned;
+  // The list the editor was opened from, highlighted in the side menu and
+  // used by the back link; a direct link falls back to the person's People view.
+  const listView = editorListView(from, kind);
   const facts = [
-    { icon: Mail, label: 'Email', value: accountEmail },
-    { icon: MapPin, label: 'Country', value: initialData.countryName },
-    { icon: Clock, label: 'Timezone', value: initialData.timezone },
+    { label: 'Email', value: accountEmail },
+    { label: 'Country', value: initialData.countryName },
+    { label: 'Timezone', value: initialData.timezone },
   ].filter((fact) => fact.value);
 
   return (
-    <AdminPageShell title="Edit User" className="max-w-6xl">
-      <div className="flex flex-col gap-3">
-        <Button
-          asChild
-          variant="ghost"
-          size="sm"
-          className="-ml-2 w-fit text-muted-foreground"
-        >
-          <Link href={`/${orgSlug}/admin/users`}>
-            <ArrowLeft className="mr-1.5 h-3.5 w-3.5" /> Users
-          </Link>
-        </Button>
-        <header className="flex min-w-0 items-start gap-4 rounded-2xl border border-border/60 bg-card/70 p-4 sm:p-5 dark:border-white/10">
+    <AdminPageShell
+      title="Edit User"
+      menu={<AdminAreaMenu area="users" activeId={listView} />}
+    >
+      <div className="flex flex-col gap-4">
+        <AdminBackLink
+          href={userListHref(orgSlug, listView)}
+          label={USER_VIEWS[listView].label}
+        />
+        <header className="flex min-w-0 items-center gap-3">
           <span
             aria-hidden
-            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary/10 text-base font-semibold text-primary sm:h-14 sm:w-14 sm:text-lg"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary"
           >
             {initials(displayName)}
           </span>
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="truncate text-xl font-semibold tracking-tight sm:text-2xl">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+              <h1 className="truncate text-2xl font-semibold tracking-tight">
                 {displayName}
               </h1>
               {kind && (
-                <Badge variant="outline" className="shrink-0">
+                <Badge variant="secondary" className="shrink-0 font-normal">
                   {KIND_LABEL[kind] ?? kind}
                 </Badge>
               )}
-              <Badge variant="outline" className={cn('shrink-0', status.className)}>
+              <Badge
+                variant="outline"
+                className={cn('shrink-0 font-normal', status.className)}
+              >
                 {status.label}
               </Badge>
             </div>
-            <dl className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted-foreground">
-              {facts.map(({ icon: Icon, label, value }) => (
-                <div key={label} className="flex min-w-0 items-center gap-1.5">
-                  <dt>
-                    <Icon className="h-3.5 w-3.5" aria-hidden />
-                    <span className="sr-only">{label}</span>
-                  </dt>
-                  <dd className="truncate">{value}</dd>
-                </div>
-              ))}
-            </dl>
+            {facts.length > 0 && (
+              <dl className="mt-0.5 flex min-w-0 flex-wrap items-center text-sm text-muted-foreground">
+                {facts.map(({ label, value }, index) => (
+                  <div key={label} className="flex min-w-0 items-center">
+                    {index > 0 && (
+                      <span aria-hidden className="mx-2 text-border">
+                        ·
+                      </span>
+                    )}
+                    <dt className="sr-only">{label}</dt>
+                    <dd className="truncate">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
           </div>
         </header>
       </div>

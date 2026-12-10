@@ -10,7 +10,6 @@ import type {
 import {
   Badge,
   Button,
-  Input,
   Label,
   Loader2,
   Search,
@@ -29,6 +28,12 @@ import {
   Trash2,
   toast,
 } from '@iconicedu/ui-web';
+import {
+  AdminField,
+  AdminSubmitButton,
+  AdminToggleField,
+  adminFieldRowClass,
+} from '@iconicedu/web/components/admin/admin-form';
 
 type ActivityVerbSuppressionDashboardProps = {
   orgId: string;
@@ -272,57 +277,64 @@ export function ActivityVerbSuppressionDashboard({
           </p>
         </div>
         <div className="px-6 py-4 flex flex-col gap-4">
-          <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto]">
-            <Select value={newActorProfileId} onValueChange={setNewActorProfileId}>
-              <SelectTrigger>
-                <SelectValue placeholder="Select actor" />
-              </SelectTrigger>
-              <SelectContent>
-                {sortByDisplayName(snapshot.profiles).map((profile) => (
-                  <SelectItem key={profile.profileId} value={profile.profileId}>
-                    {profile.displayName}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            <Select value={newActorEventType} onValueChange={setNewActorEventType}>
-              <SelectTrigger>
-                <SelectValue placeholder="Select event type" />
-              </SelectTrigger>
-              <SelectContent>
-                {knownVerbOptions.map((verb) => (
-                  <SelectItem key={verb.eventType} value={verb.eventType}>
-                    {verb.eventType}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            <div className="flex items-center gap-2 rounded-md border border-border px-3">
-              <Label className="text-xs text-muted-foreground">
-                {newActorEnabled ? 'Enabled' : 'Disabled'}
-              </Label>
+          <form
+            className={adminFieldRowClass}
+            onSubmit={(event) => {
+              event.preventDefault();
+              void upsertRule({
+                eventType: newActorEventType,
+                actorProfileId: newActorProfileId,
+                isEnabled: newActorEnabled,
+              });
+            }}
+          >
+            <AdminField id="override-actor" label="Actor" className="flex-1">
+              <Select value={newActorProfileId} onValueChange={setNewActorProfileId}>
+                <SelectTrigger id="override-actor" className="w-full">
+                  <SelectValue placeholder="Select actor" />
+                </SelectTrigger>
+                <SelectContent>
+                  {sortByDisplayName(snapshot.profiles).map((profile) => (
+                    <SelectItem key={profile.profileId} value={profile.profileId}>
+                      {profile.displayName}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </AdminField>
+            <AdminField id="override-event-type" label="Event type" className="flex-1">
+              <Select value={newActorEventType} onValueChange={setNewActorEventType}>
+                <SelectTrigger id="override-event-type" className="w-full">
+                  <SelectValue placeholder="Select event type" />
+                </SelectTrigger>
+                <SelectContent>
+                  {knownVerbOptions.map((verb) => (
+                    <SelectItem key={verb.eventType} value={verb.eventType}>
+                      {verb.eventType}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </AdminField>
+            <AdminToggleField
+              id="override-enabled"
+              label={newActorEnabled ? 'Enabled' : 'Disabled'}
+              className="h-9 w-auto items-center"
+            >
               <Switch
+                id="override-enabled"
                 checked={newActorEnabled}
                 onCheckedChange={setNewActorEnabled}
                 disabled={isSaving}
               />
-            </div>
-
-            <Button
-              disabled={!newActorProfileId || !newActorEventType || isSaving}
-              onClick={() =>
-                void upsertRule({
-                  eventType: newActorEventType,
-                  actorProfileId: newActorProfileId,
-                  isEnabled: newActorEnabled,
-                })
-              }
+            </AdminToggleField>
+            <AdminSubmitButton
+              pending={isSaving}
+              disabled={!newActorProfileId || !newActorEventType}
             >
               Save override
-            </Button>
-          </div>
+            </AdminSubmitButton>
+          </form>
 
           <Table>
             <TableHeader>

@@ -79,5 +79,22 @@ export function makeBillingStyles(C: AppColors) {
     chipText: { fontSize: 14, color: C.text },
     chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     disabled: { opacity: 0.5 },
+    input: {
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: C.border,
+      backgroundColor: C.pageBg,
+      color: C.text,
+      fontSize: 15,
+      paddingVertical: 8,
+      paddingHorizontal: 12,
+    },
+    meterTrack: {
+      height: 8,
+      borderRadius: 999,
+      backgroundColor: C.border,
+      overflow: 'hidden',
+    },
+    meterFill: { height: 8, backgroundColor: C.action },
   });
 }

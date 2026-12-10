@@ -1,0 +1,118 @@
+import { ForbiddenException } from '@nestjs/common';
+import { loadOrgAccess, requireOrgPermission } from './org-access';
+import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
+import {
+  createFakeSupabase,
+  type FakeTables,
+} from '@iconicedu/api/modules/org-roles/org-roles.fake-supabase';
+
+jest.mock('@iconicedu/api/lib/supabase/service', () => ({
+  createSupabaseServiceClient: jest.fn(),
+}));
+
+const ORG = 'org-1';
+let tables: FakeTables;
+
+const member = (id: string, ...roles: string[]) => {
+  tables.accounts!.push({
+    id,
+    auth_user_id: `auth-${id}`,
+    org_id: ORG,
+    primary_role: null,
+  });
+  roles.forEach((role_key) =>
+    tables.user_roles!.push({ org_id: ORG, account_id: id, role_key, deleted_at: null }),
+  );
+};
+
+beforeEach(() => {
+  tables = {
+    accounts: [],
+    user_roles: [],
+    orgs: [{ id: ORG, primary_owner_account_id: 'owner' }],
+    org_member_custom_roles: [],
+    org_billing_staff: [],
+  };
+  jest
+    .mocked(createSupabaseServiceClient)
+    .mockReturnValue(createFakeSupabase(tables) as never);
+  member('owner', 'owner');
+  member('owner-2', 'owner');
+  member('admin', 'admin');
+  member('staff', 'staff');
+  member('tutor', 'educator');
+  member('parent', 'guardian');
+});
+
+describe('loadOrgAccess', () => {
+  it('gives built-in staff the day-to-day areas and owners billing', async () => {
+    expect((await loadOrgAccess('auth-staff', ORG)).permissions).toEqual([
+      'users.manage',
+      'classrooms.manage',
+      'channels.manage',
+    ]);
+    expect((await loadOrgAccess('auth-owner', ORG)).permissions).toContain(
+      'billing.manage',
+    );
+    const admin = await loadOrgAccess('auth-admin', ORG);
+    expect(admin.permissions).toContain('roles.manage');
+    expect(admin.permissions).not.toContain('billing.manage');
+  });
+
+  it('adds billing from an owner grant, for admin roles only', async () => {
+    tables.org_billing_staff!.push({ org_id: ORG, account_id: 'admin' });
+    tables.org_billing_staff!.push({ org_id: ORG, account_id: 'tutor' });
+    expect((await loadOrgAccess('auth-admin', ORG)).permissions).toContain(
+      'billing.manage',
+    );
+    expect((await loadOrgAccess('auth-tutor', ORG)).permissions).toEqual([]);
+  });
+
+  it('replaces the staff set with a custom role', async () => {
+    tables.org_member_custom_roles!.push({
+      org_id: ORG,
+      account_id: 'staff',
+      custom_role_id: 'role-1',
+      org_custom_roles: {
+        id: 'role-1',
+        name: 'Coordinator',
+        permissions: ['assessments.manage', 'billing.manage', 'roles.manage'],
+      },
+    });
+    const access = await loadOrgAccess('auth-staff', ORG);
+    expect(access.customRole).toEqual({ id: 'role-1', name: 'Coordinator' });
+    // Billing and roles can never come from a custom role.
+    expect(access.permissions).toEqual(['assessments.manage']);
+  });
+
+  it('marks the primary owner, and every owner while none is on record', async () => {
+    expect((await loadOrgAccess('auth-owner', ORG)).isPrimaryOwner).toBe(true);
+    expect((await loadOrgAccess('auth-owner-2', ORG)).isPrimaryOwner).toBe(false);
+    tables.orgs![0]!.primary_owner_account_id = null;
+    expect((await loadOrgAccess('auth-owner-2', ORG)).isPrimaryOwner).toBe(true);
+    expect((await loadOrgAccess('auth-admin', ORG)).isPrimaryOwner).toBe(false);
+  });
+
+  it('gives tutors, parents and students no admin permission', async () => {
+    for (const id of ['tutor', 'parent']) {
+      expect((await loadOrgAccess(`auth-${id}`, ORG)).permissions).toEqual([]);
+    }
+  });
+
+  it('refuses people outside the organization', async () => {
+    await expect(loadOrgAccess('auth-stranger', ORG)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+  });
+});
+
+describe('requireOrgPermission', () => {
+  it('names the missing permission', async () => {
+    await expect(
+      requireOrgPermission('auth-staff', ORG, 'settings.manage'),
+    ).rejects.toThrow('Organization settings permission required');
+    await expect(
+      requireOrgPermission('auth-staff', ORG, 'classrooms.manage'),
+    ).resolves.toMatchObject({ accountId: 'staff' });
+  });
+});

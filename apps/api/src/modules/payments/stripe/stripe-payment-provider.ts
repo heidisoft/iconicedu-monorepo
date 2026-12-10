@@ -28,12 +28,18 @@ export class StripePaymentProvider implements PaymentProviderAdapter {
     readonly gateway: StripeConnectGateway | null,
   ) {}
 
+  /** Always settable up: with its own key if the platform has no Connect credentials (ADR-011). */
   isAvailable() {
     return Boolean(this.gateway);
   }
 
+  /** Whether the platform can create or link a Connect account. */
+  connectAvailable() {
+    return Boolean(this.gateway?.platformAvailable);
+  }
+
   canLinkExistingAccount() {
-    return Boolean(this.gateway?.oauthAvailable);
+    return Boolean(this.gateway?.platformAvailable && this.gateway.oauthAvailable);
   }
 }
 

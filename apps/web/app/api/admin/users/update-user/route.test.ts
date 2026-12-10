@@ -6,6 +6,8 @@ import { resolveAppUrl } from '@iconicedu/web/lib/config/app-url';
 const updateUserById = vi.fn();
 const getFamilyInviteAdminClient = vi.fn();
 const upsertUserRole = vi.fn();
+const listUserRolesByAccountId = vi.fn();
+const getOrgAccess = vi.fn();
 const requireAdminOrgContext = vi.fn();
 const APP_URL = resolveAppUrl();
 
@@ -15,6 +17,11 @@ vi.mock('@iconicedu/web/lib/family/queries/invite.query', () => ({
 
 vi.mock('@iconicedu/web/lib/profile/queries/roles.query', () => ({
   upsertUserRole: (...args: unknown[]) => upsertUserRole(...args),
+  listUserRolesByAccountId: (...args: unknown[]) => listUserRolesByAccountId(...args),
+}));
+
+vi.mock('@iconicedu/web/lib/admin/org-access.server', () => ({
+  getOrgAccess: (...args: unknown[]) => getOrgAccess(...args),
 }));
 
 vi.mock('@iconicedu/web/lib/admin/require-admin-org-context', () => ({
@@ -25,6 +32,8 @@ describe('POST /api/admin/users/update-user', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     upsertUserRole.mockResolvedValue({ error: null });
+    listUserRolesByAccountId.mockResolvedValue({ data: [], error: null });
+    getOrgAccess.mockResolvedValue({ accountId: 'account-staff', roles: ['staff'] });
     requireAdminOrgContext.mockResolvedValue({
       ok: true,
       orgId: 'org-1',
@@ -401,6 +410,91 @@ describe('POST /api/admin/users/update-user', () => {
     expect(await response.json()).toEqual({
       success: false,
       message: 'Forbidden',
+    });
+  });
+
+  describe('owner and admin tiers', () => {
+    function mockAccountLookup() {
+      const accountsLookupMaybeSingle = vi.fn(async () => ({
+        data: {
+          id: 'account-1',
+          org_id: 'org-1',
+          auth_user_id: 'auth-1',
+          email: 'iconicedudev+owner@gmail.com',
+        },
+        error: null,
+      }));
+      const accountUpdate = vi.fn();
+      getFamilyInviteAdminClient.mockReturnValue({
+        from: (table: string) => {
+          if (table === 'accounts') {
+            return {
+              select: vi.fn(() => ({
+                eq: vi.fn(() => ({
+                  is: vi.fn(() => ({
+                    limit: vi.fn(() => ({ maybeSingle: accountsLookupMaybeSingle })),
+                  })),
+                })),
+              })),
+              update: accountUpdate,
+            };
+          }
+          throw new Error(`unexpected table ${table}`);
+        },
+        auth: { admin: { updateUserById } },
+      });
+      return accountUpdate;
+    }
+
+    const post = (body: Record<string, unknown>) =>
+      POST(
+        new Request(`${APP_URL}/api/admin/users/update-user`, {
+          method: 'POST',
+          body: JSON.stringify({ accountId: 'account-1', ...body }),
+        }),
+      );
+
+    it('refuses to make someone an owner here', async () => {
+      const accountUpdate = mockAccountLookup();
+      const response = await post({
+        email: 'iconicedudev+user@gmail.com',
+        primaryRole: 'owner',
+        roleStatus: 'active',
+      });
+      expect(response.status).toBe(403);
+      expect(accountUpdate).not.toHaveBeenCalled();
+      expect(upsertUserRole).not.toHaveBeenCalled();
+    });
+
+    it("stops staff changing an owner's email", async () => {
+      listUserRolesByAccountId.mockResolvedValue({
+        data: [{ role_key: 'owner' }],
+        error: null,
+      });
+      const accountUpdate = mockAccountLookup();
+      const response = await post({ email: 'iconicedudev+taken-over@gmail.com' });
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({
+        success: false,
+        message: "Only owners can edit an owner's details.",
+      });
+      expect(accountUpdate).not.toHaveBeenCalled();
+      expect(updateUserById).not.toHaveBeenCalled();
+    });
+
+    it('stops admins editing an owner, and fails closed when access is unknown', async () => {
+      listUserRolesByAccountId.mockResolvedValue({
+        data: [{ role_key: 'owner' }],
+        error: null,
+      });
+      mockAccountLookup();
+      getOrgAccess.mockResolvedValueOnce({
+        accountId: 'account-admin',
+        roles: ['admin'],
+      });
+      expect((await post({ email: 'iconicedudev+x@gmail.com' })).status).toBe(403);
+      getOrgAccess.mockResolvedValueOnce(null);
+      expect((await post({ email: 'iconicedudev+x@gmail.com' })).status).toBe(403);
     });
   });
 });

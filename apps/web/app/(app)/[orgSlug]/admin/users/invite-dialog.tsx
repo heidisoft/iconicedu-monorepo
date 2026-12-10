@@ -15,7 +15,6 @@ import {
   DialogTitle,
   DialogTrigger,
   Input,
-  Label,
   Select,
   SelectContent,
   SelectItem,
@@ -23,6 +22,12 @@ import {
   SelectValue,
 } from '@iconicedu/ui-web';
 
+import {
+  AdminField,
+  AdminFieldGroup,
+  AdminFormStatus,
+  AdminSubmitButton,
+} from '@iconicedu/web/components/admin/admin-form';
 import { inviteAdminUserAction } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/actions/invite-user';
 
 export function InviteUserDialog({ className }: { className?: string }) {
@@ -110,42 +115,40 @@ export function InviteUserDialog({ className }: { className?: string }) {
           </DialogDescription>
         </DialogHeader>
         <form ref={formRef} onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-1">
-            <Label htmlFor="invite-email">Email address</Label>
-            <Input
-              id="invite-email"
-              name="email"
-              type="email"
-              required
-              disabled={isSubmitting}
-              placeholder="user@example.com"
-            />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="invite-kind">Type</Label>
-            <Select
-              name="profileKind"
-              value={profileKind}
-              onValueChange={(value) =>
-                setProfileKind(value as 'guardian' | 'educator' | 'staff')
-              }
-              disabled={isSubmitting}
-            >
-              <SelectTrigger id="invite-kind" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {(['guardian', 'educator', 'staff'] as const).map((kind) => (
-                  <SelectItem key={kind} value={kind}>
-                    <span className="capitalize">{kind}</span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          {errorMessage ? (
-            <p className="text-sm text-destructive">{errorMessage}</p>
-          ) : null}
+          <AdminFieldGroup>
+            <AdminField id="invite-email" label="Email address" required>
+              <Input
+                id="invite-email"
+                name="email"
+                type="email"
+                required
+                disabled={isSubmitting}
+                placeholder="user@example.com"
+              />
+            </AdminField>
+            <AdminField id="invite-kind" label="Type" required>
+              <Select
+                name="profileKind"
+                value={profileKind}
+                onValueChange={(value) =>
+                  setProfileKind(value as 'guardian' | 'educator' | 'staff')
+                }
+                disabled={isSubmitting}
+              >
+                <SelectTrigger id="invite-kind" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {(['guardian', 'educator', 'staff'] as const).map((kind) => (
+                    <SelectItem key={kind} value={kind}>
+                      <span className="capitalize">{kind}</span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </AdminField>
+          </AdminFieldGroup>
+          <AdminFormStatus error={errorMessage} />
           {generatedInviteUrl && (
             <div className="rounded-lg border border-border bg-muted px-3 py-2 text-sm">
               <div className="flex items-center justify-between gap-2">
@@ -166,10 +169,17 @@ export function InviteUserDialog({ className }: { className?: string }) {
               </div>
             </div>
           )}
-          <DialogFooter className="space-x-2">
-            <Button type="submit" disabled={isSubmitting}>
-              {isSubmitting ? 'Sending…' : 'Send invite email'}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => handleOpenChange(false)}
+            >
+              {generatedInviteUrl ? 'Done' : 'Cancel'}
             </Button>
+            <AdminSubmitButton pending={isSubmitting} pendingLabel="Sending…">
+              Send invite email
+            </AdminSubmitButton>
           </DialogFooter>
         </form>
       </DialogContent>

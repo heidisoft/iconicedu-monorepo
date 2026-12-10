@@ -77,7 +77,7 @@ export class OrgAiSettingsService {
 
   /** Masked settings for the admin settings page — never includes the decrypted key. */
   async getAdminView(authUserId: string, orgId: string): Promise<OrgAiSettingsVM> {
-    await requireAdminAccount(authUserId, orgId);
+    await requireAdminAccount(authUserId, orgId, 'settings.manage');
     const row = await this.fetchAdminRow(orgId);
     return this.toAdminVm(orgId, row);
   }
@@ -93,7 +93,7 @@ export class OrgAiSettingsService {
     orgId: string,
     input: UpdateOrgAiSettingsInput,
   ): Promise<OrgAiSettingsVM> {
-    const { accountId } = await requireAdminAccount(authUserId, orgId);
+    const { accountId } = await requireAdminAccount(authUserId, orgId, 'settings.manage');
 
     if (!VALID_PROVIDERS.has(input.provider)) {
       throw new BadRequestException('A valid provider is required.');

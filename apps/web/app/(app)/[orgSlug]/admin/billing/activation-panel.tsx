@@ -1,12 +1,21 @@
 'use client';
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
 import type {
   ClassroomActivationDryRunVM,
   ClassroomActivationPreviewVM,
   TutoringPaymentOption,
 } from '@iconicedu/shared-types';
-import { Badge, Button, Input, Label } from '@iconicedu/ui-web';
+import { Badge, Button, Input } from '@iconicedu/ui-web';
+import {
+  AdminField,
+  AdminFieldGroup,
+  AdminFormActions,
+  AdminNativeCheckbox,
+  AdminNativeSelect,
+  AdminSubmitButton,
+  AdminToggleField,
+} from '@iconicedu/web/components/admin/admin-form';
 import {
   ACTIVATION_ISSUE_LABELS,
   type BillingOperationsApi,
@@ -21,11 +30,14 @@ function ActivateForm({
   classroom,
   busy,
   onActivate,
+  onCancel,
 }: {
   classroom: ClassroomActivationPreviewVM;
   busy: boolean;
   onActivate: (input: Parameters<BillingOperationsApi['activateClassroom']>[1]) => void;
+  onCancel: () => void;
 }) {
+  const id = useId();
   const [option, setOption] = useState<TutoringPaymentOption>(
     classroom.paymentOption ?? 'lesson_credit',
   );
@@ -60,85 +72,98 @@ function ActivateForm({
   }
 
   return (
-    <form className="grid gap-3 sm:grid-cols-2" onSubmit={submit}>
-      <Label className="grid gap-2">
-        Billing family
-        <select
-          name="billingFamilyId"
-          required
-          className="h-9 rounded-md border bg-background px-2"
-          defaultValue={
-            classroom.billingFamilyIds.length === 1 ? classroom.billingFamilyIds[0] : ''
-          }
-        >
-          <option value="" disabled>
-            Choose the paying family
-          </option>
-          {classroom.billingFamilyIds.map((familyId) => (
-            <option key={familyId} value={familyId}>
-              {familyId}
+    <form className="space-y-4" onSubmit={submit}>
+      <AdminFieldGroup columns={2}>
+        <AdminField id={`${id}-family`} label="Billing family" required>
+          <AdminNativeSelect
+            id={`${id}-family`}
+            name="billingFamilyId"
+            required
+            defaultValue={
+              classroom.billingFamilyIds.length === 1 ? classroom.billingFamilyIds[0] : ''
+            }
+          >
+            <option value="" disabled>
+              Choose the paying family
             </option>
-          ))}
-        </select>
-      </Label>
-      <Label className="grid gap-2">
-        Payment option
-        <select
-          className="h-9 rounded-md border bg-background px-2"
-          value={option}
-          onChange={(event) => setOption(event.target.value as TutoringPaymentOption)}
+            {classroom.billingFamilyIds.map((familyId) => (
+              <option key={familyId} value={familyId}>
+                {familyId}
+              </option>
+            ))}
+          </AdminNativeSelect>
+        </AdminField>
+        <AdminField id={`${id}-option`} label="Payment option">
+          <AdminNativeSelect
+            id={`${id}-option`}
+            value={option}
+            onChange={(event) => setOption(event.target.value as TutoringPaymentOption)}
+          >
+            <option value="lesson_credit">Lesson credit (pay before)</option>
+            <option value="pay_after">Pay after lessons</option>
+          </AdminNativeSelect>
+        </AdminField>
+        <AdminField id={`${id}-start`} label="Billing starts">
+          <Input
+            id={`${id}-start`}
+            type="date"
+            name="billingStartDate"
+            defaultValue={classroom.proposedBillingStartDate ?? ''}
+          />
+        </AdminField>
+        {option === 'pay_after' && (
+          <>
+            <AdminField id={`${id}-guardian`} label="Paying guardian account ID" required>
+              <Input id={`${id}-guardian`} name="payingGuardianAccountId" required />
+            </AdminField>
+            <AdminField id={`${id}-terms`} label="Accepted terms version" required>
+              <Input id={`${id}-terms`} name="termsVersion" required maxLength={64} />
+            </AdminField>
+          </>
+        )}
+        <AdminField
+          id={`${id}-credit`}
+          label={`Unused legacy credit (${classroom.currency ?? 'currency'})`}
+          error={problem}
         >
-          <option value="lesson_credit">Lesson credit (pay before)</option>
-          <option value="pay_after">Pay after lessons</option>
-        </select>
-      </Label>
-      <Label className="grid gap-2">
-        Billing starts
-        <Input
-          type="date"
-          name="billingStartDate"
-          defaultValue={classroom.proposedBillingStartDate ?? ''}
-        />
-      </Label>
-      {option === 'pay_after' && (
-        <>
-          <Label className="grid gap-2">
-            Paying guardian account ID
-            <Input name="payingGuardianAccountId" required />
-          </Label>
-          <Label className="grid gap-2">
-            Accepted terms version
-            <Input name="termsVersion" required maxLength={64} />
-          </Label>
-        </>
-      )}
-      <Label className="grid gap-2">
-        Unused legacy credit ({classroom.currency ?? 'currency'})
-        <Input name="openingCredit" inputMode="decimal" placeholder="0.00" />
-      </Label>
-      <Label className="grid gap-2">
-        Legacy reference
-        <Input name="openingCreditReference" maxLength={200} />
-      </Label>
-      <Label className="grid gap-2 sm:col-span-2">
-        Reason
-        <Input name="reason" required minLength={3} maxLength={1000} />
-      </Label>
-      <Label className="flex items-center gap-2 sm:col-span-2">
-        <input type="checkbox" name="legacyCollectionClosed" required />
-        The legacy payment link and balance are closed, so the family is not charged
-        twice.
-      </Label>
-      {problem && (
-        <p role="alert" className="text-sm text-destructive sm:col-span-2">
-          {problem}
-        </p>
-      )}
-      <div className="sm:col-span-2">
-        <Button type="submit" disabled={busy}>
-          Start monthly billing
+          <Input
+            id={`${id}-credit`}
+            name="openingCredit"
+            inputMode="decimal"
+            placeholder="0.00"
+            aria-invalid={problem ? true : undefined}
+          />
+        </AdminField>
+        <AdminField id={`${id}-reference`} label="Legacy reference">
+          <Input id={`${id}-reference`} name="openingCreditReference" maxLength={200} />
+        </AdminField>
+        <AdminField id={`${id}-reason`} label="Reason" required className="sm:col-span-2">
+          <Input
+            id={`${id}-reason`}
+            name="reason"
+            required
+            minLength={3}
+            maxLength={1000}
+          />
+        </AdminField>
+        <AdminToggleField
+          id={`${id}-closed`}
+          label="The legacy payment link and balance are closed, so the family is not charged twice."
+          className="sm:col-span-2"
+        >
+          <AdminNativeCheckbox
+            id={`${id}-closed`}
+            name="legacyCollectionClosed"
+            required
+          />
+        </AdminToggleField>
+      </AdminFieldGroup>
+      <AdminFormActions>
+        <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>
+          Cancel
         </Button>
-      </div>
+        <AdminSubmitButton pending={busy}>Start monthly billing</AdminSubmitButton>
+      </AdminFormActions>
     </form>
   );
 }
@@ -220,6 +245,7 @@ export function ActivationPanel({ ops }: { ops: BillingOperationsApi }) {
                 classroom={classroom}
                 busy={busy}
                 onActivate={(input) => void activate(classroom.learningSpaceId, input)}
+                onCancel={() => setActivating(undefined)}
               />
             ) : (
               <Button

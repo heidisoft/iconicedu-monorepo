@@ -49,6 +49,13 @@ class StripeOAuthCompleteDto {
   @IsString() @Length(20, 200) state!: string;
 }
 
+class StripeApiKeyDto extends ReasonDto {
+  /** The organization's secret (sk_) or restricted (rk_) key. Never logged or returned. */
+  @IsString() @Length(20, 260) apiKey!: string;
+  @IsOptional() @IsString() @MaxLength(500) webhookUrl?: string;
+  @IsOptional() @IsString() @MaxLength(220) webhookSecret?: string;
+}
+
 class ToggleProviderDto extends ReasonDto {
   @IsBoolean() enabled!: boolean;
 }
@@ -120,6 +127,27 @@ export class PaymentProvidersController {
     return this.providers.setStripeEnabled(req.user.id, orgId, body);
   }
 
+  /** Self-serve: connect with the organization's own Stripe key (ADR-011). */
+  @Put('stripe/api-key')
+  @Header('Cache-Control', 'no-store')
+  connectStripeApiKey(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Body() body: StripeApiKeyDto,
+  ) {
+    return this.providers.connectStripeApiKey(req.user.id, orgId, body);
+  }
+
+  @Post('stripe/api-key/remove')
+  @Header('Cache-Control', 'no-store')
+  removeStripeApiKey(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Body() body: ReasonDto,
+  ) {
+    return this.providers.removeStripeApiKey(req.user.id, orgId, body);
+  }
+
   @Put('manual')
   @Header('Cache-Control', 'no-store')
   configureManual(
@@ -149,7 +177,8 @@ export class StripeWebhookController {
     @Headers('stripe-signature') signature: string | undefined,
   ) {
     const gateway = this.stripe.gateway;
-    if (!gateway) throw new ServiceUnavailableException('Stripe is not configured.');
+    if (!gateway?.platformAvailable)
+      throw new ServiceUnavailableException('Stripe is not configured.');
     if (!signature || !req.rawBody)
       throw new BadRequestException('Missing Stripe signature');
     let event;
@@ -159,6 +188,31 @@ export class StripeWebhookController {
       throw new BadRequestException('Invalid Stripe signature');
     }
     await this.providers.handleStripeEvent(event);
+    return { received: true };
+  }
+}
+
+/** Own-account Stripe webhooks, under the organization's URL slug (ADR-011). */
+@Controller()
+export class StripeAccountWebhookController {
+  constructor(private readonly providers: PaymentProvidersService) {}
+
+  /**
+   * Webhooks from an organization's own Stripe account, signed with its own
+   * secret (ADR-011), at `/:orgRef/webhooks/stripe/accounts`. `:orgRef` is the organization's URL slug or its id.
+   */
+  @Post(':orgRef/webhooks/stripe/accounts')
+  @HttpCode(200)
+  async account(
+    @Param('orgRef') orgRef: string,
+    @Req() req: { rawBody?: Buffer },
+    @Headers('stripe-signature') signature: string | undefined,
+  ) {
+    if (!signature || !req.rawBody)
+      throw new BadRequestException('Missing Stripe signature');
+    if (!/^[A-Za-z0-9-]{1,64}$/.test(orgRef))
+      throw new BadRequestException('Unknown organization');
+    await this.providers.handleAccountWebhook(orgRef, req.rawBody, signature);
     return { received: true };
   }
 }

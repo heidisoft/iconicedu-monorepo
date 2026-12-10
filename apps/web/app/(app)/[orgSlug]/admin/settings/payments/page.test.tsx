@@ -1,7 +1,8 @@
 /* @vitest-environment jsdom */
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 
+import { AdminMenuProvider } from '@iconicedu/web/components/admin/admin-area-menu';
 import Page from './page';
 
 const { bookingEnabled } = vi.hoisted(() => ({ bookingEnabled: vi.fn() }));
@@ -21,8 +22,17 @@ vi.mock('@iconicedu/web/lib/admin/require-admin-org-context', () => ({
   requireAdminOrgContext: async () => ({ ok: true }),
 }));
 vi.mock('@iconicedu/web/components/admin/admin-page-layout', () => ({
-  AdminPageShell: ({ children }: { children: React.ReactNode }) => (
-    <main>{children}</main>
+  AdminPageShell: ({
+    children,
+    menu,
+  }: {
+    children: React.ReactNode;
+    menu?: React.ReactNode;
+  }) => (
+    <main>
+      {menu}
+      {children}
+    </main>
   ),
   AdminPageHeading: () => null,
 }));
@@ -39,11 +49,21 @@ vi.mock('./billing-audit', () => ({
 }));
 
 async function renderPage(query: { section?: string; stripe?: string }) {
+  const page = await Page({
+    params: Promise.resolve({ orgSlug: 'i' }),
+    searchParams: Promise.resolve(query),
+  });
+  // The org layout provides the same flags the page reads.
   render(
-    await Page({
-      params: Promise.resolve({ orgSlug: 'i' }),
-      searchParams: Promise.resolve(query),
-    }),
+    <AdminMenuProvider
+      value={{
+        basePath: '/i',
+        payments: true,
+        billingOperations: await bookingEnabled(),
+      }}
+    >
+      {page}
+    </AdminMenuProvider>,
   );
 }
 
@@ -60,6 +80,21 @@ it('opens a bookmarked billing section and marks its link as current', async () 
   expect(screen.getByText('Editing tax')).toBeInTheDocument();
   expect(screen.queryByText('Provider settings content')).not.toBeInTheDocument();
   expect(screen.queryByText('Audit content')).not.toBeInTheDocument();
+});
+
+it('shows the payment settings in the Settings menu, grouped by category', async () => {
+  await renderPage({});
+  expect(
+    within(screen.getByRole('list', { name: 'Payments' })).getByRole('link', {
+      name: 'Discounts',
+    }),
+  ).toHaveAttribute('href', '/i/admin/settings/payments?section=discounts');
+  expect(
+    within(screen.getByRole('list', { name: 'Payments' })).getByRole('link', {
+      name: 'Payment methods',
+      current: 'page',
+    }),
+  ).toHaveAttribute('href', '/i/admin/settings/payments');
 });
 
 it('keeps the Stripe return on payment methods', async () => {

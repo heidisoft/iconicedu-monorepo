@@ -1,7 +1,6 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { AdminSectionNav } from '@iconicedu/web/components/admin/admin-section-nav';
 
 import { PaymentProvidersSettings } from '@iconicedu/web/app/(app)/[orgSlug]/admin/settings/payments/payment-providers-settings';
 import {
@@ -19,6 +18,7 @@ import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 import { BillingAudit } from './billing-audit';
 import { BillingSettingsEditor } from './billing-settings-editor';
 import { BILLING_SECTIONS } from './payment-settings-sections';
+import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 
 export const metadata: Metadata = {
   title: 'Admin · Payments',
@@ -55,31 +55,21 @@ export default async function AdminPaymentSettingsPage({
 
   const query = await searchParams;
   const billingSections = tutoringBooking ? BILLING_SECTIONS : [];
-  const sections = [
-    { id: 'methods', label: 'Payment methods' },
-    ...billingSections,
-    { id: 'audit', label: 'Audit log' },
-  ];
   const selectedBillingSection = query.stripe
     ? undefined
     : billingSections.find(({ id }) => id === query.section);
   const activeSection =
     selectedBillingSection?.id ??
     (!query.stripe && query.section === 'audit' ? 'audit' : 'methods');
-  const settingsPath = `/${orgSlug}/admin/settings/payments`;
 
   return (
-    <AdminPageShell title="Payments">
+    <AdminPageShell
+      title="Payments"
+      menu={<AdminAreaMenu area="settings" activeId={activeSection} />}
+    >
       <AdminPageHeading
         title="Payments"
         description="Choose how families pay your organisation. Changes are recorded in the billing audit log."
-      />
-      {/* flag-exempt: Navigation for existing payment settings retains their existing gates. */}
-      <AdminSectionNav
-        label="Payment settings"
-        sections={sections}
-        activeSection={activeSection}
-        basePath={settingsPath}
       />
       {activeSection === 'methods' && (
         <Suspense>
