@@ -148,7 +148,9 @@ function fakeApi(overrides: Partial<Api> = {}): Api {
     }),
     lookupTutorCode: vi.fn(),
     createHold: vi.fn().mockResolvedValue(creditHold()),
-    getHold: vi.fn(),
+    // A confirmed hold whose classroom is still being set up polls getHold; a
+    // pending promise keeps that poll quiet after the test ends.
+    getHold: vi.fn().mockReturnValue(new Promise(() => {})),
     releaseHold: vi.fn().mockResolvedValue({}),
     acceptPayAfter: vi.fn(),
     confirmWithCredit: vi.fn(),
