@@ -9,15 +9,25 @@ import type {
 } from '@iconicedu/shared-types';
 import {
   Badge,
-  Button,
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
   Input,
-  Label,
+  FieldLegend,
+  FieldSet,
 } from '@iconicedu/ui-web';
+import {
+  AdminField,
+  AdminFieldGroup,
+  AdminFormActions,
+  AdminFormStatus,
+  AdminNativeCheckbox,
+  AdminNativeSelect,
+  AdminSubmitButton,
+  AdminToggleField,
+} from '@iconicedu/web/components/admin/admin-form';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 import type { BillingSection } from './payment-settings-sections';
@@ -46,6 +56,10 @@ const fromMinor = (minor: number) => (minor / 100).toFixed(2);
 const percentLabel = (basisPoints: number) => `${basisPoints / 100}%`;
 const optionalInt = (value: string | undefined) =>
   value === undefined || value === '' ? undefined : Number(value);
+const optionalMinor = (value: string | undefined) =>
+  value === undefined || value === '' ? undefined : toMinor(value);
+const optionalMajor = (minor: number | undefined) =>
+  minor === undefined ? undefined : fromMinor(minor);
 
 function readFields(form: HTMLFormElement): Fields {
   const fields: Fields = {};
@@ -81,8 +95,7 @@ function Field({
 }) {
   const id = React.useId();
   return (
-    <div className="grid gap-1">
-      <Label htmlFor={id}>{label}</Label>
+    <AdminField id={id} label={label} required={required}>
       <Input
         id={id}
         name={name}
@@ -92,7 +105,7 @@ function Field({
         defaultValue={defaultValue}
         required={required}
       />
-    </div>
+    </AdminField>
   );
 }
 
@@ -109,21 +122,15 @@ function Select({
 }) {
   const id = React.useId();
   return (
-    <div className="grid gap-1">
-      <Label htmlFor={id}>{label}</Label>
-      <select
-        id={id}
-        name={name}
-        defaultValue={defaultValue}
-        className="border-input bg-background h-9 rounded-md border px-3 text-sm"
-      >
+    <AdminField id={id} label={label}>
+      <AdminNativeSelect id={id} name={name} defaultValue={defaultValue}>
         {options.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
           </option>
         ))}
-      </select>
-    </div>
+      </AdminNativeSelect>
+    </AdminField>
   );
 }
 
@@ -138,11 +145,16 @@ function Check({
   value?: string;
   defaultChecked?: boolean;
 }) {
+  const id = React.useId();
   return (
-    <label className="flex items-center gap-2 text-sm">
-      <input type="checkbox" name={name} value={value} defaultChecked={defaultChecked} />
-      {label}
-    </label>
+    <AdminToggleField id={id} label={label}>
+      <AdminNativeCheckbox
+        id={id}
+        name={name}
+        value={value}
+        defaultChecked={defaultChecked}
+      />
+    </AdminToggleField>
   );
 }
 
@@ -223,8 +235,8 @@ function Section({
       </CardHeader>
       <CardContent className="grid gap-4">
         {current}
-        <form className="grid gap-3" onSubmit={submit} aria-label={title}>
-          <div className="grid gap-3 sm:grid-cols-2">
+        <form className="space-y-4" onSubmit={submit} aria-label={title}>
+          <AdminFieldGroup columns={2}>
             {children}
             <Field
               label="Effective from"
@@ -234,20 +246,14 @@ function Section({
               required
             />
             <Field label="Reason for the change" name="reason" required />
-          </div>
-          <div className="flex items-center gap-3">
-            <Button type="submit" disabled={busy}>
-              {submitLabel}
-            </Button>
-            {message ? (
-              <p
-                role={message.ok ? 'status' : 'alert'}
-                className={message.ok ? 'text-sm' : 'text-destructive text-sm'}
-              >
-                {message.text}
-              </p>
-            ) : null}
-          </div>
+          </AdminFieldGroup>
+          <AdminFormStatus
+            error={message && !message.ok ? message.text : null}
+            notice={message?.ok ? message.text : null}
+          />
+          <AdminFormActions>
+            <AdminSubmitButton pending={busy}>{submitLabel}</AdminSubmitButton>
+          </AdminFormActions>
         </form>
       </CardContent>
     </Card>
@@ -325,7 +331,7 @@ export function BillingSettingsEditor({
       {section === 'billing' && (
         <Section
           title="Billing settings"
-          description="Currency, billing timezone, notice, due and grace periods, and month-end review."
+          description="Currency, billing timezone, notice, due and grace periods, month-end review, and the limits families add credit and auto-reload within."
           submitLabel="Publish billing settings"
           today={data.today}
           current={
@@ -351,6 +357,12 @@ export function BillingSettingsEditor({
               ),
               newClassNoticeDays: optionalInt(text(fields, 'newClassNoticeDays')),
               monthEndReview: text(fields, 'monthEndReview'),
+              creditTopUpMinMinor: optionalMinor(text(fields, 'creditTopUpMin')),
+              creditTopUpMaxMinor: optionalMinor(text(fields, 'creditTopUpMax')),
+              autoReloadWeeklyCapMaxMinor: optionalMinor(
+                text(fields, 'autoReloadWeeklyCapMax'),
+              ),
+              autoReloadMaxPerDay: optionalInt(text(fields, 'autoReloadMaxPerDay')),
             })
           }
         >
@@ -410,6 +422,33 @@ export function BillingSettingsEditor({
               { value: 'staff_review', label: 'Staff review before sending' },
               { value: 'auto_send', label: 'Send automatically' },
             ]}
+          />
+          <Field
+            label="Smallest credit top-up"
+            name="creditTopUpMin"
+            type="number"
+            step="0.01"
+            defaultValue={optionalMajor(currentSettings?.creditTopUpMinMinor)}
+          />
+          <Field
+            label="Largest credit top-up"
+            name="creditTopUpMax"
+            type="number"
+            step="0.01"
+            defaultValue={optionalMajor(currentSettings?.creditTopUpMaxMinor)}
+          />
+          <Field
+            label="Highest weekly auto-reload maximum"
+            name="autoReloadWeeklyCapMax"
+            type="number"
+            step="0.01"
+            defaultValue={optionalMajor(currentSettings?.autoReloadWeeklyCapMaxMinor)}
+          />
+          <Field
+            label="Auto-reloads a day (1 to 5)"
+            name="autoReloadMaxPerDay"
+            type="number"
+            defaultValue={currentSettings?.autoReloadMaxPerDay}
           />
         </Section>
       )}
@@ -481,8 +520,8 @@ export function BillingSettingsEditor({
               { value: 'pay_after', label: 'Pay after lessons' },
             ]}
           />
-          <fieldset className="grid gap-1">
-            <legend className="text-sm font-medium">Allowed first purchases</legend>
+          <FieldSet className="gap-2">
+            <FieldLegend variant="label">Allowed first purchases</FieldLegend>
             <Check
               label="First lesson"
               name="allowedFirstPurchases[]"
@@ -505,7 +544,7 @@ export function BillingSettingsEditor({
               name="allowedFirstPurchases[]"
               value="lesson_count"
             />
-          </fieldset>
+          </FieldSet>
           <Select
             label="Default first purchase"
             name="defaultFirstPurchase"

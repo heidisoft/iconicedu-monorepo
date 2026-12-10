@@ -5,11 +5,17 @@ import { useAdminListState } from '@iconicedu/web/components/admin/use-admin-lis
 import * as React from 'react';
 
 import { Check, ChevronLeft, ChevronRight, ChevronsUpDown } from 'lucide-react';
+import { useAdminListPage } from '@iconicedu/web/components/admin/use-admin-list-page';
+import {
+  ADMIN_LIST_REFRESHING_CLASS,
+  AdminLoadingBar,
+  AdminRowsSkeleton,
+} from '@iconicedu/web/components/admin/admin-skeletons';
+import { cn } from '@iconicedu/ui-web/lib/utils';
 import { AdminFilterBar } from '@iconicedu/web/components/admin/admin-filter-bar';
 import { AdminPageHeading } from '@iconicedu/web/components/admin/admin-page-layout';
 import {
   Button,
-  Loader2,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -17,15 +23,11 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-  Field,
   FieldDescription,
-  FieldGroup,
-  FieldLabel,
   FieldLegend,
   FieldSet,
   FieldSeparator,
   Input,
-  Label,
   Checkbox,
   Textarea,
   Plus,
@@ -48,8 +50,22 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@iconicedu/ui-web';
+import {
+  AdminField,
+  AdminFieldGroup,
+  AdminFormStatus,
+  AdminSubmitButton,
+  AdminToggleField,
+} from '@iconicedu/web/components/admin/admin-form';
 
-import type { AdminChannelRow } from '@iconicedu/web/lib/admin/channels';
+import {
+  ADMIN_CHANNEL_LIST_PAGE_SIZE,
+  type AdminChannelListResponse,
+  type AdminChannelListRow,
+} from '@iconicedu/shared-types';
+import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
+import type { ListPage } from '@iconicedu/web/components/admin/use-admin-list-page';
 import type {
   ChannelCapabilityVM,
   ChannelKind,
@@ -65,16 +81,35 @@ import type {
 } from '@iconicedu/shared-types';
 import { CHANNEL_TOPIC_ICON_GROUPS } from '@iconicedu/shared-types';
 import { CHANNEL_TOPIC_ICON_MAP } from '@iconicedu/ui-web/lib/icons';
+import {
+  CHANNEL_VIEWS,
+  type ChannelViewId,
+} from '@iconicedu/web/app/(app)/[orgSlug]/admin/channels/channel-views';
 import { ChannelsTable } from '@iconicedu/web/app/(app)/[orgSlug]/admin/channels/channels-table';
 import { LiveSessionSettingsSection } from '@iconicedu/web/components/admin/live-session-settings-section';
 import { withInfoPanelDisabled } from '@iconicedu/web/lib/channels/ui-defaults';
 import { DEFAULT_ADMIN_LIVE_SESSION_CONFIG } from '@iconicedu/web/lib/admin/live-session-config';
 
-const PAGE_SIZE = 10;
+/** One page of the admin channel list, from `apps/api`. */
+async function loadChannelPage(
+  endpoint: string,
+  query: string,
+): Promise<ListPage<AdminChannelListRow>> {
+  const api = createApiClient(createSupabaseBrowserClient());
+  const page = await api.get<AdminChannelListResponse>(
+    endpoint,
+    Object.fromEntries(new URLSearchParams(query)),
+  );
+  return { rows: page.rows, total: page.total, pageCount: page.pageCount };
+}
 const NO_CHANNEL_ICON_VALUE = '__none__';
 
 type ChannelsDashboardProps = {
   orgSlug: string;
+  /** The org's id, for the `apps/api` admin channels list. */
+  orgId: string;
+  /** The preset view from the side menu; it fixes the type filter. */
+  view?: ChannelViewId;
 };
 
 type CreateChannelFormState = {
@@ -101,33 +136,53 @@ function createDefaultChannelUiDefaults(): ChannelUiDefaultsVM {
   });
 }
 
-const LIST_DEFAULTS = {
-  search: '',
-  pageIndex: 1,
-  typeFilter: 'all',
-  participantFilter: 'all',
-};
-
-export function ChannelsDashboard({ orgSlug }: ChannelsDashboardProps) {
-  // Lazy-load state
-  const [rows, setRows] = React.useState<AdminChannelRow[]>([]);
-  const [total, setTotal] = React.useState(0);
-  const [pageCount, setPageCount] = React.useState(1);
-  const [loading, setLoading] = React.useState(true);
-  const [fetchError, setFetchError] = React.useState<string | null>(null);
-
+export function ChannelsDashboard({
+  orgSlug,
+  orgId,
+  view = 'all',
+}: ChannelsDashboardProps) {
+  const preset = CHANNEL_VIEWS[view];
+  // Each view keeps its own saved filters; stable so the saved state restores once.
+  const listDefaults = React.useMemo(
+    () => ({
+      search: '',
+      pageIndex: 1,
+      typeFilter: preset.kind as string,
+      purposeFilter: preset.purpose as string,
+      statusFilter: preset.status as string,
+      participantFilter: 'all',
+    }),
+    [preset],
+  );
   const {
-    state: { search, pageIndex, typeFilter, participantFilter },
+    state: {
+      search,
+      pageIndex,
+      typeFilter,
+      purposeFilter,
+      statusFilter,
+      participantFilter,
+    },
     setFilter,
     setPageIndex,
     debouncedSearch,
     ready,
-  } = useAdminListState(`channels:${orgSlug}`, LIST_DEFAULTS);
+  } = useAdminListState(
+    view === 'all' ? `channels:${orgSlug}` : `channels:${orgSlug}:${view}`,
+    listDefaults,
+  );
   const setSearch = (value: string) => setFilter('search', value);
   const setTypeFilter = (value: string) => setFilter('typeFilter', value);
+  const setPurposeFilter = (value: string) => setFilter('purposeFilter', value);
+  const setStatusFilter = (value: string) => setFilter('statusFilter', value);
   const setParticipantFilter = (value: string) => setFilter('participantFilter', value);
   const [participantFilterOpen, setParticipantFilterOpen] = React.useState(false);
 
+  // "Create channel" starts with the view's type and purpose.
+  const defaultPurpose =
+    preset.purpose === 'all' || preset.purpose === 'learning-space'
+      ? 'general'
+      : preset.purpose;
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [isCreating, setIsCreating] = React.useState(false);
   const [createError, setCreateError] = React.useState<string | null>(null);
@@ -137,8 +192,8 @@ export function ChannelsDashboard({ orgSlug }: ChannelsDashboardProps) {
     topic: '',
     iconKey: NO_CHANNEL_ICON_VALUE,
     description: '',
-    kind: 'channel',
-    purpose: 'general',
+    kind: preset.kind === 'all' ? 'channel' : preset.kind,
+    purpose: defaultPurpose,
     visibility: 'private',
     uiDefaults: createDefaultChannelUiDefaults(),
     status: 'active',
@@ -150,63 +205,55 @@ export function ChannelsDashboard({ orgSlug }: ChannelsDashboardProps) {
     capabilities: [],
   });
 
-  const fetchPage = React.useCallback(
-    async (page: number) => {
-      setLoading(true);
-      setFetchError(null);
-      try {
-        const params = new URLSearchParams({
-          orgSlug,
-          page: String(page),
-          ...(debouncedSearch ? { search: debouncedSearch } : {}),
-          ...(typeFilter !== 'all' ? { kind: typeFilter } : {}),
-          ...(participantFilter !== 'all' ? { participantId: participantFilter } : {}),
-        });
-        const res = await fetch(`/api/admin/channels/list?${params.toString()}`);
-        const json = (await res.json()) as {
-          success?: boolean;
-          message?: string;
-          rows?: AdminChannelRow[];
-          total?: number;
-          pageCount?: number;
-        };
-        if (!res.ok || !json.success) throw new Error(json.message ?? 'Failed to load');
-        setRows(json.rows ?? []);
-        setTotal(json.total ?? 0);
-        setPageCount(json.pageCount ?? 1);
-      } catch (err) {
-        setFetchError(err instanceof Error ? err.message : 'Failed to load channels');
-      } finally {
-        setLoading(false);
-      }
-    },
-    [orgSlug, debouncedSearch, typeFilter, participantFilter],
-  );
+  const query = new URLSearchParams({
+    page: String(pageIndex),
+    ...(debouncedSearch ? { search: debouncedSearch } : {}),
+    ...(typeFilter !== 'all' ? { kind: typeFilter } : {}),
+    ...(purposeFilter !== 'all' ? { purpose: purposeFilter } : {}),
+    ...(statusFilter !== 'all' ? { status: statusFilter } : {}),
+    ...(participantFilter !== 'all' ? { participantId: participantFilter } : {}),
+  }).toString();
+  const {
+    rows,
+    total,
+    pageCount,
+    loading,
+    error: fetchError,
+    reload,
+  } = useAdminListPage<AdminChannelListRow>({
+    endpoint: `/admin/channels/${orgId}`,
+    query,
+    enabled: ready,
+    errorMessage: 'Failed to load channels',
+    loadPage: loadChannelPage,
+  });
 
-  React.useEffect(() => {
-    if (ready) void fetchPage(pageIndex);
-  }, [ready, fetchPage, pageIndex]);
-
+  // Everyone in the org, for the participant filter and the create dialog:
+  // loaded the first time either opens rather than on every visit.
+  const participantsRequested = React.useRef(false);
   const loadParticipants = React.useCallback(async () => {
+    if (participantsRequested.current) return;
+    participantsRequested.current = true;
     try {
       const response = await fetch('/api/admin/channels/participants', {
         method: 'GET',
         headers: { 'Content-Type': 'application/json' },
       });
       if (!response.ok) {
-        setParticipantOptions([]);
+        participantsRequested.current = false;
         return;
       }
       const payload = (await response.json()) as { data?: UserProfileVM[] };
       setParticipantOptions(payload.data ?? []);
     } catch {
-      setParticipantOptions([]);
+      participantsRequested.current = false;
     }
   }, []);
 
+  // A filter restored from an earlier visit needs its name for the button.
   React.useEffect(() => {
-    void loadParticipants();
-  }, [loadParticipants]);
+    if (ready && participantFilter !== 'all') void loadParticipants();
+  }, [ready, participantFilter, loadParticipants]);
 
   const participantFilterOptions = React.useMemo(
     () =>
@@ -239,8 +286,8 @@ export function ChannelsDashboard({ orgSlug }: ChannelsDashboardProps) {
       topic: '',
       iconKey: NO_CHANNEL_ICON_VALUE,
       description: '',
-      kind: 'channel',
-      purpose: 'general',
+      kind: preset.kind === 'all' ? 'channel' : preset.kind,
+      purpose: defaultPurpose,
       visibility: 'private',
       uiDefaults: createDefaultChannelUiDefaults(),
       status: 'active',
@@ -305,7 +352,7 @@ export function ChannelsDashboard({ orgSlug }: ChannelsDashboardProps) {
       }
       setDialogOpen(false);
       resetCreateForm();
-      void fetchPage(pageIndex);
+      void reload();
     } catch (error) {
       setCreateError(
         error instanceof Error ? error.message : 'Unable to create channel.',
@@ -318,13 +365,14 @@ export function ChannelsDashboard({ orgSlug }: ChannelsDashboardProps) {
   return (
     <div className="flex flex-col gap-4">
       <AdminPageHeading
-        title="Channels"
-        description="Review and manage all channels across the organisation."
+        title={preset.title}
+        description={preset.description}
         actions={
           <Dialog
             open={dialogOpen}
             onOpenChange={(open) => {
               setDialogOpen(open);
+              if (open) void loadParticipants();
               if (!open) resetCreateForm();
             }}
           >
@@ -348,15 +396,20 @@ export function ChannelsDashboard({ orgSlug }: ChannelsDashboardProps) {
                   Create a new channel that will appear in the admin list.
                 </DialogDescription>
               </DialogHeader>
-              <div className="no-scrollbar -mx-4 max-h-[65vh] overflow-y-auto px-4">
+              <form
+                id="quick-channel-form"
+                noValidate
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void handleSubmit();
+                }}
+                className="no-scrollbar -mx-4 max-h-[65vh] overflow-y-auto px-4"
+              >
                 <div className="grid gap-4 py-2">
                   <FieldSet data-invalid={isSubmitted && !formState.topic.trim()}>
                     <FieldLegend>Basics</FieldLegend>
-                    <FieldGroup>
-                      <Field>
-                        <FieldLabel htmlFor="channel-topic">
-                          Name <span className="text-destructive">*</span>
-                        </FieldLabel>
+                    <AdminFieldGroup>
+                      <AdminField id="channel-topic" label="Name" required>
                         <Input
                           id="channel-topic"
                           value={formState.topic}
@@ -367,9 +420,8 @@ export function ChannelsDashboard({ orgSlug }: ChannelsDashboardProps) {
                           required
                           aria-required="true"
                         />
-                      </Field>
-                      <Field>
-                        <FieldLabel htmlFor="channel-kind">Kind</FieldLabel>
+                      </AdminField>
+                      <AdminField id="channel-kind" label="Kind">
                         <Select
                           value={formState.kind}
                           onValueChange={(value) => updateFormState({ kind: value })}
@@ -384,9 +436,8 @@ export function ChannelsDashboard({ orgSlug }: ChannelsDashboardProps) {
                             <SelectItem value="dm">DM</SelectItem>
                           </SelectContent>
                         </Select>
-                      </Field>
-                      <Field>
-                        <FieldLabel htmlFor="channel-purpose">Purpose</FieldLabel>
+                      </AdminField>
+                      <AdminField id="channel-purpose" label="Purpose">
                         <Select
                           value={formState.purpose}
                           onValueChange={(value) => updateFormState({ purpose: value })}
@@ -403,9 +454,8 @@ export function ChannelsDashboard({ orgSlug }: ChannelsDashboardProps) {
                             <SelectItem value="announcements">Announcements</SelectItem>
                           </SelectContent>
                         </Select>
-                      </Field>
-                      <Field>
-                        <FieldLabel htmlFor="channel-visibility">Visibility</FieldLabel>
+                      </AdminField>
+                      <AdminField id="channel-visibility" label="Visibility">
                         <Select
                           value={formState.visibility}
                           onValueChange={(value) =>
@@ -420,9 +470,12 @@ export function ChannelsDashboard({ orgSlug }: ChannelsDashboardProps) {
                             <SelectItem value="public">Public</SelectItem>
                           </SelectContent>
                         </Select>
-                      </Field>
-                      <Field>
-                        <FieldLabel htmlFor="channel-icon">Icon</FieldLabel>
+                      </AdminField>
+                      <AdminField
+                        id="channel-icon"
+                        label="Icon"
+                        description="Optional. Useful for support, public, private, parent, or other group channels."
+                      >
                         <Select
                           value={formState.iconKey}
                           onValueChange={(value) =>
@@ -456,13 +509,8 @@ export function ChannelsDashboard({ orgSlug }: ChannelsDashboardProps) {
                             ))}
                           </SelectContent>
                         </Select>
-                        <FieldDescription>
-                          Optional. Useful for support, public, private, parent, or other
-                          group channels.
-                        </FieldDescription>
-                      </Field>
-                      <Field>
-                        <FieldLabel htmlFor="channel-description">Description</FieldLabel>
+                      </AdminField>
+                      <AdminField id="channel-description" label="Description">
                         <Textarea
                           id="channel-description"
                           value={formState.description}
@@ -472,8 +520,8 @@ export function ChannelsDashboard({ orgSlug }: ChannelsDashboardProps) {
                           placeholder="Optional description"
                           rows={3}
                         />
-                      </Field>
-                    </FieldGroup>
+                      </AdminField>
+                    </AdminFieldGroup>
                   </FieldSet>
                   <FieldSeparator />
                   <FieldSet>
@@ -481,9 +529,8 @@ export function ChannelsDashboard({ orgSlug }: ChannelsDashboardProps) {
                     <FieldDescription>
                       Control who can post and whether threads or reactions are enabled.
                     </FieldDescription>
-                    <FieldGroup>
-                      <Field>
-                        <FieldLabel htmlFor="channel-posting-policy">Policy</FieldLabel>
+                    <AdminFieldGroup>
+                      <AdminField id="channel-posting-policy" label="Policy">
                         <Select
                           value={formState.postingPolicyKind}
                           onValueChange={(value) =>
@@ -503,28 +550,34 @@ export function ChannelsDashboard({ orgSlug }: ChannelsDashboardProps) {
                             <SelectItem value="owners_only">Owners only</SelectItem>
                           </SelectContent>
                         </Select>
-                      </Field>
+                      </AdminField>
                       <div className="flex flex-wrap gap-4 pt-2">
-                        <Label className="flex items-center gap-2 text-sm">
+                        <AdminToggleField
+                          id="quick-channel-allow-threads"
+                          label="Allow threads"
+                        >
                           <Checkbox
+                            id="quick-channel-allow-threads"
                             checked={formState.allowThreads}
                             onCheckedChange={(checked) =>
                               updateFormState({ allowThreads: checked === true })
                             }
                           />
-                          Allow threads
-                        </Label>
-                        <Label className="flex items-center gap-2 text-sm">
+                        </AdminToggleField>
+                        <AdminToggleField
+                          id="quick-channel-allow-reactions"
+                          label="Allow reactions"
+                        >
                           <Checkbox
+                            id="quick-channel-allow-reactions"
                             checked={formState.allowReactions}
                             onCheckedChange={(checked) =>
                               updateFormState({ allowReactions: checked === true })
                             }
                           />
-                          Allow reactions
-                        </Label>
+                        </AdminToggleField>
                       </div>
-                    </FieldGroup>
+                    </AdminFieldGroup>
                   </FieldSet>
                   <FieldSeparator />
                   <LiveSessionSettingsSection
@@ -542,7 +595,7 @@ export function ChannelsDashboard({ orgSlug }: ChannelsDashboardProps) {
                     <FieldDescription>
                       Select the participants who should be members of this channel.
                     </FieldDescription>
-                    <FieldGroup>
+                    <AdminFieldGroup>
                       <ParticipantSelector
                         users={participantOptions}
                         selectedUsers={formState.participants}
@@ -564,7 +617,7 @@ export function ChannelsDashboard({ orgSlug }: ChannelsDashboardProps) {
                         }
                         placeholder="Add participant"
                       />
-                    </FieldGroup>
+                    </AdminFieldGroup>
                   </FieldSet>
                   <FieldSeparator />
                   <FieldSet>
@@ -572,7 +625,7 @@ export function ChannelsDashboard({ orgSlug }: ChannelsDashboardProps) {
                     <FieldDescription>
                       Enable optional features for this channel.
                     </FieldDescription>
-                    <FieldGroup>
+                    <AdminFieldGroup>
                       <div className="flex flex-col gap-2">
                         {(
                           [
@@ -581,11 +634,13 @@ export function ChannelsDashboard({ orgSlug }: ChannelsDashboardProps) {
                             'has_summaries',
                           ] as ChannelCapabilityVM[]
                         ).map((capability) => (
-                          <Label
+                          <AdminToggleField
                             key={capability}
-                            className="flex items-center gap-2 text-sm"
+                            id={`quick-channel-capability-${capability}`}
+                            label={capability.replace('has_', '').replace('_', ' ')}
                           >
                             <Checkbox
+                              id={`quick-channel-capability-${capability}`}
                               checked={formState.capabilities.includes(capability)}
                               onCheckedChange={(checked) =>
                                 updateFormState({
@@ -600,11 +655,10 @@ export function ChannelsDashboard({ orgSlug }: ChannelsDashboardProps) {
                                 })
                               }
                             />
-                            {capability.replace('has_', '').replace('_', ' ')}
-                          </Label>
+                          </AdminToggleField>
                         ))}
                       </div>
-                    </FieldGroup>
+                    </AdminFieldGroup>
                   </FieldSet>
                   <FieldSeparator />
                   <ChannelUiDefaultsSettingsSection
@@ -623,146 +677,198 @@ export function ChannelsDashboard({ orgSlug }: ChannelsDashboardProps) {
                       })
                     }
                   />
-                  {createError ? (
-                    <p className="text-sm text-destructive">{createError}</p>
-                  ) : null}
+                  <AdminFormStatus error={createError} />
                 </div>
-              </div>
+              </form>
               <DialogFooter>
                 <Button
-                  variant="ghost"
+                  type="button"
+                  variant="outline"
                   onClick={() => setDialogOpen(false)}
                   disabled={isCreating}
                 >
                   Cancel
                 </Button>
-                <Button onClick={handleSubmit} disabled={isCreating}>
-                  {isCreating ? 'Creating…' : 'Create channel'}
-                </Button>
+                <AdminSubmitButton
+                  form="quick-channel-form"
+                  pending={isCreating}
+                  pendingLabel="Creating…"
+                >
+                  Create channel
+                </AdminSubmitButton>
               </DialogFooter>
             </DialogContent>
           </Dialog>
         }
       />
 
-      <AdminFilterBar
-        layout="toolbar"
-        search={search}
-        onSearchChange={setSearch}
-        searchPlaceholder="Search channels or participants"
-        filterGroups={[
-          {
-            label: 'Type',
-            value: typeFilter,
-            options: [
-              { value: 'all', label: 'All' },
-              { value: 'channel', label: 'Channel' },
-              { value: 'dm', label: 'DM' },
-              { value: 'group_dm', label: 'Group DM' },
-            ],
-            onChange: setTypeFilter,
-          },
-        ]}
-        extraActiveCount={participantFilter !== 'all' ? 1 : 0}
-        onClearExtraFilters={() => setParticipantFilter('all')}
-        extraFilters={
-          <div className="flex flex-col gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Participant
-            </span>
-            <Popover open={participantFilterOpen} onOpenChange={setParticipantFilterOpen}>
-              <PopoverTrigger asChild>
-                <Button
-                  variant="outline"
-                  role="combobox"
-                  aria-expanded={participantFilterOpen}
-                  aria-label="Filter by participant"
-                  className="w-full justify-between"
-                >
-                  <span className="truncate">{selectedParticipantFilterLabel}</span>
-                  <ChevronsUpDown className="ml-2 size-4 shrink-0 opacity-50" />
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent className="w-64 p-0" align="start">
-                <Command>
-                  <CommandInput
-                    aria-label="Search participants"
-                    placeholder="Search participants..."
-                  />
-                  <CommandList>
-                    <CommandEmpty>No participants found.</CommandEmpty>
-                    <CommandGroup>
-                      <CommandItem
-                        value="all"
-                        onSelect={() => {
-                          setParticipantFilter('all');
-                          setParticipantFilterOpen(false);
-                        }}
-                      >
-                        All
-                        <Check
-                          className={
-                            participantFilter === 'all'
-                              ? 'ml-auto size-4 opacity-100'
-                              : 'ml-auto size-4 opacity-0'
-                          }
-                        />
-                      </CommandItem>
-                      {participantFilterOptions.map((participant) => (
-                        <CommandItem
-                          key={participant.id}
-                          value={`${participant.name} ${participant.id}`}
-                          onSelect={() => {
-                            setParticipantFilter(participant.id);
-                            setParticipantFilterOpen(false);
-                          }}
-                        >
-                          {participant.name}
-                          <Check
-                            className={
-                              participantFilter === participant.id
-                                ? 'ml-auto size-4 opacity-100'
-                                : 'ml-auto size-4 opacity-0'
-                            }
-                          />
-                        </CommandItem>
-                      ))}
-                    </CommandGroup>
-                  </CommandList>
-                </Command>
-              </PopoverContent>
-            </Popover>
-          </div>
-        }
-      />
-
       <div className="rounded-xl border bg-card overflow-hidden">
         <div className="relative">
-          {loading && (
-            <div className="absolute inset-0 rounded-xl bg-card/90 flex items-center justify-center z-10">
-              <Loader2 className="size-5 animate-spin text-muted-foreground" />
-            </div>
-          )}
-          <div className="flex items-center justify-between px-6 py-4 border-b bg-muted/30">
-            <h2 className="text-sm font-semibold">Channels ({total})</h2>
+          {loading && <AdminLoadingBar label="Loading channels" />}
+          <div className="flex flex-col gap-3 border-b bg-muted/30 px-6 py-4 lg:flex-row lg:items-center lg:justify-between">
+            <h2 className="shrink-0 text-sm font-semibold">
+              {preset.title} ({total})
+            </h2>
+            <AdminFilterBar
+              embedded
+              layout="toolbar"
+              search={search}
+              onSearchChange={setSearch}
+              searchPlaceholder="Search channels or participants"
+              filterGroups={[
+                // A view fixes its own type, purpose or status, so that filter is not offered.
+                ...(preset.kind !== 'all'
+                  ? []
+                  : [
+                      {
+                        label: 'Type',
+                        value: typeFilter,
+                        options: [
+                          { value: 'all', label: 'All' },
+                          { value: 'channel', label: 'Channel' },
+                          { value: 'group_dm', label: 'Group message' },
+                          { value: 'dm', label: 'Direct message' },
+                        ],
+                        onChange: setTypeFilter,
+                      },
+                    ]),
+                ...(preset.purpose !== 'all'
+                  ? []
+                  : [
+                      {
+                        label: 'Purpose',
+                        value: purposeFilter,
+                        options: [
+                          { value: 'all', label: 'All' },
+                          { value: 'learning-space', label: 'Classroom' },
+                          { value: 'announcements', label: 'Announcements' },
+                          { value: 'support', label: 'Support' },
+                          { value: 'chass-requests', label: 'Class requests' },
+                          { value: 'general', label: 'General' },
+                        ],
+                        onChange: setPurposeFilter,
+                      },
+                    ]),
+                ...(preset.status !== 'all'
+                  ? []
+                  : [
+                      {
+                        label: 'Status',
+                        value: statusFilter,
+                        options: [
+                          { value: 'all', label: 'All' },
+                          { value: 'active', label: 'Active' },
+                          { value: 'archived', label: 'Archived' },
+                        ],
+                        onChange: setStatusFilter,
+                      },
+                    ]),
+              ]}
+              extraActiveCount={participantFilter !== 'all' ? 1 : 0}
+              onClearExtraFilters={() => setParticipantFilter('all')}
+              extraFilters={
+                <div className="flex flex-col gap-2">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    Participant
+                  </span>
+                  <Popover
+                    open={participantFilterOpen}
+                    onOpenChange={(open) => {
+                      setParticipantFilterOpen(open);
+                      if (open) void loadParticipants();
+                    }}
+                  >
+                    <PopoverTrigger asChild>
+                      <Button
+                        variant="outline"
+                        role="combobox"
+                        aria-expanded={participantFilterOpen}
+                        aria-label="Filter by participant"
+                        className="w-full justify-between"
+                      >
+                        <span className="truncate">{selectedParticipantFilterLabel}</span>
+                        <ChevronsUpDown className="ml-2 size-4 shrink-0 opacity-50" />
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent className="w-64 p-0" align="start">
+                      <Command>
+                        <CommandInput
+                          aria-label="Search participants"
+                          placeholder="Search participants..."
+                        />
+                        <CommandList>
+                          <CommandEmpty>No participants found.</CommandEmpty>
+                          <CommandGroup>
+                            <CommandItem
+                              value="all"
+                              onSelect={() => {
+                                setParticipantFilter('all');
+                                setParticipantFilterOpen(false);
+                              }}
+                            >
+                              All
+                              <Check
+                                className={
+                                  participantFilter === 'all'
+                                    ? 'ml-auto size-4 opacity-100'
+                                    : 'ml-auto size-4 opacity-0'
+                                }
+                              />
+                            </CommandItem>
+                            {participantFilterOptions.map((participant) => (
+                              <CommandItem
+                                key={participant.id}
+                                value={`${participant.name} ${participant.id}`}
+                                onSelect={() => {
+                                  setParticipantFilter(participant.id);
+                                  setParticipantFilterOpen(false);
+                                }}
+                              >
+                                {participant.name}
+                                <Check
+                                  className={
+                                    participantFilter === participant.id
+                                      ? 'ml-auto size-4 opacity-100'
+                                      : 'ml-auto size-4 opacity-0'
+                                  }
+                                />
+                              </CommandItem>
+                            ))}
+                          </CommandGroup>
+                        </CommandList>
+                      </Command>
+                    </PopoverContent>
+                  </Popover>
+                </div>
+              }
+            />
           </div>
           {fetchError ? (
             <p className="px-6 py-10 text-center text-sm text-destructive">
               {fetchError}
             </p>
+          ) : loading && rows.length === 0 ? (
+            <AdminRowsSkeleton columns={3} />
           ) : !loading && rows.length === 0 ? (
             <p className="px-6 py-10 text-center text-sm text-muted-foreground">
               No channels found.
             </p>
           ) : (
-            <ChannelsTable rows={rows} orgSlug={orgSlug} />
+            <div className={cn(loading && ADMIN_LIST_REFRESHING_CLASS)}>
+              <ChannelsTable
+                rows={rows}
+                orgSlug={orgSlug}
+                view={view}
+                onChanged={() => void reload()}
+              />
+            </div>
           )}
         </div>
         {total > 0 && (
           <div className="flex items-center justify-between px-6 py-3 border-t">
             <p className="text-xs text-muted-foreground">
-              {(pageIndex - 1) * PAGE_SIZE + 1}–{Math.min(pageIndex * PAGE_SIZE, total)}{' '}
-              of {total}
+              {(pageIndex - 1) * ADMIN_CHANNEL_LIST_PAGE_SIZE + 1}–
+              {Math.min(pageIndex * ADMIN_CHANNEL_LIST_PAGE_SIZE, total)} of {total}
             </p>
             {pageCount > 1 && (
               <div className="flex items-center gap-1">

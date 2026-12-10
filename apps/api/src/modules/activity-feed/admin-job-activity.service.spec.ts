@@ -58,9 +58,16 @@ function makeErrorQuery(message: string) {
   return query;
 }
 
+/** Tables the permission check reads; none of them grant anything here. */
+const ACCESS_TABLES: Record<string, () => unknown> = {
+  orgs: () => makeSingleQuery({ primary_owner_account_id: null }),
+  org_member_custom_roles: () => makeSingleQuery(null),
+  org_billing_staff: () => makeSingleQuery(null),
+};
+
 function mockClient(handlers: Record<string, () => unknown>) {
   const from = jest.fn((table: string) => {
-    const handler = handlers[table];
+    const handler = handlers[table] ?? ACCESS_TABLES[table];
     if (!handler) throw new Error(`Unexpected table ${table}`);
     return handler();
   });

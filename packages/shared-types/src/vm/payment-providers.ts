@@ -35,14 +35,26 @@ export interface PaymentProviderCapabilitiesVM {
 export interface PaymentProviderVM {
   provider: PaymentProviderKind;
   status: PaymentProviderStatus;
-  /** False when the server has no credentials for this provider, so it cannot be connected. */
+  /**
+   * False when this provider cannot be set up at all. Stripe is always
+   * available: an organization can connect with its own API key even when the
+   * platform has no Stripe Connect credentials.
+   */
   available: boolean;
+  /** Stripe: whether the platform can create or link a Connect account (platform keys configured). */
+  connectAvailable?: boolean;
   capabilities: PaymentProviderCapabilitiesVM;
   /** Stripe: whether an existing Stripe account can be linked (Connect OAuth is configured). */
   canLinkExistingAccount: boolean;
   /** Stripe: the connected account id, for support. */
   externalAccountId: string | null;
-  connectionMethod: 'created' | 'oauth' | null;
+  connectionMethod: 'created' | 'oauth' | 'api_key' | null;
+  /** Stripe with the organization's own key: a masked hint such as `rk_live_…a1b2`. */
+  apiKeyHint?: string | null;
+  /** Stripe with the organization's own key: false in test mode. */
+  livemode?: boolean | null;
+  /** Stripe with the organization's own key: the API created the webhook on their account. */
+  webhookManaged?: boolean;
   chargesEnabled: boolean;
   payoutsEnabled: boolean;
   /** Stripe: requirement codes the organization must still provide. */
@@ -57,6 +69,43 @@ export interface PaymentProviderVM {
 
 export interface PaymentProvidersVM {
   providers: PaymentProviderVM[];
+}
+
+/**
+ * Connect Stripe with the organization's own secret (`sk_`) or restricted
+ * (`rk_`) key. The API needs either a webhook URL it can register on the
+ * account, or a signing secret staff created themselves.
+ */
+export interface ConnectStripeApiKeyPayload {
+  apiKey: string;
+  /** https URL of `/:orgSlug/webhooks/stripe/accounts` on the API, to register automatically. */
+  webhookUrl?: string;
+  /** `whsec_…` from the Stripe Dashboard or `stripe listen`, when the API cannot register it. */
+  webhookSecret?: string;
+  reason: string;
+}
+
+/** The webhook events an organization's own Stripe account must send. */
+export const STRIPE_API_KEY_WEBHOOK_EVENTS = [
+  'account.updated',
+  'checkout.session.completed',
+  'checkout.session.async_payment_succeeded',
+  'payment_intent.succeeded',
+  'payment_intent.payment_failed',
+  'refund.created',
+  'refund.updated',
+  'refund.failed',
+  'charge.refund.updated',
+] as const;
+
+/**
+ * The API path an organization's own Stripe account sends webhooks to. It uses
+ * the organization's URL slug, like the app's own pages; the API also accepts
+ * the organization id. Changing the slug means saving the key again so the
+ * registered webhook follows.
+ */
+export function stripeAccountWebhookPath(orgSlug: string) {
+  return `/${encodeURIComponent(orgSlug)}/webhooks/stripe/accounts`;
 }
 
 /** Where the browser goes next to connect a Stripe account. */

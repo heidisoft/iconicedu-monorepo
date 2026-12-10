@@ -46,7 +46,16 @@ describe('AdminToolsService', () => {
           in: () => chain,
           limit: () => chain,
           maybeSingle: async () => ({
-            data: table === 'accounts' ? account : role,
+            data:
+              table === 'accounts'
+                ? account
+                : table === 'orgs'
+                  ? { primary_owner_account_id: null }
+                  : null,
+            error: null,
+          }),
+          returns: async () => ({
+            data: table === 'user_roles' && role ? [role] : [],
             error: null,
           }),
         };
@@ -127,13 +136,20 @@ describe('AdminToolsService', () => {
     ).rejects.toThrow('Forbidden');
     expect(events.dispatchDueJobs).not.toHaveBeenCalled();
   });
-  it('accepts an explicitly assigned staff role', async () => {
+  it('accepts an explicitly assigned admin role', async () => {
     account = { id: 'account-1', primary_role: 'educator' };
-    role = { role_key: 'staff' };
+    role = { role_key: 'admin' };
     await expect(
       service().dispatch('token', { orgId, kind: 'events-dispatch' }),
     ).resolves.toMatchObject({ success: true });
     expect(filters).toContainEqual(['account_id', 'account-1']);
+  });
+  it('refuses built-in staff (tools need the settings permission)', async () => {
+    role = { role_key: 'staff' };
+    await expect(
+      service().dispatch('token', { orgId, kind: 'events-dispatch' }),
+    ).rejects.toThrow('Forbidden');
+    expect(events.dispatchDueJobs).not.toHaveBeenCalled();
   });
   it('repairs only the authorized organization', async () => {
     await expect(

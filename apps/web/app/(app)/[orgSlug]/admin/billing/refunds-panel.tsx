@@ -1,8 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, useId, type FormEvent } from 'react';
 import type { StaffRefundRequestVM } from '@iconicedu/shared-types';
-import { Badge, Button, Input, Label } from '@iconicedu/ui-web';
+import { Badge, Button, Input } from '@iconicedu/ui-web';
+import {
+  AdminField,
+  AdminNativeSelect,
+  AdminSubmitButton,
+  adminFieldRowClass,
+} from '@iconicedu/web/components/admin/admin-form';
 import type { BillingOperationsApi } from '@iconicedu/web/lib/billing/billing-operations.api';
 import {
   formatMinor,
@@ -24,6 +30,7 @@ function formValue(event: FormEvent<HTMLFormElement>, name: string) {
 
 /** TASK-012: approve or decline refund requests and record payouts Stripe could not make. */
 export function RefundsPanel({ ops }: { ops: BillingOperationsApi }) {
+  const fid = useId();
   const [filter, setFilter] = useState<Filter>('requested');
   const [refunds, setRefunds] = useState<StaffRefundRequestVM[]>();
   const [declining, setDeclining] = useState<string>();
@@ -58,10 +65,9 @@ export function RefundsPanel({ ops }: { ops: BillingOperationsApi }) {
         <h2 id="refunds-heading" className="text-lg font-semibold">
           Refunds
         </h2>
-        <Label className="grid gap-2">
-          Show
-          <select
-            className="h-9 rounded-md border bg-background px-2"
+        <AdminField id={`${fid}-filter-status`} label="Show">
+          <AdminNativeSelect
+            id={`${fid}-filter-status`}
             value={filter}
             onChange={(event) => setFilter(event.target.value as Filter)}
           >
@@ -70,8 +76,8 @@ export function RefundsPanel({ ops }: { ops: BillingOperationsApi }) {
                 {option.label}
               </option>
             ))}
-          </select>
-        </Label>
+          </AdminNativeSelect>
+        </AdminField>
       </div>
       <ActionStatus error={error} notice={notice} />
       {refunds && refunds.length === 0 && <p>No refunds here.</p>}
@@ -98,7 +104,7 @@ export function RefundsPanel({ ops }: { ops: BillingOperationsApi }) {
             {refund.status === 'requested' &&
               (declining === refund.id ? (
                 <form
-                  className="flex flex-wrap items-end gap-2"
+                  className={adminFieldRowClass}
                   onSubmit={(event) => {
                     event.preventDefault();
                     const reason = formValue(event, 'reason');
@@ -109,13 +115,22 @@ export function RefundsPanel({ ops }: { ops: BillingOperationsApi }) {
                     );
                   }}
                 >
-                  <Label className="grid gap-2">
-                    Reason for declining
-                    <Input name="reason" required minLength={3} maxLength={1000} />
-                  </Label>
-                  <Button type="submit" size="sm" variant="destructive" disabled={busy}>
+                  <AdminField
+                    id={`${fid}-f1-reason`}
+                    label="Reason for declining"
+                    required
+                  >
+                    <Input
+                      id={`${fid}-f1-reason`}
+                      name="reason"
+                      required
+                      minLength={3}
+                      maxLength={1000}
+                    />
+                  </AdminField>
+                  <AdminSubmitButton pending={busy} size="sm" variant="destructive">
                     Decline
-                  </Button>
+                  </AdminSubmitButton>
                 </form>
               ) : (
                 <div className="flex gap-2">
@@ -148,7 +163,7 @@ export function RefundsPanel({ ops }: { ops: BillingOperationsApi }) {
               .map((portion) => (
                 <form
                   key={portion.id}
-                  className="flex flex-wrap items-end gap-2"
+                  className={adminFieldRowClass}
                   onSubmit={(event) => {
                     event.preventDefault();
                     const reference = formValue(event, 'reference');
@@ -165,13 +180,22 @@ export function RefundsPanel({ ops }: { ops: BillingOperationsApi }) {
                     {portion.failureReason ? ` (${portion.failureReason})` : ''}. Pay it
                     another way, then record the reference.
                   </p>
-                  <Label className="grid gap-2">
-                    Payout reference
-                    <Input name="reference" required minLength={2} maxLength={200} />
-                  </Label>
-                  <Button type="submit" size="sm" disabled={busy}>
+                  <AdminField
+                    id={`${fid}-f2-reference`}
+                    label="Payout reference"
+                    required
+                  >
+                    <Input
+                      id={`${fid}-f2-reference`}
+                      name="reference"
+                      required
+                      minLength={2}
+                      maxLength={200}
+                    />
+                  </AdminField>
+                  <AdminSubmitButton pending={busy} size="sm">
                     Record payout
-                  </Button>
+                  </AdminSubmitButton>
                 </form>
               ))}
           </li>

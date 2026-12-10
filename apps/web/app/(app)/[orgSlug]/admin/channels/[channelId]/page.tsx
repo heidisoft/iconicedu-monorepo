@@ -1,13 +1,21 @@
-import Link from 'next/link';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
-import { ArrowLeft, Pencil } from 'lucide-react';
-import { Badge, Button } from '@iconicedu/ui-web';
+import { Pencil } from 'lucide-react';
+import { Badge } from '@iconicedu/ui-web';
 
 import { getChannelDetail } from '@iconicedu/web/lib/admin/channel-detail';
 import { ChannelForm } from '@iconicedu/web/app/(app)/[orgSlug]/admin/channels/channel-form';
-import { AdminPageShell } from '@iconicedu/web/components/admin/admin-page-layout';
+import {
+  AdminPageHeading,
+  AdminPageShell,
+} from '@iconicedu/web/components/admin/admin-page-layout';
+import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
+import {
+  CHANNEL_VIEWS,
+  channelEditorListView,
+  channelListHref,
+} from '@iconicedu/web/app/(app)/[orgSlug]/admin/channels/channel-views';
 
 export const metadata: Metadata = {
   title: 'Admin · Edit Channel',
@@ -15,36 +23,40 @@ export const metadata: Metadata = {
 
 export default async function AdminChannelEditPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ orgSlug: string; channelId: string }>;
+  searchParams: Promise<{ from?: string | string[] }>;
 }) {
   const { orgSlug, channelId } = await params;
+  const { from } = await searchParams;
 
   const detail = await getChannelDetail(channelId).catch(() => null);
   if (!detail) notFound();
 
-  return (
-    <AdminPageShell title="Edit Channel">
-      <Button
-        asChild
-        variant="ghost"
-        size="sm"
-        className="-ml-2 w-fit text-muted-foreground"
-      >
-        <Link href={`/${orgSlug}/admin/channels`}>
-          <ArrowLeft className="mr-1.5 h-3.5 w-3.5" /> Channels
-        </Link>
-      </Button>
+  // The list this page was opened from (or the channel's type, for a direct link):
+  // highlighted in the menu, and where Back and Save return.
+  const listView = channelEditorListView(from, detail.basics.kind);
+  const listHref = channelListHref(orgSlug, listView);
 
-      <div className="flex items-center gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">{detail.basics.topic}</h1>
-        <Badge variant="secondary" className="gap-1 shrink-0">
-          <Pencil className="h-3 w-3" /> Editing
-        </Badge>
-      </div>
+  return (
+    <AdminPageShell
+      title="Edit Channel"
+      menu={<AdminAreaMenu area="channels" activeId={listView} />}
+    >
+      <AdminPageHeading
+        back={{ href: listHref, label: CHANNEL_VIEWS[listView].label }}
+        title={detail.basics.topic}
+        badges={
+          <Badge variant="secondary" className="gap-1 shrink-0">
+            <Pencil className="h-3 w-3" /> Editing
+          </Badge>
+        }
+      />
 
       <ChannelForm
         orgSlug={orgSlug}
+        backHref={listHref}
         mode="edit"
         initialData={detail}
         channelId={channelId}

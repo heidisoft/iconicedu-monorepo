@@ -1,4 +1,5 @@
 import type {
+  AddFamilyCreditPayload,
   BillingDocumentDetailVM,
   FamilyBillingSummaryVM,
   FamilyCreditHistoryVM,
@@ -7,6 +8,7 @@ import type {
   FamilyRefundRequestVM,
   FamilyStatementVM,
   MyBillingFamiliesVM,
+  SetAutoReloadPayload,
 } from '@iconicedu/shared-types';
 
 type ApiClient = {
@@ -61,6 +63,11 @@ export function familyBillingApi(api: ApiClient, orgId: string) {
       familyId: string,
       input: { currency: string; enabled: boolean; consentText?: string },
     ) => api.put<FamilyBillingSummaryVM>(`${family(familyId)}/billing/autopay`, input),
+    /** Add credit now; returns the Stripe Checkout page to open. */
+    addCredit: (familyId: string, input: AddFamilyCreditPayload) =>
+      api.post<{ url: string }>(`${family(familyId)}/billing/credit`, input),
+    setAutoReload: (familyId: string, input: SetAutoReloadPayload) =>
+      api.put<FamilyBillingSummaryVM>(`${family(familyId)}/billing/auto-reload`, input),
     removeCard: (familyId: string, methodId: string) =>
       api.delete<FamilyBillingSummaryVM>(
         `${family(familyId)}/billing/card/${encodeURIComponent(methodId)}`,
@@ -118,6 +125,14 @@ export const DOCUMENT_KIND_LABELS = {
   catch_up_top_up: 'Catch-up top-up',
   lessons_bill: 'Lessons bill',
   credit_note: 'Credit note',
+} as const;
+
+export const PAYMENT_ORIGIN_LABELS = {
+  checkout: 'Payment',
+  autopay: 'Autopay',
+  staff_record: 'Recorded payment',
+  legacy_link: 'Earlier payment link',
+  auto_reload: 'Auto-reload',
 } as const;
 
 export const PAYMENT_STATUS_LABELS = {

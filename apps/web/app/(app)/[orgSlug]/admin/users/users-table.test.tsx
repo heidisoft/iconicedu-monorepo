@@ -56,6 +56,50 @@ describe('UsersTable', () => {
     window.sessionStorage.clear();
   });
 
+  it('opens a preset view with its role fixed and its own saved filters', async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ success: true, rows: [], total: 0, pageCount: 1 }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<UsersTable orgSlug="i" view="tutors" />);
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Tutors' })).toBeVisible();
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        '/api/admin/users/list?orgSlug=i&page=1&role=educator',
+        { signal: expect.any(AbortSignal) },
+      ),
+    );
+    // The view's role is fixed, so there is nothing to clear yet.
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeDisabled();
+    await waitFor(() =>
+      expect(window.sessionStorage.getItem('admin-list:users:i:tutors')).not.toBeNull(),
+    );
+    expect(window.sessionStorage.getItem('admin-list:users:i')).toBeNull();
+  });
+
+  it('lists people waiting to activate their invite', async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ success: true, rows: [], total: 0, pageCount: 1 }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<UsersTable orgSlug="i" view="pending" />);
+
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Pending activation' }),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        '/api/admin/users/list?orgSlug=i&page=1&status=invited',
+        { signal: expect.any(AbortSignal) },
+      ),
+    );
+  });
+
   it('restores the page, search, filters, and sort after a refresh', async () => {
     window.sessionStorage.setItem(
       'admin-list:users:i',

@@ -1,12 +1,20 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useState, useId, type FormEvent } from 'react';
 import type {
   LegacyImportVM,
   LegacyPaymentAllocation,
   LegacyPaymentLookupVM,
 } from '@iconicedu/shared-types';
-import { Badge, Button, Input, Label, Textarea } from '@iconicedu/ui-web';
+import { Badge, Button, Input, Textarea } from '@iconicedu/ui-web';
+import {
+  AdminField,
+  AdminFieldGroup,
+  AdminFormActions,
+  AdminFormStatus,
+  AdminNativeSelect,
+  AdminSubmitButton,
+} from '@iconicedu/web/components/admin/admin-form';
 import type { BillingOperationsApi } from '@iconicedu/web/lib/billing/billing-operations.api';
 import {
   formatMinor,
@@ -14,8 +22,6 @@ import {
 } from '@iconicedu/web/lib/billing/family-billing.api';
 import { LEGACY_IMPORT_STATUS_LABELS } from '@iconicedu/web/lib/billing/legacy-payments.api';
 import { ActionStatus, useStaffAction } from './use-staff-action';
-
-const SELECT = 'h-9 rounded-md border bg-background px-2';
 
 const VERIFICATION_LABELS = {
   stripe_verified: 'Verified with Stripe',
@@ -38,6 +44,7 @@ function readText(file: Blob) {
  * can read it) or from a CSV with a dry run first. Recording never charges.
  */
 export function LegacyPaymentsPanel({ ops }: { ops: BillingOperationsApi }) {
+  const fid = useId();
   const { busy, error, notice, run } = useStaffAction();
   const [lookup, setLookup] = useState<LegacyPaymentLookupVM>();
   const [allocation, setAllocation] = useState<LegacyPaymentAllocation>('credit');
@@ -153,110 +160,136 @@ export function LegacyPaymentsPanel({ ops }: { ops: BillingOperationsApi }) {
       </div>
       <ActionStatus error={error} notice={notice} />
 
-      <form className="grid gap-3 sm:grid-cols-2" onSubmit={submit}>
-        <Label className="grid gap-2">
-          Billing family ID
-          <Input name="familyId" required />
-        </Label>
-        <Label className="grid gap-2">
-          Classroom ID (optional)
-          <Input name="classroomId" />
-        </Label>
-        <Label className="grid gap-2">
-          Stripe account (blank for this organization’s)
-          <Input name="sourceAccountId" placeholder="acct_…" />
-        </Label>
-        <Label className="grid gap-2">
-          Transaction id
-          <Input name="transactionId" required placeholder="pi_…" />
-        </Label>
-        <div className="sm:col-span-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            onClick={(event) => void prefill(event.currentTarget.form!)}
+      <form className="space-y-4" onSubmit={submit}>
+        <AdminFieldGroup columns={2}>
+          <AdminField id={`${fid}-submit-familyId`} label="Billing family ID" required>
+            <Input id={`${fid}-submit-familyId`} name="familyId" required />
+          </AdminField>
+          <AdminField id={`${fid}-submit-classroomId`} label="Classroom ID">
+            <Input id={`${fid}-submit-classroomId`} name="classroomId" />
+          </AdminField>
+          <AdminField
+            id={`${fid}-submit-sourceAccountId`}
+            label="Stripe account (blank for this organization’s)"
           >
-            Look up in Stripe
-          </Button>
-          {lookup?.found && lookup.amountMinor !== null && lookup.currency && (
-            <span className="ml-3 text-sm">
-              {formatMinor(lookup.amountMinor, lookup.currency)} paid {lookup.paidOn}
-              {lookup.refundedMinor
-                ? `, ${formatMinor(lookup.refundedMinor, lookup.currency)} refunded`
-                : ''}
-            </span>
+            <Input
+              id={`${fid}-submit-sourceAccountId`}
+              name="sourceAccountId"
+              placeholder="acct_…"
+            />
+          </AdminField>
+          <AdminField id={`${fid}-submit-transactionId`} label="Transaction id" required>
+            <Input
+              id={`${fid}-submit-transactionId`}
+              name="transactionId"
+              required
+              placeholder="pi_…"
+            />
+          </AdminField>
+          <div className="sm:col-span-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={(event) => void prefill(event.currentTarget.form!)}
+            >
+              Look up in Stripe
+            </Button>
+            {lookup?.found && lookup.amountMinor !== null && lookup.currency && (
+              <span className="ml-3 text-sm">
+                {formatMinor(lookup.amountMinor, lookup.currency)} paid {lookup.paidOn}
+                {lookup.refundedMinor
+                  ? `, ${formatMinor(lookup.refundedMinor, lookup.currency)} refunded`
+                  : ''}
+              </span>
+            )}
+          </div>
+          <AdminField id={`${fid}-submit-paymentLink`} label="Payment link (reference)">
+            <Input id={`${fid}-submit-paymentLink`} name="paymentLink" maxLength={500} />
+          </AdminField>
+          <AdminField id={`${fid}-submit-amount`} label="Amount">
+            <Input
+              id={`${fid}-submit-amount`}
+              name="amount"
+              inputMode="decimal"
+              placeholder="Verified from Stripe"
+            />
+          </AdminField>
+          <AdminField id={`${fid}-submit-currency`} label="Currency">
+            <Input
+              id={`${fid}-submit-currency`}
+              name="currency"
+              maxLength={3}
+              placeholder={lookup?.currency ?? 'USD'}
+            />
+          </AdminField>
+          <AdminField id={`${fid}-submit-refunded`} label="Refunded">
+            <Input
+              id={`${fid}-submit-refunded`}
+              name="refunded"
+              inputMode="decimal"
+              placeholder="0.00"
+            />
+          </AdminField>
+          <AdminField id={`${fid}-submit-paidOn`} label="Paid on">
+            <Input id={`${fid}-submit-paidOn`} name="paidOn" type="date" />
+          </AdminField>
+          <AdminField id={`${fid}-submit-coveredUntil`} label="Covered lessons until">
+            <Input id={`${fid}-submit-coveredUntil`} name="coveredUntil" type="date" />
+          </AdminField>
+          <AdminField id={`${fid}-submit-allocation`} label="What the payment does now">
+            <AdminNativeSelect
+              id={`${fid}-submit-allocation`}
+              value={allocation}
+              onChange={(event) =>
+                setAllocation(event.target.value as LegacyPaymentAllocation)
+              }
+            >
+              <option value="credit">Unused credit</option>
+              <option value="bill">Pays an issued bill</option>
+              <option value="history">History only</option>
+            </AdminNativeSelect>
+          </AdminField>
+          {allocation === 'bill' && (
+            <AdminField id={`${fid}-submit-billDocumentId`} label="Bill ID" required>
+              <Input id={`${fid}-submit-billDocumentId`} name="billDocumentId" required />
+            </AdminField>
           )}
-        </div>
-        <Label className="grid gap-2">
-          Payment link (reference)
-          <Input name="paymentLink" maxLength={500} />
-        </Label>
-        <Label className="grid gap-2">
-          Amount
-          <Input name="amount" inputMode="decimal" placeholder="Verified from Stripe" />
-        </Label>
-        <Label className="grid gap-2">
-          Currency
-          <Input name="currency" maxLength={3} placeholder={lookup?.currency ?? 'USD'} />
-        </Label>
-        <Label className="grid gap-2">
-          Refunded
-          <Input name="refunded" inputMode="decimal" placeholder="0.00" />
-        </Label>
-        <Label className="grid gap-2">
-          Paid on
-          <Input name="paidOn" type="date" />
-        </Label>
-        <Label className="grid gap-2">
-          Covered lessons until
-          <Input name="coveredUntil" type="date" />
-        </Label>
-        <Label className="grid gap-2">
-          What the payment does now
-          <select
-            className={SELECT}
-            value={allocation}
-            onChange={(event) =>
-              setAllocation(event.target.value as LegacyPaymentAllocation)
-            }
+          {allocation === 'credit' && (
+            <AdminField
+              id={`${fid}-submit-credit`}
+              label="Unused part (blank for all of it)"
+            >
+              <Input id={`${fid}-submit-credit`} name="credit" inputMode="decimal" />
+            </AdminField>
+          )}
+          <AdminField
+            id={`${fid}-submit-evidence`}
+            label="Evidence (needed when Stripe cannot be read)"
+            className="sm:col-span-2"
           >
-            <option value="credit">Unused credit</option>
-            <option value="bill">Pays an issued bill</option>
-            <option value="history">History only</option>
-          </select>
-        </Label>
-        {allocation === 'bill' && (
-          <Label className="grid gap-2">
-            Bill ID
-            <Input name="billDocumentId" required />
-          </Label>
-        )}
-        {allocation === 'credit' && (
-          <Label className="grid gap-2">
-            Unused part (blank for all of it)
-            <Input name="credit" inputMode="decimal" />
-          </Label>
-        )}
-        <Label className="grid gap-2 sm:col-span-2">
-          Evidence (needed when Stripe cannot be read)
-          <Textarea name="evidence" maxLength={2000} />
-        </Label>
-        <Label className="grid gap-2 sm:col-span-2">
-          Reason
-          <Input name="reason" required minLength={3} maxLength={1000} />
-        </Label>
-        {problem && (
-          <p role="alert" className="text-sm text-destructive sm:col-span-2">
-            {problem}
-          </p>
-        )}
-        <div className="sm:col-span-2">
-          <Button type="submit" disabled={busy}>
-            Record payment
-          </Button>
-        </div>
+            <Textarea id={`${fid}-submit-evidence`} name="evidence" maxLength={2000} />
+          </AdminField>
+          <AdminField
+            id={`${fid}-submit-reason`}
+            label="Reason"
+            required
+            className="sm:col-span-2"
+          >
+            <Input
+              id={`${fid}-submit-reason`}
+              name="reason"
+              required
+              minLength={3}
+              maxLength={1000}
+            />
+          </AdminField>
+        </AdminFieldGroup>
+        <AdminFormStatus error={problem} />
+        <AdminFormActions>
+          <AdminSubmitButton pending={busy}>Record payment</AdminSubmitButton>
+        </AdminFormActions>
       </form>
 
       <div className="space-y-3">

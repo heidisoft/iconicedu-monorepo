@@ -5,6 +5,7 @@ import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 import { FamiliesDashboard } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/families/families-dashboard';
 import { AdminPageShell } from '@iconicedu/web/components/admin/admin-page-layout';
+import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 
 export const metadata: Metadata = {
   title: 'Admin · Families',
@@ -25,7 +26,7 @@ export default async function AdminFamiliesPage({
   }
 
   return (
-    <AdminPageShell title="Manage families">
+    <AdminPageShell title="Manage families" menu={<AdminAreaMenu area="users" />}>
       <FamiliesDashboard orgSlug={orgSlug} />
     </AdminPageShell>
   );

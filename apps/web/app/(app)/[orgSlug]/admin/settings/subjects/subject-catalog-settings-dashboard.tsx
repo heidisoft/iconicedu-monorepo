@@ -1,8 +1,24 @@
 'use client';
 
+import { cn } from '@iconicedu/ui-web/lib/utils';
 import * as React from 'react';
 import type { OrgSubjectCatalogSnapshotVM } from '@iconicedu/shared-types';
-import { Badge, Button, Input, Loader2, Search, toast } from '@iconicedu/ui-web';
+import {
+  Badge,
+  Button,
+  DropdownMenuItem,
+  Input,
+  Loader2,
+  Search,
+  toast,
+} from '@iconicedu/ui-web';
+import { Eye, EyeOff } from 'lucide-react';
+import { AdminRowActions } from '@iconicedu/web/components/admin/admin-row-actions';
+import {
+  AdminField,
+  AdminSubmitButton,
+  adminFieldRowClass,
+} from '@iconicedu/web/components/admin/admin-form';
 import { normalizeSubjectKey } from '@iconicedu/web/lib/subjects/utils';
 
 type SubjectCatalogSettingsDashboardProps = {
@@ -197,31 +213,36 @@ export function SubjectCatalogSettingsDashboard({
           </p>
         </div>
         <div className="px-6 py-4 border-b">
-          <div className="flex flex-col gap-3 md:flex-row">
+          <div className="flex flex-col gap-3 md:flex-row md:items-end">
             <div className="flex items-center gap-2 h-9 w-full md:max-w-sm rounded-lg border bg-background px-3 focus-within:ring-2 focus-within:ring-ring shrink-0">
               <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
               <input
                 className="flex-1 bg-transparent text-sm placeholder:text-muted-foreground focus:outline-none"
+                aria-label="Search subjects"
                 placeholder="Search subjects"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
-            <div className="flex gap-2 md:ml-auto md:max-w-md md:flex-1">
-              <Input
-                value={newSubject}
-                onChange={(event) => setNewSubject(event.target.value)}
-                placeholder="Add subject"
-                disabled={isSaving}
-              />
-              <Button
-                type="button"
-                onClick={() => void handleAddSubject()}
-                disabled={isSaving || !newSubject.trim()}
-              >
+            <form
+              className={cn(adminFieldRowClass, 'md:ml-auto md:max-w-md md:flex-1')}
+              onSubmit={(event) => {
+                event.preventDefault();
+                void handleAddSubject();
+              }}
+            >
+              <AdminField id="new-subject" label="New subject" className="flex-1">
+                <Input
+                  id="new-subject"
+                  value={newSubject}
+                  onChange={(event) => setNewSubject(event.target.value)}
+                  disabled={isSaving}
+                />
+              </AdminField>
+              <AdminSubmitButton pending={isSaving} disabled={!newSubject.trim()}>
                 Add
-              </Button>
-            </div>
+              </AdminSubmitButton>
+            </form>
           </div>
         </div>
         <div className="divide-y divide-border">
@@ -245,6 +266,7 @@ export function SubjectCatalogSettingsDashboard({
                         }}
                         className="h-8 w-full"
                         disabled={isSaving}
+                        aria-label="Subject name"
                         placeholder="Subject name"
                       />
                       <Input
@@ -255,6 +277,7 @@ export function SubjectCatalogSettingsDashboard({
                         }}
                         className="h-8 w-full font-mono"
                         disabled={isSaving}
+                        aria-label="Machine name"
                         placeholder="machine-name"
                       />
                     </div>
@@ -305,31 +328,28 @@ export function SubjectCatalogSettingsDashboard({
                     </Button>
                   </>
                 ) : (
-                  <>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={isSaving}
-                      onClick={() => {
-                        setEditingSubjectId(item.id);
-                        setEditingSubjectValue(item.subject);
-                        setEditingSubjectKeyValue(item.subjectKey);
-                        setIsEditingKeyDirty(false);
-                      }}
+                  <AdminRowActions
+                    name={item.subject}
+                    editTitle="Edit subject"
+                    disabled={isSaving}
+                    onEdit={() => {
+                      setEditingSubjectId(item.id);
+                      setEditingSubjectValue(item.subject);
+                      setEditingSubjectKeyValue(item.subjectKey);
+                      setIsEditingKeyDirty(false);
+                    }}
+                  >
+                    <DropdownMenuItem
+                      onSelect={() => void toggleSubject(item.id, !item.isActive)}
                     >
-                      Edit
-                    </Button>
-                    <Button
-                      type="button"
-                      variant={item.isActive ? 'outline' : 'secondary'}
-                      size="sm"
-                      disabled={isSaving}
-                      onClick={() => void toggleSubject(item.id, !item.isActive)}
-                    >
+                      {item.isActive ? (
+                        <EyeOff className="size-4" />
+                      ) : (
+                        <Eye className="size-4" />
+                      )}
                       {item.isActive ? 'Hide' : 'Restore'}
-                    </Button>
-                  </>
+                    </DropdownMenuItem>
+                  </AdminRowActions>
                 )}
               </div>
             </div>

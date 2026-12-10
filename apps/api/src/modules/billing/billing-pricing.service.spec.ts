@@ -1,12 +1,12 @@
 import { ForbiddenException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { requireAdminAccount } from '@iconicedu/api/lib/auth/require-admin-account';
+import { requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import type { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { BillingPricingService } from './billing-pricing.service';
 import { approveTutorRateWithAudit } from './tutor-rate-approval';
 
-jest.mock('@iconicedu/api/lib/auth/require-admin-account');
+jest.mock('@iconicedu/api/lib/auth/org-access');
 jest.mock('@iconicedu/api/lib/supabase/service');
 jest.mock('./tutor-rate-approval');
 
@@ -37,7 +37,9 @@ describe('BillingPricingService', () => {
     jest.clearAllMocks();
     findMany.mockResolvedValue([]);
     tx.tutoringRateBound.findFirst.mockResolvedValue(null);
-    jest.mocked(requireAdminAccount).mockResolvedValue({ accountId: 'staff-account' });
+    jest
+      .mocked(requireOrgPermission)
+      .mockResolvedValue({ accountId: 'staff-account' } as never);
     jest.mocked(createSupabaseServiceClient).mockReturnValue({
       from: jest.fn().mockReturnValue(query),
     } as unknown as ReturnType<typeof createSupabaseServiceClient>);
@@ -271,7 +273,9 @@ describe('BillingPricingService', () => {
   );
 
   it('denies staff without an explicit tenant billing grant', async () => {
-    query.maybeSingle.mockResolvedValue({ data: null, error: null });
+    jest
+      .mocked(requireOrgPermission)
+      .mockRejectedValue(new ForbiddenException('Billing permission required'));
     await expect(service.listPending('auth-user', 'org-a')).rejects.toThrow(
       ForbiddenException,
     );
@@ -292,8 +296,11 @@ describe('BillingPricingService', () => {
       service.approve('auth-user', 'org-a', 'rate', 'Reviewed'),
     ).resolves.toEqual({ status: 'approved' });
     await service.listPending('auth-user', 'org-a');
-    expect(query.eq).toHaveBeenCalledWith('org_id', 'org-a');
-    expect(query.eq).toHaveBeenCalledWith('account_id', 'staff-account');
+    expect(requireOrgPermission).toHaveBeenCalledWith(
+      'auth-user',
+      'org-a',
+      'billing.manage',
+    );
     expect(approveTutorRateWithAudit).toHaveBeenCalledWith(
       prisma,
       expect.objectContaining({
@@ -560,7 +567,7 @@ describe('BillingPricingService', () => {
     it('needs billing staff', async () => {
       query.maybeSingle.mockResolvedValue({ data: null, error: null });
       jest
-        .mocked(requireAdminAccount)
+        .mocked(requireOrgPermission)
         .mockRejectedValueOnce(new ForbiddenException('Billing permission required'));
       await expect(
         service.listTutorRates('auth-user', 'org-a', 'tutor-a', 'USD', '2026-12-06'),

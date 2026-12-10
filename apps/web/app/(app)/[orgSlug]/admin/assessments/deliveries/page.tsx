@@ -12,6 +12,7 @@ import {
   AdminPageHeading,
   AdminPageShell,
 } from '@iconicedu/web/components/admin/admin-page-layout';
+import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 
 export const metadata: Metadata = { title: 'Admin · Deliveries' };
 
@@ -53,7 +54,7 @@ export default async function DeliveriesPage({
   const hasActiveFilters = !!(filters.search || filters.accessType);
 
   return (
-    <AdminPageShell title="Deliveries">
+    <AdminPageShell title="Deliveries" menu={<AdminAreaMenu area="assessments" />}>
       <AdminPageHeading
         title="Deliveries"
         description="Assign tests to classes or create public links for anonymous participants."

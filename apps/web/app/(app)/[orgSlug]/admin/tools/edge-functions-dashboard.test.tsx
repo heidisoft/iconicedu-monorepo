@@ -19,7 +19,13 @@ vi.mock('@iconicedu/web/lib/api/admin-tools', () => ({ dispatchAdminTool: dispat
 vi.mock('@iconicedu/web/lib/supabase/client', () => ({
   createSupabaseBrowserClient: () => ({}),
 }));
-vi.mock('@iconicedu/ui-web', () => ({
+vi.mock('@iconicedu/ui-web', async (importOriginal) => ({
+  // The real Field primitives, so the shared admin form pieces render.
+  ...Object.fromEntries(
+    Object.entries(await importOriginal<Record<string, unknown>>()).filter(([name]) =>
+      name.startsWith('Field'),
+    ),
+  ),
   Badge: ({ children }: React.PropsWithChildren) => <span>{children}</span>,
   Button: ({ children, onClick, disabled }: React.ComponentProps<'button'>) => (
     <button onClick={onClick} disabled={disabled}>

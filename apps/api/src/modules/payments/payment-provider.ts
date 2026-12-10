@@ -19,6 +19,9 @@ export interface PaymentProviderRecord {
   paymentInstructions: string | null;
   statusSyncedAt: Date | null;
   applicationFeeBasisPoints?: number;
+  apiKeyHint?: string | null;
+  livemode?: boolean | null;
+  webhookEndpointId?: string | null;
 }
 
 /**
@@ -36,6 +39,8 @@ export interface PaymentProviderAdapter {
   isAvailable(): boolean;
   /** Whether an account the organization already has can be linked, instead of creating one. */
   canLinkExistingAccount(): boolean;
+  /** Stripe: whether the platform can create or link a Connect account. */
+  connectAvailable?(): boolean;
 }
 
 export function describePaymentProvider(
@@ -54,7 +59,12 @@ export function describePaymentProvider(
     capabilities: adapter.capabilities,
     canLinkExistingAccount: adapter.canLinkExistingAccount(),
     externalAccountId: record?.externalAccountId ?? null,
-    connectionMethod: (record?.connectionMethod as 'created' | 'oauth' | null) ?? null,
+    connectAvailable: adapter.connectAvailable?.() ?? false,
+    connectionMethod:
+      (record?.connectionMethod as PaymentProviderVM['connectionMethod']) ?? null,
+    apiKeyHint: record?.apiKeyHint ?? null,
+    livemode: record?.livemode ?? null,
+    webhookManaged: Boolean(record?.webhookEndpointId),
     chargesEnabled: record?.chargesEnabled ?? false,
     payoutsEnabled: record?.payoutsEnabled ?? false,
     requirementsDue: record?.requirementsDue ?? [],

@@ -9,6 +9,10 @@ import {
   localeOptions,
   PROFILE_THEME_OPTIONS,
 } from '@iconicedu/ui-web/components/sidebar/user-settings/constants';
+import {
+  AdminEditorPanel,
+  AdminEditorTabList,
+} from '@iconicedu/web/components/admin/admin-editor-tabs';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 import { cn } from '@iconicedu/ui-web/lib/utils';
@@ -37,11 +41,10 @@ import {
   StaffProfileTab,
   Tabs,
   TabsContent,
-  TabsList,
-  TabsTrigger,
   Textarea,
   toast,
 } from '@iconicedu/ui-web';
+import { AdminField } from '@iconicedu/web/components/admin/admin-form';
 import {
   BriefcaseBusiness,
   CalendarDays,
@@ -172,13 +175,6 @@ const GENERAL_TABS: TabDef[] = [
   { id: 'preferences', label: 'Preferences', icon: SlidersHorizontal },
   { id: 'location', label: 'Location', icon: MapPin },
 ];
-
-const ROLE_GROUP_LABEL: Record<string, string> = {
-  child: 'Student',
-  guardian: 'Parent',
-  educator: 'Tutor',
-  staff: 'Staff',
-};
 
 /**
  * Role-specific tabs always follow the shared Account → Profile → Preferences →
@@ -353,33 +349,6 @@ function changedFields(values: FormValues, baseline: FormValues) {
 /* Presentational building blocks                                              */
 /* -------------------------------------------------------------------------- */
 
-function Panel({
-  title,
-  description,
-  actions,
-  children,
-}: {
-  title: string;
-  description?: string;
-  actions?: React.ReactNode;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="space-y-4">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <h2 className="text-base font-semibold tracking-tight">{title}</h2>
-          {description && (
-            <p className="mt-1 text-sm text-muted-foreground">{description}</p>
-          )}
-        </div>
-        {actions && <div className="flex shrink-0 gap-2">{actions}</div>}
-      </header>
-      {children}
-    </section>
-  );
-}
-
 function SectionCard({
   title,
   description,
@@ -405,30 +374,6 @@ function SectionCard({
         </div>
       )}
       {bodyClassName ? <div className={bodyClassName}>{children}</div> : children}
-    </div>
-  );
-}
-
-function Field({
-  id,
-  label,
-  hint,
-  className,
-  children,
-}: {
-  id: string;
-  label: string;
-  hint?: string;
-  className?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className={cn('space-y-1.5', className)}>
-      <Label htmlFor={id} className="text-sm font-medium">
-        {label}
-      </Label>
-      {children}
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     </div>
   );
 }
@@ -817,65 +762,28 @@ export function UserEditForm({
 
   const familyMembers = initialData.familyMembers;
 
-  const renderTrigger = ({ id, label, icon: Icon }: TabDef) => (
-    <TabsTrigger
-      key={id}
-      value={id}
-      className="h-10 flex-none justify-start gap-2.5 rounded-md border-0 px-3 text-muted-foreground after:hidden hover:bg-muted/60 hover:text-foreground data-[state=active]:bg-primary/10 data-[state=active]:font-semibold data-[state=active]:text-primary dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-primary/15 lg:w-full"
-    >
-      <Icon aria-hidden />
-      {label}
-      {dirtyTabs.has(id) && (
-        <span
-          aria-hidden
-          title="Unsaved changes"
-          className="ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-warning"
-        />
-      )}
-    </TabsTrigger>
-  );
-
   return (
     <Tabs
       value={activeTab}
       onValueChange={changeTab}
       className="gap-0 [&_[data-slot=button]]:rounded-md [&_[data-slot=input]]:rounded-md [&_[data-slot=select-trigger]]:rounded-md [&_[data-slot=textarea]]:rounded-md"
     >
-      <div className="grid gap-6 lg:grid-cols-[14rem_minmax(0,1fr)] lg:items-start lg:gap-10">
-        <nav aria-label="Edit user sections" className="min-w-0 lg:sticky lg:top-6">
-          <TabsList
-            aria-label="Edit user sections"
-            className="flex h-auto w-full flex-wrap items-stretch justify-start gap-1 rounded-none bg-transparent p-0 group-data-horizontal/tabs:h-auto max-lg:border-b max-lg:border-border/60 max-lg:pb-3 lg:flex-col lg:flex-nowrap lg:gap-0.5"
-          >
-            <p
-              aria-hidden
-              className="hidden px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80 lg:block"
-            >
-              General
-            </p>
-            {GENERAL_TABS.map(renderTrigger)}
-            {roleTabs.length > 0 && (
-              <>
-                <p
-                  aria-hidden
-                  className="hidden px-3 pt-6 pb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80 lg:block"
-                >
-                  {ROLE_GROUP_LABEL[kind ?? ''] ?? 'Role'}
-                </p>
-                {roleTabs.map(renderTrigger)}
-              </>
-            )}
-          </TabsList>
-        </nav>
+      <div className="flex min-w-0 flex-col gap-6">
+        <AdminEditorTabList
+          label="Edit user sections"
+          groups={[GENERAL_TABS, roleTabs].map((group) =>
+            group.map((tab) => ({ ...tab, dirty: dirtyTabs.has(tab.id) })),
+          )}
+        />
 
         <div className="min-w-0">
           <TabsContent value="account">
-            <Panel
+            <AdminEditorPanel
               title="Account access"
               description="Sign-in email, role and approval status."
             >
               <SectionCard className="space-y-4">
-                <Field id="edit-email" label="Email" hint="Used to sign in.">
+                <AdminField id="edit-email" label="Email" description="Used to sign in.">
                   <Input
                     id="edit-email"
                     type="email"
@@ -883,9 +791,9 @@ export function UserEditForm({
                     onChange={(e) => set('email')(e.target.value)}
                     placeholder="user@example.com"
                   />
-                </Field>
+                </AdminField>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <Field id="edit-role" label="Role">
+                  <AdminField id="edit-role" label="Role">
                     <Select value={values.primaryRole} onValueChange={set('primaryRole')}>
                       <SelectTrigger id="edit-role" className="w-full">
                         <SelectValue placeholder="Select role" />
@@ -899,8 +807,8 @@ export function UserEditForm({
                         ))}
                       </SelectContent>
                     </Select>
-                  </Field>
-                  <Field id="edit-role-status" label="Role status">
+                  </AdminField>
+                  <AdminField id="edit-role-status" label="Role status">
                     <Select value={values.roleStatus} onValueChange={set('roleStatus')}>
                       <SelectTrigger id="edit-role-status" className="w-full">
                         <SelectValue placeholder="Select status" />
@@ -913,7 +821,7 @@ export function UserEditForm({
                         ))}
                       </SelectContent>
                     </Select>
-                  </Field>
+                  </AdminField>
                 </div>
               </SectionCard>
               <SectionCard
@@ -921,7 +829,7 @@ export function UserEditForm({
                 description="International format, e.g. +14155550123. Changing a number clears its verification."
                 bodyClassName="grid grid-cols-1 gap-4 sm:grid-cols-2"
               >
-                <Field id="edit-phone" label="Phone">
+                <AdminField id="edit-phone" label="Phone">
                   <Input
                     id="edit-phone"
                     type="tel"
@@ -931,8 +839,8 @@ export function UserEditForm({
                     onChange={(e) => set('phoneE164')(e.target.value)}
                     placeholder="+14155550123"
                   />
-                </Field>
-                <Field id="edit-whatsapp" label="WhatsApp">
+                </AdminField>
+                <AdminField id="edit-whatsapp" label="WhatsApp">
                   <Input
                     id="edit-whatsapp"
                     type="tel"
@@ -942,42 +850,45 @@ export function UserEditForm({
                     onChange={(e) => set('whatsappE164')(e.target.value)}
                     placeholder="+14155550123"
                   />
-                </Field>
+                </AdminField>
               </SectionCard>
-            </Panel>
+            </AdminEditorPanel>
           </TabsContent>
 
           <TabsContent value="profile">
-            <Panel title="Profile" description="Name and identity shown across the app.">
+            <AdminEditorPanel
+              title="Profile"
+              description="Name and identity shown across the app."
+            >
               <SectionCard className="space-y-4">
-                <Field id="edit-display-name" label="Display name">
+                <AdminField id="edit-display-name" label="Display name">
                   <Input
                     id="edit-display-name"
                     value={values.displayName}
                     onChange={(e) => set('displayName')(e.target.value)}
                     placeholder="Display name"
                   />
-                </Field>
+                </AdminField>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <Field id="edit-first-name" label="First name">
+                  <AdminField id="edit-first-name" label="First name">
                     <Input
                       id="edit-first-name"
                       value={values.firstName}
                       onChange={(e) => set('firstName')(e.target.value)}
                       placeholder="First name"
                     />
-                  </Field>
-                  <Field id="edit-last-name" label="Last name">
+                  </AdminField>
+                  <AdminField id="edit-last-name" label="Last name">
                     <Input
                       id="edit-last-name"
                       value={values.lastName}
                       onChange={(e) => set('lastName')(e.target.value)}
                       placeholder="Last name"
                     />
-                  </Field>
+                  </AdminField>
                 </div>
                 {(kind === 'educator' || kind === 'guardian' || kind === 'staff') && (
-                  <Field id="edit-bio" label="Bio">
+                  <AdminField id="edit-bio" label="Bio">
                     <Textarea
                       id="edit-bio"
                       value={values.bio}
@@ -985,14 +896,14 @@ export function UserEditForm({
                       placeholder="Short bio"
                       rows={4}
                     />
-                  </Field>
+                  </AdminField>
                 )}
               </SectionCard>
-            </Panel>
+            </AdminEditorPanel>
           </TabsContent>
 
           <TabsContent value="preferences">
-            <Panel
+            <AdminEditorPanel
               title="Preferences"
               description="Time, language and appearance settings, as in the user's own settings."
             >
@@ -1000,15 +911,23 @@ export function UserEditForm({
                 title="Time and language"
                 bodyClassName="grid grid-cols-1 gap-4 sm:grid-cols-2"
               >
-                <Field id="edit-timezone" label="Timezone" hint="Used for schedules.">
+                <AdminField
+                  id="edit-timezone"
+                  label="Timezone"
+                  description="Used for schedules."
+                >
                   <ProfileSelect
                     id="edit-timezone"
                     value={values.timezone}
                     onChange={set('timezone')}
                     options={timezones}
                   />
-                </Field>
-                <Field id="edit-locale" label="Locale" hint="Date and number formats.">
+                </AdminField>
+                <AdminField
+                  id="edit-locale"
+                  label="Locale"
+                  description="Date and number formats."
+                >
                   <Select
                     value={values.locale || 'unset'}
                     onValueChange={(next) => set('locale')(next === 'unset' ? '' : next)}
@@ -1029,7 +948,7 @@ export function UserEditForm({
                       ))}
                     </SelectContent>
                   </Select>
-                </Field>
+                </AdminField>
               </SectionCard>
               <fieldset className={cn(USER_SETTINGS_CARD_CLASS, 'space-y-3 p-4 sm:p-5')}>
                 <div className="flex items-baseline justify-between gap-2">
@@ -1062,10 +981,10 @@ export function UserEditForm({
                 </div>
               </fieldset>
               <SectionCard title="Appearance">
-                <Field
+                <AdminField
                   id="edit-theme"
                   label="Accent colour"
-                  hint="The colour the user sees across their app."
+                  description="The colour the user sees across their app."
                   className="sm:max-w-xs"
                 >
                   <Select
@@ -1095,21 +1014,21 @@ export function UserEditForm({
                       ))}
                     </SelectContent>
                   </Select>
-                </Field>
+                </AdminField>
               </SectionCard>
-            </Panel>
+            </AdminEditorPanel>
           </TabsContent>
 
           <TabsContent value="location">
-            <Panel
+            <AdminEditorPanel
               title="Location"
               description="Address details used for scheduling and localised experiences."
             >
               <SectionCard className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Field
+                <AdminField
                   id="edit-country"
                   label="Country"
-                  hint={
+                  description={
                     kind === 'child'
                       ? 'Sets the grade system on the School tab.'
                       : undefined
@@ -1134,8 +1053,8 @@ export function UserEditForm({
                     }}
                     options={countryOptions}
                   />
-                </Field>
-                <Field id="edit-region" label="State / region">
+                </AdminField>
+                <AdminField id="edit-region" label="State / region">
                   {stateOptions.length ? (
                     <ProfileSelect
                       id="edit-region"
@@ -1151,54 +1070,54 @@ export function UserEditForm({
                       placeholder="State or region"
                     />
                   )}
-                </Field>
-                <Field id="edit-city" label="City">
+                </AdminField>
+                <AdminField id="edit-city" label="City">
                   <Input
                     id="edit-city"
                     value={values.city}
                     onChange={(e) => set('city')(e.target.value)}
                     placeholder="e.g. San Francisco"
                   />
-                </Field>
-                <Field id="edit-postal-code" label="Postal code">
+                </AdminField>
+                <AdminField id="edit-postal-code" label="Postal code">
                   <Input
                     id="edit-postal-code"
                     value={values.postalCode}
                     onChange={(e) => set('postalCode')(e.target.value)}
                     placeholder="e.g. 94103"
                   />
-                </Field>
+                </AdminField>
               </SectionCard>
-            </Panel>
+            </AdminEditorPanel>
           </TabsContent>
 
           {kind === 'child' && (
             <>
               <TabsContent value="school">
-                <Panel
+                <AdminEditorPanel
                   title="School and grade"
                   description="Where the student studies and their current grade."
                 >
                   <SectionCard className="space-y-4">
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                      <Field id="edit-school-name" label="School name">
+                      <AdminField id="edit-school-name" label="School name">
                         <Input
                           id="edit-school-name"
                           value={values.schoolName}
                           onChange={(e) => set('schoolName')(e.target.value)}
                           placeholder="e.g. Springfield Elementary"
                         />
-                      </Field>
-                      <Field id="edit-school-year" label="Academic year">
+                      </AdminField>
+                      <AdminField id="edit-school-year" label="Academic year">
                         <Input
                           id="edit-school-year"
                           value={values.schoolYear}
                           onChange={(e) => set('schoolYear')(e.target.value)}
                           placeholder="e.g. 2025–2026"
                         />
-                      </Field>
+                      </AdminField>
                     </div>
-                    <Field
+                    <AdminField
                       id="edit-birth-year"
                       label="Birth year"
                       className="sm:max-w-xs"
@@ -1209,11 +1128,11 @@ export function UserEditForm({
                         onChange={set('birthYear')}
                         options={BIRTH_YEAR_OPTIONS.map(String)}
                       />
-                    </Field>
-                    <Field
+                    </AdminField>
+                    <AdminField
                       id="edit-grade"
                       label="Grade level"
-                      hint={`Grades follow the ${values.countryName || 'default'} system.`}
+                      description={`Grades follow the ${values.countryName || 'default'} system.`}
                     >
                       <Select
                         value={values.gradeLevel}
@@ -1238,19 +1157,19 @@ export function UserEditForm({
                           ))}
                         </SelectContent>
                       </Select>
-                    </Field>
+                    </AdminField>
                   </SectionCard>
-                </Panel>
+                </AdminEditorPanel>
               </TabsContent>
 
               <TabsContent value="learning">
-                <Panel
+                <AdminEditorPanel
                   title="Learning profile"
                   description="Helps tutors tailor sessions to how this student learns."
                 >
                   <div className="space-y-4">
                     <SectionCard>
-                      <Field
+                      <AdminField
                         id="edit-confidence"
                         label="Confidence level"
                         className="sm:max-w-xs"
@@ -1272,7 +1191,7 @@ export function UserEditForm({
                             ))}
                           </SelectContent>
                         </Select>
-                      </Field>
+                      </AdminField>
                     </SectionCard>
                     <OptionsField
                       label="Interests"
@@ -1305,14 +1224,14 @@ export function UserEditForm({
                       onChange={set('communicationStyles')}
                     />
                   </div>
-                </Panel>
+                </AdminEditorPanel>
               </TabsContent>
             </>
           )}
 
           {(kind === 'guardian' || kind === 'child') && (
             <TabsContent value="family">
-              <Panel
+              <AdminEditorPanel
                 title={
                   kind === 'child' ? 'Linked parents and guardians' : 'Linked children'
                 }
@@ -1375,7 +1294,7 @@ export function UserEditForm({
                     </div>
                   )}
                 </SectionCard>
-              </Panel>
+              </AdminEditorPanel>
             </TabsContent>
           )}
 
@@ -1387,7 +1306,7 @@ export function UserEditForm({
                 hidden={activeTab !== 'tutor'}
                 className="data-[state=inactive]:hidden"
               >
-                <Panel
+                <AdminEditorPanel
                   title="Tutor profile"
                   description="Subjects, grades and credentials shown to families. Saved separately."
                 >
@@ -1396,7 +1315,7 @@ export function UserEditForm({
                     educatorProfile={tutor}
                     onSave={saveTutorProfile}
                   />
-                </Panel>
+                </AdminEditorPanel>
               </TabsContent>
               <TabsContent
                 value="availability"
@@ -1404,7 +1323,7 @@ export function UserEditForm({
                 hidden={activeTab !== 'availability'}
                 className="data-[state=inactive]:hidden"
               >
-                <Panel
+                <AdminEditorPanel
                   title="Teaching availability"
                   description="Class types, weekly hours and schedule. Saved separately."
                 >
@@ -1415,7 +1334,7 @@ export function UserEditForm({
                     initialAvailability={tutor.availability?.availability}
                     onSave={saveTutorAvailability}
                   />
-                </Panel>
+                </AdminEditorPanel>
               </TabsContent>
               {tutorRatesEnabled && initialData.profileId ? (
                 <TabsContent
@@ -1423,7 +1342,7 @@ export function UserEditForm({
                   hidden={activeTab !== 'rates'}
                   className="data-[state=inactive]:hidden"
                 >
-                  <Panel
+                  <AdminEditorPanel
                     title="Rates"
                     description="What this tutor is paid per lesson, by subject and by classroom. Saved separately."
                   >
@@ -1431,7 +1350,7 @@ export function UserEditForm({
                       orgId={initialData.orgId}
                       tutorProfileId={initialData.profileId}
                     />
-                  </Panel>
+                  </AdminEditorPanel>
                 </TabsContent>
               ) : null}
             </>
@@ -1444,7 +1363,7 @@ export function UserEditForm({
               hidden={activeTab !== 'staff'}
               className="data-[state=inactive]:hidden"
             >
-              <Panel
+              <AdminEditorPanel
                 title="Staff profile"
                 description="Role, specialties and weekly working hours. Saved separately."
               >
@@ -1453,7 +1372,7 @@ export function UserEditForm({
                   staffProfile={staffProfile}
                   onSave={saveStaffProfile}
                 />
-              </Panel>
+              </AdminEditorPanel>
             </TabsContent>
           )}
 

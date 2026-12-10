@@ -12,23 +12,47 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  Button,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
   Archive,
   ArchiveRestore,
-  Pencil,
   Trash2,
   toast,
+  Badge,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
 } from '@iconicedu/ui-web';
+import { AdminRowActions } from '@iconicedu/web/components/admin/admin-row-actions';
 import { Avatar, AvatarFallback, AvatarImage } from '@iconicedu/ui-web/ui/avatar';
+import { UsersRound } from 'lucide-react';
+import {
+  ParticipantStack,
+  summarizeNames,
+} from '@iconicedu/web/components/admin/admin-row-identity';
 import { getLearningSpaceIcon } from '@iconicedu/ui-web/lib/icons';
+import { cn } from '@iconicedu/ui-web/lib/utils';
+import {
+  ADMIN_TABLE_HEAD_CLASS,
+  ADMIN_TABLE_HEADER_CLASS,
+  ADMIN_TABLE_ROW_CLASS,
+} from '@iconicedu/web/components/admin/admin-table';
 
-import type {
-  AdminChannelRow,
-  ChannelParticipantDetail,
-} from '@iconicedu/web/lib/admin/channels';
+import type { AdminChannelListRow } from '@iconicedu/shared-types';
+import {
+  channelEditHref,
+  type ChannelViewId,
+} from '@iconicedu/web/app/(app)/[orgSlug]/admin/channels/channel-views';
 
 type ChannelsTableProps = {
-  rows: AdminChannelRow[];
+  /** Called after a row is archived, restored or deleted, so the list refetches. */
+  onChanged?: () => void;
+  /** The list view the rows come from; edit links return to it. */
+  view?: ChannelViewId;
+  rows: AdminChannelListRow[];
   orgSlug: string;
 };
 
@@ -38,7 +62,7 @@ function resolveDashboardBasePath(pathname: string | null): string {
   return `/${firstSegment}`;
 }
 
-function getChannelHref(row: AdminChannelRow, dashboardBasePath: string) {
+function getChannelHref(row: AdminChannelListRow, dashboardBasePath: string) {
   const isLearningSpace =
     row.purpose === 'learning-space' || row.primary_entity_kind === 'learning_space';
   return isLearningSpace
@@ -46,7 +70,7 @@ function getChannelHref(row: AdminChannelRow, dashboardBasePath: string) {
     : `${dashboardBasePath}/c/${row.id}`;
 }
 
-function ChannelAvatar({ row }: { row: AdminChannelRow }) {
+function ChannelAvatar({ row }: { row: AdminChannelListRow }) {
   const isLearningSpace =
     row.purpose === 'learning-space' || row.primary_entity_kind === 'learning_space';
   const themeKey = row.ui_theme_key ?? null;
@@ -95,38 +119,87 @@ function ChannelAvatar({ row }: { row: AdminChannelRow }) {
   );
 }
 
-function MemberChip({ participant }: { participant: ChannelParticipantDetail }) {
-  const themeClass = participant.themeKey ? `theme-${participant.themeKey}` : '';
+const GENERIC_DM_TOPICS = new Set(['', 'direct message', 'group message', 'group dm']);
+
+function isLearningSpaceChannel(row: AdminChannelListRow) {
+  return row.purpose === 'learning-space' || row.primary_entity_kind === 'learning_space';
+}
+
+function isConversation(row: AdminChannelListRow) {
+  return row.kind === 'dm' || row.kind === 'group_dm';
+}
+
+function participantNames(row: AdminChannelListRow) {
+  return (row.participantDetails ?? []).map((p) => p.displayName);
+}
+
+/**
+ * What a row is called. Direct and group messages usually carry a generic
+ * topic ("Direct message"), so they are named after the people in them.
+ */
+function namedAfterMembers(row: AdminChannelListRow) {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-2 py-0.5 text-xs text-foreground">
-      <Avatar className={`size-5 shrink-0 ${themeClass}`}>
-        {participant.avatarUrl ? (
-          <AvatarImage src={participant.avatarUrl} alt={participant.displayName} />
-        ) : null}
-        <AvatarFallback className={themeClass ? 'theme-bg theme-fg' : ''}>
-          {(participant.displayName?.[0] ?? '?').toUpperCase()}
-        </AvatarFallback>
-      </Avatar>
-      <span className="max-w-[120px] truncate">{participant.displayName}</span>
-    </span>
+    isConversation(row) &&
+    GENERIC_DM_TOPICS.has((row.topic?.trim() ?? '').toLowerCase()) &&
+    participantNames(row).length > 0
   );
 }
 
-export function ChannelsTable({ rows, orgSlug }: ChannelsTableProps) {
+export function channelTitle(row: AdminChannelListRow): string {
+  const topic = row.topic?.trim() ?? '';
+  if (namedAfterMembers(row)) {
+    return summarizeNames(participantNames(row));
+  }
+  return topic || 'Untitled channel';
+}
+
+export function channelTypeLabel(row: AdminChannelListRow): string {
+  if (row.kind === 'dm') return 'Direct message';
+  if (row.kind === 'group_dm') return 'Group message';
+  return isLearningSpaceChannel(row) ? 'Class channel' : 'Channel';
+}
+
+/** The line under a channel's title: its type, size and, unless the title already names them, its members. */
+function ChannelMeta({ row }: { row: AdminChannelListRow }) {
+  const names = participantNames(row);
+  const titleNamesMembers = namedAfterMembers(row);
+  const count = row.participantCount ?? names.length;
+  return (
+    <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+      <span>
+        {channelTypeLabel(row)}
+        {count > 0 && ` · ${count} ${count === 1 ? 'member' : 'members'}`}
+      </span>
+      {!titleNamesMembers && names.length > 0 && (
+        <span className="inline-flex min-w-0 items-center gap-1">
+          <UsersRound className="size-3.5 shrink-0" aria-hidden />
+          <span className="sr-only">Members:</span>
+          <span className="truncate text-foreground/80">{summarizeNames(names)}</span>
+        </span>
+      )}
+    </div>
+  );
+}
+
+export function ChannelsTable({
+  rows,
+  orgSlug,
+  view = 'all',
+  onChanged,
+}: ChannelsTableProps) {
   const router = useRouter();
   const pathname = usePathname();
   const dashboardBasePath = React.useMemo(
     () => resolveDashboardBasePath(pathname),
     [pathname],
   );
-  const [confirmDeleteRow, setConfirmDeleteRow] = React.useState<AdminChannelRow | null>(
-    null,
-  );
+  const [confirmDeleteRow, setConfirmDeleteRow] =
+    React.useState<AdminChannelListRow | null>(null);
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
   const [archivingId, setArchivingId] = React.useState<string | null>(null);
   const [unarchivingId, setUnarchivingId] = React.useState<string | null>(null);
 
-  const handleDelete = async (row: AdminChannelRow) => {
+  const handleDelete = async (row: AdminChannelListRow) => {
     setDeletingId(row.id);
     try {
       const response = await fetch('/api/admin/channels/delete', {
@@ -140,6 +213,7 @@ export function ChannelsTable({ rows, orgSlug }: ChannelsTableProps) {
         return;
       }
       toast.success('Channel deleted.');
+      onChanged?.();
       router.refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Unable to delete channel.');
@@ -149,7 +223,7 @@ export function ChannelsTable({ rows, orgSlug }: ChannelsTableProps) {
     }
   };
 
-  const handleArchive = async (row: AdminChannelRow) => {
+  const handleArchive = async (row: AdminChannelListRow) => {
     setArchivingId(row.id);
     try {
       const response = await fetch('/api/admin/channels/archive', {
@@ -163,6 +237,7 @@ export function ChannelsTable({ rows, orgSlug }: ChannelsTableProps) {
         return;
       }
       toast.success('Channel archived.');
+      onChanged?.();
       router.refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Unable to archive channel.');
@@ -171,7 +246,7 @@ export function ChannelsTable({ rows, orgSlug }: ChannelsTableProps) {
     }
   };
 
-  const handleUnarchive = async (row: AdminChannelRow) => {
+  const handleUnarchive = async (row: AdminChannelListRow) => {
     setUnarchivingId(row.id);
     try {
       const response = await fetch('/api/admin/channels/unarchive', {
@@ -185,6 +260,7 @@ export function ChannelsTable({ rows, orgSlug }: ChannelsTableProps) {
         return;
       }
       toast.success('Channel restored.');
+      onChanged?.();
       router.refresh();
     } catch (error) {
       toast.error(
@@ -204,90 +280,91 @@ export function ChannelsTable({ rows, orgSlug }: ChannelsTableProps) {
   }
 
   return (
-    <div className="w-full">
-      {rows.map((row) => {
-        return (
-          <div
-            key={row.id}
-            className="flex items-center justify-between gap-4 px-6 py-4 border-b border-border/60 last:border-b-0 hover:bg-muted/30 transition-colors"
-          >
-            {/* Left: avatar + name + chips */}
-            <div className="flex min-w-0 flex-1 items-center gap-4">
-              <ChannelAvatar row={row} />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <Link
-                    href={getChannelHref(row, dashboardBasePath)}
-                    className="text-base font-semibold hover:underline"
-                  >
-                    {row.topic}
-                  </Link>
-                  <span className="inline-flex items-center rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground font-normal capitalize">
-                    {row.purpose ?? row.kind}
-                  </span>
-                </div>
-                {row.participantDetails?.length ? (
-                  <div className="flex flex-wrap gap-1.5 mt-1.5">
-                    {row.participantDetails.map((p) => (
-                      <MemberChip key={p.id} participant={p} />
-                    ))}
+    <>
+      <Table aria-label="Channels">
+        <TableHeader className={ADMIN_TABLE_HEADER_CLASS}>
+          <TableRow>
+            <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pl-6')}>Channel</TableHead>
+            <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'hidden sm:table-cell')}>
+              Type
+            </TableHead>
+            <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'hidden md:table-cell')}>
+              Members
+            </TableHead>
+            <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pr-6 text-right')}>
+              <span className="sr-only">Actions</span>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((row) => (
+            <TableRow key={row.id} className={cn(ADMIN_TABLE_ROW_CLASS, 'align-top')}>
+              <TableCell className="py-3 pl-6">
+                <div className="flex min-w-0 items-center gap-3">
+                  <ChannelAvatar row={row} />
+                  <div className="min-w-0 max-w-md">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <Link
+                        href={getChannelHref(row, dashboardBasePath)}
+                        className="truncate font-medium hover:underline"
+                      >
+                        {channelTitle(row)}
+                      </Link>
+                      {row.status === 'archived' && (
+                        <Badge
+                          variant="outline"
+                          className="shrink-0 font-normal text-muted-foreground"
+                        >
+                          Archived
+                        </Badge>
+                      )}
+                    </div>
+                    <ChannelMeta row={row} />
                   </div>
-                ) : null}
-              </div>
-            </div>
-
-            {/* Right: actions */}
-            <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-8 w-8 p-0"
-                aria-label={`Edit ${row.topic}`}
-                title="Edit channel"
-                onClick={() => router.push(`/${orgSlug}/admin/channels/${row.id}`)}
-              >
-                <Pencil className="size-4" />
-              </Button>
-              {row.status === 'archived' ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 w-8 p-0"
-                  aria-label={`Unarchive ${row.topic}`}
-                  title="Unarchive"
-                  onClick={() => handleUnarchive(row)}
-                  disabled={unarchivingId === row.id}
+                </div>
+              </TableCell>
+              <TableCell className="hidden py-3 text-muted-foreground sm:table-cell">
+                {channelTypeLabel(row)}
+              </TableCell>
+              <TableCell className="hidden py-3 md:table-cell">
+                <ParticipantStack participants={row.participantDetails ?? []} />
+              </TableCell>
+              <TableCell className="py-3 pr-6">
+                <AdminRowActions
+                  name={channelTitle(row)}
+                  editTitle="Edit channel"
+                  onEdit={() => router.push(channelEditHref(orgSlug, row.id, view))}
+                  pending={
+                    archivingId === row.id ||
+                    unarchivingId === row.id ||
+                    deletingId === row.id
+                  }
                 >
-                  <ArchiveRestore className="size-4" />
-                </Button>
-              ) : (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 w-8 p-0"
-                  aria-label={`Archive ${row.topic}`}
-                  title="Archive"
-                  onClick={() => handleArchive(row)}
-                  disabled={archivingId === row.id}
-                >
-                  <Archive className="size-4" />
-                </Button>
-              )}
-              <Button
-                variant="destructive"
-                size="sm"
-                className="h-8 w-8 p-0"
-                aria-label={`Delete ${row.topic}`}
-                title="Delete"
-                onClick={() => setConfirmDeleteRow(row)}
-                disabled={deletingId === row.id}
-              >
-                <Trash2 className="size-4" />
-              </Button>
-            </div>
-          </div>
-        );
-      })}
+                  {row.status === 'archived' ? (
+                    <DropdownMenuItem onSelect={() => handleUnarchive(row)}>
+                      <ArchiveRestore className="size-4" />
+                      Unarchive
+                    </DropdownMenuItem>
+                  ) : (
+                    <DropdownMenuItem onSelect={() => handleArchive(row)}>
+                      <Archive className="size-4" />
+                      Archive
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onSelect={() => setConfirmDeleteRow(row)}
+                  >
+                    <Trash2 className="size-4" />
+                    Delete
+                  </DropdownMenuItem>
+                </AdminRowActions>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
 
       <AlertDialog
         open={Boolean(confirmDeleteRow)}
@@ -315,6 +392,6 @@ export function ChannelsTable({ rows, orgSlug }: ChannelsTableProps) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </>
   );
 }

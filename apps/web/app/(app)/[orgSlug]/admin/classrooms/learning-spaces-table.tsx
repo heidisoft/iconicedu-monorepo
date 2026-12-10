@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Clock3 } from 'lucide-react';
+import { Clock3, GraduationCap, UsersRound } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,44 +13,101 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  Button,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
   Archive,
   ArchiveRestore,
-  Pencil,
   Trash2,
   toast,
+  Badge,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
 } from '@iconicedu/ui-web';
-import { Avatar, AvatarFallback, AvatarImage } from '@iconicedu/ui-web/ui/avatar';
+import { AdminRowActions } from '@iconicedu/web/components/admin/admin-row-actions';
+import {
+  ParticipantStack,
+  summarizeNames,
+} from '@iconicedu/web/components/admin/admin-row-identity';
 import { ThemedIconBadge } from '@iconicedu/ui-web/components/shared/themed-icon';
 import { getLearningSpaceIcon } from '@iconicedu/ui-web/lib/icons';
+import { cn } from '@iconicedu/ui-web/lib/utils';
+import {
+  ADMIN_TABLE_HEAD_CLASS,
+  ADMIN_TABLE_HEADER_CLASS,
+  ADMIN_TABLE_ROW_CLASS,
+} from '@iconicedu/web/components/admin/admin-table';
 
 import type { AdminLearningSpaceRow } from '@iconicedu/web/lib/admin/learning-spaces';
+import {
+  classroomEditHref,
+  type ClassroomViewId,
+} from '@iconicedu/web/app/(app)/[orgSlug]/admin/classrooms/classroom-views';
 
 const SCHEDULE_COLLAPSED_LIMIT = 2;
 
 type LearningSpacesTableProps = {
+  /** Called after a row is archived, restored or deleted, so the list refetches. */
+  onChanged?: () => void;
+  /** The list view the rows come from; edit links return to it. */
+  view?: ClassroomViewId;
   rows: AdminLearningSpaceRow[];
   orgSlug: string;
 };
 
-function MemberChip({
-  participant,
-}: {
-  participant: AdminLearningSpaceRow['participantDetails'][number];
-}) {
-  const themeClass = participant.themeKey ? `theme-${participant.themeKey}` : '';
+const STATUS_BADGES: Record<string, { label: string; className: string }> = {
+  paused: { label: 'Paused', className: 'border-warning/30 bg-warning/10 text-warning' },
+  archived: { label: 'Archived', className: 'text-muted-foreground' },
+};
+
+const KIND_LABELS: Record<string, string> = {
+  one_on_one: '1:1',
+  small_group: 'Small group',
+  large_class: 'Large class',
+};
+
+type Participant = AdminLearningSpaceRow['participantDetails'][number];
+
+function namesOf(participants: Participant[], kinds: string[]) {
+  return participants.filter((p) => kinds.includes(p.kind)).map((p) => p.displayName);
+}
+
+/**
+ * The line under a classroom's title that tells look-alike classrooms apart:
+ * subject and size, then who learns (students, or parents when no student is
+ * listed) and who teaches.
+ */
+function ClassroomMeta({ row }: { row: AdminLearningSpaceRow }) {
+  const learners = namesOf(row.participantDetails, ['child']);
+  const shownLearners = learners.length
+    ? learners
+    : namesOf(row.participantDetails, ['guardian']);
+  const tutors = namesOf(row.participantDetails, ['educator']);
+  const facts = [row.subject, KIND_LABELS[row.kind]].filter(Boolean).join(' · ');
+
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-2 py-0.5 text-xs text-foreground">
-      <Avatar className={`size-5 shrink-0 ${themeClass}`}>
-        {participant.avatarUrl ? (
-          <AvatarImage src={participant.avatarUrl} alt={participant.displayName} />
-        ) : null}
-        <AvatarFallback className={themeClass ? 'theme-bg theme-fg' : ''}>
-          {(participant.displayName?.[0] ?? '?').toUpperCase()}
-        </AvatarFallback>
-      </Avatar>
-      <span className="max-w-[120px] truncate">{participant.displayName}</span>
-    </span>
+    <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+      {facts && <span className="truncate">{facts}</span>}
+      {shownLearners.length > 0 && (
+        <span className="inline-flex min-w-0 items-center gap-1">
+          <UsersRound className="size-3.5 shrink-0" aria-hidden />
+          <span className="sr-only">{learners.length ? 'Students:' : 'Parents:'}</span>
+          <span className="truncate text-foreground/80">
+            {summarizeNames(shownLearners)}
+          </span>
+        </span>
+      )}
+      {tutors.length > 0 && (
+        <span className="inline-flex min-w-0 items-center gap-1">
+          <GraduationCap className="size-3.5 shrink-0" aria-hidden />
+          <span className="sr-only">Tutors:</span>
+          <span className="truncate">{summarizeNames(tutors)}</span>
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -63,8 +120,8 @@ function ScheduleChip({ summary }: { summary: string }) {
   const time = parts.length > 1 ? parts[parts.length - 1] : null;
 
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-2.5 py-0.5 text-xs text-foreground">
-      <Clock3 className="size-3 shrink-0 text-muted-foreground" />
+    <span className="inline-flex items-center gap-1.5 text-sm">
+      <Clock3 className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
       <span>{label}</span>
       {time && <span className="text-muted-foreground">· {time}</span>}
     </span>
@@ -84,7 +141,7 @@ function ScheduleList({ row }: { row: AdminLearningSpaceRow }) {
   const overflow = row.scheduleItems.length - SCHEDULE_COLLAPSED_LIMIT;
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div className="flex flex-col items-start gap-1">
       {visible.map((item, i) => (
         <ScheduleChip key={i} summary={item.summary} />
       ))}
@@ -110,7 +167,12 @@ function ScheduleList({ row }: { row: AdminLearningSpaceRow }) {
   );
 }
 
-export function LearningSpacesTable({ rows, orgSlug }: LearningSpacesTableProps) {
+export function LearningSpacesTable({
+  rows,
+  orgSlug,
+  view = 'all',
+  onChanged,
+}: LearningSpacesTableProps) {
   const router = useRouter();
   const pathname = usePathname();
   const dashboardBasePath = React.useMemo(() => {
@@ -139,6 +201,7 @@ export function LearningSpacesTable({ rows, orgSlug }: LearningSpacesTableProps)
         return;
       }
       toast.success('Classroom deleted. It can be restored for 30 days.');
+      onChanged?.();
       router.refresh();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Unable to delete classroom.');
@@ -162,6 +225,7 @@ export function LearningSpacesTable({ rows, orgSlug }: LearningSpacesTableProps)
         return;
       }
       toast.success('Classroom archived.');
+      onChanged?.();
       router.refresh();
     } catch (error) {
       toast.error(
@@ -186,6 +250,7 @@ export function LearningSpacesTable({ rows, orgSlug }: LearningSpacesTableProps)
         return;
       }
       toast.success('Classroom restored.');
+      onChanged?.();
       router.refresh();
     } catch (error) {
       toast.error(
@@ -205,110 +270,107 @@ export function LearningSpacesTable({ rows, orgSlug }: LearningSpacesTableProps)
   }
 
   return (
-    <div className="w-full">
-      {rows.map((row) => {
-        const TitleIcon = getLearningSpaceIcon(row.icon_key);
-        return (
-          <div
-            key={row.id}
-            className="flex items-start justify-between gap-4 px-6 py-4 border-b border-border/60 last:border-b-0 hover:bg-muted/30 transition-colors"
-          >
-            {/* Left: icon + title + schedules + participants */}
-            <div className="flex min-w-0 flex-1 items-start gap-3">
-              <div className="shrink-0">
-                <ThemedIconBadge
-                  icon={TitleIcon}
-                  themeKey={row.themeKey ?? null}
-                  size="md"
-                />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  {row.primaryChannelId ? (
-                    <Link
-                      href={`${dashboardBasePath}/s/${row.primaryChannelId}`}
-                      className="text-base font-semibold leading-tight hover:underline"
-                    >
-                      {row.title}
-                    </Link>
-                  ) : (
-                    <span className="text-base font-semibold leading-tight">
-                      {row.title}
-                    </span>
-                  )}
-                  {row.subject && (
-                    <span className="inline-flex items-center rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground font-normal">
-                      {row.subject}
-                    </span>
-                  )}
-                </div>
-
-                <div className="mt-1.5">
-                  <ScheduleList row={row} />
-                </div>
-
-                {row.participantDetails.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 mt-1.5">
-                    {row.participantDetails.map((p) => (
-                      <MemberChip key={p.id} participant={p} />
-                    ))}
+    <>
+      <Table aria-label="Classrooms">
+        <TableHeader className={ADMIN_TABLE_HEADER_CLASS}>
+          <TableRow>
+            <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pl-6')}>
+              Classroom
+            </TableHead>
+            <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'hidden md:table-cell')}>
+              Schedule
+            </TableHead>
+            <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'hidden sm:table-cell')}>
+              Members
+            </TableHead>
+            <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pr-6 text-right')}>
+              <span className="sr-only">Actions</span>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((row) => {
+            const TitleIcon = getLearningSpaceIcon(row.icon_key);
+            return (
+              <TableRow key={row.id} className={cn(ADMIN_TABLE_ROW_CLASS, 'align-top')}>
+                <TableCell className="py-3 pl-6">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <ThemedIconBadge
+                      icon={TitleIcon}
+                      themeKey={row.themeKey ?? null}
+                      size="md"
+                    />
+                    <div className="min-w-0 max-w-md">
+                      <div className="flex min-w-0 items-center gap-2">
+                        {row.primaryChannelId ? (
+                          <Link
+                            href={`${dashboardBasePath}/s/${row.primaryChannelId}`}
+                            className="truncate font-medium hover:underline"
+                          >
+                            {row.title}
+                          </Link>
+                        ) : (
+                          <span className="truncate font-medium">{row.title}</span>
+                        )}
+                        {STATUS_BADGES[row.status] && (
+                          <Badge
+                            variant="outline"
+                            className={cn(
+                              'shrink-0 font-normal',
+                              STATUS_BADGES[row.status].className,
+                            )}
+                          >
+                            {STATUS_BADGES[row.status].label}
+                          </Badge>
+                        )}
+                      </div>
+                      <ClassroomMeta row={row} />
+                    </div>
                   </div>
-                )}
-              </div>
-            </div>
-
-            {/* Right: actions */}
-            <div className="flex shrink-0 flex-wrap justify-end gap-1.5 pt-0.5">
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-8 w-8 p-0"
-                aria-label={`Edit ${row.title}`}
-                title="Edit classroom"
-                onClick={() => router.push(`/${orgSlug}/admin/classrooms/${row.id}`)}
-              >
-                <Pencil className="size-4" />
-              </Button>
-              {row.status === 'archived' ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 w-8 p-0"
-                  aria-label={`Unarchive ${row.title}`}
-                  title="Unarchive"
-                  onClick={() => handleUnarchive(row)}
-                  disabled={unarchivingId === row.id}
-                >
-                  <ArchiveRestore className="size-4" />
-                </Button>
-              ) : (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 w-8 p-0"
-                  aria-label={`Archive ${row.title}`}
-                  title="Archive"
-                  onClick={() => handleArchive(row)}
-                  disabled={archivingId === row.id}
-                >
-                  <Archive className="size-4" />
-                </Button>
-              )}
-              <Button
-                variant="destructive"
-                size="sm"
-                className="h-8 w-8 p-0"
-                aria-label={`Delete ${row.title}`}
-                title="Delete"
-                onClick={() => setConfirmDeleteRow(row)}
-                disabled={deletingId === row.id}
-              >
-                <Trash2 className="size-4" />
-              </Button>
-            </div>
-          </div>
-        );
-      })}
+                </TableCell>
+                <TableCell className="hidden py-3 md:table-cell">
+                  <ScheduleList row={row} />
+                </TableCell>
+                <TableCell className="hidden py-3 sm:table-cell">
+                  <ParticipantStack participants={row.participantDetails} />
+                </TableCell>
+                <TableCell className="py-3 pr-6">
+                  <AdminRowActions
+                    name={row.title}
+                    editTitle="Edit classroom"
+                    onEdit={() => router.push(classroomEditHref(orgSlug, row.id, view))}
+                    pending={
+                      archivingId === row.id ||
+                      unarchivingId === row.id ||
+                      deletingId === row.id
+                    }
+                  >
+                    {row.status === 'archived' ? (
+                      <DropdownMenuItem onSelect={() => handleUnarchive(row)}>
+                        <ArchiveRestore className="size-4" />
+                        Unarchive
+                      </DropdownMenuItem>
+                    ) : (
+                      <DropdownMenuItem onSelect={() => handleArchive(row)}>
+                        <Archive className="size-4" />
+                        Archive
+                      </DropdownMenuItem>
+                    )}
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      variant="destructive"
+                      onSelect={() => setConfirmDeleteRow(row)}
+                    >
+                      <Trash2 className="size-4" />
+                      Delete
+                    </DropdownMenuItem>
+                  </AdminRowActions>
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
 
       <AlertDialog
         open={Boolean(confirmDeleteRow)}
@@ -339,6 +401,6 @@ export function LearningSpacesTable({ rows, orgSlug }: LearningSpacesTableProps)
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </>
   );
 }

@@ -1,0 +1,365 @@
+'use client';
+
+import { createContext, useContext, type ReactNode } from 'react';
+import {
+  AlarmClock,
+  BellRing,
+  BookOpen,
+  CalendarCheck,
+  CircleCheck,
+  ClipboardList,
+  CreditCard,
+  History,
+  House,
+  Landmark,
+  LayoutDashboard,
+  Library,
+  ListTree,
+  Rss,
+  Send,
+  Settings,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  Wrench,
+} from 'lucide-react';
+import type { OrgPermissionKey } from '@iconicedu/shared-types';
+import { adminPermissionCheck } from '@iconicedu/web/lib/admin/admin-permissions';
+import { BILLING_OPERATION_GROUPS } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/billing-sections';
+import {
+  CLASSROOM_LIST_VIEW_IDS,
+  CLASSROOM_STATUS_VIEW_IDS,
+  CLASSROOM_VIEWS,
+  type ClassroomViewId,
+} from '@iconicedu/web/app/(app)/[orgSlug]/admin/classrooms/classroom-views';
+import {
+  CHANNEL_LIST_VIEW_IDS,
+  CHANNEL_PURPOSE_VIEW_IDS,
+  CHANNEL_STATUS_VIEW_IDS,
+  CHANNEL_TYPE_VIEW_IDS,
+  CHANNEL_VIEWS,
+  type ChannelViewId,
+} from '@iconicedu/web/app/(app)/[orgSlug]/admin/channels/channel-views';
+import { listViewHref } from './admin-list-views';
+import {
+  PEOPLE_VIEW_IDS,
+  STATUS_VIEW_IDS,
+  USER_VIEWS,
+  type UserViewId,
+} from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/user-views';
+import { BILLING_SECTIONS } from '@iconicedu/web/app/(app)/[orgSlug]/admin/settings/payments/payment-settings-sections';
+import {
+  AdminSideMenu,
+  type AdminSideMenuGroup,
+  type AdminSideMenuItem,
+} from './admin-side-menu';
+
+/** What the org layout already knows about the admin menu: its base path and flags. */
+export type AdminMenuOptions = {
+  /** `/${orgSlug}` */
+  basePath: string;
+  payments: boolean;
+  /** Tutoring billing: its settings and billing operations (payments and booking on). */
+  billingOperations: boolean;
+  /** The caller's admin permissions; null or omitted shows every page (the API decides). */
+  permissions?: readonly OrgPermissionKey[] | null;
+};
+
+const AdminMenuContext = createContext<AdminMenuOptions | null>(null);
+
+export function AdminMenuProvider({
+  value,
+  children,
+}: {
+  value: AdminMenuOptions;
+  children: ReactNode;
+}) {
+  return <AdminMenuContext.Provider value={value}>{children}</AdminMenuContext.Provider>;
+}
+
+export type AdminArea =
+  | 'settings'
+  | 'billing'
+  | 'assessments'
+  | 'activity'
+  | 'users'
+  | 'classrooms'
+  | 'channels';
+
+const AREA_LABELS: Record<AdminArea, string> = {
+  settings: 'Settings',
+  billing: 'Billing operations',
+  assessments: 'Assessments',
+  activity: 'Job activity',
+  users: 'Users',
+  classrooms: 'Classrooms',
+  channels: 'Channels',
+};
+
+/** Links to one path's `?section=` values; the first is the path itself. */
+function sectionItems(
+  path: string,
+  sections: readonly Omit<AdminSideMenuItem, 'href'>[],
+  { firstIsDefault = true } = {},
+): AdminSideMenuItem[] {
+  return sections.map((section, index) => ({
+    ...section,
+    href: index === 0 && firstIsDefault ? path : `${path}?section=${section.id}`,
+  }));
+}
+
+/** Each admin area's menu; pages outside an area's menu show a back link instead. */
+export function buildAdminAreaGroups(
+  area: AdminArea,
+  options: AdminMenuOptions,
+): AdminSideMenuGroup[] {
+  const admin = `${options.basePath}/admin`;
+  switch (area) {
+    case 'settings': {
+      const payments = `${admin}/settings/payments`;
+      const can = adminPermissionCheck(options.permissions);
+      const organization: AdminSideMenuItem[] = [
+        ...(can('settings.manage')
+          ? [
+              {
+                id: 'general',
+                label: 'General',
+                href: `${admin}/settings/general`,
+                icon: Settings,
+              },
+              {
+                id: 'subjects',
+                label: 'Subjects',
+                href: `${admin}/settings/subjects`,
+                icon: BookOpen,
+              },
+            ]
+          : []),
+        ...(can('roles.manage')
+          ? [
+              {
+                id: 'roles',
+                label: 'Roles & permissions',
+                href: `${admin}/settings/roles`,
+                icon: ShieldCheck,
+              },
+            ]
+          : []),
+      ];
+      const groups: AdminSideMenuGroup[] = [
+        { label: 'Organization', items: organization },
+        ...(options.payments && can('billing.manage')
+          ? [
+              {
+                label: 'Payments',
+                items: [
+                  ...sectionItems(payments, [
+                    { id: 'methods', label: 'Payment methods', icon: CreditCard },
+                    ...(options.billingOperations ? BILLING_SECTIONS : []),
+                    { id: 'audit', label: 'Audit log', icon: History },
+                  ]),
+                  ...(options.billingOperations
+                    ? [
+                        {
+                          id: 'billing-operations',
+                          label: 'Billing operations',
+                          href: `${admin}/billing`,
+                          icon: Landmark,
+                        },
+                      ]
+                    : []),
+                ],
+              },
+            ]
+          : []),
+        ...(can('settings.manage')
+          ? [
+              {
+                label: 'System',
+                items: [
+                  {
+                    id: 'activity-controls',
+                    label: 'Activity controls',
+                    href: `${admin}/settings/activity`,
+                    icon: SlidersHorizontal,
+                  },
+                  { id: 'tools', label: 'Tools', href: `${admin}/tools`, icon: Wrench },
+                ],
+              },
+            ]
+          : []),
+      ];
+      return groups.filter((group) => group.items.length > 0);
+    }
+    case 'billing':
+      return BILLING_OPERATION_GROUPS.map(({ label, sections }, groupIndex) => ({
+        label,
+        items: sectionItems(`${admin}/billing`, sections, {
+          firstIsDefault: groupIndex === 0,
+        }),
+      }));
+    case 'assessments':
+      return [
+        {
+          label: 'Assessments',
+          items: [
+            {
+              id: 'overview',
+              label: 'Overview',
+              href: `${admin}/assessments`,
+              icon: LayoutDashboard,
+            },
+            {
+              id: 'curriculum',
+              label: 'Curriculum',
+              href: `${admin}/assessments/curriculum`,
+              icon: ListTree,
+            },
+            {
+              id: 'items',
+              label: 'Item Bank',
+              href: `${admin}/assessments/items`,
+              icon: Library,
+            },
+            {
+              id: 'tests',
+              label: 'Tests',
+              href: `${admin}/assessments/tests`,
+              icon: ClipboardList,
+            },
+            {
+              id: 'deliveries',
+              label: 'Deliveries',
+              href: `${admin}/assessments/deliveries`,
+              icon: Send,
+            },
+          ],
+        },
+      ];
+    case 'activity': {
+      const job = (id: string, label: string, icon: AdminSideMenuItem['icon']) => ({
+        id,
+        label,
+        href: `${admin}/activity/${id}`,
+        icon,
+      });
+      return [
+        {
+          label: 'Jobs',
+          items: [
+            {
+              id: 'overview',
+              label: 'Overview',
+              href: `${admin}/activity`,
+              icon: LayoutDashboard,
+            },
+          ],
+        },
+        {
+          label: 'Activity feed',
+          items: [
+            job('activity-generate', 'Activity generate', Sparkles),
+            job('activity-project', 'Activity project', Rss),
+          ],
+        },
+        {
+          label: 'Notifications',
+          items: [
+            job('notification-prepare', 'Notification prepare', BellRing),
+            job('notification-deliver', 'Notification deliver', Send),
+          ],
+        },
+        {
+          label: 'Sessions',
+          items: [
+            job('reminder-reconcile', 'Schedule reconciliation', CalendarCheck),
+            job('session-reminder', 'Session reminders', AlarmClock),
+            job('session-completion-check', 'Session completion checks', CircleCheck),
+          ],
+        },
+      ];
+    }
+    case 'users': {
+      const view = (id: UserViewId): AdminSideMenuItem => ({
+        id,
+        label: USER_VIEWS[id].label,
+        href: id === 'all' ? `${admin}/users` : `${admin}/users?view=${id}`,
+        icon: USER_VIEWS[id].icon,
+      });
+      return [
+        { label: 'People', items: PEOPLE_VIEW_IDS.map(view) },
+        { label: 'Status', items: STATUS_VIEW_IDS.map(view) },
+        {
+          label: 'Families',
+          items: [
+            {
+              id: 'families',
+              label: 'Manage families',
+              href: `${admin}/users/families`,
+              icon: House,
+            },
+          ],
+        },
+      ];
+    }
+    case 'classrooms': {
+      const view = (id: ClassroomViewId): AdminSideMenuItem => ({
+        id,
+        label: CLASSROOM_VIEWS[id].label,
+        href: listViewHref(`${admin}/classrooms`, id),
+        icon: CLASSROOM_VIEWS[id].icon,
+      });
+      return [
+        { label: 'Classrooms', items: CLASSROOM_LIST_VIEW_IDS.map(view) },
+        { label: 'Status', items: CLASSROOM_STATUS_VIEW_IDS.map(view) },
+        {
+          label: 'Sessions',
+          items: [
+            {
+              id: 'sessions',
+              label: 'Completed sessions',
+              href: `${admin}/attendance/sessions`,
+              icon: CalendarCheck,
+            },
+          ],
+        },
+      ];
+    }
+    case 'channels': {
+      const view = (id: ChannelViewId): AdminSideMenuItem => ({
+        id,
+        label: CHANNEL_VIEWS[id].label,
+        href: listViewHref(`${admin}/channels`, id),
+        icon: CHANNEL_VIEWS[id].icon,
+      });
+      return [
+        { label: 'Conversations', items: CHANNEL_LIST_VIEW_IDS.map(view) },
+        { label: 'Type', items: CHANNEL_TYPE_VIEW_IDS.map(view) },
+        { label: 'Purpose', items: CHANNEL_PURPOSE_VIEW_IDS.map(view) },
+        { label: 'Status', items: CHANNEL_STATUS_VIEW_IDS.map(view) },
+      ];
+    }
+  }
+}
+
+/**
+ * An admin area's grouped side menu, for `AdminPageShell`'s `menu`. Pages whose
+ * sections share a path pass `activeId`; otherwise the URL picks the current link.
+ */
+export function AdminAreaMenu({
+  area,
+  activeId,
+}: {
+  area: AdminArea;
+  activeId?: string;
+}) {
+  const options = useContext(AdminMenuContext);
+  if (!options) return null;
+  return (
+    <AdminSideMenu
+      label={AREA_LABELS[area]}
+      groups={buildAdminAreaGroups(area, options)}
+      activeId={activeId}
+    />
+  );
+}

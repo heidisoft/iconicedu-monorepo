@@ -9,6 +9,7 @@ import {
 import { requireAdminOrgContext } from '@iconicedu/web/lib/admin/require-admin-org-context';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
+import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 
 export const metadata: Metadata = {
   title: 'Admin · Organization Settings',
@@ -34,7 +35,10 @@ export default async function AdminGeneralSettingsPage({
   }
 
   return (
-    <AdminPageShell title="Organization Settings">
+    <AdminPageShell
+      title="Organization Settings"
+      menu={<AdminAreaMenu area="settings" />}
+    >
       <AdminPageHeading
         title="Organization Settings"
         description="Settings that apply across this organization."

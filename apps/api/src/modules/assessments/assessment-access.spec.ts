@@ -66,9 +66,17 @@ beforeEach(() => {
       account('acc-staff', 'auth-staff'),
       account('acc-owner', 'auth-owner', { primary_role: 'owner' }),
       account('acc-stranger', 'auth-stranger'),
+      account('acc-builtin-staff', 'auth-builtin-staff'),
     ],
+    // `acc-staff` manages assessments as an admin; built-in staff may not.
     user_roles: [
-      { account_id: 'acc-staff', org_id: ORG, role_key: 'staff', deleted_at: undefined },
+      { account_id: 'acc-staff', org_id: ORG, role_key: 'admin', deleted_at: undefined },
+      {
+        account_id: 'acc-builtin-staff',
+        org_id: ORG,
+        role_key: 'staff',
+        deleted_at: undefined,
+      },
     ],
     profiles: [
       { id: 'prof-learner', account_id: 'acc-learner', org_id: ORG, created_at: 1 },
@@ -101,7 +109,7 @@ describe('requireAssessmentOrgManager', () => {
   it('matches the caller by auth_user_id and returns the real account id', async () => {
     await expect(requireAssessmentOrgManager('auth-staff', ORG)).resolves.toMatchObject({
       accountId: 'acc-staff',
-      role: 'staff',
+      role: 'admin',
     });
     expect(queries[0]).toMatchObject({
       table: 'accounts',
@@ -130,6 +138,16 @@ describe('requireAssessmentOrgManager', () => {
     await expect(requireAssessmentOrgManager('acc-owner', ORG)).rejects.toBeInstanceOf(
       ForbiddenException,
     );
+  });
+
+  it('needs the assessments permission, which built-in staff lack', async () => {
+    // Built-in staff run the day-to-day areas only; owners keep everything.
+    await expect(
+      requireAssessmentOrgManager('auth-builtin-staff', ORG),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(requireAssessmentOrgManager('auth-owner', ORG)).resolves.toMatchObject({
+      role: 'owner',
+    });
   });
 
   it('ignores soft-deleted roles', async () => {

@@ -3,7 +3,13 @@
 import { useAdminListState } from '@iconicedu/web/components/admin/use-admin-list-state';
 
 import * as React from 'react';
-import { Button, Loader2 } from '@iconicedu/ui-web';
+import { Button } from '@iconicedu/ui-web';
+import { cn } from '@iconicedu/ui-web/lib/utils';
+import {
+  ADMIN_LIST_REFRESHING_CLASS,
+  AdminLoadingBar,
+  AdminRowsSkeleton,
+} from '@iconicedu/web/components/admin/admin-skeletons';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { AdminFilterBar } from '@iconicedu/web/components/admin/admin-filter-bar';
 import { AdminPageHeading } from '@iconicedu/web/components/admin/admin-page-layout';
@@ -79,44 +85,44 @@ export function FamiliesDashboard({ orgSlug }: FamiliesDashboardProps) {
         description="View and manage family groups, guardians, and their children."
       />
 
-      <AdminFilterBar
-        layout="toolbar"
-        search={search}
-        onSearchChange={setSearch}
-        filterGroups={[
-          {
-            label: 'Invites',
-            value: invitesFilter,
-            options: [
-              { value: 'all', label: 'All' },
-              { value: 'with-invites', label: 'Pending' },
-              { value: 'without-invites', label: 'None' },
-            ],
-            onChange: setInvitesFilter,
-          },
-        ]}
-      />
-
       <div className="rounded-xl border bg-card overflow-hidden">
         <div className="relative">
-          {loading && (
-            <div className="absolute inset-0 rounded-xl bg-card/90 flex items-center justify-center z-10">
-              <Loader2 className="size-5 animate-spin text-muted-foreground" />
-            </div>
-          )}
-          <div className="flex items-center justify-between px-6 py-4 border-b bg-muted/30">
-            <h2 className="text-sm font-semibold">Families ({total})</h2>
+          {loading && <AdminLoadingBar label="Loading families" />}
+          <div className="flex flex-col gap-3 border-b bg-muted/30 px-6 py-4 lg:flex-row lg:items-center lg:justify-between">
+            <h2 className="shrink-0 text-sm font-semibold">Families ({total})</h2>
+            <AdminFilterBar
+              embedded
+              layout="toolbar"
+              search={search}
+              onSearchChange={setSearch}
+              filterGroups={[
+                {
+                  label: 'Invites',
+                  value: invitesFilter,
+                  options: [
+                    { value: 'all', label: 'All' },
+                    { value: 'with-invites', label: 'Pending' },
+                    { value: 'without-invites', label: 'None' },
+                  ],
+                  onChange: setInvitesFilter,
+                },
+              ]}
+            />
           </div>
           {fetchError ? (
             <p className="px-6 py-10 text-center text-sm text-destructive">
               {fetchError}
             </p>
+          ) : loading && rows.length === 0 ? (
+            <AdminRowsSkeleton columns={5} />
           ) : !loading && rows.length === 0 ? (
             <p className="px-6 py-10 text-center text-sm text-muted-foreground">
               No families found.
             </p>
           ) : (
-            <FamiliesTable rows={rows} />
+            <div className={cn(loading && ADMIN_LIST_REFRESHING_CLASS)}>
+              <FamiliesTable rows={rows} />
+            </div>
           )}
         </div>
         {total > 0 && (

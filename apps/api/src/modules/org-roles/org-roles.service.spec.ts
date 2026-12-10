@@ -1,0 +1,208 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
+import { OrgRolesService } from './org-roles.service';
+import { createFakeSupabase, type FakeTables } from './org-roles.fake-supabase';
+import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
+
+jest.mock('@iconicedu/api/lib/supabase/service', () => ({
+  createSupabaseServiceClient: jest.fn(),
+}));
+
+const ORG = 'org-1';
+let tables: FakeTables;
+const service = new OrgRolesService();
+
+function member(id: string, ...roles: string[]) {
+  tables.accounts!.push({
+    id,
+    auth_user_id: `auth-${id}`,
+    org_id: ORG,
+    email: `${id}@example.test`,
+    deleted_at: null,
+  });
+  tables.profiles!.push({
+    account_id: id,
+    org_id: ORG,
+    kind: roles[0] ?? 'guardian',
+    display_name: id,
+    created_at: '2026-01-01',
+  });
+  roles.forEach((role_key) =>
+    tables.user_roles!.push({ org_id: ORG, account_id: id, role_key, deleted_at: null }),
+  );
+}
+
+const activeRoles = (id: string) =>
+  tables
+    .user_roles!.filter((row) => row.account_id === id && row.deleted_at == null)
+    .map((row) => row.role_key);
+
+beforeEach(() => {
+  tables = {
+    accounts: [],
+    profiles: [],
+    user_roles: [],
+    orgs: [{ id: ORG, primary_owner_account_id: 'primary' }],
+    org_member_custom_roles: [],
+    org_custom_roles: [],
+    org_billing_staff: [],
+  };
+  jest
+    .mocked(createSupabaseServiceClient)
+    .mockImplementation(() => createFakeSupabase(tables) as never);
+  member('primary', 'owner');
+  member('owner', 'owner');
+  member('admin', 'admin');
+  member('staff', 'staff');
+  member('parent', 'guardian');
+});
+
+describe('OrgRolesService role assignment', () => {
+  it('keeps built-in staff out of role management', async () => {
+    await expect(service.overview('auth-staff', ORG)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    await expect(
+      service.assignRole('auth-staff', ORG, 'staff', 'owner'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('lets admins manage staff and member roles but not admins or owners', async () => {
+    await service.assignRole('auth-admin', ORG, 'parent', 'staff');
+    expect(activeRoles('parent')).toContain('staff');
+    await expect(
+      service.assignRole('auth-admin', ORG, 'parent', 'admin'),
+    ).rejects.toThrow('Only owners can add or remove admins.');
+    await expect(
+      service.assignRole('auth-admin', ORG, 'admin', 'owner'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.removeRole('auth-admin', ORG, 'owner', 'owner'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('stops admins changing an owner, even their member roles', async () => {
+    tables.user_roles!.push({
+      org_id: ORG,
+      account_id: 'owner',
+      role_key: 'educator',
+      deleted_at: null,
+    });
+    await expect(
+      service.removeRole('auth-admin', ORG, 'owner', 'educator'),
+    ).rejects.toThrow("You cannot change an owner's roles.");
+  });
+
+  it('lets owners make admins, and only the primary owner make owners', async () => {
+    await service.assignRole('auth-owner', ORG, 'staff', 'admin');
+    expect(activeRoles('staff')).toContain('admin');
+    await expect(service.assignRole('auth-owner', ORG, 'admin', 'owner')).rejects.toThrow(
+      'Only the primary owner can add or remove owners.',
+    );
+    await service.assignRole('auth-primary', ORG, 'admin', 'owner');
+    expect(activeRoles('admin')).toContain('owner');
+  });
+
+  it('never removes the primary owner or the last owner', async () => {
+    await expect(
+      service.removeRole('auth-primary', ORG, 'primary', 'owner'),
+    ).rejects.toThrow('Transfer primary ownership before removing this owner.');
+    await service.removeRole('auth-primary', ORG, 'owner', 'owner');
+    expect(activeRoles('owner')).not.toContain('owner');
+
+    tables.orgs![0]!.primary_owner_account_id = null;
+    await expect(
+      service.removeRole('auth-primary', ORG, 'primary', 'owner'),
+    ).rejects.toThrow('An organization needs at least one owner.');
+  });
+
+  it('clears the custom role when the staff role goes', async () => {
+    tables.org_custom_roles!.push({ id: 'role-1', org_id: ORG, name: 'Coordinator' });
+    tables.org_member_custom_roles!.push({
+      org_id: ORG,
+      account_id: 'staff',
+      custom_role_id: 'role-1',
+    });
+    await service.removeRole('auth-admin', ORG, 'staff', 'staff');
+    expect(activeRoles('staff')).toEqual([]);
+    expect(tables.org_member_custom_roles).toEqual([]);
+  });
+
+  it('refuses unknown members', async () => {
+    await expect(
+      service.assignRole('auth-admin', ORG, 'nobody', 'staff'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('OrgRolesService custom roles', () => {
+  it('keeps only switches a custom role may hold and refuses duplicate names', async () => {
+    const role = await service.createCustomRole('auth-admin', ORG, {
+      name: ' Coordinator ',
+      permissions: ['assessments.manage', 'billing.manage', 'roles.manage'] as never,
+    });
+    expect(role).toMatchObject({
+      name: 'Coordinator',
+      permissions: ['assessments.manage'],
+    });
+    await expect(
+      service.createCustomRole('auth-admin', ORG, {
+        name: 'coordinator',
+        permissions: [],
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('gives custom roles to staff only', async () => {
+    const role = await service.createCustomRole('auth-admin', ORG, {
+      name: 'Finance',
+      permissions: ['activity.view'],
+    });
+    await expect(
+      service.setMemberCustomRole('auth-admin', ORG, 'parent', role.id),
+    ).rejects.toThrow('Custom roles are for staff members.');
+    await service.setMemberCustomRole('auth-admin', ORG, 'staff', role.id);
+    expect(tables.org_member_custom_roles).toEqual([
+      expect.objectContaining({ account_id: 'staff', custom_role_id: role.id }),
+    ]);
+    const overview = await service.overview('auth-admin', ORG);
+    expect(overview.customRoles[0]).toMatchObject({ name: 'Finance', memberCount: 1 });
+    expect(overview.members.find((m) => m.accountId === 'staff')).toMatchObject({
+      customRoleId: role.id,
+      permissions: ['activity.view'],
+    });
+  });
+
+  it('shows billing grants to owners only', async () => {
+    tables.org_billing_staff!.push({ org_id: ORG, account_id: 'admin' });
+    const asOwner = await service.overview('auth-owner', ORG);
+    const asAdmin = await service.overview('auth-admin', ORG);
+    expect(asOwner.members.find((m) => m.accountId === 'admin')?.billingGranted).toBe(
+      true,
+    );
+    expect(asAdmin.members.find((m) => m.accountId === 'admin')?.billingGranted).toBe(
+      false,
+    );
+    expect(asAdmin.viewer).toMatchObject({
+      canManageAdmins: false,
+      canManageOwners: false,
+    });
+  });
+});
+
+describe('OrgRolesService primary ownership', () => {
+  it('moves only from the primary owner to another owner', async () => {
+    await expect(
+      service.transferPrimaryOwner('auth-owner', ORG, 'owner'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.transferPrimaryOwner('auth-primary', ORG, 'admin'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await service.transferPrimaryOwner('auth-primary', ORG, 'owner');
+    expect(tables.orgs![0]!.primary_owner_account_id).toBe('owner');
+  });
+});

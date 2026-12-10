@@ -62,7 +62,6 @@
       "activity_events",
       "profiles"
     ],
-    "apps/web/app/api/admin/settings/roles/route.ts": ["accounts", "profiles"],
     "apps/web/app/api/admin/settings/subjects/route.ts": [
       "educator_profile_subjects",
       "learning_spaces",

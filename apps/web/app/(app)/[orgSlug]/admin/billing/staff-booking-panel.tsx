@@ -1,12 +1,17 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useState, useId, type FormEvent } from 'react';
 import type {
   BookingHoldVM,
   WeeklySlotSearchVM,
   WeeklySlotVM,
 } from '@iconicedu/shared-types';
-import { Button, Input, Label } from '@iconicedu/ui-web';
+import { Button, Input } from '@iconicedu/ui-web';
+import {
+  AdminField,
+  AdminSubmitButton,
+  adminFieldRowClass,
+} from '@iconicedu/web/components/admin/admin-form';
 import {
   operationKey,
   type BillingOperationsApi,
@@ -37,6 +42,7 @@ function field(event: FormEvent<HTMLFormElement>, name: string) {
  * over the phone here (DEP-010).
  */
 export function StaffBookingPanel({ ops }: { ops: BillingOperationsApi }) {
+  const fid = useId();
   const [search, setSearch] = useState<Search>();
   const [results, setResults] = useState<WeeklySlotSearchVM>();
   const [hold, setHold] = useState<BookingHoldVM>();
@@ -156,34 +162,37 @@ export function StaffBookingPanel({ ops }: { ops: BillingOperationsApi }) {
         Hold a time, then send the family a link to pay, or record their agreement to pay
         after lessons. Phone card payments are not taken here.
       </p>
-      <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => void find(e)}>
-        <Label className="grid gap-2">
-          Family ID
-          <Input name="billingFamilyId" required />
-        </Label>
-        <Label className="grid gap-2">
-          Learner profile ID
-          <Input name="learnerProfileId" required />
-        </Label>
-        <Label className="grid gap-2">
-          Subject ID
-          <Input name="subjectId" required />
-        </Label>
-        <Label className="grid gap-2">
-          Tutor profile ID (optional)
-          <Input name="tutorProfileId" />
-        </Label>
-        <Label className="grid gap-2">
-          Week of
-          <Input type="date" name="weekStart" />
-        </Label>
-        <Label className="grid gap-2">
-          Family&apos;s timezone
-          <Input name="displayTimezone" defaultValue={browserTimezone} />
-        </Label>
-        <Button type="submit" disabled={busy}>
-          Find times
-        </Button>
+      <form className={adminFieldRowClass} onSubmit={(e) => void find(e)}>
+        <AdminField id={`${fid}-find-billingFamilyId`} label="Family ID" required>
+          <Input id={`${fid}-find-billingFamilyId`} name="billingFamilyId" required />
+        </AdminField>
+        <AdminField
+          id={`${fid}-find-learnerProfileId`}
+          label="Learner profile ID"
+          required
+        >
+          <Input id={`${fid}-find-learnerProfileId`} name="learnerProfileId" required />
+        </AdminField>
+        <AdminField id={`${fid}-find-subjectId`} label="Subject ID" required>
+          <Input id={`${fid}-find-subjectId`} name="subjectId" required />
+        </AdminField>
+        <AdminField id={`${fid}-find-tutorProfileId`} label="Tutor profile ID">
+          <Input id={`${fid}-find-tutorProfileId`} name="tutorProfileId" />
+        </AdminField>
+        <AdminField id={`${fid}-find-weekStart`} label="Week of">
+          <Input id={`${fid}-find-weekStart`} type="date" name="weekStart" />
+        </AdminField>
+        <AdminField
+          id={`${fid}-find-displayTimezone`}
+          label={<>Family&apos;s timezone</>}
+        >
+          <Input
+            id={`${fid}-find-displayTimezone`}
+            name="displayTimezone"
+            defaultValue={browserTimezone}
+          />
+        </AdminField>
+        <AdminSubmitButton pending={busy}>Find times</AdminSubmitButton>
       </form>
       <ActionStatus error={error} notice={notice} />
 
@@ -240,7 +249,7 @@ export function StaffBookingPanel({ ops }: { ops: BillingOperationsApi }) {
             coveredByCredit &&
             selectedPurchase && (
               <form
-                className="flex flex-wrap items-end gap-3"
+                className={adminFieldRowClass}
                 onSubmit={(e) => void confirmWithCredit(e)}
               >
                 <p className="w-full text-sm">
@@ -251,13 +260,20 @@ export function StaffBookingPanel({ ops }: { ops: BillingOperationsApi }) {
                   )}{' '}
                   covers {selectedPurchase.lessonCount} lesson(s).
                 </p>
-                <Label className="grid gap-2">
-                  Paying guardian account ID
-                  <Input name="payingGuardianAccountId" required />
-                </Label>
-                <Button type="submit" disabled={busy}>
+                <AdminField
+                  id={`${fid}-confirmWithCredit-payingGuardianAccountId`}
+                  label="Paying guardian account ID"
+                  required
+                >
+                  <Input
+                    id={`${fid}-confirmWithCredit-payingGuardianAccountId`}
+                    name="payingGuardianAccountId"
+                    required
+                  />
+                </AdminField>
+                <AdminSubmitButton pending={busy}>
                   Book from the family&apos;s credit
-                </Button>
+                </AdminSubmitButton>
               </form>
             )}
           {hold.classroom?.status === 'ready' && (
@@ -269,24 +285,38 @@ export function StaffBookingPanel({ ops }: { ops: BillingOperationsApi }) {
             hold.paymentOption === 'pay_after' &&
             hold.payAfterTerms && (
               <form
-                className="flex flex-wrap items-end gap-3"
+                className={adminFieldRowClass}
                 onSubmit={(e) => void confirmPayAfter(e)}
               >
                 <p className="w-full text-sm">
                   Read the pay-after terms (version {hold.payAfterTerms.version}) to the
                   guardian and record how they agreed.
                 </p>
-                <Label className="grid gap-2">
-                  Paying guardian account ID
-                  <Input name="payingGuardianAccountId" required />
-                </Label>
-                <Label className="grid gap-2">
-                  How and when they agreed
-                  <Input name="consentNote" required minLength={3} maxLength={1000} />
-                </Label>
-                <Button type="submit" disabled={busy}>
-                  Confirm booking
-                </Button>
+                <AdminField
+                  id={`${fid}-confirmPayAfter-payingGuardianAccountId`}
+                  label="Paying guardian account ID"
+                  required
+                >
+                  <Input
+                    id={`${fid}-confirmPayAfter-payingGuardianAccountId`}
+                    name="payingGuardianAccountId"
+                    required
+                  />
+                </AdminField>
+                <AdminField
+                  id={`${fid}-confirmPayAfter-consentNote`}
+                  label="How and when they agreed"
+                  required
+                >
+                  <Input
+                    id={`${fid}-confirmPayAfter-consentNote`}
+                    name="consentNote"
+                    required
+                    minLength={3}
+                    maxLength={1000}
+                  />
+                </AdminField>
+                <AdminSubmitButton pending={busy}>Confirm booking</AdminSubmitButton>
               </form>
             )}
           {hold.status === 'held' && (

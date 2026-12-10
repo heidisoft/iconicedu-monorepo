@@ -94,7 +94,7 @@ export interface RecordExternalFamilyPaymentPayload {
 
 export interface FamilyPaymentVM {
   id: string;
-  origin: 'checkout' | 'autopay' | 'staff_record' | 'legacy_link';
+  origin: 'checkout' | 'autopay' | 'staff_record' | 'legacy_link' | 'auto_reload';
   status: 'open' | 'paid' | 'failed' | 'expired';
   currency: string;
   amountMinor: number;
@@ -125,6 +125,53 @@ export interface FamilyBillingAccountVM {
   documents: BillingDocumentVM[];
   payments: FamilyPaymentVM[];
   savedCard: SavedCardVM | null;
+  /** The family's auto-reload settings, or null before they set it up. */
+  autoReload?: AutoReloadVM | null;
+  /** The organization's bounds and suggested amounts for adding credit. */
+  creditLimits?: CreditLimitsVM;
+}
+
+/**
+ * Why auto-reload did not charge last time it was due. `paused` follows
+ * repeated card failures; `weekly_cap` means another reload would pass the
+ * weekly maximum; `outside_limits` means the organization has since narrowed
+ * its bounds and the family should choose new amounts.
+ */
+export type AutoReloadHoldReason = 'paused' | 'weekly_cap' | 'outside_limits' | 'no_card';
+
+/** Auto-reload: add credit from the saved card when the balance runs low. */
+export interface AutoReloadVM {
+  enabled: boolean;
+  /** Reload when available credit drops below this. */
+  thresholdMinor: number;
+  /** How much one reload adds. */
+  reloadMinor: number;
+  /** The most auto-reload charges in any 7 days. */
+  weeklyCapMinor: number;
+  /** Charged by auto-reload in the last 7 days, including charges still processing. */
+  spentThisWeekMinor: number;
+  /** Set when auto-reload is on but will not charge until something changes. */
+  holdReason: AutoReloadHoldReason | null;
+  consentedAt: string | null;
+}
+
+/** The organization's bounds for credit, with amounts suggested from weekly lessons. */
+export interface CreditLimitsVM {
+  topUpMinMinor: number;
+  topUpMaxMinor: number;
+  /** The highest weekly maximum a family may choose. */
+  weeklyCapMaxMinor: number;
+  /** How many auto-reloads may run in a day. */
+  maxReloadsPerDay: number;
+  /** What this family's booked weekly lessons cost in this currency; 0 when none. */
+  weeklyLessonsMinor: number;
+  /** Quick amounts for Add credit. */
+  presetsMinor: number[];
+  suggested: {
+    thresholdMinor: number;
+    reloadMinor: number;
+    weeklyCapMinor: number;
+  };
 }
 
 export interface FamilyBillingClassroomVM {
@@ -166,6 +213,54 @@ export interface SetAutopayPayload {
   enabled: boolean;
   /** The consent text the guardian accepted, stored with the consent. */
   consentText?: string;
+}
+
+/** Add credit now through Stripe Checkout; bounded by the organization's limits. */
+export interface AddFamilyCreditPayload {
+  currency: string;
+  amountMinor: number;
+  /** A path on the web app to return to after Stripe Checkout. */
+  returnPath: string;
+}
+
+export interface SetAutoReloadPayload {
+  currency: string;
+  enabled: boolean;
+  thresholdMinor: number;
+  reloadMinor: number;
+  weeklyCapMinor: number;
+  /** Required to turn it on: the text from autoReloadConsentText for these amounts. */
+  consentText?: string;
+}
+
+function formatMinor(minor: number, currency: string) {
+  try {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(
+      minor / 100,
+    );
+  } catch {
+    return `${currency} ${(minor / 100).toFixed(2)}`;
+  }
+}
+
+/**
+ * The words a guardian accepts to turn on auto-reload. The API rebuilds it from
+ * the submitted amounts and refuses a mismatch, so the stored consent always
+ * names the amounts that will be charged.
+ */
+export function autoReloadConsentText(input: {
+  currency: string;
+  thresholdMinor: number;
+  reloadMinor: number;
+  weeklyCapMinor: number;
+}) {
+  const money = (minor: number) => formatMinor(minor, input.currency);
+  return (
+    `I authorize this organization to charge my saved card ${money(input.reloadMinor)} ` +
+    `whenever my credit drops below ${money(input.thresholdMinor)}, ` +
+    `up to ${money(input.weeklyCapMinor)} in any 7 days. ` +
+    'I get a receipt for every charge and can turn this off at any time.'
+  );
 }
 
 export const AUTOPAY_CONSENT_TEXT =

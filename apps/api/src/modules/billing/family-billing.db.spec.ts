@@ -10,6 +10,7 @@
  * ledger invariants are forced to run. Stripe and the schedule are fakes.
  */
 import { randomUUID } from 'node:crypto';
+import { autoReloadConsentText } from '@iconicedu/shared-types';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { FamilyPaymentObservers } from '@iconicedu/api/modules/payments/paid-checkout-observers';
@@ -60,6 +61,7 @@ describeDb('family billing (database)', () => {
     createFamilyCheckoutSession: jest.fn(),
     openCheckoutSessionUrl: jest.fn(),
     chargeSavedMethod: jest.fn(),
+    detachPaymentMethod: jest.fn().mockResolvedValue(undefined),
   };
 
   beforeAll(() => {
@@ -855,6 +857,187 @@ describeDb('family billing (database)', () => {
       await expect(
         tx.billingDocument.findUniqueOrThrow({ where: { id: bill.id } }),
       ).resolves.toMatchObject({ status: 'paid' });
+    }));
+
+  it('adds credit through checkout and auto-reloads within the weekly maximum, pausing after failures', () =>
+    inRollback('lesson_credit', async ({ billing }, tx, ids) => {
+      const account = await ensureBillingAccount(tx, {
+        orgId: ids.org,
+        familyId: ids.family,
+        currency: 'USD',
+      });
+      await tx.$executeRaw`insert into public.org_payment_providers (org_id, provider, status, external_account_id, charges_enabled)
+        values (${ids.org}::uuid, 'stripe', 'active', 'acct_org', true)`;
+
+      // Add credit: within the organization's bounds, one credit item, settled as credit.
+      await expect(
+        billing.addCredit(ids.guardianAuth, ids.org, ids.family, {
+          currency: 'USD',
+          amountMinor: 500,
+          returnPath: '/i/billing',
+        }),
+      ).rejects.toThrow(/minimum/);
+      gateway.createFamilyCheckoutSession.mockResolvedValue({
+        id: 'cs_credit',
+        url: 'https://checkout.example/credit',
+      });
+      await expect(
+        billing.addCredit(ids.guardianAuth, ids.org, ids.family, {
+          currency: 'USD',
+          amountMinor: 3_000,
+          returnPath: '/i/billing',
+        }),
+      ).resolves.toEqual({ url: 'https://checkout.example/credit' });
+      const checkout = await tx.familyPayment.findFirstOrThrow({
+        where: { billingAccountId: account.id, origin: 'checkout' },
+      });
+      await tx.familyPayment.update({
+        where: { id: checkout.id },
+        data: { status: 'paid', paidAt: new Date(), stripePaymentIntentId: 'pi_credit' },
+      });
+      await billing.settle(checkout.id);
+      await expect(readBalances(tx, account.id)).resolves.toMatchObject({
+        paid_available: 3_000,
+      });
+
+      // Auto-reload needs a saved card and the consent naming its amounts.
+      const amounts = {
+        thresholdMinor: 8_000,
+        reloadMinor: 2_000,
+        weeklyCapMinor: 4_000,
+      };
+      await expect(
+        billing.setAutoReload(ids.guardianAuth, ids.org, ids.family, {
+          currency: 'USD',
+          enabled: true,
+          ...amounts,
+          consentText: autoReloadConsentText({ currency: 'USD', ...amounts }),
+        }),
+      ).rejects.toThrow(/Save a card/);
+      await tx.familyPaymentMethod.create({
+        data: {
+          orgId: ids.org,
+          billingAccountId: account.id,
+          currency: 'USD',
+          provider: 'stripe',
+          stripeAccountId: 'acct_org',
+          stripeCustomerId: 'cus_1',
+          stripePaymentMethodId: 'pm_1',
+          status: 'active',
+          createdAt: new Date('2027-01-01T00:00:00Z'),
+        },
+      });
+      await expect(
+        billing.setAutoReload(ids.guardianAuth, ids.org, ids.family, {
+          currency: 'USD',
+          enabled: true,
+          ...amounts,
+          consentText: 'I agree',
+        }),
+      ).rejects.toThrow(/consent/);
+      await expect(
+        billing.setAutoReload(ids.guardianAuth, ids.org, ids.family, {
+          currency: 'USD',
+          enabled: true,
+          ...amounts,
+          weeklyCapMinor: 300_000,
+          consentText: autoReloadConsentText({
+            currency: 'USD',
+            ...amounts,
+            weeklyCapMinor: 300_000,
+          }),
+        }),
+      ).rejects.toThrow(/organization allows/);
+      await billing.setAutoReload(ids.guardianAuth, ids.org, ids.family, {
+        currency: 'USD',
+        enabled: true,
+        ...amounts,
+        consentText: autoReloadConsentText({ currency: 'USD', ...amounts }),
+      });
+      const start = new Date('2027-02-01T12:00:00Z');
+      await tx.$executeRaw`update public.family_auto_reload_settings set consented_at = ${start}
+        where billing_account_id = ${account.id}::uuid`;
+      const day = (offset: number, hours = 0) =>
+        new Date(start.getTime() + offset * 86_400_000 + (hours + 1) * 3_600_000);
+
+      gateway.chargeSavedMethod.mockImplementation(async ({ paymentId }) => ({
+        id: `pi_${paymentId}`,
+        status: 'succeeded',
+        reason: null,
+      }));
+      // Below the threshold: reload once; a second run the same day waits.
+      await expect(billing.runAutoReload(day(0))).resolves.toEqual({
+        autoReloadCharged: 1,
+        autoReloadFailed: 0,
+      });
+      await expect(billing.runAutoReload(day(0, 2))).resolves.toEqual({
+        autoReloadCharged: 0,
+        autoReloadFailed: 0,
+      });
+      await expect(billing.runAutoReload(day(1))).resolves.toMatchObject({
+        autoReloadCharged: 1,
+      });
+      await expect(readBalances(tx, account.id)).resolves.toMatchObject({
+        paid_available: 7_000,
+      });
+      // Spend credit back below the threshold: the weekly maximum stops a third reload.
+      await postLedgerOperation(tx, {
+        orgId: ids.org,
+        billingAccountId: account.id,
+        operationKey: 'test:spend',
+        operation: { type: 'applied_to_bill', amountMinor: 4_000 },
+        actor: { kind: 'system', id: null },
+        requestSource: 'test',
+      });
+      await expect(billing.runAutoReload(day(2))).resolves.toMatchObject({
+        autoReloadCharged: 0,
+      });
+      expect(gateway.chargeSavedMethod).toHaveBeenCalledTimes(2);
+      expect(gateway.chargeSavedMethod).toHaveBeenLastCalledWith(
+        expect.objectContaining({ amountMinor: 2_000, paymentMethodId: 'pm_1' }),
+      );
+      const reloads = await tx.familyPayment.findMany({
+        where: { billingAccountId: account.id, origin: 'auto_reload' },
+      });
+      expect(reloads.map((row) => [row.status, row.settledAt !== null])).toEqual([
+        ['paid', true],
+        ['paid', true],
+      ]);
+
+      // A week after the first reload there is room again; three failures pause it.
+      gateway.chargeSavedMethod.mockImplementation(async () => ({
+        id: '',
+        status: 'failed',
+        reason: 'Your card was declined.',
+      }));
+      for (const offset of [8, 9, 10])
+        await expect(billing.runAutoReload(day(offset))).resolves.toEqual({
+          autoReloadCharged: 0,
+          autoReloadFailed: 1,
+        });
+      await expect(billing.runAutoReload(day(11))).resolves.toMatchObject({
+        autoReloadFailed: 0,
+      });
+      expect(gateway.chargeSavedMethod).toHaveBeenCalledTimes(5);
+
+      // Removing the card turns auto-reload off.
+      const method = await tx.familyPaymentMethod.findFirstOrThrow({
+        where: { billingAccountId: account.id, status: 'active' },
+      });
+      const summary = await billing.removeCard(
+        ids.guardianAuth,
+        ids.org,
+        ids.family,
+        method.id,
+      );
+      expect(summary.accounts[0]!.autoReload).toMatchObject({
+        enabled: false,
+        reloadMinor: 2_000,
+      });
+      expect(summary.accounts[0]!.creditLimits).toMatchObject({
+        topUpMinMinor: 1_000,
+        topUpMaxMinor: 100_000,
+      });
     }));
 
   it('rebuilds a voided bill, pays a bill from its own payment, and lists a double payment until staff reconcile it', () =>

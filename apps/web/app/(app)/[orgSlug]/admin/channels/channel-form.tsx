@@ -5,16 +5,10 @@ import { useRouter } from 'next/navigation';
 
 import {
   Button,
-  Loader2,
-  Field,
   FieldDescription,
-  FieldGroup,
-  FieldLabel,
   FieldLegend,
   FieldSet,
-  FieldSeparator,
   Input,
-  Label,
   Checkbox,
   Textarea,
   ParticipantSelector,
@@ -26,7 +20,25 @@ import {
   SelectTrigger,
   SelectValue,
   ChannelUiDefaultsSettingsSection,
+  Tabs,
+  TabsContent,
 } from '@iconicedu/ui-web';
+import {
+  AdminField,
+  AdminFieldGroup,
+  AdminFormActions,
+  AdminFormStatus,
+  AdminSubmitButton,
+  AdminToggleField,
+} from '@iconicedu/web/components/admin/admin-form';
+import { FileText, MessageSquareText, Palette, Users, Video } from 'lucide-react';
+import {
+  ADMIN_EDITOR_TAB_CONTENT_CLASS,
+  AdminEditorCard,
+  AdminEditorTabList,
+  useAdminEditorTab,
+  type AdminEditorTab,
+} from '@iconicedu/web/components/admin/admin-editor-tabs';
 
 import type {
   ChannelCapabilityVM,
@@ -116,16 +128,36 @@ function defaultFormState(): ChannelFormState {
   };
 }
 
+type ChannelTabId = 'basics' | 'participants' | 'messaging' | 'live' | 'appearance';
+
+const CHANNEL_TABS: (AdminEditorTab & { id: ChannelTabId })[] = [
+  { id: 'basics', label: 'Basics', icon: FileText },
+  { id: 'participants', label: 'Participants', icon: Users },
+  { id: 'messaging', label: 'Messaging', icon: MessageSquareText },
+  { id: 'live', label: 'Live sessions', icon: Video },
+  { id: 'appearance', label: 'Appearance', icon: Palette },
+];
+const CHANNEL_TAB_IDS = CHANNEL_TABS.map(({ id }) => id);
+
 type ChannelFormProps = {
   orgSlug: string;
   mode: 'create' | 'edit';
   initialData?: ChannelDetail;
   channelId?: string;
+  /** The list to return to on Cancel or after saving; defaults to all channels. */
+  backHref?: string;
 };
 
-export function ChannelForm({ orgSlug, mode, initialData, channelId }: ChannelFormProps) {
+export function ChannelForm({
+  orgSlug,
+  mode,
+  initialData,
+  channelId,
+  backHref,
+}: ChannelFormProps) {
   const router = useRouter();
-  const backUrl = `/${orgSlug}/admin/channels`;
+  const backUrl = backHref ?? `/${orgSlug}/admin/channels`;
+  const [tab, changeTab] = useAdminEditorTab(CHANNEL_TAB_IDS, 'basics');
 
   const [formState, setFormState] = React.useState<ChannelFormState>(() =>
     initialData ? detailToFormState(initialData) : defaultFormState(),
@@ -144,6 +176,8 @@ export function ChannelForm({ orgSlug, mode, initialData, channelId }: ChannelFo
       .catch(() => setParticipantOptions([]));
   }, []);
 
+  const basicsInvalid = isSubmitted && !formState.topic.trim();
+
   const updateFormState = (patch: Partial<ChannelFormState>) => {
     setFormState((prev) => ({ ...prev, ...patch }));
   };
@@ -151,6 +185,7 @@ export function ChannelForm({ orgSlug, mode, initialData, channelId }: ChannelFo
   const handleSubmit = async () => {
     setIsSubmitted(true);
     if (!formState.topic.trim()) {
+      changeTab('basics');
       setSubmitError('Channel name is required.');
       return;
     }
@@ -210,290 +245,330 @@ export function ChannelForm({ orgSlug, mode, initialData, channelId }: ChannelFo
   };
 
   return (
-    <div className="grid gap-6 max-w-2xl">
-      <FieldSet data-invalid={isSubmitted && !formState.topic.trim()}>
-        <FieldLegend>Basics</FieldLegend>
-        <FieldGroup>
-          <Field>
-            <FieldLabel htmlFor="channel-topic">
-              Name <span className="text-destructive">*</span>
-            </FieldLabel>
-            <Input
-              id="channel-topic"
-              value={formState.topic}
-              onChange={(e) => updateFormState({ topic: e.target.value })}
-              placeholder="e.g., General updates"
-              required
-              aria-required="true"
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="channel-kind">Kind</FieldLabel>
-            <Select
-              value={formState.kind}
-              onValueChange={(value) => updateFormState({ kind: value })}
-              disabled={mode === 'edit'}
-            >
-              <SelectTrigger id="channel-kind">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="channel">Channel</SelectItem>
-                <SelectItem value="group_dm">Group DM</SelectItem>
-                <SelectItem value="dm">DM</SelectItem>
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="channel-purpose">Purpose</FieldLabel>
-            <Select
-              value={formState.purpose}
-              onValueChange={(value) => updateFormState({ purpose: value })}
-              disabled={mode === 'edit'}
-            >
-              <SelectTrigger id="channel-purpose">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="general">General</SelectItem>
-                <SelectItem value="learning-space">Class</SelectItem>
-                <SelectItem value="chass-requests">Class requests</SelectItem>
-                <SelectItem value="support">Support</SelectItem>
-                <SelectItem value="announcements">Announcements</SelectItem>
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="channel-visibility">Visibility</FieldLabel>
-            <Select
-              value={formState.visibility}
-              onValueChange={(value) => updateFormState({ visibility: value })}
-            >
-              <SelectTrigger id="channel-visibility">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="private">Private</SelectItem>
-                <SelectItem value="public">Public</SelectItem>
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="channel-icon">Icon</FieldLabel>
-            <Select
-              value={formState.iconKey}
-              onValueChange={(value) =>
-                updateFormState({
-                  iconKey: value as ChannelTopicIconKey | typeof NO_CHANNEL_ICON_VALUE,
-                })
-              }
-            >
-              <SelectTrigger id="channel-icon">
-                <SelectValue placeholder="No icon" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NO_CHANNEL_ICON_VALUE}>No icon</SelectItem>
-                {CHANNEL_TOPIC_ICON_GROUPS.map((group) => (
-                  <SelectGroup key={group.label}>
-                    <SelectLabel>{group.label}</SelectLabel>
-                    {group.options.map((option) => {
-                      const Icon = CHANNEL_TOPIC_ICON_MAP[option.value];
-                      return (
-                        <SelectItem key={option.value} value={option.value}>
-                          <div className="flex items-center gap-2">
-                            <Icon className="size-4" aria-hidden />
-                            <span>{option.label}</span>
-                          </div>
-                        </SelectItem>
-                      );
-                    })}
-                  </SelectGroup>
-                ))}
-              </SelectContent>
-            </Select>
-            <FieldDescription>
-              Optional. Useful for support, public, private, parent, or other group
-              channels.
-            </FieldDescription>
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="channel-description">Description</FieldLabel>
-            <Textarea
-              id="channel-description"
-              value={formState.description}
-              onChange={(e) => updateFormState({ description: e.target.value })}
-              placeholder="Optional description"
-              rows={3}
-            />
-          </Field>
-        </FieldGroup>
-      </FieldSet>
-
-      <FieldSeparator />
-
-      <FieldSet>
-        <FieldLegend>Posting policy</FieldLegend>
-        <FieldDescription>
-          Control who can post and whether threads or reactions are enabled.
-        </FieldDescription>
-        <FieldGroup>
-          <Field>
-            <FieldLabel htmlFor="channel-posting-policy">Policy</FieldLabel>
-            <Select
-              value={formState.postingPolicyKind}
-              onValueChange={(value) =>
-                updateFormState({
-                  postingPolicyKind: value as ChannelPostingPolicyVM['kind'],
-                })
-              }
-            >
-              <SelectTrigger id="channel-posting-policy">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="everyone">Everyone</SelectItem>
-                <SelectItem value="members-only">Members only</SelectItem>
-                <SelectItem value="staff-only">Staff only</SelectItem>
-                <SelectItem value="read-only">Read only</SelectItem>
-                <SelectItem value="owners_only">Owners only</SelectItem>
-              </SelectContent>
-            </Select>
-          </Field>
-          <div className="flex flex-wrap gap-4 pt-2">
-            <Label className="flex items-center gap-2 text-sm">
-              <Checkbox
-                checked={formState.allowThreads}
-                onCheckedChange={(checked) =>
-                  updateFormState({ allowThreads: checked === true })
-                }
-              />
-              Allow threads
-            </Label>
-            <Label className="flex items-center gap-2 text-sm">
-              <Checkbox
-                checked={formState.allowReactions}
-                onCheckedChange={(checked) =>
-                  updateFormState({ allowReactions: checked === true })
-                }
-              />
-              Allow reactions
-            </Label>
-          </div>
-        </FieldGroup>
-      </FieldSet>
-
-      <FieldSeparator />
-
-      <LiveSessionSettingsSection
-        description="Configure how members can start and join live sessions from the channel header."
-        providerSelectId="channel-live-session-provider"
-        modeSelectId="channel-live-session-mode"
-        joinUrlInputId="channel-live-session-join-url"
-        value={formState.liveSession}
-        onChange={(nextLiveSession) => updateFormState({ liveSession: nextLiveSession })}
-      />
-
-      <FieldSet>
-        <FieldLegend>Participants</FieldLegend>
-        <FieldDescription>
-          Select the participants who should be members of this channel.
-        </FieldDescription>
-        <FieldGroup>
-          <ParticipantSelector
-            users={participantOptions}
-            selectedUsers={formState.participants}
-            onUserAdd={(user) =>
-              updateFormState({
-                participants: formState.participants.some((p) => p.ids.id === user.ids.id)
-                  ? formState.participants
-                  : [...formState.participants, user],
-              })
-            }
-            onUserRemove={(user) =>
-              updateFormState({
-                participants: formState.participants.filter(
-                  (p) => p.ids.id !== user.ids.id,
-                ),
-              })
-            }
-            placeholder="Add participant"
-          />
-        </FieldGroup>
-      </FieldSet>
-
-      <FieldSeparator />
-
-      <FieldSet>
-        <FieldLegend>Capabilities</FieldLegend>
-        <FieldDescription>Enable optional features for this channel.</FieldDescription>
-        <FieldGroup>
-          <div className="flex flex-col gap-2">
-            {(
-              ['has_schedule', 'has_homework', 'has_summaries'] as ChannelCapabilityVM[]
-            ).map((capability) => (
-              <Label key={capability} className="flex items-center gap-2 text-sm">
-                <Checkbox
-                  checked={formState.capabilities.includes(capability)}
-                  onCheckedChange={(checked) =>
+    <form
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        void handleSubmit();
+      }}
+      className="flex min-w-0 flex-col gap-6"
+    >
+      <Tabs value={tab} onValueChange={changeTab} className="gap-6">
+        <AdminEditorTabList
+          label="Channel sections"
+          groups={[
+            CHANNEL_TABS.map((t) => ({
+              ...t,
+              invalid: t.id === 'basics' && basicsInvalid,
+            })),
+          ]}
+        />
+        <TabsContent value="basics" forceMount className={ADMIN_EDITOR_TAB_CONTENT_CLASS}>
+          <AdminEditorCard>
+            <FieldSet data-invalid={isSubmitted && !formState.topic.trim()}>
+              <FieldLegend>Basics</FieldLegend>
+              <AdminFieldGroup>
+                <AdminField id="channel-topic" label="Name" required>
+                  <Input
+                    id="channel-topic"
+                    value={formState.topic}
+                    onChange={(e) => updateFormState({ topic: e.target.value })}
+                    placeholder="e.g., General updates"
+                    required
+                    aria-required="true"
+                  />
+                </AdminField>
+                <AdminField id="channel-kind" label="Kind">
+                  <Select
+                    value={formState.kind}
+                    onValueChange={(value) => updateFormState({ kind: value })}
+                    disabled={mode === 'edit'}
+                  >
+                    <SelectTrigger id="channel-kind">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="channel">Channel</SelectItem>
+                      <SelectItem value="group_dm">Group DM</SelectItem>
+                      <SelectItem value="dm">DM</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </AdminField>
+                <AdminField id="channel-purpose" label="Purpose">
+                  <Select
+                    value={formState.purpose}
+                    onValueChange={(value) => updateFormState({ purpose: value })}
+                    disabled={mode === 'edit'}
+                  >
+                    <SelectTrigger id="channel-purpose">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="general">General</SelectItem>
+                      <SelectItem value="learning-space">Class</SelectItem>
+                      <SelectItem value="chass-requests">Class requests</SelectItem>
+                      <SelectItem value="support">Support</SelectItem>
+                      <SelectItem value="announcements">Announcements</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </AdminField>
+                <AdminField id="channel-visibility" label="Visibility">
+                  <Select
+                    value={formState.visibility}
+                    onValueChange={(value) => updateFormState({ visibility: value })}
+                  >
+                    <SelectTrigger id="channel-visibility">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="private">Private</SelectItem>
+                      <SelectItem value="public">Public</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </AdminField>
+                <AdminField
+                  id="channel-icon"
+                  label="Icon"
+                  description="Optional. Useful for support, public, private, parent, or other group channels."
+                >
+                  <Select
+                    value={formState.iconKey}
+                    onValueChange={(value) =>
+                      updateFormState({
+                        iconKey: value as
+                          | ChannelTopicIconKey
+                          | typeof NO_CHANNEL_ICON_VALUE,
+                      })
+                    }
+                  >
+                    <SelectTrigger id="channel-icon">
+                      <SelectValue placeholder="No icon" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NO_CHANNEL_ICON_VALUE}>No icon</SelectItem>
+                      {CHANNEL_TOPIC_ICON_GROUPS.map((group) => (
+                        <SelectGroup key={group.label}>
+                          <SelectLabel>{group.label}</SelectLabel>
+                          {group.options.map((option) => {
+                            const Icon = CHANNEL_TOPIC_ICON_MAP[option.value];
+                            return (
+                              <SelectItem key={option.value} value={option.value}>
+                                <div className="flex items-center gap-2">
+                                  <Icon className="size-4" aria-hidden />
+                                  <span>{option.label}</span>
+                                </div>
+                              </SelectItem>
+                            );
+                          })}
+                        </SelectGroup>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </AdminField>
+                <AdminField id="channel-description" label="Description">
+                  <Textarea
+                    id="channel-description"
+                    value={formState.description}
+                    onChange={(e) => updateFormState({ description: e.target.value })}
+                    placeholder="Optional description"
+                    rows={3}
+                  />
+                </AdminField>
+              </AdminFieldGroup>
+            </FieldSet>
+          </AdminEditorCard>
+        </TabsContent>
+        <TabsContent
+          value="participants"
+          forceMount
+          className={ADMIN_EDITOR_TAB_CONTENT_CLASS}
+        >
+          <AdminEditorCard>
+            <FieldSet>
+              <FieldLegend>Participants</FieldLegend>
+              <FieldDescription>
+                Select the participants who should be members of this channel.
+              </FieldDescription>
+              <AdminFieldGroup>
+                <ParticipantSelector
+                  users={participantOptions}
+                  selectedUsers={formState.participants}
+                  onUserAdd={(user) =>
                     updateFormState({
-                      capabilities:
-                        checked === true
-                          ? formState.capabilities.includes(capability)
-                            ? formState.capabilities
-                            : [...formState.capabilities, capability]
-                          : formState.capabilities.filter((c) => c !== capability),
+                      participants: formState.participants.some(
+                        (p) => p.ids.id === user.ids.id,
+                      )
+                        ? formState.participants
+                        : [...formState.participants, user],
                     })
                   }
+                  onUserRemove={(user) =>
+                    updateFormState({
+                      participants: formState.participants.filter(
+                        (p) => p.ids.id !== user.ids.id,
+                      ),
+                    })
+                  }
+                  placeholder="Add participant"
                 />
-                {capability.replace('has_', '').replace('_', ' ')}
-              </Label>
-            ))}
-          </div>
-        </FieldGroup>
-      </FieldSet>
+              </AdminFieldGroup>
+            </FieldSet>
+          </AdminEditorCard>
+        </TabsContent>
+        <TabsContent
+          value="messaging"
+          forceMount
+          className={ADMIN_EDITOR_TAB_CONTENT_CLASS}
+        >
+          <AdminEditorCard>
+            <FieldSet>
+              <FieldLegend>Posting policy</FieldLegend>
+              <FieldDescription>
+                Control who can post and whether threads or reactions are enabled.
+              </FieldDescription>
+              <AdminFieldGroup>
+                <AdminField id="channel-posting-policy" label="Policy">
+                  <Select
+                    value={formState.postingPolicyKind}
+                    onValueChange={(value) =>
+                      updateFormState({
+                        postingPolicyKind: value as ChannelPostingPolicyVM['kind'],
+                      })
+                    }
+                  >
+                    <SelectTrigger id="channel-posting-policy">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="everyone">Everyone</SelectItem>
+                      <SelectItem value="members-only">Members only</SelectItem>
+                      <SelectItem value="staff-only">Staff only</SelectItem>
+                      <SelectItem value="read-only">Read only</SelectItem>
+                      <SelectItem value="owners_only">Owners only</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </AdminField>
+                <div className="flex flex-wrap gap-4 pt-2">
+                  <AdminToggleField id="channel-allow-threads" label="Allow threads">
+                    <Checkbox
+                      id="channel-allow-threads"
+                      checked={formState.allowThreads}
+                      onCheckedChange={(checked) =>
+                        updateFormState({ allowThreads: checked === true })
+                      }
+                    />
+                  </AdminToggleField>
+                  <AdminToggleField id="channel-allow-reactions" label="Allow reactions">
+                    <Checkbox
+                      id="channel-allow-reactions"
+                      checked={formState.allowReactions}
+                      onCheckedChange={(checked) =>
+                        updateFormState({ allowReactions: checked === true })
+                      }
+                    />
+                  </AdminToggleField>
+                </div>
+              </AdminFieldGroup>
+            </FieldSet>
+          </AdminEditorCard>
+          <AdminEditorCard>
+            <FieldSet>
+              <FieldLegend>Capabilities</FieldLegend>
+              <FieldDescription>
+                Enable optional features for this channel.
+              </FieldDescription>
+              <AdminFieldGroup>
+                <div className="flex flex-col gap-2">
+                  {(
+                    [
+                      'has_schedule',
+                      'has_homework',
+                      'has_summaries',
+                    ] as ChannelCapabilityVM[]
+                  ).map((capability) => (
+                    <AdminToggleField
+                      key={capability}
+                      id={`channel-capability-${capability}`}
+                      label={capability.replace('has_', '').replace('_', ' ')}
+                    >
+                      <Checkbox
+                        id={`channel-capability-${capability}`}
+                        checked={formState.capabilities.includes(capability)}
+                        onCheckedChange={(checked) =>
+                          updateFormState({
+                            capabilities:
+                              checked === true
+                                ? formState.capabilities.includes(capability)
+                                  ? formState.capabilities
+                                  : [...formState.capabilities, capability]
+                                : formState.capabilities.filter((c) => c !== capability),
+                          })
+                        }
+                      />
+                    </AdminToggleField>
+                  ))}
+                </div>
+              </AdminFieldGroup>
+            </FieldSet>
+          </AdminEditorCard>
+        </TabsContent>
+        <TabsContent value="live" forceMount className={ADMIN_EDITOR_TAB_CONTENT_CLASS}>
+          <AdminEditorCard>
+            <LiveSessionSettingsSection
+              description="Configure how members can start and join live sessions from the channel header."
+              providerSelectId="channel-live-session-provider"
+              modeSelectId="channel-live-session-mode"
+              joinUrlInputId="channel-live-session-join-url"
+              value={formState.liveSession}
+              onChange={(nextLiveSession) =>
+                updateFormState({ liveSession: nextLiveSession })
+              }
+            />
+          </AdminEditorCard>
+        </TabsContent>
+        <TabsContent
+          value="appearance"
+          forceMount
+          className={ADMIN_EDITOR_TAB_CONTENT_CLASS}
+        >
+          <AdminEditorCard>
+            <ChannelUiDefaultsSettingsSection
+              themeSelectId="channel-theme-key"
+              uiDefaults={formState.uiDefaults}
+              onUiDefaultsChange={(updates) =>
+                updateFormState({
+                  uiDefaults: {
+                    ...formState.uiDefaults,
+                    ...updates,
+                    infoPanel: {
+                      ...(formState.uiDefaults.infoPanel ?? {}),
+                      ...(updates.infoPanel ?? {}),
+                    },
+                  },
+                })
+              }
+            />
+          </AdminEditorCard>
+        </TabsContent>
+      </Tabs>
 
-      <FieldSeparator />
-
-      <ChannelUiDefaultsSettingsSection
-        themeSelectId="channel-theme-key"
-        uiDefaults={formState.uiDefaults}
-        onUiDefaultsChange={(updates) =>
-          updateFormState({
-            uiDefaults: {
-              ...formState.uiDefaults,
-              ...updates,
-              infoPanel: {
-                ...(formState.uiDefaults.infoPanel ?? {}),
-                ...(updates.infoPanel ?? {}),
-              },
-            },
-          })
-        }
-      />
-
-      {submitError ? <p className="text-sm text-destructive">{submitError}</p> : null}
-
-      <div className="flex items-center gap-3 pt-2">
-        <Button onClick={handleSubmit} disabled={isSubmitting}>
-          {isSubmitting ? (
-            <>
-              <Loader2 className="mr-2 size-4 animate-spin" />
-              {mode === 'edit' ? 'Saving…' : 'Creating…'}
-            </>
-          ) : mode === 'edit' ? (
-            'Save changes'
-          ) : (
-            'Create channel'
-          )}
-        </Button>
+      <AdminFormStatus error={submitError} />
+      <AdminFormActions divider>
         <Button
-          variant="ghost"
+          type="button"
+          variant="outline"
           onClick={() => router.push(backUrl)}
           disabled={isSubmitting}
         >
           Cancel
         </Button>
-      </div>
-    </div>
+        <AdminSubmitButton
+          pending={isSubmitting}
+          pendingLabel={mode === 'edit' ? 'Saving…' : 'Creating…'}
+        >
+          {mode === 'edit' ? 'Save changes' : 'Create channel'}
+        </AdminSubmitButton>
+      </AdminFormActions>
+    </form>
   );
 }

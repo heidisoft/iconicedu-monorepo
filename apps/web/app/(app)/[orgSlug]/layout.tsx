@@ -6,6 +6,9 @@ import { SidebarProvider } from '@iconicedu/ui-web';
 
 import { SidebarShell } from '@iconicedu/web/app/(app)/[orgSlug]/sidebar-shell';
 import { buildAdminMenuSections } from '@iconicedu/web/lib/data/admin-menu-sections';
+import { adminPermissionCheck } from '@iconicedu/web/lib/admin/admin-permissions';
+import { getOrgAccess } from '@iconicedu/web/lib/admin/org-access.server';
+import { AdminMenuProvider } from '@iconicedu/web/components/admin/admin-area-menu';
 import {
   getDashboardAccountContext,
   getDashboardFamilyViewResolution,
@@ -104,19 +107,23 @@ export default async function Layout({
   const paymentsEnabled = await enablePaymentProviders.run({
     identify: { orgId: account.org_id },
   });
+  // Asked at most once, and only for someone it applies to.
+  let tutoringBooking: Promise<boolean> | undefined;
+  const tutoringBookingEnabled = () =>
+    (tutoringBooking ??= enableTutoringBooking.run({
+      identify: { orgId: account.org_id },
+    }));
   // Guardians see booking and Billing; the API checks billing permission per family.
   const billingEnabled =
     Boolean(familyViewResolution.guardianProfile) &&
     !familyViewResolution.isViewingAsChild &&
-    (await enableTutoringBooking.run({ identify: { orgId: account.org_id } }));
-  // Staff billing operations need payments and booking; asked only when payments are on.
-  const billingOperationsEnabled =
-    paymentsEnabled &&
-    (await enableTutoringBooking.run({ identify: { orgId: account.org_id } }));
+    (await tutoringBookingEnabled());
+  // Staff billing operations and tutoring billing settings need payments and booking.
+  const billingOperationsEnabled = paymentsEnabled && (await tutoringBookingEnabled());
   // Tutors manage availability, away times and rates once booking is on (TASK-029/037/038).
   const teachingEnabled =
     familyViewResolution.effectiveProfile.kind === 'educator' &&
-    (await enableTutoringBooking.run({ identify: { orgId: account.org_id } }));
+    (await tutoringBookingEnabled());
   const extraNav = [
     ...(billingEnabled
       ? [
@@ -146,6 +153,12 @@ export default async function Layout({
       }
     : sidebarData;
   const includeReports = false;
+  // Admin menus follow the person's role permissions (Settings → Roles & permissions).
+  // The sidebar shows admin links to staff profiles only, so only they need asking.
+  const adminPermissions =
+    familyViewResolution.effectiveProfile.kind === 'staff'
+      ? ((await getOrgAccess(account.org_id))?.permissions ?? null)
+      : null;
 
   return (
     <SidebarProvider>
@@ -158,13 +171,23 @@ export default async function Layout({
         adminSections={buildAdminMenuSections(`/${orgSlug}`, {
           includeReports,
           includeAssessments: assessmentsEnabled,
-          includePayments: paymentsEnabled,
           includeBillingOperations: billingOperationsEnabled,
+          includePaymentSettings: paymentsEnabled,
+          can: adminPermissionCheck(adminPermissions),
         })}
         subjectOptions={subjectOptions}
         teachingEnabled={teachingEnabled}
       >
-        {children}
+        <AdminMenuProvider
+          value={{
+            basePath: `/${orgSlug}`,
+            payments: paymentsEnabled,
+            billingOperations: billingOperationsEnabled,
+            permissions: adminPermissions,
+          }}
+        >
+          {children}
+        </AdminMenuProvider>
       </SidebarShell>
     </SidebarProvider>
   );

@@ -25,6 +25,11 @@ export interface BillingSettingsSubmission {
   shortLessonPolicy?: 'cover_up' | 'prorate';
   coverUpDeadlineDays?: number;
   tutorsSeeFamilyPrice?: boolean;
+  /** Bounds families choose credit top-ups and auto-reload within. */
+  creditTopUpMinMinor?: number;
+  creditTopUpMaxMinor?: number;
+  autoReloadWeeklyCapMaxMinor?: number;
+  autoReloadMaxPerDay?: number;
 }
 
 export interface ClassOfferingSubmission {
@@ -60,6 +65,9 @@ function requireEffectiveDate(date: string) {
   }
 }
 
+const optionalBigInt = (value: number | undefined) =>
+  value === undefined ? undefined : BigInt(value);
+
 function rethrowConflict(error: unknown): never {
   if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
     throw new ConflictException('A setting already exists for this effective date');
@@ -81,6 +89,14 @@ export class BillingSettingsService {
     const effectiveFrom = requireEffectiveDate(input.effectiveFrom);
     if (!isValidTimezone(input.billingTimezone))
       throw new BadRequestException('Invalid billing timezone');
+    const minTopUp = input.creditTopUpMinMinor ?? 1000;
+    const maxTopUp = input.creditTopUpMaxMinor ?? 100_000;
+    if (maxTopUp < minTopUp)
+      throw new BadRequestException('The largest top-up must be at least the smallest');
+    if ((input.autoReloadWeeklyCapMaxMinor ?? 200_000) < minTopUp)
+      throw new BadRequestException(
+        'The highest weekly auto-reload maximum must allow the smallest top-up',
+      );
     const { reason } = input;
     const values = {
       currency: input.currency,
@@ -99,11 +115,25 @@ export class BillingSettingsService {
       shortLessonPolicy: input.shortLessonPolicy,
       coverUpDeadlineDays: input.coverUpDeadlineDays,
       tutorsSeeFamilyPrice: input.tutorsSeeFamilyPrice,
+      creditTopUpMinMinor: input.creditTopUpMinMinor,
+      creditTopUpMaxMinor: input.creditTopUpMaxMinor,
+      autoReloadWeeklyCapMaxMinor: input.autoReloadWeeklyCapMaxMinor,
+      autoReloadMaxPerDay: input.autoReloadMaxPerDay,
     };
     try {
       return await this.prisma.$transaction(async (tx) => {
         const setting = await tx.orgBillingSetting.create({
-          data: { orgId, effectiveFrom, createdByAccountId: actorId, ...values },
+          data: {
+            orgId,
+            effectiveFrom,
+            createdByAccountId: actorId,
+            ...values,
+            creditTopUpMinMinor: optionalBigInt(values.creditTopUpMinMinor),
+            creditTopUpMaxMinor: optionalBigInt(values.creditTopUpMaxMinor),
+            autoReloadWeeklyCapMaxMinor: optionalBigInt(
+              values.autoReloadWeeklyCapMaxMinor,
+            ),
+          },
         });
         await tx.billingAuditEvent.create({
           data: {

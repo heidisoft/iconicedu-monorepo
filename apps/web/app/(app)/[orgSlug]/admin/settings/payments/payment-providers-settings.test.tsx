@@ -42,6 +42,7 @@ function provider(overrides: Partial<PaymentProviderVM>): PaymentProviderVM {
     provider: 'stripe',
     status: 'not_connected',
     available: true,
+    connectAvailable: true,
     capabilities,
     canLinkExistingAccount: true,
     externalAccountId: null,
@@ -188,7 +189,10 @@ describe('PaymentProvidersSettings', () => {
 
     const turnOff = await screen.findByRole('button', { name: 'Turn off' });
     expect((turnOff as HTMLButtonElement).disabled).toBe(true);
-    await user.type(screen.getByLabelText('Turn card payments off'), 'Pausing');
+    await user.type(
+      screen.getByLabelText('Reason for turning card payments off'),
+      'Pausing',
+    );
     await user.click(turnOff);
 
     expect(putMock).toHaveBeenCalledWith(
@@ -201,12 +205,19 @@ describe('PaymentProvidersSettings', () => {
   });
 
   it('turns on manual payments only with instructions and a reason', async () => {
-    getMock.mockResolvedValue({ providers: [provider({ available: false }), manual] });
+    getMock.mockResolvedValue({
+      providers: [
+        provider({ connectAvailable: false, canLinkExistingAccount: false }),
+        manual,
+      ],
+    });
     putMock.mockResolvedValue({ status: 'active' });
     renderSettings();
     const user = userEvent.setup();
 
-    expect(await screen.findByText(/Stripe is not set up on this server/)).toBeTruthy();
+    // Without platform Connect keys, only the own-key path is offered.
+    expect(await screen.findByText(/with your own API key/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Create a Stripe account' })).toBeNull();
     await user.click(screen.getByRole('switch', { name: 'Accept manual payments' }));
     const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
     await user.type(screen.getByLabelText('Reason for this change'), 'Bank transfers');
@@ -223,6 +234,87 @@ describe('PaymentProvidersSettings', () => {
         paymentInstructions: 'Account 000, reference: family name',
         reason: 'Bank transfers',
       }),
+    );
+  });
+
+  it('connects Stripe with the organization’s own key and a signing secret, then clears the key', async () => {
+    // A local API: the webhook cannot be registered, so a signing secret is required.
+    vi.stubEnv('NEXT_PUBLIC_API_URL', 'http://localhost:4000');
+    getMock.mockResolvedValue({ providers: [provider({}), manual] });
+    putMock.mockResolvedValue({ status: 'active' });
+    renderSettings();
+    const user = userEvent.setup();
+
+    const keyInput = (await screen.findByLabelText(
+      'Secret or restricted key',
+    )) as HTMLInputElement;
+    expect(keyInput.type).toBe('password');
+    expect(
+      screen.getByText('/iconic-academy/webhooks/stripe/accounts', { exact: false }),
+    ).toBeTruthy();
+    await user.type(keyInput, 'pk_live_notasecretkey12345');
+    expect(screen.getByText(/Publishable keys \(pk_\) will not work/)).toBeTruthy();
+    await user.clear(keyInput);
+    await user.type(keyInput, 'rk_test_abcdefghijklmnop1234');
+    await user.type(
+      screen.getByLabelText(/Webhook signing secret/),
+      'whsec_local_listen_secret',
+    );
+    const connect = screen.getByRole('button', {
+      name: 'Connect with my key',
+    }) as HTMLButtonElement;
+    expect(connect.disabled).toBe(true);
+    await user.type(
+      screen.getByLabelText('Reason for connecting with your key'),
+      'Self-serve setup',
+    );
+    await user.click(connect);
+
+    await waitFor(() =>
+      expect(putMock).toHaveBeenCalledWith(
+        '/billing/org-1/payment-providers/stripe/api-key',
+        {
+          apiKey: 'rk_test_abcdefghijklmnop1234',
+          webhookSecret: 'whsec_local_listen_secret',
+          reason: 'Self-serve setup',
+        },
+      ),
+    );
+    await waitFor(() => expect(keyInput.value).toBe(''));
+    vi.unstubAllEnvs();
+  });
+
+  it('shows an own-key connection with its masked key and mode, and removes it with a reason', async () => {
+    getMock.mockResolvedValue({
+      providers: [
+        provider({
+          status: 'active',
+          connectionMethod: 'api_key',
+          externalAccountId: 'acct_own',
+          chargesEnabled: true,
+          payoutsEnabled: true,
+          apiKeyHint: 'rk_live_…a1b2',
+          livemode: true,
+          webhookManaged: true,
+        }),
+        manual,
+      ],
+    });
+    postMock.mockResolvedValue({ status: 'disconnected' });
+    renderSettings();
+    const user = userEvent.setup();
+
+    expect(await screen.findByText('rk_live_…a1b2')).toBeTruthy();
+    expect(screen.getByText('Live')).toBeTruthy();
+    expect(screen.getByText(/We registered the webhook/)).toBeTruthy();
+    expect(screen.queryByLabelText('Secret or restricted key')).toBeNull();
+    await user.type(screen.getByLabelText('Reason for removing the key'), 'Rotating');
+    await user.click(screen.getByRole('button', { name: 'Remove key' }));
+    await waitFor(() =>
+      expect(postMock).toHaveBeenCalledWith(
+        '/billing/org-1/payment-providers/stripe/api-key/remove',
+        { reason: 'Rotating' },
+      ),
     );
   });
 

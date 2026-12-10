@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 
@@ -47,12 +47,51 @@ const baseRow: AdminLearningSpaceRow = {
 };
 
 describe('LearningSpacesTable', () => {
-  it('renders title, subject and participant chips', () => {
-    render(<LearningSpacesTable rows={[baseRow]} orgSlug="iconic-academy" />);
+  it('identifies a classroom by subject, size, students and tutor', () => {
+    render(
+      <LearningSpacesTable
+        rows={[
+          {
+            ...baseRow,
+            status: 'paused',
+            participantDetails: [
+              ...baseRow.participantDetails,
+              { id: 'profile-bar', displayName: 'Barbara Y', kind: 'educator' },
+              { id: 'profile-mom', displayName: 'Ana Johnson', kind: 'guardian' },
+            ],
+          },
+        ]}
+        orgSlug="iconic-academy"
+      />,
+    );
 
     expect(screen.getByText('Algebra Foundations')).toBeInTheDocument();
-    expect(screen.getByText('Maya Johnson')).toBeInTheDocument();
-    expect(screen.getByText('Leo Carter')).toBeInTheDocument();
+    expect(screen.getByText('Paused')).toBeInTheDocument();
+    expect(screen.getByText('Math · Small group')).toBeInTheDocument();
+    // Students are named; parents only stand in when no student is listed.
+    expect(screen.getByText('Maya Johnson & Leo Carter')).toBeInTheDocument();
+    expect(screen.queryByText(/Ana Johnson/, { selector: 'span.truncate' })).toBeNull();
+    expect(screen.getByText('Barbara Y')).toBeInTheDocument();
+  });
+
+  it('names parents when a classroom lists no students', () => {
+    render(
+      <LearningSpacesTable
+        rows={[
+          {
+            ...baseRow,
+            participantDetails: [
+              { id: 'profile-mom', displayName: 'Ana Johnson', kind: 'guardian' },
+            ],
+          },
+        ]}
+        orgSlug="iconic-academy"
+      />,
+    );
+
+    expect(
+      screen.getByText('Ana Johnson', { selector: 'span.truncate' }),
+    ).toBeInTheDocument();
   });
 
   it('shows "No schedule" when scheduleItems is empty', () => {
@@ -82,17 +121,22 @@ describe('LearningSpacesTable', () => {
     expect(screen.getByText('Show less')).toBeInTheDocument();
   });
 
-  it('shows direct row action buttons', () => {
+  it('shows Edit and puts the other row actions in the More menu', async () => {
     render(<LearningSpacesTable rows={[baseRow]} orgSlug="iconic-academy" />);
 
     expect(
       screen.getByRole('button', { name: 'Edit Algebra Foundations' }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Archive Algebra Foundations' }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: 'Delete Algebra Foundations' }),
-    ).toBeInTheDocument();
+      screen.queryByRole('button', { name: 'Archive Algebra Foundations' }),
+    ).not.toBeInTheDocument();
+
+    const more = screen.getByRole('button', {
+      name: 'More actions for Algebra Foundations',
+    });
+    more.focus();
+    fireEvent.keyDown(more, { key: 'Enter' });
+    expect(await screen.findByRole('menuitem', { name: 'Archive' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
   });
 });

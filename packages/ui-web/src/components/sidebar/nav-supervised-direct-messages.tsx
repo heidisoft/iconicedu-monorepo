@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { AppLink } from '@iconicedu/ui-web/providers/app-link';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 
 import type { ChannelVM, ChildProfileVM } from '@iconicedu/shared-types';
@@ -81,7 +82,7 @@ export function NavSupervisedDirectMessages({
                     isActive={isActive}
                     className="px-2.5 group-data-[collapsible=icon]:justify-center"
                   >
-                    <a href={`${dashboardBasePath}/dm/${item.ids.id}`}>
+                    <AppLink href={`${dashboardBasePath}/dm/${item.ids.id}`}>
                       <AvatarWithStatus
                         accountId={otherParticipant?.ids.accountId}
                         profileId={otherParticipant?.ids.id}
@@ -100,7 +101,7 @@ export function NavSupervisedDirectMessages({
                       <div className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
                         <div className="truncate text-sm font-medium">{name}</div>
                       </div>
-                    </a>
+                    </AppLink>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               );

@@ -1,7 +1,12 @@
 'use client';
 
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Badge, Button, Input, Label } from '@iconicedu/ui-web';
+import { useEffect, useMemo, useState, useId, type FormEvent } from 'react';
+import { Badge, Input } from '@iconicedu/ui-web';
+import {
+  AdminField,
+  AdminSubmitButton,
+  adminFieldRowClass,
+} from '@iconicedu/web/components/admin/admin-form';
 import { ApiHttpError, createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 
@@ -14,6 +19,7 @@ export function OrganizationGrants({
   accountId: string;
   eligibleForBilling: boolean;
 }) {
+  const fid = useId();
   const api = useMemo(() => createApiClient(createSupabaseBrowserClient()), []);
   const path = `/billing/${encodeURIComponent(orgId)}/staff`;
   const [accounts, setAccounts] = useState<string[]>();
@@ -97,19 +103,22 @@ export function OrganizationGrants({
                 <form
                   key={`${accountId}:${granted}`}
                   onSubmit={change}
-                  className="flex flex-wrap items-end gap-3"
+                  className={adminFieldRowClass}
                 >
-                  <Label className="grid gap-2">
-                    Reason
-                    <Input name="reason" maxLength={500} required />
-                  </Label>
-                  <Button
-                    type="submit"
+                  <AdminField id={`${fid}-change-reason`} label="Reason" required>
+                    <Input
+                      id={`${fid}-change-reason`}
+                      name="reason"
+                      maxLength={500}
+                      required
+                    />
+                  </AdminField>
+                  <AdminSubmitButton
+                    pending={saving}
                     variant={granted ? 'outline' : 'default'}
-                    disabled={saving}
                   >
                     {granted ? 'Revoke billing access' : 'Grant billing access'}
-                  </Button>
+                  </AdminSubmitButton>
                 </form>
               ) : (
                 <p className="text-sm text-muted-foreground">

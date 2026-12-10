@@ -60,7 +60,7 @@ interface OrgBilling {
 
 const METHOD_LABEL: Record<ReceivedPaymentMethod, string> = {
   online_checkout: 'Online checkout',
-  saved_card: 'Saved card (autopay)',
+  saved_card: 'Saved card (autopay or auto-reload)',
   booking_checkout: 'Booking checkout',
   recorded_external: 'Recorded (cash or transfer)',
 };
@@ -69,7 +69,9 @@ const SWITCH_LABEL = { lesson_credit: 'lesson credit', pay_after: 'pay after les
 
 function methodOf(provider: string, origin: string): ReceivedPaymentMethod {
   if (origin === 'staff_record' || provider === 'manual') return 'recorded_external';
-  return origin === 'autopay' ? 'saved_card' : 'online_checkout';
+  return origin === 'autopay' || origin === 'auto_reload'
+    ? 'saved_card'
+    : 'online_checkout';
 }
 
 const num = (value: bigint | number | null | undefined) => Number(value ?? 0);

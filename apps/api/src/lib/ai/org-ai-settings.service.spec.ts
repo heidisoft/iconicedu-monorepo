@@ -227,7 +227,11 @@ describe('OrgAiSettingsService.getAdminView', () => {
 
     await service.getAdminView(AUTH_USER_ID, ORG_ID);
 
-    expect(requireAdminAccount).toHaveBeenCalledWith(AUTH_USER_ID, ORG_ID);
+    expect(requireAdminAccount).toHaveBeenCalledWith(
+      AUTH_USER_ID,
+      ORG_ID,
+      'settings.manage',
+    );
   });
 
   it('returns masked defaults when no settings row exists', async () => {

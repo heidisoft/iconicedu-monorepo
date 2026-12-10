@@ -7,13 +7,10 @@ import { useRouter } from 'next/navigation';
 
 import {
   Button,
-  Field,
   FieldDescription,
-  FieldGroup,
-  FieldLabel,
+  FieldError,
   FieldLegend,
   FieldSet,
-  FieldSeparator,
   Input,
   Select,
   SelectContent,
@@ -26,8 +23,24 @@ import {
   toast,
   ParticipantSelector,
   RecurrenceScheduler,
+  Tabs,
+  TabsContent,
 } from '@iconicedu/ui-web';
+import {
+  AdminField,
+  AdminFieldGroup,
+  AdminFormActions,
+  AdminSubmitButton,
+} from '@iconicedu/web/components/admin/admin-form';
 import { Textarea } from '@iconicedu/ui-web/ui/textarea';
+import { CalendarDays, FileText, Palette, Users, Video } from 'lucide-react';
+import {
+  ADMIN_EDITOR_TAB_CONTENT_CLASS,
+  AdminEditorCard,
+  AdminEditorTabList,
+  useAdminEditorTab,
+  type AdminEditorTab,
+} from '@iconicedu/web/components/admin/admin-editor-tabs';
 import {
   DEFAULT_LEARNING_SPACE_ICON_KEY,
   LEARNING_SPACE_ICON_MAP,
@@ -58,6 +71,17 @@ const KIND_OPTIONS = [
   { value: 'small_group', label: 'Small group' },
   { value: 'large_class', label: 'Large class' },
 ];
+
+type ClassroomTabId = 'basics' | 'participants' | 'schedule' | 'live' | 'appearance';
+
+const CLASSROOM_TABS: (AdminEditorTab & { id: ClassroomTabId })[] = [
+  { id: 'basics', label: 'Basics', icon: FileText },
+  { id: 'participants', label: 'Participants', icon: Users },
+  { id: 'schedule', label: 'Schedule', icon: CalendarDays },
+  { id: 'live', label: 'Live sessions', icon: Video },
+  { id: 'appearance', label: 'Appearance', icon: Palette },
+];
+const CLASSROOM_TAB_IDS = CLASSROOM_TABS.map(({ id }) => id);
 
 const mapParticipantsToPayload = (selected: UserProfileVM[]) =>
   selected.map((participant) => ({
@@ -103,6 +127,8 @@ type LearningSpaceFormProps = {
   defaultScheduleTimezone?: string | null;
   mode?: 'create' | 'edit';
   initialData?: LearningSpaceDetail | null;
+  /** The list to return to on Cancel or after saving; defaults to all classrooms. */
+  backHref?: string;
 };
 
 export function LearningSpaceForm({
@@ -112,10 +138,12 @@ export function LearningSpaceForm({
   defaultScheduleTimezone,
   mode = 'create',
   initialData,
+  backHref,
 }: LearningSpaceFormProps) {
   const router = useRouter();
   const createdClassroomId = React.useRef<string | undefined>(undefined);
-  const backUrl = `/${orgSlug}/admin/classrooms`;
+  const backUrl = backHref ?? `/${orgSlug}/admin/classrooms`;
+  const [tab, changeTab] = useAdminEditorTab(CLASSROOM_TAB_IDS, 'basics');
 
   const initialState = React.useMemo<FormState>(
     () => ({
@@ -179,6 +207,10 @@ export function LearningSpaceForm({
   const titleInvalid = isSubmitted && !formState.title.trim();
   const kindInvalid = isSubmitted && !formState.kind;
   const participantsInvalid = isSubmitted && formState.participants.length === 0;
+  const invalidTabs = new Set<ClassroomTabId>([
+    ...(iconInvalid || titleInvalid || kindInvalid ? (['basics'] as const) : []),
+    ...(participantsInvalid ? (['participants'] as const) : []),
+  ]);
 
   const update = (updates: Partial<FormState>) =>
     setFormState((prev) => ({ ...prev, ...updates }));
@@ -187,12 +219,12 @@ export function LearningSpaceForm({
     event.preventDefault();
     setIsSubmitted(true);
 
-    if (
-      !formState.iconKey ||
-      !formState.title.trim() ||
-      !formState.kind ||
-      formState.participants.length === 0
-    ) {
+    const basicsMissing =
+      !formState.iconKey || !formState.title.trim() || !formState.kind;
+    const participantsMissing = formState.participants.length === 0;
+    if (basicsMissing || participantsMissing) {
+      // Fields on other tabs stay hidden, so open the first tab that needs attention.
+      changeTab(basicsMissing ? 'basics' : 'participants');
       toast.error('Please fill in all required fields.');
       return;
     }
@@ -270,233 +302,253 @@ export function LearningSpaceForm({
   return (
     <form
       id="learning-space-form"
+      noValidate
       onSubmit={handleSubmit}
-      className="flex flex-col gap-6 max-w-2xl"
+      className="flex min-w-0 flex-col gap-6"
     >
-      <FieldSet>
-        <FieldLegend>Basics</FieldLegend>
-        <FieldGroup className="grid gap-3 md:grid-cols-[auto_minmax(0,1fr)]">
-          <Field data-invalid={iconInvalid} className="items-center gap-2">
-            <FieldLabel htmlFor="ls-icon">
-              Icon <span className="text-destructive">*</span>
-            </FieldLabel>
-            <Select
-              value={formState.iconKey}
-              onValueChange={(value) =>
-                update({ iconKey: value as LearningSpaceIconKey })
-              }
-            >
-              <SelectTrigger
-                aria-label="Select icon"
-                className="flex size-9 items-center justify-center rounded-full border border-border bg-muted"
-              >
-                <SelectValue placeholder="Select icon" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {LEARNING_SPACE_ICON_OPTIONS.map((option) => {
-                    const Icon = LEARNING_SPACE_ICON_MAP[option.value];
-                    return (
-                      <SelectItem key={option.value} value={option.value}>
-                        <div className="flex items-center gap-2">
-                          <Icon className="size-4" aria-hidden />
-                          <span>{option.label}</span>
-                        </div>
-                      </SelectItem>
-                    );
-                  })}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-            {iconInvalid && (
-              <FieldDescription className="text-destructive">
-                Please choose an icon.
-              </FieldDescription>
-            )}
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="ls-title">
-              Title <span className="text-destructive">*</span>
-            </FieldLabel>
-            <Input
-              id="ls-title"
-              value={formState.title}
-              onChange={(e) => update({ title: e.target.value })}
-              required
-              aria-invalid={titleInvalid}
-            />
-            {titleInvalid && (
-              <FieldDescription className="text-destructive">
-                Title is required.
-              </FieldDescription>
-            )}
-          </Field>
-        </FieldGroup>
-        <FieldGroup className="grid gap-3 md:grid-cols-2">
-          <Field>
-            <FieldLabel htmlFor="ls-subject">Subject</FieldLabel>
-            <Select
-              value={formState.subject}
-              onValueChange={(value) => update({ subject: value })}
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="Select subject" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  <SelectLabel>Subjects</SelectLabel>
-                  {subjectSelectOptions.map((option) => (
-                    <SelectItem key={option} value={option}>
-                      {option}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field data-invalid={kindInvalid}>
-            <FieldLabel htmlFor="ls-kind">
-              Kind <span className="text-destructive">*</span>
-            </FieldLabel>
-            <Select
-              value={formState.kind}
-              onValueChange={(value) => update({ kind: value })}
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="Select kind" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  <SelectLabel>Learning kinds</SelectLabel>
-                  {KIND_OPTIONS.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-            {kindInvalid && (
-              <FieldDescription className="text-destructive">
-                Kind is required.
-              </FieldDescription>
-            )}
-          </Field>
-        </FieldGroup>
-        <Field>
-          <FieldLabel htmlFor="ls-description">Description</FieldLabel>
-          <Textarea
-            id="ls-description"
-            value={formState.description}
-            onChange={(e) => update({ description: e.target.value })}
-            rows={3}
-          />
-        </Field>
-      </FieldSet>
-
-      <FieldSeparator />
-
-      <LiveSessionSettingsSection
-        description="Configure the primary channel's live session provider and mode for this classroom."
-        providerSelectId="ls-live-session-provider"
-        modeSelectId="ls-live-session-mode"
-        joinUrlInputId="ls-live-session-join-url"
-        value={formState.liveSession}
-        onChange={(nextLiveSession) => update({ liveSession: nextLiveSession })}
-      />
-      <ClassroomMeetingFeatureSettings
-        classroomId={initialData?.ids.id}
-        value={formState.liveSession}
-        onChange={(next) => update({ liveSession: next })}
-      />
-
-      <FieldSeparator />
-
-      <FieldSet data-invalid={participantsInvalid}>
-        <FieldLegend>
-          Participants <span className="text-destructive">*</span>
-        </FieldLegend>
-        <FieldDescription>
-          Select families and educators with grouped chips for quick selection.
-        </FieldDescription>
-        <FieldGroup>
-          <ParticipantSelector
-            users={participantOptions}
-            selectedUsers={formState.participants}
-            onUserAdd={(user) =>
-              update({
-                participants: formState.participants.some((p) => p.ids.id === user.ids.id)
-                  ? formState.participants
-                  : [...formState.participants, user],
-              })
-            }
-            onUserRemove={(user) =>
-              update({
-                participants: formState.participants.filter(
-                  (p) => p.ids.id !== user.ids.id,
-                ),
-              })
-            }
-            placeholder="Add participant"
-          />
-        </FieldGroup>
-        {participantsInvalid && (
-          <FieldDescription className="text-destructive">
-            At least one participant is required.
-          </FieldDescription>
-        )}
-      </FieldSet>
-
-      <FieldSeparator />
-
-      <FieldSet>
-        <FieldLegend>Schedule</FieldLegend>
-        <RecurrenceScheduler
-          className="max-w-none"
-          defaultTimezone={defaultScheduleTimezone}
-          schedules={formState.schedules}
-          onSchedulesChange={(nextSchedules) => update({ schedules: nextSchedules })}
+      <Tabs value={tab} onValueChange={changeTab} className="gap-6">
+        <AdminEditorTabList
+          label="Classroom sections"
+          groups={[CLASSROOM_TABS.map((t) => ({ ...t, invalid: invalidTabs.has(t.id) }))]}
         />
-      </FieldSet>
+        <TabsContent value="basics" forceMount className={ADMIN_EDITOR_TAB_CONTENT_CLASS}>
+          <AdminEditorCard>
+            <FieldSet>
+              <FieldLegend>Basics</FieldLegend>
+              <AdminFieldGroup className="grid md:grid-cols-[auto_minmax(0,1fr)]">
+                <AdminField
+                  id="ls-icon"
+                  label="Icon"
+                  required
+                  error={iconInvalid ? 'Please choose an icon.' : undefined}
+                  className="items-center gap-2"
+                >
+                  <Select
+                    value={formState.iconKey}
+                    onValueChange={(value) =>
+                      update({ iconKey: value as LearningSpaceIconKey })
+                    }
+                  >
+                    <SelectTrigger
+                      aria-label="Select icon"
+                      className="flex size-9 items-center justify-center rounded-full border border-border bg-muted"
+                    >
+                      <SelectValue placeholder="Select icon" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        {LEARNING_SPACE_ICON_OPTIONS.map((option) => {
+                          const Icon = LEARNING_SPACE_ICON_MAP[option.value];
+                          return (
+                            <SelectItem key={option.value} value={option.value}>
+                              <div className="flex items-center gap-2">
+                                <Icon className="size-4" aria-hidden />
+                                <span>{option.label}</span>
+                              </div>
+                            </SelectItem>
+                          );
+                        })}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                </AdminField>
+                <AdminField
+                  id="ls-title"
+                  label="Title"
+                  required
+                  error={titleInvalid ? 'Title is required.' : undefined}
+                >
+                  <Input
+                    id="ls-title"
+                    value={formState.title}
+                    onChange={(e) => update({ title: e.target.value })}
+                    required
+                    aria-invalid={titleInvalid}
+                  />
+                </AdminField>
+              </AdminFieldGroup>
+              <AdminFieldGroup columns={2}>
+                <AdminField id="ls-subject" label="Subject">
+                  <Select
+                    value={formState.subject}
+                    onValueChange={(value) => update({ subject: value })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select subject" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        <SelectLabel>Subjects</SelectLabel>
+                        {subjectSelectOptions.map((option) => (
+                          <SelectItem key={option} value={option}>
+                            {option}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                </AdminField>
+                <AdminField
+                  id="ls-kind"
+                  label="Kind"
+                  required
+                  error={kindInvalid ? 'Kind is required.' : undefined}
+                >
+                  <Select
+                    value={formState.kind}
+                    onValueChange={(value) => update({ kind: value })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select kind" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        <SelectLabel>Learning kinds</SelectLabel>
+                        {KIND_OPTIONS.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                </AdminField>
+              </AdminFieldGroup>
+              <AdminField id="ls-description" label="Description">
+                <Textarea
+                  id="ls-description"
+                  value={formState.description}
+                  onChange={(e) => update({ description: e.target.value })}
+                  rows={3}
+                />
+              </AdminField>
+            </FieldSet>
+          </AdminEditorCard>
+        </TabsContent>
+        <TabsContent
+          value="participants"
+          forceMount
+          className={ADMIN_EDITOR_TAB_CONTENT_CLASS}
+        >
+          <AdminEditorCard>
+            <FieldSet data-invalid={participantsInvalid}>
+              <FieldLegend className="after:ml-1 after:text-destructive after:content-['*']">
+                Participants
+              </FieldLegend>
+              <FieldDescription>
+                Select families and educators with grouped chips for quick selection.
+              </FieldDescription>
+              <AdminFieldGroup>
+                <ParticipantSelector
+                  users={participantOptions}
+                  selectedUsers={formState.participants}
+                  onUserAdd={(user) =>
+                    update({
+                      participants: formState.participants.some(
+                        (p) => p.ids.id === user.ids.id,
+                      )
+                        ? formState.participants
+                        : [...formState.participants, user],
+                    })
+                  }
+                  onUserRemove={(user) =>
+                    update({
+                      participants: formState.participants.filter(
+                        (p) => p.ids.id !== user.ids.id,
+                      ),
+                    })
+                  }
+                  placeholder="Add participant"
+                />
+              </AdminFieldGroup>
+              <FieldError>
+                {participantsInvalid ? 'At least one participant is required.' : null}
+              </FieldError>
+            </FieldSet>
+          </AdminEditorCard>
+        </TabsContent>
+        <TabsContent
+          value="schedule"
+          forceMount
+          className={ADMIN_EDITOR_TAB_CONTENT_CLASS}
+        >
+          <AdminEditorCard>
+            <FieldSet>
+              <FieldLegend>Schedule</FieldLegend>
+              <RecurrenceScheduler
+                className="max-w-none"
+                defaultTimezone={defaultScheduleTimezone}
+                schedules={formState.schedules}
+                onSchedulesChange={(nextSchedules) =>
+                  update({ schedules: nextSchedules })
+                }
+              />
+            </FieldSet>
+          </AdminEditorCard>
+        </TabsContent>
+        <TabsContent value="live" forceMount className={ADMIN_EDITOR_TAB_CONTENT_CLASS}>
+          <AdminEditorCard>
+            <LiveSessionSettingsSection
+              description="Configure the primary channel's live session provider and mode for this classroom."
+              providerSelectId="ls-live-session-provider"
+              modeSelectId="ls-live-session-mode"
+              joinUrlInputId="ls-live-session-join-url"
+              value={formState.liveSession}
+              onChange={(nextLiveSession) => update({ liveSession: nextLiveSession })}
+            />
+          </AdminEditorCard>
+          <AdminEditorCard>
+            <ClassroomMeetingFeatureSettings
+              classroomId={initialData?.ids.id}
+              value={formState.liveSession}
+              onChange={(next) => update({ liveSession: next })}
+            />
+          </AdminEditorCard>
+        </TabsContent>
+        <TabsContent
+          value="appearance"
+          forceMount
+          className={ADMIN_EDITOR_TAB_CONTENT_CLASS}
+        >
+          <AdminEditorCard>
+            <ChannelUiDefaultsSettingsSection
+              legend="Settings"
+              themeSelectId="ls-theme-key"
+              description="Sets the accent color used across this classroom message UI."
+              uiDefaults={formState.uiDefaults}
+              onUiDefaultsChange={(updates) =>
+                update({
+                  uiDefaults: {
+                    ...formState.uiDefaults,
+                    ...updates,
+                    infoPanel: {
+                      ...(formState.uiDefaults.infoPanel ?? {}),
+                      ...(updates.infoPanel ?? {}),
+                    },
+                  },
+                })
+              }
+            />
+          </AdminEditorCard>
+        </TabsContent>
+      </Tabs>
 
-      <ChannelUiDefaultsSettingsSection
-        legend="Settings"
-        themeSelectId="ls-theme-key"
-        description="Sets the accent color used across this classroom message UI."
-        uiDefaults={formState.uiDefaults}
-        onUiDefaultsChange={(updates) =>
-          update({
-            uiDefaults: {
-              ...formState.uiDefaults,
-              ...updates,
-              infoPanel: {
-                ...(formState.uiDefaults.infoPanel ?? {}),
-                ...(updates.infoPanel ?? {}),
-              },
-            },
-          })
-        }
-      />
-
-      <div className="flex items-center gap-3 pt-2">
+      <AdminFormActions divider>
         <Button
           type="button"
-          variant="ghost"
+          variant="outline"
           onClick={() => router.push(backUrl)}
           disabled={isSaving}
         >
           Cancel
         </Button>
-        <Button type="submit" disabled={isSaving}>
-          {isSaving
-            ? mode === 'edit'
-              ? 'Saving...'
-              : 'Creating...'
-            : mode === 'edit'
-              ? 'Save changes'
-              : 'Create classroom'}
-        </Button>
-      </div>
+        <AdminSubmitButton
+          pending={isSaving}
+          pendingLabel={mode === 'edit' ? 'Saving…' : 'Creating…'}
+        >
+          {mode === 'edit' ? 'Save changes' : 'Create classroom'}
+        </AdminSubmitButton>
+      </AdminFormActions>
     </form>
   );
 }

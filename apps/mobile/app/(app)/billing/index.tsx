@@ -15,13 +15,17 @@ import { ChevronLeft } from 'lucide-react-native';
 import {
   LESSON_CREDIT_EXPLAINER,
   type FamilyBillingAccountVM,
+  type SetAutoReloadPayload,
 } from '@iconicedu/shared-types';
+import { FamilyCreditPanel } from '@/components/billing/family-credit-panel';
 import { useBillingFamilies } from '@/hooks/use-billing-families';
 import {
   fetchFamilyBillingSummary,
   fetchFamilyCreditHistory,
   quoteFamilyItems,
   quoteFamilyPayAll,
+  setFamilyAutoReload,
+  startAddFamilyCredit,
   startFamilyItemsPayment,
   startFamilyPayAll,
 } from '@/lib/api/billing';
@@ -96,8 +100,9 @@ function AccountCard({
 
 /**
  * Family Billing (TASK-020 on mobile): what is owed, credit, bills and
- * payments. Paying opens Stripe Checkout in the browser (DEP-005); the saved
- * card, autopay and refunds are managed on the web Billing page.
+ * payments, adding credit and auto-reload. Paying and adding credit open
+ * Stripe Checkout in the browser (DEP-005); saving a card, autopay and refunds
+ * are managed on the web Billing page.
  */
 export default function BillingScreen() {
   const router = useRouter();
@@ -181,6 +186,53 @@ export default function BillingScreen() {
       }
     },
     [familyId, orgId, orgSlug, refresh],
+  );
+
+  const addCredit = useCallback(
+    async (currency: string, amountMinor: number) => {
+      if (!familyId || !orgSlug) return;
+      setBusy(true);
+      setProblem('');
+      try {
+        const { url } = await startAddFamilyCredit(orgId, familyId, {
+          currency,
+          amountMinor,
+          returnPath: webReturnPath(orgSlug, 'billing'),
+        });
+        await WebBrowser.openBrowserAsync(url);
+        await refresh();
+      } catch (error) {
+        setProblem(
+          error instanceof ApiError && error.status < 500
+            ? error.message
+            : 'Could not start adding credit. Try again.',
+        );
+      } finally {
+        setBusy(false);
+      }
+    },
+    [familyId, orgId, orgSlug, refresh],
+  );
+
+  const saveAutoReload = useCallback(
+    async (input: SetAutoReloadPayload) => {
+      if (!familyId) return;
+      setBusy(true);
+      setProblem('');
+      try {
+        const next = await setFamilyAutoReload(orgId, familyId, input);
+        queryClient.setQueryData(['family-billing-summary', orgId, familyId], next);
+      } catch (error) {
+        setProblem(
+          error instanceof ApiError && error.status < 500
+            ? error.message
+            : 'Could not save auto-reload. Try again.',
+        );
+      } finally {
+        setBusy(false);
+      }
+    },
+    [familyId, orgId, queryClient],
   );
 
   const openWebBilling = useCallback(() => {
@@ -269,6 +321,20 @@ export default function BillingScreen() {
             s={s}
           />
         ))}
+        {data?.onlinePayments &&
+          orgSlug &&
+          selectedFamily?.canManageBilling &&
+          data.accounts.map((acct) => (
+            <FamilyCreditPanel
+              key={`credit-${acct.currency}`}
+              account={acct}
+              busy={busy}
+              onAddCredit={(amountMinor) => void addCredit(acct.currency, amountMinor)}
+              onSaveAutoReload={(input) => void saveAutoReload(input)}
+              onSaveCardOnWeb={openWebBilling}
+              s={s}
+            />
+          ))}
         {data?.accounts.map((acct) => {
           const noticeItems = acct.openItems.filter((item) =>
             linkedItems.includes(item.id),

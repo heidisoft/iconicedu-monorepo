@@ -1,3 +1,4 @@
+import type React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
@@ -218,27 +219,34 @@ describe('org layout persona flags', () => {
       ?.children as { props?: Record<string, unknown> } | undefined;
     expect(sidebarShellElement?.props?.isPersonaSwitchEnabled).toBe(true);
     expect(sidebarShellElement?.props?.isPersonaAddEnabled).toBe(true);
-    expect(buildAdminMenuSectionsMock).toHaveBeenCalledWith('/iconic-academy', {
-      includeReports: false,
-      includeAssessments: false,
-      includePayments: false,
-      includeBillingOperations: false,
-    });
+    expect(buildAdminMenuSectionsMock).toHaveBeenCalledWith(
+      '/iconic-academy',
+      expect.objectContaining({
+        includeReports: false,
+        includeAssessments: false,
+        includeBillingOperations: false,
+        includePaymentSettings: false,
+      }),
+    );
   });
 
   it('shows payment settings when the flag is on for the organization', async () => {
     enablePaymentProvidersRunMock.mockResolvedValue(true);
-    await Layout({
+    const layout = await Layout({
       children: null,
       params: Promise.resolve({ orgSlug: 'iconic-academy' }),
     });
     expect(enablePaymentProvidersRunMock).toHaveBeenCalledWith({
       identify: { orgId: 'org-1' },
     });
-    expect(buildAdminMenuSectionsMock).toHaveBeenCalledWith(
-      '/iconic-academy',
-      expect.objectContaining({ includePayments: true }),
-    );
+    // Payment settings are listed in the Settings area's side menu.
+    const shell = (layout as React.ReactElement<{ children: React.ReactElement }>).props
+      .children;
+    const provider = (shell as React.ReactElement<{ children: React.ReactElement }>).props
+      .children;
+    expect(
+      (provider as React.ReactElement<{ value: { payments: boolean } }>).props.value,
+    ).toMatchObject({ basePath: '/iconic-academy', payments: true });
   });
 
   it('adds booking and Billing for guardians when tutoring booking is on for the organization', async () => {
@@ -294,7 +302,7 @@ describe('org layout persona flags', () => {
     });
     expect(buildAdminMenuSectionsMock).toHaveBeenCalledWith(
       '/iconic-academy',
-      expect.objectContaining({ includePayments: true, includeBillingOperations: true }),
+      expect.objectContaining({ includeBillingOperations: true }),
     );
   });
 

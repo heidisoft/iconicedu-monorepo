@@ -1,0 +1,46 @@
+import { cache } from 'react';
+import { notFound, redirect } from 'next/navigation';
+import type { OrgAccessVM, OrgPermissionKey } from '@iconicedu/shared-types';
+
+import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
+import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
+import {
+  adminPermissionCheck,
+  firstAdminHref,
+} from '@iconicedu/web/lib/admin/admin-permissions';
+
+/**
+ * The signed-in person's roles and permissions in an org, asked of apps/api once per
+ * request. Null when the API cannot answer; callers then fall back to the admin-role
+ * check, and the API still refuses anything the person may not do.
+ */
+export const getOrgAccess = cache(async (orgId: string): Promise<OrgAccessVM | null> => {
+  try {
+    const supabase = await createSupabaseServerClient();
+    return await createApiClient(supabase).get<OrgAccessVM>(
+      `/org-access/${encodeURIComponent(orgId)}/me`,
+      {},
+      { cache: 'no-store' },
+    );
+  } catch {
+    return null;
+  }
+});
+
+/**
+ * For an admin area's layout: sends people without `permission` to the first admin page
+ * they may open, or home when there is none.
+ */
+export async function requireAdminPermission(
+  orgSlug: string,
+  permission: OrgPermissionKey,
+): Promise<void> {
+  const supabase = await createSupabaseServerClient();
+  const org = await buildOrgBySlug(supabase, orgSlug);
+  if (!org) notFound();
+  const access = await getOrgAccess(org.id);
+  const can = adminPermissionCheck(access?.permissions);
+  if (can(permission)) return;
+  redirect(firstAdminHref(`/${orgSlug}`, can) ?? `/${orgSlug}`);
+}

@@ -84,28 +84,46 @@ export async function getAdminLearningSpaceRows(
   const channelIds = Array.from(
     new Set(channels.map((row) => row.channel_id).filter(Boolean)),
   );
-  const { data: channelRows } = channelIds.length
-    ? await supabase
-        .from('channels')
-        .select('id, ui_theme_key')
-        .eq('org_id', orgId)
-        .in('id', channelIds)
-        .is('deleted_at', null)
-        .returns<Pick<ChannelRow, 'id' | 'ui_theme_key'>[]>()
-    : { data: [] as Pick<ChannelRow, 'id' | 'ui_theme_key'>[] };
-
   const scheduleIds = schedules.map((row) => row.id).filter(Boolean);
-  const { data: recurrences, error: recurrenceError } = scheduleIds.length
-    ? await supabase
-        .from('class_schedule_recurrence')
-        .select(
-          'schedule_id, frequency, interval, count, until, timezone, raw_rrule, bysecond, byminute, byhour, byday, bymonthday, byyearday, byweekno, bymonth, bysetpos, wkst',
-        )
-        .eq('org_id', orgId)
-        .in('schedule_id', scheduleIds)
-        .is('deleted_at', null)
-        .returns<ClassScheduleRecurrenceRow[]>()
-    : { data: [] as ClassScheduleRecurrenceRow[], error: null };
+  const profileIds = Array.from(
+    new Set([
+      ...participants.map((row) => row.profile_id),
+      ...data
+        .map((row) => row.updated_by)
+        .filter(
+          (value): value is string => typeof value === 'string' && value.length > 0,
+        ),
+    ]),
+  );
+
+  // These three depend only on the first round, not on each other: one round trip.
+  const [
+    { data: channelRows },
+    { data: recurrences, error: recurrenceError },
+    { data: profiles },
+  ] = await Promise.all([
+    channelIds.length
+      ? supabase
+          .from('channels')
+          .select('id, ui_theme_key')
+          .eq('org_id', orgId)
+          .in('id', channelIds)
+          .is('deleted_at', null)
+          .returns<Pick<ChannelRow, 'id' | 'ui_theme_key'>[]>()
+      : Promise.resolve({ data: [] as Pick<ChannelRow, 'id' | 'ui_theme_key'>[] }),
+    scheduleIds.length
+      ? supabase
+          .from('class_schedule_recurrence')
+          .select(
+            'schedule_id, frequency, interval, count, until, timezone, raw_rrule, bysecond, byminute, byhour, byday, bymonthday, byyearday, byweekno, bymonth, bysetpos, wkst',
+          )
+          .eq('org_id', orgId)
+          .in('schedule_id', scheduleIds)
+          .is('deleted_at', null)
+          .returns<ClassScheduleRecurrenceRow[]>()
+      : Promise.resolve({ data: [] as ClassScheduleRecurrenceRow[], error: null }),
+    getProfilesByIds(supabase, orgId, profileIds),
+  ]);
 
   const recurrenceByScheduleId = new Map(
     (recurrenceError ? [] : (recurrences ?? [])).map((row) => [row.schedule_id, row]),
@@ -136,17 +154,6 @@ export async function getAdminLearningSpaceRows(
     schedulesBySpace.set(row.source_learning_space_id, bucket);
   });
 
-  const profileIds = Array.from(
-    new Set([
-      ...participants.map((row) => row.profile_id),
-      ...data
-        .map((row) => row.updated_by)
-        .filter(
-          (value): value is string => typeof value === 'string' && value.length > 0,
-        ),
-    ]),
-  );
-  const { data: profiles } = await getProfilesByIds(supabase, orgId, profileIds);
   const profilesById = new Map((profiles ?? []).map((profile) => [profile.id, profile]));
 
   return data.map((row) => {

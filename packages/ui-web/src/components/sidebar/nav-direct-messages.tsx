@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { AppLink } from '@iconicedu/ui-web/providers/app-link';
 import { MoreHorizontal, Trash2 } from 'lucide-react';
 
 import {
@@ -164,7 +165,7 @@ export function NavDirectMessages({
                 isActive={isActive}
                 className="px-2.5 group-data-[collapsible=icon]:justify-center"
               >
-                <a href={`${dashboardBasePath}/dm/${item.ids.id}`}>
+                <AppLink href={`${dashboardBasePath}/dm/${item.ids.id}`}>
                   <AvatarWithStatus
                     accountId={otherParticipant?.ids.accountId}
                     profileId={otherParticipant?.ids.id}
@@ -218,7 +219,7 @@ export function NavDirectMessages({
                       )}
                     </span>
                   )}
-                </a>
+                </AppLink>
               </SidebarMenuButton>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>

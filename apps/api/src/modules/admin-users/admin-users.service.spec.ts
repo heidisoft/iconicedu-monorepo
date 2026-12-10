@@ -78,7 +78,7 @@ describe('AdminUsersService.saveProfileDetails', () => {
       }),
     );
 
-    expect(requireAdminAccount).toHaveBeenCalledWith('auth-user', ORG);
+    expect(requireAdminAccount).toHaveBeenCalledWith('auth-user', ORG, 'users.manage');
     expect(calls.find((c) => c.table === 'staff_profiles')?.payload).toEqual({
       profile_id: PROFILE,
       org_id: ORG,
@@ -226,7 +226,7 @@ describe('AdminUsersService.getFamily', () => {
 
     const family = await service.getFamily('auth-user', ORG, CHILD);
 
-    expect(requireAdminAccount).toHaveBeenCalledWith('auth-user', ORG);
+    expect(requireAdminAccount).toHaveBeenCalledWith('auth-user', ORG, 'users.manage');
     expect(filters.family_links).toEqual(
       expect.arrayContaining([
         ['eq', 'org_id', ORG],

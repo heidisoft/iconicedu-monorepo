@@ -78,6 +78,11 @@ class PublishBillingSettingsDto
   @IsOptional() @IsIn(['cover_up', 'prorate']) shortLessonPolicy?: 'cover_up' | 'prorate';
   @IsOptional() @IsInt() @Min(1) @Max(365) coverUpDeadlineDays?: number;
   @IsOptional() @IsBoolean() tutorsSeeFamilyPrice?: boolean;
+  // Family credit: top-up bounds, the weekly auto-reload ceiling, reloads a day.
+  @IsOptional() @IsInt() @Min(100) @Max(100_000_000) creditTopUpMinMinor?: number;
+  @IsOptional() @IsInt() @Min(100) @Max(100_000_000) creditTopUpMaxMinor?: number;
+  @IsOptional() @IsInt() @Min(100) @Max(100_000_000) autoReloadWeeklyCapMaxMinor?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(5) autoReloadMaxPerDay?: number;
 }
 
 class PublishClassOfferingDto

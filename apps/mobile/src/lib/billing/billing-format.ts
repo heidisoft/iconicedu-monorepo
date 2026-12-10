@@ -11,6 +11,23 @@ export function formatMinor(amountMinor: number, currency: string) {
   }
 }
 
+/** Parses an amount typed in major units into minor units; null when not a valid amount. */
+export function parseMajorToMinor(value: string, currency: string): number | null {
+  const trimmed = value.trim();
+  if (!/^\d+(\.\d{1,3})?$/.test(trimmed)) return null;
+  let digits = 2;
+  try {
+    digits =
+      new Intl.NumberFormat(undefined, { style: 'currency', currency }).resolvedOptions()
+        .maximumFractionDigits ?? 2;
+  } catch {
+    // Unknown currency code: assume two minor digits.
+  }
+  const [whole, fraction = ''] = trimmed.split('.');
+  if (fraction.length > digits) return null;
+  return Number(whole) * 10 ** digits + Number(fraction.padEnd(digits, '0') || 0);
+}
+
 /** Monday of the week containing `date`, as YYYY-MM-DD. */
 export function weekStartOf(date: Date) {
   const day = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));

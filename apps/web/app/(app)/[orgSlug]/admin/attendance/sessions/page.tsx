@@ -21,6 +21,7 @@ import {
 import { listSchedules } from '@iconicedu/web/lib/api/schedules';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
+import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 
 export const metadata: Metadata = {
   title: 'Admin · Completed sessions',
@@ -58,7 +59,10 @@ export default async function AdminCompletedSessionsPage({
     const rows = await listAdminSessionCompletions(supabase, { orgId: org.id });
     const schedules = await listSchedules(supabase, { orgId: org.id });
     return (
-      <AdminPageShell title="Completed sessions">
+      <AdminPageShell
+        title="Completed sessions"
+        menu={<AdminAreaMenu area="classrooms" />}
+      >
         <AdminPageHeading
           title="Completed sessions"
           description="Review session confirmations from the past three months."
@@ -101,7 +105,7 @@ export default async function AdminCompletedSessionsPage({
   const schedulesPromise = listSchedules(supabase, { orgId: org.id });
 
   return (
-    <AdminPageShell title="Completed sessions">
+    <AdminPageShell title="Completed sessions" menu={<AdminAreaMenu area="classrooms" />}>
       <AdminPageHeading
         title="Completed sessions"
         description="Review session confirmations from the past three months."

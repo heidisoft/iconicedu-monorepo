@@ -18,7 +18,7 @@ export class LiveSessionQualityService {
   ): Promise<LiveSessionQualityEventVM[]> {
     const auth = await createSupabaseSessionClient(accessToken).auth.getUser();
     if (auth.error || !auth.data.user) throw new ForbiddenException('Unauthorized');
-    await requireAdminAccount(auth.data.user.id, orgId);
+    await requireAdminAccount(auth.data.user.id, orgId, 'classrooms.manage');
     const db = createSupabaseServiceClient();
     const session = await db
       .from('channel_live_sessions')

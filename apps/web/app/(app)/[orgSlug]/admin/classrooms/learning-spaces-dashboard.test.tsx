@@ -2,6 +2,7 @@ import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
+import { clearAdminListPageCache } from '@iconicedu/web/components/admin/use-admin-list-page';
 import type { UserProfileVM } from '@iconicedu/shared-types';
 
 import { LearningSpacesDashboard } from '@iconicedu/web/app/(app)/[orgSlug]/admin/classrooms/learning-spaces-dashboard';
@@ -110,6 +111,7 @@ function makeListResponse(rows: AdminLearningSpaceRow[]) {
 describe('LearningSpacesDashboard', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    clearAdminListPageCache();
   });
 
   it('renders rows from the list API', async () => {
@@ -167,5 +169,56 @@ describe('LearningSpacesDashboard', () => {
         .find((u) => u.includes('participantId=profile-2'));
       expect(listUrl).toBeDefined();
     });
+  });
+
+  it('opens a status view with that status fixed in the list request', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((url) => {
+      if (String(url).includes('/api/admin/spaces/list'))
+        return Promise.resolve(makeListResponse([]));
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ data: participantOptions }),
+      } as Response);
+    });
+
+    render(<LearningSpacesDashboard orgSlug="iconic-academy" view="paused" />);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Paused classrooms' }),
+    ).toBeInTheDocument();
+    // "Add new" opens the editor remembering this view.
+    expect(screen.getByRole('link', { name: /add new/i })).toHaveAttribute(
+      'href',
+      '/iconic-academy/admin/classrooms/new?from=paused',
+    );
+    await waitFor(() => {
+      const listCall = fetchMock.mock.calls
+        .map(([url]) => String(url))
+        .find((url) => url.includes('/api/admin/spaces/list'));
+      expect(new URL(listCall!, 'http://localhost').searchParams.get('status')).toBe(
+        'paused',
+      );
+    });
+  });
+
+  it('shows placeholder rows under a loading bar until the first page arrives', async () => {
+    let answer!: (response: Response) => void;
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url) =>
+      String(url).includes('/api/admin/spaces/list')
+        ? new Promise<Response>((resolve) => (answer = resolve))
+        : Promise.resolve({ ok: true, json: async () => ({ data: [] }) } as Response),
+    );
+
+    render(<LearningSpacesDashboard orgSlug="iconic-academy" />);
+
+    expect(
+      await screen.findByRole('status', { name: 'Loading classrooms' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('table')).toBeNull();
+
+    answer(makeListResponse(allRows));
+
+    expect(await screen.findByText('Algebra Foundations')).toBeInTheDocument();
+    expect(screen.queryByRole('status', { name: 'Loading classrooms' })).toBeNull();
   });
 });

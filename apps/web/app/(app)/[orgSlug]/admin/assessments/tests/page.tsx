@@ -12,6 +12,7 @@ import {
   AdminPageHeading,
   AdminPageShell,
 } from '@iconicedu/web/components/admin/admin-page-layout';
+import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 
 export const metadata: Metadata = { title: 'Admin · Tests' };
 
@@ -43,7 +44,7 @@ export default async function TestsPage({
   const hasActiveFilters = !!(filters.search || filters.mode);
 
   return (
-    <AdminPageShell title="Tests">
+    <AdminPageShell title="Tests" menu={<AdminAreaMenu area="assessments" />}>
       <AdminPageHeading
         title="Tests"
         description="Assemble your item bank into static or adaptive assessments."

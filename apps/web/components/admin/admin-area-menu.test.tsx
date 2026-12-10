@@ -1,0 +1,210 @@
+import { render, screen, within } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
+
+import {
+  BILLING_OPERATION_GROUPS,
+  resolveBillingSection,
+} from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/billing-sections';
+import { channelEditorListView } from '@iconicedu/web/app/(app)/[orgSlug]/admin/channels/channel-views';
+import { classroomEditHref } from '@iconicedu/web/app/(app)/[orgSlug]/admin/classrooms/classroom-views';
+import {
+  editorListView,
+  userEditHref,
+  userListHref,
+  userViewForKind,
+} from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/user-views';
+import {
+  AdminAreaMenu,
+  AdminMenuProvider,
+  buildAdminAreaGroups,
+  type AdminArea,
+  type AdminMenuOptions,
+} from './admin-area-menu';
+
+const { pathname } = vi.hoisted(() => ({ pathname: vi.fn() }));
+vi.mock('next/navigation', () => ({ usePathname: pathname }));
+
+const OPTIONS: AdminMenuOptions = {
+  basePath: '/i',
+  payments: true,
+  billingOperations: true,
+};
+
+function renderMenu(area: AdminArea, options = OPTIONS, activeId?: string) {
+  render(
+    <AdminMenuProvider value={options}>
+      <AdminAreaMenu area={area} activeId={activeId} />
+    </AdminMenuProvider>,
+  );
+}
+
+beforeEach(() => pathname.mockReturnValue('/i/admin'));
+
+it('lists every billing operations section once, grouped by category', () => {
+  const ids = BILLING_OPERATION_GROUPS.flatMap(({ sections }) =>
+    sections.map(({ id }) => id),
+  );
+  expect(new Set(ids).size).toBe(ids.length);
+  expect(ids).toHaveLength(16);
+  expect(resolveBillingSection('tutor-rates')).toBe('tutor-rates');
+  expect(resolveBillingSection('nope')).toBe('overview');
+
+  renderMenu('billing', OPTIONS, 'tutor-rates');
+  const tutors = screen.getByRole('list', { name: 'Tutors' });
+  expect(
+    within(tutors).getByRole('link', { name: 'Rate approvals', current: 'page' }),
+  ).toHaveAttribute('href', '/i/admin/billing?section=tutor-rates');
+  expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute(
+    'href',
+    '/i/admin/billing',
+  );
+});
+
+it('marks the link for the current page, preferring the longest matching path', () => {
+  pathname.mockReturnValue('/i/admin/users/families');
+  renderMenu('users');
+  expect(
+    screen.getByRole('link', { name: 'Manage families', current: 'page' }),
+  ).toBeVisible();
+  expect(screen.getByRole('link', { name: 'All users' })).not.toHaveAttribute(
+    'aria-current',
+  );
+});
+
+it('marks the overview on a job page only when no job link matches', () => {
+  pathname.mockReturnValue('/i/admin/activity/session-reminder');
+  renderMenu('activity');
+  expect(
+    screen.getByRole('link', { name: 'Session reminders', current: 'page' }),
+  ).toHaveAttribute('href', '/i/admin/activity/session-reminder');
+  expect(screen.getByRole('link', { name: 'Overview' })).not.toHaveAttribute(
+    'aria-current',
+  );
+});
+
+it('folds payment settings into the Settings menu and follows the flags', () => {
+  const groups = buildAdminAreaGroups('settings', OPTIONS);
+  expect(groups.map(({ label }) => label)).toEqual([
+    'Organization',
+    'Payments',
+    'System',
+  ]);
+  const payments = groups[1]!.items;
+  expect(payments[0]).toMatchObject({
+    label: 'Payment methods',
+    href: '/i/admin/settings/payments',
+  });
+  expect(payments.find(({ id }) => id === 'tax')?.href).toBe(
+    '/i/admin/settings/payments?section=tax',
+  );
+  expect(payments.at(-1)).toMatchObject({
+    label: 'Billing operations',
+    href: '/i/admin/billing',
+  });
+
+  const withoutBooking = buildAdminAreaGroups('settings', {
+    ...OPTIONS,
+    billingOperations: false,
+  });
+  expect(withoutBooking[1]!.items.map(({ id }) => id)).toEqual(['methods', 'audit']);
+
+  const withoutPayments = buildAdminAreaGroups('settings', {
+    ...OPTIONS,
+    payments: false,
+  });
+  expect(withoutPayments.map(({ label }) => label)).toEqual(['Organization', 'System']);
+});
+
+it('keeps only the settings pages the person may use', () => {
+  const ids = (permissions: AdminMenuOptions['permissions']) =>
+    buildAdminAreaGroups('settings', { ...OPTIONS, permissions }).map(
+      ({ label, items }) => [label, items.map(({ id }) => id)],
+    );
+  expect(ids(['roles.manage'])).toEqual([['Organization', ['roles']]]);
+  expect(ids(['settings.manage'])).toEqual([
+    ['Organization', ['general', 'subjects']],
+    ['System', ['activity-controls', 'tools']],
+  ]);
+  expect(ids(['billing.manage'])[0]![0]).toBe('Payments');
+  expect(ids(null).map(([label]) => label)).toEqual([
+    'Organization',
+    'Payments',
+    'System',
+  ]);
+});
+
+it('renders nothing outside the org layout that provides the menu options', () => {
+  const { container } = render(<AdminAreaMenu area="settings" />);
+  expect(container).toBeEmptyDOMElement();
+});
+
+it('lists the user views, grouped by people and status, beside families', () => {
+  const groups = buildAdminAreaGroups('users', OPTIONS);
+  expect(groups.map(({ label }) => label)).toEqual(['People', 'Status', 'Families']);
+  expect(groups[0]!.items.map(({ label, href }) => [label, href])).toEqual([
+    ['All users', '/i/admin/users'],
+    ['Parents', '/i/admin/users?view=parents'],
+    ['Students', '/i/admin/users?view=students'],
+    ['Tutors', '/i/admin/users?view=tutors'],
+    ['Staff', '/i/admin/users?view=staff'],
+  ]);
+  expect(groups[1]!.items.map(({ id }) => id)).toEqual(['pending', 'archived']);
+});
+
+it('highlights the People list a person belongs to on their edit page', () => {
+  expect(userViewForKind('educator')).toBe('tutors');
+  expect(userViewForKind('guardian')).toBe('parents');
+  expect(userViewForKind('child')).toBe('students');
+  expect(userViewForKind('staff')).toBe('staff');
+  expect(userViewForKind(null)).toBe('all');
+});
+
+it('returns the editor to the list it was opened from', () => {
+  // Opened from All users, a staff member's editor still goes back to All users.
+  expect(userEditHref('acme', 'acc-1', 'all')).toBe('/acme/admin/users/acc-1?from=all');
+  expect(editorListView('all', 'staff')).toBe('all');
+  expect(editorListView('pending', 'educator')).toBe('pending');
+  // A direct link (or an unknown view) falls back to the person's People list.
+  expect(editorListView(undefined, 'staff')).toBe('staff');
+  expect(editorListView('bogus', 'child')).toBe('students');
+  expect(userListHref('acme', 'all')).toBe('/acme/admin/users');
+  expect(userListHref('acme', 'tutors')).toBe('/acme/admin/users?view=tutors');
+});
+
+it('lists classroom status views and completed sessions', () => {
+  const groups = buildAdminAreaGroups('classrooms', OPTIONS);
+  expect(groups.map((g) => g.label)).toEqual(['Classrooms', 'Status', 'Sessions']);
+  expect(groups[1].items.map((i) => i.href)).toEqual([
+    '/i/admin/classrooms?view=active',
+    '/i/admin/classrooms?view=paused',
+    '/i/admin/classrooms?view=archived',
+  ]);
+  expect(classroomEditHref('acme', 'cls-1', 'all')).toBe(
+    '/acme/admin/classrooms/cls-1?from=all',
+  );
+});
+
+it('lists channel type views and returns the editor to its list', () => {
+  const groups = buildAdminAreaGroups('channels', OPTIONS);
+  expect(groups.map((g) => g.label)).toEqual([
+    'Conversations',
+    'Type',
+    'Purpose',
+    'Status',
+  ]);
+  expect(groups.flatMap((g) => g.items.map((i) => i.href))).toEqual([
+    '/i/admin/channels',
+    '/i/admin/channels?view=channels',
+    '/i/admin/channels?view=group-dms',
+    '/i/admin/channels?view=dms',
+    '/i/admin/channels?view=classrooms',
+    '/i/admin/channels?view=announcements',
+    '/i/admin/channels?view=support',
+    '/i/admin/channels?view=class-requests',
+    '/i/admin/channels?view=general',
+    '/i/admin/channels?view=archived',
+  ]);
+  expect(channelEditorListView('all', 'dm')).toBe('all');
+  expect(channelEditorListView(undefined, 'group_dm')).toBe('group-dms');
+  expect(channelEditorListView('toString', 'channel')).toBe('channels');
+});

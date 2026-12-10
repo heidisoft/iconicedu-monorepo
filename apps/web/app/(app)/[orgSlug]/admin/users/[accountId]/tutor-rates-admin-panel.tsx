@@ -5,7 +5,8 @@ import type {
   TutorClassroomRateVM,
   TutorPricingWithBoundsVM,
 } from '@iconicedu/shared-types';
-import { Input, Label } from '@iconicedu/ui-web';
+import { Input } from '@iconicedu/ui-web';
+import { AdminField } from '@iconicedu/web/components/admin/admin-form';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import {
   formatMinor,
@@ -141,10 +142,9 @@ export function TutorRatesAdminPanel({
   });
 
   const reasonField = (id: string) => (
-    <div className="space-y-1">
-      <Label htmlFor={`reason-${id}`}>Reason</Label>
+    <AdminField id={`reason-${id}`} label="Reason" required>
       <Input id={`reason-${id}`} name="reason" required maxLength={500} />
-    </div>
+    </AdminField>
   );
 
   return (
@@ -249,17 +249,18 @@ export function TutorRatesAdminPanel({
               fallbackLabel="Subject rate"
               extraFields={
                 <>
-                  <div className="space-y-1">
-                    <Label htmlFor={`agreement-${classroom.classroomId}`}>
-                      Agreement with tutor
-                    </Label>
+                  <AdminField
+                    id={`agreement-${classroom.classroomId}`}
+                    label="Agreement with tutor"
+                    required
+                  >
                     <Input
                       id={`agreement-${classroom.classroomId}`}
                       name="tutorAgreement"
                       required
                       maxLength={500}
                     />
-                  </div>
+                  </AdminField>
                   {reasonField(`classroom-${classroom.classroomId}`)}
                 </>
               }

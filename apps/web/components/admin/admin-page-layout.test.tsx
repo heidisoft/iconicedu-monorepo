@@ -43,4 +43,23 @@ describe('admin page layout', () => {
     expect(screen.getByText('Manage learning spaces.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Add classroom' })).toBeVisible();
   });
+
+  it('puts a detail page back link above the heading and badges beside it', () => {
+    render(
+      <AdminPageHeading
+        back={{ href: '/i/admin/classrooms', label: 'Classrooms' }}
+        title="Algebra with Maya"
+        badges={<span>Editing</span>}
+      />,
+    );
+
+    expect(screen.getByRole('link', { name: 'Classrooms' })).toHaveAttribute(
+      'href',
+      '/i/admin/classrooms',
+    );
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Algebra with Maya' }),
+    ).toBeVisible();
+    expect(screen.getByText('Editing')).toBeVisible();
+  });
 });

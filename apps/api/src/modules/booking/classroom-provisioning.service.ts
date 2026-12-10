@@ -241,7 +241,7 @@ export class ClassroomProvisioningService {
 
   /** Staff retry: runs now and clears the backoff, reporting the error if it fails again. */
   async retryAsStaff(authUserId: string, orgId: string, enrollmentId: string) {
-    await requireAdminAccount(authUserId, orgId);
+    await requireAdminAccount(authUserId, orgId, 'classrooms.manage');
     await this.prisma.tutoringEnrollment.updateMany({
       where: { orgId, id: enrollmentId, provisioningStatus: 'pending' },
       data: { provisioningNextAttemptAt: new Date() },
@@ -260,7 +260,7 @@ export class ClassroomProvisioningService {
 
   /** Confirmed bookings still waiting for their classroom, for staff follow-up. */
   async listPendingForStaff(authUserId: string, orgId: string) {
-    await requireAdminAccount(authUserId, orgId);
+    await requireAdminAccount(authUserId, orgId, 'classrooms.manage');
     const rows = await this.prisma.tutoringEnrollment.findMany({
       where: { orgId, provisioningStatus: 'pending' },
       orderBy: { createdAt: 'asc' },

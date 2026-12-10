@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { AppLink } from '@iconicedu/ui-web/providers/app-link';
 import type { SidebarSecondaryItem } from '@iconicedu/shared-types';
 
 import {
@@ -35,10 +36,10 @@ export function NavSecondary({
                     : undefined
                 }
               >
-                <a href={item.url}>
+                <AppLink href={item.url}>
                   <item.icon className={isSupportItem ? 'text-warning' : undefined} />
                   <span>{item.title}</span>
-                </a>
+                </AppLink>
               </SidebarMenuButton>
             );
 

@@ -3,9 +3,10 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
+import { resolveAccountAccess } from '@iconicedu/api/lib/auth/org-access';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 
-const MANAGER_ROLES = new Set(['owner', 'admin', 'staff']);
+const MANAGER_ROLES = ['owner', 'admin', 'staff'] as const;
 
 type AccountRow = {
   id: string;
@@ -50,24 +51,20 @@ async function findCallerAccount(
   return data ?? null;
 }
 
+/**
+ * The caller's highest admin role when they may manage assessments (the
+ * `assessments.manage` permission; `accounts.primary_role` counts as a role), else null.
+ */
 async function findManagerRole(
   supabase: ReturnType<typeof createSupabaseServiceClient>,
   account: AccountRow,
   orgId: string,
 ): Promise<string | null> {
-  if (account.primary_role && MANAGER_ROLES.has(account.primary_role)) {
-    return account.primary_role;
-  }
-  const { data: roles, error } = await supabase
-    .from('user_roles')
-    .select('role_key')
-    .eq('account_id', account.id)
-    .eq('org_id', orgId)
-    .is('deleted_at', null)
-    .in('role_key', Array.from(MANAGER_ROLES))
-    .returns<Array<{ role_key: string | null }>>();
-  if (error) throw new BadRequestException(error.message);
-  return (roles ?? []).find((role) => role.role_key)?.role_key ?? null;
+  const access = await resolveAccountAccess(supabase, orgId, account, {
+    includePrimaryRole: true,
+  });
+  if (!access.permissions.includes('assessments.manage')) return null;
+  return MANAGER_ROLES.find((role) => access.roles.includes(role)) ?? null;
 }
 
 export async function requireAssessmentOrgManager(

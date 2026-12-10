@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import type { PastDueDecision, PastDueOverviewVM } from '@iconicedu/shared-types';
-import { Badge, Button, Input, Label } from '@iconicedu/ui-web';
+import { Badge, Button, Input } from '@iconicedu/ui-web';
+import { AdminField } from '@iconicedu/web/components/admin/admin-form';
 import {
   operationKey,
   type BillingOperationsApi,
@@ -91,15 +92,14 @@ export function PastDuePanel({ ops }: { ops: BillingOperationsApi }) {
   }
 
   const reasonInput = (key: string, label: string) => (
-    <div className="flex flex-col gap-1">
-      <Label htmlFor={`reason-${key}`}>{label}</Label>
+    <AdminField id={`reason-${key}`} label={<>{label}</>}>
       <Input
         id={`reason-${key}`}
         value={reasons[key] ?? ''}
         maxLength={1000}
         onChange={(event) => setReasons({ ...reasons, [key]: event.target.value })}
       />
-    </div>
+    </AdminField>
   );
 
   return (
@@ -181,10 +181,10 @@ export function PastDuePanel({ ops }: { ops: BillingOperationsApi }) {
             ) : null}
             {reasonInput(row.enrollmentId, 'Reason')}
             {row.status !== 'paused' ? (
-              <div className="flex flex-col gap-1">
-                <Label htmlFor={`resume-${row.enrollmentId}`}>
-                  Lessons resume on (for a pause)
-                </Label>
+              <AdminField
+                id={`resume-${row.enrollmentId}`}
+                label="Lessons resume on (for a pause)"
+              >
                 <Input
                   id={`resume-${row.enrollmentId}`}
                   type="date"
@@ -193,7 +193,7 @@ export function PastDuePanel({ ops }: { ops: BillingOperationsApi }) {
                     setResumeOn({ ...resumeOn, [row.enrollmentId]: event.target.value })
                   }
                 />
-              </div>
+              </AdminField>
             ) : null}
             <div className="flex flex-wrap gap-2">
               {(Object.keys(DECISION_LABELS) as PastDueDecision[])
