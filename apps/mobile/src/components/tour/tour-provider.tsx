@@ -451,35 +451,42 @@ export function TourProvider({
 
   return (
     <TourContext.Provider value={value}>
-      {children}
-      {active && step && active.mode === 'spotlight' ? (
-        <SpotlightOverlay
-          visible={granted && ready}
-          target={target}
-          title={step.title}
-          body={step.body}
-          stepLabel={total > 1 ? `${Math.min(position, total)} of ${total}` : undefined}
-          primaryLabel={isLast ? 'Done' : 'Next'}
-          onPrimary={next}
-          onBack={
-            history.current.some((index) => index !== active.index) ? back : undefined
-          }
-          onSkip={isLast ? undefined : stopTour}
-          safeArea={{ top: insets.top, bottom: insets.bottom }}
-          colors={{
-            backdrop: SPOTLIGHT_BACKDROP,
-            ring: '#ffffff',
-            card: colors.card,
-            title: colors.text,
-            body: colors.text,
-            muted: colors.textMuted,
-            primary: colors.action,
-            primaryText: colors.actionForeground,
-            border: colors.border,
-          }}
-          testID="tour-spotlight"
-        />
-      ) : null}
+      {/*
+        The spotlight is a layer in this container, in the same native window
+        as the screens it points at, so it measures in their coordinates on
+        every device (a Modal is a separate window on Android).
+      */}
+      <View style={providerStyles.container}>
+        {children}
+        {active && step && active.mode === 'spotlight' ? (
+          <SpotlightOverlay
+            visible={granted && ready}
+            target={target}
+            title={step.title}
+            body={step.body}
+            stepLabel={total > 1 ? `${Math.min(position, total)} of ${total}` : undefined}
+            primaryLabel={isLast ? 'Done' : 'Next'}
+            onPrimary={next}
+            onBack={
+              history.current.some((index) => index !== active.index) ? back : undefined
+            }
+            onSkip={isLast ? undefined : stopTour}
+            safeArea={{ top: insets.top, bottom: insets.bottom }}
+            colors={{
+              backdrop: SPOTLIGHT_BACKDROP,
+              ring: '#ffffff',
+              card: colors.card,
+              title: colors.text,
+              body: colors.text,
+              muted: colors.textMuted,
+              primary: colors.action,
+              primaryText: colors.actionForeground,
+              border: colors.border,
+            }}
+            testID="tour-spotlight"
+          />
+        ) : null}
+      </View>
       {active && active.mode === 'list' ? (
         <TourListSheet
           visible={granted}
@@ -534,6 +541,10 @@ function TourListSheet({
     </NativeSheet>
   );
 }
+
+const providerStyles = StyleSheet.create({
+  container: { flex: 1 },
+});
 
 const listStyles = StyleSheet.create({
   content: { paddingHorizontal: 24, paddingBottom: 24, gap: 16 },
