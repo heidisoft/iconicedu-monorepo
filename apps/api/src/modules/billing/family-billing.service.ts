@@ -7,6 +7,7 @@ import {
   ServiceUnavailableException,
   type OnModuleInit,
 } from '@nestjs/common';
+import { adaptivePricingEnabled } from './adaptive-pricing';
 import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { getLocalDate } from '@iconicedu/utils';
@@ -454,6 +455,7 @@ export class FamilyBillingService implements OnModuleInit {
       successUrl: withQuery(input.returnUrl, { payment: 'success' }),
       cancelUrl: withQuery(input.returnUrl, { payment: 'cancelled' }),
       applicationFeeMinor: Number(payment.created.applicationFeeMinor) || undefined,
+      adaptivePricing: await adaptivePricingEnabled(this.prisma, input.account.orgId),
     });
     await this.prisma.familyPayment.update({
       where: { id: payment.created.id },

@@ -261,7 +261,7 @@ it('shows why a payment option switch is refused', async () => {
   const switchSection = screen.getByRole('heading', {
     name: 'Switch payment option',
   }).parentElement!;
-  await user.type(within(switchSection).getByLabelText('Enrollment ID'), 'enrollment-a');
+  await user.type(within(switchSection).getByLabelText('Enrollment'), 'enrollment-a');
   await user.click(within(switchSection).getByRole('button', { name: 'Preview switch' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('already uses this option');
   expect(
@@ -325,9 +325,9 @@ it('holds a time for a family and sends them the payment link', async () => {
   });
   const user = userEvent.setup();
   render(<StaffBookingPanel ops={ops} />);
-  await user.type(screen.getByLabelText('Family ID'), 'family-a');
-  await user.type(screen.getByLabelText('Learner profile ID'), 'learner-a');
-  await user.type(screen.getByLabelText('Subject ID'), 'subject-a');
+  await user.type(screen.getByLabelText('Family'), 'family-a');
+  await user.type(screen.getByLabelText('Learner'), 'learner-a');
+  await user.type(screen.getByLabelText('Subject'), 'subject-a');
   await user.click(screen.getByRole('button', { name: 'Find times' }));
   await user.click(await screen.findByRole('button', { name: 'Hold' }));
   expect(ops.holdForFamily).toHaveBeenCalledWith(
@@ -414,9 +414,9 @@ it("books a family from their credit when it covers today's lessons", async () =
   });
   const user = userEvent.setup();
   render(<StaffBookingPanel ops={ops} />);
-  await user.type(screen.getByLabelText('Family ID'), 'family-a');
-  await user.type(screen.getByLabelText('Learner profile ID'), 'learner-a');
-  await user.type(screen.getByLabelText('Subject ID'), 'subject-a');
+  await user.type(screen.getByLabelText('Family'), 'family-a');
+  await user.type(screen.getByLabelText('Learner'), 'learner-a');
+  await user.type(screen.getByLabelText('Subject'), 'subject-a');
   await user.click(screen.getByRole('button', { name: 'Find times' }));
   await user.click(await screen.findByRole('button', { name: 'Hold' }));
 
@@ -424,7 +424,7 @@ it("books a family from their credit when it covers today's lessons", async () =
   expect(
     screen.queryByRole('button', { name: 'Send payment link to the family' }),
   ).toBeNull();
-  await user.type(screen.getByLabelText('Paying guardian account ID'), 'guardian-a');
+  await user.type(screen.getByLabelText('Paying guardian'), 'guardian-a');
   await user.click(screen.getByRole('button', { name: "Book from the family's credit" }));
 
   expect(ops.confirmWithCreditForFamily).toHaveBeenCalledWith('hold-b', {

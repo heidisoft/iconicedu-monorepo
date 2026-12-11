@@ -104,20 +104,55 @@ export function AdminEditorPanel({
   );
 }
 
-/** The card that holds a group of fields in an editor tab. */
+/**
+ * The card that holds a group of fields in an editor tab, as on the user editor:
+ * an optional small title and description, then the fields. Pass `bodyClassName`
+ * for a grid, e.g. `ADMIN_EDITOR_FIELD_GRID`.
+ */
 export function AdminEditorCard({
+  title,
+  description,
+  actions,
   children,
   className,
+  bodyClassName,
 }: {
+  title?: React.ReactNode;
+  description?: React.ReactNode;
+  /** Buttons beside the title. */
+  actions?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
+  bodyClassName?: string;
 }) {
+  const titleId = React.useId();
   return (
-    <div className={cn(USER_SETTINGS_CARD_CLASS, 'p-4 sm:p-5', className)}>
-      {children}
-    </div>
+    <section
+      aria-labelledby={title ? titleId : undefined}
+      className={cn(USER_SETTINGS_CARD_CLASS, 'p-4 sm:p-5', className)}
+    >
+      {(title || actions) && (
+        <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
+            {title && (
+              <h3 id={titleId} className="text-sm font-semibold">
+                {title}
+              </h3>
+            )}
+            {description && (
+              <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>
+            )}
+          </div>
+          {actions && <div className="flex shrink-0 gap-2">{actions}</div>}
+        </div>
+      )}
+      {bodyClassName ? <div className={bodyClassName}>{children}</div> : children}
+    </section>
   );
 }
+
+/** Two columns of fields from `sm` up: the layout inside most editor cards. */
+export const ADMIN_EDITOR_FIELD_GRID = 'grid grid-cols-1 gap-4 sm:grid-cols-2';
 
 /**
  * The open editor tab, kept in `?tab=` so a refresh or a shared link reopens it.

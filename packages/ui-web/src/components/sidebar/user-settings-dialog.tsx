@@ -72,6 +72,11 @@ type UserSettingsDialogProps = {
     languagesSpoken?: string[] | null;
     themeKey?: string | null;
   }) => Promise<void> | void;
+  onPreferredCurrencySave?: (input: {
+    profileId: string;
+    orgId: string;
+    currency: string | null;
+  }) => Promise<void> | void;
   onChildThemeSave?: (input: {
     profileId: string;
     orgId: string;
@@ -157,6 +162,7 @@ export function UserSettingsDialog({
   onChildProfileSave,
   onAccountUpdate,
   onPrefsSave,
+  onPreferredCurrencySave,
   onChildThemeSave,
   onNotificationPreferenceSave,
   onNotificationPreferenceScopeDelete,
@@ -270,6 +276,7 @@ export function UserSettingsDialog({
       onAvatarUpload={onAvatarUpload}
       onAvatarRemove={onAvatarRemove}
       onPrefsSave={onPrefsSave}
+      onPreferredCurrencySave={onPreferredCurrencySave}
       onChildThemeSave={onChildThemeSave}
       onNotificationPreferenceSave={onNotificationPreferenceSave}
       onNotificationPreferenceScopeDelete={onNotificationPreferenceScopeDelete}

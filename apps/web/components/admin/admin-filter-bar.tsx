@@ -17,6 +17,7 @@ import {
   CommandGroup,
   CommandItem,
 } from '@iconicedu/ui-web';
+import { cn } from '@iconicedu/ui-web/lib/utils';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -41,6 +42,12 @@ export interface AdminFilterBarProps {
   extraActiveCount?: number;
   onClearExtraFilters?: () => void;
   toolbarAction?: React.ReactNode;
+  /** Shows "Page 2 of 7" in the toolbar, highlighted past the first page. */
+  pagination?: { pageIndex: number; pageCount: number };
+  /** Shows a Clear filters button that resets search, filters and the page. */
+  onClear?: () => void;
+  /** Whether there is anything to clear; the button is disabled otherwise. */
+  canClear?: boolean;
   layout?: 'responsive' | 'grid' | 'toolbar';
   embedded?: boolean;
   filterTitle?: string;
@@ -203,6 +210,9 @@ export function AdminFilterBar({
   extraActiveCount = 0,
   onClearExtraFilters,
   toolbarAction,
+  pagination,
+  onClear,
+  canClear = false,
   layout = 'responsive',
   embedded = false,
   filterTitle = 'Filters',
@@ -262,7 +272,7 @@ export function AdminFilterBar({
     const hasFilters = filterGroups.length > 0 || Boolean(extraFilters);
     return (
       <div
-        className={`${embedded ? '' : 'rounded-xl border bg-card p-3'} flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-end`}
+        className={`${embedded ? '' : 'rounded-xl border bg-card p-3'} flex w-full min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end`}
       >
         <label className="flex h-9 min-w-0 items-center gap-2 rounded-lg border bg-background px-3 focus-within:ring-2 focus-within:ring-ring sm:w-64">
           <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
@@ -327,6 +337,33 @@ export function AdminFilterBar({
               )}
             </PopoverContent>
           </Popover>
+        )}
+        {pagination && pagination.pageCount > 1 && (
+          <span
+            role="status"
+            className={cn(
+              'inline-flex h-8 shrink-0 items-center justify-center rounded-full border px-3 text-xs font-medium',
+              pagination.pageIndex > 1
+                ? 'border-primary/40 bg-primary/10 text-foreground'
+                : 'text-muted-foreground',
+            )}
+          >
+            Page {pagination.pageIndex} of {pagination.pageCount}
+          </span>
+        )}
+        {onClear && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="gap-1.5"
+            onClick={onClear}
+            disabled={!canClear}
+            title="Clear the search and filters and go back to page 1"
+          >
+            <X className="size-3.5" />
+            Clear filters
+          </Button>
         )}
         {toolbarAction}
       </div>

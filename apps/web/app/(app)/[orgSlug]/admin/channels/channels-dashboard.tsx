@@ -1,10 +1,11 @@
 'use client';
 
 import { useAdminListState } from '@iconicedu/web/components/admin/use-admin-list-state';
+import { AdminListPagination } from '@iconicedu/web/components/admin/admin-list-pagination';
 
 import * as React from 'react';
 
-import { Check, ChevronLeft, ChevronRight, ChevronsUpDown } from 'lucide-react';
+import { Check, ChevronsUpDown } from 'lucide-react';
 import { useAdminListPage } from '@iconicedu/web/components/admin/use-admin-list-page';
 import {
   ADMIN_LIST_REFRESHING_CLASS,
@@ -164,6 +165,8 @@ export function ChannelsDashboard({
       participantFilter,
     },
     setFilter,
+    hasChanges,
+    resetFilters,
     setPageIndex,
     debouncedSearch,
     ready,
@@ -712,6 +715,9 @@ export function ChannelsDashboard({
             <AdminFilterBar
               embedded
               layout="toolbar"
+              pagination={{ pageIndex, pageCount }}
+              onClear={resetFilters}
+              canClear={hasChanges}
               search={search}
               onSearchChange={setSearch}
               searchPlaceholder="Search channels or participants"
@@ -864,41 +870,13 @@ export function ChannelsDashboard({
             </div>
           )}
         </div>
-        {total > 0 && (
-          <div className="flex items-center justify-between px-6 py-3 border-t">
-            <p className="text-xs text-muted-foreground">
-              {(pageIndex - 1) * ADMIN_CHANNEL_LIST_PAGE_SIZE + 1}–
-              {Math.min(pageIndex * ADMIN_CHANNEL_LIST_PAGE_SIZE, total)} of {total}
-            </p>
-            {pageCount > 1 && (
-              <div className="flex items-center gap-1">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 w-8 p-0"
-                  disabled={pageIndex <= 1}
-                  onClick={() => setPageIndex((p) => Math.max(1, p - 1))}
-                  aria-label="Previous page"
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </Button>
-                <span className="px-2 text-xs text-muted-foreground">
-                  Page {pageIndex} of {pageCount}
-                </span>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 w-8 p-0"
-                  disabled={pageIndex >= pageCount}
-                  onClick={() => setPageIndex((p) => Math.min(pageCount, p + 1))}
-                  aria-label="Next page"
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
+        <AdminListPagination
+          pageIndex={pageIndex}
+          pageCount={pageCount}
+          total={total}
+          pageSize={ADMIN_CHANNEL_LIST_PAGE_SIZE}
+          onPageChange={setPageIndex}
+        />
       </div>
     </div>
   );

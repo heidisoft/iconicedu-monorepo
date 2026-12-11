@@ -1,9 +1,10 @@
 import * as React from 'react';
-import { Check, Clock, Globe, Languages, Palette, X } from 'lucide-react';
+import { Check, Clock, Coins, Globe, Languages, Palette, X } from 'lucide-react';
 
 import type { ThemeKey, UserProfileVM } from '@iconicedu/shared-types';
 import {
   countryCodeToEmoji,
+  currencyOptionsWith,
   DEFAULT_TIMEZONE,
   getBrowserTimezone,
   getTimezoneOptions,
@@ -27,6 +28,9 @@ import {
 import { useSequentialHighlight } from '@iconicedu/ui-web/components/sidebar/user-settings/hooks/use-sequential-highlight';
 import { BorderBeam } from '@iconicedu/ui-web/ui/border-beam';
 
+/** The Select value for "no preferred currency"; Radix Select needs a non-empty value. */
+const NO_CURRENCY = 'none';
+
 export type PreferencesSectionKey = 'accent' | 'timezone' | 'locale' | 'languages';
 
 type PreferencesTabProps = {
@@ -47,6 +51,15 @@ type PreferencesTabProps = {
     languagesSpoken?: string[] | null;
     themeKey?: string | null;
   }) => Promise<void> | void;
+  /**
+   * Saves the currency used for "≈" estimates beside billing amounts. The
+   * Currency section shows only when this is passed.
+   */
+  onPreferredCurrencySave?: (input: {
+    profileId: string;
+    orgId: string;
+    currency: string | null;
+  }) => Promise<void> | void;
   onboardingRequiredSection?: PreferencesSectionKey | null;
   lockSections?: boolean;
 };
@@ -62,6 +75,7 @@ export function PreferencesTab({
   scrollToRequired = false,
   scrollToken = 0,
   onPrefsSave,
+  onPreferredCurrencySave,
   onboardingRequiredSection = null,
   lockSections = false,
 }: PreferencesTabProps) {
@@ -88,6 +102,30 @@ export function PreferencesTab({
   const [isThemeSaving, setIsThemeSaving] = React.useState(false);
   const [isLocaleSaving, setIsLocaleSaving] = React.useState(false);
   const [isLanguagesSaving, setIsLanguagesSaving] = React.useState(false);
+  const currencyPickerOptions = React.useMemo(
+    () => currencyOptionsWith(prefs.preferredCurrency),
+    [prefs.preferredCurrency],
+  );
+  const [currencyValue, setCurrencyValue] = React.useState(
+    prefs.preferredCurrency ?? NO_CURRENCY,
+  );
+  const [isCurrencySaving, setIsCurrencySaving] = React.useState(false);
+  React.useEffect(() => {
+    setCurrencyValue(prefs.preferredCurrency ?? NO_CURRENCY);
+  }, [prefs.preferredCurrency]);
+  const handleCurrencySave = React.useCallback(async () => {
+    if (!onPreferredCurrencySave) return;
+    setIsCurrencySaving(true);
+    try {
+      await onPreferredCurrencySave({
+        profileId,
+        orgId,
+        currency: currencyValue === NO_CURRENCY ? null : currencyValue,
+      });
+    } finally {
+      setIsCurrencySaving(false);
+    }
+  }, [currencyValue, onPreferredCurrencySave, orgId, profileId]);
   const sequentialTimezoneHighlight = useSequentialHighlight<'timezone'>({
     order: ['timezone'],
     satisfied: {
@@ -433,6 +471,56 @@ export function PreferencesTab({
             </div>
           </UserSettingsTabSection>
         </div>
+        {onPreferredCurrencySave ? (
+          <div className="space-y-1 w-full">
+            <UserSettingsTabSection
+              icon={<Coins className="h-5 w-5" />}
+              title="Currency"
+              subtitle={prefs.preferredCurrency ?? 'No estimates'}
+              disabled={shouldLockSections}
+            >
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2 sm:col-span-2">
+                  <Label htmlFor="settings-preferred-currency">
+                    Currency for estimates
+                  </Label>
+                  <Select
+                    value={currencyValue}
+                    onValueChange={(value) => setCurrencyValue(value)}
+                  >
+                    <SelectTrigger id="settings-preferred-currency" className="w-full">
+                      <SelectValue placeholder="Select currency" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NO_CURRENCY}>No estimates</SelectItem>
+                      {currencyPickerOptions.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    Prices and payments stay in your organization&apos;s currency. We show
+                    an estimate in this currency beside them, from a daily exchange rate.
+                  </p>
+                </div>
+                <div className="sm:col-span-2 flex justify-end">
+                  <Button
+                    size="sm"
+                    onClick={handleCurrencySave}
+                    disabled={
+                      isCurrencySaving ||
+                      currencyValue === (prefs.preferredCurrency ?? NO_CURRENCY)
+                    }
+                  >
+                    {isCurrencySaving ? 'Saving...' : 'Save'}
+                  </Button>
+                </div>
+              </div>
+            </UserSettingsTabSection>
+          </div>
+        ) : null}
         <div className="space-y-1 w-full">
           <UserSettingsTabSection
             icon={<Languages className="h-5 w-5" />}

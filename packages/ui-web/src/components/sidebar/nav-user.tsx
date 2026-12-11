@@ -97,6 +97,7 @@ export function NavUser({
   onChildProfileSave,
   onAccountUpdate,
   onPrefsSave,
+  onPreferredCurrencySave,
   onLocationSave,
   onAvatarUpload,
   onAvatarRemove,
@@ -147,6 +148,11 @@ export function NavUser({
     locale?: string | null;
     languagesSpoken?: string[] | null;
     themeKey?: string | null;
+  }) => Promise<void> | void;
+  onPreferredCurrencySave?: (input: {
+    profileId: string;
+    orgId: string;
+    currency: string | null;
   }) => Promise<void> | void;
   onLocationSave?: (input: {
     profileId: string;
@@ -611,6 +617,7 @@ export function NavUser({
           onChildProfileSave={onChildProfileSave}
           onAccountUpdate={onAccountUpdate}
           onPrefsSave={onPrefsSave}
+          onPreferredCurrencySave={onPreferredCurrencySave}
           onChildThemeSave={onChildThemeSave}
           onLocationSave={onLocationSave}
           onAvatarUpload={onAvatarUpload}

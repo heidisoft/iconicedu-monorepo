@@ -29,15 +29,13 @@ import {
 import { AdminRowActions } from '@iconicedu/web/components/admin/admin-row-actions';
 import { Avatar, AvatarFallback, AvatarImage } from '@iconicedu/ui-web/ui/avatar';
 import { UsersRound } from 'lucide-react';
-import {
-  ParticipantStack,
-  summarizeNames,
-} from '@iconicedu/web/components/admin/admin-row-identity';
+import { summarizeNames } from '@iconicedu/web/components/admin/admin-row-identity';
 import { getLearningSpaceIcon } from '@iconicedu/ui-web/lib/icons';
 import { cn } from '@iconicedu/ui-web/lib/utils';
 import {
-  ADMIN_TABLE_HEAD_CLASS,
+  ADMIN_TABLE_CLASS,
   ADMIN_TABLE_HEADER_CLASS,
+  ADMIN_TABLE_HEAD_CLASS,
   ADMIN_TABLE_ROW_CLASS,
 } from '@iconicedu/web/components/admin/admin-table';
 
@@ -281,15 +279,12 @@ export function ChannelsTable({
 
   return (
     <>
-      <Table aria-label="Channels">
+      <Table className={ADMIN_TABLE_CLASS} aria-label="Channels">
         <TableHeader className={ADMIN_TABLE_HEADER_CLASS}>
           <TableRow>
             <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pl-6')}>Channel</TableHead>
             <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'hidden sm:table-cell')}>
               Type
-            </TableHead>
-            <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'hidden md:table-cell')}>
-              Members
             </TableHead>
             <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pr-6 text-right')}>
               <span className="sr-only">Actions</span>
@@ -325,9 +320,6 @@ export function ChannelsTable({
               </TableCell>
               <TableCell className="hidden py-3 text-muted-foreground sm:table-cell">
                 {channelTypeLabel(row)}
-              </TableCell>
-              <TableCell className="hidden py-3 md:table-cell">
-                <ParticipantStack participants={row.participantDetails ?? []} />
               </TableCell>
               <TableCell className="py-3 pr-6">
                 <AdminRowActions

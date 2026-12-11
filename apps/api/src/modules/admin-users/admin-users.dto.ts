@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import {
   parseGradeLevel,
   type AdminProfileDetailsInput,
+  type AdminUserSettingsInput,
   type DayAvailability,
   type EducatorGradeEntry,
 } from '@iconicedu/shared-types';
@@ -159,4 +160,47 @@ export function parseAdminProfileDetails(input: unknown): AdminProfileDetailsInp
     default:
       fail('Unsupported profile kind');
   }
+}
+
+const CONTACT_CHANNELS = new Set(['email', 'sms', 'whatsapp']);
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Validates the admin settings body: currency and/or contact channels. */
+export function parseAdminUserSettings(input: unknown): AdminUserSettingsInput {
+  if (!input || typeof input !== 'object' || Array.isArray(input))
+    fail('Invalid request');
+  const body = input as Record<string, unknown>;
+  const result: AdminUserSettingsInput = {};
+
+  if (body.profileId !== undefined) {
+    if (typeof body.profileId !== 'string' || !UUID_PATTERN.test(body.profileId))
+      fail('Invalid profileId');
+    result.profileId = body.profileId;
+  }
+  if (body.preferredCurrency !== undefined) {
+    if (body.preferredCurrency !== null && typeof body.preferredCurrency !== 'string')
+      fail('Invalid preferredCurrency');
+    result.preferredCurrency = body.preferredCurrency as string | null;
+  }
+  if (body.preferredContactChannels !== undefined) {
+    const channels = body.preferredContactChannels;
+    if (
+      !Array.isArray(channels) ||
+      channels.some(
+        (channel) => typeof channel !== 'string' || !CONTACT_CHANNELS.has(channel),
+      )
+    )
+      fail('Invalid preferredContactChannels');
+    result.preferredContactChannels = [
+      ...new Set(
+        channels as NonNullable<AdminUserSettingsInput['preferredContactChannels']>,
+      ),
+    ];
+  }
+  if (
+    result.preferredCurrency === undefined &&
+    result.preferredContactChannels === undefined
+  )
+    fail('Nothing to update');
+  return result;
 }

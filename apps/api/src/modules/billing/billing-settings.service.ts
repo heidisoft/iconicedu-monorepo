@@ -25,6 +25,8 @@ export interface BillingSettingsSubmission {
   shortLessonPolicy?: 'cover_up' | 'prorate';
   coverUpDeadlineDays?: number;
   tutorsSeeFamilyPrice?: boolean;
+  /** Stripe Checkout Adaptive Pricing for families paying in another currency. */
+  adaptivePricing?: boolean;
   /** Bounds families choose credit top-ups and auto-reload within. */
   creditTopUpMinMinor?: number;
   creditTopUpMaxMinor?: number;
@@ -115,6 +117,7 @@ export class BillingSettingsService {
       shortLessonPolicy: input.shortLessonPolicy,
       coverUpDeadlineDays: input.coverUpDeadlineDays,
       tutorsSeeFamilyPrice: input.tutorsSeeFamilyPrice,
+      adaptivePricing: input.adaptivePricing,
       creditTopUpMinMinor: input.creditTopUpMinMinor,
       creditTopUpMaxMinor: input.creditTopUpMaxMinor,
       autoReloadWeeklyCapMaxMinor: input.autoReloadWeeklyCapMaxMinor,

@@ -1,4 +1,5 @@
 import type { BookingCheckoutExceptionsVM } from '@iconicedu/shared-types';
+import { adaptivePricingEnabled } from '@iconicedu/api/modules/billing/adaptive-pricing';
 import {
   BadRequestException,
   ConflictException,
@@ -163,13 +164,14 @@ export class BookingCheckoutService implements OnModuleInit {
       return { url };
     }
 
-    const [row, hold, provider] = await Promise.all([
+    const [row, hold, provider, adaptivePricing] = await Promise.all([
       this.prisma.bookingCheckoutAttempt.findUniqueOrThrow({ where: { id: attempt.id } }),
       this.prisma.bookingHold.findUniqueOrThrow({ where: { id: holdId } }),
       this.prisma.orgPaymentProvider.findUnique({
         where: { orgId_provider: { orgId, provider: 'stripe' } },
         select: { applicationFeeBasisPoints: true },
       }),
+      adaptivePricingEnabled(this.prisma, orgId),
     ]);
     const applicationFeeMinor = applicationFeeFor(
       Number(row.amountMinor),
@@ -192,6 +194,7 @@ export class BookingCheckoutService implements OnModuleInit {
       expiresAt: checkoutSessionExpiry(hold.expiresAt, new Date()),
       applicationFeeMinor,
       breakdown: holdCheckoutBreakdown(hold),
+      adaptivePricing,
     });
     await attachBookingCheckoutSession(this.prisma, {
       orgId,

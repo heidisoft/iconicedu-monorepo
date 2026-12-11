@@ -1,6 +1,26 @@
 'use client';
 
 import {
+  ADMIN_LIST_CLASS,
+  ADMIN_SURFACE_CLASS,
+} from '@iconicedu/web/components/admin/admin-table';
+
+import { cn } from '@iconicedu/ui-web/lib/utils';
+import {
+  ADMIN_TABLE_CLASS,
+  ADMIN_TABLE_HEADER_CLASS,
+  ADMIN_TABLE_HEAD_CLASS,
+  ADMIN_TABLE_ROW_CLASS,
+} from '@iconicedu/web/components/admin/admin-table';
+import { AdminLoadingBar } from '@iconicedu/web/components/admin/admin-skeletons';
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from '@iconicedu/ui-web/ui/input-group';
+import { Search } from 'lucide-react';
+import {
+  Fragment,
   useCallback,
   useEffect,
   useState,
@@ -20,7 +40,17 @@ import type {
   StaffFamilyFilter,
   StaffFamilySearchItemVM,
 } from '@iconicedu/shared-types';
-import { Badge, Button, Input } from '@iconicedu/ui-web';
+import {
+  Badge,
+  Button,
+  Input,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@iconicedu/ui-web';
 import {
   AdminField,
   AdminNativeSelect,
@@ -55,7 +85,7 @@ function Section({
 }) {
   return (
     <section aria-labelledby={id} className="space-y-4">
-      <h2 id={id} className="text-lg font-semibold">
+      <h2 id={id} className="text-base font-semibold tracking-tight">
         {title}
       </h2>
       {children}
@@ -65,7 +95,7 @@ function Section({
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-md border p-3">
+    <div className="rounded-2xl border border-border/60 bg-card/70 p-4 sm:p-5">
       <p className="text-sm text-muted-foreground">{label}</p>
       <p className="text-lg font-semibold">{value}</p>
     </div>
@@ -196,7 +226,7 @@ function PaymentRow({
 }) {
   const [refunding, setRefunding] = useState(false);
   return (
-    <li className="space-y-2 rounded-md border p-3">
+    <li className="space-y-2 px-5 py-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-medium">
           {payment.paidAt.slice(0, 10)} · {payment.familyName ?? 'Family'} ·{' '}
@@ -372,9 +402,9 @@ export function PayoutsPanel({ ops }: PanelProps) {
       {payouts?.connected && !payouts.error && payouts.payouts.length === 0 && (
         <p>No payouts arrive in this month.</p>
       )}
-      <ul className="space-y-3">
+      <ul className={ADMIN_LIST_CLASS}>
         {payouts?.payouts.map((payout) => (
-          <li key={payout.id} className="space-y-2 rounded-md border p-3">
+          <li key={payout.id} className="space-y-2 px-5 py-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-medium">
                 {payout.arrivalDate} · {payout.status}
@@ -446,10 +476,10 @@ function FamilyDetail({ ops, familyId }: { ops: BillingStaffOps; familyId: strin
   if (!detail) return <ActionStatus error={error} notice={notice} />;
   return (
     <div
-      className="space-y-4 rounded-md border p-4"
+      className={cn(ADMIN_SURFACE_CLASS, 'space-y-4')}
       aria-label={`${detail.familyName} billing`}
     >
-      <h3 className="text-base font-semibold">{detail.familyName}</h3>
+      <h3 className="text-sm font-semibold">{detail.familyName}</h3>
       <ActionStatus error={error} notice={notice} />
       {detail.summary.accounts.map((account) => (
         <p key={account.currency} className="text-sm">
@@ -591,62 +621,137 @@ export function FamiliesPanel({ ops }: PanelProps) {
         | undefined,
     });
   }
+  const filtered = Boolean(query.q || query.filter);
   return (
     <Section id="families-heading" title="Families">
-      <form className={adminFieldRowClass} onSubmit={submit}>
-        <AdminField id={`${fid}-submit-q`} label="Family or learner">
-          <Input id={`${fid}-submit-q`} name="q" maxLength={100} />
-        </AdminField>
-        <AdminField id={`${fid}-submit-filter`} label="Needs attention">
-          <AdminNativeSelect id={`${fid}-submit-filter`} name="filter">
-            <option value="">All families</option>
-            {Object.entries(FAMILY_FILTER_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </AdminNativeSelect>
-        </AdminField>
-        <AdminSubmitButton pending={busy} variant="outline">
-          Search
-        </AdminSubmitButton>
-      </form>
-      <ActionStatus error={error} notice={notice} />
-      {families && families.length === 0 && <p>No families match.</p>}
-      <ul className="space-y-2">
-        {families?.map((family) => (
-          <li key={family.familyId} className="space-y-2 rounded-md border p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-medium">
-                {family.familyName}
-                {family.learnerNames.length > 0 && ` · ${family.learnerNames.join(', ')}`}
-              </span>
-              <div className="flex flex-wrap items-center gap-1">
-                {family.flags.map((flag) => (
-                  <Badge key={flag} variant="secondary">
-                    {FAMILY_FILTER_LABELS[flag]}
-                  </Badge>
-                ))}
+      <div className="overflow-hidden rounded-xl border bg-card">
+        <div className="relative">
+          {busy && <AdminLoadingBar label="Loading families" />}
+          <form
+            className="flex flex-col gap-3 border-b bg-muted/30 px-6 py-4 sm:flex-row sm:items-center"
+            onSubmit={submit}
+            role="search"
+          >
+            <InputGroup className="sm:max-w-sm">
+              <InputGroupAddon>
+                <Search className="size-4" />
+              </InputGroupAddon>
+              <InputGroupInput
+                id={`${fid}-q`}
+                name="q"
+                maxLength={100}
+                aria-label="Family or learner"
+                placeholder="Search by family or learner"
+              />
+            </InputGroup>
+            <AdminNativeSelect
+              id={`${fid}-filter`}
+              name="filter"
+              aria-label="Needs attention"
+              className="sm:max-w-xs"
+            >
+              <option value="">All families</option>
+              {Object.entries(FAMILY_FILTER_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </AdminNativeSelect>
+            <div className="flex gap-2 md:ml-auto">
+              {filtered && (
                 <Button
-                  type="button"
+                  type="reset"
+                  variant="ghost"
                   size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    setSelected((current) =>
-                      current === family.familyId ? undefined : family.familyId,
-                    )
-                  }
+                  onClick={() => setQuery({})}
                 >
-                  {selected === family.familyId ? 'Close' : 'Open'}
+                  Clear
                 </Button>
-              </div>
+              )}
+              <AdminSubmitButton pending={busy} variant="outline" size="sm">
+                Search
+              </AdminSubmitButton>
             </div>
-            {selected === family.familyId && (
-              <FamilyDetail ops={ops} familyId={family.familyId} />
-            )}
-          </li>
-        ))}
-      </ul>
+          </form>
+        </div>
+        <ActionStatus error={error} notice={notice} />
+        {families && families.length === 0 ? (
+          <p className="px-6 py-10 text-center text-sm text-muted-foreground">
+            No families match.
+          </p>
+        ) : (
+          <Table className={ADMIN_TABLE_CLASS} aria-label="Families">
+            <TableHeader className={ADMIN_TABLE_HEADER_CLASS}>
+              <TableRow>
+                <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pl-6')}>
+                  Family
+                </TableHead>
+                <TableHead className={ADMIN_TABLE_HEAD_CLASS}>Learners</TableHead>
+                <TableHead className={ADMIN_TABLE_HEAD_CLASS}>Needs attention</TableHead>
+                <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pr-6 text-right')}>
+                  <span className="sr-only">Actions</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {families?.map((family) => {
+                const open = selected === family.familyId;
+                return (
+                  <Fragment key={family.familyId}>
+                    <TableRow className={ADMIN_TABLE_ROW_CLASS}>
+                      <TableCell className="py-3 pl-6 font-medium">
+                        {family.familyName}
+                      </TableCell>
+                      <TableCell>
+                        {family.learnerNames.length > 0 ? (
+                          family.learnerNames.join(', ')
+                        ) : (
+                          <span className="text-muted-foreground">None yet</span>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        {family.flags.length > 0 ? (
+                          <div className="flex flex-wrap gap-1">
+                            {family.flags.map((flag) => (
+                              <Badge key={flag} variant="secondary">
+                                {FAMILY_FILTER_LABELS[flag]}
+                              </Badge>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">All good</span>
+                        )}
+                      </TableCell>
+                      <TableCell className="pr-6 text-right">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={open ? 'secondary' : 'outline'}
+                          aria-expanded={open}
+                          onClick={() =>
+                            setSelected((current) =>
+                              current === family.familyId ? undefined : family.familyId,
+                            )
+                          }
+                        >
+                          {open ? 'Close' : 'Open'}
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                    {open && (
+                      <TableRow className="hover:bg-transparent">
+                        <TableCell colSpan={4} className="bg-muted/20 px-6 py-4">
+                          <FamilyDetail ops={ops} familyId={family.familyId} />
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
+      </div>
     </Section>
   );
 }
@@ -915,12 +1020,12 @@ export function ExceptionQueuePanel({ ops }: PanelProps) {
       {queue && queue.exceptions.length === 0 && <p>Nothing needs attention.</p>}
       {categories.map((category) => (
         <div key={category} className="space-y-3">
-          <h3 className="font-medium">{CATEGORY_LABELS[category]}</h3>
-          <ul className="space-y-3">
+          <h3 className="text-sm font-semibold">{CATEGORY_LABELS[category]}</h3>
+          <ul className={ADMIN_LIST_CLASS}>
             {queue!.exceptions
               .filter((item) => item.category === category)
               .map((item) => (
-                <li key={item.id} className="space-y-2 rounded-md border p-3">
+                <li key={item.id} className="space-y-2 px-5 py-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-medium">
                       {item.familyName ?? 'No family'} · {item.affected}
@@ -1001,8 +1106,8 @@ export function ReportsPanel({ ops }: PanelProps) {
       <ActionStatus error={error} notice={notice} />
       {data && data.rows.length === 0 && <p>No rows.</p>}
       {data && data.rows.length > 0 && (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+        <div>
+          <table className={cn(ADMIN_TABLE_CLASS, 'w-full text-sm')}>
             <thead>
               <tr>
                 {data.columns.map((column) => (

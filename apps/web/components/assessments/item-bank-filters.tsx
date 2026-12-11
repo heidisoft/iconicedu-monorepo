@@ -181,6 +181,12 @@ export function ItemBankFilters({ subjects }: Props) {
       filterDescription="Combine filters to narrow the current results."
       extraActiveCount={activeFilterCount}
       onClearExtraFilters={clearFilters}
+      onClear={() => {
+        if (debounceRef.current) clearTimeout(debounceRef.current);
+        setSearchValue('');
+        startTransition(() => router.replace(pathname));
+      }}
+      canClear={searchParams.toString() !== ''}
       extraFilters={
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
           <MultiSelect

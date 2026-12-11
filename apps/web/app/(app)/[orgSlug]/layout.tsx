@@ -124,6 +124,8 @@ export default async function Layout({
   const teachingEnabled =
     familyViewResolution.effectiveProfile.kind === 'educator' &&
     (await tutoringBookingEnabled());
+  // "≈" estimates in a preferred currency sit beside billing and teaching amounts, so they follow those flags.
+  const currencyEstimatesEnabled = billingEnabled || teachingEnabled;
   const extraNav = [
     ...(billingEnabled
       ? [
@@ -177,6 +179,7 @@ export default async function Layout({
         })}
         subjectOptions={subjectOptions}
         teachingEnabled={teachingEnabled}
+        currencyEstimatesEnabled={currencyEstimatesEnabled}
       >
         <AdminMenuProvider
           value={{

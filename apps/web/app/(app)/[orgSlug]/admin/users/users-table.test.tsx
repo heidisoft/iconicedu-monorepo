@@ -125,6 +125,12 @@ describe('UsersTable', () => {
     );
     fireEvent.click(await screen.findByRole('button', { name: 'Next page' }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    // Past the first page the toolbar says which page this is.
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole('status').some((el) => el.textContent === 'Page 3 of 4'),
+      ).toBe(true),
+    );
     unmount();
     render(<UsersTable orgSlug="i" />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
@@ -272,5 +278,33 @@ describe('UsersTable', () => {
       screen.getByRole('menuitem', { name: 'Generate login link' }),
     ).toBeInTheDocument();
     expect(screen.getAllByRole('menuitem').at(-1)).toHaveTextContent('Delete');
+  });
+
+  it('lets an admin clear a remembered page even with no filters set', async () => {
+    window.sessionStorage.setItem('admin-list:users:i', JSON.stringify({ pageIndex: 3 }));
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ success: true, rows: [], total: 80, pageCount: 4 }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<UsersTable orgSlug="i" />);
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole('status').some((el) => el.textContent === 'Page 3 of 4'),
+      ).toBe(true),
+    );
+    const clear = screen.getByRole('button', { name: 'Clear filters' });
+    expect(clear).toBeEnabled();
+    fireEvent.click(clear);
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        '/api/admin/users/list?orgSlug=i&page=1',
+        {
+          signal: expect.any(AbortSignal),
+        },
+      ),
+    );
+    expect(clear).toBeDisabled();
   });
 });

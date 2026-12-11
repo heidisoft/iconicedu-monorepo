@@ -350,6 +350,7 @@ export class BillingAdjustmentsService {
         paymentAllowanceWeeks: row.paymentAllowanceWeeks,
         newClassNoticeDays: row.newClassNoticeDays,
         monthEndReview: row.monthEndReview as 'auto_send' | 'staff_review',
+        adaptivePricing: row.adaptivePricing,
         creditTopUpMinMinor: Number(row.creditTopUpMinMinor),
         creditTopUpMaxMinor: Number(row.creditTopUpMaxMinor),
         autoReloadWeeklyCapMaxMinor: Number(row.autoReloadWeeklyCapMaxMinor),

@@ -113,6 +113,8 @@ describe('billing document PDF', () => {
     );
     expect(formatMoney(123_456, 'GBP')).toBe('GBP 1,234.56');
     expect(formatMoney(-5, 'USD')).toBe('USD -0.05');
+    expect(formatMoney(4500, 'JPY')).toBe('JPY 4,500');
+    expect(formatMoney(12_345, 'KWD')).toBe('KWD 12.345');
   });
 });
 

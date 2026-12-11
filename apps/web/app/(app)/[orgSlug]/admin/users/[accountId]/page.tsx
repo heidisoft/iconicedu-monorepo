@@ -126,6 +126,8 @@ export default async function EditUserPage({
     locale: profile?.prefs.locale ?? '',
     languagesSpoken: profile?.prefs.languagesSpoken ?? [],
     themeKey: profile?.ui?.themeKey ?? '',
+    preferredCurrency: profile?.prefs.preferredCurrency ?? '',
+    preferredContactChannels: account.contacts.preferredContactChannels ?? [],
     city: profile?.location?.city ?? '',
     region: profile?.location?.region ?? '',
     postalCode: profile?.location?.postalCode ?? '',

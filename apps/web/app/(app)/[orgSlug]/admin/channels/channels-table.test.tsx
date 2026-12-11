@@ -50,6 +50,9 @@ describe('ChannelsTable', () => {
 
   it('shows Edit and puts the other row actions in the More menu', async () => {
     render(<ChannelsTable rows={[baseRow]} orgSlug="iconic-academy" />);
+    expect(
+      screen.queryByRole('columnheader', { name: 'Members' }),
+    ).not.toBeInTheDocument();
 
     expect(screen.getByRole('button', { name: 'Edit General' })).toBeInTheDocument();
     expect(

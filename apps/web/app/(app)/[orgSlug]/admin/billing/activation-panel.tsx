@@ -1,5 +1,7 @@
 'use client';
 
+import { ADMIN_LIST_CLASS } from '@iconicedu/web/components/admin/admin-table';
+
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
 import type {
   ClassroomActivationDryRunVM,
@@ -24,15 +26,24 @@ import {
   formatMinor,
   parseMajorToMinor,
 } from '@iconicedu/web/lib/billing/family-billing.api';
+import {
+  LookupSelect,
+  lookupName,
+  lookupOptions,
+  useBillingLookups,
+} from '@iconicedu/web/components/admin/lookup-select';
+import type { BillingLookupsVM } from '@iconicedu/shared-types';
 import { ActionStatus, useStaffAction } from './use-staff-action';
 
 function ActivateForm({
   classroom,
+  lookups,
   busy,
   onActivate,
   onCancel,
 }: {
   classroom: ClassroomActivationPreviewVM;
+  lookups: BillingLookupsVM | null;
   busy: boolean;
   onActivate: (input: Parameters<BillingOperationsApi['activateClassroom']>[1]) => void;
   onCancel: () => void;
@@ -42,6 +53,10 @@ function ActivateForm({
     classroom.paymentOption ?? 'lesson_credit',
   );
   const [problem, setProblem] = useState('');
+  const [familyId, setFamilyId] = useState(
+    classroom.billingFamilyIds.length === 1 ? classroom.billingFamilyIds[0]! : '',
+  );
+  const familyNames = lookupOptions.families(lookups);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -79,16 +94,15 @@ function ActivateForm({
             id={`${id}-family`}
             name="billingFamilyId"
             required
-            defaultValue={
-              classroom.billingFamilyIds.length === 1 ? classroom.billingFamilyIds[0] : ''
-            }
+            value={familyId}
+            onChange={(event) => setFamilyId(event.target.value)}
           >
             <option value="" disabled>
               Choose the paying family
             </option>
-            {classroom.billingFamilyIds.map((familyId) => (
-              <option key={familyId} value={familyId}>
-                {familyId}
+            {classroom.billingFamilyIds.map((optionId) => (
+              <option key={optionId} value={optionId}>
+                {lookupName(familyNames, optionId)}
               </option>
             ))}
           </AdminNativeSelect>
@@ -113,9 +127,14 @@ function ActivateForm({
         </AdminField>
         {option === 'pay_after' && (
           <>
-            <AdminField id={`${id}-guardian`} label="Paying guardian account ID" required>
-              <Input id={`${id}-guardian`} name="payingGuardianAccountId" required />
-            </AdminField>
+            <LookupSelect
+              key={familyId}
+              id={`${id}-guardian`}
+              name="payingGuardianAccountId"
+              label="Paying guardian"
+              required
+              options={lookupOptions.guardians(lookups, familyId || null)}
+            />
             <AdminField id={`${id}-terms`} label="Accepted terms version" required>
               <Input id={`${id}-terms`} name="termsVersion" required maxLength={64} />
             </AdminField>
@@ -173,6 +192,7 @@ export function ActivationPanel({ ops }: { ops: BillingOperationsApi }) {
   const [dryRun, setDryRun] = useState<ClassroomActivationDryRunVM>();
   const [activating, setActivating] = useState<string>();
   const { busy, error, notice, run } = useStaffAction();
+  const lookups = useBillingLookups(ops);
 
   const load = useCallback(async () => {
     const result = await run(() => ops.activationDryRun(), {
@@ -202,7 +222,7 @@ export function ActivationPanel({ ops }: { ops: BillingOperationsApi }) {
 
   return (
     <section aria-labelledby="activation-heading" className="space-y-4">
-      <h2 id="activation-heading" className="text-lg font-semibold">
+      <h2 id="activation-heading" className="text-base font-semibold tracking-tight">
         Classroom activation
       </h2>
       {dryRun && (
@@ -216,9 +236,9 @@ export function ActivationPanel({ ops }: { ops: BillingOperationsApi }) {
       {dryRun && dryRun.classrooms.length === 0 && (
         <p>Every classroom is already on monthly billing.</p>
       )}
-      <ul className="space-y-3">
+      <ul className={ADMIN_LIST_CLASS}>
         {dryRun?.classrooms.map((classroom) => (
-          <li key={classroom.learningSpaceId} className="space-y-2 rounded-md border p-3">
+          <li key={classroom.learningSpaceId} className="space-y-2 px-5 py-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-medium">{classroom.title}</span>
               {classroom.lessonPrice && classroom.currency && (
@@ -243,6 +263,7 @@ export function ActivationPanel({ ops }: { ops: BillingOperationsApi }) {
             {activating === classroom.learningSpaceId ? (
               <ActivateForm
                 classroom={classroom}
+                lookups={lookups}
                 busy={busy}
                 onActivate={(input) => void activate(classroom.learningSpaceId, input)}
                 onCancel={() => setActivating(undefined)}

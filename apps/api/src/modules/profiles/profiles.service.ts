@@ -20,7 +20,7 @@ import type {
   UserProfileVM,
 } from '@iconicedu/shared-types';
 import { parseGradeLevel } from '@iconicedu/shared-types';
-import { isValidTimezone } from '@iconicedu/utils';
+import { isValidTimezone, isCurrencyCode } from '@iconicedu/utils';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { NotificationPreferencesService } from '@iconicedu/api/modules/notification-preferences/notification-preferences.service';
@@ -183,6 +183,43 @@ export class ProfilesService {
         'Could not save your location. Please try again.',
       );
     return data;
+  }
+
+  /**
+   * Saves the profile's preferred display currency, or clears it with null. It
+   * is used only for "≈" estimates beside billing amounts, never to price or
+   * charge. Row-level security limits the write to profiles the caller may edit.
+   */
+  async updatePreferredCurrency(
+    accessToken: string,
+    profileId: string,
+    currency: unknown,
+  ) {
+    const value =
+      currency === null || currency === ''
+        ? null
+        : typeof currency === 'string'
+          ? currency.trim().toUpperCase()
+          : undefined;
+    if (value === undefined || (value !== null && !isCurrencyCode(value))) {
+      throw new BadRequestException('currency must be an ISO 4217 code or null.');
+    }
+    const supabase = createSupabaseSessionClient(accessToken);
+    const { data, error } = await supabase
+      .from('profiles')
+      .update({ preferred_currency: value, updated_at: new Date().toISOString() })
+      .eq('id', profileId)
+      .is('deleted_at', null)
+      .select('id, preferred_currency')
+      .single();
+    if (error)
+      throw new InternalServerErrorException(
+        'Could not save your currency. Please try again.',
+      );
+    return {
+      id: data.id as string,
+      preferredCurrency: data.preferred_currency as string | null,
+    };
   }
 
   async update(

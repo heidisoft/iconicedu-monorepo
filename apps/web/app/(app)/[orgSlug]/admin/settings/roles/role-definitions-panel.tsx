@@ -7,7 +7,9 @@ import {
   ORG_PERMISSION_DETAILS,
   ORG_PERMISSION_KEYS,
   ORG_ROLE_DETAILS,
+  normalizeCustomRolePermissions,
   type CustomRolePermissionKey,
+  type OrgPermissionKey,
   type OrgCustomRoleInput,
   type OrgCustomRoleVM,
   type RoleKey,
@@ -21,7 +23,6 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  Badge,
   Button,
   Checkbox,
   Dialog,
@@ -31,6 +32,9 @@ import {
   DialogHeader,
   DialogTitle,
   Input,
+  Label,
+  RadioGroup,
+  RadioGroupItem,
   Table,
   TableBody,
   TableCell,
@@ -48,46 +52,170 @@ import {
   AdminToggleField,
 } from '@iconicedu/web/components/admin/admin-form';
 import { cn } from '@iconicedu/ui-web/lib/utils';
-import { Check, Loader2, Minus, Plus, Trash2 } from 'lucide-react';
+import { Check, Loader2, Lock, Minus, Pencil, Plus, Trash2 } from 'lucide-react';
 import { AdminRowActions } from '@iconicedu/web/components/admin/admin-row-actions';
 import {
-  ADMIN_TABLE_HEAD_CLASS,
+  ADMIN_TABLE_CLASS,
   ADMIN_TABLE_HEADER_CLASS,
+  ADMIN_TABLE_HEAD_CLASS,
 } from '@iconicedu/web/components/admin/admin-table';
 import { AdminEditorPanel } from '@iconicedu/web/components/admin/admin-editor-tabs';
 import { permissionLabel, roleLabel } from './role-labels';
 
-const MATRIX_ROLES: RoleKey[] = [
-  'owner',
-  'admin',
-  'staff',
-  'educator',
-  'guardian',
-  'child',
+/** Built-in roles with fixed permissions, shown read-only beside the custom roles. */
+const BUILT_IN_COLUMNS: RoleKey[] = ['owner', 'admin', 'staff'];
+
+/** Roles that never reach the admin area, listed under the grid instead of in it. */
+const NON_ADMIN_ROLES: RoleKey[] = ['educator', 'guardian', 'child'];
+
+/** Where a new custom role's switches start. */
+export type CustomRoleStart = 'blank' | 'staff' | 'admin';
+
+const START_OPTIONS: Array<{ value: CustomRoleStart; label: string }> = [
+  { value: 'blank', label: 'Nothing' },
+  { value: 'staff', label: 'Staff' },
+  { value: 'admin', label: 'Admin' },
 ];
 
-/** Built-in roles as a permission matrix, like Brightbean's role table. */
-export function BuiltInRolesMatrix() {
-  const matrix = BUILTIN_ROLE_PERMISSIONS;
+/** The permissions a custom role may hold, copied from a built-in role. */
+export function startingPermissions(start: CustomRoleStart): CustomRolePermissionKey[] {
+  if (start === 'blank') return [];
+  return normalizeCustomRolePermissions(BUILTIN_ROLE_PERMISSIONS[start]);
+}
+
+function isCustomKey(
+  permission: OrgPermissionKey,
+): permission is CustomRolePermissionKey {
+  return (CUSTOM_ROLE_PERMISSION_KEYS as readonly string[]).includes(permission);
+}
+
+export type SaveCustomRole = (
+  input: OrgCustomRoleInput,
+  roleId?: string,
+  options?: { successMessage?: string },
+) => Promise<boolean>;
+
+/**
+ * One grid of permissions by role. Owner, Admin and Staff are fixed; each custom role
+ * is a column of checkboxes that saves as you tick. Roles & permissions and billing
+ * never belong to a custom role: billing is granted per person on the Members tab.
+ */
+export function RolesMatrix({
+  roles,
+  onSave,
+  onDelete,
+}: {
+  roles: OrgCustomRoleVM[];
+  onSave: SaveCustomRole;
+  onDelete: (roleId: string) => Promise<boolean>;
+}) {
+  const [editing, setEditing] = React.useState<OrgCustomRoleVM | 'new' | null>(null);
+  const [deleting, setDeleting] = React.useState<OrgCustomRoleVM | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  // Ticks shown before the server confirms them, and the columns still saving.
+  const [drafts, setDrafts] = React.useState<Record<string, CustomRolePermissionKey[]>>(
+    {},
+  );
+  const [saving, setSaving] = React.useState<Record<string, boolean>>({});
+
+  // Fresh roles from the server replace any confirmed drafts.
+  React.useEffect(() => {
+    setDrafts({});
+  }, [roles]);
+
+  const permissionsOf = (role: OrgCustomRoleVM) => drafts[role.id] ?? role.permissions;
+
+  async function toggle(
+    role: OrgCustomRoleVM,
+    permission: CustomRolePermissionKey,
+    on: boolean,
+  ) {
+    const current = permissionsOf(role);
+    const next = CUSTOM_ROLE_PERMISSION_KEYS.filter((key) =>
+      key === permission ? on : current.includes(key),
+    );
+    setDrafts((all) => ({ ...all, [role.id]: next }));
+    setSaving((all) => ({ ...all, [role.id]: true }));
+    const saved = await onSave(
+      { name: role.name, description: role.description, permissions: next },
+      role.id,
+      {
+        successMessage: `${role.name}: ${permissionLabel(permission)} ${on ? 'on' : 'off'}`,
+      },
+    );
+    setSaving((all) => ({ ...all, [role.id]: false }));
+    if (!saved) {
+      setDrafts((all) => {
+        const rest = { ...all };
+        delete rest[role.id];
+        return rest;
+      });
+    }
+  }
+
   return (
     <AdminEditorPanel
-      title="Built-in roles"
-      description="What each role can do. Give staff a custom role to change theirs."
+      title="Roles and permissions"
+      description="Owner, Admin and Staff are fixed. Make a custom role to choose exactly which admin areas a staff member can use; ticks save straight away."
+      actions={
+        <Button size="sm" onClick={() => setEditing('new')}>
+          <Plus className="size-4" aria-hidden />
+          New role
+        </Button>
+      }
     >
-      <div className="overflow-x-auto rounded-xl border bg-card">
-        <Table aria-label="Built-in role permissions">
+      <div className="overflow-hidden rounded-xl border bg-card">
+        <Table className={ADMIN_TABLE_CLASS} aria-label="Role permissions">
           <TableHeader className={ADMIN_TABLE_HEADER_CLASS}>
             <TableRow>
               <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pl-6')}>
                 Permission
               </TableHead>
-              {MATRIX_ROLES.map((role) => (
+              {BUILT_IN_COLUMNS.map((role) => (
                 <TableHead
                   key={role}
                   className={cn(ADMIN_TABLE_HEAD_CLASS, 'text-center')}
                   title={ORG_ROLE_DETAILS[role].description}
                 >
-                  {roleLabel(role)}
+                  <span className="inline-flex items-center gap-1">
+                    {roleLabel(role)}
+                    <Lock className="size-3 text-muted-foreground" aria-label="Fixed" />
+                  </span>
+                </TableHead>
+              ))}
+              {roles.map((role) => (
+                <TableHead
+                  key={role.id}
+                  className={cn(ADMIN_TABLE_HEAD_CLASS, 'border-l text-center')}
+                  title={role.description ?? undefined}
+                >
+                  <div className="flex items-center justify-center gap-1">
+                    <div className="min-w-0">
+                      <p className="truncate">{role.name}</p>
+                      <p className="text-xs font-normal normal-case text-muted-foreground">
+                        {role.memberCount === 1
+                          ? '1 member'
+                          : `${role.memberCount} members`}
+                      </p>
+                    </div>
+                    <AdminRowActions
+                      name={role.name}
+                      pending={saving[role.id] ?? false}
+                      className="justify-center"
+                    >
+                      <DropdownMenuItem onSelect={() => setEditing(role)}>
+                        <Pencil className="size-4" />
+                        Edit role
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        variant="destructive"
+                        onSelect={() => setDeleting(role)}
+                      >
+                        <Trash2 className="size-4" />
+                        Delete
+                      </DropdownMenuItem>
+                    </AdminRowActions>
+                  </div>
                 </TableHead>
               ))}
             </TableRow>
@@ -101,118 +229,52 @@ export function BuiltInRolesMatrix() {
                     {ORG_PERMISSION_DETAILS[permission].description}
                   </p>
                 </TableCell>
-                {MATRIX_ROLES.map((role) => {
-                  const has = matrix[role].includes(permission);
-                  const grantable =
-                    !has &&
-                    permission === 'billing.manage' &&
-                    (role === 'owner' || role === 'admin' || role === 'staff');
-                  return (
-                    <TableCell key={role} className="text-center">
-                      {has ? (
-                        <Check className="mx-auto size-4 text-success" aria-label="Yes" />
-                      ) : grantable ? (
-                        <span className="text-xs text-muted-foreground">If granted</span>
-                      ) : (
-                        <Minus
-                          className="mx-auto size-4 text-muted-foreground/50"
-                          aria-label="No"
-                        />
-                      )}
-                    </TableCell>
-                  );
-                })}
+                {BUILT_IN_COLUMNS.map((role) => (
+                  <TableCell key={role} className="text-center">
+                    <FixedCell
+                      has={BUILTIN_ROLE_PERMISSIONS[role].includes(permission)}
+                      perPerson={permission === 'billing.manage'}
+                    />
+                  </TableCell>
+                ))}
+                {roles.map((role) => (
+                  <TableCell key={role.id} className="border-l text-center">
+                    {permission === 'billing.manage' ? (
+                      <FixedCell has={false} perPerson />
+                    ) : isCustomKey(permission) ? (
+                      <Checkbox
+                        className="mx-auto"
+                        aria-label={`${permissionLabel(permission)} for ${role.name}`}
+                        checked={permissionsOf(role).includes(permission)}
+                        disabled={saving[role.id] ?? false}
+                        onCheckedChange={(checked) =>
+                          void toggle(role, permission, checked === true)
+                        }
+                      />
+                    ) : (
+                      <Checkbox
+                        className="mx-auto"
+                        aria-label={`${permissionLabel(permission)} for ${role.name}`}
+                        title="Only owners and admins"
+                        checked={false}
+                        disabled
+                      />
+                    )}
+                  </TableCell>
+                ))}
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </div>
-    </AdminEditorPanel>
-  );
-}
 
-/** Org-defined roles for staff: a name and a set of switches. */
-export function CustomRolesPanel({
-  roles,
-  onSave,
-  onDelete,
-}: {
-  roles: OrgCustomRoleVM[];
-  onSave: (input: OrgCustomRoleInput, roleId?: string) => Promise<boolean>;
-  onDelete: (roleId: string) => Promise<boolean>;
-}) {
-  const [editing, setEditing] = React.useState<OrgCustomRoleVM | 'new' | null>(null);
-  const [deleting, setDeleting] = React.useState<OrgCustomRoleVM | null>(null);
-  const [busy, setBusy] = React.useState(false);
-
-  return (
-    <AdminEditorPanel
-      title="Custom roles"
-      description="Give staff a custom role to choose exactly which admin areas they can use. Billing and roles stay with owners and admins."
-      actions={
-        <Button size="sm" onClick={() => setEditing('new')}>
-          <Plus className="size-4" aria-hidden />
-          New role
-        </Button>
-      }
-    >
-      {roles.length === 0 ? (
-        <div className="rounded-xl border border-dashed bg-card px-6 py-10 text-center">
-          <p className="font-medium">No custom roles yet</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            For example, a “Coordinator” who runs classrooms and assessments only.
-          </p>
-        </div>
-      ) : (
-        <ul className="grid gap-3 md:grid-cols-2">
-          {roles.map((role) => (
-            <li
-              key={role.id}
-              className="flex flex-col gap-3 rounded-xl border bg-card p-4"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="truncate font-semibold">{role.name}</p>
-                  {role.description && (
-                    <p className="mt-0.5 text-sm text-muted-foreground">
-                      {role.description}
-                    </p>
-                  )}
-                </div>
-                <AdminRowActions
-                  name={role.name}
-                  editTitle="Edit role"
-                  onEdit={() => setEditing(role)}
-                >
-                  <DropdownMenuItem
-                    variant="destructive"
-                    onSelect={() => setDeleting(role)}
-                  >
-                    <Trash2 className="size-4" />
-                    Delete
-                  </DropdownMenuItem>
-                </AdminRowActions>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {role.permissions.length === 0 ? (
-                  <span className="text-xs text-muted-foreground">No admin areas</span>
-                ) : (
-                  role.permissions.map((permission) => (
-                    <Badge key={permission} variant="secondary">
-                      {permissionLabel(permission)}
-                    </Badge>
-                  ))
-                )}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {role.memberCount === 1
-                  ? '1 staff member'
-                  : `${role.memberCount} staff members`}
-              </p>
-            </li>
-          ))}
-        </ul>
-      )}
+      <p className="text-xs text-muted-foreground">
+        {roles.length === 0 &&
+          'No custom roles yet. For example, a “Coordinator” who runs classrooms and assessments only. '}
+        {NON_ADMIN_ROLES.map(roleLabel).join(', ')} don’t use the admin area: their access
+        comes from their classrooms and families. Billing is granted to owners, admins and
+        staff one person at a time on the Members tab.
+      </p>
 
       {editing && (
         <CustomRoleDialog
@@ -261,6 +323,12 @@ export function CustomRolesPanel({
   );
 }
 
+function FixedCell({ has, perPerson }: { has: boolean; perPerson: boolean }) {
+  if (has) return <Check className="mx-auto size-4 text-success" aria-label="Yes" />;
+  if (perPerson) return <span className="text-xs text-muted-foreground">If granted</span>;
+  return <Minus className="mx-auto size-4 text-muted-foreground/50" aria-label="No" />;
+}
+
 function CustomRoleDialog({
   role,
   onClose,
@@ -276,6 +344,12 @@ function CustomRoleDialog({
     role?.permissions ?? [],
   );
   const [saving, setSaving] = React.useState(false);
+  const [start, setStart] = React.useState<CustomRoleStart>('blank');
+
+  const chooseStart = (value: CustomRoleStart) => {
+    setStart(value);
+    setPermissions(startingPermissions(value));
+  };
 
   const toggle = (permission: CustomRolePermissionKey, on: boolean) =>
     setPermissions((current) =>
@@ -286,7 +360,7 @@ function CustomRoleDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <form
           className="flex flex-col gap-4"
           onSubmit={async (event) => {
@@ -327,6 +401,28 @@ function CustomRoleDialog({
               onChange={(event) => setDescription(event.target.value)}
             />
           </AdminField>
+          {!role && (
+            <FieldSet className="gap-2">
+              <FieldLegend variant="label">Start from</FieldLegend>
+              <RadioGroup
+                value={start}
+                onValueChange={(value) => chooseStart(value as CustomRoleStart)}
+                className="flex flex-wrap gap-4"
+              >
+                {START_OPTIONS.map((option) => (
+                  <div key={option.value} className="flex items-center gap-2">
+                    <RadioGroupItem
+                      id={`custom-role-start-${option.value}`}
+                      value={option.value}
+                    />
+                    <Label htmlFor={`custom-role-start-${option.value}`}>
+                      {option.label}
+                    </Label>
+                  </div>
+                ))}
+              </RadioGroup>
+            </FieldSet>
+          )}
           <FieldSet className="gap-2">
             <FieldLegend variant="label">Admin areas</FieldLegend>
             {CUSTOM_ROLE_PERMISSION_KEYS.map((permission) => {

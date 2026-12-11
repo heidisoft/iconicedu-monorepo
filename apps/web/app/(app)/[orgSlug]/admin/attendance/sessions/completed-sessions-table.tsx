@@ -1,5 +1,7 @@
 'use client';
 
+import { AdminListPagination } from '@iconicedu/web/components/admin/admin-list-pagination';
+import { ADMIN_TABLE_CLASS } from '@iconicedu/web/components/admin/admin-table';
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -7,8 +9,6 @@ import {
   Check,
   Clock,
   CircleAlert,
-  ChevronLeft,
-  ChevronRight,
   Flag,
   Loader2,
   Plus,
@@ -767,7 +767,7 @@ export function CompletedSessionsTable({
       <div className="flex items-center justify-end border-b px-4 py-3">
         <CreateSessionDialog orgId={orgId} schedules={schedules} />
       </div>
-      <Table>
+      <Table className={ADMIN_TABLE_CLASS}>
         <TableHeader>
           <TableRow>
             <TableHead>Session</TableHead>
@@ -1021,39 +1021,13 @@ export function CompletedSessionsTable({
           })}
         </TableBody>
       </Table>
-      {rows.length > 0 && (
-        <div className="flex items-center justify-between gap-3 border-t px-4 py-3">
-          <p className="text-xs text-muted-foreground">
-            Showing {(currentPage - 1) * PAGE_SIZE + 1}–
-            {Math.min(currentPage * PAGE_SIZE, rows.length)} of {rows.length}
-          </p>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1"
-              disabled={currentPage <= 1}
-              onClick={() => setPage((current) => Math.max(1, current - 1))}
-            >
-              <ChevronLeft className="h-3.5 w-3.5" />
-              Previous
-            </Button>
-            <span className="text-xs text-muted-foreground">
-              Page {currentPage} of {totalPages}
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1"
-              disabled={currentPage >= totalPages}
-              onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
-            >
-              Next
-              <ChevronRight className="h-3.5 w-3.5" />
-            </Button>
-          </div>
-        </div>
-      )}
+      <AdminListPagination
+        pageIndex={currentPage}
+        pageCount={totalPages}
+        total={rows.length}
+        pageSize={PAGE_SIZE}
+        onPageChange={setPage}
+      />
 
       <AlertDialog
         open={Boolean(pendingDelete)}

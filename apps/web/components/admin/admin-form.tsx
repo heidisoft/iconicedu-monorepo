@@ -150,13 +150,27 @@ export function AdminSwitchField({
  * A native select styled like `Input`. Admin forms that submit `FormData` use
  * it instead of hand-styled `<select>` elements.
  */
+/** A chevron like the custom `Select`'s, drawn in the muted text colour. */
+const NATIVE_SELECT_STYLE: React.CSSProperties = {
+  appearance: 'none',
+  WebkitAppearance: 'none',
+  backgroundImage:
+    "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23737373' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")",
+  backgroundRepeat: 'no-repeat',
+  backgroundPosition: 'right 0.75rem center',
+  backgroundSize: '1rem',
+  paddingRight: '2.25rem',
+};
+
 export function AdminNativeSelect({
   className,
+  style,
   ...props
 }: React.ComponentProps<'select'>) {
   return (
     <select
       data-slot="admin-native-select"
+      style={{ ...NATIVE_SELECT_STYLE, ...style }}
       className={cn(
         'bg-input/30 border-input focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 h-9 w-full min-w-0 rounded-4xl border px-3 text-base outline-none transition-colors focus-visible:ring-[3px] aria-invalid:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50 md:text-sm',
         className,

@@ -52,6 +52,8 @@ const initialData: UserEditInitialData = {
   locale: 'en-US',
   languagesSpoken: ['en'],
   themeKey: '',
+  preferredCurrency: '',
+  preferredContactChannels: ['email'],
   city: 'Boston',
   region: 'Massachusetts',
   postalCode: '02108',
@@ -329,6 +331,39 @@ describe('UserEditForm', () => {
       const [path, body] = apiPut.mock.calls[0];
       expect(path).toBe('/admin/users/org-1/profiles/profile-1/details');
       expect(body).toMatchObject({ kind: 'child', schoolName: 'New School' });
+    });
+
+    it('saves notification channels through the admin settings API only', async () => {
+      apiPut.mockReset().mockResolvedValue({ success: true });
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
+      render(<UserEditForm orgSlug="i" initialData={initialData} />);
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'By WhatsApp' }));
+      fireEvent.click(screen.getByRole('checkbox', { name: 'By email' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+      await waitFor(() =>
+        expect(screen.getByText('All changes saved')).toBeInTheDocument(),
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(apiPut).toHaveBeenCalledWith(
+        '/admin/users/org-1/accounts/account-1/settings',
+        {
+          preferredContactChannels: ['whatsapp'],
+        },
+      );
+    });
+
+    it('shows the saved currency for estimates on the Preferences tab', () => {
+      render(
+        <UserEditForm
+          orgSlug="i"
+          initialData={{ ...initialData, preferredCurrency: 'AUD' }}
+          initialTab="preferences"
+        />,
+      );
+      expect(screen.getByLabelText('Currency for estimates')).toHaveTextContent('AUD');
     });
 
     it('sends preference and address changes to the account endpoint only', async () => {

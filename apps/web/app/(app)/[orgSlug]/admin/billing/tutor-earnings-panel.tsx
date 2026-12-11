@@ -1,5 +1,12 @@
 'use client';
 
+import {
+  ADMIN_LIST_CLASS,
+  ADMIN_SURFACE_CLASS,
+} from '@iconicedu/web/components/admin/admin-table';
+
+import { cn } from '@iconicedu/ui-web/lib/utils';
+import { ADMIN_TABLE_CLASS } from '@iconicedu/web/components/admin/admin-table';
 import { useCallback, useEffect, useMemo, useState, useId, type FormEvent } from 'react';
 import type {
   MarginReportGroup,
@@ -164,7 +171,10 @@ export function TutorEarningsPanel({
   return (
     <section aria-labelledby="tutor-earnings-heading" className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <h2 id="tutor-earnings-heading" className="text-lg font-semibold">
+        <h2
+          id="tutor-earnings-heading"
+          className="text-base font-semibold tracking-tight"
+        >
           Tutor earnings
         </h2>
         <div className={adminFieldRowClass}>
@@ -183,8 +193,8 @@ export function TutorEarningsPanel({
       </div>
       <ActionStatus error={error} notice={notice} />
 
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
+      <div>
+        <table className={cn(ADMIN_TABLE_CLASS, 'w-full text-left text-sm')}>
           <thead className="text-xs text-muted-foreground">
             <tr>
               <th className="py-1 pr-3">Tutor</th>
@@ -220,7 +230,7 @@ export function TutorEarningsPanel({
 
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="font-medium">Margin</h3>
+          <h3 className="text-sm font-semibold">Margin</h3>
           {(['tutor', 'subject', 'classroom'] as const).map((group) => (
             <Button
               key={group}
@@ -250,14 +260,14 @@ export function TutorEarningsPanel({
         </ul>
       </div>
 
-      <div className="space-y-2">
-        <h3 className="font-medium">Cover-ups owed</h3>
+      <div className={cn(ADMIN_SURFACE_CLASS, 'space-y-3')}>
+        <h3 className="text-sm font-semibold">Cover-ups owed</h3>
         {coverUps.length === 0 && (
           <p className="text-sm text-muted-foreground">No cover-ups are owed.</p>
         )}
-        <ul className="space-y-2">
+        <ul className={ADMIN_LIST_CLASS}>
           {coverUps.map((cover) => (
-            <li key={cover.id} className="space-y-1 rounded-md border p-3 text-sm">
+            <li key={cover.id} className="space-y-1 px-5 py-4 text-sm">
               <div>
                 {cover.coveringTutorName ?? 'Tutor'} owes {cover.missingMinutes} minutes
                 to {cover.learnerName ?? 'a learner'} (lesson on{' '}
@@ -293,8 +303,8 @@ export function TutorEarningsPanel({
         </ul>
       </div>
 
-      <div className="space-y-2">
-        <h3 className="font-medium">Payouts</h3>
+      <div className={cn(ADMIN_SURFACE_CLASS, 'space-y-3')}>
+        <h3 className="text-sm font-semibold">Payouts</h3>
         <form
           aria-label="Record a payout"
           className={adminFieldRowClass}

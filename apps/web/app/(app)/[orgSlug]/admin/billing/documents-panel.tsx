@@ -1,5 +1,7 @@
 'use client';
 
+import { ADMIN_LIST_CLASS } from '@iconicedu/web/components/admin/admin-table';
+
 import { useCallback, useEffect, useState, useId, type FormEvent } from 'react';
 import type { BillingDocumentStatus, BillingDocumentVM } from '@iconicedu/shared-types';
 import { Button, Input } from '@iconicedu/ui-web';
@@ -119,7 +121,7 @@ export function DocumentsPanel({ ops }: { ops: BillingOperationsApi }) {
   return (
     <section aria-labelledby="documents-heading" className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <h2 id="documents-heading" className="text-lg font-semibold">
+        <h2 id="documents-heading" className="text-base font-semibold tracking-tight">
           Bills and top-ups
         </h2>
         <div className="flex flex-wrap items-end gap-3">
@@ -150,9 +152,9 @@ export function DocumentsPanel({ ops }: { ops: BillingOperationsApi }) {
       </div>
       <ActionStatus error={error} notice={notice} />
       {documents && documents.length === 0 && <p>No documents match.</p>}
-      <ul className="space-y-3">
+      <ul className={ADMIN_LIST_CLASS}>
         {documents?.map((document) => (
-          <li key={document.id} className="space-y-2 rounded-md border p-3">
+          <li key={document.id} className="space-y-2 px-5 py-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-medium">
                 {document.number !== null ? `#${document.number} · ` : ''}

@@ -1,8 +1,10 @@
 import {
+  BadRequestException,
   Injectable,
   InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
+import { isCurrencyCode } from '@iconicedu/utils';
 import {
   gradeLabel,
   parseGradeLevel,
@@ -13,6 +15,7 @@ import {
   type AdminTutorDetailsInput,
   type AdminFamilyMemberVM,
   type AdminUserFamilyResponse,
+  type AdminUserSettingsInput,
   type GradeLevel,
 } from '@iconicedu/shared-types';
 import { requireAdminAccount } from '@iconicedu/api/lib/auth/require-admin-account';
@@ -115,6 +118,54 @@ export class AdminUsersService {
       guardians: toMembers(guardianRelations),
       children: toMembers(childRelations),
     };
+  }
+
+  /** Preferred currency (profile) and notification contact channels (account). */
+  async saveUserSettings(
+    authUserId: string,
+    orgId: string,
+    accountId: string,
+    input: AdminUserSettingsInput,
+  ): Promise<AdminProfileDetailsResponse> {
+    await requireAdminAccount(authUserId, orgId, 'users.manage');
+    const supabase = createSupabaseServiceClient();
+
+    if (input.preferredCurrency !== undefined) {
+      const currency = input.preferredCurrency?.trim().toUpperCase() || null;
+      if (currency !== null && !isCurrencyCode(currency))
+        throw new BadRequestException(
+          'preferredCurrency must be an ISO 4217 code or null.',
+        );
+      if (!input.profileId) throw new BadRequestException('profileId is required.');
+      const { data, error } = await supabase
+        .from('profiles')
+        .update({ preferred_currency: currency, updated_at: new Date().toISOString() })
+        .eq('id', input.profileId)
+        .eq('account_id', accountId)
+        .eq('org_id', orgId)
+        .is('deleted_at', null)
+        .select('id');
+      if (error) throw new InternalServerErrorException('Unable to save the currency');
+      if (!data?.length) throw new NotFoundException('Profile unavailable');
+    }
+
+    if (input.preferredContactChannels !== undefined) {
+      const { data, error } = await supabase
+        .from('accounts')
+        .update({
+          preferred_contact_channels: input.preferredContactChannels,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', accountId)
+        .eq('org_id', orgId)
+        .is('deleted_at', null)
+        .select('id');
+      if (error)
+        throw new InternalServerErrorException('Unable to save notification channels');
+      if (!data?.length) throw new NotFoundException('Account unavailable');
+    }
+
+    return { success: true };
   }
 
   async saveProfileDetails(

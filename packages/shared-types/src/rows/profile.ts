@@ -26,6 +26,8 @@ export interface ProfileRow extends AuditRow {
   timezone?: string | null;
   locale?: string | null;
   languages_spoken?: string[] | null;
+  /** ISO 4217 code used only for display estimates; null means none. */
+  preferred_currency?: string | null;
   status?: AccountStatus | null;
   country_code?: string | null;
   country_name?: string | null;

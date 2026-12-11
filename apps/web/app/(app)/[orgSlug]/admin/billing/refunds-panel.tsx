@@ -1,5 +1,7 @@
 'use client';
 
+import { ADMIN_LIST_CLASS } from '@iconicedu/web/components/admin/admin-table';
+
 import { useCallback, useEffect, useState, useId, type FormEvent } from 'react';
 import type { StaffRefundRequestVM } from '@iconicedu/shared-types';
 import { Badge, Button, Input } from '@iconicedu/ui-web';
@@ -62,7 +64,7 @@ export function RefundsPanel({ ops }: { ops: BillingOperationsApi }) {
   return (
     <section aria-labelledby="refunds-heading" className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <h2 id="refunds-heading" className="text-lg font-semibold">
+        <h2 id="refunds-heading" className="text-base font-semibold tracking-tight">
           Refunds
         </h2>
         <AdminField id={`${fid}-filter-status`} label="Show">
@@ -81,9 +83,9 @@ export function RefundsPanel({ ops }: { ops: BillingOperationsApi }) {
       </div>
       <ActionStatus error={error} notice={notice} />
       {refunds && refunds.length === 0 && <p>No refunds here.</p>}
-      <ul className="space-y-3">
+      <ul className={ADMIN_LIST_CLASS}>
         {refunds?.map((refund) => (
-          <li key={refund.id} className="space-y-2 rounded-md border p-3">
+          <li key={refund.id} className="space-y-2 px-5 py-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-medium">
                 {formatMinor(refund.amountMinor, refund.currency)} ·{' '}

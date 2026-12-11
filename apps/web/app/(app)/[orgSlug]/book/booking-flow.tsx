@@ -31,6 +31,10 @@ import {
 import { ApiHttpError, createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { formatMinor } from '@iconicedu/web/lib/billing/family-billing.api';
 import {
+  CurrencyEstimateNote,
+  MoneyEstimate,
+} from '@iconicedu/web/components/billing/currency-estimate';
+import {
   FIRST_PURCHASE_LABELS,
   addWeeks,
   bookingApi,
@@ -820,7 +824,12 @@ function SlotResults({
                 </p>
                 <p className="text-muted-foreground">
                   with {slot.tutor.displayName} · {slot.durationMinutes} min ·{' '}
-                  {formatMinor(slot.firstLessonPriceMinor, slot.currency)} a lesson
+                  {formatMinor(slot.firstLessonPriceMinor, slot.currency)}{' '}
+                  <MoneyEstimate
+                    amountMinor={slot.firstLessonPriceMinor}
+                    currency={slot.currency}
+                  />{' '}
+                  a lesson
                 </p>
                 {first ? (
                   <p className="text-xs text-muted-foreground">
@@ -988,6 +997,7 @@ function HoldStep({
       </CardHeader>
       <CardContent className="flex flex-col gap-4 text-sm">
         <LessonList hold={hold} timezone={timezone} />
+        <CurrencyEstimateNote currency={hold.currency} />
 
         {hold.paymentOption === 'lesson_credit' ? (
           <>
@@ -1012,7 +1022,11 @@ function HoldStep({
                     <span>
                       {FIRST_PURCHASE_LABELS[option.option]} · {option.lessonCount} lesson
                       {option.lessonCount === 1 ? '' : 's'} ·{' '}
-                      {money(option.chargeTodayMinor)}
+                      {money(option.chargeTodayMinor)}{' '}
+                      <MoneyEstimate
+                        amountMinor={option.chargeTodayMinor}
+                        currency={hold.currency}
+                      />
                     </span>
                     <span className="text-xs font-normal text-muted-foreground">
                       {option.nextLessonOutsidePurchase
@@ -1058,8 +1072,12 @@ function HoldStep({
               ) : (
                 <p className="text-muted-foreground">
                   Estimated first bill:{' '}
-                  {money(hold.payAfterTerms.estimate.firstBillEstimateMinor)} for{' '}
-                  {hold.payAfterTerms.estimate.firstBillMonth}, sent{' '}
+                  {money(hold.payAfterTerms.estimate.firstBillEstimateMinor)}{' '}
+                  <MoneyEstimate
+                    amountMinor={hold.payAfterTerms.estimate.firstBillEstimateMinor}
+                    currency={hold.currency}
+                  />{' '}
+                  for {hold.payAfterTerms.estimate.firstBillMonth}, sent{' '}
                   {formatBillDate(hold.payAfterTerms.estimate.firstBillIssueDate)} and due{' '}
                   {formatBillDate(hold.payAfterTerms.estimate.firstBillDueDate)}.
                 </p>

@@ -2,7 +2,6 @@
 
 import * as React from 'react';
 import type {
-  OrgCustomRoleInput,
   OrgRoleMemberVM,
   OrgRolesOverviewResponse,
   RoleKey,
@@ -17,7 +16,7 @@ import {
 } from '@iconicedu/web/components/admin/admin-editor-tabs';
 import { AdminListSkeleton } from '@iconicedu/web/components/admin/admin-skeletons';
 import { RoleMembersPanel, type RoleMemberActions } from './role-members-panel';
-import { BuiltInRolesMatrix, CustomRolesPanel } from './role-definitions-panel';
+import { RolesMatrix, type SaveCustomRole } from './role-definitions-panel';
 import { roleLabel } from './role-labels';
 
 type RolesManagementDashboardProps = {
@@ -110,18 +109,20 @@ export function RolesManagementDashboard({
     },
   };
 
-  async function saveCustomRole(input: OrgCustomRoleInput, roleId?: string) {
+  const saveCustomRole: SaveCustomRole = async (input, roleId, options) => {
     try {
       if (roleId) await api.patch(`${base}/custom-roles/${roleId}`, input);
       else await api.post(`${base}/custom-roles`, input);
-      toast.success(roleId ? 'Role saved' : `${input.name} created`);
+      toast.success(
+        options?.successMessage ?? (roleId ? 'Role saved' : `${input.name} created`),
+      );
       await load();
       return true;
     } catch (error) {
       toast.error(errorMessage(error, 'Could not save the role.'));
       return false;
     }
-  }
+  };
 
   async function deleteCustomRole(roleId: string) {
     try {
@@ -175,8 +176,7 @@ export function RolesManagementDashboard({
         />
       </TabsContent>
       <TabsContent value="roles" className="mt-0 flex flex-col gap-8">
-        <BuiltInRolesMatrix />
-        <CustomRolesPanel
+        <RolesMatrix
           roles={overview.customRoles}
           onSave={saveCustomRole}
           onDelete={deleteCustomRole}

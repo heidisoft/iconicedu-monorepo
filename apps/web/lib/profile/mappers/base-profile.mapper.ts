@@ -64,6 +64,7 @@ export function mapBaseProfile(
     prefs: {
       timezone: profileRow.timezone ?? 'UTC',
       locale: profileRow.locale,
+      preferredCurrency: profileRow.preferred_currency ?? null,
       languagesSpoken: profileRow.languages_spoken,
       notificationDefaults: input.notificationDefaults,
       notificationScopedDefaults: input.notificationScopedDefaults,

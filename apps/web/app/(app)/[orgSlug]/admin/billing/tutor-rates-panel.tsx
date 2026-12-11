@@ -1,5 +1,7 @@
 'use client';
 
+import { ADMIN_LIST_CLASS } from '@iconicedu/web/components/admin/admin-table';
+
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import type { PendingTutorRateVM } from '@iconicedu/shared-types';
 import { Input } from '@iconicedu/ui-web';
@@ -66,9 +68,9 @@ export function TutorRatesPanel({
       {pending && !pending.length ? (
         <p className="text-sm text-muted-foreground">No tutor rates are waiting.</p>
       ) : null}
-      <ul className="space-y-3">
+      <ul className={ADMIN_LIST_CLASS}>
         {pending?.map((rate) => (
-          <li key={rate.id} className="space-y-2 rounded-lg border p-4">
+          <li key={rate.id} className="space-y-2 px-5 py-4">
             <p className="font-medium">
               {rate.tutorDisplayName ?? 'Tutor'}:{' '}
               {rate.classroomId

@@ -30,6 +30,12 @@ export interface BillingSettingsRowVM extends EffectiveRowVM {
   paymentAllowanceWeeks: number;
   newClassNoticeDays: number;
   monthEndReview: 'auto_send' | 'staff_review';
+  /**
+   * Stripe Checkout Adaptive Pricing: families may pay in their local currency.
+   * Stripe adds its conversion fee to what the family pays; recorded amounts stay
+   * in `currency`.
+   */
+  adaptivePricing?: boolean;
   /** Bounds families choose credit top-ups and auto-reload within. */
   creditTopUpMinMinor?: number;
   creditTopUpMaxMinor?: number;

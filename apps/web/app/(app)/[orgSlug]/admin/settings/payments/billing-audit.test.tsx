@@ -11,6 +11,13 @@ vi.mock('@iconicedu/web/lib/api/http-client', () => ({
 vi.mock('@iconicedu/web/lib/supabase/client', () => ({
   createSupabaseBrowserClient: () => ({}),
 }));
+// The family filter's names load separately; these tests cover the audit calls.
+vi.mock('@iconicedu/web/components/admin/lookup-select', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('@iconicedu/web/components/admin/lookup-select')
+  >()),
+  billingLookupsSource: () => ({}),
+}));
 
 it('loads and pages audit results using the submitted filters', async () => {
   get.mockResolvedValueOnce({ events: [], nextOffset: 50 });

@@ -1,5 +1,7 @@
 'use client';
 
+import { ADMIN_LIST_CLASS } from '@iconicedu/web/components/admin/admin-table';
+
 import { useCallback, useEffect, useState } from 'react';
 import type { PastDueDecision, PastDueOverviewVM } from '@iconicedu/shared-types';
 import { Badge, Button, Input } from '@iconicedu/ui-web';
@@ -105,16 +107,13 @@ export function PastDuePanel({ ops }: { ops: BillingOperationsApi }) {
   return (
     <section className="flex flex-col gap-4" aria-label="Past due">
       <ActionStatus error={error} notice={notice} />
-      <h3 className="text-base font-semibold">Bookings waiting for approval</h3>
+      <h3 className="text-sm font-semibold">Bookings waiting for approval</h3>
       {overview && !overview.approvals.length ? (
         <p className="text-sm text-muted-foreground">No bookings are waiting.</p>
       ) : null}
-      <ul className="flex flex-col gap-3">
+      <ul className={ADMIN_LIST_CLASS}>
         {overview?.approvals.map((request) => (
-          <li
-            key={request.holdId}
-            className="flex flex-col gap-2 rounded-md border p-3 text-sm"
-          >
+          <li key={request.holdId} className="flex flex-col gap-2 px-5 py-4 text-sm">
             <p className="font-medium">
               {request.familyName ?? 'Family'}
               {request.learnerName ? ` · ${request.learnerName}` : ''}
@@ -146,16 +145,13 @@ export function PastDuePanel({ ops }: { ops: BillingOperationsApi }) {
         ))}
       </ul>
 
-      <h3 className="text-base font-semibold">Past-due classrooms</h3>
+      <h3 className="text-sm font-semibold">Past-due classrooms</h3>
       {overview && !overview.classrooms.length ? (
         <p className="text-sm text-muted-foreground">Nothing is past due.</p>
       ) : null}
-      <ul className="flex flex-col gap-3">
+      <ul className={ADMIN_LIST_CLASS}>
         {overview?.classrooms.map((row) => (
-          <li
-            key={row.enrollmentId}
-            className="flex flex-col gap-2 rounded-md border p-3 text-sm"
-          >
+          <li key={row.enrollmentId} className="flex flex-col gap-2 px-5 py-4 text-sm">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-medium">
                 {row.familyName ?? 'Family'} · {row.learnerName ?? 'Learner'} ·{' '}

@@ -11,10 +11,10 @@ import {
   CreditCard,
   History,
   House,
-  Landmark,
   LayoutDashboard,
   Library,
   ListTree,
+  MessageSquare,
   Rss,
   Send,
   Settings,
@@ -59,7 +59,7 @@ export type AdminMenuOptions = {
   /** `/${orgSlug}` */
   basePath: string;
   payments: boolean;
-  /** Tutoring billing: its settings and billing operations (payments and booking on). */
+  /** Tutoring billing settings (payments and booking on). */
   billingOperations: boolean;
   /** The caller's admin permissions; null or omitted shows every page (the API decides). */
   permissions?: readonly OrgPermissionKey[] | null;
@@ -133,6 +133,12 @@ export function buildAdminAreaGroups(
                 href: `${admin}/settings/subjects`,
                 icon: BookOpen,
               },
+              {
+                id: 'messaging',
+                label: 'Messaging',
+                href: `${admin}/settings/messaging`,
+                icon: MessageSquare,
+              },
             ]
           : []),
         ...(can('roles.manage')
@@ -152,23 +158,12 @@ export function buildAdminAreaGroups(
           ? [
               {
                 label: 'Payments',
-                items: [
-                  ...sectionItems(payments, [
-                    { id: 'methods', label: 'Payment methods', icon: CreditCard },
-                    ...(options.billingOperations ? BILLING_SECTIONS : []),
-                    { id: 'audit', label: 'Audit log', icon: History },
-                  ]),
-                  ...(options.billingOperations
-                    ? [
-                        {
-                          id: 'billing-operations',
-                          label: 'Billing operations',
-                          href: `${admin}/billing`,
-                          icon: Landmark,
-                        },
-                      ]
-                    : []),
-                ],
+                // Billing operations has its own entry in the main admin menu.
+                items: sectionItems(payments, [
+                  { id: 'methods', label: 'Payment methods', icon: CreditCard },
+                  ...(options.billingOperations ? BILLING_SECTIONS : []),
+                  { id: 'audit', label: 'Audit log', icon: History },
+                ]),
               },
             ]
           : []),

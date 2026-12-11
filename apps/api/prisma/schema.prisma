@@ -11,6 +11,8 @@ model Profile {
   hideStatus         Boolean                  @default(false) @map("hide_status")
   id                 String                   @id @db.Uuid
   fullName           String?                  @map("full_name")
+  /// Display-only currency for estimates; never used to price or charge.
+  preferredCurrency  String?                  @map("preferred_currency")
   appRole            String                   @map("app_role")
   createdAt          DateTime                 @default(now()) @map("created_at")
   sessionCompletions ClassSessionCompletion[]
@@ -480,6 +482,8 @@ model OrgBillingSetting {
   shortLessonPolicy           String   @default("cover_up") @map("short_lesson_policy")
   coverUpDeadlineDays         Int      @default(30) @map("cover_up_deadline_days")
   tutorsSeeFamilyPrice        Boolean  @default(false) @map("tutors_see_family_price")
+  /// Stripe Checkout Adaptive Pricing: families may pay in their local currency.
+  adaptivePricing             Boolean  @default(false) @map("adaptive_pricing")
   /// Bounds families choose credit top-ups and auto-reload within.
   creditTopUpMinMinor         BigInt   @default(1000) @map("credit_top_up_min_minor")
   creditTopUpMaxMinor         BigInt   @default(100000) @map("credit_top_up_max_minor")
@@ -1359,4 +1363,28 @@ model TutorPayoutVoid {
 
   @@id([orgId, payoutId])
   @@map("tutor_payout_voids")
+}
+
+/// Indicative daily exchange rates for display estimates only.
+model FxRate {
+  baseCurrency String   @id @map("base_currency")
+  rates        Json
+  source       String
+  ratesAsOf    DateTime @map("rates_as_of") @db.Timestamptz(6)
+  fetchedAt    DateTime @default(now()) @map("fetched_at") @db.Timestamptz(6)
+
+  @@map("fx_rates")
+}
+
+/// Manual exchange rates an org sets for estimates when the rates feed is unavailable.
+model OrgFxRate {
+  orgId              String   @map("org_id") @db.Uuid
+  baseCurrency       String   @map("base_currency")
+  quoteCurrency      String   @map("quote_currency")
+  rate               Decimal  @db.Decimal(20, 10)
+  updatedByAccountId String   @map("updated_by_account_id") @db.Uuid
+  updatedAt          DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@id([orgId, baseCurrency, quoteCurrency])
+  @@map("org_fx_rates")
 }

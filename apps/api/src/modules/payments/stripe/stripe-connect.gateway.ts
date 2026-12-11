@@ -1,4 +1,5 @@
 import Stripe from 'stripe';
+import { formatMinorPlain } from '@iconicedu/utils';
 import {
   STRIPE_TAX_REFERENCE_MINOR,
   type StripeTaxCalculationResult,
@@ -34,7 +35,7 @@ export interface StripeTaxSettings {
 }
 
 function money(currency: string, minor: number) {
-  return `${currency.toUpperCase()} ${(minor / 100).toFixed(2)}`;
+  return formatMinorPlain(minor, currency);
 }
 
 /**
@@ -100,6 +101,8 @@ export interface BookingCheckoutSessionInput {
   applicationFeeMinor?: number;
   /** Discounts and tax shown on the payment page (ADR-009). */
   breakdown?: StripePriceBreakdown;
+  /** Let Stripe show and charge the family's local currency (Adaptive Pricing). */
+  adaptivePricing?: boolean;
 }
 
 /** What the platform needs to know about an organization's connected account. */
@@ -235,6 +238,8 @@ export interface FamilyCheckoutInput {
    * lines add up to `amountMinor` exactly; otherwise one line shows the total.
    */
   lines?: Array<{ name: string; amountMinor: number }>;
+  /** Let Stripe show and charge the family's local currency (Adaptive Pricing). */
+  adaptivePricing?: boolean;
 }
 
 /** Checkout line items for a family payment: the itemized lines when they add up, else one. */
@@ -909,6 +914,7 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
         ...(!direct && input.applicationFeeMinor
           ? { payment_intent_data: { application_fee_amount: input.applicationFeeMinor } }
           : {}),
+        ...(input.adaptivePricing ? { adaptive_pricing: { enabled: true } } : {}),
         expires_at: expiresAt,
         success_url: input.successUrl,
         cancel_url: input.cancelUrl,
@@ -1143,6 +1149,7 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
         client_reference_id: input.paymentId,
         metadata: { family_payment_id: input.paymentId },
         line_items: familyCheckoutLines(input),
+        ...(input.adaptivePricing ? { adaptive_pricing: { enabled: true } } : {}),
       },
       {
         ...account,

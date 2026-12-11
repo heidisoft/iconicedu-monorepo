@@ -1,6 +1,7 @@
 'use client';
 
 import { useAdminListState } from '@iconicedu/web/components/admin/use-admin-list-state';
+import { AdminListPagination } from '@iconicedu/web/components/admin/admin-list-pagination';
 
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
@@ -49,8 +50,6 @@ import {
 } from '@iconicedu/ui-web/components/shared/avatar-with-status';
 import {
   Briefcase,
-  ChevronLeft,
-  ChevronRight,
   Copy,
   GraduationCap,
   Loader2,
@@ -65,6 +64,7 @@ import { AdminRowActions } from '@iconicedu/web/components/admin/admin-row-actio
 
 import { AdminFilterBar } from '@iconicedu/web/components/admin/admin-filter-bar';
 import {
+  ADMIN_TABLE_CLASS,
   ADMIN_TABLE_HEAD_CLASS,
   ADMIN_TABLE_HEADER_CLASS,
   ADMIN_TABLE_ROW_CLASS,
@@ -179,18 +179,6 @@ function formatRelativeLastSeen(value?: string | null): string | null {
   return `${years} ${years === 1 ? 'year' : 'years'} ago`;
 }
 
-function getPageNumbers(current: number, total: number): (number | -1)[] {
-  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
-  const pages: (number | -1)[] = [1];
-  if (current > 3) pages.push(-1);
-  for (let p = Math.max(2, current - 1); p <= Math.min(total - 1, current + 1); p++) {
-    pages.push(p);
-  }
-  if (current < total - 2) pages.push(-1);
-  pages.push(total);
-  return pages;
-}
-
 function getUserDisplayName(row: AdminUserRow): string {
   const firstName = row.firstName?.trim() ?? '';
   const lastName = row.lastName?.trim() ?? '';
@@ -252,6 +240,7 @@ export function UsersTable({ orgSlug, initialPage, view = 'all' }: UsersTablePro
   const {
     state: { search, pageIndex, statusFilter, roleFilter, sortBy },
     setFilter,
+    hasChanges,
     setPageIndex,
     resetFilters,
     debouncedSearch,
@@ -639,21 +628,9 @@ export function UsersTable({ orgSlug, initialPage, view = 'all' }: UsersTablePro
             <AdminFilterBar
               embedded
               layout="toolbar"
-              toolbarAction={
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={resetFilters}
-                  disabled={
-                    !search &&
-                    statusFilter === listDefaults.statusFilter &&
-                    roleFilter === listDefaults.roleFilter &&
-                    sortBy === listDefaults.sortBy
-                  }
-                >
-                  Clear filters
-                </Button>
-              }
+              pagination={{ pageIndex, pageCount }}
+              onClear={resetFilters}
+              canClear={hasChanges}
               search={search}
               onSearchChange={setSearch}
               filterGroups={[
@@ -701,6 +678,7 @@ export function UsersTable({ orgSlug, initialPage, view = 'all' }: UsersTablePro
             aria-busy={loading}
             aria-label="Members"
             className={cn(
+              ADMIN_TABLE_CLASS,
               'transition-opacity',
               loading && rows.length > 0 && ADMIN_LIST_REFRESHING_CLASS,
             )}
@@ -748,58 +726,13 @@ export function UsersTable({ orgSlug, initialPage, view = 'all' }: UsersTablePro
           </Table>
         </div>
         {/* Pagination */}
-        {total > 0 && (
-          <div className="flex items-center justify-between px-6 py-3 border-t">
-            <p className="text-xs text-muted-foreground">
-              {(pageIndex - 1) * PAGE_SIZE + 1}–{Math.min(pageIndex * PAGE_SIZE, total)}{' '}
-              of {total}
-            </p>
-            {pageCount > 1 && (
-              <div className="flex items-center gap-1">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 w-8 p-0"
-                  disabled={pageIndex <= 1}
-                  onClick={() => setPageIndex((p) => Math.max(1, p - 1))}
-                  aria-label="Previous page"
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </Button>
-                {getPageNumbers(pageIndex, pageCount).map((p, i) =>
-                  p === -1 ? (
-                    <span
-                      key={`ellipsis-${i}`}
-                      className="px-1 text-xs text-muted-foreground"
-                    >
-                      …
-                    </span>
-                  ) : (
-                    <Button
-                      key={p}
-                      variant={p === pageIndex ? 'default' : 'outline'}
-                      size="sm"
-                      className="h-8 w-8 p-0 text-xs"
-                      onClick={() => setPageIndex(p)}
-                    >
-                      {p}
-                    </Button>
-                  ),
-                )}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 w-8 p-0"
-                  disabled={pageIndex >= pageCount}
-                  onClick={() => setPageIndex((p) => Math.min(pageCount, p + 1))}
-                  aria-label="Next page"
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
+        <AdminListPagination
+          pageIndex={pageIndex}
+          pageCount={pageCount}
+          total={total}
+          pageSize={PAGE_SIZE}
+          onPageChange={setPageIndex}
+        />
       </div>
       <AlertDialog
         open={Boolean(confirmDeleteUser)}

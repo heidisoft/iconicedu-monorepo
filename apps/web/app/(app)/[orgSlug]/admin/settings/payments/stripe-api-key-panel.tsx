@@ -73,7 +73,7 @@ export function StripeApiKeyPanel({
   };
 
   return (
-    <div className="flex flex-col gap-3 rounded-lg border p-4">
+    <div className="flex flex-col gap-3 rounded-2xl border border-border/60 bg-card/70 p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="font-medium">Your own Stripe API key</p>
         {connected ? (

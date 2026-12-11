@@ -55,6 +55,19 @@ export type AdminProfileDetailsInput =
 
 export type AdminProfileDetailsResponse = { success: true };
 
+/**
+ * Admin edit of the settings a user otherwise changes only for themselves:
+ * the profile's preferred currency for estimates and the account's
+ * notification contact channels. Omitted keys are left unchanged.
+ */
+export type AdminUserSettingsInput = {
+  /** The profile the currency belongs to; must be one of the account's profiles. */
+  profileId?: string;
+  /** ISO 4217 code, or null for no estimates. */
+  preferredCurrency?: string | null;
+  preferredContactChannels?: Array<'email' | 'sms' | 'whatsapp'>;
+};
+
 /** A parent/guardian or child linked to the account an admin is viewing. */
 export type AdminFamilyMemberVM = {
   accountId: string;

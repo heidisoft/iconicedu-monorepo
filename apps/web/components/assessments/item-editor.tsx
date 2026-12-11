@@ -17,11 +17,6 @@ import type {
 } from '@iconicedu/shared-types';
 import {
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
   Input,
   Label,
   Select,
@@ -34,6 +29,7 @@ import {
   Badge,
 } from '@iconicedu/ui-web';
 import { Plus, Trash2, GripVertical } from 'lucide-react';
+import { AdminEditorCard } from '@iconicedu/web/components/admin/admin-editor-tabs';
 import { SkillPicker } from './skill-picker';
 
 interface Props {
@@ -210,123 +206,109 @@ export function ItemEditor({ orgId, orgSlug, item }: Props) {
       )}
 
       {/* Question section */}
-      <Card>
-        <CardHeader className="pb-4">
-          <CardTitle className="text-base">Question</CardTitle>
-          <CardDescription>
-            Set the question title, type, and content. The title is your internal
-            reference — it won&apos;t be shown to students.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-5">
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="item-title">
-              Question title / reference <span className="text-destructive">*</span>
-            </Label>
-            <Input
-              id="item-title"
-              placeholder="e.g. Compare fractions with unlike denominators – Q1"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </div>
+      <AdminEditorCard
+        title="Question"
+        description="Set the question title, type, and content. The title is your internal reference — it won't be shown to students."
+        bodyClassName="flex flex-col gap-5"
+      >
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="item-title">
+            Question title / reference <span className="text-destructive">*</span>
+          </Label>
+          <Input
+            id="item-title"
+            placeholder="e.g. Compare fractions with unlike denominators – Q1"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+        </div>
 
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="item-type">Question type</Label>
+          <Select
+            value={type}
+            onValueChange={(v) => handleTypeChange(v as AssessmentItemType)}
+          >
+            <SelectTrigger id="item-type">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {ITEM_TYPES.map((t) => (
+                <SelectItem key={t.value} value={t.value}>
+                  <span>{t.label}</span>
+                  <span className="ml-2 text-xs text-muted-foreground hidden sm:inline">
+                    — {t.description}
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <Separator />
+
+        <ContentEditor type={type} content={content} onChange={setContent} />
+      </AdminEditorCard>
+
+      {/* Metadata section */}
+      <AdminEditorCard
+        title="Metadata"
+        description="Tag this question to a skill and set its difficulty so the adaptive engine can select it appropriately."
+        bodyClassName="flex flex-col gap-5"
+      >
+        <div className="flex flex-col gap-1.5">
+          <Label>
+            Skill <span className="text-destructive">*</span>
+          </Label>
+          <SkillPicker orgId={orgId} value={skillId} onChange={(id) => setSkillId(id)} />
+          <p className="text-xs text-muted-foreground">
+            The skill this question assesses. Used for skill-level scoring and the
+            adaptive engine.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-4">
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="item-type">Question type</Label>
+            <Label htmlFor="item-difficulty">Difficulty</Label>
             <Select
-              value={type}
-              onValueChange={(v) => handleTypeChange(v as AssessmentItemType)}
+              value={String(difficulty)}
+              onValueChange={(v) => setDifficulty(Number(v))}
             >
-              <SelectTrigger id="item-type">
+              <SelectTrigger id="item-difficulty">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {ITEM_TYPES.map((t) => (
-                  <SelectItem key={t.value} value={t.value}>
-                    <span>{t.label}</span>
-                    <span className="ml-2 text-xs text-muted-foreground hidden sm:inline">
-                      — {t.description}
-                    </span>
+                {DIFFICULTY_OPTIONS.map((d) => (
+                  <SelectItem key={d.value} value={String(d.value)}>
+                    {d.label} (Level {d.value})
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
-
-          <Separator />
-
-          <ContentEditor type={type} content={content} onChange={setContent} />
-        </CardContent>
-      </Card>
-
-      {/* Metadata section */}
-      <Card>
-        <CardHeader className="pb-4">
-          <CardTitle className="text-base">Metadata</CardTitle>
-          <CardDescription>
-            Tag this question to a skill and set its difficulty so the adaptive engine can
-            select it appropriately.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-5">
           <div className="flex flex-col gap-1.5">
-            <Label>
-              Skill <span className="text-destructive">*</span>
-            </Label>
-            <SkillPicker
-              orgId={orgId}
-              value={skillId}
-              onChange={(id) => setSkillId(id)}
-            />
-            <p className="text-xs text-muted-foreground">
-              The skill this question assesses. Used for skill-level scoring and the
-              adaptive engine.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="item-difficulty">Difficulty</Label>
-              <Select
-                value={String(difficulty)}
-                onValueChange={(v) => setDifficulty(Number(v))}
-              >
-                <SelectTrigger id="item-difficulty">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {DIFFICULTY_OPTIONS.map((d) => (
-                    <SelectItem key={d.value} value={String(d.value)}>
-                      {d.label} (Level {d.value})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="item-time">Estimated time (seconds)</Label>
-              <Input
-                id="item-time"
-                type="number"
-                min={10}
-                value={estimatedTime}
-                onChange={(e) => setEstimatedTime(Number(e.target.value))}
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="item-explanation">Explanation (optional)</Label>
-            <Textarea
-              id="item-explanation"
-              placeholder="Explain the correct answer — shown to students after they submit."
-              value={explanation}
-              onChange={(e) => setExplanation(e.target.value)}
-              className="min-h-24 resize-none"
+            <Label htmlFor="item-time">Estimated time (seconds)</Label>
+            <Input
+              id="item-time"
+              type="number"
+              min={10}
+              value={estimatedTime}
+              onChange={(e) => setEstimatedTime(Number(e.target.value))}
             />
           </div>
-        </CardContent>
-      </Card>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="item-explanation">Explanation (optional)</Label>
+          <Textarea
+            id="item-explanation"
+            placeholder="Explain the correct answer — shown to students after they submit."
+            value={explanation}
+            onChange={(e) => setExplanation(e.target.value)}
+            className="min-h-24 resize-none"
+          />
+        </div>
+      </AdminEditorCard>
 
       {/* Actions */}
       <div className="flex gap-3">

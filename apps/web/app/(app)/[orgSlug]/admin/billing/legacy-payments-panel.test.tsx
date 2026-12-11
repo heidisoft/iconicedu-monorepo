@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { BillingOperationsApi } from '@iconicedu/web/lib/billing/billing-operations.api';
@@ -58,19 +58,25 @@ it('prefills from Stripe and records a legacy payment with its unused part as cr
     }),
     recordLegacyPayment: vi.fn().mockResolvedValue({ duplicate: false, payment }),
   });
+  ops.legacyPayments.mockResolvedValueOnce({ payments: [] }).mockResolvedValue({
+    payments: [payment],
+  });
   const user = userEvent.setup();
   render(<LegacyPaymentsPanel ops={ops} />);
-  await user.type(screen.getByLabelText('Billing family ID'), 'family-1');
-  await user.type(screen.getByLabelText('Transaction id'), 'pi_1');
-  await user.click(screen.getByRole('button', { name: 'Look up in Stripe' }));
-  expect(await screen.findByText(/Found in Stripe/)).toBeTruthy();
+  expect(await screen.findByText('No legacy payments recorded yet')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Record payment' }));
+  const form = within(await screen.findByRole('form', { name: 'Record payment' }));
+  await user.type(form.getByLabelText('Billing family'), 'family-1');
+  await user.type(form.getByLabelText('Transaction id'), 'pi_1');
+  await user.click(form.getByRole('button', { name: 'Look up in Stripe' }));
+  expect(await form.findByText(/Found in Stripe/)).toBeTruthy();
   expect(ops.lookupLegacyPayment).toHaveBeenCalledWith({
     transactionId: 'pi_1',
     sourceAccountId: undefined,
   });
-  await user.type(screen.getByLabelText('Unused part (blank for all of it)'), '90.00');
-  await user.type(screen.getByLabelText('Reason'), 'December link');
-  await user.click(screen.getByRole('button', { name: 'Record payment' }));
+  await user.type(form.getByLabelText('Unused part (blank for all of it)'), '90.00');
+  await user.type(form.getByLabelText('Reason'), 'December link');
+  await user.click(form.getByRole('button', { name: 'Record payment' }));
   await waitFor(() =>
     expect(ops.recordLegacyPayment).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -84,6 +90,12 @@ it('prefills from Stripe and records a legacy payment with its unused part as cr
     ),
   );
   expect(await screen.findByText(/Recorded: \$90\.00 credit/)).toBeTruthy();
+  // The dialog closes and the new payment shows in the table.
+  expect(screen.queryByRole('dialog')).toBeNull();
+  const table = await screen.findByRole('table', { name: 'Recorded legacy payments' });
+  expect(within(table).getByText('pi_1')).toBeTruthy();
+  expect(within(table).getByText('$90.00 credit · $90.00 history')).toBeTruthy();
+  expect(within(table).getByText('Verified with Stripe')).toBeTruthy();
 });
 
 it('runs a CSV dry run before importing, and imports only what can be recorded', async () => {
@@ -113,6 +125,8 @@ it('runs a CSV dry run before importing, and imports only what can be recorded',
   });
   const user = userEvent.setup();
   render(<LegacyPaymentsPanel ops={ops} />);
+  await user.click(screen.getByRole('button', { name: 'Import CSV' }));
+  await screen.findByRole('dialog');
   const file = new File(
     ['transaction_id,allocation\npi_1,credit\npi_1,credit\n'],
     'links.csv',
