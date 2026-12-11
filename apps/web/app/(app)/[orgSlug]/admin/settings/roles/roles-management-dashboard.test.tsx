@@ -153,18 +153,22 @@ describe('RolesManagementDashboard', () => {
     );
   });
 
-  it('shows the built-in matrix and creates a custom role', async () => {
+  it('shows one grid and creates a custom role started from Staff', async () => {
     const user = userEvent.setup();
     render(<RolesManagementDashboard orgId={ORG_ID} />);
 
     await user.click(await screen.findByRole('tab', { name: 'Roles' }));
+    const table = screen.getByRole('table', { name: 'Role permissions' });
     expect(
-      screen.getByRole('table', { name: 'Built-in role permissions' }),
+      within(table).getByRole('columnheader', { name: /Owner/ }),
     ).toBeInTheDocument();
+    expect(within(table).queryByRole('columnheader', { name: /Tutor/ })).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'New role' }));
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getByLabelText('Name'), 'Coordinator');
+    await user.click(within(dialog).getByRole('radio', { name: 'Staff' }));
+    expect(within(dialog).getByRole('checkbox', { name: /Classrooms/ })).toBeChecked();
     await user.click(within(dialog).getByRole('checkbox', { name: /Assessments/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Create role' }));
 
@@ -172,9 +176,72 @@ describe('RolesManagementDashboard', () => {
       expect(api.post).toHaveBeenCalledWith('/org-roles/org-1/custom-roles', {
         name: 'Coordinator',
         description: null,
-        permissions: ['assessments.manage'],
+        permissions: [
+          'users.manage',
+          'classrooms.manage',
+          'channels.manage',
+          'assessments.manage',
+        ],
       }),
     );
+  });
+
+  it('saves a custom role as you tick and keeps owner-only cells locked', async () => {
+    const role = {
+      id: 'role-1',
+      name: 'Coordinator',
+      description: 'Runs classrooms.',
+      permissions: ['classrooms.manage'],
+      memberCount: 2,
+      updatedAt: '2026-12-01T00:00:00Z',
+    } satisfies OrgRolesOverviewResponse['customRoles'][number];
+    api.get.mockResolvedValue({ ...overview(), customRoles: [role] });
+    api.patch.mockResolvedValue({});
+    const user = userEvent.setup();
+    render(<RolesManagementDashboard orgId={ORG_ID} />);
+
+    await user.click(await screen.findByRole('tab', { name: 'Roles' }));
+    const table = screen.getByRole('table', { name: 'Role permissions' });
+    expect(within(table).getByText('2 members')).toBeInTheDocument();
+    expect(
+      within(table).getByRole('checkbox', { name: /Roles.*for Coordinator/ }),
+    ).toBeDisabled();
+    expect(
+      within(table).queryByRole('checkbox', { name: /Billing.*for Coordinator/ }),
+    ).toBeNull();
+
+    await user.click(
+      within(table).getByRole('checkbox', { name: /Assessments for Coordinator/ }),
+    );
+    await waitFor(() =>
+      expect(api.patch).toHaveBeenCalledWith('/org-roles/org-1/custom-roles/role-1', {
+        name: 'Coordinator',
+        description: 'Runs classrooms.',
+        permissions: ['classrooms.manage', 'assessments.manage'],
+      }),
+    );
+  });
+
+  it('puts the tick back when the save fails', async () => {
+    const role = {
+      id: 'role-1',
+      name: 'Coordinator',
+      description: null,
+      permissions: [],
+      memberCount: 0,
+      updatedAt: '2026-12-01T00:00:00Z',
+    } satisfies OrgRolesOverviewResponse['customRoles'][number];
+    api.get.mockResolvedValue({ ...overview(), customRoles: [role] });
+    api.patch.mockRejectedValue(new Error('nope'));
+    const user = userEvent.setup();
+    render(<RolesManagementDashboard orgId={ORG_ID} />);
+
+    await user.click(await screen.findByRole('tab', { name: 'Roles' }));
+    const box = screen.getByRole('checkbox', { name: /Assessments for Coordinator/ });
+    await user.click(box);
+    await waitFor(() => expect(api.patch).toHaveBeenCalled());
+    await waitFor(() => expect(box).not.toBeChecked());
+    expect(box).toBeEnabled();
   });
 
   it('explains when the viewer may not manage roles', async () => {

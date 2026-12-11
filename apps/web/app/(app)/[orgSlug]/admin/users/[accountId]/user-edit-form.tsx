@@ -61,7 +61,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { getTimezoneOptions } from '@iconicedu/utils';
+import { currencyOptionsWith, getTimezoneOptions } from '@iconicedu/utils';
 import {
   EMPTY_DAY_AVAILABILITY,
   normalizeCountryCode,
@@ -70,6 +70,8 @@ import {
   type AdminFamilyMemberVM,
   type AdminProfileDetailsInput,
   type AdminProfileDetailsResponse,
+  type AdminUserSettingsInput,
+  type ContactChannelVM,
   type EducatorAvailabilityInput,
   type EducatorProfileSaveInput,
   type EducatorProfileVM,
@@ -99,6 +101,10 @@ export type UserEditInitialData = {
   locale: string;
   languagesSpoken: string[];
   themeKey: string;
+  /** ISO 4217 code for "≈" estimates, or '' for none. */
+  preferredCurrency: string;
+  /** Contact channels that receive notifications. */
+  preferredContactChannels: ContactChannelVM[];
   city: string;
   region: string;
   postalCode: string;
@@ -240,6 +246,8 @@ type FormValues = {
   locale: string;
   languagesSpoken: string[];
   themeKey: string;
+  preferredCurrency: string;
+  preferredContactChannels: ContactChannelVM[];
   countryName: string;
   region: string;
   city: string;
@@ -270,6 +278,8 @@ const FIELD_TAB: Record<keyof FormValues, UserEditTabId> = {
   locale: 'preferences',
   languagesSpoken: 'preferences',
   themeKey: 'preferences',
+  preferredCurrency: 'preferences',
+  preferredContactChannels: 'account',
   countryName: 'location',
   region: 'location',
   city: 'location',
@@ -307,6 +317,18 @@ const ACCOUNT_FIELDS = new Set<keyof FormValues>([
   'postalCode',
 ]);
 
+/** Fields saved through apps/api `PUT /admin/users/:orgId/accounts/:accountId/settings`. */
+const SETTINGS_FIELDS = new Set<keyof FormValues>([
+  'preferredCurrency',
+  'preferredContactChannels',
+]);
+
+const CONTACT_CHANNEL_OPTIONS: Array<{ value: ContactChannelVM; label: string }> = [
+  { value: 'email', label: 'By email' },
+  { value: 'sms', label: 'By text message (SMS)' },
+  { value: 'whatsapp', label: 'By WhatsApp' },
+];
+
 function toFormValues(data: UserEditInitialData): FormValues {
   return {
     email: data.email,
@@ -322,6 +344,8 @@ function toFormValues(data: UserEditInitialData): FormValues {
     locale: data.locale,
     languagesSpoken: data.languagesSpoken,
     themeKey: data.themeKey,
+    preferredCurrency: data.preferredCurrency,
+    preferredContactChannels: data.preferredContactChannels,
     countryName: data.countryName,
     region: data.region,
     city: data.city,
@@ -578,6 +602,10 @@ export function UserEditForm({
     [countries],
   );
   const timezones = React.useMemo(() => getTimezoneOptions().map(({ name }) => name), []);
+  const currencyPickerOptions = React.useMemo(
+    () => currencyOptionsWith(initialData.preferredCurrency),
+    [initialData.preferredCurrency],
+  );
   const gradeCountry = normalizeCountryCode(
     countries.find(({ name }) => name === values.countryName)?.isoCode ??
       initialData.countryCode,
@@ -630,11 +658,12 @@ export function UserEditForm({
       return;
     }
     const accountChanged = dirty.some((key) => ACCOUNT_FIELDS.has(key));
+    const settingsChanged = dirty.some((key) => SETTINGS_FIELDS.has(key));
     const studentChanged =
       Boolean(initialData.profileId) &&
       kind === 'child' &&
-      dirty.some((key) => !ACCOUNT_FIELDS.has(key));
-    if (!accountChanged && !studentChanged) return;
+      dirty.some((key) => !ACCOUNT_FIELDS.has(key) && !SETTINGS_FIELDS.has(key));
+    if (!accountChanged && !settingsChanged && !studentChanged) return;
 
     setSaving(true);
     try {
@@ -674,6 +703,27 @@ export function UserEditForm({
         if (!response.ok || !result.success) {
           throw new Error(result.message ?? 'Failed to update account');
         }
+      }
+
+      if (settingsChanged) {
+        const currencyChanged = dirty.includes('preferredCurrency');
+        const body: AdminUserSettingsInput = {
+          ...(currencyChanged && initialData.profileId
+            ? {
+                profileId: initialData.profileId,
+                preferredCurrency: values.preferredCurrency || null,
+              }
+            : {}),
+          ...(dirty.includes('preferredContactChannels')
+            ? { preferredContactChannels: values.preferredContactChannels }
+            : {}),
+        };
+        await createApiClient(
+          createSupabaseBrowserClient(),
+        ).put<AdminProfileDetailsResponse>(
+          `/admin/users/${initialData.orgId}/accounts/${initialData.accountId}/settings`,
+          body,
+        );
       }
 
       if (studentChanged) {
@@ -852,6 +902,34 @@ export function UserEditForm({
                   />
                 </AdminField>
               </SectionCard>
+              <fieldset className={cn(USER_SETTINGS_CARD_CLASS, 'space-y-3 p-4 sm:p-5')}>
+                <legend className="text-sm font-semibold">Notifications</legend>
+                <p className="text-xs text-muted-foreground">
+                  Where the user receives notifications, as in their own account settings.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {CONTACT_CHANNEL_OPTIONS.map(({ value, label }) => (
+                    <label
+                      key={value}
+                      className="flex cursor-pointer items-center gap-2 rounded-lg border border-border/70 px-3 py-2 text-sm transition-colors hover:bg-muted/50 has-[[data-state=checked]]:border-primary/50 has-[[data-state=checked]]:bg-primary/5"
+                    >
+                      <Checkbox
+                        checked={values.preferredContactChannels.includes(value)}
+                        onCheckedChange={(checked) =>
+                          set('preferredContactChannels')(
+                            checked
+                              ? [...values.preferredContactChannels, value]
+                              : values.preferredContactChannels.filter(
+                                  (channel) => channel !== value,
+                                ),
+                          )
+                        }
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
             </AdminEditorPanel>
           </TabsContent>
 
@@ -905,7 +983,7 @@ export function UserEditForm({
           <TabsContent value="preferences">
             <AdminEditorPanel
               title="Preferences"
-              description="Time, language and appearance settings, as in the user's own settings."
+              description="Time, language, appearance and currency settings, as in the user's own settings."
             >
               <SectionCard
                 title="Time and language"
@@ -1016,6 +1094,35 @@ export function UserEditForm({
                   </Select>
                 </AdminField>
               </SectionCard>
+              {initialData.profileId ? (
+                <SectionCard title="Currency">
+                  <AdminField
+                    id="edit-preferred-currency"
+                    label="Currency for estimates"
+                    description="Shows “≈” estimates beside billing amounts. Prices and payments stay in the organization's currency."
+                    className="sm:max-w-xs"
+                  >
+                    <Select
+                      value={values.preferredCurrency || 'unset'}
+                      onValueChange={(next) =>
+                        set('preferredCurrency')(next === 'unset' ? '' : next)
+                      }
+                    >
+                      <SelectTrigger id="edit-preferred-currency" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="max-h-72">
+                        <SelectItem value="unset">No estimates</SelectItem>
+                        {currencyPickerOptions.map(({ value, label }) => (
+                          <SelectItem key={value} value={value}>
+                            {label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </AdminField>
+                </SectionCard>
+              ) : null}
             </AdminEditorPanel>
           </TabsContent>
 

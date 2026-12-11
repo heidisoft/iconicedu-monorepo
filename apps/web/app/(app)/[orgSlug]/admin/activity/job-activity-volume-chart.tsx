@@ -36,15 +36,15 @@ export function JobActivityVolumeChart({ records }: JobActivityVolumeChartProps)
         </div>
       ) : (
         <div
-          className="overflow-x-auto px-6 py-5"
+          className="px-4 py-5 sm:px-6"
           role="img"
           aria-label={`Record volume ${GRANULARITY_LABEL[granularity]}`}
         >
-          <div className="flex h-40 min-w-[420px] items-end gap-2 border-b px-1 pt-6">
+          <div className="flex h-40 items-end gap-1 border-b px-1 pt-6 sm:gap-2">
             {buckets.map((bucket) => (
               <div
                 key={bucket.key}
-                className="group flex h-full min-w-6 flex-1 flex-col justify-end"
+                className="group flex h-full min-w-0 flex-1 flex-col justify-end"
               >
                 <div className="mb-1 text-center text-[11px] font-medium text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100">
                   {bucket.count}
@@ -57,11 +57,11 @@ export function JobActivityVolumeChart({ records }: JobActivityVolumeChartProps)
               </div>
             ))}
           </div>
-          <div className="mt-2 flex min-w-[420px] gap-2 px-1">
+          <div className="mt-2 flex gap-1 px-1 sm:gap-2">
             {buckets.map((bucket) => (
               <div
                 key={bucket.key}
-                className="min-w-6 flex-1 truncate text-center text-[11px] text-muted-foreground"
+                className="min-w-0 flex-1 truncate text-center text-[11px] text-muted-foreground"
               >
                 {bucket.label}
               </div>

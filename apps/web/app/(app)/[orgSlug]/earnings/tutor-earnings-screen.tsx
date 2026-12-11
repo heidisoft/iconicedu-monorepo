@@ -11,6 +11,10 @@ import { Badge } from '@iconicedu/ui-web';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { formatMinor } from '@iconicedu/web/lib/billing/family-billing.api';
 import {
+  CurrencyEstimateNote,
+  MoneyEstimate,
+} from '@iconicedu/web/components/billing/currency-estimate';
+import {
   EARNING_KIND_LABELS,
   EARNING_STATUS_LABELS,
   monthLabel,
@@ -142,9 +146,11 @@ function PeriodSection({
           <div key={label} className="rounded-md border p-3">
             <dt className="text-xs text-muted-foreground">{label}</dt>
             <dd className="text-lg font-semibold">{money(amount)}</dd>
+            <MoneyEstimate amountMinor={amount} currency={period.currency} />
           </div>
         ))}
       </dl>
+      <CurrencyEstimateNote currency={period.currency} />
       <LessonList
         title="Payable"
         lessons={period.payable}

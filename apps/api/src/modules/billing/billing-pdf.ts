@@ -1,4 +1,5 @@
 import type { BillingDocumentDetailVM, FamilyStatementVM } from '@iconicedu/shared-types';
+import { currencyMinorDigits, minorToMajor } from '@iconicedu/utils';
 
 /**
  * TASK-009: a small, dependency-free PDF writer for top-ups, bills and credit
@@ -104,8 +105,12 @@ const KIND_TITLE: Record<BillingDocumentDetailVM['kind'], string> = {
 
 export function formatMoney(minor: number, currency: string) {
   const sign = minor < 0 ? '-' : '';
-  const absolute = Math.abs(minor);
-  return `${currency} ${sign}${Math.floor(absolute / 100).toLocaleString('en-US')}.${String(absolute % 100).padStart(2, '0')}`;
+  const digits = currencyMinorDigits(currency);
+  const major = minorToMajor(Math.abs(minor), currency).toLocaleString('en-US', {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+  return `${currency} ${sign}${major}`;
 }
 
 export function billingDocumentFileName(document: BillingDocumentDetailVM) {

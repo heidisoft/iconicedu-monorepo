@@ -123,6 +123,9 @@ describe('LearningSpacesTable', () => {
 
   it('shows Edit and puts the other row actions in the More menu', async () => {
     render(<LearningSpacesTable rows={[baseRow]} orgSlug="iconic-academy" />);
+    expect(
+      screen.queryByRole('columnheader', { name: 'Members' }),
+    ).not.toBeInTheDocument();
 
     expect(
       screen.getByRole('button', { name: 'Edit Algebra Foundations' }),

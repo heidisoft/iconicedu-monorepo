@@ -76,6 +76,11 @@ export type UserSettingsTabsProps = {
     languagesSpoken?: string[] | null;
     themeKey?: string | null;
   }) => Promise<void> | void;
+  onPreferredCurrencySave?: (input: {
+    profileId: string;
+    orgId: string;
+    currency: string | null;
+  }) => Promise<void> | void;
   onChildThemeSave?: (input: {
     profileId: string;
     orgId: string;
@@ -181,6 +186,7 @@ export function UserSettingsTabs({
   onAvatarUpload,
   onAvatarRemove,
   onPrefsSave,
+  onPreferredCurrencySave,
   onNotificationPreferenceSave,
   onNotificationPreferenceScopeDelete,
   availableAlertChannels,
@@ -583,6 +589,7 @@ export function UserSettingsTabs({
               }
               scrollToken={scrollToken}
               onPrefsSave={onPrefsSave}
+              onPreferredCurrencySave={onPreferredCurrencySave}
               onboardingRequiredSection={preferencesSectionKey}
               lockSections={Boolean(preferencesGuidance)}
             />

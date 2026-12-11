@@ -256,6 +256,7 @@ export function SidebarLeft({
   onChildProfileSave,
   onAccountUpdate,
   onPrefsSave,
+  onPreferredCurrencySave,
   onLocationSave,
   onAvatarUpload,
   onAvatarRemove,
@@ -303,6 +304,11 @@ export function SidebarLeft({
     locale?: string | null;
     languagesSpoken?: string[] | null;
     themeKey?: string | null;
+  }) => Promise<void> | void;
+  onPreferredCurrencySave?: (input: {
+    profileId: string;
+    orgId: string;
+    currency: string | null;
   }) => Promise<void> | void;
   onChildThemeSave?: (input: {
     profileId: string;
@@ -1158,6 +1164,7 @@ export function SidebarLeft({
           onChildProfileSave={onChildProfileSave}
           onAccountUpdate={onAccountUpdate}
           onPrefsSave={onPrefsSave}
+          onPreferredCurrencySave={onPreferredCurrencySave}
           onLocationSave={onLocationSave}
           onAvatarUpload={onAvatarUpload}
           onAvatarRemove={onAvatarRemove}

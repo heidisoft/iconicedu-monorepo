@@ -53,8 +53,7 @@ describe('Admin background job tools', () => {
     ['Schedule Reconciliation', 'schedule-reconciliation-dispatch'],
   ])('runs %s independently for the selected organization', async (title, kind) => {
     render(<EdgeFunctionsDashboard orgId="org-1" />);
-    const card = screen.getByRole('heading', { name: title }).parentElement!
-      .parentElement!;
+    const card = screen.getByRole('region', { name: title });
     fireEvent.change(within(card).getByLabelText('Limit'), { target: { value: '7' } });
     fireEvent.click(within(card).getByRole('button', { name: 'Run now' }));
     await waitFor(() =>
@@ -74,8 +73,7 @@ describe('Admin background job tools', () => {
       data: { result: { claimed: 3, failed: 2 } },
     });
     render(<EdgeFunctionsDashboard orgId="org-1" />);
-    const card = screen.getByRole('heading', { name: 'Session Completion Checks' })
-      .parentElement!.parentElement!;
+    const card = screen.getByRole('region', { name: 'Session Completion Checks' });
     fireEvent.click(within(card).getByRole('button', { name: 'Run now' }));
     await waitFor(() => expect(error).toHaveBeenCalled());
     expect(success).not.toHaveBeenCalled();

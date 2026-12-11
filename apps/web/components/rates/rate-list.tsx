@@ -6,6 +6,7 @@ import { CalendarClock, Hourglass, Info, Pencil } from 'lucide-react';
 import type { TutorRateVersionVM } from '@iconicedu/shared-types';
 import { Badge, Button, Input, Label } from '@iconicedu/ui-web';
 import { cn } from '@iconicedu/ui-web/lib/utils';
+import { MoneyEstimate } from '@iconicedu/web/components/billing/currency-estimate';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -174,6 +175,7 @@ export function RateRow({
               <p className="text-lg font-semibold leading-tight tabular-nums">
                 {money(current.amountMinor)}
               </p>
+              <MoneyEstimate amountMinor={current.amountMinor} currency={currency} />
               <p className="text-xs text-muted-foreground">per lesson</p>
             </>
           ) : (

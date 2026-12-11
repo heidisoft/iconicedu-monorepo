@@ -19,6 +19,7 @@ export const ADMIN_PATH_PERMISSIONS: ReadonlyArray<{
   { path: 'tools', permission: 'settings.manage' },
   { path: 'settings/general', permission: 'settings.manage' },
   { path: 'settings/subjects', permission: 'settings.manage' },
+  { path: 'settings/messaging', permission: 'settings.manage' },
   { path: 'settings/activity', permission: 'settings.manage' },
   { path: 'settings/roles', permission: 'roles.manage' },
   { path: 'settings/payments', permission: 'billing.manage' },

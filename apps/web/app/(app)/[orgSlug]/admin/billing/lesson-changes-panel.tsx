@@ -1,5 +1,9 @@
 'use client';
 
+import { ADMIN_SURFACE_CLASS } from '@iconicedu/web/components/admin/admin-table';
+
+import { cn } from '@iconicedu/ui-web/lib/utils';
+import { ADMIN_TABLE_CLASS } from '@iconicedu/web/components/admin/admin-table';
 import { useState, useId, type FormEvent } from 'react';
 import type {
   EnrollmentChangeInput,
@@ -17,6 +21,11 @@ import {
   AdminToggleField,
   adminFieldRowClass,
 } from '@iconicedu/web/components/admin/admin-form';
+import {
+  LookupSelect,
+  lookupOptions,
+  useBillingLookups,
+} from '@iconicedu/web/components/admin/lookup-select';
 import {
   operationKey,
   type BillingOperationsApi,
@@ -83,6 +92,7 @@ function when(iso: string | null) {
 export function LessonChangesPanel({ ops }: { ops: BillingOperationsApi }) {
   const fid = useId();
   const { busy, error, notice, run } = useStaffAction();
+  const lookups = useBillingLookups(ops);
   const [lessonAction, setLessonAction] = useState<LessonAction>('cancel_family');
   const [changeKind, setChangeKind] = useState<EnrollmentChangeKind>('tutor');
   const [preview, setPreview] = useState<{
@@ -215,25 +225,25 @@ export function LessonChangesPanel({ ops }: { ops: BillingOperationsApi }) {
   const result = preview?.result;
   return (
     <section aria-labelledby="lesson-changes-heading" className="space-y-6">
-      <h2 id="lesson-changes-heading" className="text-lg font-semibold">
+      <h2 id="lesson-changes-heading" className="text-base font-semibold tracking-tight">
         Lesson and classroom changes
       </h2>
       <ActionStatus error={error} notice={notice} />
 
-      <div className="space-y-3">
-        <h3 className="font-medium">Change one lesson</h3>
+      <div className={cn(ADMIN_SURFACE_CLASS, 'space-y-3')}>
+        <h3 className="text-sm font-semibold">Change one lesson</h3>
         <form
           aria-label="Change one lesson"
           className={adminFieldRowClass}
           onSubmit={(e) => void changeLesson(e)}
         >
-          <AdminField
+          <LookupSelect
             id={`${fid}-changeLesson-enrollmentId`}
-            label="Enrollment ID"
+            name="enrollmentId"
+            label="Enrollment"
             required
-          >
-            <Input id={`${fid}-changeLesson-enrollmentId`} name="enrollmentId" required />
-          </AdminField>
+            options={lookupOptions.enrollments(lookups)}
+          />
           <AdminField
             id={`${fid}-changeLesson-lessonStart`}
             label="Lesson start (as booked, your time)"
@@ -317,24 +327,20 @@ export function LessonChangesPanel({ ops }: { ops: BillingOperationsApi }) {
         </form>
       </div>
 
-      <div className="space-y-3">
-        <h3 className="font-medium">Change the classroom from a date</h3>
+      <div className={cn(ADMIN_SURFACE_CLASS, 'space-y-3')}>
+        <h3 className="text-sm font-semibold">Change the classroom from a date</h3>
         <form
           aria-label="Change the classroom from a date"
           className={adminFieldRowClass}
           onSubmit={(e) => void previewChange(e)}
         >
-          <AdminField
+          <LookupSelect
             id={`${fid}-previewChange-enrollmentId`}
-            label="Enrollment ID"
+            name="enrollmentId"
+            label="Enrollment"
             required
-          >
-            <Input
-              id={`${fid}-previewChange-enrollmentId`}
-              name="enrollmentId"
-              required
-            />
-          </AdminField>
+            options={lookupOptions.enrollments(lookups)}
+          />
           <AdminField id={`${fid}-previewChange-kind`} label="Change">
             <AdminNativeSelect
               id={`${fid}-previewChange-kind`}
@@ -361,26 +367,22 @@ export function LessonChangesPanel({ ops }: { ops: BillingOperationsApi }) {
             />
           </AdminField>
           {changeKind === 'tutor' && (
-            <AdminField
+            <LookupSelect
               id={`${fid}-previewChange-tutorProfileId`}
-              label="New tutor profile ID"
+              name="tutorProfileId"
+              label="New tutor"
               required
-            >
-              <Input
-                id={`${fid}-previewChange-tutorProfileId`}
-                name="tutorProfileId"
-                required
-              />
-            </AdminField>
+              options={lookupOptions.tutors(lookups)}
+            />
           )}
           {changeKind === 'subject' && (
-            <AdminField
+            <LookupSelect
               id={`${fid}-previewChange-subjectId`}
-              label="New subject ID"
+              name="subjectId"
+              label="New subject"
               required
-            >
-              <Input id={`${fid}-previewChange-subjectId`} name="subjectId" required />
-            </AdminField>
+              options={lookupOptions.subjects(lookups)}
+            />
           )}
           {(changeKind === 'tutor' || changeKind === 'subject') && (
             <AdminToggleField
@@ -447,17 +449,13 @@ export function LessonChangesPanel({ ops }: { ops: BillingOperationsApi }) {
             </AdminField>
           )}
           {changeKind === 'billing_family' && (
-            <AdminField
+            <LookupSelect
               id={`${fid}-previewChange-billingFamilyId`}
-              label="New billing family ID"
+              name="billingFamilyId"
+              label="New billing family"
               required
-            >
-              <Input
-                id={`${fid}-previewChange-billingFamilyId`}
-                name="billingFamilyId"
-                required
-              />
-            </AdminField>
+              options={lookupOptions.families(lookups)}
+            />
           )}
           <AdminSubmitButton pending={busy} variant="outline">
             Preview change
@@ -465,13 +463,16 @@ export function LessonChangesPanel({ ops }: { ops: BillingOperationsApi }) {
         </form>
 
         {result && preview && (
-          <div className="space-y-2 rounded-md border p-3" aria-label="Change preview">
+          <div
+            className="space-y-2 rounded-2xl border border-border/60 bg-card/70 p-4 sm:p-5"
+            aria-label="Change preview"
+          >
             <p>
               {result.classroomTitle ?? 'Classroom'}: {CHANGE_KINDS[result.kind]} from{' '}
               {result.effectiveFrom}. Earlier lessons keep their tutor, time and price.
             </p>
             {result.lessons.length > 0 && (
-              <table className="text-sm">
+              <table className={cn(ADMIN_TABLE_CLASS, 'text-sm')}>
                 <thead>
                   <tr>
                     <th className="pr-4 text-left">Lesson</th>
@@ -563,8 +564,8 @@ export function LessonChangesPanel({ ops }: { ops: BillingOperationsApi }) {
         )}
       </div>
 
-      <div className="space-y-3">
-        <h3 className="font-medium">Billing adjustments</h3>
+      <div className={cn(ADMIN_SURFACE_CLASS, 'space-y-3')}>
+        <h3 className="text-sm font-semibold">Billing adjustments</h3>
         <Button variant="outline" disabled={busy} onClick={() => void loadAdjustments()}>
           Show pending and failed adjustments
         </Button>

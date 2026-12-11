@@ -1,5 +1,6 @@
 'use client';
 
+import { ADMIN_TABLE_CLASS } from '@iconicedu/web/components/admin/admin-table';
 import Link from 'next/link';
 
 import type { LiveSessionAttendanceListItemVM } from '@iconicedu/shared-types';
@@ -29,7 +30,7 @@ export function LiveSessionAttendanceTable({
 }: LiveSessionAttendanceTableProps) {
   return (
     <div className="rounded-xl border bg-card overflow-hidden">
-      <Table className="min-w-full">
+      <Table className={ADMIN_TABLE_CLASS}>
         <TableHeader>
           <TableRow>
             <TableHead>Session</TableHead>

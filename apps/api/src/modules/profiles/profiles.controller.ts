@@ -165,6 +165,20 @@ export class ProfilesController {
     );
   }
 
+  @Put(':id/preferred-currency')
+  @UseGuards(AuthGuard)
+  updatePreferredCurrency(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { currency?: string | null },
+  ) {
+    return this.profilesService.updatePreferredCurrency(
+      extractBearerToken(req.headers.authorization),
+      id,
+      body?.currency ?? null,
+    );
+  }
+
   @Put(':id/location')
   @UseGuards(AuthGuard)
   updateLocation(

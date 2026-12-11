@@ -28,6 +28,10 @@ import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 import { tutorBookingApi } from '@iconicedu/web/lib/booking/tutor-booking.api';
 import { RatesPanel } from '@iconicedu/web/app/(app)/[orgSlug]/teaching/teaching-screen';
+import {
+  CurrencyEstimateProvider,
+  fxRatesLoader,
+} from '@iconicedu/web/components/billing/currency-estimate';
 import { initPostHog, posthog } from '@iconicedu/web/lib/analytics/posthog-browser';
 import {
   revokeFamilyInviteAction,
@@ -172,6 +176,7 @@ export function SidebarShell({
   adminSections,
   subjectOptions,
   teachingEnabled = false,
+  currencyEstimatesEnabled = false,
 }: {
   children: ReactNode;
   data: SidebarLeftDataVM;
@@ -183,6 +188,8 @@ export function SidebarShell({
   subjectOptions?: string[];
   /** A tutor with booking on: their settings get a Rates tab (TASK-029). */
   teachingEnabled?: boolean;
+  /** Billing or teaching is on: show the currency picker and "≈" estimates. */
+  currencyEstimatesEnabled?: boolean;
 }) {
   const pathname = usePathname();
   const supabase = React.useMemo(() => createSupabaseBrowserClient(), []);
@@ -2615,7 +2622,46 @@ export function SidebarShell({
     [supabase],
   );
 
+  const handlePreferredCurrencySave = React.useCallback(
+    async (input: { profileId: string; orgId: string; currency: string | null }) => {
+      try {
+        const saved = await createApiClient(supabase).put<{
+          id: string;
+          preferredCurrency: string | null;
+        }>(`/profiles/${input.profileId}/preferred-currency`, {
+          currency: input.currency,
+        });
+        const preferredCurrency = saved?.preferredCurrency ?? input.currency;
+
+        setSidebarData((prev) => ({
+          ...prev,
+          user: {
+            ...prev.user,
+            profile: {
+              ...prev.user.profile,
+              prefs: { ...prev.user.profile.prefs, preferredCurrency },
+            },
+          },
+        }));
+
+        showSuccessToast(
+          preferredCurrency
+            ? `Estimates will show in ${preferredCurrency}`
+            : 'Currency estimates turned off',
+        );
+      } catch (error) {
+        showErrorToast('Unable to save your currency', error);
+        throw error;
+      }
+    },
+    [supabase],
+  );
+
   const sidebarOrgId = sidebarData.user.profile.ids.orgId;
+  const loadFxRates = React.useMemo(
+    () => fxRatesLoader(createApiClient(supabase), sidebarOrgId),
+    [supabase, sidebarOrgId],
+  );
   const educatorRatesContent = React.useMemo(
     () =>
       teachingEnabled && sidebarOrgId ? (
@@ -2630,47 +2676,57 @@ export function SidebarShell({
       orgId={sidebarData.user.profile.ids.orgId}
       bookPath={`${dashboardBasePath.replace(/\/$/, '')}/book`}
     >
-      <SidebarLeft
-        data={sidebarData}
-        subjectOptions={subjectOptions}
-        activePath={pathname}
-        onLogout={handleLogout}
-        onboardingStatus={onboardingStatus}
-        onOnboardingComplete={handleOnboardingComplete}
-        onProfileSave={handleProfileSave}
-        onChildProfileSave={handleChildProfileSave}
-        onAccountUpdate={handleAccountUpdate}
-        onPrefsSave={handlePrefsUpdate}
-        onLocationSave={handleLocationUpdate}
-        onAvatarUpload={handleAvatarUpload}
-        onAvatarRemove={handleAvatarRemove}
-        onNotificationPreferenceSave={handleNotificationPreferenceSave}
-        onNotificationPreferenceScopeDelete={handleNotificationPreferenceScopeDelete}
-        onFamilyInviteCreate={handleFamilyInviteCreate}
-        onFamilyInviteRemove={handleFamilyInviteRemove}
-        onChildThemeSave={handleChildThemeSave}
-        onChildProfileCreate={handleChildProfileCreate}
-        onFamilyMemberRemove={handleFamilyMemberRemove}
-        onEducatorProfileSave={handleEducatorProfileSave}
-        onEducatorAvailabilitySave={handleEducatorAvailabilitySave}
-        educatorRatesContent={educatorRatesContent}
-        onStaffProfileSave={handleStaffProfileSave}
-        onStatusOverrideSave={handleStatusOverrideSave}
-        onPersonaSwitch={handlePersonaSwitch}
-        onFamilyViewSwitch={handleFamilyViewSwitch}
-        onPersonaAdd={handlePersonaAdd}
-        isPersonaSwitchEnabled={Boolean(isPersonaSwitchEnabled)}
-        isPersonaAddEnabled={Boolean(isPersonaAddEnabled)}
-        adminSections={adminSections ?? undefined}
-      />
-      <SidebarInset>
-        <LiveSessionJoinProvider
-          orgId={sidebarData.user.profile.ids.orgId}
-          profileId={sidebarData.user.profile.ids.id}
-        >
-          {children}
-        </LiveSessionJoinProvider>
-      </SidebarInset>
+      {/* Wraps the sidebar too: the settings dialog's Rates tab shows estimates. */}
+      <CurrencyEstimateProvider
+        enabled={currencyEstimatesEnabled}
+        preferredCurrency={sidebarData.user.profile.prefs.preferredCurrency}
+        loadRates={loadFxRates}
+      >
+        <SidebarLeft
+          data={sidebarData}
+          subjectOptions={subjectOptions}
+          activePath={pathname}
+          onLogout={handleLogout}
+          onboardingStatus={onboardingStatus}
+          onOnboardingComplete={handleOnboardingComplete}
+          onProfileSave={handleProfileSave}
+          onChildProfileSave={handleChildProfileSave}
+          onAccountUpdate={handleAccountUpdate}
+          onPrefsSave={handlePrefsUpdate}
+          onLocationSave={handleLocationUpdate}
+          onAvatarUpload={handleAvatarUpload}
+          onAvatarRemove={handleAvatarRemove}
+          onNotificationPreferenceSave={handleNotificationPreferenceSave}
+          onNotificationPreferenceScopeDelete={handleNotificationPreferenceScopeDelete}
+          onFamilyInviteCreate={handleFamilyInviteCreate}
+          onFamilyInviteRemove={handleFamilyInviteRemove}
+          onChildThemeSave={handleChildThemeSave}
+          onChildProfileCreate={handleChildProfileCreate}
+          onFamilyMemberRemove={handleFamilyMemberRemove}
+          onEducatorProfileSave={handleEducatorProfileSave}
+          onEducatorAvailabilitySave={handleEducatorAvailabilitySave}
+          educatorRatesContent={educatorRatesContent}
+          onPreferredCurrencySave={
+            currencyEstimatesEnabled ? handlePreferredCurrencySave : undefined
+          }
+          onStaffProfileSave={handleStaffProfileSave}
+          onStatusOverrideSave={handleStatusOverrideSave}
+          onPersonaSwitch={handlePersonaSwitch}
+          onFamilyViewSwitch={handleFamilyViewSwitch}
+          onPersonaAdd={handlePersonaAdd}
+          isPersonaSwitchEnabled={Boolean(isPersonaSwitchEnabled)}
+          isPersonaAddEnabled={Boolean(isPersonaAddEnabled)}
+          adminSections={adminSections ?? undefined}
+        />
+        <SidebarInset>
+          <LiveSessionJoinProvider
+            orgId={sidebarData.user.profile.ids.orgId}
+            profileId={sidebarData.user.profile.ids.id}
+          >
+            {children}
+          </LiveSessionJoinProvider>
+        </SidebarInset>
+      </CurrencyEstimateProvider>
     </ClassRequestBookingBoundary>
   );
 }

@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest';
+import {
+  convertMinor,
+  currencyMinorDigits,
+  currencyOptions,
+  currencyOptionsWith,
+  formatMinorPlain,
+  isCurrencyCode,
+  minorToMajor,
+  supportedCurrencyCodes,
+} from './currency';
+
+describe('currency helpers', () => {
+  it('knows each currency has its own number of decimal places', () => {
+    expect(currencyMinorDigits('USD')).toBe(2);
+    expect(currencyMinorDigits('LKR')).toBe(2);
+    expect(currencyMinorDigits('JPY')).toBe(0);
+    expect(currencyMinorDigits('KWD')).toBe(3);
+    expect(minorToMajor(4500, 'JPY')).toBe(4500);
+    expect(formatMinorPlain(4500, 'usd')).toBe('USD 45.00');
+    expect(formatMinorPlain(12345, 'KWD')).toBe('KWD 12.345');
+  });
+
+  it('converts between currencies with different minor units', () => {
+    expect(convertMinor(4500, 'USD', 'AUD', 1.516208)).toBe(6823);
+    expect(convertMinor(4500, 'USD', 'JPY', 155.2)).toBe(6984);
+    expect(convertMinor(1000, 'JPY', 'USD', 0.0064)).toBe(640);
+    expect(convertMinor(4500, 'USD', 'AUD', 0)).toBeNull();
+  });
+
+  it('accepts only real currency codes', () => {
+    expect(isCurrencyCode('AUD')).toBe(true);
+    expect(isCurrencyCode('aud')).toBe(false);
+    expect(isCurrencyCode('ZZZZ')).toBe(false);
+    expect(isCurrencyCode('ZZZ')).toBe(false);
+    expect(supportedCurrencyCodes()).toContain('LKR');
+  });
+});
+
+describe('currencyOptions', () => {
+  it('lists each currency once as "CODE · Name", sorted by code', () => {
+    const options = currencyOptions();
+    expect(options.find((option) => option.value === 'AUD')?.label).toBe(
+      'AUD · Australian Dollar',
+    );
+    const codes = options.map((option) => option.value);
+    expect(new Set(codes).size).toBe(codes.length);
+    expect([...codes].sort()).toEqual(codes);
+    expect(currencyOptions()).toBe(options);
+  });
+
+  it('keeps a saved code the runtime does not list', () => {
+    expect(currencyOptionsWith('usd')).toBe(currencyOptions());
+    expect(currencyOptionsWith('XYZ')[0]).toEqual({ value: 'XYZ', label: 'XYZ' });
+  });
+});

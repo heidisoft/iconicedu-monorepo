@@ -159,3 +159,28 @@ it('only extracts paid booking sessions from connected account callbacks', () =>
   expect(paidBookingCheckout(callback({ metadata: null }))).toBeUndefined();
   expect(paidBookingCheckout(callback({}, ''))).toBeUndefined();
 });
+
+it('turns on Adaptive Pricing only when the organization offers it', async () => {
+  mockCreate.mockResolvedValue({
+    id: 'cs_fixture',
+    url: 'https://checkout.example.invalid',
+  });
+  await gateway.createBookingCheckoutSession({ ...input(40), adaptivePricing: true });
+  await gateway.createBookingCheckoutSession(input(40));
+  await gateway.createFamilyCheckoutSession({
+    paymentId: '00000000-0000-4000-8000-000000000001',
+    accountId: 'acct_fixture',
+    amountMinor: 4500,
+    currency: 'USD',
+    description: 'Lesson credit',
+    successUrl: 'https://academy.example.invalid/success',
+    cancelUrl: 'https://academy.example.invalid/cancel',
+    adaptivePricing: true,
+  });
+  const [booking, plain, family] = mockCreate.mock.calls.map(
+    (call) => call[0] as Record<string, unknown>,
+  );
+  expect(booking!.adaptive_pricing).toEqual({ enabled: true });
+  expect(plain!.adaptive_pricing).toBeUndefined();
+  expect(family!.adaptive_pricing).toEqual({ enabled: true });
+});

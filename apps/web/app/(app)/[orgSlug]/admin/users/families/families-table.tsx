@@ -13,8 +13,9 @@ import { Avatar, AvatarFallback, AvatarImage } from '@iconicedu/ui-web/ui/avatar
 import { cn } from '@iconicedu/ui-web/lib/utils';
 import { Users } from 'lucide-react';
 import {
-  ADMIN_TABLE_HEAD_CLASS,
+  ADMIN_TABLE_CLASS,
   ADMIN_TABLE_HEADER_CLASS,
+  ADMIN_TABLE_HEAD_CLASS,
   ADMIN_TABLE_ROW_CLASS,
 } from '@iconicedu/web/components/admin/admin-table';
 import type {
@@ -70,7 +71,7 @@ export function FamiliesTable({ rows }: FamiliesTableProps) {
   }
 
   return (
-    <Table aria-label="Families">
+    <Table className={ADMIN_TABLE_CLASS} aria-label="Families">
       <TableHeader className={ADMIN_TABLE_HEADER_CLASS}>
         <TableRow>
           <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pl-6')}>Family</TableHead>

@@ -1,5 +1,7 @@
 'use client';
 
+import { ADMIN_LIST_CLASS } from '@iconicedu/web/components/admin/admin-table';
+
 import { useState, useId, type FormEvent } from 'react';
 import type {
   BookingHoldVM,
@@ -9,9 +11,16 @@ import type {
 import { Button, Input } from '@iconicedu/ui-web';
 import {
   AdminField,
+  AdminNativeSelect,
   AdminSubmitButton,
   adminFieldRowClass,
 } from '@iconicedu/web/components/admin/admin-form';
+import {
+  LookupSelect,
+  lookupOptions,
+  useBillingLookups,
+} from '@iconicedu/web/components/admin/lookup-select';
+import { timezoneOptionsWith } from '@iconicedu/web/components/admin/option-lists';
 import {
   operationKey,
   type BillingOperationsApi,
@@ -52,6 +61,13 @@ export function StaffBookingPanel({ ops }: { ops: BillingOperationsApi }) {
   );
   const coveredByCredit = selectedPurchase?.chargeTodayMinor === 0;
   const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const lookups = useBillingLookups(ops);
+  const [familyId, setFamilyId] = useState('');
+  // Guardians of the family being booked for: chosen at search, else the form's.
+  const guardianOptions = lookupOptions.guardians(
+    lookups,
+    search?.billingFamilyId ?? familyId,
+  );
 
   async function find(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -155,7 +171,7 @@ export function StaffBookingPanel({ ops }: { ops: BillingOperationsApi }) {
 
   return (
     <section aria-labelledby="staff-booking-heading" className="space-y-4">
-      <h2 id="staff-booking-heading" className="text-lg font-semibold">
+      <h2 id="staff-booking-heading" className="text-base font-semibold tracking-tight">
         Book for a family
       </h2>
       <p className="text-sm text-muted-foreground">
@@ -163,22 +179,36 @@ export function StaffBookingPanel({ ops }: { ops: BillingOperationsApi }) {
         after lessons. Phone card payments are not taken here.
       </p>
       <form className={adminFieldRowClass} onSubmit={(e) => void find(e)}>
-        <AdminField id={`${fid}-find-billingFamilyId`} label="Family ID" required>
-          <Input id={`${fid}-find-billingFamilyId`} name="billingFamilyId" required />
-        </AdminField>
-        <AdminField
-          id={`${fid}-find-learnerProfileId`}
-          label="Learner profile ID"
+        <LookupSelect
+          id={`${fid}-find-billingFamilyId`}
+          name="billingFamilyId"
+          label="Family"
           required
-        >
-          <Input id={`${fid}-find-learnerProfileId`} name="learnerProfileId" required />
-        </AdminField>
-        <AdminField id={`${fid}-find-subjectId`} label="Subject ID" required>
-          <Input id={`${fid}-find-subjectId`} name="subjectId" required />
-        </AdminField>
-        <AdminField id={`${fid}-find-tutorProfileId`} label="Tutor profile ID">
-          <Input id={`${fid}-find-tutorProfileId`} name="tutorProfileId" />
-        </AdminField>
+          options={lookupOptions.families(lookups)}
+          value={familyId}
+          onChange={setFamilyId}
+        />
+        <LookupSelect
+          key={familyId}
+          id={`${fid}-find-learnerProfileId`}
+          name="learnerProfileId"
+          label="Learner"
+          required
+          options={lookupOptions.learners(lookups, familyId)}
+        />
+        <LookupSelect
+          id={`${fid}-find-subjectId`}
+          name="subjectId"
+          label="Subject"
+          required
+          options={lookupOptions.subjects(lookups)}
+        />
+        <LookupSelect
+          id={`${fid}-find-tutorProfileId`}
+          name="tutorProfileId"
+          label="Tutor (optional)"
+          options={lookupOptions.tutors(lookups)}
+        />
         <AdminField id={`${fid}-find-weekStart`} label="Week of">
           <Input id={`${fid}-find-weekStart`} type="date" name="weekStart" />
         </AdminField>
@@ -186,11 +216,17 @@ export function StaffBookingPanel({ ops }: { ops: BillingOperationsApi }) {
           id={`${fid}-find-displayTimezone`}
           label={<>Family&apos;s timezone</>}
         >
-          <Input
+          <AdminNativeSelect
             id={`${fid}-find-displayTimezone`}
             name="displayTimezone"
             defaultValue={browserTimezone}
-          />
+          >
+            {timezoneOptionsWith(browserTimezone).map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </AdminNativeSelect>
         </AdminField>
         <AdminSubmitButton pending={busy}>Find times</AdminSubmitButton>
       </form>
@@ -203,12 +239,12 @@ export function StaffBookingPanel({ ops }: { ops: BillingOperationsApi }) {
       )}
       {results?.status === 'not_offered' && <p>This subject is not open for booking.</p>}
       {results?.status === 'ready' && !hold && (
-        <ul className="space-y-2">
+        <ul className={ADMIN_LIST_CLASS}>
           {results.slots.length === 0 && <li>No times are free this week.</li>}
           {results.slots.map((slot) => (
             <li
               key={`${slot.tutor.profileId}:${slot.lessons[0]?.startAt}`}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3"
+              className="flex flex-wrap items-center justify-between gap-2 px-5 py-4"
             >
               <span>
                 {slot.tutor.displayName} ·{' '}
@@ -232,7 +268,7 @@ export function StaffBookingPanel({ ops }: { ops: BillingOperationsApi }) {
       )}
 
       {hold && (
-        <div className="space-y-3 rounded-md border p-3">
+        <div className="space-y-3 rounded-2xl border border-border/60 bg-card/70 p-4 sm:p-5">
           <p>
             Hold {hold.status} · ends {new Date(hold.expiresAt).toLocaleString()} ·{' '}
             {hold.lessons.length} lesson(s) quoted
@@ -260,17 +296,13 @@ export function StaffBookingPanel({ ops }: { ops: BillingOperationsApi }) {
                   )}{' '}
                   covers {selectedPurchase.lessonCount} lesson(s).
                 </p>
-                <AdminField
+                <LookupSelect
                   id={`${fid}-confirmWithCredit-payingGuardianAccountId`}
-                  label="Paying guardian account ID"
+                  name="payingGuardianAccountId"
+                  label="Paying guardian"
                   required
-                >
-                  <Input
-                    id={`${fid}-confirmWithCredit-payingGuardianAccountId`}
-                    name="payingGuardianAccountId"
-                    required
-                  />
-                </AdminField>
+                  options={guardianOptions}
+                />
                 <AdminSubmitButton pending={busy}>
                   Book from the family&apos;s credit
                 </AdminSubmitButton>
@@ -292,17 +324,13 @@ export function StaffBookingPanel({ ops }: { ops: BillingOperationsApi }) {
                   Read the pay-after terms (version {hold.payAfterTerms.version}) to the
                   guardian and record how they agreed.
                 </p>
-                <AdminField
+                <LookupSelect
                   id={`${fid}-confirmPayAfter-payingGuardianAccountId`}
-                  label="Paying guardian account ID"
+                  name="payingGuardianAccountId"
+                  label="Paying guardian"
                   required
-                >
-                  <Input
-                    id={`${fid}-confirmPayAfter-payingGuardianAccountId`}
-                    name="payingGuardianAccountId"
-                    required
-                  />
-                </AdminField>
+                  options={guardianOptions}
+                />
                 <AdminField
                   id={`${fid}-confirmPayAfter-consentNote`}
                   label="How and when they agreed"

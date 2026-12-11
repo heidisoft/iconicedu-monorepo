@@ -247,6 +247,7 @@ function OverviewSection({
   monthOptions,
   handleMonthChange,
   selectedPeriodLabel,
+  onClearFilters,
 }: {
   rowsPromise: Promise<AdminSessionCompletionVM[]>;
   rosterPromise: Promise<[AdminOrgProfileOptionVM[], AdminOrgProfileOptionVM[]]>;
@@ -256,9 +257,13 @@ function OverviewSection({
   monthOptions: string[];
   handleMonthChange: (value: string) => void;
   selectedPeriodLabel: string;
+  onClearFilters: () => void;
 }) {
   const rows = React.use(rowsPromise);
   const [teachers, parents] = React.use(rosterPromise);
+  const filtersChanged = (Object.keys(DEFAULT_FILTERS) as (keyof Filters)[]).some(
+    (key) => filters[key] !== DEFAULT_FILTERS[key],
+  );
 
   // Threading `selectedMonth` through keeps the period label and count honest —
   // it's a no-op for "all months" since the server already scoped `rows`.
@@ -325,6 +330,8 @@ function OverviewSection({
           search={filters.search}
           onSearchChange={update('search')}
           searchPlaceholder="Search completed lessons"
+          onClear={onClearFilters}
+          canClear={filtersChanged}
           filterGroups={[
             {
               label: 'Month',
@@ -546,6 +553,7 @@ export function SessionAttendanceDashboard({
           monthOptions={monthOptions}
           handleMonthChange={handleMonthChange}
           selectedPeriodLabel={selectedPeriodLabel}
+          onClearFilters={() => setFilters(DEFAULT_FILTERS)}
         />
       </React.Suspense>
 

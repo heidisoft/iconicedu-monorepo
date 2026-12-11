@@ -1,4 +1,5 @@
 import type {
+  BillingLookupsVM,
   ApplyEnrollmentChangePayload,
   CancelLessonPayload,
   CorrectAttendancePayload,
@@ -70,6 +71,8 @@ export function billingOperationsApi(api: ApiClient, orgId: string) {
   const billing = `/billing/${id(orgId)}`;
   const admin = `/booking/${id(orgId)}/admin`;
   return {
+    /** Names behind the IDs these forms ask for (families, subjects, tutors…). */
+    lookups: () => api.get<BillingLookupsVM>(`${billing}/lookups`, {}, NO_STORE),
     review: () => api.get<MonthEndReviewVM>(`${billing}/documents/review`, {}, NO_STORE),
     approveUnflagged: () =>
       api.post<{ issued: number; skipped: number }>(

@@ -99,3 +99,17 @@ export * from './annotations/state';
 export * from './annotations/participant-color';
 export * from './mobile-app-links';
 export * from './message-audience-policy';
+
+export {
+  convertMinor,
+  currencyDisplayName,
+  currencyMinorDigits,
+  currencyOptions,
+  currencyOptionsWith,
+  type CurrencyOption,
+  formatMinorMoney,
+  formatMinorPlain,
+  isCurrencyCode,
+  minorToMajor,
+  supportedCurrencyCodes,
+} from './currency';

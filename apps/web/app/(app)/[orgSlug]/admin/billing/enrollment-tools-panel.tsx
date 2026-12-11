@@ -1,5 +1,9 @@
 'use client';
 
+import { cn } from '@iconicedu/ui-web/lib/utils';
+
+import { ADMIN_SURFACE_CLASS } from '@iconicedu/web/components/admin/admin-table';
+
 import { useState, useId, type FormEvent } from 'react';
 import type {
   PaymentOptionSwitchPreviewVM,
@@ -13,6 +17,11 @@ import {
   AdminSubmitButton,
   adminFieldRowClass,
 } from '@iconicedu/web/components/admin/admin-form';
+import {
+  LookupSelect,
+  lookupOptions,
+  useBillingLookups,
+} from '@iconicedu/web/components/admin/lookup-select';
 import {
   operationKey,
   type BillingOperationsApi,
@@ -51,6 +60,10 @@ export function EnrollmentToolsPanel({ ops }: { ops: BillingOperationsApi }) {
     toOption: TutoringPaymentOption;
   }>();
   const { busy, error, notice, run } = useStaffAction();
+  const lookups = useBillingLookups(ops);
+  const [allowanceTarget, setAllowanceTarget] = useState<'enrollment' | 'family'>(
+    'enrollment',
+  );
 
   async function previewSwitch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -129,25 +142,24 @@ export function EnrollmentToolsPanel({ ops }: { ops: BillingOperationsApi }) {
 
   return (
     <section aria-labelledby="enrollment-tools-heading" className="space-y-6">
-      <h2 id="enrollment-tools-heading" className="text-lg font-semibold">
+      <h2
+        id="enrollment-tools-heading"
+        className="text-base font-semibold tracking-tight"
+      >
         Classroom billing tools
       </h2>
       <ActionStatus error={error} notice={notice} />
 
-      <div className="space-y-3">
-        <h3 className="font-medium">Switch payment option</h3>
+      <div className={cn(ADMIN_SURFACE_CLASS, 'space-y-3')}>
+        <h3 className="text-sm font-semibold">Switch payment option</h3>
         <form className={adminFieldRowClass} onSubmit={(e) => void previewSwitch(e)}>
-          <AdminField
+          <LookupSelect
             id={`${fid}-previewSwitch-enrollmentId`}
-            label="Enrollment ID"
+            name="enrollmentId"
+            label="Enrollment"
             required
-          >
-            <Input
-              id={`${fid}-previewSwitch-enrollmentId`}
-              name="enrollmentId"
-              required
-            />
-          </AdminField>
+            options={lookupOptions.enrollments(lookups)}
+          />
           <AdminField id={`${fid}-previewSwitch-toOption`} label="Switch to">
             <AdminNativeSelect id={`${fid}-previewSwitch-toOption`} name="toOption">
               <option value="pay_after">Pay after lessons</option>
@@ -166,7 +178,7 @@ export function EnrollmentToolsPanel({ ops }: { ops: BillingOperationsApi }) {
           </AdminSubmitButton>
         </form>
         {preview && (
-          <div className="space-y-2 rounded-md border p-3">
+          <div className="space-y-2 rounded-2xl border border-border/60 bg-card/70 p-4 sm:p-5">
             <p>
               {preview.classroomTitle ?? 'Classroom'}: {OPTION_LABELS[preview.fromOption]}{' '}
               → {OPTION_LABELS[preview.toOption]} from {preview.effectiveFrom}.
@@ -187,17 +199,19 @@ export function EnrollmentToolsPanel({ ops }: { ops: BillingOperationsApi }) {
               >
                 {preview.needsPayAfterConsent && (
                   <>
-                    <AdminField
+                    <LookupSelect
                       id={`${fid}-confirmSwitch-payingGuardianAccountId`}
-                      label="Paying guardian account ID"
+                      name="payingGuardianAccountId"
+                      label="Paying guardian"
                       required
-                    >
-                      <Input
-                        id={`${fid}-confirmSwitch-payingGuardianAccountId`}
-                        name="payingGuardianAccountId"
-                        required
-                      />
-                    </AdminField>
+                      options={lookupOptions.guardians(
+                        lookups,
+                        lookupOptions.enrollmentFamily(
+                          lookups,
+                          switchInput?.enrollmentId,
+                        ),
+                      )}
+                    />
                     <AdminField
                       id={`${fid}-confirmSwitch-acceptedTermsVersion`}
                       label="Accepted terms version"
@@ -238,20 +252,16 @@ export function EnrollmentToolsPanel({ ops }: { ops: BillingOperationsApi }) {
         )}
       </div>
 
-      <div className="space-y-3">
-        <h3 className="font-medium">Let one lesson through without payment</h3>
+      <div className={cn(ADMIN_SURFACE_CLASS, 'space-y-3')}>
+        <h3 className="text-sm font-semibold">Let one lesson through without payment</h3>
         <form className={adminFieldRowClass} onSubmit={(e) => void overrideLesson(e)}>
-          <AdminField
+          <LookupSelect
             id={`${fid}-overrideLesson-enrollmentId`}
-            label="Enrollment ID"
+            name="enrollmentId"
+            label="Enrollment"
             required
-          >
-            <Input
-              id={`${fid}-overrideLesson-enrollmentId`}
-              name="enrollmentId"
-              required
-            />
-          </AdminField>
+            options={lookupOptions.enrollments(lookups)}
+          />
           <AdminField
             id={`${fid}-overrideLesson-lessonStart`}
             label="Lesson start (your time)"
@@ -279,32 +289,51 @@ export function EnrollmentToolsPanel({ ops }: { ops: BillingOperationsApi }) {
         </form>
       </div>
 
-      <div className="space-y-3">
-        <h3 className="font-medium">Unpaid lesson allowance</h3>
+      <div className={cn(ADMIN_SURFACE_CLASS, 'space-y-3')}>
+        <h3 className="text-sm font-semibold">Unpaid lesson allowance</h3>
         <form className={adminFieldRowClass} onSubmit={(e) => void overrideAllowance(e)}>
           <AdminField id={`${fid}-overrideAllowance-target`} label="For">
-            <AdminNativeSelect id={`${fid}-overrideAllowance-target`} name="target">
-              <option value="enrollment">One classroom (enrollment ID)</option>
-              <option value="family">A whole family (family ID)</option>
+            <AdminNativeSelect
+              id={`${fid}-overrideAllowance-target`}
+              name="target"
+              value={allowanceTarget}
+              onChange={(event) =>
+                setAllowanceTarget(event.target.value as 'enrollment' | 'family')
+              }
+            >
+              <option value="enrollment">One classroom</option>
+              <option value="family">A whole family</option>
             </AdminNativeSelect>
           </AdminField>
-          <AdminField id={`${fid}-overrideAllowance-targetId`} label="ID" required>
-            <Input id={`${fid}-overrideAllowance-targetId`} name="targetId" required />
-          </AdminField>
+          <LookupSelect
+            key={allowanceTarget}
+            id={`${fid}-overrideAllowance-targetId`}
+            name="targetId"
+            label={allowanceTarget === 'family' ? 'Family' : 'Enrollment'}
+            required
+            options={
+              allowanceTarget === 'family'
+                ? lookupOptions.families(lookups)
+                : lookupOptions.enrollments(lookups)
+            }
+          />
           <AdminField
             id={`${fid}-overrideAllowance-allowanceWeeks`}
-            label="Weeks (0–8)"
+            label="Weeks"
             required
           >
-            <Input
+            <AdminNativeSelect
               id={`${fid}-overrideAllowance-allowanceWeeks`}
-              type="number"
               name="allowanceWeeks"
-              min={0}
-              max={8}
               required
-              defaultValue={1}
-            />
+              defaultValue="1"
+            >
+              {Array.from({ length: 9 }, (_, weeks) => (
+                <option key={weeks} value={weeks}>
+                  {weeks === 1 ? '1 week' : `${weeks} weeks`}
+                </option>
+              ))}
+            </AdminNativeSelect>
           </AdminField>
           <AdminField id={`${fid}-overrideAllowance-reason`} label="Reason" required>
             <Input

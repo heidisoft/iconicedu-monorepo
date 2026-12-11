@@ -54,7 +54,7 @@ it('cancels a lesson for the tutor and says the family is not charged', async ()
   const user = userEvent.setup();
   render(<LessonChangesPanel ops={ops} />);
   const form = screen.getByRole('form', { name: 'Change one lesson' });
-  await user.type(within(form).getByLabelText('Enrollment ID'), 'enrollment-a');
+  await user.type(within(form).getByLabelText('Enrollment'), 'enrollment-a');
   await user.type(
     within(form).getByLabelText('Lesson start (as booked, your time)'),
     '2027-01-05T17:00',
@@ -83,7 +83,7 @@ it('previews a withdrawal with released credit and slot date, then applies it wi
   const user = userEvent.setup();
   render(<LessonChangesPanel ops={ops} />);
   const form = screen.getByRole('form', { name: 'Change the classroom from a date' });
-  await user.type(within(form).getByLabelText('Enrollment ID'), 'enrollment-a');
+  await user.type(within(form).getByLabelText('Enrollment'), 'enrollment-a');
   await user.selectOptions(within(form).getByLabelText('Change'), 'withdrawal');
   await user.type(within(form).getByLabelText('From'), '2027-02-01');
   await user.selectOptions(within(form).getByLabelText('Unused credit'), 'refund');
@@ -132,9 +132,9 @@ it('blocks a change whose new times clash and lists the busy times', async () =>
   const user = userEvent.setup();
   render(<LessonChangesPanel ops={ops} />);
   const form = screen.getByRole('form', { name: 'Change the classroom from a date' });
-  await user.type(within(form).getByLabelText('Enrollment ID'), 'enrollment-a');
+  await user.type(within(form).getByLabelText('Enrollment'), 'enrollment-a');
   await user.type(within(form).getByLabelText('From'), '2027-02-01');
-  await user.type(within(form).getByLabelText('New tutor profile ID'), 'tutor-b');
+  await user.type(within(form).getByLabelText('New tutor'), 'tutor-b');
   await user.click(within(form).getByRole('button', { name: 'Preview change' }));
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'The tutor or learner is busy at some of the new times.',

@@ -1,5 +1,6 @@
 'use client';
 
+import { ADMIN_TABLE_CLASS } from '@iconicedu/web/components/admin/admin-table';
 import * as React from 'react';
 import type { AdminJobActivityRecordVM } from '@iconicedu/shared-types';
 
@@ -64,7 +65,7 @@ export function JobActivityTable({ records }: JobActivityTableProps) {
       />
 
       <div className="overflow-hidden rounded-xl border bg-card">
-        <Table>
+        <Table className={ADMIN_TABLE_CLASS}>
           <TableHeader>
             <TableRow>
               <TableHead>Activity</TableHead>

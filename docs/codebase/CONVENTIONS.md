@@ -171,6 +171,49 @@ Every page under `apps/web/app/(app)/[orgSlug]/admin` uses the components in
   one Edit button, then a "More actions" menu for everything else (archive,
   hide, send message…), with the destructive item last as
   `variant="destructive"`. Do not add more icon buttons beside Edit.
+- Paged admin lists end with `AdminListPagination` (range, numbered pages with
+  the current one filled in). Their toolbar `AdminFilterBar` gets `pagination`
+  (a "Page 2 of 7" badge) and `onClear`/`canClear` from `useAdminListState`'s
+  `resetFilters`/`hasChanges`, so a remembered page past the first can always
+  be cleared. Every admin table, `<Table>` or raw `<table>`, uses
+  `ADMIN_TABLE_CLASS` and sits in no `overflow-x-auto` wrapper.
+- Every currency picker takes its options from `currencyOptions()` in
+  `@iconicedu/utils` ("AUD · Australian Dollar"), or `currencyOptionsWith(saved)`
+  so a saved code always shows. Never type a currency into a free-text field or
+  keep a local currency list. Long admin forms group related fields in a
+  titled `FieldSet` (as in billing settings) and use a select wherever the
+  answer is one of a known list (currency, timezone via `timezoneOptionsWith`
+  in `apps/web/components/admin/option-lists.ts`, a small count).
+- Staff forms never ask for a pasted UUID. Pick families, guardians, learners,
+  subjects, tutors, classrooms and enrollments with `LookupSelect` and
+  `lookupOptions` (`apps/web/components/admin/lookup-select.tsx`), fed by
+  `useBillingLookups` from `GET /billing/:orgId/lookups`. It falls back to an ID
+  input while the names are unavailable.
+- Admin settings that hold a list of records (effective-dated billing settings,
+  offerings, rates, discounts, tax, receipt details, manual exchange rates)
+  look like the users and classrooms pages: an `AdminEditorPanel` with an add
+  button, the records in an admin table, and the form in a dialog. Editing a
+  row opens the same form filled from that row; for effective-dated settings it
+  publishes a new version rather than changing the old one.
+- Admin pages use the same surfaces as the user editor, never a ui-web `Card`
+  or a hand-styled `rounded-md border p-3` box:
+  - a section of a page is an `AdminEditorPanel` (an `h2` in `text-base`, a
+    description and actions on the right). Its groups of fields or read-only
+    facts are `AdminEditorCard`s (`title`, `description`, `actions` and
+    `bodyClassName`, for example `ADMIN_EDITOR_FIELD_GRID`). The card is a
+    `<section>` named by its title, so tests find it with
+    `getByRole('region', { name })`;
+  - records are an admin table inside `AdminTableCard`
+    (`components/admin/admin-table-card.tsx`). The search and filters go in its
+    `toolbar`, and the paging or a "Next page" button goes in its `footer`. An empty
+    or unavailable section shows `AdminEmptyState`, not a loose sentence;
+  - rows that need their own inline form or buttons (approve a refund, void a
+    bill) stay a `<ul className={ADMIN_LIST_CLASS}>` with
+    `ADMIN_LIST_ITEM_CLASS` items, one card with divided rows. A preview or a
+    small sub-form outside a panel uses `ADMIN_SURFACE_CLASS`. These constants
+    live in `components/admin/admin-table.ts`;
+  - read-only facts are a `<dl>` of small muted labels over values, in a
+    two-to-four column grid, not "Label: value" lines.
 - Shared navigation in `packages/ui-web` uses `AppLink`, never a plain `<a>` for
   an in-app URL; the web app backs it with `next/link` so a click is a
   client-side route change and the target's `loading.tsx` shows at once.

@@ -1,5 +1,7 @@
 'use client';
 
+import { ADMIN_LIST_CLASS } from '@iconicedu/web/components/admin/admin-table';
+
 import { useCallback, useEffect, useState } from 'react';
 import type { MonthEndReviewVM } from '@iconicedu/shared-types';
 import { Badge, Button } from '@iconicedu/ui-web';
@@ -60,7 +62,7 @@ export function ReviewPanel({ ops }: { ops: BillingOperationsApi }) {
   return (
     <section aria-labelledby="review-heading" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="review-heading" className="text-lg font-semibold">
+        <h2 id="review-heading" className="text-base font-semibold tracking-tight">
           Month-end review
         </h2>
         <Button
@@ -79,9 +81,9 @@ export function ReviewPanel({ ops }: { ops: BillingOperationsApi }) {
       )}
       <ActionStatus error={error} notice={notice} />
       {review && review.items.length === 0 && <p>No bills are waiting for review.</p>}
-      <ul className="space-y-3">
+      <ul className={ADMIN_LIST_CLASS}>
         {review?.items.map((item) => (
-          <li key={item.documentId} className="space-y-2 rounded-md border p-3">
+          <li key={item.documentId} className="space-y-2 px-5 py-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-medium">
                 {item.familyName ?? 'Family'} ·{' '}

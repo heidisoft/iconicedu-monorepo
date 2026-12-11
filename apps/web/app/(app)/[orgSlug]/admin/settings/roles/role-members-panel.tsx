@@ -41,8 +41,9 @@ import { AdminField, AdminSwitchField } from '@iconicedu/web/components/admin/ad
 import { cn } from '@iconicedu/ui-web/lib/utils';
 import { ChevronRight, Crown, Loader2, Search } from 'lucide-react';
 import {
-  ADMIN_TABLE_HEAD_CLASS,
+  ADMIN_TABLE_CLASS,
   ADMIN_TABLE_HEADER_CLASS,
+  ADMIN_TABLE_HEAD_CLASS,
   ADMIN_TABLE_ROW_CLASS,
 } from '@iconicedu/web/components/admin/admin-table';
 import { OrganizationGrants } from './organization-grants';
@@ -177,7 +178,7 @@ export function RoleMembersPanel({
         </div>
       </div>
 
-      <Table aria-label="People and their roles">
+      <Table className={ADMIN_TABLE_CLASS} aria-label="People and their roles">
         <TableHeader className={ADMIN_TABLE_HEADER_CLASS}>
           <TableRow>
             <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pl-6')}>Name</TableHead>

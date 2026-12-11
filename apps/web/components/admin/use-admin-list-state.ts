@@ -68,8 +68,14 @@ export function useAdminListState<State extends ListState>(key: string, defaults
     }));
   }
 
+  const hasChanges = (Object.keys(defaults) as (keyof State)[]).some(
+    (field) => state[field] !== defaults[field],
+  );
+
   return {
     state,
+    /** Anything to clear: a search, a filter, a sort, or a page past the first. */
+    hasChanges,
     setFilter,
     setPageIndex,
     resetFilters: () => {

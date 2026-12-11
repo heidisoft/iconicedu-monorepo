@@ -7,6 +7,8 @@ import {
 } from './credit-refunds.controller';
 import { CreditRefundsService } from './credit-refunds.service';
 import { BillingAdjustmentsController } from './billing-adjustments.controller';
+import { BillingLookupsController } from './billing-lookups.controller';
+import { BillingLookupsService } from './billing-lookups.service';
 import { BillingAdjustmentsService } from './billing-adjustments.service';
 import { StripeTaxRateService } from './stripe-tax-rate.service';
 import { BillingAuditController } from './billing-audit.controller';
@@ -56,6 +58,7 @@ import { TutorEarningsService } from './tutor-earnings.service';
     LegacyPaymentsController,
     FamilyCreditHistoryController,
     BillingAdjustmentsController,
+    BillingLookupsController,
     ProviderReconciliationController,
     PaymentOptionSwitchController,
     PastDueController,
@@ -75,6 +78,7 @@ import { TutorEarningsService } from './tutor-earnings.service';
     StaffFamilyPaymentsController,
   ],
   providers: [
+    BillingLookupsService,
     TutorEarningsService,
     LegacyPaymentsService,
     BillingAdjustmentsService,

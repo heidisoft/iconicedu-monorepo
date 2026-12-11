@@ -3,25 +3,51 @@
 import * as React from 'react';
 import type {
   BillingSettingsOverviewVM,
+  BillingSettingsRowVM,
+  ClassOfferingRowVM,
+  DiscountRowVM,
+  DiscountScopeVM,
   EffectiveRowVM,
+  PricingDefaultRowVM,
+  RateBoundsRowVM,
+  ReceiptIdentityRowVM,
   StripeTaxSyncPayload,
   StripeTaxSyncResultVM,
+  TaxRateRowVM,
 } from '@iconicedu/shared-types';
 import {
   Badge,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   Input,
   FieldLegend,
   FieldSet,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
 } from '@iconicedu/ui-web';
+import { cn } from '@iconicedu/ui-web/lib/utils';
+import { Plus } from 'lucide-react';
+import { AdminEditorPanel } from '@iconicedu/web/components/admin/admin-editor-tabs';
+import { AdminRowActions } from '@iconicedu/web/components/admin/admin-row-actions';
+import { AdminListSkeleton } from '@iconicedu/web/components/admin/admin-skeletons';
+import {
+  ADMIN_TABLE_CLASS,
+  ADMIN_TABLE_HEADER_CLASS,
+  ADMIN_TABLE_HEAD_CLASS,
+  ADMIN_TABLE_ROW_CLASS,
+} from '@iconicedu/web/components/admin/admin-table';
 import {
   AdminField,
   AdminFieldGroup,
-  AdminFormActions,
   AdminFormStatus,
   AdminNativeCheckbox,
   AdminNativeSelect,
@@ -29,8 +55,19 @@ import {
   AdminToggleField,
 } from '@iconicedu/web/components/admin/admin-form';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { currencyOptionsWith } from '@iconicedu/utils';
+import { timezoneOptionsWith } from '@iconicedu/web/components/admin/option-lists';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 import type { BillingSection } from './payment-settings-sections';
+import { ManualFxRatesCard } from './manual-fx-rates-card';
+import {
+  billingLookupsSource,
+  LookupSelect,
+  lookupName,
+  lookupOptions,
+  useBillingLookups,
+  type LookupOption,
+} from '@iconicedu/web/components/admin/lookup-select';
 
 /**
  * Staff billing settings (TASK-027): tenant billing rules, class offerings,
@@ -83,7 +120,9 @@ function Field({
   defaultValue,
   required,
   step,
+  min,
   placeholder,
+  suffix,
 }: {
   label: string;
   name: string;
@@ -91,21 +130,132 @@ function Field({
   defaultValue?: string | number;
   required?: boolean;
   step?: string;
+  min?: string;
   placeholder?: string;
+  /** A unit shown after the input, e.g. "days" or the currency code. */
+  suffix?: string;
 }) {
   const id = React.useId();
+  const input = (
+    <Input
+      id={id}
+      name={name}
+      type={type}
+      step={step}
+      min={min}
+      placeholder={placeholder}
+      defaultValue={defaultValue}
+      required={required}
+      className={suffix ? 'min-w-0 flex-1' : undefined}
+    />
+  );
   return (
     <AdminField id={id} label={label} required={required}>
-      <Input
-        id={id}
-        name={name}
-        type={type}
-        step={step}
-        placeholder={placeholder}
-        defaultValue={defaultValue}
-        required={required}
-      />
+      {suffix ? (
+        <div className="flex items-center gap-2">
+          {input}
+          <span className="text-muted-foreground shrink-0 text-sm">{suffix}</span>
+        </div>
+      ) : (
+        input
+      )}
     </AdminField>
+  );
+}
+
+/** Who a discount applies to, then only the matching family, subject or classroom picker. */
+function DiscountTarget({
+  families,
+  subjects,
+  classrooms,
+  initialScope = 'family',
+  initialId,
+}: {
+  families: LookupOption[];
+  subjects: LookupOption[];
+  classrooms: LookupOption[] | null;
+  /** Filled from the discount being changed. */
+  initialScope?: DiscountScopeVM;
+  initialId?: string;
+}) {
+  const id = React.useId();
+  const [scope, setScope] = React.useState<string>(initialScope);
+  const target = scope === initialScope ? initialId : undefined;
+  return (
+    <>
+      <AdminField id={`${id}-scope`} label="Applies to">
+        <AdminNativeSelect
+          id={`${id}-scope`}
+          name="scope"
+          value={scope}
+          onChange={(event) => setScope(event.target.value)}
+        >
+          <option value="family">One family (sibling, scholarship)</option>
+          <option value="classroom">One classroom</option>
+          <option value="subject">One subject</option>
+          <option value="organization">Everyone</option>
+        </AdminNativeSelect>
+      </AdminField>
+      {scope === 'family' && (
+        <LookupSelect
+          id={`${id}-family`}
+          defaultValue={target}
+          name="familyId"
+          label="Family"
+          required
+          options={families}
+        />
+      )}
+      {scope === 'subject' && (
+        <LookupSelect
+          id={`${id}-subject`}
+          defaultValue={target}
+          name="subjectId"
+          label="Subject"
+          required
+          options={subjects}
+        />
+      )}
+      {scope === 'classroom' && (
+        <LookupSelect
+          id={`${id}-classroom`}
+          defaultValue={target}
+          name="classroomId"
+          label="Classroom"
+          required
+          options={classrooms}
+        />
+      )}
+    </>
+  );
+}
+
+/** Lesson lengths the API accepts (15 to 240 minutes), in 15-minute steps. */
+const LESSON_MINUTE_OPTIONS = Array.from({ length: 16 }, (_, index) => {
+  const minutes = (index + 1) * 15;
+  return { value: String(minutes), label: `${minutes} minutes` };
+});
+
+/** A titled group of related fields that spans the form's columns. */
+function Group({
+  legend,
+  description,
+  children,
+}: {
+  legend: string;
+  description?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <FieldSet className="gap-3 rounded-xl border border-border/60 p-4 sm:col-span-2">
+      <FieldLegend variant="label" className="mb-0">
+        {legend}
+      </FieldLegend>
+      {description ? (
+        <p className="text-muted-foreground -mt-1 text-xs">{description}</p>
+      ) : null}
+      <div className="grid gap-4 sm:grid-cols-2">{children}</div>
+    </FieldSet>
   );
 }
 
@@ -158,84 +308,89 @@ function Check({
   );
 }
 
-function Rows<T extends EffectiveRowVM>({
-  rows,
-  describe,
-  empty,
-}: {
-  rows: T[];
-  describe: (row: T) => string;
-  empty: string;
-}) {
-  if (!rows.length) return <p className="text-muted-foreground text-sm">{empty}</p>;
-  return (
-    <ul className="grid gap-1 text-sm">
-      {rows.map((row) => (
-        <li key={row.id} className="flex flex-wrap items-center gap-2">
-          <Badge variant={row.current ? 'default' : 'secondary'}>
-            {row.current ? 'In effect' : `From ${row.effectiveFrom}`}
-          </Badge>
-          <span>{describe(row)}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
+const PAYMENT_OPTION_LABELS: Record<string, string> = {
+  lesson_credit: 'Lesson credit',
+  pay_after: 'Pay after lessons',
+};
 
-function Section({
+const FIRST_PURCHASE_LABELS: Record<string, string> = {
+  first_lesson: 'First lesson',
+  rest_of_month: 'Rest of month',
+  this_and_next_month: 'This and next month',
+  lesson_count: 'Set number of lessons',
+};
+
+const PRICING_KIND_LABELS: Record<PricingDefaultRowVM['kind'], string> = {
+  subject_rate: 'Subject tutor rate',
+  subject_margin: 'Subject margin',
+  organization_margin: 'Organization margin',
+};
+
+const MEETING_PROVIDER_LABELS: Record<string, string> = { daily: 'Daily', zoom: 'Zoom' };
+
+/** A table column of a settings list. */
+type Column<T> = {
+  header: string;
+  cell: (row: T) => React.ReactNode;
+  className?: string;
+};
+
+const DIALOG_NOTE =
+  'Saved as a new version from the date you choose. Earlier versions stay on record.';
+
+/**
+ * The form for one change, in a dialog. Every change carries an effective date and a
+ * reason, so they are added here rather than by each section.
+ */
+function PublishDialog({
   title,
-  description,
+  description = DIALOG_NOTE,
   submitLabel,
-  onSubmit,
-  current,
-  children,
   today,
+  onSubmit,
+  onClose,
+  onDone,
+  children,
 }: {
   title: string;
-  description: string;
+  description?: string;
   submitLabel: string;
+  today: string;
   /** Resolves to a message to show instead of the default "Saved". */
   onSubmit: (fields: Fields) => Promise<void | string>;
-  current: React.ReactNode;
+  onClose: () => void;
+  onDone: (message: string) => void;
   children: React.ReactNode;
-  today: string;
 }) {
   const [busy, setBusy] = React.useState(false);
-  const [message, setMessage] = React.useState<{ ok: boolean; text: string } | null>(
-    null,
-  );
+  const [error, setError] = React.useState<string | null>(null);
+
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     setBusy(true);
-    setMessage(null);
+    setError(null);
     try {
       const saved = await onSubmit(readFields(form));
-      setMessage({
-        ok: true,
-        text: saved || 'Saved. The change applies from its effective date.',
-      });
-    } catch (error) {
-      setMessage({
-        ok: false,
-        text:
-          error instanceof Error && error.message
-            ? error.message
-            : 'Could not save this change.',
-      });
-    } finally {
+      onDone(saved || 'Saved. The change applies from its effective date.');
+    } catch (failure) {
+      setError(
+        failure instanceof Error && failure.message
+          ? failure.message
+          : 'Could not save this change.',
+      );
       setBusy(false);
     }
   }
+
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{title}</CardTitle>
-        <CardDescription>{description}</CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-4">
-        {current}
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
         <form className="space-y-4" onSubmit={submit} aria-label={title}>
+          <DialogHeader>
+            <DialogTitle>{title}</DialogTitle>
+            <DialogDescription>{description}</DialogDescription>
+          </DialogHeader>
           <AdminFieldGroup columns={2}>
             {children}
             <Field
@@ -247,18 +402,183 @@ function Section({
             />
             <Field label="Reason for the change" name="reason" required />
           </AdminFieldGroup>
-          <AdminFormStatus
-            error={message && !message.ok ? message.text : null}
-            notice={message?.ok ? message.text : null}
-          />
-          <AdminFormActions>
+          <AdminFormStatus error={error} />
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
+              Cancel
+            </Button>
             <AdminSubmitButton pending={busy}>{submitLabel}</AdminSubmitButton>
-          </AdminFormActions>
+          </DialogFooter>
         </form>
-      </CardContent>
-    </Card>
+      </DialogContent>
+    </Dialog>
   );
 }
+
+/** A secondary change made from a section's header, such as taking a rate from Stripe. */
+type ExtraAction = {
+  label: string;
+  title: string;
+  description: string;
+  submitLabel: string;
+  onSubmit: (fields: Fields) => Promise<void | string>;
+  fields: React.ReactNode;
+};
+
+/**
+ * One kind of setting as a list, like the users and classrooms pages: what is in effect
+ * and what is scheduled in a table, and a button that adds a change in a dialog. Editing
+ * a row opens the same form filled from that row, published as a new version.
+ */
+function Section<T extends EffectiveRowVM>({
+  title,
+  description,
+  addLabel,
+  changeTitle,
+  submitLabel,
+  rows,
+  columns,
+  rowName,
+  empty,
+  newSeed = null,
+  onSubmit,
+  today,
+  extraAction,
+  children,
+}: {
+  title: string;
+  description: string;
+  /** The add button, e.g. "New offering". */
+  addLabel: string;
+  /** The dialog title when changing an existing row, e.g. "Change offering". */
+  changeTitle: string;
+  submitLabel: string;
+  rows: T[];
+  columns: Column<T>[];
+  /** Names a row for the edit button's accessible name. */
+  rowName: (row: T) => string;
+  empty: string;
+  /** Fills a new change's form, e.g. from the settings in effect. */
+  newSeed?: T | null;
+  onSubmit: (fields: Fields) => Promise<void | string>;
+  today: string;
+  extraAction?: ExtraAction;
+  /** The form fields, filled from the row being changed (or `newSeed`). */
+  children: (seed: T | null) => React.ReactNode;
+}) {
+  const [editing, setEditing] = React.useState<{ row: T | null } | null>(null);
+  const [extraOpen, setExtraOpen] = React.useState(false);
+  const [notice, setNotice] = React.useState<string | null>(null);
+
+  const done = (message: string) => {
+    setEditing(null);
+    setExtraOpen(false);
+    setNotice(message);
+  };
+
+  return (
+    <AdminEditorPanel
+      title={title}
+      description={description}
+      actions={
+        <>
+          {extraAction && (
+            <Button size="sm" variant="outline" onClick={() => setExtraOpen(true)}>
+              {extraAction.label}
+            </Button>
+          )}
+          <Button size="sm" onClick={() => setEditing({ row: null })}>
+            <Plus className="size-4" aria-hidden />
+            {addLabel}
+          </Button>
+        </>
+      }
+    >
+      <AdminFormStatus notice={notice} />
+      {rows.length === 0 ? (
+        <div className="rounded-xl border border-dashed bg-card px-6 py-10 text-center">
+          <p className="text-muted-foreground text-sm">{empty}</p>
+        </div>
+      ) : (
+        <div className="overflow-hidden rounded-xl border bg-card">
+          <Table className={ADMIN_TABLE_CLASS} aria-label={title}>
+            <TableHeader className={ADMIN_TABLE_HEADER_CLASS}>
+              <TableRow>
+                <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pl-6')}>
+                  Status
+                </TableHead>
+                {columns.map((column) => (
+                  <TableHead
+                    key={column.header}
+                    className={cn(ADMIN_TABLE_HEAD_CLASS, column.className)}
+                  >
+                    {column.header}
+                  </TableHead>
+                ))}
+                <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pr-6 text-right')}>
+                  <span className="sr-only">Actions</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row) => (
+                <TableRow key={row.id} className={ADMIN_TABLE_ROW_CLASS}>
+                  <TableCell className="py-3 pl-6">
+                    <Badge variant={row.current ? 'default' : 'secondary'}>
+                      {row.current ? 'In effect' : `From ${row.effectiveFrom}`}
+                    </Badge>
+                  </TableCell>
+                  {columns.map((column) => (
+                    <TableCell key={column.header} className={column.className}>
+                      {column.cell(row)}
+                    </TableCell>
+                  ))}
+                  <TableCell className="pr-6">
+                    <AdminRowActions
+                      name={rowName(row)}
+                      editTitle="Change, starting from this version"
+                      onEdit={() => setEditing({ row })}
+                    />
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+
+      {editing && (
+        <PublishDialog
+          title={editing.row ? changeTitle : addLabel}
+          submitLabel={submitLabel}
+          today={today}
+          onSubmit={onSubmit}
+          onClose={() => setEditing(null)}
+          onDone={done}
+        >
+          {children(editing.row ?? newSeed)}
+        </PublishDialog>
+      )}
+      {extraAction && extraOpen && (
+        <PublishDialog
+          title={extraAction.title}
+          description={extraAction.description}
+          submitLabel={extraAction.submitLabel}
+          today={today}
+          onSubmit={extraAction.onSubmit}
+          onClose={() => setExtraOpen(false)}
+          onDone={done}
+        >
+          {extraAction.fields}
+        </PublishDialog>
+      )}
+    </AdminEditorPanel>
+  );
+}
+
+const muted = (value: React.ReactNode) => (
+  <span className="text-muted-foreground">{value}</span>
+);
 
 export function BillingSettingsEditor({
   orgId,
@@ -271,6 +591,7 @@ export function BillingSettingsEditor({
   stripeTax?: boolean;
 }) {
   const [load, setLoad] = React.useState<Load>({ kind: 'loading' });
+  const lookups = useBillingLookups(billingLookupsSource(orgId));
   const base = `/billing/${encodeURIComponent(orgId)}`;
 
   const refresh = React.useCallback(async () => {
@@ -295,7 +616,12 @@ export function BillingSettingsEditor({
   }, [refresh]);
 
   if (load.kind === 'loading')
-    return <p className="text-muted-foreground text-sm">Loading billing settings…</p>;
+    return (
+      <div role="status" aria-busy="true">
+        <span className="sr-only">Loading billing settings…</span>
+        <AdminListSkeleton rows={4} columns={4} />
+      </div>
+    );
   if (load.kind === 'error') return <p role="alert">{load.message}</p>;
 
   const { data } = load;
@@ -325,24 +651,52 @@ export function BillingSettingsEditor({
       : toMinor(text(fields, 'amount'));
   const adjustment = (unit: string | null, amount: number) =>
     unit === 'percentage' ? percentLabel(amount) : `${currency} ${fromMinor(amount)}`;
+  const amountInput = (unit: string | null, amount: number) =>
+    unit === 'percentage' ? String(amount / 100) : fromMinor(amount);
+  const discountTarget = (row: DiscountRowVM) =>
+    row.scope === 'organization'
+      ? 'Everyone'
+      : row.scope === 'subject'
+        ? (subjectName(row.scopeId) ?? 'Subject')
+        : row.scope === 'family'
+          ? familyName(row.scopeId)
+          : lookupName(lookupOptions.classrooms(lookups), row.scopeId ?? '');
 
   return (
-    <div className="grid gap-6">
+    <div className="grid gap-8">
       {section === 'billing' && (
-        <Section
+        <Section<BillingSettingsRowVM>
           title="Billing settings"
           description="Currency, billing timezone, notice, due and grace periods, month-end review, and the limits families add credit and auto-reload within."
+          addLabel={currentSettings ? 'Change settings' : 'Set up billing'}
+          changeTitle="Change billing settings"
           submitLabel="Publish billing settings"
           today={data.today}
-          current={
-            <Rows
-              rows={data.settings}
-              empty="No billing settings yet. Booking stays closed until you publish them."
-              describe={(row) =>
-                `${row.currency}, ${row.billingTimezone}; notice ${row.noticeWindowDays} days, due ${row.dueWindowDays} days, grace ${row.gracePeriodDays} days, month end: ${row.monthEndReview === 'auto_send' ? 'send automatically' : 'staff review'}`
-              }
-            />
-          }
+          rows={data.settings}
+          newSeed={currentSettings ?? null}
+          rowName={(row) => `billing settings from ${row.effectiveFrom}`}
+          empty="No billing settings yet. Booking stays closed until you publish them."
+          columns={[
+            { header: 'Currency', cell: (row) => row.currency },
+            { header: 'Timezone', cell: (row) => row.billingTimezone },
+            {
+              header: 'Deadlines',
+              cell: (row) =>
+                `Notice ${row.noticeWindowDays} d · due ${row.dueWindowDays} d · grace ${row.gracePeriodDays} d`,
+            },
+            {
+              header: 'Month end',
+              cell: (row) =>
+                row.monthEndReview === 'auto_send'
+                  ? 'Send automatically'
+                  : 'Staff review',
+            },
+            {
+              header: 'Checkout',
+              cell: (row) =>
+                row.adaptivePricing ? 'Local currency' : muted('Billing currency'),
+            },
+          ]}
           onSubmit={(fields) =>
             publish('/settings', {
               ...dated(fields),
@@ -363,111 +717,201 @@ export function BillingSettingsEditor({
                 text(fields, 'autoReloadWeeklyCapMax'),
               ),
               autoReloadMaxPerDay: optionalInt(text(fields, 'autoReloadMaxPerDay')),
+              adaptivePricing: text(fields, 'adaptivePricing') === 'true',
             })
           }
         >
-          <Field
-            label="Currency"
-            name="currency"
-            defaultValue={currentSettings?.currency ?? 'USD'}
-            required
-          />
-          <Field
-            label="Billing timezone"
-            name="billingTimezone"
-            defaultValue={currentSettings?.billingTimezone ?? 'UTC'}
-            required
-          />
-          <Field
-            label="Price change notice (days)"
-            name="noticeWindowDays"
-            type="number"
-            defaultValue={currentSettings?.noticeWindowDays}
-          />
-          <Field
-            label="Completion cutoff (days)"
-            name="completionCutoffDays"
-            type="number"
-            defaultValue={currentSettings?.completionCutoffDays}
-          />
-          <Field
-            label="Due window (days)"
-            name="dueWindowDays"
-            type="number"
-            defaultValue={currentSettings?.dueWindowDays}
-          />
-          <Field
-            label="Grace period (days)"
-            name="gracePeriodDays"
-            type="number"
-            defaultValue={currentSettings?.gracePeriodDays}
-          />
-          <Field
-            label="Refund target (business days)"
-            name="refundTargetBusinessDays"
-            type="number"
-            defaultValue={currentSettings?.refundTargetBusinessDays}
-          />
-          <Field
-            label="New class notice (days)"
-            name="newClassNoticeDays"
-            type="number"
-            defaultValue={currentSettings?.newClassNoticeDays}
-          />
-          <Select
-            label="Month-end bills"
-            name="monthEndReview"
-            defaultValue={currentSettings?.monthEndReview ?? 'staff_review'}
-            options={[
-              { value: 'staff_review', label: 'Staff review before sending' },
-              { value: 'auto_send', label: 'Send automatically' },
-            ]}
-          />
-          <Field
-            label="Smallest credit top-up"
-            name="creditTopUpMin"
-            type="number"
-            step="0.01"
-            defaultValue={optionalMajor(currentSettings?.creditTopUpMinMinor)}
-          />
-          <Field
-            label="Largest credit top-up"
-            name="creditTopUpMax"
-            type="number"
-            step="0.01"
-            defaultValue={optionalMajor(currentSettings?.creditTopUpMaxMinor)}
-          />
-          <Field
-            label="Highest weekly auto-reload maximum"
-            name="autoReloadWeeklyCapMax"
-            type="number"
-            step="0.01"
-            defaultValue={optionalMajor(currentSettings?.autoReloadWeeklyCapMaxMinor)}
-          />
-          <Field
-            label="Auto-reloads a day (1 to 5)"
-            name="autoReloadMaxPerDay"
-            type="number"
-            defaultValue={currentSettings?.autoReloadMaxPerDay}
-          />
+          {(seed) => (
+            <>
+              <Group
+                legend="Currency and time"
+                description="The currency every price, bill and payout uses, and the timezone billing days are counted in."
+              >
+                <Select
+                  label="Currency"
+                  name="currency"
+                  options={currencyOptionsWith(seed?.currency ?? 'USD')}
+                  defaultValue={seed?.currency ?? 'USD'}
+                />
+                <Select
+                  label="Billing timezone"
+                  name="billingTimezone"
+                  options={timezoneOptionsWith(seed?.billingTimezone ?? 'UTC')}
+                  defaultValue={seed?.billingTimezone ?? 'UTC'}
+                />
+              </Group>
+              <Group
+                legend="Notice and deadlines"
+                description="In days. Leave a field empty to keep the default."
+              >
+                <Field
+                  label="Price change notice"
+                  name="noticeWindowDays"
+                  type="number"
+                  min="0"
+                  suffix="days"
+                  defaultValue={seed?.noticeWindowDays}
+                />
+                <Field
+                  label="New class notice"
+                  name="newClassNoticeDays"
+                  type="number"
+                  min="0"
+                  suffix="days"
+                  defaultValue={seed?.newClassNoticeDays}
+                />
+                <Field
+                  label="Completion cutoff"
+                  name="completionCutoffDays"
+                  type="number"
+                  min="0"
+                  suffix="days"
+                  defaultValue={seed?.completionCutoffDays}
+                />
+                <Field
+                  label="Refund target"
+                  name="refundTargetBusinessDays"
+                  type="number"
+                  min="1"
+                  suffix="business days"
+                  defaultValue={seed?.refundTargetBusinessDays}
+                />
+              </Group>
+              <Group legend="Bills and payments">
+                <Field
+                  label="Due window"
+                  name="dueWindowDays"
+                  type="number"
+                  min="0"
+                  suffix="days"
+                  defaultValue={seed?.dueWindowDays}
+                />
+                <Field
+                  label="Grace period"
+                  name="gracePeriodDays"
+                  type="number"
+                  min="0"
+                  suffix="days"
+                  defaultValue={seed?.gracePeriodDays}
+                />
+                <Select
+                  label="Month-end bills"
+                  name="monthEndReview"
+                  defaultValue={seed?.monthEndReview ?? 'staff_review'}
+                  options={[
+                    { value: 'staff_review', label: 'Staff review before sending' },
+                    { value: 'auto_send', label: 'Send automatically' },
+                  ]}
+                />
+              </Group>
+              <Group
+                legend="Family credit"
+                description="Limits for adding credit and auto-reload, in the billing currency."
+              >
+                <Field
+                  label="Smallest credit top-up"
+                  name="creditTopUpMin"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  suffix={seed?.currency ?? 'USD'}
+                  defaultValue={optionalMajor(seed?.creditTopUpMinMinor)}
+                />
+                <Field
+                  label="Largest credit top-up"
+                  name="creditTopUpMax"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  suffix={seed?.currency ?? 'USD'}
+                  defaultValue={optionalMajor(seed?.creditTopUpMaxMinor)}
+                />
+                <Field
+                  label="Highest weekly auto-reload maximum"
+                  name="autoReloadWeeklyCapMax"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  suffix={seed?.currency ?? 'USD'}
+                  defaultValue={optionalMajor(seed?.autoReloadWeeklyCapMaxMinor)}
+                />
+                <Select
+                  label="Auto-reloads a day"
+                  name="autoReloadMaxPerDay"
+                  defaultValue={String(seed?.autoReloadMaxPerDay ?? 1)}
+                  options={[1, 2, 3, 4, 5].map((count) => ({
+                    value: String(count),
+                    label: count === 1 ? '1 a day' : `${count} a day`,
+                  }))}
+                />
+              </Group>
+              <Group legend="Checkout">
+                <Check
+                  label="Let families pay in their local currency at Stripe checkout (Stripe Adaptive Pricing; the family pays the conversion fee, and you're still paid in your billing currency)"
+                  name="adaptivePricing"
+                  defaultChecked={seed?.adaptivePricing ?? false}
+                />
+              </Group>
+            </>
+          )}
         </Section>
       )}
+      {section === 'billing' && <ManualFxRatesCard orgId={orgId} />}
 
       {section === 'offerings' && (
-        <Section
+        <Section<ClassOfferingRowVM>
           title="Class offerings"
           description="Lesson length, booking options and first purchases, for every subject or one subject."
+          addLabel="New offering"
+          changeTitle="Change offering"
           submitLabel="Publish offering"
           today={data.today}
-          current={
-            <Rows
-              rows={data.offerings}
-              empty="No class offerings yet."
-              describe={(row) =>
-                `${subjectName(row.subjectId) ?? 'All subjects'}: ${row.durationMinutes} min lessons, ${row.defaultPaymentOption === 'lesson_credit' ? 'lesson credit' : 'pay after'}, first purchase ${row.defaultFirstPurchase.split('_').join(' ')}${row.trialEnabled ? `, trial ${row.trialPriceMinor ? fromMinor(row.trialPriceMinor) : 'free'}` : ''}`
-              }
-            />
-          }
+          rows={data.offerings}
+          rowName={(row) => `${subjectName(row.subjectId) ?? 'All subjects'} offering`}
+          empty="No class offerings yet."
+          columns={[
+            {
+              header: 'Subject',
+              cell: (row) => (
+                <span className="font-medium">
+                  {subjectName(row.subjectId) ?? 'All subjects'}
+                </span>
+              ),
+            },
+            {
+              header: 'Lessons',
+              cell: (row) =>
+                `${row.durationMinutes} min${row.baseMinutes !== row.durationMinutes ? ` · rate per ${row.baseMinutes} min` : ''}`,
+            },
+            {
+              header: 'Payment',
+              cell: (row) =>
+                PAYMENT_OPTION_LABELS[row.defaultPaymentOption] ??
+                row.defaultPaymentOption,
+            },
+            {
+              header: 'First purchase',
+              cell: (row) =>
+                FIRST_PURCHASE_LABELS[row.defaultFirstPurchase] ??
+                row.defaultFirstPurchase,
+            },
+            {
+              header: 'Trial',
+              cell: (row) =>
+                row.trialEnabled
+                  ? row.trialPriceMinor
+                    ? `${currency} ${fromMinor(row.trialPriceMinor)}`
+                    : 'Free'
+                  : muted('None'),
+            },
+            {
+              header: 'Meetings',
+              cell: (row) =>
+                row.meetingProvider
+                  ? MEETING_PROVIDER_LABELS[row.meetingProvider]
+                  : muted('Default'),
+            },
+          ]}
           onSubmit={(fields) => {
             const allowed = ([] as string[]).concat(
               fields['allowedFirstPurchases[]'] ?? [],
@@ -493,106 +937,136 @@ export function BillingSettingsEditor({
             });
           }}
         >
-          <Select
-            label="Subject"
-            name="subjectId"
-            options={[{ value: '', label: 'All subjects' }, ...subjectOptions]}
-          />
-          <Field
-            label="Lesson length (minutes)"
-            name="durationMinutes"
-            type="number"
-            defaultValue={60}
-            required
-          />
-          <Field
-            label="Rate is per (minutes)"
-            name="baseMinutes"
-            type="number"
-            defaultValue={60}
-            required
-          />
-          <Select
-            label="Default payment option"
-            name="defaultPaymentOption"
-            options={[
-              { value: 'lesson_credit', label: 'Lesson credit' },
-              { value: 'pay_after', label: 'Pay after lessons' },
-            ]}
-          />
-          <FieldSet className="gap-2">
-            <FieldLegend variant="label">Allowed first purchases</FieldLegend>
-            <Check
-              label="First lesson"
-              name="allowedFirstPurchases[]"
-              value="first_lesson"
-              defaultChecked
-            />
-            <Check
-              label="Rest of month"
-              name="allowedFirstPurchases[]"
-              value="rest_of_month"
-              defaultChecked
-            />
-            <Check
-              label="This and next month"
-              name="allowedFirstPurchases[]"
-              value="this_and_next_month"
-            />
-            <Check
-              label="Set number of lessons"
-              name="allowedFirstPurchases[]"
-              value="lesson_count"
-            />
-          </FieldSet>
-          <Select
-            label="Default first purchase"
-            name="defaultFirstPurchase"
-            options={[
-              { value: 'rest_of_month', label: 'Rest of month' },
-              { value: 'first_lesson', label: 'First lesson' },
-              { value: 'this_and_next_month', label: 'This and next month' },
-              { value: 'lesson_count', label: 'Set number of lessons' },
-            ]}
-          />
-          <Field
-            label="Lessons in the set number"
-            name="firstPurchaseLessonCount"
-            type="number"
-          />
-          <Select
-            label="Meeting provider"
-            name="meetingProvider"
-            options={[
-              { value: 'daily', label: 'Daily' },
-              { value: 'zoom', label: 'Zoom' },
-            ]}
-          />
-          <Check label="Offer a trial lesson" name="trialEnabled" />
-          <Field
-            label={`Trial price (${currency}, empty for free)`}
-            name="trialPrice"
-            type="number"
-            step="0.01"
-          />
+          {(seed) => {
+            const allowed = seed?.allowedFirstPurchases ?? [
+              'first_lesson',
+              'rest_of_month',
+            ];
+            return (
+              <>
+                <Group legend="Lessons">
+                  <Select
+                    label="Subject"
+                    name="subjectId"
+                    defaultValue={seed?.subjectId ?? ''}
+                    options={[{ value: '', label: 'All subjects' }, ...subjectOptions]}
+                  />
+                  <Select
+                    label="Meeting provider"
+                    name="meetingProvider"
+                    defaultValue={seed?.meetingProvider ?? 'daily'}
+                    options={[
+                      { value: 'daily', label: 'Daily' },
+                      { value: 'zoom', label: 'Zoom' },
+                    ]}
+                  />
+                  <Select
+                    label="Lesson length"
+                    name="durationMinutes"
+                    defaultValue={String(seed?.durationMinutes ?? 60)}
+                    options={LESSON_MINUTE_OPTIONS}
+                  />
+                  <Select
+                    label="Rate is per"
+                    name="baseMinutes"
+                    defaultValue={String(seed?.baseMinutes ?? 60)}
+                    options={LESSON_MINUTE_OPTIONS}
+                  />
+                </Group>
+                <Group
+                  legend="Payment and first purchase"
+                  description="How families pay, and what they buy when they first book."
+                >
+                  <Select
+                    label="Default payment option"
+                    name="defaultPaymentOption"
+                    defaultValue={seed?.defaultPaymentOption ?? 'lesson_credit'}
+                    options={Object.entries(PAYMENT_OPTION_LABELS).map(
+                      ([value, label]) => ({ value, label }),
+                    )}
+                  />
+                  <Select
+                    label="Default first purchase"
+                    name="defaultFirstPurchase"
+                    defaultValue={seed?.defaultFirstPurchase ?? 'rest_of_month'}
+                    options={[
+                      'rest_of_month',
+                      'first_lesson',
+                      'this_and_next_month',
+                      'lesson_count',
+                    ].map((value) => ({ value, label: FIRST_PURCHASE_LABELS[value]! }))}
+                  />
+                  <FieldSet className="gap-2">
+                    <FieldLegend variant="label">Allowed first purchases</FieldLegend>
+                    {Object.entries(FIRST_PURCHASE_LABELS).map(([value, label]) => (
+                      <Check
+                        key={value}
+                        label={label}
+                        name="allowedFirstPurchases[]"
+                        value={value}
+                        defaultChecked={allowed.includes(value)}
+                      />
+                    ))}
+                  </FieldSet>
+                  <Field
+                    label="Lessons in the set number"
+                    name="firstPurchaseLessonCount"
+                    type="number"
+                    min="1"
+                    suffix="lessons"
+                    defaultValue={seed?.firstPurchaseLessonCount ?? undefined}
+                  />
+                </Group>
+                <Group legend="Trial lesson">
+                  <Check
+                    label="Offer a trial lesson"
+                    name="trialEnabled"
+                    defaultChecked={seed?.trialEnabled ?? false}
+                  />
+                  <Field
+                    label="Trial price (empty for free)"
+                    name="trialPrice"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    suffix={currency}
+                    defaultValue={
+                      seed?.trialPriceMinor ? fromMinor(seed.trialPriceMinor) : undefined
+                    }
+                  />
+                </Group>
+              </>
+            );
+          }}
         </Section>
       )}
 
       {section === 'rates' && (
-        <Section
+        <Section<PricingDefaultRowVM>
           title="Rates and margins"
           description="Subject default tutor rates, and the academy margin for the organization or one subject. Families pay tutor rate + margin − discounts, then tax."
+          addLabel="New rate or margin"
+          changeTitle="Change rate or margin"
           submitLabel="Publish rate or margin"
           today={data.today}
-          current={
-            <Rows
-              rows={data.pricingDefaults}
-              empty="No subject rates or margins yet."
-              describe={(row) =>
-                `${row.kind === 'organization_margin' ? 'Organization margin' : `${subjectName(row.subjectId)} ${row.kind === 'subject_rate' ? 'tutor rate' : 'margin'}`}: ${adjustment(row.marginUnit, row.amount)}`
-              }
-            />
+          rows={data.pricingDefaults}
+          rowName={(row) =>
+            `${PRICING_KIND_LABELS[row.kind]}${row.subjectId ? ` for ${subjectName(row.subjectId)}` : ''}`
           }
+          empty="No subject rates or margins yet."
+          columns={[
+            {
+              header: 'Setting',
+              cell: (row) => (
+                <span className="font-medium">{PRICING_KIND_LABELS[row.kind]}</span>
+              ),
+            },
+            {
+              header: 'Subject',
+              cell: (row) => subjectName(row.subjectId) ?? muted('Every subject'),
+            },
+            { header: 'Amount', cell: (row) => adjustment(row.marginUnit, row.amount) },
+          ]}
           onSubmit={(fields) => {
             const kind = text(fields, 'kind');
             const unit = kind === 'subject_rate' ? 'fixed' : text(fields, 'unit');
@@ -607,43 +1081,76 @@ export function BillingSettingsEditor({
             });
           }}
         >
-          <Select
-            label="Setting"
-            name="kind"
-            options={[
-              { value: 'subject_rate', label: 'Subject tutor rate' },
-              { value: 'subject_margin', label: 'Subject margin' },
-              { value: 'organization_margin', label: 'Organization margin' },
-            ]}
-          />
-          <Select label="Subject" name="subjectId" options={subjectOptions} />
-          <Select
-            label="Margin unit"
-            name="unit"
-            options={[
-              { value: 'fixed', label: `Fixed (${currency})` },
-              { value: 'percentage', label: 'Percentage of tutor pay' },
-            ]}
-          />
-          <Field label="Amount" name="amount" type="number" step="0.01" required />
+          {(seed) => (
+            <>
+              <Select
+                label="Setting"
+                name="kind"
+                defaultValue={seed?.kind ?? 'subject_rate'}
+                options={Object.entries(PRICING_KIND_LABELS).map(([value, label]) => ({
+                  value,
+                  label,
+                }))}
+              />
+              <Select
+                label="Subject"
+                name="subjectId"
+                defaultValue={seed?.subjectId ?? undefined}
+                options={subjectOptions}
+              />
+              <Select
+                label="Margin unit"
+                name="unit"
+                defaultValue={seed?.marginUnit ?? 'fixed'}
+                options={[
+                  { value: 'fixed', label: `Fixed (${currency})` },
+                  { value: 'percentage', label: 'Percentage of tutor pay' },
+                ]}
+              />
+              <Field
+                label="Amount"
+                name="amount"
+                type="number"
+                step="0.01"
+                required
+                defaultValue={
+                  seed ? amountInput(seed.marginUnit, seed.amount) : undefined
+                }
+              />
+            </>
+          )}
         </Section>
       )}
 
       {section === 'rates' && (
-        <Section
+        <Section<RateBoundsRowVM>
           title="Tutor rate bounds"
           description="The lowest and highest rate tutors may set, and whether staff approve them."
+          addLabel="New rate bounds"
+          changeTitle="Change rate bounds"
           submitLabel="Publish rate bounds"
           today={data.today}
-          current={
-            <Rows
-              rows={data.rateBounds}
-              empty="No rate bounds yet."
-              describe={(row) =>
-                `${row.currency} ${fromMinor(row.minimum)}–${fromMinor(row.maximum)}; tutors ${row.allowTutorSubmission ? 'may' : 'may not'} set rates${row.requireStaffApproval ? ', staff approve' : ''}`
-              }
-            />
-          }
+          rows={data.rateBounds}
+          rowName={(row) => `rate bounds from ${row.effectiveFrom}`}
+          empty="No rate bounds yet."
+          columns={[
+            {
+              header: 'Range',
+              cell: (row) => (
+                <span className="font-medium">
+                  {row.currency} {fromMinor(row.minimum)}–{fromMinor(row.maximum)}
+                </span>
+              ),
+            },
+            {
+              header: 'Tutors set rates',
+              cell: (row) => (row.allowTutorSubmission ? 'Yes' : muted('No')),
+            },
+            {
+              header: 'Staff approve',
+              cell: (row) => (row.requireStaffApproval ? 'Yes' : muted('No')),
+            },
+          ]}
           onSubmit={(fields) =>
             publish('/pricing/rate-bounds', {
               ...dated(fields),
@@ -655,32 +1162,66 @@ export function BillingSettingsEditor({
             })
           }
         >
-          <Field label="Minimum rate" name="minimum" type="number" step="0.01" required />
-          <Field label="Maximum rate" name="maximum" type="number" step="0.01" required />
-          <Check label="Tutors may set their own rate" name="allowTutorSubmission" />
-          <Check
-            label="Staff approve tutor rates"
-            name="requireStaffApproval"
-            defaultChecked
-          />
+          {(seed) => (
+            <>
+              <Field
+                label="Minimum rate"
+                name="minimum"
+                type="number"
+                step="0.01"
+                required
+                suffix={currency}
+                defaultValue={seed ? fromMinor(seed.minimum) : undefined}
+              />
+              <Field
+                label="Maximum rate"
+                name="maximum"
+                type="number"
+                step="0.01"
+                required
+                suffix={currency}
+                defaultValue={seed ? fromMinor(seed.maximum) : undefined}
+              />
+              <Check
+                label="Tutors may set their own rate"
+                name="allowTutorSubmission"
+                defaultChecked={seed?.allowTutorSubmission ?? false}
+              />
+              <Check
+                label="Staff approve tutor rates"
+                name="requireStaffApproval"
+                defaultChecked={seed?.requireStaffApproval ?? true}
+              />
+            </>
+          )}
         </Section>
       )}
 
       {section === 'discounts' && (
-        <Section
+        <Section<DiscountRowVM>
           title="Discounts"
           description="Come out of the academy margin and never reduce tutor pay. Apply to existing classrooms from the effective date. Enter 0 to end a discount."
+          addLabel="New discount"
+          changeTitle="Change discount"
           submitLabel="Publish discount"
           today={data.today}
-          current={
-            <Rows
-              rows={data.discounts}
-              empty="No discounts."
-              describe={(row) =>
-                `${row.label ?? 'Discount'} (${row.scope === 'organization' ? 'everyone' : row.scope === 'subject' ? subjectName(row.scopeId) : row.scope === 'family' ? familyName(row.scopeId) : `classroom ${row.scopeId}`}): ${row.amount === 0 ? 'ended' : adjustment(row.unit, row.amount)}`
-              }
-            />
-          }
+          rows={data.discounts}
+          rowName={(row) => `${row.label ?? 'Discount'} for ${discountTarget(row)}`}
+          empty="No discounts."
+          columns={[
+            {
+              header: 'Discount',
+              cell: (row) => (
+                <span className="font-medium">{row.label ?? 'Discount'}</span>
+              ),
+            },
+            { header: 'Applies to', cell: discountTarget },
+            {
+              header: 'Amount',
+              cell: (row) =>
+                row.amount === 0 ? muted('Ended') : adjustment(row.unit, row.amount),
+            },
+          ]}
           onSubmit={(fields) => {
             const scope = text(fields, 'scope');
             const unit = text(fields, 'unit');
@@ -703,61 +1244,109 @@ export function BillingSettingsEditor({
             });
           }}
         >
-          <Select
-            label="Applies to"
-            name="scope"
-            options={[
-              { value: 'family', label: 'One family (sibling, scholarship)' },
-              { value: 'classroom', label: 'One classroom' },
-              { value: 'subject', label: 'One subject' },
-              { value: 'organization', label: 'Everyone' },
-            ]}
-          />
-          <Select
-            label="Family"
-            name="familyId"
-            options={data.families.map((family) => ({
-              value: family.id,
-              label: family.name,
-            }))}
-          />
-          <Select label="Subject" name="subjectId" options={subjectOptions} />
-          <Field label="Classroom ID" name="classroomId" />
-          <Select
-            label="Discount type"
-            name="unit"
-            options={[
-              { value: 'percentage', label: 'Percentage of the lesson price' },
-              { value: 'fixed', label: `Fixed per lesson (${currency})` },
-            ]}
-          />
-          <Field label="Amount" name="amount" type="number" step="0.01" required />
-          <Field
-            label="Shown to families as"
-            name="label"
-            placeholder="Sibling discount"
-          />
+          {(seed) => (
+            <>
+              <DiscountTarget
+                families={data.families.map((family) => ({
+                  value: family.id,
+                  label: family.name,
+                }))}
+                subjects={subjectOptions}
+                classrooms={lookupOptions.classrooms(lookups)}
+                initialScope={seed?.scope}
+                initialId={seed?.scopeId ?? undefined}
+              />
+              <Select
+                label="Discount type"
+                name="unit"
+                defaultValue={seed?.unit ?? 'percentage'}
+                options={[
+                  { value: 'percentage', label: 'Percentage of the lesson price' },
+                  { value: 'fixed', label: `Fixed per lesson (${currency})` },
+                ]}
+              />
+              <Field
+                label="Amount"
+                name="amount"
+                type="number"
+                step="0.01"
+                required
+                defaultValue={seed ? amountInput(seed.unit, seed.amount) : undefined}
+              />
+              <Field
+                label="Shown to families as"
+                name="label"
+                placeholder="Sibling discount"
+                defaultValue={seed?.label ?? undefined}
+              />
+            </>
+          )}
         </Section>
       )}
 
       {section === 'tax' && (
-        <Section
+        <Section<TaxRateRowVM>
           title="Tax"
           description="Worked out per lesson and rounded to the nearest cent. Inclusive prices already contain the tax; otherwise tax is added on top. A 0% rate means no tax."
+          addLabel="New tax rate"
+          changeTitle="Change tax rate"
           submitLabel="Publish tax rate"
           today={data.today}
-          current={
-            <Rows
-              rows={data.taxRates}
-              empty="No tax."
-              describe={(row) =>
-                `${
-                  row.basisPoints === 0
-                    ? 'No tax'
-                    : `${row.label} ${percentLabel(row.basisPoints)}, ${row.inclusive ? 'included in prices' : 'added to prices'}`
-                }${row.source === 'stripe' ? ' (from Stripe Tax)' : ''}`
-              }
-            />
+          rows={data.taxRates}
+          rowName={(row) => `${row.label} from ${row.effectiveFrom}`}
+          empty="No tax."
+          columns={[
+            {
+              header: 'Tax',
+              cell: (row) => (
+                <span className="font-medium">
+                  {row.basisPoints === 0 ? 'No tax' : row.label}
+                </span>
+              ),
+            },
+            { header: 'Rate', cell: (row) => percentLabel(row.basisPoints) },
+            {
+              header: 'Prices',
+              cell: (row) =>
+                row.basisPoints === 0
+                  ? muted('—')
+                  : row.inclusive
+                    ? 'Include tax'
+                    : 'Tax added on top',
+            },
+            {
+              header: 'Set by',
+              cell: (row) => (row.source === 'stripe' ? 'Stripe Tax' : 'Staff'),
+            },
+          ]}
+          extraAction={
+            stripeTax
+              ? {
+                  label: 'Use Stripe Tax',
+                  title: 'Use Stripe Tax',
+                  description:
+                    'Stripe Tax works out the rate from the registrations, head office and default tax code in your Stripe Dashboard. It is checked once and published as your tax rate from the date you choose, and again whenever you do this. Families are taxed at your head office’s rate.',
+                  submitLabel: 'Get rate from Stripe',
+                  fields: <Check label="Prices include tax" name="inclusive" />,
+                  onSubmit: async (fields) => {
+                    const api = createApiClient(createSupabaseBrowserClient());
+                    const body: StripeTaxSyncPayload = {
+                      ...dated(fields),
+                      currency,
+                      inclusive: text(fields, 'inclusive') === 'true',
+                    };
+                    const result = await api.post<StripeTaxSyncResultVM>(
+                      `${base}/pricing/tax/stripe-sync`,
+                      body,
+                    );
+                    await refresh();
+                    const rate = `${result.label} ${percentLabel(result.basisPoints)}`;
+                    return result.published
+                      ? `Published ${rate} from Stripe Tax, from ${result.effectiveFrom}.`
+                      : `Stripe Tax still gives ${rate}. Nothing changed.`;
+                  },
+                }
+              : undefined
           }
           onSubmit={(fields) =>
             publish('/pricing/tax', {
@@ -769,56 +1358,60 @@ export function BillingSettingsEditor({
             })
           }
         >
-          <Field label="Tax name" name="label" defaultValue="Tax" required />
-          <Field label="Rate (%)" name="rate" type="number" step="0.01" required />
-          <Check label="Prices include tax" name="inclusive" />
-        </Section>
-      )}
-
-      {section === 'tax' && stripeTax && (
-        <Section
-          title="Use Stripe Tax"
-          description="Stripe Tax works out the rate from the registrations, head office and default tax code in your Stripe Dashboard. It is checked once and published as your tax rate from the date you choose, and again whenever you press the button. Families are taxed at your head office's rate."
-          submitLabel="Get rate from Stripe"
-          today={data.today}
-          current={null}
-          onSubmit={async (fields) => {
-            const api = createApiClient(createSupabaseBrowserClient());
-            const body: StripeTaxSyncPayload = {
-              ...dated(fields),
-              currency,
-              inclusive: text(fields, 'inclusive') === 'true',
-            };
-            const result = await api.post<StripeTaxSyncResultVM>(
-              `${base}/pricing/tax/stripe-sync`,
-              body,
-            );
-            await refresh();
-            const rate = `${result.label} ${percentLabel(result.basisPoints)}`;
-            return result.published
-              ? `Published ${rate} from Stripe Tax, from ${result.effectiveFrom}.`
-              : `Stripe Tax still gives ${rate}. Nothing changed.`;
-          }}
-        >
-          <Check label="Prices include tax" name="inclusive" />
+          {(seed) => (
+            <>
+              <Field
+                label="Tax name"
+                name="label"
+                defaultValue={seed?.label ?? 'Tax'}
+                required
+              />
+              <Field
+                label="Rate (%)"
+                name="rate"
+                type="number"
+                step="0.01"
+                required
+                defaultValue={seed ? String(seed.basisPoints / 100) : undefined}
+              />
+              <Check
+                label="Prices include tax"
+                name="inclusive"
+                defaultChecked={seed?.inclusive ?? false}
+              />
+            </>
+          )}
         </Section>
       )}
 
       {section === 'receipts' && (
-        <Section
+        <Section<ReceiptIdentityRowVM>
           title="Receipts and branding"
           description="The legal name, address, tax ID, support contact and logo on top-ups, bills and receipts. Issued documents keep the details of their issue date."
+          addLabel={
+            data.receiptIdentities.length
+              ? 'Change receipt details'
+              : 'Add receipt details'
+          }
+          changeTitle="Change receipt details"
           submitLabel="Publish receipt details"
           today={data.today}
-          current={
-            <Rows
-              rows={data.receiptIdentities}
-              empty="No receipt details yet. Documents show the organization name only."
-              describe={(row) =>
-                `${row.legalName}, ${row.supportEmail}${row.taxId ? `, tax ID ${row.taxId}` : ''}`
-              }
-            />
+          rows={data.receiptIdentities}
+          newSeed={
+            data.receiptIdentities.find((row) => row.current) ??
+            data.receiptIdentities[0] ??
+            null
           }
+          rowName={(row) => `receipt details from ${row.effectiveFrom}`}
+          empty="No receipt details yet. Documents show the organization name only."
+          columns={[
+            {
+              header: 'Legal name',
+              cell: (row) => <span className="font-medium">{row.legalName}</span>,
+            },
+            { header: 'Support email', cell: (row) => row.supportEmail },
+            { header: 'Tax ID', cell: (row) => row.taxId ?? muted('None') },
+          ]}
           onSubmit={(fields) =>
             publish('/settings/receipt-identity', {
               ...dated(fields),
@@ -830,11 +1423,40 @@ export function BillingSettingsEditor({
             })
           }
         >
-          <Field label="Legal name" name="legalName" required />
-          <Field label="Address" name="address" required />
-          <Field label="Tax ID" name="taxId" />
-          <Field label="Support email" name="supportEmail" type="email" required />
-          <Field label="Logo URL (https)" name="logoUrl" type="url" />
+          {(seed) => (
+            <>
+              <Field
+                label="Legal name"
+                name="legalName"
+                required
+                defaultValue={seed?.legalName}
+              />
+              <Field
+                label="Address"
+                name="address"
+                required
+                defaultValue={seed?.address}
+              />
+              <Field
+                label="Tax ID"
+                name="taxId"
+                defaultValue={seed?.taxId ?? undefined}
+              />
+              <Field
+                label="Support email"
+                name="supportEmail"
+                type="email"
+                required
+                defaultValue={seed?.supportEmail}
+              />
+              <Field
+                label="Logo URL (https)"
+                name="logoUrl"
+                type="url"
+                defaultValue={seed?.logoUrl ?? undefined}
+              />
+            </>
+          )}
         </Section>
       )}
     </div>

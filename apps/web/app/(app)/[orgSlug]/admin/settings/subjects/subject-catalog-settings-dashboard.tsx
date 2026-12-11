@@ -6,19 +6,45 @@ import type { OrgSubjectCatalogSnapshotVM } from '@iconicedu/shared-types';
 import {
   Badge,
   Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   DropdownMenuItem,
   Input,
-  Loader2,
   Search,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
   toast,
 } from '@iconicedu/ui-web';
-import { Eye, EyeOff } from 'lucide-react';
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from '@iconicedu/ui-web/ui/input-group';
+import { Eye, EyeOff, Plus } from 'lucide-react';
 import { AdminRowActions } from '@iconicedu/web/components/admin/admin-row-actions';
 import {
   AdminField,
   AdminSubmitButton,
-  adminFieldRowClass,
 } from '@iconicedu/web/components/admin/admin-form';
+import { AdminListSkeleton } from '@iconicedu/web/components/admin/admin-skeletons';
+import {
+  AdminEmptyState,
+  AdminTableCard,
+} from '@iconicedu/web/components/admin/admin-table-card';
+import {
+  ADMIN_TABLE_CLASS,
+  ADMIN_TABLE_HEADER_CLASS,
+  ADMIN_TABLE_HEAD_CLASS,
+  ADMIN_TABLE_ROW_CLASS,
+} from '@iconicedu/web/components/admin/admin-table';
 import { normalizeSubjectKey } from '@iconicedu/web/lib/subjects/utils';
 
 type SubjectCatalogSettingsDashboardProps = {
@@ -57,6 +83,7 @@ export function SubjectCatalogSettingsDashboard({
   const [editingSubjectValue, setEditingSubjectValue] = React.useState('');
   const [editingSubjectKeyValue, setEditingSubjectKeyValue] = React.useState('');
   const [isEditingKeyDirty, setIsEditingKeyDirty] = React.useState(false);
+  const [adding, setAdding] = React.useState(false);
 
   const loadSnapshot = React.useCallback(async () => {
     setIsLoading(true);
@@ -114,6 +141,7 @@ export function SubjectCatalogSettingsDashboard({
         throw new Error(payload.message ?? 'Failed to add subject.');
       }
       setNewSubject('');
+      setAdding(false);
       await loadSnapshot();
       toast.success('Subject saved');
     } catch (error) {
@@ -191,178 +219,239 @@ export function SubjectCatalogSettingsDashboard({
     [editingSubjectKeyValue, editingSubjectValue, loadSnapshot, orgId],
   );
 
-  if (isLoading) {
+  const closeEdit = () => {
+    setEditingSubjectId(null);
+    setEditingSubjectValue('');
+    setEditingSubjectKeyValue('');
+    setIsEditingKeyDirty(false);
+  };
+  const editingItem = snapshot.items.find((item) => item.id === editingSubjectId);
+
+  if (isLoading && snapshot.items.length === 0) {
     return (
-      <div className="rounded-xl border bg-card overflow-hidden">
-        <div className="flex items-center gap-2 px-6 py-4 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" />
-          Loading subject catalog...
-        </div>
+      <div role="status" aria-busy="true">
+        <span className="sr-only">Loading subject catalog…</span>
+        <AdminListSkeleton rows={5} columns={3} />
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="rounded-xl border bg-card overflow-hidden">
-        <div className="flex items-center justify-between px-6 py-4 border-b bg-muted/30">
-          <h2 className="text-sm font-semibold">Subject catalog</h2>
-          <p className="text-xs text-muted-foreground">
-            Active subjects appear in classroom, educator, and class-request subject
-            pickers.
-          </p>
-        </div>
-        <div className="px-6 py-4 border-b">
-          <div className="flex flex-col gap-3 md:flex-row md:items-end">
-            <div className="flex items-center gap-2 h-9 w-full md:max-w-sm rounded-lg border bg-background px-3 focus-within:ring-2 focus-within:ring-ring shrink-0">
-              <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-              <input
-                className="flex-1 bg-transparent text-sm placeholder:text-muted-foreground focus:outline-none"
+    <>
+      <AdminTableCard
+        loading={isLoading || isSaving}
+        loadingLabel="Saving subjects"
+        toolbar={
+          <>
+            <InputGroup className="lg:max-w-sm">
+              <InputGroupAddon>
+                <Search className="size-4" />
+              </InputGroupAddon>
+              <InputGroupInput
                 aria-label="Search subjects"
                 placeholder="Search subjects"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(event) => setSearch(event.target.value)}
               />
-            </div>
+            </InputGroup>
+            <Button size="sm" onClick={() => setAdding(true)} disabled={isSaving}>
+              <Plus className="size-4" aria-hidden />
+              New subject
+            </Button>
+          </>
+        }
+      >
+        {snapshot.items.length === 0 ? (
+          <AdminEmptyState
+            className="m-6"
+            title="No subjects yet"
+            description="Active subjects appear in classroom, educator and class-request pickers."
+          />
+        ) : filteredItems.length === 0 ? (
+          <p className="px-6 py-10 text-center text-sm text-muted-foreground">
+            No subjects match the filter.
+          </p>
+        ) : (
+          <Table className={ADMIN_TABLE_CLASS} aria-label="Subject catalog">
+            <TableHeader className={ADMIN_TABLE_HEADER_CLASS}>
+              <TableRow>
+                <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pl-6')}>
+                  Subject
+                </TableHead>
+                <TableHead className={ADMIN_TABLE_HEAD_CLASS}>Used in</TableHead>
+                <TableHead className={ADMIN_TABLE_HEAD_CLASS}>Status</TableHead>
+                <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pr-6 text-right')}>
+                  <span className="sr-only">Actions</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filteredItems.map((item) => (
+                <TableRow key={item.id} className={ADMIN_TABLE_ROW_CLASS}>
+                  <TableCell className="py-3 pl-6">
+                    <p className="font-medium">{item.subject}</p>
+                    <code className="text-xs text-muted-foreground">
+                      {item.subjectKey}
+                    </code>
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {formatUsageLabel(item)}
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant={item.isActive ? 'secondary' : 'outline'}>
+                      {item.isActive ? 'Active' : 'Hidden'}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="pr-6">
+                    <AdminRowActions
+                      name={item.subject}
+                      editTitle="Edit subject"
+                      disabled={isSaving}
+                      onEdit={() => {
+                        setEditingSubjectId(item.id);
+                        setEditingSubjectValue(item.subject);
+                        setEditingSubjectKeyValue(item.subjectKey);
+                        setIsEditingKeyDirty(false);
+                      }}
+                    >
+                      <DropdownMenuItem
+                        onSelect={() => void toggleSubject(item.id, !item.isActive)}
+                      >
+                        {item.isActive ? (
+                          <EyeOff className="size-4" />
+                        ) : (
+                          <Eye className="size-4" />
+                        )}
+                        {item.isActive ? 'Hide from new selections' : 'Restore'}
+                      </DropdownMenuItem>
+                    </AdminRowActions>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </AdminTableCard>
+
+      {adding && (
+        <Dialog open onOpenChange={(open) => !open && !isSaving && setAdding(false)}>
+          <DialogContent className="sm:max-w-md">
             <form
-              className={cn(adminFieldRowClass, 'md:ml-auto md:max-w-md md:flex-1')}
+              className="space-y-4"
+              aria-label="New subject"
               onSubmit={(event) => {
                 event.preventDefault();
                 void handleAddSubject();
               }}
             >
-              <AdminField id="new-subject" label="New subject" className="flex-1">
+              <DialogHeader>
+                <DialogTitle>New subject</DialogTitle>
+                <DialogDescription>
+                  It appears in classroom, educator and class-request pickers straight
+                  away.
+                </DialogDescription>
+              </DialogHeader>
+              <AdminField id="new-subject" label="Subject name" required>
                 <Input
                   id="new-subject"
                   value={newSubject}
+                  required
+                  autoFocus
+                  placeholder="Mathematics"
                   onChange={(event) => setNewSubject(event.target.value)}
                   disabled={isSaving}
                 />
               </AdminField>
-              <AdminSubmitButton pending={isSaving} disabled={!newSubject.trim()}>
-                Add
-              </AdminSubmitButton>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setAdding(false)}
+                  disabled={isSaving}
+                >
+                  Cancel
+                </Button>
+                <AdminSubmitButton pending={isSaving} disabled={!newSubject.trim()}>
+                  Add subject
+                </AdminSubmitButton>
+              </DialogFooter>
             </form>
-          </div>
-        </div>
-        <div className="divide-y divide-border">
-          {filteredItems.map((item) => (
-            <div
-              key={item.id}
-              className="flex flex-col gap-3 px-6 py-4 hover:bg-muted/30 transition-colors md:flex-row md:items-center md:justify-between"
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {editingItem && (
+        <Dialog open onOpenChange={(open) => !open && !isSaving && closeEdit()}>
+          <DialogContent className="sm:max-w-md">
+            <form
+              className="space-y-4"
+              aria-label={`Edit ${editingItem.subject}`}
+              onSubmit={(event) => {
+                event.preventDefault();
+                void handleRenameSubject(editingItem.id);
+              }}
             >
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  {editingSubjectId === item.id ? (
-                    <div className="grid gap-2 md:grid-cols-[minmax(0,18rem)_minmax(0,14rem)]">
-                      <Input
-                        value={editingSubjectValue}
-                        onChange={(event) => {
-                          const nextValue = event.target.value;
-                          setEditingSubjectValue(nextValue);
-                          if (!isEditingKeyDirty) {
-                            setEditingSubjectKeyValue(normalizeSubjectKey(nextValue));
-                          }
-                        }}
-                        className="h-8 w-full"
-                        disabled={isSaving}
-                        aria-label="Subject name"
-                        placeholder="Subject name"
-                      />
-                      <Input
-                        value={editingSubjectKeyValue}
-                        onChange={(event) => {
-                          setEditingSubjectKeyValue(event.target.value);
-                          setIsEditingKeyDirty(true);
-                        }}
-                        className="h-8 w-full font-mono"
-                        disabled={isSaving}
-                        aria-label="Machine name"
-                        placeholder="machine-name"
-                      />
-                    </div>
-                  ) : (
-                    <>
-                      <p className="text-sm font-medium">{item.subject}</p>
-                      <code className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
-                        {item.subjectKey}
-                      </code>
-                    </>
-                  )}
-                  <Badge variant={item.isActive ? 'secondary' : 'outline'}>
-                    {item.isActive ? 'Active' : 'Hidden'}
-                  </Badge>
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {formatUsageLabel(item)}
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {editingSubjectId === item.id ? (
-                  <>
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={
-                        isSaving ||
-                        !editingSubjectValue.trim() ||
-                        !normalizeSubjectKey(editingSubjectKeyValue)
-                      }
-                      onClick={() => void handleRenameSubject(item.id)}
-                    >
-                      Save
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      disabled={isSaving}
-                      onClick={() => {
-                        setEditingSubjectId(null);
-                        setEditingSubjectValue('');
-                        setEditingSubjectKeyValue('');
-                        setIsEditingKeyDirty(false);
-                      }}
-                    >
-                      Cancel
-                    </Button>
-                  </>
-                ) : (
-                  <AdminRowActions
-                    name={item.subject}
-                    editTitle="Edit subject"
-                    disabled={isSaving}
-                    onEdit={() => {
-                      setEditingSubjectId(item.id);
-                      setEditingSubjectValue(item.subject);
-                      setEditingSubjectKeyValue(item.subjectKey);
-                      setIsEditingKeyDirty(false);
-                    }}
-                  >
-                    <DropdownMenuItem
-                      onSelect={() => void toggleSubject(item.id, !item.isActive)}
-                    >
-                      {item.isActive ? (
-                        <EyeOff className="size-4" />
-                      ) : (
-                        <Eye className="size-4" />
-                      )}
-                      {item.isActive ? 'Hide' : 'Restore'}
-                    </DropdownMenuItem>
-                  </AdminRowActions>
-                )}
-              </div>
-            </div>
-          ))}
-          {!filteredItems.length ? (
-            <div className="px-6 py-4">
-              <p className="text-sm text-muted-foreground">
-                No subjects match the filter.
-              </p>
-            </div>
-          ) : null}
-        </div>
-      </div>
-    </div>
+              <DialogHeader>
+                <DialogTitle>Edit {editingItem.subject}</DialogTitle>
+                <DialogDescription>
+                  {formatUsageLabel(editingItem)}. Renaming updates every place that uses
+                  it.
+                </DialogDescription>
+              </DialogHeader>
+              <AdminField id="edit-subject-name" label="Subject name" required>
+                <Input
+                  id="edit-subject-name"
+                  value={editingSubjectValue}
+                  required
+                  onChange={(event) => {
+                    const nextValue = event.target.value;
+                    setEditingSubjectValue(nextValue);
+                    if (!isEditingKeyDirty) {
+                      setEditingSubjectKeyValue(normalizeSubjectKey(nextValue));
+                    }
+                  }}
+                  disabled={isSaving}
+                />
+              </AdminField>
+              <AdminField
+                id="edit-subject-key"
+                label="Machine name"
+                description="Used in links and imports. Lowercase, with dashes."
+              >
+                <Input
+                  id="edit-subject-key"
+                  value={editingSubjectKeyValue}
+                  className="font-mono"
+                  onChange={(event) => {
+                    setEditingSubjectKeyValue(event.target.value);
+                    setIsEditingKeyDirty(true);
+                  }}
+                  disabled={isSaving}
+                />
+              </AdminField>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={closeEdit}
+                  disabled={isSaving}
+                >
+                  Cancel
+                </Button>
+                <AdminSubmitButton
+                  pending={isSaving}
+                  disabled={
+                    !editingSubjectValue.trim() ||
+                    !normalizeSubjectKey(editingSubjectKeyValue)
+                  }
+                >
+                  Save subject
+                </AdminSubmitButton>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      )}
+    </>
   );
 }

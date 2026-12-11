@@ -40,7 +40,7 @@ describe('organization general settings page', () => {
     >);
   });
 
-  it('renders the AI provider settings for admins', async () => {
+  it('renders the organization details for admins', async () => {
     vi.mocked(requireAdminOrgContext).mockResolvedValue({
       ok: true,
       actorProfileId: 'admin-1',

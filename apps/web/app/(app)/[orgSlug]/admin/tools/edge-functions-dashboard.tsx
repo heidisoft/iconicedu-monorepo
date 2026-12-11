@@ -7,6 +7,10 @@ import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client'
 
 import { Badge, Button, Input, Loader2, toast } from '@iconicedu/ui-web';
 import { AdminField } from '@iconicedu/web/components/admin/admin-form';
+import {
+  AdminEditorCard,
+  AdminEditorPanel,
+} from '@iconicedu/web/components/admin/admin-editor-tabs';
 
 type RunStatus = 'idle' | 'running' | 'success' | 'error';
 
@@ -146,87 +150,84 @@ function FunctionCard({ orgId, config }: FunctionCardProps) {
   const isRunning = result.status === 'running';
 
   return (
-    <div className="rounded-xl border bg-card overflow-hidden">
-      <div className="flex items-center justify-between px-6 py-4 border-b bg-muted/30">
-        <h2 className="text-sm font-semibold">{config.title}</h2>
-        <Badge variant={badge.variant}>{badge.label}</Badge>
-      </div>
-      <div className="px-6 py-4 flex flex-col gap-4">
-        <p className="text-sm text-muted-foreground">{config.description}</p>
-
-        {config.hasDispatchParams && (
-          <div className="flex flex-wrap gap-3">
-            <AdminField id={`${config.kind}-limit`} label="Limit">
-              <Input
-                id={`${config.kind}-limit`}
-                type="number"
-                placeholder="default"
-                value={limit}
-                onChange={(e) => setLimit(e.target.value)}
-                className="w-28"
-                min={1}
-                max={200}
-                disabled={isRunning}
-              />
-            </AdminField>
-            {config.hasLeaseParams && (
-              <>
-                <AdminField id={`${config.kind}-lease-seconds`} label="Lease seconds">
-                  <Input
-                    id={`${config.kind}-lease-seconds`}
-                    type="number"
-                    placeholder="default"
-                    value={leaseSeconds}
-                    onChange={(e) => setLeaseSeconds(e.target.value)}
-                    className="w-32"
-                    min={30}
-                    max={600}
-                    disabled={isRunning}
-                  />
-                </AdminField>
-                <AdminField id={`${config.kind}-lease-owner`} label="Lease owner">
-                  <Input
-                    id={`${config.kind}-lease-owner`}
-                    type="text"
-                    placeholder="supabase-edge-cron"
-                    value={leaseOwner}
-                    onChange={(e) => setLeaseOwner(e.target.value)}
-                    className="w-52"
-                    disabled={isRunning}
-                  />
-                </AdminField>
-              </>
-            )}
-          </div>
-        )}
-
-        <div className="flex items-center gap-3">
-          <Button
-            size="sm"
-            variant={config.destructive ? 'destructive' : 'default'}
-            onClick={handleRun}
-            disabled={isRunning}
-          >
-            {isRunning && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}
-            {config.destructive ? 'Reset & reconcile' : 'Run now'}
-          </Button>
-          {result.ranAt && (
-            <span className="text-muted-foreground text-xs">
-              Last run {new Date(result.ranAt).toLocaleTimeString()}
-              {result.httpStatus != null ? ` · HTTP ${result.httpStatus}` : ''}
-            </span>
+    <AdminEditorCard
+      title={config.title}
+      description={config.description}
+      actions={<Badge variant={badge.variant}>{badge.label}</Badge>}
+      bodyClassName="flex flex-col gap-4"
+    >
+      {config.hasDispatchParams && (
+        <div className="flex flex-wrap gap-3">
+          <AdminField id={`${config.kind}-limit`} label="Limit">
+            <Input
+              id={`${config.kind}-limit`}
+              type="number"
+              placeholder="default"
+              value={limit}
+              onChange={(e) => setLimit(e.target.value)}
+              className="w-28"
+              min={1}
+              max={200}
+              disabled={isRunning}
+            />
+          </AdminField>
+          {config.hasLeaseParams && (
+            <>
+              <AdminField id={`${config.kind}-lease-seconds`} label="Lease seconds">
+                <Input
+                  id={`${config.kind}-lease-seconds`}
+                  type="number"
+                  placeholder="default"
+                  value={leaseSeconds}
+                  onChange={(e) => setLeaseSeconds(e.target.value)}
+                  className="w-32"
+                  min={30}
+                  max={600}
+                  disabled={isRunning}
+                />
+              </AdminField>
+              <AdminField id={`${config.kind}-lease-owner`} label="Lease owner">
+                <Input
+                  id={`${config.kind}-lease-owner`}
+                  type="text"
+                  placeholder="supabase-edge-cron"
+                  value={leaseOwner}
+                  onChange={(e) => setLeaseOwner(e.target.value)}
+                  className="w-52"
+                  disabled={isRunning}
+                />
+              </AdminField>
+            </>
           )}
         </div>
+      )}
 
-        {result.data != null && (
-          <pre className="bg-muted text-muted-foreground max-h-48 overflow-auto rounded-md p-3 text-xs">
-            {typeof result.data === 'string'
-              ? result.data
-              : JSON.stringify(result.data, null, 2)}
-          </pre>
+      <div className="flex items-center gap-3">
+        <Button
+          size="sm"
+          variant={config.destructive ? 'destructive' : 'default'}
+          onClick={handleRun}
+          disabled={isRunning}
+        >
+          {isRunning && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}
+          {config.destructive ? 'Reset & reconcile' : 'Run now'}
+        </Button>
+        {result.ranAt && (
+          <span className="text-muted-foreground text-xs">
+            Last run {new Date(result.ranAt).toLocaleTimeString()}
+            {result.httpStatus != null ? ` · HTTP ${result.httpStatus}` : ''}
+          </span>
         )}
       </div>
-    </div>
+
+      {result.data != null && (
+        <pre className="bg-muted text-muted-foreground max-h-48 overflow-auto rounded-md p-3 text-xs">
+          {typeof result.data === 'string'
+            ? result.data
+            : JSON.stringify(result.data, null, 2)}
+        </pre>
+      )}
+    </AdminEditorCard>
   );
 }
 
@@ -236,17 +237,15 @@ type EdgeFunctionsDashboardProps = {
 
 export function EdgeFunctionsDashboard({ orgId }: EdgeFunctionsDashboardProps) {
   return (
-    <div className="flex flex-col gap-4">
-      <p className="text-muted-foreground text-sm">
-        Run background jobs for this organization. Completion checks and push
-        notifications run independently of pre-class reminders. These actions process due
-        jobs; they do not change the cron schedule.
-      </p>
-      <div className="grid gap-4 sm:grid-cols-2">
+    <AdminEditorPanel
+      title="Background jobs"
+      description="Run due jobs for this organization now. Completion checks and push notifications run independently of pre-class reminders. Running a job doesn’t change its schedule."
+    >
+      <div className="grid gap-4 lg:grid-cols-2">
         {FUNCTIONS.map((config) => (
           <FunctionCard key={config.kind} orgId={orgId} config={config} />
         ))}
       </div>
-    </div>
+    </AdminEditorPanel>
   );
 }

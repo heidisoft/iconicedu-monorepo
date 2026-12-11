@@ -16,6 +16,7 @@ export const PROFILE_SELECT = [
   ...PROFILE_AVATAR_FIELDS,
   'timezone',
   'locale',
+  'preferred_currency',
   'languages_spoken',
   'status',
   'country_code',

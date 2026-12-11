@@ -56,6 +56,8 @@ export interface UserProfileBlockVM {
 export interface UserPrefsVM {
   timezone?: string | null;
   locale?: string | null;
+  /** Display-only currency for "≈" estimates beside billing amounts (ISO 4217). */
+  preferredCurrency?: string | null;
   languagesSpoken?: string[] | null;
   notificationDefaults?: NotificationDefaultsVM | null;
   notificationScopedDefaults?: NotificationScopedPreferenceVM[] | null;

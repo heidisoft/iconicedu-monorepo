@@ -28,16 +28,14 @@ import {
   DropdownMenuSeparator,
 } from '@iconicedu/ui-web';
 import { AdminRowActions } from '@iconicedu/web/components/admin/admin-row-actions';
-import {
-  ParticipantStack,
-  summarizeNames,
-} from '@iconicedu/web/components/admin/admin-row-identity';
+import { summarizeNames } from '@iconicedu/web/components/admin/admin-row-identity';
 import { ThemedIconBadge } from '@iconicedu/ui-web/components/shared/themed-icon';
 import { getLearningSpaceIcon } from '@iconicedu/ui-web/lib/icons';
 import { cn } from '@iconicedu/ui-web/lib/utils';
 import {
-  ADMIN_TABLE_HEAD_CLASS,
+  ADMIN_TABLE_CLASS,
   ADMIN_TABLE_HEADER_CLASS,
+  ADMIN_TABLE_HEAD_CLASS,
   ADMIN_TABLE_ROW_CLASS,
 } from '@iconicedu/web/components/admin/admin-table';
 
@@ -271,7 +269,7 @@ export function LearningSpacesTable({
 
   return (
     <>
-      <Table aria-label="Classrooms">
+      <Table className={ADMIN_TABLE_CLASS} aria-label="Classrooms">
         <TableHeader className={ADMIN_TABLE_HEADER_CLASS}>
           <TableRow>
             <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pl-6')}>
@@ -279,9 +277,6 @@ export function LearningSpacesTable({
             </TableHead>
             <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'hidden md:table-cell')}>
               Schedule
-            </TableHead>
-            <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'hidden sm:table-cell')}>
-              Members
             </TableHead>
             <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pr-6 text-right')}>
               <span className="sr-only">Actions</span>
@@ -330,9 +325,6 @@ export function LearningSpacesTable({
                 </TableCell>
                 <TableCell className="hidden py-3 md:table-cell">
                   <ScheduleList row={row} />
-                </TableCell>
-                <TableCell className="hidden py-3 sm:table-cell">
-                  <ParticipantStack participants={row.participantDetails} />
                 </TableCell>
                 <TableCell className="py-3 pr-6">
                   <AdminRowActions

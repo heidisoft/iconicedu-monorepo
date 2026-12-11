@@ -361,6 +361,10 @@ Billing staff can compare a booking's completion records with the calculated bil
 
 For a batch comparison, use `GET /billing/:orgId/lesson-outcomes/shadow-sweep` with the schedule and learner IDs. Each call previews up to 20 past completion candidates. Pass the returned `nextAfter` as `after` for the next page. A null preview means the candidate did not match an eligible quoted occurrence. This manual sweep makes no billing writes.
 
+## Staff Form Lookups
+
+`GET /billing/:orgId/lookups` (billing permission) returns the names behind the IDs staff forms need: families with their guardians (by account id) and learners (by child profile id), active subjects, tutors (educator profile id), classrooms (learning spaces) and enrollments that are not withdrawn ("Classroom · Learner · Subject · since date", with their family). Booking for a family, classroom activation, enrollment tools, lesson and classroom changes, legacy payments, discounts and the audit filter use it, so staff pick by name. A guardian picker narrows to the family already chosen.
+
 ## Staff Billing Audit
 
 Open **Admin → Settings → Payments → Audit log** and select **Search audit log** to browse events. Expand an event to see its actor, reason, and before-and-after values.
@@ -478,6 +482,20 @@ Each notice carries `documentIds`, and the action link is `/<org>/billing?family
 - A guardian confirming a pay-after booking while the family has something past due gets `409 past_due_needs_approval`, and a `pay_after_approval_requested` audit event is written once per hold. `POST /booking/:orgId/admin/holds/:holdId/approve-past-due { note }` records `pay_after_past_due_approved` for the family, which lets it book pay-after for 7 days. It confirms the booking at once if the time is still held. Otherwise the family gets `billing.booking.past_due_approved` and the hold page offers another time for the same learner and subject within the 7 days. `POST /booking/:orgId/admin/holds/:holdId/decline-past-due { note }` records `pay_after_past_due_declined`, releases the hold if it is still held, and sends `billing.booking.past_due_declined`, which links to Billing. A declined request cannot be approved later, and an approved one cannot be declined. Staff do both in **Admin > Billing operations > Past due**, where a pause also asks for the date lessons resume.
 
 Remaining: mobile Billing does not show the statement view yet. Approval requests expire from the list after 14 days. A self-service hold keeps its own expiry (`expires_at` is immutable), so it usually lapses before staff approve. The approval notice is how the family books again.
+
+## Currency Estimates And Adaptive Pricing
+
+Each organization bills in one currency: the `currency` in its billing settings. Every price, charge, credit, bill, refund and tutor payout is in that currency. Option A in [the multi-currency discovery](../../plan/discovery-multi-currency-1.md) explains why.
+
+**Estimates (display only).** When billing (`enable-tutoring-booking`) or teaching is on for the person, **Settings → Preferences → Currency** lets them pick a preferred currency (`profiles.preferred_currency`, saved through `PUT /profiles/:id/preferred-currency`, which accepts an ISO 4217 code or `null`). Amounts then show a muted "≈ AUD 68.23" beside them on the booking hold, Billing, Earnings and Rates screens, with a footnote giving the rate date and the source.
+
+- Admins and staff with the users permission can set or clear it for someone in **Admin → Users → (user) → Preferences → Currency** (`PUT /admin/users/:orgId/accounts/:accountId/settings`, which also saves the account's notification channels from the Account tab).
+- Rates come from ExchangeRate-API's open endpoint (`https://open.er-api.com/v6/latest/{BASE}`), which needs no key and updates daily. Its terms require the "Rates By Exchange Rate API" link, which the footnote shows.
+- `GET /fx/rates/:base` (signed-in callers) reads `public.fx_rates`, one row per base currency, which only the API's database role can reach. The API refetches when the cached rates are over 12 hours old. If the fetch fails it keeps serving the cached rates, and it returns `null` once they are over 4 days old, so the page shows no estimate rather than a stale one.
+- **Manual rates.** Billing staff set rates by hand in **Admin → Settings → Payments → Billing settings → Manual exchange rates** (`org_fx_rates`, through `GET`, `PUT` and `DELETE /fx/orgs/:orgId/manual-rates[/:quote]`, all needing billing permission). A rate is quoted against the organization's current billing currency, as units per one unit of it. The app sends `orgId` with `GET /fx/rates/:base` (the API checks the caller belongs to the organization). If the feed is unavailable, the manual rates are used for every currency. If the feed is working, they fill in only for currencies the feed doesn't quote, because the feed wins where both have a rate. An estimate from a manual rate says "a rate your organization set on <date>" and shows no feed credit. The card shows whether the feed is answering and the feed's rate beside each manual one, so staff can see drift.
+- Estimates are never stored on a charge, bill or payout, and receipts, PDFs and emails stay in the billing currency.
+
+**Adaptive Pricing (optional).** The billing setting **Let families pay in their local currency at Stripe checkout** (`org_billing_settings.adaptive_pricing`, effective-dated like the other settings) turns on [Stripe Adaptive Pricing](https://docs.stripe.com/payments/checkout/adaptive-pricing) for booking and family-payment Checkout sessions. Stripe shows the family a local-currency price and settles to the organization in the billing currency. The family pays Stripe's conversion fee. The session's `currency` and `amount_total`, and so webhooks, the ledger and refunds, stay in the billing currency. The family's local amount is only in the session's `presentment_details`. It does not apply to card setup or off-session autopay charges.
 
 ## Pilot Metrics
 

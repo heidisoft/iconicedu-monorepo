@@ -3,13 +3,7 @@
 import * as React from 'react';
 import type { AiProviderId, OrgAiSettingsVM } from '@iconicedu/shared-types';
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
   Input,
-  Loader2,
   Select,
   SelectContent,
   SelectItem,
@@ -24,6 +18,12 @@ import {
   AdminSubmitButton,
   AdminSwitchField,
 } from '@iconicedu/web/components/admin/admin-form';
+import {
+  ADMIN_EDITOR_FIELD_GRID,
+  AdminEditorCard,
+  AdminEditorPanel,
+} from '@iconicedu/web/components/admin/admin-editor-tabs';
+import { AdminFieldsCardSkeleton } from '@iconicedu/web/components/admin/admin-skeletons';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 
@@ -102,34 +102,27 @@ export function AiSettingsSection({ orgId }: AiSettingsSectionProps) {
 
   if (isLoading) {
     return (
-      <Card>
-        <CardContent className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" />
-          Loading AI settings...
-        </CardContent>
-      </Card>
+      <div role="status" aria-busy="true">
+        <span className="sr-only">Loading AI settings…</span>
+        <AdminFieldsCardSkeleton fields={4} />
+      </div>
     );
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>AI-assisted messaging</CardTitle>
-        <CardDescription>
-          Bring your own provider key to power draft refinement and suggested replies for
-          this organization. Each org is billed on its own key — nothing is shared across
-          organizations.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form
-          className="flex flex-col gap-6"
-          aria-label="AI settings"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void handleSave();
-          }}
-        >
+    <AdminEditorPanel
+      title="AI-assisted messaging"
+      description="Bring your own provider key to power draft refinement and suggested replies. Each organization is billed on its own key; nothing is shared across organizations."
+    >
+      <form
+        className="flex flex-col gap-4"
+        aria-label="AI settings"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void handleSave();
+        }}
+      >
+        <AdminEditorCard title="Features">
           <AdminSwitchField
             id="ai-messaging-enabled"
             label="Enable AI message features"
@@ -142,41 +135,46 @@ export function AiSettingsSection({ orgId }: AiSettingsSectionProps) {
               onCheckedChange={setMessagingFeaturesEnabled}
             />
           </AdminSwitchField>
+        </AdminEditorCard>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <AdminField id="ai-provider" label="Provider">
-              <Select
-                value={provider}
-                onValueChange={(value) => setProvider(value as AiProviderId)}
-                disabled={isSaving}
-              >
-                <SelectTrigger id="ai-provider" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {(Object.keys(PROVIDER_LABELS) as AiProviderId[]).map((id) => (
-                    <SelectItem key={id} value={id}>
-                      {PROVIDER_LABELS[id]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </AdminField>
+        <AdminEditorCard
+          title="Provider"
+          description="Which AI provider and model to use, and the key to call it with."
+          bodyClassName={ADMIN_EDITOR_FIELD_GRID}
+        >
+          <AdminField id="ai-provider" label="Provider">
+            <Select
+              value={provider}
+              onValueChange={(value) => setProvider(value as AiProviderId)}
+              disabled={isSaving}
+            >
+              <SelectTrigger id="ai-provider" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {(Object.keys(PROVIDER_LABELS) as AiProviderId[]).map((id) => (
+                  <SelectItem key={id} value={id}>
+                    {PROVIDER_LABELS[id]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </AdminField>
 
-            <AdminField id="ai-model" label="Model">
-              <Input
-                id="ai-model"
-                value={model}
-                onChange={(event) => setModel(event.target.value)}
-                placeholder={PROVIDER_MODEL_PLACEHOLDERS[provider]}
-                disabled={isSaving}
-              />
-            </AdminField>
-          </div>
+          <AdminField id="ai-model" label="Model">
+            <Input
+              id="ai-model"
+              value={model}
+              onChange={(event) => setModel(event.target.value)}
+              placeholder={PROVIDER_MODEL_PLACEHOLDERS[provider]}
+              disabled={isSaving}
+            />
+          </AdminField>
 
           <AdminField
             id="ai-api-key"
             label="API key"
+            className="sm:col-span-2"
             description={
               <>
                 {providerChanged
@@ -201,12 +199,12 @@ export function AiSettingsSection({ orgId }: AiSettingsSectionProps) {
               disabled={isSaving}
             />
           </AdminField>
+        </AdminEditorCard>
 
-          <AdminFormActions>
-            <AdminSubmitButton pending={isSaving}>Save AI settings</AdminSubmitButton>
-          </AdminFormActions>
-        </form>
-      </CardContent>
-    </Card>
+        <AdminFormActions>
+          <AdminSubmitButton pending={isSaving}>Save AI settings</AdminSubmitButton>
+        </AdminFormActions>
+      </form>
+    </AdminEditorPanel>
   );
 }

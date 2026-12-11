@@ -34,6 +34,8 @@ export * from './vm/tutor-pricing';
 export * from './vm/tutor-calendar';
 export * from './vm/tutoring-booking';
 export * from './vm/payment-providers';
+export * from './vm/fx-rates';
+export * from './vm/billing-lookups';
 export * from './vm/family-billing';
 export * from './vm/family-billing-notices';
 export * from './vm/billing-operations';
@@ -64,6 +66,7 @@ export * from './payloads/admin-tools';
 export * from './payloads/admin-user-profile';
 export * from './payloads/admin-channels';
 export * from './payloads/org-access';
+export * from './payloads/org-profile';
 
 export * from './vm/live-session-settings';
 export * from './vm/screen-annotation';

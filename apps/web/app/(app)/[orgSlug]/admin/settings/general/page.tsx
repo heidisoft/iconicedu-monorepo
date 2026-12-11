@@ -13,7 +13,7 @@ import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 
 export const metadata: Metadata = {
   title: 'Admin · Organization Settings',
-  description: 'Organization-wide settings, including AI-assisted messaging.',
+  description: 'The organization’s name, contact details and timezone.',
 };
 
 export default async function AdminGeneralSettingsPage({
@@ -41,7 +41,7 @@ export default async function AdminGeneralSettingsPage({
     >
       <AdminPageHeading
         title="Organization Settings"
-        description="Settings that apply across this organization."
+        description="Your organization’s name, how people reach it, and the timezone it works in."
       />
       <OrgGeneralSettingsDashboard orgId={org.id} />
     </AdminPageShell>

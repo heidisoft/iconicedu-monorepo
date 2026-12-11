@@ -97,6 +97,7 @@ describe('BookingCheckoutService', () => {
     },
     bookingHold: { findUniqueOrThrow: jest.fn() },
     orgPaymentProvider: { findUnique: jest.fn() },
+    orgBillingSetting: { findFirst: jest.fn().mockResolvedValue(null) },
     familyBillingAccount: { findUnique: jest.fn() },
     familyPaymentMethod: { findFirst: jest.fn() },
   };
