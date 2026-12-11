@@ -1,5 +1,5 @@
 import React from 'react';
-import { View } from 'react-native';
+import { BackHandler, Modal, View } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import {
@@ -136,15 +136,18 @@ describe('toOverlayRect', () => {
   });
 });
 
-describe('SpotlightOverlay on an edge-to-edge Android screen', () => {
-  // Pixel-class device from a production replay: 411x914dp screen, 846dp
-  // window (system bars excluded), 45dp status bar.
+describe('SpotlightOverlay positioning on any device', () => {
+  // A Pixel-class device from a production replay: a 411x914dp screen with a
+  // 45dp status bar. Android's measureInWindow reports y below the status bar,
+  // so a full-screen layer measures its own root at y = -statusBar.
   const SCREEN = { width: 411, height: 914 };
-  const STATUS_BAR = 45;
 
-  afterEach(() => jest.restoreAllMocks());
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  });
 
-  function layOutOverlay() {
+  function layOutOverlay(origin: { x: number; y: number }, size = SCREEN) {
     jest
       .spyOn(
         View.prototype as unknown as {
@@ -155,49 +158,124 @@ describe('SpotlightOverlay on an edge-to-edge Android screen', () => {
         'measureInWindow',
       )
       .mockImplementation((callback) =>
-        callback(0, -STATUS_BAR, SCREEN.width, SCREEN.height),
+        callback(origin.x, origin.y, size.width, size.height),
       );
     act(() => {
-      fireEvent(screen.getByTestId('spotlight-overlay-surface'), 'layout', {
-        nativeEvent: { layout: { x: 0, y: 0, ...SCREEN } },
+      fireEvent(screen.getByTestId('spotlight-overlay'), 'layout', {
+        nativeEvent: { layout: { x: 0, y: 0, ...size } },
       });
     });
   }
 
-  it('draws the hole over the target, not one status bar height above it', () => {
-    render(
+  function renderOverlay(target: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  }) {
+    return render(
       <SpotlightOverlay
         visible
-        // The Support button as measureInWindow reports it on that device.
-        target={{ x: 290, y: 152, width: 100, height: 36 }}
+        target={target}
         title="We're here to help"
         body="Tap Support."
         onPrimary={jest.fn()}
+        onSkip={jest.fn()}
       />,
     );
-    layOutOverlay();
+  }
+
+  it.each([
+    ['iOS or a device with no offset', 0],
+    ['a 24dp Android status bar', 24],
+    ['a 45dp Android status bar (replay device)', 45],
+    ['a tall 63dp cutout status bar', 63],
+  ])('frames the target exactly on %s', (_label, statusBar) => {
+    // The Support button sits 197dp from the top of the screen on every device;
+    // measureInWindow reports it relative to the same origin as the overlay.
+    renderOverlay({ x: 290, y: 197 - statusBar, width: 100, height: 36 });
+    layOutOverlay({ x: 0, y: -statusBar });
 
     const ring = screen.getByTestId('spotlight-overlay-ring');
-    expect(ring.props.y).toBe(152 + STATUS_BAR - 8);
     expect(ring.props.x).toBe(290 - 8);
+    expect(ring.props.y).toBe(197 - 8);
   });
 
-  it('covers the whole screen and frames a tab bar target without clipping it', () => {
-    render(
-      <SpotlightOverlay
-        visible
-        // The Account tab: its bottom sits below the 846dp window height.
-        target={{ x: 318, y: 800, width: 80, height: 60 }}
-        title="Your account"
-        body="Manage your profile."
-        onPrimary={jest.fn()}
-      />,
-    );
-    layOutOverlay();
+  it('covers its own layout size and frames a tab bar target without clipping it', () => {
+    renderOverlay({ x: 318, y: 845 - 45, width: 80, height: 60 });
+    layOutOverlay({ x: 0, y: -45 });
 
     const ring = screen.getByTestId('spotlight-overlay-ring');
-    expect(ring.props.y).toBe(800 + STATUS_BAR - 8);
+    expect(ring.props.y).toBe(845 - 8);
     expect(ring.props.height).toBe(60 + 16);
     expect(screen.getByTestId('spotlight-overlay-placement-above')).toBeTruthy();
   });
+
+  it('stays invisible until it has measured itself, so nothing flashes out of place', () => {
+    renderOverlay({ x: 290, y: 152, width: 100, height: 36 });
+    expect(StyleSheetFlatten(screen.getByTestId('spotlight-overlay')).opacity).toBe(0);
+  });
+
+  it('still appears if the self-measurement never arrives', () => {
+    jest.useFakeTimers();
+    renderOverlay({ x: 290, y: 152, width: 100, height: 36 });
+    act(() => {
+      jest.advanceTimersByTime(300);
+    });
+    expect(screen.getByTestId('spotlight-overlay-ring')).toBeTruthy();
+  });
+
+  it('skips the tour on the Android back button while visible', () => {
+    const listeners: Array<() => boolean> = [];
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => {
+      listeners.push(handler as () => boolean);
+      return { remove: jest.fn() };
+    });
+    const onSkip = jest.fn();
+    render(
+      <SpotlightOverlay
+        visible
+        target={null}
+        title="Welcome"
+        body="Hi."
+        onPrimary={jest.fn()}
+        onSkip={onSkip}
+      />,
+    );
+
+    expect(listeners).toHaveLength(1);
+    expect(listeners[0]!()).toBe(true);
+    expect(onSkip).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws in the app window, not a Modal (a separate window on Android)', () => {
+    // A Modal's coordinates don't match measureInWindow on Android, which put
+    // every highlight a status bar's height too high on real devices.
+    renderOverlay({ x: 290, y: 152, width: 100, height: 36 });
+    expect(screen.UNSAFE_queryByType(Modal)).toBeNull();
+  });
+
+  it('renders nothing while not visible', () => {
+    render(
+      <SpotlightOverlay
+        visible={false}
+        target={null}
+        title="Hidden"
+        body="Hidden."
+        onPrimary={jest.fn()}
+      />,
+    );
+    expect(screen.queryByTestId('spotlight-overlay')).toBeNull();
+    expect(screen.queryByText('Hidden')).toBeNull();
+  });
 });
+
+function StyleSheetFlatten(node: { props: { style?: unknown } }): { opacity?: unknown } {
+  const { StyleSheet } = require('react-native') as typeof import('react-native');
+  const flat = StyleSheet.flatten(node.props.style as never) as { opacity?: unknown };
+  const opacity = flat?.opacity as { __getValue?: () => number } | number | undefined;
+  return {
+    opacity:
+      typeof opacity === 'object' && opacity?.__getValue ? opacity.__getValue() : opacity,
+  };
+}
