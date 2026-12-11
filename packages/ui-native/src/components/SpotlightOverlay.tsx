@@ -1,6 +1,7 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Modal,
+  Animated,
+  BackHandler,
   Pressable,
   StyleSheet,
   Text,
@@ -51,11 +52,9 @@ const SIDE_MARGIN = 16;
  * Moves a target measured with `measureInWindow` into the overlay's own
  * coordinates, given where the overlay's root measured with the same call.
  *
- * The two don't share an origin on Android: `measureInWindow` reports y below
- * the status bar, while the edge-to-edge modal draws from the top of the
- * screen, so its root measures at y = -statusBarHeight. Subtracting the
- * overlay's origin cancels whatever offset the platform applies to both. On
- * iOS the origin is 0 and the target is unchanged.
+ * Both are measured in the same native window by the same API, so any offset
+ * the platform applies (Android reports y below the status bar, whatever its
+ * height on that device) is applied to both and cancels out here.
  */
 export function toOverlayRect(
   target: SpotlightRect | null,
@@ -135,9 +134,19 @@ export type SpotlightOverlayProps = {
   testID?: string;
 };
 
+/** How long to wait for the overlay's first self-measurement before showing anyway. */
+const MEASURE_FALLBACK_MS = 250;
+
 /**
  * Dims the screen except for one element and explains it in a card. The overlay
  * captures every touch so the tour can't be left half-way by tapping through.
+ *
+ * Render it last inside a full-screen container that also holds the screens it
+ * describes. It is a plain absolutely positioned layer, not a `Modal`: a modal
+ * is a separate native window on Android, whose coordinates don't match what
+ * `measureInWindow` reports for the app's views, which put every highlight a
+ * status bar's height too high. In the same window the overlay can measure
+ * itself and convert targets exactly on any device.
  */
 export function SpotlightOverlay({
   visible,
@@ -164,7 +173,8 @@ export function SpotlightOverlay({
   // overlay's own root once it has laid out; the window is only a first guess.
   const rootRef = useRef<View>(null);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
-  const [origin, setOrigin] = useState({ x: 0, y: 0 });
+  const [origin, setOrigin] = useState<{ x: number; y: number } | null>(null);
+  const [fallbackElapsed, setFallbackElapsed] = useState(false);
   const onRootLayout = useCallback((event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
     setSize((previous) =>
@@ -174,13 +184,55 @@ export function SpotlightOverlay({
     );
     rootRef.current?.measureInWindow((x, y) => {
       setOrigin((previous) =>
-        previous.x === x && previous.y === y ? previous : { x, y },
+        previous && previous.x === x && previous.y === y ? previous : { x, y },
       );
     });
   }, []);
+
+  // Stay invisible until the overlay knows where it is, so a highlight never
+  // flashes in the wrong place. Show anyway after a moment rather than risk a
+  // tour that can't be seen or dismissed.
+  useEffect(() => {
+    if (!visible || origin) return;
+    const timer = setTimeout(() => setFallbackElapsed(true), MEASURE_FALLBACK_MS);
+    return () => clearTimeout(timer);
+  }, [origin, visible]);
+  const positioned = Boolean(origin) || fallbackElapsed;
+
+  const opacity = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!visible || !positioned) {
+      opacity.setValue(0);
+      return;
+    }
+    Animated.timing(opacity, {
+      toValue: 1,
+      duration: 180,
+      useNativeDriver: true,
+    }).start();
+  }, [opacity, positioned, visible]);
+
+  // The Android back button skips the tour (or finishes it on the last step),
+  // as the modal's onRequestClose used to.
+  const onBackPress = onSkip ?? onPrimary;
+  const onBackPressRef = useRef(onBackPress);
+  onBackPressRef.current = onBackPress;
+  useEffect(() => {
+    if (!visible) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      onBackPressRef.current();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [visible]);
+
   const window = size ?? windowSize;
   const colors = { ...DEFAULT_COLORS, ...colorOverrides };
-  const hole = computeSpotlightHole(toOverlayRect(target, origin), padding, window);
+  const hole = computeSpotlightHole(
+    toOverlayRect(target, origin ?? { x: 0, y: 0 }),
+    padding,
+    window,
+  );
   const placement = computeSpotlightPlacement({
     hole,
     windowHeight: window.height,
@@ -196,23 +248,19 @@ export function SpotlightOverlay({
         ? { bottom: placement.bottom }
         : { top: 0, bottom: 0, justifyContent: 'center' };
 
+  if (!visible) return null;
+
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      statusBarTranslucent
-      navigationBarTranslucent
-      onRequestClose={onSkip ?? onPrimary}
+    <Animated.View
+      ref={rootRef}
+      style={[StyleSheet.absoluteFill, styles.layer, { opacity }]}
+      onLayout={onRootLayout}
+      collapsable={false}
+      // Catch every touch so the screen underneath can't be used mid-tour.
+      onStartShouldSetResponder={() => true}
       testID={testID}
     >
-      <View
-        ref={rootRef}
-        style={StyleSheet.absoluteFill}
-        onLayout={onRootLayout}
-        collapsable={false}
-        testID={`${testID}-surface`}
-      >
+      <View style={StyleSheet.absoluteFill} testID={`${testID}-surface`}>
         <Svg
           width={window.width}
           height={window.height}
@@ -329,11 +377,13 @@ export function SpotlightOverlay({
           </View>
         </View>
       </View>
-    </Modal>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
+  // Above the screens and their native headers and tab bar on both platforms.
+  layer: { zIndex: 1000, elevation: 1000 },
   cardLane: {
     position: 'absolute',
     left: SIDE_MARGIN,
