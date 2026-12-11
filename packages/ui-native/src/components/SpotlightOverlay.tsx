@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -6,6 +6,7 @@ import {
   Text,
   View,
   useWindowDimensions,
+  type LayoutChangeEvent,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
@@ -45,6 +46,24 @@ const DEFAULT_COLORS: SpotlightColors = {
 
 const CARD_MAX_WIDTH = 420;
 const SIDE_MARGIN = 16;
+
+/**
+ * Moves a target measured with `measureInWindow` into the overlay's own
+ * coordinates, given where the overlay's root measured with the same call.
+ *
+ * The two don't share an origin on Android: `measureInWindow` reports y below
+ * the status bar, while the edge-to-edge modal draws from the top of the
+ * screen, so its root measures at y = -statusBarHeight. Subtracting the
+ * overlay's origin cancels whatever offset the platform applies to both. On
+ * iOS the origin is 0 and the target is unchanged.
+ */
+export function toOverlayRect(
+  target: SpotlightRect | null,
+  origin: { x: number; y: number },
+): SpotlightRect | null {
+  if (!target) return null;
+  return { ...target, x: target.x - origin.x, y: target.y - origin.y };
+}
 
 /**
  * Expands the target by `padding` and keeps the hole inside the window so a
@@ -91,7 +110,10 @@ export function computeSpotlightPlacement(input: {
 
 export type SpotlightOverlayProps = {
   visible: boolean;
-  /** The element to highlight, in window coordinates. `null` shows a centred card. */
+  /**
+   * The element to highlight, as `measureInWindow` reports it. The overlay
+   * converts it to its own coordinates. `null` shows a centred card.
+   */
   target: SpotlightRect | null;
   title: string;
   body: string;
@@ -136,9 +158,29 @@ export function SpotlightOverlay({
   cardStyle,
   testID = 'spotlight-overlay',
 }: SpotlightOverlayProps) {
-  const window = useWindowDimensions();
+  const windowSize = useWindowDimensions();
+  // The modal is edge-to-edge, so it is larger than the window on Android
+  // (which excludes the system bars). Size and position everything from the
+  // overlay's own root once it has laid out; the window is only a first guess.
+  const rootRef = useRef<View>(null);
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  const [origin, setOrigin] = useState({ x: 0, y: 0 });
+  const onRootLayout = useCallback((event: LayoutChangeEvent) => {
+    const { width, height } = event.nativeEvent.layout;
+    setSize((previous) =>
+      previous && previous.width === width && previous.height === height
+        ? previous
+        : { width, height },
+    );
+    rootRef.current?.measureInWindow((x, y) => {
+      setOrigin((previous) =>
+        previous.x === x && previous.y === y ? previous : { x, y },
+      );
+    });
+  }, []);
+  const window = size ?? windowSize;
   const colors = { ...DEFAULT_COLORS, ...colorOverrides };
-  const hole = computeSpotlightHole(target, padding, window);
+  const hole = computeSpotlightHole(toOverlayRect(target, origin), padding, window);
   const placement = computeSpotlightPlacement({
     hole,
     windowHeight: window.height,
@@ -164,7 +206,13 @@ export function SpotlightOverlay({
       onRequestClose={onSkip ?? onPrimary}
       testID={testID}
     >
-      <View style={StyleSheet.absoluteFill}>
+      <View
+        ref={rootRef}
+        style={StyleSheet.absoluteFill}
+        onLayout={onRootLayout}
+        collapsable={false}
+        testID={`${testID}-surface`}
+      >
         <Svg
           width={window.width}
           height={window.height}

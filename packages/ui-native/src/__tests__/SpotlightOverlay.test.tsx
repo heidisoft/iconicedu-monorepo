@@ -1,10 +1,12 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { View } from 'react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import {
   SpotlightOverlay,
   computeSpotlightHole,
   computeSpotlightPlacement,
+  toOverlayRect,
 } from '../components/SpotlightOverlay';
 
 const WINDOW = { width: 400, height: 800 };
@@ -115,5 +117,87 @@ describe('SpotlightOverlay', () => {
     expect(screen.queryByText('Back')).toBeNull();
     expect(screen.queryByText('Skip tour')).toBeNull();
     expect(screen.getByText('Done')).toBeTruthy();
+  });
+});
+
+describe('toOverlayRect', () => {
+  it('moves a target below the status bar into the edge-to-edge overlay', () => {
+    // Android: measureInWindow reports y below a 45dp status bar, and the
+    // full-screen modal's own root measures at y = -45.
+    expect(
+      toOverlayRect({ x: 290, y: 152, width: 100, height: 36 }, { x: 0, y: -45 }),
+    ).toEqual({ x: 290, y: 197, width: 100, height: 36 });
+  });
+
+  it('leaves the target alone when the overlay starts at the window origin (iOS)', () => {
+    const target = { x: 20, y: 700, width: 60, height: 50 };
+    expect(toOverlayRect(target, { x: 0, y: 0 })).toEqual(target);
+    expect(toOverlayRect(null, { x: 0, y: -45 })).toBeNull();
+  });
+});
+
+describe('SpotlightOverlay on an edge-to-edge Android screen', () => {
+  // Pixel-class device from a production replay: 411x914dp screen, 846dp
+  // window (system bars excluded), 45dp status bar.
+  const SCREEN = { width: 411, height: 914 };
+  const STATUS_BAR = 45;
+
+  afterEach(() => jest.restoreAllMocks());
+
+  function layOutOverlay() {
+    jest
+      .spyOn(
+        View.prototype as unknown as {
+          measureInWindow: (
+            cb: (x: number, y: number, w: number, h: number) => void,
+          ) => void;
+        },
+        'measureInWindow',
+      )
+      .mockImplementation((callback) =>
+        callback(0, -STATUS_BAR, SCREEN.width, SCREEN.height),
+      );
+    act(() => {
+      fireEvent(screen.getByTestId('spotlight-overlay-surface'), 'layout', {
+        nativeEvent: { layout: { x: 0, y: 0, ...SCREEN } },
+      });
+    });
+  }
+
+  it('draws the hole over the target, not one status bar height above it', () => {
+    render(
+      <SpotlightOverlay
+        visible
+        // The Support button as measureInWindow reports it on that device.
+        target={{ x: 290, y: 152, width: 100, height: 36 }}
+        title="We're here to help"
+        body="Tap Support."
+        onPrimary={jest.fn()}
+      />,
+    );
+    layOutOverlay();
+
+    const ring = screen.getByTestId('spotlight-overlay-ring');
+    expect(ring.props.y).toBe(152 + STATUS_BAR - 8);
+    expect(ring.props.x).toBe(290 - 8);
+  });
+
+  it('covers the whole screen and frames a tab bar target without clipping it', () => {
+    render(
+      <SpotlightOverlay
+        visible
+        // The Account tab: its bottom sits below the 846dp window height.
+        target={{ x: 318, y: 800, width: 80, height: 60 }}
+        title="Your account"
+        body="Manage your profile."
+        onPrimary={jest.fn()}
+      />,
+    );
+    layOutOverlay();
+
+    const ring = screen.getByTestId('spotlight-overlay-ring');
+    expect(ring.props.y).toBe(800 + STATUS_BAR - 8);
+    expect(ring.props.height).toBe(60 + 16);
+    expect(screen.getByTestId('spotlight-overlay-placement-above')).toBeTruthy();
   });
 });
