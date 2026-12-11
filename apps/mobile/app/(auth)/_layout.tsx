@@ -14,7 +14,11 @@ export default function AuthLayout() {
     // segments: ['(auth)', 'login'] | ['(auth)', 'otp'] | ['(auth)', 'profile-setup']
     // profile-setup is valid for logged-in users with incomplete onboarding.
     // login and otp should redirect to the app if the user already has a session.
-    const screen = (segments as string[])[1];
+    const [group, screen] = segments as string[];
+    // A root-level native sheet (a picker opened from profile setup) is focused
+    // above this group while it stays mounted underneath. Redirecting then sent
+    // the parent to the app, which bounced them back to a fresh, empty wizard.
+    if (group !== '(auth)') return;
     if (screen !== 'profile-setup') {
       router.replace('/(app)/(tabs)');
     }

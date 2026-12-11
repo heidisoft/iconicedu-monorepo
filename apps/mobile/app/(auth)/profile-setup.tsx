@@ -5,6 +5,10 @@ import {
 } from '@/lib/referrals/pending-referral';
 import { BirthYearSelect } from '@/components/auth/birth-year-select';
 import { GradeLevelSelect, type GradeOption } from '@/components/auth/grade-level-select';
+import {
+  FirstChildFields,
+  firstChildMissingFieldError,
+} from '@/components/auth/first-child-fields';
 import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { isValidPhoneNumber, type CountryCode } from 'libphonenumber-js';
 import {
@@ -45,6 +49,7 @@ import { useAnalytics } from '@/providers/analytics-provider';
 import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
 import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import { queryKeys } from '@/lib/api/query-keys';
+import { forgetOnboardingStatus } from '@/lib/onboarding/onboarding-status-cache';
 import {
   AnalyticsEvent,
   getTimezoneLocationHint,
@@ -1499,74 +1504,6 @@ function EducatorAvailabilityStep({
   );
 }
 
-function FirstChildStep({
-  firstName,
-  setFirstName,
-  lastName,
-  setLastName,
-  birthYear,
-  setBirthYear,
-  grade,
-  setGrade,
-  gradeOptions,
-  s,
-}: {
-  firstName: string;
-  setFirstName: (value: string) => void;
-  lastName: string;
-  setLastName: (value: string) => void;
-  birthYear: string;
-  setBirthYear: (value: string) => void;
-  grade: string | null;
-  setGrade: (value: string) => void;
-  gradeOptions: GradeOption[];
-  s: S;
-}) {
-  const [focusedField, setFocusedField] = useState<'firstName' | 'lastName' | null>(null);
-
-  return (
-    <>
-      <Text style={s.label}>Child First Name</Text>
-      <View style={[s.inputWrap, focusedField === 'firstName' && s.inputWrapFocused]}>
-        <TextInput
-          style={s.input}
-          testID="onboarding-child-first-name"
-          value={firstName}
-          onChangeText={setFirstName}
-          placeholder="First name"
-          placeholderTextColor={s.placeholderColor}
-          autoCapitalize="words"
-          returnKeyType="next"
-          onFocus={() => setFocusedField('firstName')}
-          onBlur={() => setFocusedField(null)}
-        />
-      </View>
-
-      <Text style={s.label}>Child Last Name</Text>
-      <View style={[s.inputWrap, focusedField === 'lastName' && s.inputWrapFocused]}>
-        <TextInput
-          style={s.input}
-          testID="onboarding-child-last-name"
-          value={lastName}
-          onChangeText={setLastName}
-          placeholder="Last name"
-          placeholderTextColor={s.placeholderColor}
-          autoCapitalize="words"
-          returnKeyType="next"
-          onFocus={() => setFocusedField('lastName')}
-          onBlur={() => setFocusedField(null)}
-        />
-      </View>
-
-      <Text style={s.label}>Year of Birth</Text>
-      <BirthYearSelect value={birthYear} onChange={setBirthYear} />
-
-      <Text style={s.label}>Grade Level</Text>
-      <GradeLevelSelect value={grade} onChange={setGrade} options={gradeOptions} />
-    </>
-  );
-}
-
 // ─── Main wizard ───────────────────────────────────────────────────────────────
 
 export default function ProfileSetupScreen() {
@@ -1993,6 +1930,9 @@ export default function ProfileSetupScreen() {
         queryClient.invalidateQueries({ queryKey: ['account-base', sessionUserId] });
         router.replace('/(app)/(tabs)');
       } else {
+        // The saved step changed the server's progress; a remount must not
+        // resume from the status cached before it.
+        forgetOnboardingStatus(queryClient, sessionUserId);
         setStepIdx((i) => i + 1);
       }
     },
@@ -2000,6 +1940,10 @@ export default function ProfileSetupScreen() {
       setError(err.message || 'Something went wrong. Please try again.');
     },
   });
+
+  // On the add-child step the button stays pressable while fields are missing,
+  // so pressing it names the missing field instead of silently doing nothing.
+  const explainsMissingFields = currentStep === 'first-child';
 
   // Phone is skippable only for children
   const canSkip =
@@ -2037,10 +1981,12 @@ export default function ProfileSetupScreen() {
         return classTypes.length > 0 && Object.keys(daySlots).length > 0;
       case 'first-child':
         return (
-          !!childFirstName.trim() &&
-          !!childLastName.trim() &&
-          !!childGrade &&
-          childBirthYear.length === 4
+          firstChildMissingFieldError({
+            firstName: childFirstName,
+            lastName: childLastName,
+            birthYear: childBirthYear,
+            grade: childGrade,
+          }) === null
         );
       case 'notifications':
         return true;
@@ -2142,24 +2088,20 @@ export default function ProfileSetupScreen() {
           return;
         }
         break;
-      case 'first-child':
-        if (!childFirstName.trim()) {
-          setError("Please enter your child's first name.");
-          return;
-        }
-        if (!childLastName.trim()) {
-          setError("Please enter your child's last name.");
-          return;
-        }
-        if (!childBirthYear || childBirthYear.length !== 4) {
-          setError("Please enter your child's birth year.");
-          return;
-        }
-        if (!childGrade) {
-          setError("Please select your child's grade level.");
+      case 'first-child': {
+        const missing = firstChildMissingFieldError({
+          firstName: childFirstName,
+          lastName: childLastName,
+          birthYear: childBirthYear,
+          grade: childGrade,
+        });
+        if (missing) {
+          Keyboard.dismiss();
+          setError(missing);
           return;
         }
         break;
+      }
       case 'notifications':
         break;
     }
@@ -2328,7 +2270,7 @@ export default function ProfileSetupScreen() {
       </View>
 
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={{ flex: 1 }}
         keyboardVerticalOffset={20}
       >
@@ -2429,7 +2371,7 @@ export default function ProfileSetupScreen() {
               />
             )}
             {currentStep === 'first-child' && (
-              <FirstChildStep
+              <FirstChildFields
                 firstName={childFirstName}
                 setFirstName={setChildFirstName}
                 lastName={childLastName}
@@ -2455,7 +2397,7 @@ export default function ProfileSetupScreen() {
             testID="onboarding-next"
             style={[s.btn, !canNext && s.btnDim]}
             onPress={handleNext}
-            disabled={!canNext || saving}
+            disabled={saving || (!canNext && !explainsMissingFields)}
             activeOpacity={0.85}
           >
             {saving ? (
