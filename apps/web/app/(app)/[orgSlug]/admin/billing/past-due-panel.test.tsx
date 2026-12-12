@@ -61,6 +61,22 @@ function ops() {
   } as unknown as BillingOperationsApi & Record<string, ReturnType<typeof vi.fn>>;
 }
 
+it('filters the past-due table by type and restores both types on clear', async () => {
+  const user = userEvent.setup();
+  render(<PastDuePanel ops={ops()} />);
+  expect(screen.getByRole('table', { name: 'Past due' })).toBeInTheDocument();
+  expect(await screen.findByText('Past-due classroom')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'All types' }));
+  await user.click(
+    await screen.findByRole('option', { name: 'Bookings awaiting approval' }),
+  );
+  await user.keyboard('{Escape}');
+  expect(screen.queryByText('Past-due classroom')).toBeNull();
+  expect(screen.getByText('Booking awaiting approval')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Clear Type' }));
+  expect(screen.getByText('Past-due classroom')).toBeInTheDocument();
+});
+
 it('pauses a past-due classroom until a date, through its schedule (TASK-017)', async () => {
   const api = ops();
   render(<PastDuePanel ops={api} />);

@@ -102,7 +102,7 @@ Every page under `apps/web/app/(app)/[orgSlug]/admin` uses the components in
   link to the parent list and `badges` for status such as "Editing". Do not hand-roll
   a back button or heading.
 - `AdminAreaMenu`, passed as the shell's `menu`, on every page an area's menu links
-  to. Each area (Settings, Billing operations, Assessments, Activity, Users,
+  to. Each area (Settings, Billing, Assessments, Activity, Users,
   Classrooms, Channels) has one grouped left-hand menu, defined in
   `components/admin/admin-area-menu.tsx`. The current URL picks the highlighted
   link. A page whose sections share one path (`?section=`) passes `activeId`.

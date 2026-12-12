@@ -1,6 +1,18 @@
 'use client';
 
-import { ADMIN_LIST_CLASS } from '@iconicedu/web/components/admin/admin-table';
+import { cn } from '@iconicedu/ui-web/lib/utils';
+import {
+  ADMIN_TABLE_CLASS,
+  ADMIN_TABLE_HEADER_CLASS,
+  ADMIN_TABLE_HEAD_CLASS,
+  ADMIN_TABLE_ROW_CLASS,
+} from '@iconicedu/web/components/admin/admin-table';
+import {
+  AdminEmptyState,
+  AdminTableCard,
+} from '@iconicedu/web/components/admin/admin-table-card';
+import { AdminTableRowsSkeleton } from '@iconicedu/web/components/admin/admin-skeletons';
+import { AdminEditorPanel } from '@iconicedu/web/components/admin/admin-editor-tabs';
 
 import { useState, useId, type FormEvent } from 'react';
 import type {
@@ -8,7 +20,22 @@ import type {
   WeeklySlotSearchVM,
   WeeklySlotVM,
 } from '@iconicedu/shared-types';
-import { Button, Input } from '@iconicedu/ui-web';
+import {
+  Badge,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  Input,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@iconicedu/ui-web';
 import {
   AdminField,
   AdminNativeSelect,
@@ -40,6 +67,19 @@ type Search = {
   displayTimezone: string;
 };
 
+const COLUMNS = 5;
+
+const HOLD_STATUS_LABELS: Record<string, string> = {
+  held: 'Held',
+  confirmed: 'Booked',
+  released: 'Released',
+  expired: 'Expired',
+};
+
+function slotKey(slot: { tutor: { profileId: string }; lessons: { startAt: string }[] }) {
+  return `${slot.tutor.profileId}:${slot.lessons[0]?.startAt ?? ''}`;
+}
+
 function field(event: FormEvent<HTMLFormElement>, name: string) {
   return String(new FormData(event.currentTarget).get(name) ?? '').trim();
 }
@@ -55,6 +95,10 @@ export function StaffBookingPanel({ ops }: { ops: BillingOperationsApi }) {
   const [search, setSearch] = useState<Search>();
   const [results, setResults] = useState<WeeklySlotSearchVM>();
   const [hold, setHold] = useState<BookingHoldVM>();
+  // The row the hold was made from, and whether its dialog is open.
+  const [heldSlotKey, setHeldSlotKey] = useState<string>();
+  const [holdOpen, setHoldOpen] = useState(false);
+  const [searching, setSearching] = useState(false);
   const { busy, error, notice, run } = useStaffAction();
   const selectedPurchase = hold?.firstPurchaseOptions.find(
     (option) => option.option === hold.selectedFirstPurchase,
@@ -79,6 +123,8 @@ export function StaffBookingPanel({ ops }: { ops: BillingOperationsApi }) {
     };
     const weekStart = field(event, 'weekStart') || weekStartOf(new Date());
     setHold(undefined);
+    setHeldSlotKey(undefined);
+    setSearching(true);
     const result = await run(
       () =>
         ops.searchSlotsForFamily({
@@ -90,6 +136,7 @@ export function StaffBookingPanel({ ops }: { ops: BillingOperationsApi }) {
         }),
       { fallback: 'Could not search for times.' },
     );
+    setSearching(false);
     setSearch(next);
     setResults(result);
   }
@@ -112,7 +159,11 @@ export function StaffBookingPanel({ ops }: { ops: BillingOperationsApi }) {
         done: 'Time held for the family.',
       },
     );
-    if (result) setHold(result);
+    if (result) {
+      setHold(result);
+      setHeldSlotKey(slotKey(slot));
+      setHoldOpen(true);
+    }
   }
 
   async function sendRequest() {
@@ -169,196 +220,298 @@ export function StaffBookingPanel({ ops }: { ops: BillingOperationsApi }) {
     if (result) setHold(result);
   }
 
+  const slots = results?.status === 'ready' ? results.slots : [];
+  const holdActive = hold?.status === 'held';
+
   return (
-    <section aria-labelledby="staff-booking-heading" className="space-y-4">
-      <h2 id="staff-booking-heading" className="text-base font-semibold tracking-tight">
-        Book for a family
-      </h2>
-      <p className="text-sm text-muted-foreground">
-        Hold a time, then send the family a link to pay, or record their agreement to pay
-        after lessons. Phone card payments are not taken here.
-      </p>
-      <form className={adminFieldRowClass} onSubmit={(e) => void find(e)}>
-        <LookupSelect
-          id={`${fid}-find-billingFamilyId`}
-          name="billingFamilyId"
-          label="Family"
-          required
-          options={lookupOptions.families(lookups)}
-          value={familyId}
-          onChange={setFamilyId}
-        />
-        <LookupSelect
-          key={familyId}
-          id={`${fid}-find-learnerProfileId`}
-          name="learnerProfileId"
-          label="Learner"
-          required
-          options={lookupOptions.learners(lookups, familyId)}
-        />
-        <LookupSelect
-          id={`${fid}-find-subjectId`}
-          name="subjectId"
-          label="Subject"
-          required
-          options={lookupOptions.subjects(lookups)}
-        />
-        <LookupSelect
-          id={`${fid}-find-tutorProfileId`}
-          name="tutorProfileId"
-          label="Tutor (optional)"
-          options={lookupOptions.tutors(lookups)}
-        />
-        <AdminField id={`${fid}-find-weekStart`} label="Week of">
-          <Input id={`${fid}-find-weekStart`} type="date" name="weekStart" />
-        </AdminField>
-        <AdminField
-          id={`${fid}-find-displayTimezone`}
-          label={<>Family&apos;s timezone</>}
-        >
-          <AdminNativeSelect
-            id={`${fid}-find-displayTimezone`}
-            name="displayTimezone"
-            defaultValue={browserTimezone}
+    <AdminEditorPanel
+      title="Book for a family"
+      description="Hold a time, then send the family a link to pay, or record their agreement to pay after lessons. Phone card payments are not taken here."
+    >
+      {!holdOpen && <ActionStatus error={error} notice={notice} />}
+
+      <AdminTableCard
+        loading={searching && !!results}
+        loadingLabel="Finding times"
+        toolbar={
+          <form
+            className={cn(adminFieldRowClass, 'w-full')}
+            onSubmit={(e) => void find(e)}
+            role="search"
           >
-            {timezoneOptionsWith(browserTimezone).map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </AdminNativeSelect>
-        </AdminField>
-        <AdminSubmitButton pending={busy}>Find times</AdminSubmitButton>
-      </form>
-      <ActionStatus error={error} notice={notice} />
-
-      {results?.status === 'grade_required' && (
-        <p>
-          The learner needs a grade before times can be shown. Ask the family to add it.
-        </p>
-      )}
-      {results?.status === 'not_offered' && <p>This subject is not open for booking.</p>}
-      {results?.status === 'ready' && !hold && (
-        <ul className={ADMIN_LIST_CLASS}>
-          {results.slots.length === 0 && <li>No times are free this week.</li>}
-          {results.slots.map((slot) => (
-            <li
-              key={`${slot.tutor.profileId}:${slot.lessons[0]?.startAt}`}
-              className="flex flex-wrap items-center justify-between gap-2 px-5 py-4"
+            <LookupSelect
+              id={`${fid}-find-billingFamilyId`}
+              name="billingFamilyId"
+              label="Family"
+              required
+              options={lookupOptions.families(lookups)}
+              value={familyId}
+              onChange={setFamilyId}
+            />
+            <LookupSelect
+              key={familyId}
+              id={`${fid}-find-learnerProfileId`}
+              name="learnerProfileId"
+              label="Learner"
+              required
+              options={lookupOptions.learners(lookups, familyId)}
+            />
+            <LookupSelect
+              id={`${fid}-find-subjectId`}
+              name="subjectId"
+              label="Subject"
+              required
+              options={lookupOptions.subjects(lookups)}
+            />
+            <LookupSelect
+              id={`${fid}-find-tutorProfileId`}
+              name="tutorProfileId"
+              label="Tutor"
+              options={lookupOptions.tutors(lookups)}
+            />
+            <AdminField id={`${fid}-find-weekStart`} label="Week of">
+              <Input id={`${fid}-find-weekStart`} type="date" name="weekStart" />
+            </AdminField>
+            <AdminField
+              id={`${fid}-find-displayTimezone`}
+              label={<>Family&apos;s timezone</>}
             >
-              <span>
-                {slot.tutor.displayName} ·{' '}
-                {weeklyLabel(slot.displayWeekday, slot.displayLocalTime)} · first{' '}
-                {slot.lessons[0]
-                  ? lessonDateLabel(slot.lessons[0].startAt, results.displayTimezone)
-                  : ''}{' '}
-                · {formatMinor(slot.firstLessonPriceMinor, slot.currency)}
-              </span>
-              <Button
-                type="button"
-                size="sm"
-                disabled={busy || !slot.lessons.length}
-                onClick={() => void holdSlot(slot)}
+              <AdminNativeSelect
+                id={`${fid}-find-displayTimezone`}
+                name="displayTimezone"
+                defaultValue={browserTimezone}
               >
-                Hold
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
+                {timezoneOptionsWith(browserTimezone).map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </AdminNativeSelect>
+            </AdminField>
+            <AdminSubmitButton pending={busy} size="sm" variant="outline">
+              Find times
+            </AdminSubmitButton>
+          </form>
+        }
+      >
+        {results?.status === 'ready' || (searching && !results) ? (
+          <Table className={ADMIN_TABLE_CLASS} aria-label="Free times">
+            <TableHeader className={ADMIN_TABLE_HEADER_CLASS}>
+              <TableRow>
+                <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pl-6')}>
+                  Tutor
+                </TableHead>
+                <TableHead className={ADMIN_TABLE_HEAD_CLASS}>Weekly time</TableHead>
+                <TableHead className={ADMIN_TABLE_HEAD_CLASS}>First lesson</TableHead>
+                <TableHead className={ADMIN_TABLE_HEAD_CLASS}>
+                  First lesson price
+                </TableHead>
+                <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pr-6 text-right')}>
+                  <span className="sr-only">Actions</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {searching && !results ? (
+                <AdminTableRowsSkeleton
+                  rows={4}
+                  columns={COLUMNS}
+                  label="Finding times…"
+                />
+              ) : slots.length === 0 ? (
+                <TableRow>
+                  <TableCell
+                    colSpan={COLUMNS}
+                    className="px-6 py-8 text-center text-sm text-muted-foreground"
+                  >
+                    No times are free this week.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                slots.map((slot) => {
+                  const key = slotKey(slot);
+                  const isHeld = !!hold && heldSlotKey === key;
+                  const time = weeklyLabel(slot.displayWeekday, slot.displayLocalTime);
+                  return (
+                    <TableRow key={key} className={ADMIN_TABLE_ROW_CLASS}>
+                      <TableCell className="py-3 pl-6">
+                        <p className="font-medium">{slot.tutor.displayName}</p>
+                        {isHeld && hold && (
+                          <Badge variant="secondary" className="mt-1">
+                            {HOLD_STATUS_LABELS[hold.status] ?? hold.status}
+                          </Badge>
+                        )}
+                      </TableCell>
+                      <TableCell>{time}</TableCell>
+                      <TableCell>
+                        {slot.lessons[0] && results?.status === 'ready'
+                          ? lessonDateLabel(
+                              slot.lessons[0].startAt,
+                              results.displayTimezone,
+                            )
+                          : '—'}
+                      </TableCell>
+                      <TableCell className="tabular-nums">
+                        {formatMinor(slot.firstLessonPriceMinor, slot.currency)}
+                      </TableCell>
+                      <TableCell className="pr-6 text-right">
+                        {isHeld ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setHoldOpen(true)}
+                          >
+                            View hold…
+                          </Button>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={busy || !slot.lessons.length || holdActive}
+                            aria-label={`Hold ${slot.tutor.displayName}, ${time}`}
+                            onClick={() => void holdSlot(slot)}
+                          >
+                            Hold
+                          </Button>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })
+              )}
+            </TableBody>
+          </Table>
+        ) : (
+          <div className="p-6">
+            <AdminEmptyState
+              title={
+                results?.status === 'grade_required'
+                  ? 'The learner needs a grade first'
+                  : results?.status === 'not_offered'
+                    ? 'This subject is not open for booking'
+                    : 'Find a time'
+              }
+              description={
+                results?.status === 'grade_required'
+                  ? 'Ask the family to add the learner’s grade, then search again.'
+                  : results?.status === 'not_offered'
+                    ? 'Choose another subject.'
+                    : 'Choose the family, learner and subject to see free times.'
+              }
+            />
+          </div>
+        )}
+      </AdminTableCard>
 
-      {hold && (
-        <div className="space-y-3 rounded-2xl border border-border/60 bg-card/70 p-4 sm:p-5">
-          <p>
-            Hold {hold.status} · ends {new Date(hold.expiresAt).toLocaleString()} ·{' '}
-            {hold.lessons.length} lesson(s) quoted
-          </p>
-          {hold.status === 'held' &&
-            hold.paymentOption === 'lesson_credit' &&
-            !coveredByCredit && (
-              <Button type="button" disabled={busy} onClick={() => void sendRequest()}>
-                Send payment link to the family
-              </Button>
-            )}
-          {hold.status === 'held' &&
-            hold.paymentOption === 'lesson_credit' &&
-            coveredByCredit &&
-            selectedPurchase && (
-              <form
-                className={adminFieldRowClass}
-                onSubmit={(e) => void confirmWithCredit(e)}
-              >
-                <p className="w-full text-sm">
-                  Nothing to pay today: the family&apos;s credit of{' '}
-                  {formatMinor(
-                    selectedPurchase.availableCreditAppliedMinor,
-                    hold.currency,
-                  )}{' '}
-                  covers {selectedPurchase.lessonCount} lesson(s).
+      {hold && holdOpen && (
+        <Dialog open onOpenChange={(open) => !open && !busy && setHoldOpen(false)}>
+          <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+            <DialogHeader>
+              <DialogTitle>
+                {hold.status === 'confirmed' ? 'Booked' : 'Time held for the family'}
+              </DialogTitle>
+              <DialogDescription>
+                {HOLD_STATUS_LABELS[hold.status] ?? hold.status} · ends{' '}
+                {new Date(hold.expiresAt).toLocaleString()} · {hold.lessons.length}{' '}
+                lesson(s) quoted. Closing this keeps the hold until it ends.
+              </DialogDescription>
+            </DialogHeader>
+            <ActionStatus error={error} notice={notice} />
+            <div className="space-y-4">
+              {hold.status === 'held' &&
+                hold.paymentOption === 'lesson_credit' &&
+                !coveredByCredit && (
+                  <Button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void sendRequest()}
+                  >
+                    Send payment link to the family
+                  </Button>
+                )}
+              {hold.status === 'held' &&
+                hold.paymentOption === 'lesson_credit' &&
+                coveredByCredit &&
+                selectedPurchase && (
+                  <form
+                    className={adminFieldRowClass}
+                    onSubmit={(e) => void confirmWithCredit(e)}
+                  >
+                    <p className="w-full text-sm">
+                      Nothing to pay today: the family&apos;s credit of{' '}
+                      {formatMinor(
+                        selectedPurchase.availableCreditAppliedMinor,
+                        hold.currency,
+                      )}{' '}
+                      covers {selectedPurchase.lessonCount} lesson(s).
+                    </p>
+                    <LookupSelect
+                      id={`${fid}-confirmWithCredit-payingGuardianAccountId`}
+                      name="payingGuardianAccountId"
+                      label="Paying guardian"
+                      required
+                      options={guardianOptions}
+                    />
+                    <AdminSubmitButton pending={busy}>
+                      Book from the family&apos;s credit
+                    </AdminSubmitButton>
+                  </form>
+                )}
+              {hold.classroom?.status === 'ready' && (
+                <p className="text-sm">
+                  The classroom is ready and the family has been welcomed.
                 </p>
-                <LookupSelect
-                  id={`${fid}-confirmWithCredit-payingGuardianAccountId`}
-                  name="payingGuardianAccountId"
-                  label="Paying guardian"
-                  required
-                  options={guardianOptions}
-                />
-                <AdminSubmitButton pending={busy}>
-                  Book from the family&apos;s credit
-                </AdminSubmitButton>
-              </form>
-            )}
-          {hold.classroom?.status === 'ready' && (
-            <p className="text-sm">
-              The classroom is ready and the family has been welcomed.
-            </p>
-          )}
-          {hold.status === 'held' &&
-            hold.paymentOption === 'pay_after' &&
-            hold.payAfterTerms && (
-              <form
-                className={adminFieldRowClass}
-                onSubmit={(e) => void confirmPayAfter(e)}
-              >
-                <p className="w-full text-sm">
-                  Read the pay-after terms (version {hold.payAfterTerms.version}) to the
-                  guardian and record how they agreed.
-                </p>
-                <LookupSelect
-                  id={`${fid}-confirmPayAfter-payingGuardianAccountId`}
-                  name="payingGuardianAccountId"
-                  label="Paying guardian"
-                  required
-                  options={guardianOptions}
-                />
-                <AdminField
-                  id={`${fid}-confirmPayAfter-consentNote`}
-                  label="How and when they agreed"
-                  required
+              )}
+              {hold.status === 'held' &&
+                hold.paymentOption === 'pay_after' &&
+                hold.payAfterTerms && (
+                  <form
+                    className={adminFieldRowClass}
+                    onSubmit={(e) => void confirmPayAfter(e)}
+                  >
+                    <p className="w-full text-sm">
+                      Read the pay-after terms (version {hold.payAfterTerms.version}) to
+                      the guardian and record how they agreed.
+                    </p>
+                    <LookupSelect
+                      id={`${fid}-confirmPayAfter-payingGuardianAccountId`}
+                      name="payingGuardianAccountId"
+                      label="Paying guardian"
+                      required
+                      options={guardianOptions}
+                    />
+                    <AdminField
+                      id={`${fid}-confirmPayAfter-consentNote`}
+                      label="How and when they agreed"
+                      required
+                    >
+                      <Input
+                        id={`${fid}-confirmPayAfter-consentNote`}
+                        name="consentNote"
+                        required
+                        minLength={3}
+                        maxLength={1000}
+                      />
+                    </AdminField>
+                    <AdminSubmitButton pending={busy}>Confirm booking</AdminSubmitButton>
+                  </form>
+                )}
+              {hold.status === 'held' && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void release()}
                 >
-                  <Input
-                    id={`${fid}-confirmPayAfter-consentNote`}
-                    name="consentNote"
-                    required
-                    minLength={3}
-                    maxLength={1000}
-                  />
-                </AdminField>
-                <AdminSubmitButton pending={busy}>Confirm booking</AdminSubmitButton>
-              </form>
-            )}
-          {hold.status === 'held' && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy}
-              onClick={() => void release()}
-            >
-              Release hold
-            </Button>
-          )}
-        </div>
+                  Release hold
+                </Button>
+              )}
+            </div>
+          </DialogContent>
+        </Dialog>
       )}
-    </section>
+    </AdminEditorPanel>
   );
 }

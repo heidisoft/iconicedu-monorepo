@@ -1,10 +1,25 @@
 'use client';
 
-import { ADMIN_LIST_CLASS } from '@iconicedu/web/components/admin/admin-table';
+import {
+  ADMIN_TABLE_CLASS,
+  ADMIN_TABLE_HEAD_CLASS,
+  ADMIN_TABLE_HEADER_CLASS,
+} from '@iconicedu/web/components/admin/admin-table';
+import { FilterDropdown } from '@iconicedu/web/components/admin/admin-filter-bar';
+import { AdminTableCard } from '@iconicedu/web/components/admin/admin-table-card';
 
 import { useCallback, useEffect, useState } from 'react';
 import type { MonthEndReviewVM } from '@iconicedu/shared-types';
-import { Badge, Button } from '@iconicedu/ui-web';
+import {
+  Badge,
+  Button,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@iconicedu/ui-web';
 import {
   REVIEW_FLAG_LABELS,
   type BillingOperationsApi,
@@ -21,6 +36,7 @@ import { ActionStatus, useStaffAction } from './use-staff-action';
  * must look at flagged ones before issuing them.
  */
 export function ReviewPanel({ ops }: { ops: BillingOperationsApi }) {
+  const [filter, setFilter] = useState('all');
   const [review, setReview] = useState<MonthEndReviewVM>();
   const { busy, error, notice, run } = useStaffAction();
 
@@ -37,6 +53,12 @@ export function ReviewPanel({ ops }: { ops: BillingOperationsApi }) {
   }, [load]);
 
   const unflagged = review?.items.filter((item) => !item.flags.length).length ?? 0;
+
+  const items = review?.items.filter(
+    (item) =>
+      filter === 'all' ||
+      (filter === 'flagged' ? item.flags.length > 0 : item.flags.length === 0),
+  );
 
   async function approveUnflagged() {
     const result = await run(() => ops.approveUnflagged(), {
@@ -80,43 +102,92 @@ export function ReviewPanel({ ops }: { ops: BillingOperationsApi }) {
         </p>
       )}
       <ActionStatus error={error} notice={notice} />
-      {review && review.items.length === 0 && <p>No bills are waiting for review.</p>}
-      <ul className={ADMIN_LIST_CLASS}>
-        {review?.items.map((item) => (
-          <li key={item.documentId} className="space-y-2 px-5 py-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-medium">
-                {item.familyName ?? 'Family'} ·{' '}
-                {DOCUMENT_KIND_LABELS[item.kind as keyof typeof DOCUMENT_KIND_LABELS] ??
-                  item.kind}{' '}
-                · {item.periodMonth}
-              </span>
-              <span>{formatMinor(item.subtotalMinor, item.currency)}</span>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {item.flags.map((flag) => (
-                <Badge key={flag} variant="secondary">
-                  {REVIEW_FLAG_LABELS[flag]}
-                </Badge>
-              ))}
-              {!item.flags.length && (
-                <span className="text-sm text-muted-foreground">
-                  Sends itself on {item.autoSendOn}
-                </span>
+      <AdminTableCard
+        loading={busy}
+        loadingLabel="Loading month-end review"
+        toolbar={
+          <FilterDropdown
+            group={{
+              label: 'Review',
+              value: filter,
+              options: [
+                { value: 'all', label: 'All drafts' },
+                { value: 'flagged', label: 'Flagged' },
+                { value: 'unflagged', label: 'Unflagged' },
+              ],
+              onChange: setFilter,
+            }}
+          />
+        }
+      >
+        <Table className={ADMIN_TABLE_CLASS} aria-label="Month-end review">
+          <TableHeader className={ADMIN_TABLE_HEADER_CLASS}>
+            <TableRow>
+              {['Family', 'Document', 'Period', 'Subtotal', 'Review', 'Actions'].map(
+                (label) => (
+                  <TableHead key={label} className={ADMIN_TABLE_HEAD_CLASS}>
+                    {label}
+                  </TableHead>
+                ),
               )}
-            </div>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={busy}
-              onClick={() => void issue(item.documentId)}
-            >
-              Issue now
-            </Button>
-          </li>
-        ))}
-      </ul>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {items?.length === 0 && (
+              <TableRow>
+                <TableCell
+                  colSpan={6}
+                  className="py-10 text-center text-muted-foreground"
+                >
+                  {filter === 'all'
+                    ? 'No bills are waiting for review.'
+                    : 'No drafts match this filter.'}
+                </TableCell>
+              </TableRow>
+            )}
+            {items?.map((item) => (
+              <TableRow key={item.documentId}>
+                <TableCell className="font-medium">
+                  {item.familyName ?? 'Family'}
+                </TableCell>
+                <TableCell>
+                  {DOCUMENT_KIND_LABELS[item.kind as keyof typeof DOCUMENT_KIND_LABELS] ??
+                    item.kind}
+                </TableCell>
+                <TableCell>{item.periodMonth}</TableCell>
+                <TableCell className="tabular-nums">
+                  {formatMinor(item.subtotalMinor, item.currency)}
+                </TableCell>
+                <TableCell>
+                  <div className="flex flex-wrap gap-2">
+                    {item.flags.map((flag) => (
+                      <Badge key={flag} variant="secondary">
+                        {REVIEW_FLAG_LABELS[flag]}
+                      </Badge>
+                    ))}
+                    {!item.flags.length && (
+                      <span className="text-sm text-muted-foreground">
+                        Sends itself on {item.autoSendOn}
+                      </span>
+                    )}
+                  </div>
+                </TableCell>
+                <TableCell>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => void issue(item.documentId)}
+                  >
+                    Issue now
+                  </Button>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </AdminTableCard>
     </section>
   );
 }

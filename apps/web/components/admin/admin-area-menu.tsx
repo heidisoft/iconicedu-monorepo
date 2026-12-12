@@ -49,7 +49,10 @@ import {
   USER_VIEWS,
   type UserViewId,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/user-views';
-import { BILLING_SECTIONS } from '@iconicedu/web/app/(app)/[orgSlug]/admin/settings/payments/payment-settings-sections';
+import {
+  BILLING_SECTIONS,
+  paymentSettingsPath,
+} from '@iconicedu/web/app/(app)/[orgSlug]/admin/settings/payments/payment-settings-sections';
 import {
   AdminSideMenu,
   type AdminSideMenuGroup,
@@ -92,7 +95,7 @@ export type AdminArea =
 
 const AREA_LABELS: Record<AdminArea, string> = {
   settings: 'Settings',
-  billing: 'Billing operations',
+  billing: 'Billing',
   assessments: 'Assessments',
   activity: 'Job activity',
   users: 'Users',
@@ -180,12 +183,15 @@ export function buildAdminAreaGroups(
           ? [
               {
                 label: 'Payments',
-                // Billing operations has its own entry in the main admin menu.
-                items: sectionItems(payments, [
-                  { id: 'methods', label: 'Payment methods', icon: CreditCard },
+                // Billing has its own entry in the main admin menu.
+                items: [
+                  { id: 'methods' as const, label: 'Payment methods', icon: CreditCard },
                   ...(options.billingOperations ? BILLING_SECTIONS : []),
-                  { id: 'audit', label: 'Audit log', icon: History },
-                ]),
+                  { id: 'audit' as const, label: 'Audit log', icon: History },
+                ].map((item) => ({
+                  ...item,
+                  href: paymentSettingsPath(payments, item.id),
+                })),
               },
             ]
           : []),

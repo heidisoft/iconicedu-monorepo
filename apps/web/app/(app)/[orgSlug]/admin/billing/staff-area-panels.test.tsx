@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { BillingStaffOps } from '@iconicedu/web/lib/billing/billing-staff-area.api';
@@ -86,6 +86,29 @@ it('shows this month’s figures on the overview', async () => {
   expect(screen.getByText('$60.00')).toBeInTheDocument();
   expect(screen.getByText('2027-01-04')).toBeInTheDocument();
   expect(screen.getByText('2')).toBeInTheDocument();
+});
+
+it('applies the date filter to the payments table', async () => {
+  const paymentsReceived = vi.fn().mockResolvedValue({
+    from: '2026-12-01',
+    to: '2027-01-01',
+    payments: [],
+  });
+  const user = userEvent.setup();
+  render(<PaymentsReceivedPanel ops={fakeOps({ paymentsReceived })} />);
+  const table = screen.getByRole('table', { name: 'Payments received' });
+  expect(
+    await within(table).findByText('No payments in this period.'),
+  ).toBeInTheDocument();
+  await user.clear(screen.getByLabelText('From'));
+  await user.type(screen.getByLabelText('From'), '2026-12-05');
+  await user.click(screen.getByRole('button', { name: 'Show' }));
+  await waitFor(() =>
+    expect(paymentsReceived).toHaveBeenLastCalledWith({
+      from: '2026-12-05',
+      to: '2027-01-01',
+    }),
+  );
 });
 
 it('lists payments with their split and refunds unused credit from one', async () => {
@@ -178,6 +201,9 @@ it('shows payouts not matched to billing', async () => {
   render(<PayoutsPanel ops={ops} />);
   expect(await screen.findByText('1 not matched')).toBeInTheDocument();
   expect(screen.getByText(/pi_x/)).toHaveTextContent('not in billing');
+  expect(screen.getByRole('table', { name: 'Payouts to bank' })).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Month'), { target: { value: '2026-11' } });
+  await waitFor(() => expect(ops.payouts).toHaveBeenLastCalledWith('2026-11'));
 });
 
 it('searches families by filter and opens one family’s billing', async () => {
@@ -270,8 +296,15 @@ it('shows one queue with the family status and the allowed next action', async (
   });
   const user = userEvent.setup();
   render(<ExceptionQueuePanel ops={ops} />);
-  const refund = (await screen.findByText('Refund awaiting approval')).closest('li')!;
+  const refund = (await screen.findByText('Refund awaiting approval')).closest('tr')!;
   expect(within(refund).getByText(/waiting for approval/)).toBeInTheDocument();
+  expect(screen.getByText('Pending payment option switch')).toBeInTheDocument();
+  expect(screen.getByRole('table', { name: 'Exception queue' })).toContainElement(refund);
+  await user.click(screen.getByRole('button', { name: 'All categories' }));
+  await user.click(await screen.findByRole('option', { name: 'Refunds' }));
+  await user.keyboard('{Escape}');
+  expect(screen.queryByText('Pending payment option switch')).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Clear Category' }));
   expect(screen.getByText('Pending payment option switch')).toBeInTheDocument();
   await user.click(within(refund).getByRole('button', { name: 'Approve refund' }));
   expect(ops.approveRefund).toHaveBeenCalledWith('r1');
@@ -359,6 +392,10 @@ it('exports a report as CSV', async () => {
   const user = userEvent.setup();
   render(<ReportsPanel ops={ops} />);
   expect(await screen.findByText('Rivera family')).toBeInTheDocument();
+  expect(screen.getByRole('table', { name: 'Report results' })).toBeInTheDocument();
+  expect(screen.getByRole('form', { name: 'Filter report' })).toContainElement(
+    screen.getByLabelText('From'),
+  );
   await user.click(screen.getByRole('button', { name: 'Export CSV' }));
   expect(ops.reportCsv).toHaveBeenCalledWith('collected', {});
   expect(createObjectURL).toHaveBeenCalled();

@@ -68,7 +68,7 @@ export function buildAdminMenuSections(
     ...(options.includeBillingOperations && can('billing.view')
       ? [
           {
-            title: 'Billing operations',
+            title: 'Billing',
             iconKey: 'billing' as const,
             url: `${admin}/billing`,
           },
