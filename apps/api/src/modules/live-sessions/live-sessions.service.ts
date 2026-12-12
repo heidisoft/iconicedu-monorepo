@@ -30,7 +30,6 @@ import {
 import { JoinCoverageService } from '@iconicedu/api/modules/billing/join-coverage.service';
 import {
   createOrJoinLiveSession,
-  hasOrgStaffRole,
   resolveAuthorizedLiveSessionProfileIds,
   verifyChannelMembership,
   getWebAppUrl,
@@ -41,6 +40,7 @@ import type { LiveSessionProviderVM } from '@iconicedu/shared-types';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { loadAndAuthorizeProfile } from '@iconicedu/api/lib/actor/resolve-actor-profile';
+import { resolveAccountAccess } from '@iconicedu/api/lib/auth/org-access';
 import type { JoinLiveSessionDto } from '@iconicedu/api/modules/live-sessions/dto/join-live-session.dto';
 import type { GuestJoinLiveSessionDto } from '@iconicedu/api/modules/live-sessions/dto/guest-join-live-session.dto';
 import type { SubmitLiveSessionFeedbackDto } from '@iconicedu/api/modules/live-sessions/dto/submit-live-session-feedback.dto';
@@ -384,7 +384,7 @@ export class LiveSessionsService {
     input: JoinLiveSessionDto,
   ): Promise<LiveSessionMemberAccessVM> {
     const db = createSupabaseServiceClient();
-    const { profile } = await loadAndAuthorizeProfile({
+    const { profile, account } = await loadAndAuthorizeProfile({
       sessionSupabase: createSupabaseSessionClient(accessToken),
       serviceSupabase: db,
       orgId: input.orgId,
@@ -447,7 +447,8 @@ export class LiveSessionsService {
       profileId: profile.id,
       displayName,
       isHost:
-        profile.kind === 'educator' || (await hasOrgStaffRole(db, input.orgId, ids)),
+        profile.kind === 'educator' ||
+        (await this.canHostLiveSessions(input.orgId, account.id)),
     });
     return {
       provider,
@@ -741,8 +742,9 @@ export class LiveSessionsService {
         : null;
     if (link?.auth_user_id && !identity?.profileId)
       throw new ForbiddenException('Meeting access has expired');
+    // People who host don't join on behalf of a child.
     const isStaff = identity?.profileId
-      ? await hasOrgStaffRole(serviceSupabase, session.org_id, [identity.profileId])
+      ? await this.canHostLiveSessions(session.org_id, identity.accountId)
       : false;
     const students = isStaff
       ? undefined
@@ -956,8 +958,9 @@ export class LiveSessionsService {
         : null;
     if (link?.auth_user_id && !identity?.profileId)
       throw new ForbiddenException('Meeting access has expired');
+    // People who host don't join on behalf of a child.
     const isStaff = identity?.profileId
-      ? await hasOrgStaffRole(serviceSupabase, session.org_id, [identity.profileId])
+      ? await this.canHostLiveSessions(session.org_id, identity.accountId)
       : false;
     const students = isStaff
       ? undefined
@@ -1186,6 +1189,18 @@ export class LiveSessionsService {
   }
 
   /** The caller identity is verified with auth.getUser before this authorization RPC. */
+  /** `sessions.host`: host any live session they can join. Tutors host regardless. */
+  private async canHostLiveSessions(
+    orgId: string,
+    accountId: string | null,
+  ): Promise<boolean> {
+    if (!accountId) return false;
+    const access = await resolveAccountAccess(createSupabaseServiceClient(), orgId, {
+      id: accountId,
+    });
+    return access.permissions.includes('sessions.host');
+  }
+
   private async isMeetingHost(
     sessionId: string,
     identity: { authUserId: string; profileId: string | null } | null,

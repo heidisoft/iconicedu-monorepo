@@ -45,6 +45,7 @@ import {
 } from 'lucide-react-native';
 import { useAccount } from '@/hooks/use-account';
 import { useProfile } from '@/hooks/use-profile';
+import { useOrgPermissions } from '@/hooks/use-org-permissions';
 import { useDirectMessages } from '@/hooks/use-direct-messages';
 import { useLearningSpaceChannels } from '@/hooks/use-learning-space-channels';
 import {
@@ -1710,7 +1711,9 @@ export default function MessagesScreen() {
   const isEmpty =
     visibleData.length === 0 ||
     visibleData.every((row) => '_type' in row && row._type === 'section-header');
-  const isStaffOrAdmin = profileKind === 'staff';
+  // Archiving is the channels.archive permission, which the API checks too.
+  const { can } = useOrgPermissions();
+  const canArchive = can('channels.archive');
 
   // ── Tile actions (swipe, long-press, "More") ─────────────────────────────
   const queryClient = useQueryClient();
@@ -1733,8 +1736,8 @@ export default function MessagesScreen() {
   );
   const canArchiveConversation = useCallback(
     (channel: ChannelListItem) =>
-      isStaffOrAdmin && (channel.kind === 'dm' || Boolean(channel.is_learning_space)),
-    [isStaffOrAdmin],
+      canArchive && (channel.kind === 'dm' || Boolean(channel.is_learning_space)),
+    [canArchive],
   );
   const confirmArchive = useCallback(
     (channel: ChannelListItem) => {

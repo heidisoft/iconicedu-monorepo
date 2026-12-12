@@ -4,7 +4,7 @@ import * as React from 'react';
 import {
   BUILTIN_ROLE_PERMISSIONS,
   CUSTOM_ROLE_PERMISSION_KEYS,
-  ORG_PERMISSION_AREAS,
+  ORG_PERMISSION_SECTIONS,
   isBillingPermissionKey,
   ORG_PERMISSION_DETAILS,
   ORG_ROLE_DETAILS,
@@ -107,22 +107,26 @@ function isCustomKey(
   return (CUSTOM_ROLE_PERMISSION_KEYS as readonly string[]).includes(permission);
 }
 
-/** Rows of the grid: an area heading where an area has several permissions. */
+/** Rows of the grid: a section heading where a section has several permissions. */
 type MatrixRow =
   | { kind: 'area'; id: string; label: string }
   | { kind: 'permission'; permission: OrgPermissionKey; nested: boolean };
 
-const MATRIX_ROWS: MatrixRow[] = ORG_PERMISSION_AREAS.flatMap((area): MatrixRow[] => {
-  const nested = area.permissions.length > 1;
-  return [
-    ...(nested ? [{ kind: 'area' as const, id: area.id, label: area.label }] : []),
-    ...area.permissions.map((permission) => ({
-      kind: 'permission' as const,
-      permission,
-      nested,
-    })),
-  ];
-});
+const MATRIX_ROWS: MatrixRow[] = ORG_PERMISSION_SECTIONS.flatMap(
+  (section): MatrixRow[] => {
+    const nested = section.permissions.length > 1;
+    return [
+      ...(nested
+        ? [{ kind: 'area' as const, id: section.id, label: section.label }]
+        : []),
+      ...section.permissions.map((permission) => ({
+        kind: 'permission' as const,
+        permission,
+        nested,
+      })),
+    ];
+  },
+);
 
 export type SaveCustomRole = (
   input: OrgCustomRoleInput,
@@ -605,13 +609,13 @@ function CustomRoleDialog({
               </RadioGroup>
             </FieldSet>
           )}
-          {ORG_PERMISSION_AREAS.map((area) => {
-            const switchable = area.permissions.filter(isCustomKey);
+          {ORG_PERMISSION_SECTIONS.map((section) => {
+            const switchable = section.permissions.filter(isCustomKey);
             if (!switchable.length) return null;
-            const locked = area.id === 'billing' && !canChangeBilling;
+            const locked = section.id === 'billing' && !canChangeBilling;
             return (
-              <FieldSet key={area.id} className="gap-2">
-                <FieldLegend variant="label">{area.label}</FieldLegend>
+              <FieldSet key={section.id} className="gap-2">
+                <FieldLegend variant="label">{section.label}</FieldLegend>
                 {locked && (
                   <p className="-mt-1 text-xs text-muted-foreground">
                     Only owners can change billing permissions.

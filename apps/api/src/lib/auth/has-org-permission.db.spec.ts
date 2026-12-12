@@ -95,8 +95,11 @@ describeDb('has_org_permission (database)', () => {
     permission: string,
   ): Promise<boolean> {
     await tx.$executeRaw`select set_config('request.jwt.claims', ${JSON.stringify({ sub: authUserId })}, true)`;
-    const [row] = await tx.$queryRaw<Array<{ allowed: boolean }>>`
-      select public.has_org_permission(${orgId}::uuid, ${permission}) as allowed`;
+    const [row] = await tx.$queryRaw<Array<{ allowed: boolean; forUser: boolean }>>`
+      select public.has_org_permission(${orgId}::uuid, ${permission}) as allowed,
+        public.has_org_permission_for_user(${orgId}::uuid, ${authUserId}::uuid, ${permission}) as "forUser"`;
+    // The signed-in check and the any-user check must give the same answer.
+    expect(row?.forUser).toBe(row?.allowed);
     return Boolean(row?.allowed);
   }
 
@@ -135,6 +138,15 @@ describeDb('has_org_permission (database)', () => {
       expect(mismatches).toEqual([]);
     },
   );
+
+  it('keeps asking about another user to the service role', async () => {
+    await expect(
+      prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`set local role authenticated`;
+        await tx.$queryRaw`select public.has_org_permission_for_user(${randomUUID()}::uuid, ${randomUUID()}::uuid, 'sessions.host')`;
+      }),
+    ).rejects.toThrow(/permission denied/);
+  });
 
   it('answers no for someone signed in to another organization', async () => {
     await expect(

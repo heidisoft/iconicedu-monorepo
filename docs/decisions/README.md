@@ -40,6 +40,7 @@ ADRs are written when a decision is made and are **never deleted** — if a deci
 | [013](013-member-rules-and-org-audit-log.md)                  | Member rules for sign-up and messaging, and an organization audit log                            | Proposed |
 | [014](014-granular-billing-permissions.md)                    | Granular billing permissions, granted by owners through roles                                    | Proposed |
 | [015](015-messaging-access-follows-roles.md)                  | Messaging access follows roles, checked in the database too                                      | Proposed |
+| [016](016-review-support-and-hosting-follow-roles.md)         | Reviewing private messages, answering support and hosting follow roles                           | Proposed |
 
 ## Creating a new ADR
 

@@ -37,7 +37,10 @@ import {
   enforceMessageAudiencePolicy,
   isMessageAudienceReviewer,
 } from '@iconicedu/api/lib/messages/message-audience-policy';
-import { requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
+import {
+  requireOrgPermission,
+  resolveAccountAccess,
+} from '@iconicedu/api/lib/auth/org-access';
 import { recordOrgAuditEvent } from '@iconicedu/api/lib/org/audit-log';
 import { loadOrgMemberPolicies } from '@iconicedu/api/lib/org/member-policies';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
@@ -247,31 +250,19 @@ function isValidMessageAssetPath(input: {
   );
 }
 
-async function isStaffActorInOrg(input: {
+/**
+ * Whether the sender answers support questions (`support.answer`): their replies go in
+ * the asker's thread, and they may reply in anyone's.
+ */
+export async function canAnswerSupport(input: {
   supabase: ReturnType<typeof createSupabaseServiceClient>;
   orgId: string;
   accountId: string;
-  profileKind?: string | null;
 }): Promise<boolean> {
-  if (input.profileKind === 'staff') {
-    return true;
-  }
-
-  const roleResponse = await input.supabase
-    .from('user_roles')
-    .select('id')
-    .eq('org_id', input.orgId)
-    .eq('account_id', input.accountId)
-    .eq('role_key', 'staff')
-    .is('deleted_at', null)
-    .limit(1)
-    .maybeSingle<{ id: string }>();
-
-  if (roleResponse.error) {
-    throw new Error(roleResponse.error.message);
-  }
-
-  return Boolean(roleResponse.data?.id);
+  const access = await resolveAccountAccess(input.supabase, input.orgId, {
+    id: input.accountId,
+  });
+  return access.permissions.includes('support.answer');
 }
 
 async function listSupportStaffProfileIds(
@@ -729,45 +720,16 @@ async function ensureChannelMembershipForMessageWrite(input: {
   }
 }
 
-async function hasOperationalMessageWriteRole(input: {
+/** `messages.post`: post in classroom channels without being a member. */
+async function canPostWithoutJoining(input: {
   supabase: ReturnType<typeof createSupabaseServiceClient>;
   orgId: string;
   accountId: string;
-  profileKind?: string | null;
 }): Promise<boolean> {
-  if (input.profileKind === 'staff') {
-    return true;
-  }
-
-  const [roleResponse, accountResponse] = await Promise.all([
-    input.supabase
-      .from('user_roles')
-      .select('id')
-      .eq('org_id', input.orgId)
-      .eq('account_id', input.accountId)
-      .in('role_key', ['owner', 'admin', 'staff'])
-      .is('deleted_at', null)
-      .limit(1)
-      .maybeSingle<{ id: string }>(),
-    input.supabase
-      .from('accounts')
-      .select('id')
-      .eq('id', input.accountId)
-      .eq('org_id', input.orgId)
-      .in('primary_role', ['owner', 'admin', 'staff'])
-      .is('deleted_at', null)
-      .limit(1)
-      .maybeSingle<{ id: string }>(),
-  ]);
-
-  if (roleResponse.error) {
-    throw new Error(roleResponse.error.message);
-  }
-  if (accountResponse.error) {
-    throw new Error(accountResponse.error.message);
-  }
-
-  return Boolean(roleResponse.data?.id || accountResponse.data?.id);
+  const access = await resolveAccountAccess(input.supabase, input.orgId, {
+    id: input.accountId,
+  });
+  return access.permissions.includes('messages.post');
 }
 
 export async function resolveChannelWriteAccessForMessage(input: {
@@ -777,7 +739,6 @@ export async function resolveChannelWriteAccessForMessage(input: {
   channelId: string;
   accountId: string;
   profileId: string;
-  profileKind?: string | null;
 }): Promise<{ shouldEnsureMembership: boolean }> {
   const membershipResponse = await input.serviceSupabase
     .from('channel_members')
@@ -807,17 +768,19 @@ export async function resolveChannelWriteAccessForMessage(input: {
     return { shouldEnsureMembership: true };
   }
 
-  const hasOperationalRole = await hasOperationalMessageWriteRole({
-    supabase: input.serviceSupabase,
-    orgId: input.orgId,
-    accountId: input.accountId,
-    profileKind: input.profileKind,
-  });
   const isClassroomChannel =
     input.activityContext.channelRouteKind === 'space' ||
     input.activityContext.channelPurpose === 'learning-space';
 
-  if (hasOperationalRole && isClassroomChannel) {
+  // The database checks the same permission (can_operationally_post_to_classroom_channel).
+  if (
+    isClassroomChannel &&
+    (await canPostWithoutJoining({
+      supabase: input.serviceSupabase,
+      orgId: input.orgId,
+      accountId: input.accountId,
+    }))
+  ) {
     return { shouldEnsureMembership: false };
   }
 
@@ -1837,12 +1800,13 @@ export class MessagesService {
 
       const isSupportChannel = activityContext.channelPurpose === 'support';
       const isSupportThreadReply = Boolean(input.threadParentId);
-      const staffSender = await isStaffActorInOrg({
-        supabase: serviceSupabase,
-        orgId: input.orgId,
-        accountId: actor.accountId,
-        profileKind: actor.profile.kind,
-      });
+      const staffSender =
+        isSupportChannel &&
+        (await canAnswerSupport({
+          supabase: serviceSupabase,
+          orgId: input.orgId,
+          accountId: actor.accountId,
+        }));
       const supportQuestionOwnerProfileId =
         isSupportChannel && isSupportThreadReply
           ? await resolveSupportQuestionOwnerProfileId({
@@ -1888,7 +1852,6 @@ export class MessagesService {
         channelId: input.channelId,
         accountId: actor.accountId,
         profileId: actor.profile.id,
-        profileKind: actor.profile.kind,
       });
       await ensureChannelMembershipForMessageWrite({
         serviceSupabase,
@@ -2199,12 +2162,13 @@ export class MessagesService {
       });
       const isSupportChannel = activityContext.channelPurpose === 'support';
       const isSupportThreadReply = Boolean(input.threadParentId);
-      const staffSender = await isStaffActorInOrg({
-        supabase: serviceSupabase,
-        orgId: input.orgId,
-        accountId: actor.accountId,
-        profileKind: actor.profile.kind,
-      });
+      const staffSender =
+        isSupportChannel &&
+        (await canAnswerSupport({
+          supabase: serviceSupabase,
+          orgId: input.orgId,
+          accountId: actor.accountId,
+        }));
       const supportQuestionOwnerProfileId =
         isSupportChannel && isSupportThreadReply
           ? await resolveSupportQuestionOwnerProfileId({
@@ -2245,7 +2209,6 @@ export class MessagesService {
         channelId: input.channelId,
         accountId: actor.accountId,
         profileId: actor.profile.id,
-        profileKind: actor.profile.kind,
       });
       await ensureChannelMembershipForMessageWrite({
         serviceSupabase,
@@ -2471,12 +2434,13 @@ export class MessagesService {
       });
       const isSupportChannel = activityContext.channelPurpose === 'support';
       const isSupportThreadReply = Boolean(input.threadParentId);
-      const staffSender = await isStaffActorInOrg({
-        supabase: serviceSupabase,
-        orgId: input.orgId,
-        accountId: actor.accountId,
-        profileKind: actor.profile.kind,
-      });
+      const staffSender =
+        isSupportChannel &&
+        (await canAnswerSupport({
+          supabase: serviceSupabase,
+          orgId: input.orgId,
+          accountId: actor.accountId,
+        }));
       const supportQuestionOwnerProfileId =
         isSupportChannel && isSupportThreadReply
           ? await resolveSupportQuestionOwnerProfileId({
@@ -2517,7 +2481,6 @@ export class MessagesService {
         channelId: input.channelId,
         accountId: actor.accountId,
         profileId: actor.profile.id,
-        profileKind: actor.profile.kind,
       });
       await ensureChannelMembershipForMessageWrite({
         serviceSupabase,

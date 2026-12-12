@@ -106,7 +106,9 @@ Two gaps also showed up:
   need `classrooms.attendance`, not just an admin role. The class-schedule page shows
   edit and cancel, and its actions allow them, from `classrooms.schedule` rather than
   `primary_role` (which had left Admins out). The classroom list shows every classroom to
-  roles with `classrooms.view`, and the activity-feed audit needs `activity.view`.
+  roles with `classrooms.view`, and the activity-feed audit needs `activity.view`. The mobile
+  app loads the same permissions (`useOrgPermissions`) to show these controls; see
+  [ADR-016](016-review-support-and-hosting-follow-roles.md).
 
 - **Admin pages hide what the caller cannot do.** `getAdminActions` reads the caller's
   permissions once per request and pages pass each area's part to client components. Lists

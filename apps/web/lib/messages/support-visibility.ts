@@ -14,45 +14,6 @@ type ResolveSupportQuestionOwnerInput = {
   parentSenderProfileId?: string | null;
 };
 
-export async function isStaffActorInOrg(
-  supabase: SupabaseClient,
-  input: {
-    orgId: string;
-    accountId: string;
-    profileKind?: string | null;
-  },
-): Promise<boolean> {
-  if (input.profileKind === 'staff') {
-    return true;
-  }
-
-  const rolesTable = supabase.from('user_roles') as unknown as {
-    select?: (columns: string) => {
-      eq: (column: string, value: string) => unknown;
-    };
-  };
-
-  if (typeof rolesTable.select !== 'function') {
-    return false;
-  }
-
-  const roleResponse = await supabase
-    .from('user_roles')
-    .select('id')
-    .eq('org_id', input.orgId)
-    .eq('account_id', input.accountId)
-    .eq('role_key', 'staff')
-    .is('deleted_at', null)
-    .limit(1)
-    .maybeSingle<{ id: string }>();
-
-  if (roleResponse.error) {
-    throw new Error(roleResponse.error.message);
-  }
-
-  return Boolean(roleResponse.data?.id);
-}
-
 export async function listSupportPrivilegedProfileIds(
   supabase: SupabaseClient,
   orgId: string,

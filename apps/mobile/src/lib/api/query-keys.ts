@@ -1,4 +1,5 @@
 export const queryKeys = {
+  orgAccess: (orgId: string) => ['orgAccess', orgId] as const,
   directMessageContacts: (orgId: string, profileId: string) =>
     ['directMessageContacts', orgId, profileId] as const,
   parentReferralOffer: () => ['parent-referral-offer'] as const,

@@ -65,6 +65,9 @@ describe('loadOrgAccess', () => {
       'messages.view',
       'messages.post',
       'messages.moderate',
+      'messages.review',
+      'support.answer',
+      'sessions.host',
     ]);
     expect((await loadOrgAccess('auth-owner', ORG)).permissions).toEqual(
       expect.arrayContaining([...BILLING_PERMISSION_KEYS]),
