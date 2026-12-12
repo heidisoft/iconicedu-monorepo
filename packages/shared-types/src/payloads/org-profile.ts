@@ -1,4 +1,4 @@
-/** Organization details on Admin → Settings → General (settings.manage). */
+/** Organization details on Admin → Settings → General (settings.general). */
 export interface OrgProfileVM {
   id: string;
   name: string;

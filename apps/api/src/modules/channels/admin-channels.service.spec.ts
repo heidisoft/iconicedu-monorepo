@@ -127,7 +127,7 @@ describe('AdminChannelsService.list', () => {
 
     const result = await new AdminChannelsService().list('user-1', ORG, { page: 2 });
 
-    expect(requireAdminAccount).toHaveBeenCalledWith('user-1', ORG, 'channels.manage');
+    expect(requireAdminAccount).toHaveBeenCalledWith('user-1', ORG, 'channels.view');
     const [channelQuery] = filtersOf(fake.calls, 'channels');
     expect(channelQuery).toContainEqual(['range', 10, 19]);
     expect(channelQuery).toContainEqual(['eq', 'org_id', ORG]);

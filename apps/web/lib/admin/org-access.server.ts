@@ -7,8 +7,9 @@ import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 import {
   adminPermissionCheck,
-  classroomActionPermissions,
+  adminActionPermissions,
   firstAdminHref,
+  type AdminActionPermissions,
   type ClassroomActionPermissions,
 } from '@iconicedu/web/lib/admin/admin-permissions';
 
@@ -48,12 +49,16 @@ export async function requireAdminPermission(
 }
 
 /**
- * The classroom actions the signed-in person may take in an org. Pages pass these to
- * client components to hide buttons; apps/api still refuses what they may not do.
+ * The actions the signed-in person may take in each admin area. Pages pass these to
+ * client components to hide buttons; the server still refuses what they may not do.
  */
+export async function getAdminActions(orgId: string): Promise<AdminActionPermissions> {
+  const access = await getOrgAccess(orgId);
+  return adminActionPermissions(adminPermissionCheck(access?.permissions));
+}
+
 export async function getClassroomActions(
   orgId: string,
 ): Promise<ClassroomActionPermissions> {
-  const access = await getOrgAccess(orgId);
-  return classroomActionPermissions(adminPermissionCheck(access?.permissions));
+  return (await getAdminActions(orgId)).classrooms;
 }

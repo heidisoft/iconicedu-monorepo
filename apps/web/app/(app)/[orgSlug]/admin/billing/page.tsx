@@ -12,6 +12,11 @@ import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 import { BillingOperations } from './billing-operations';
 import { resolveBillingSection } from './billing-sections';
 import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
+import {
+  adminActionPermissions,
+  adminPermissionCheck,
+} from '@iconicedu/web/lib/admin/admin-permissions';
+import { getOrgAccess } from '@iconicedu/web/lib/admin/org-access.server';
 
 export const metadata: Metadata = {
   title: 'Admin · Billing operations',
@@ -40,20 +45,26 @@ export default async function AdminBillingOperationsPage({
   if (!enabled) notFound();
 
   const { section } = await searchParams;
-  const sectionParam = typeof section === 'string' ? section : undefined;
+  const can = adminPermissionCheck((await getOrgAccess(org.id))?.permissions);
+  const active = resolveBillingSection(
+    typeof section === 'string' ? section : undefined,
+    can,
+  );
   return (
     <AdminPageShell
       title="Billing operations"
-      menu={
-        <AdminAreaMenu area="billing" activeId={resolveBillingSection(sectionParam)} />
-      }
+      menu={<AdminAreaMenu area="billing" activeId={active} />}
     >
       <AdminPageHeading
         title="Billing operations"
         description="Month-end review, bills and top-ups, refunds, payment exceptions, classroom activation and booking for families. Every action is recorded in the billing audit log."
       />
       {/* flag-exempt: Navigation for existing billing operations retains their existing gates. */}
-      <BillingOperations orgId={org.id} section={sectionParam} />
+      <BillingOperations
+        orgId={org.id}
+        section={active}
+        actions={adminActionPermissions(can).billing}
+      />
     </AdminPageShell>
   );
 }

@@ -1,0 +1,293 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  InternalServerErrorException,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  ORG_PERMISSION_DETAILS,
+  ORG_ROLE_DETAILS,
+  normalizeOrgMemberPolicies,
+  platformFeatureFlagKeys,
+  type OrgAuditEventVM,
+  type OrgAuditEventsResponse,
+  type OrgMemberPolicies,
+  type OrgMemberPoliciesVM,
+  type OrgMemberPolicySection,
+  type OrgPermissionKey,
+  type RoleKey,
+} from '@iconicedu/shared-types';
+import { loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
+import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
+import { recordOrgAuditEvent } from '@iconicedu/api/lib/org/audit-log';
+import { loadOrgMemberPolicies } from '@iconicedu/api/lib/org/member-policies';
+import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
+
+/** The permission that lets someone change each section of the member rules. */
+export const MEMBER_POLICY_SECTION_PERMISSIONS: Record<
+  OrgMemberPolicySection,
+  OrgPermissionKey
+> = {
+  signup: 'settings.signup',
+  messaging: 'settings.messaging',
+};
+
+const AUDIT_PAGE_SIZE = 50;
+
+type AuditRow = {
+  id: string;
+  actor_account_id: string | null;
+  action: string;
+  target_type: string | null;
+  target_id: string | null;
+  details: Record<string, unknown> | null;
+  created_at: string;
+};
+
+type ProfileNameRow = {
+  account_id: string;
+  display_name: string | null;
+  first_name: string | null;
+  last_name: string | null;
+};
+
+function profileName(row: ProfileNameRow): string | null {
+  return (
+    row.display_name?.trim() ||
+    [row.first_name, row.last_name].filter(Boolean).join(' ').trim() ||
+    null
+  );
+}
+
+function roleLabel(value: unknown): string {
+  return typeof value === 'string' && value in ORG_ROLE_DETAILS
+    ? ORG_ROLE_DETAILS[value as RoleKey].label
+    : String(value ?? 'a role');
+}
+
+/** One sentence for an audit event, naming the people it concerns. */
+export function describeAuditEvent(
+  row: Pick<AuditRow, 'action' | 'target_type' | 'target_id' | 'details'>,
+  names: ReadonlyMap<string, string>,
+): string {
+  const details = row.details ?? {};
+  const person =
+    (row.target_type === 'account' && row.target_id && names.get(row.target_id)) ||
+    'someone';
+  const roleName = typeof details.name === 'string' ? details.name : 'a custom role';
+  switch (row.action) {
+    case 'role.assigned':
+      return `Made ${person} ${roleLabel(details.roleKey)}`;
+    case 'role.removed':
+      return `Removed ${roleLabel(details.roleKey)} from ${person}`;
+    case 'custom_role.created':
+      return `Created the custom role ${roleName}`;
+    case 'custom_role.updated':
+      return `Changed the custom role ${roleName}`;
+    case 'custom_role.deleted':
+      return `Deleted the custom role ${roleName}`;
+    case 'custom_role.assigned':
+      return details.customRoleId
+        ? `Gave ${person} a custom role`
+        : `Removed ${person}’s custom role`;
+    case 'builtin_role.updated':
+      return `Changed what ${roleLabel(row.target_id)} can do`;
+    case 'builtin_role.reset':
+      return `Reset ${roleLabel(row.target_id)} to its default permissions`;
+    case 'primary_owner.transferred':
+      return `Made ${person} the primary owner`;
+    case 'member_policies.updated':
+      return details.section === 'signup'
+        ? 'Changed the sign-up rules'
+        : 'Changed the messaging rules';
+    case 'message.moderated':
+      return 'Deleted someone else’s message';
+    default:
+      return row.action;
+  }
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** `before` is `<created_at>|<id>` from the previous page; anything else is refused. */
+export function parseAuditCursor(value: string): { createdAt: string; id: string } {
+  const [createdAt = '', id = ''] = value.split('|');
+  if (Number.isNaN(Date.parse(createdAt)) || !UUID_PATTERN.test(id)) {
+    throw new BadRequestException('Invalid cursor');
+  }
+  // Normalized, so nothing but a timestamp reaches the filter string.
+  return { createdAt: new Date(createdAt).toISOString(), id: id.toLowerCase() };
+}
+
+/**
+ * Member rules and the audit log are opened per organization. Rules already
+ * stored keep applying when the flag is off; they just can't be seen or changed.
+ */
+async function assertMemberPoliciesEnabled(orgId: string) {
+  const enabled = await evaluateApiBooleanFlag({
+    flagKey: platformFeatureFlagKeys.enableMemberPolicies,
+    distinctId: `org:${orgId}`,
+    personProperties: { org_id: orgId },
+  });
+  if (!enabled) throw new NotFoundException('Member rules are not available yet.');
+}
+
+@Injectable()
+export class OrgGovernanceService {
+  /** The member rules, for anyone who may change at least one section of them. */
+  async getPolicies(authUserId: string, orgId: string): Promise<OrgMemberPoliciesVM> {
+    await assertMemberPoliciesEnabled(orgId);
+    const access = await loadOrgAccess(authUserId, orgId);
+    const canEdit = {
+      signup: access.permissions.includes(MEMBER_POLICY_SECTION_PERMISSIONS.signup),
+      messaging: access.permissions.includes(MEMBER_POLICY_SECTION_PERMISSIONS.messaging),
+    };
+    if (!canEdit.signup && !canEdit.messaging) {
+      throw new ForbiddenException(
+        `${ORG_PERMISSION_DETAILS['settings.signup'].label} or ${ORG_PERMISSION_DETAILS['settings.messaging'].label} permission required`,
+      );
+    }
+    const { updatedAt, ...policies } = await loadOrgMemberPolicies(
+      createSupabaseServiceClient(),
+      orgId,
+    );
+    return { orgId, policies, updatedAt, canEdit };
+  }
+
+  /** Replaces one section of the member rules, and records the change. */
+  async updateSection(
+    authUserId: string,
+    orgId: string,
+    section: OrgMemberPolicySection,
+    value: unknown,
+  ): Promise<OrgMemberPoliciesVM> {
+    await assertMemberPoliciesEnabled(orgId);
+    const permission = MEMBER_POLICY_SECTION_PERMISSIONS[section];
+    if (
+      !Object.prototype.hasOwnProperty.call(MEMBER_POLICY_SECTION_PERMISSIONS, section) ||
+      !permission
+    )
+      throw new BadRequestException('Unknown rules section');
+    const access = await loadOrgAccess(authUserId, orgId);
+    if (!access.permissions.includes(permission)) {
+      throw new ForbiddenException(
+        `${ORG_PERMISSION_DETAILS[permission].label} permission required`,
+      );
+    }
+
+    const supabase = createSupabaseServiceClient();
+    const loaded = await loadOrgMemberPolicies(supabase, orgId);
+    const current: OrgMemberPolicies = {
+      signup: loaded.signup,
+      messaging: loaded.messaging,
+    };
+    const next: OrgMemberPolicies = normalizeOrgMemberPolicies({
+      ...current,
+      [section]: value,
+    });
+    const now = new Date().toISOString();
+    const { error } = await supabase.from('org_member_policies').upsert(
+      {
+        org_id: orgId,
+        policies: next,
+        updated_by: access.accountId,
+        updated_at: now,
+      },
+      { onConflict: 'org_id' },
+    );
+    if (error) throw new InternalServerErrorException('Could not save the rules');
+    await recordOrgAuditEvent(supabase, {
+      orgId,
+      actorAccountId: access.accountId,
+      action: 'member_policies.updated',
+      targetType: 'member_policies',
+      targetId: section,
+      details: { section, before: current[section], after: next[section] },
+    });
+    return {
+      orgId,
+      policies: next,
+      updatedAt: now,
+      canEdit: {
+        signup: access.permissions.includes(MEMBER_POLICY_SECTION_PERMISSIONS.signup),
+        messaging: access.permissions.includes(
+          MEMBER_POLICY_SECTION_PERMISSIONS.messaging,
+        ),
+      },
+    };
+  }
+
+  /** Newest first, a page at a time (`before` is the last page's `nextCursor`). */
+  async listAuditEvents(
+    authUserId: string,
+    orgId: string,
+    before?: string | null,
+  ): Promise<OrgAuditEventsResponse> {
+    await assertMemberPoliciesEnabled(orgId);
+    const access = await loadOrgAccess(authUserId, orgId);
+    if (!access.permissions.includes('audit.view')) {
+      throw new ForbiddenException(
+        `${ORG_PERMISSION_DETAILS['audit.view'].label} permission required`,
+      );
+    }
+    const cursor = before ? parseAuditCursor(before) : null;
+
+    const supabase = createSupabaseServiceClient();
+    let query = supabase
+      .from('org_audit_events')
+      .select('id, actor_account_id, action, target_type, target_id, details, created_at')
+      .eq('org_id', orgId)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(AUDIT_PAGE_SIZE + 1);
+    // Events sharing a timestamp are ordered by id, so a page never skips one.
+    if (cursor) {
+      query = query.or(
+        `created_at.lt.${cursor.createdAt},and(created_at.eq.${cursor.createdAt},id.lt.${cursor.id})`,
+      );
+    }
+    const { data, error } = await query.returns<AuditRow[]>();
+    if (error) throw new InternalServerErrorException('Could not load the audit log');
+
+    const rows = (data ?? []).slice(0, AUDIT_PAGE_SIZE);
+    const accountIds = new Set<string>();
+    rows.forEach((row) => {
+      if (row.actor_account_id) accountIds.add(row.actor_account_id);
+      if (row.target_type === 'account' && row.target_id) accountIds.add(row.target_id);
+    });
+    const names = new Map<string, string>();
+    if (accountIds.size) {
+      const { data: profiles, error: profileError } = await supabase
+        .from('profiles')
+        .select('account_id, display_name, first_name, last_name')
+        .eq('org_id', orgId)
+        .in('account_id', [...accountIds])
+        .is('deleted_at', null)
+        .returns<ProfileNameRow[]>();
+      if (profileError) throw new InternalServerErrorException('Could not load names');
+      (profiles ?? []).forEach((profile) => {
+        const name = profileName(profile);
+        if (name && !names.has(profile.account_id)) names.set(profile.account_id, name);
+      });
+    }
+
+    const events: OrgAuditEventVM[] = rows.map((row) => ({
+      id: row.id,
+      action: row.action,
+      summary: describeAuditEvent(row, names),
+      actorName: row.actor_account_id ? (names.get(row.actor_account_id) ?? null) : null,
+      targetType: row.target_type,
+      targetId: row.target_id,
+      details: row.details ?? {},
+      createdAt: row.created_at,
+    }));
+    return {
+      events,
+      nextCursor:
+        (data ?? []).length > AUDIT_PAGE_SIZE && rows.length
+          ? `${rows.at(-1)!.created_at}|${rows.at(-1)!.id}`
+          : null,
+    };
+  }
+}

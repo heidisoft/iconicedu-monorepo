@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { TutorEarningsPanel } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/tutor-earnings-panel';
 import type { StaffTutorEarningsApi } from '@iconicedu/web/lib/billing/tutor-earnings.api';
+import { BillingActionsProvider } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/billing-actions';
 
 vi.mock('@iconicedu/web/lib/supabase/client', () => ({
   createSupabaseBrowserClient: () => ({}),
@@ -176,4 +177,23 @@ describe('TutorEarningsPanel', () => {
     expect(screen.getByText('Voided: Extra zeros')).toBeTruthy();
     expect(screen.getByText('Correction')).toBeTruthy();
   });
+});
+
+it('shows earnings read-only to someone without month-end billing', async () => {
+  const VIEW_ONLY = {
+    view: true,
+    operate: false,
+    refund: false,
+    close: false,
+    settings: false,
+  };
+  render(
+    <BillingActionsProvider value={VIEW_ONLY}>
+      <TutorEarningsPanel earningsApi={api()} />
+    </BillingActionsProvider>,
+  );
+  expect(await screen.findByText('Sam', { selector: 'td' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Confirm delivered' })).toBeNull();
+  expect(screen.queryByRole('form', { name: 'Record a payout' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Void or correct' })).toBeNull();
 });

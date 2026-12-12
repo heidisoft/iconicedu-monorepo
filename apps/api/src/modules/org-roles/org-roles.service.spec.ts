@@ -143,11 +143,11 @@ describe('OrgRolesService custom roles', () => {
   it('keeps only switches a custom role may hold and refuses duplicate names', async () => {
     const role = await service.createCustomRole('auth-admin', ORG, {
       name: ' Coordinator ',
-      permissions: ['assessments.manage', 'billing.manage', 'roles.manage'] as never,
+      permissions: ['assessments.grade', 'roles.manage', 'nope'] as never,
     });
     expect(role).toMatchObject({
       name: 'Coordinator',
-      permissions: ['assessments.manage'],
+      permissions: ['assessments.view', 'assessments.grade'],
     });
     await expect(
       service.createCustomRole('auth-admin', ORG, {
@@ -211,7 +211,6 @@ describe('OrgRolesService built-in roles', () => {
   it('lets owners narrow Staff, keeping view with any action', async () => {
     const staff = await service.setBuiltinRolePermissions('auth-owner', ORG, 'staff', [
       'classrooms.schedule',
-      'billing.manage',
     ]);
     expect(staff).toEqual({
       roleKey: 'staff',
@@ -251,5 +250,79 @@ describe('OrgRolesService built-in roles', () => {
     expect(staff.customized).toBe(false);
     expect(staff.permissions).toContain('classrooms.schedule');
     expect(tables.org_builtin_role_permissions).toEqual([]);
+  });
+});
+
+describe('OrgRolesService billing in roles', () => {
+  const finance = (as: string, permissions: string[] = ['billing.refund']) =>
+    service.createCustomRole(as, ORG, {
+      name: 'Finance',
+      permissions: permissions as never,
+    });
+
+  it('lets only owners put billing in a custom role', async () => {
+    await expect(finance('auth-admin')).rejects.toThrow(
+      'Only owners can give or take away billing permissions.',
+    );
+    const role = await finance('auth-owner');
+    expect(role.permissions).toEqual(['billing.view', 'billing.refund']);
+    expect((await service.overview('auth-owner', ORG)).viewer.canChangeBilling).toBe(
+      true,
+    );
+    expect((await service.overview('auth-admin', ORG)).viewer.canChangeBilling).toBe(
+      false,
+    );
+  });
+
+  it('lets admins edit the rest of a billing role but not its billing or the role', async () => {
+    const role = await finance('auth-owner', ['billing.refund', 'activity.view']);
+    const renamed = await service.updateCustomRole('auth-admin', ORG, role.id, {
+      name: 'Finance team',
+      permissions: ['billing.refund'],
+    });
+    expect(renamed.permissions).toEqual(['billing.view', 'billing.refund']);
+    await expect(
+      service.updateCustomRole('auth-admin', ORG, role.id, {
+        name: 'Finance team',
+        permissions: ['billing.view'],
+      }),
+    ).rejects.toThrow('Only owners can give or take away billing permissions.');
+    await expect(service.deleteCustomRole('auth-admin', ORG, role.id)).rejects.toThrow(
+      'Only owners can give or take away billing permissions.',
+    );
+    await expect(service.deleteCustomRole('auth-owner', ORG, role.id)).resolves.toEqual({
+      status: 'deleted',
+    });
+  });
+
+  it('lets only owners give or take away a role that carries billing', async () => {
+    const role = await finance('auth-owner');
+    await expect(
+      service.setMemberCustomRole('auth-admin', ORG, 'staff', role.id),
+    ).rejects.toThrow('Only owners can give or take away billing permissions.');
+    await service.setMemberCustomRole('auth-owner', ORG, 'staff', role.id);
+    await expect(
+      service.setMemberCustomRole('auth-admin', ORG, 'staff', null),
+    ).rejects.toThrow('Only owners can give or take away billing permissions.');
+    await expect(service.removeRole('auth-admin', ORG, 'staff', 'staff')).rejects.toThrow(
+      'Only owners can give or take away billing permissions.',
+    );
+    const overview = await service.overview('auth-owner', ORG);
+    expect(overview.members.find((m) => m.accountId === 'staff')?.permissions).toEqual([
+      'billing.view',
+      'billing.refund',
+    ]);
+  });
+
+  it('makes Staff owner-only to hand out once an owner adds billing to it', async () => {
+    await service.setBuiltinRolePermissions('auth-owner', ORG, 'staff', [
+      'users.view',
+      'billing.view',
+    ]);
+    await expect(
+      service.assignRole('auth-admin', ORG, 'parent', 'staff'),
+    ).rejects.toThrow('Only owners can give or take away billing permissions.');
+    await service.assignRole('auth-owner', ORG, 'parent', 'staff');
+    expect(activeRoles('parent')).toContain('staff');
   });
 });

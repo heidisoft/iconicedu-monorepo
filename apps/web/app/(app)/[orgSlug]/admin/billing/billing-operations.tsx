@@ -8,6 +8,8 @@ import {
   type BillingStaffOps,
 } from '@iconicedu/web/lib/billing/billing-staff-area.api';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
+import type { BillingActionPermissions } from '@iconicedu/web/lib/admin/admin-permissions';
+import { BillingActionsProvider } from './billing-actions';
 import { resolveBillingSection, type BillingOperationSection } from './billing-sections';
 import { ActivationPanel } from './activation-panel';
 import { DocumentsPanel } from './documents-panel';
@@ -56,11 +58,14 @@ export function BillingOperations({
   orgId,
   section,
   api,
+  actions,
 }: {
   orgId: string;
   section?: string;
   /** Test seam; defaults to the signed-in API client. */
   api?: BillingStaffOps;
+  /** What the caller may do; omitted, every action shows (the API still decides). */
+  actions?: BillingActionPermissions;
 }) {
   const ops = useMemo<BillingStaffOps>(() => {
     if (api) return api;
@@ -72,10 +77,19 @@ export function BillingOperations({
   }, [api, orgId]);
 
   const active = resolveBillingSection(section);
-  if (active in TUTOR_PANELS) {
-    const TutorPanel = TUTOR_PANELS[active as keyof typeof TUTOR_PANELS];
-    return <TutorPanel key={active} orgId={orgId} />;
-  }
-  const Panel = OPERATION_PANELS[active as keyof typeof OPERATION_PANELS];
-  return <Panel key={active} ops={ops} />;
+  const panel =
+    active in TUTOR_PANELS
+      ? (() => {
+          const TutorPanel = TUTOR_PANELS[active as keyof typeof TUTOR_PANELS];
+          return <TutorPanel key={active} orgId={orgId} />;
+        })()
+      : (() => {
+          const Panel = OPERATION_PANELS[active as keyof typeof OPERATION_PANELS];
+          return <Panel key={active} ops={ops} />;
+        })();
+  return actions ? (
+    <BillingActionsProvider value={actions}>{panel}</BillingActionsProvider>
+  ) : (
+    panel
+  );
 }

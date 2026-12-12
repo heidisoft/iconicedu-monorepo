@@ -25,7 +25,7 @@ export class BillingLookupsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async lookups(authUserId: string, orgId: string): Promise<BillingLookupsVM> {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     const [subjects, families, guardians, learners, tutors, classrooms, enrollments] =
       await Promise.all([
         this.prisma.$queryRaw<Row[]>`

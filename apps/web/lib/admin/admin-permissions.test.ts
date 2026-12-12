@@ -10,21 +10,23 @@ import {
 describe('admin permissions', () => {
   it('maps admin pages to the permission they need', () => {
     expect(permissionForAdminPath('attendance')).toBe('classrooms.attendance');
-    expect(permissionForAdminPath('tools')).toBe('settings.manage');
+    expect(permissionForAdminPath('tools')).toBe('settings.tools');
+    expect(permissionForAdminPath('users')).toBe('users.view');
     expect(permissionForAdminPath('settings/roles')).toBe('roles.manage');
-    expect(permissionForAdminPath('settings/payments')).toBe('billing.manage');
+    expect(permissionForAdminPath('settings/payments')).toBe('billing.settings');
+    expect(permissionForAdminPath('billing')).toBe('billing.view');
     expect(permissionForAdminPath('nowhere')).toBeNull();
   });
 
   it('allows everything when access is unknown, and nothing extra otherwise', () => {
-    expect(adminPermissionCheck(null)('billing.manage')).toBe(true);
-    const can = adminPermissionCheck(['channels.manage']);
-    expect(can('channels.manage')).toBe(true);
-    expect(can('users.manage')).toBe(false);
+    expect(adminPermissionCheck(null)('billing.refund')).toBe(true);
+    const can = adminPermissionCheck(['channels.view']);
+    expect(can('channels.view')).toBe(true);
+    expect(can('users.view')).toBe(false);
   });
 
   it('sends people to the first admin page they may open', () => {
-    expect(firstAdminHref('/i', adminPermissionCheck(['channels.manage']))).toBe(
+    expect(firstAdminHref('/i', adminPermissionCheck(['channels.view']))).toBe(
       '/i/admin/channels',
     );
     expect(firstAdminHref('/i', adminPermissionCheck(['roles.manage']))).toBe(

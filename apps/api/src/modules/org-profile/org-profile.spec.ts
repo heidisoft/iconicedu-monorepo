@@ -76,7 +76,7 @@ describe('OrgProfileService', () => {
       contactEmail: 'hello@example.test',
       timezone: 'Australia/Sydney',
     });
-    expect(requireOrgPermission).toHaveBeenCalledWith('auth-1', ORG, 'settings.manage');
+    expect(requireOrgPermission).toHaveBeenCalledWith('auth-1', ORG, 'settings.general');
   });
 
   it('saves every field and records who changed it', async () => {

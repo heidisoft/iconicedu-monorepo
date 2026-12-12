@@ -296,10 +296,16 @@ describe('BillingPricingService', () => {
       service.approve('auth-user', 'org-a', 'rate', 'Reviewed'),
     ).resolves.toEqual({ status: 'approved' });
     await service.listPending('auth-user', 'org-a');
+    // Approving a rate is month-end work; the list needs only billing view.
     expect(requireOrgPermission).toHaveBeenCalledWith(
       'auth-user',
       'org-a',
-      'billing.manage',
+      'billing.close',
+    );
+    expect(requireOrgPermission).toHaveBeenCalledWith(
+      'auth-user',
+      'org-a',
+      'billing.view',
     );
     expect(approveTutorRateWithAudit).toHaveBeenCalledWith(
       prisma,

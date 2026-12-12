@@ -77,7 +77,7 @@ describe('BillingAuditController', () => {
     const csv = await controller.exportPage(request, 'org-a', {
       actorId: 'staff-a',
     });
-    expect(authorize).toHaveBeenCalledWith('user-a', 'org-a');
+    expect(authorize).toHaveBeenCalledWith('user-a', 'org-a', 'billing.view');
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ actorId: 'staff-a' }) }),
     );
@@ -96,7 +96,7 @@ describe('BillingAuditController', () => {
         limit: 1,
       }),
     ).resolves.toEqual({ events: [{ id: 'first' }], nextOffset: 1 });
-    expect(authorize).toHaveBeenCalledWith('user-a', 'org-a');
+    expect(authorize).toHaveBeenCalledWith('user-a', 'org-a', 'billing.view');
     expect(findMany).toHaveBeenCalledWith({
       where: {
         orgId: 'org-a',

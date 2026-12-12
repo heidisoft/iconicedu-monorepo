@@ -45,7 +45,7 @@ export class AdminUsersService {
     orgId: string,
     accountId: string,
   ): Promise<AdminUserFamilyResponse> {
-    await requireAdminAccount(authUserId, orgId, 'users.manage');
+    await requireAdminAccount(authUserId, orgId, 'users.view');
     const supabase = createSupabaseServiceClient();
 
     const { data: links, error } = await supabase
@@ -127,7 +127,7 @@ export class AdminUsersService {
     accountId: string,
     input: AdminUserSettingsInput,
   ): Promise<AdminProfileDetailsResponse> {
-    await requireAdminAccount(authUserId, orgId, 'users.manage');
+    await requireAdminAccount(authUserId, orgId, 'users.update');
     const supabase = createSupabaseServiceClient();
 
     if (input.preferredCurrency !== undefined) {
@@ -177,7 +177,7 @@ export class AdminUsersService {
     const { accountId: actorId } = await requireAdminAccount(
       authUserId,
       orgId,
-      'users.manage',
+      'users.update',
     );
     const supabase = createSupabaseServiceClient();
 

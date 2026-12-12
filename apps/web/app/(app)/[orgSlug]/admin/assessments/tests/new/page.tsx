@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { getAdminActions } from '@iconicedu/web/lib/admin/org-access.server';
+import { notFound, redirect } from 'next/navigation';
 import { getDashboardAccountContext } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { TestForm } from '@iconicedu/web/components/assessments/test-form';
@@ -20,6 +21,9 @@ export default async function NewTestPage({
   const { supabase } = await getDashboardAccountContext(orgSlug);
   const org = await buildOrgBySlug(supabase, orgSlug);
   if (!org) notFound();
+  // People who may only look at assessments go back to the list.
+  if (!(await getAdminActions(org.id)).assessments.author)
+    redirect(`/${orgSlug}/admin/assessments/tests`);
 
   return (
     <AdminPageShell title="New Test" menu={<AdminAreaMenu area="assessments" />}>

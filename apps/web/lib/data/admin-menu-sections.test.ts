@@ -62,17 +62,31 @@ describe('buildAdminMenuSections', () => {
       }).map(({ title, url }) => [title, url]);
 
     // Built-in staff: the day-to-day areas, no Settings.
-    expect(titles(['users.manage', 'classrooms.view', 'channels.manage'])).toEqual([
+    expect(titles(['users.view', 'classrooms.view', 'channels.view'])).toEqual([
       ['Users', '/i/admin/users'],
       ['Classrooms', '/i/admin/classrooms'],
       ['Channels', '/i/admin/channels'],
     ]);
     // Settings opens on the first page the person may use.
     expect(titles(['roles.manage'])).toEqual([['Settings', '/i/admin/settings/roles']]);
-    expect(titles(['billing.manage'])).toEqual([
+    expect(titles(['settings.subjects', 'settings.tools'])).toEqual([
+      ['Settings', '/i/admin/settings/subjects'],
+    ]);
+    // An action alone opens nothing: each area needs its view permission.
+    expect(titles(['users.invite', 'channels.create'])).toEqual([]);
+    // Billing operations needs billing view; payment settings needs its own permission.
+    expect(titles(['billing.view', 'billing.settings'])).toEqual([
       ['Billing operations', '/i/admin/billing'],
       ['Settings', '/i/admin/settings/payments'],
     ]);
+    expect(titles(['billing.view', 'billing.refund'])).toEqual([
+      ['Billing operations', '/i/admin/billing'],
+    ]);
+    // Sign-up rules and the audit log open Settings only while their flag is on.
+    expect(titles(['settings.signup', 'audit.view'])).toEqual([]);
+    expect(
+      titles(['audit.view', 'settings.tools'], { includeMemberPolicies: true }),
+    ).toEqual([['Settings', '/i/admin/settings/audit']]);
     expect(titles([])).toEqual([]);
     // Unknown access (the API could not answer) shows every area.
     expect(titles(null)).toHaveLength(7);

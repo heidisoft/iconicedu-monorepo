@@ -107,7 +107,10 @@ export async function inviteAdminUserAction(
     throw new Error('Account record not found');
   }
   const orgId = accountResponse.data.org_id;
-  const authContext = await requireAdminOrgContext(orgId, { allowStaff: true });
+  const authContext = await requireAdminOrgContext(orgId, {
+    allowStaff: true,
+    permission: 'users.invite',
+  });
   if (!authContext.ok) {
     throw new Error(authContext.message);
   }

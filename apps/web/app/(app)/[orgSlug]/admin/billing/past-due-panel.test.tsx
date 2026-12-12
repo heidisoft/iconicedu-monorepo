@@ -5,6 +5,7 @@ import { expect, it, vi } from 'vitest';
 import type { PastDueOverviewVM } from '@iconicedu/shared-types';
 import type { BillingOperationsApi } from '@iconicedu/web/lib/billing/billing-operations.api';
 import { PastDuePanel } from './past-due-panel';
+import { BillingActionsProvider } from './billing-actions';
 import { ClassroomBillingLink } from '../../s/[channelId]/classroom-billing-link';
 
 vi.mock('@iconicedu/web/lib/supabase/client', () => ({
@@ -182,4 +183,24 @@ it('links a billing guardian from a classroom to Billing with what it costs (TAS
   );
   expect(screen.getByText('Pay after lessons · $40.00 a lesson')).toBeTruthy();
   expect(api.summary).toHaveBeenCalledTimes(1);
+});
+
+it('shows past-due families read-only without day-to-day billing', async () => {
+  const VIEW_ONLY = {
+    view: true,
+    operate: false,
+    refund: false,
+    close: false,
+    settings: false,
+  };
+  render(
+    <BillingActionsProvider value={VIEW_ONLY}>
+      <PastDuePanel ops={ops()} />
+    </BillingActionsProvider>,
+  );
+  expect((await screen.findAllByText(/Rivera family/)).length).toBeGreaterThan(0);
+  expect(screen.queryByRole('button', { name: 'Approve booking' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Decline booking' })).toBeNull();
+  expect(screen.queryByLabelText('Reason')).toBeNull();
+  expect(screen.queryByLabelText('Lessons resume on (for a pause)')).toBeNull();
 });

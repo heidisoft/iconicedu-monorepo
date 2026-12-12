@@ -9,7 +9,8 @@ export async function setEntityStatus(
   entityId: string,
   status: EntityStatus,
 ) {
-  const { supabase, orgId, profileId, now } = await requireAdminAuthContext();
+  const { supabase, orgId, profileId, now } =
+    await requireAdminAuthContext('channels.archive');
 
   const { error } = await supabase
     .from(table)

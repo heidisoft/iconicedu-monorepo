@@ -9,23 +9,44 @@ import type { RoleKey } from '../vm/roles';
  * - Permissions say which admin areas someone may manage. Built-in roles carry a fixed
  *   set; a custom role replaces the built-in Staff set for the staff member it is
  *   given to.
- * - Billing is never part of a role: owners have it, and anyone else needs a billing
- *   grant from an owner (`org_billing_staff`), which is audited.
+ * - Billing is split like the other areas, and only owners may put billing permissions
+ *   in a role. An owner's per-person billing grant (`org_billing_staff`, audited) still
+ *   gives full billing access to someone in an admin role.
  */
 export const ORG_PERMISSION_KEYS = [
-  'users.manage',
+  'users.view',
+  'users.invite',
+  'users.update',
+  'users.remove',
   'classrooms.view',
   'classrooms.create',
   'classrooms.update',
   'classrooms.archive',
   'classrooms.schedule',
   'classrooms.attendance',
-  'channels.manage',
-  'assessments.manage',
+  'channels.view',
+  'channels.create',
+  'channels.update',
+  'channels.archive',
+  'assessments.view',
+  'assessments.author',
+  'assessments.assign',
+  'assessments.grade',
   'activity.view',
-  'settings.manage',
+  'settings.general',
+  'settings.signup',
+  'settings.subjects',
+  'settings.messaging',
+  'settings.activity',
+  'settings.tools',
+  'messages.moderate',
+  'audit.view',
   'roles.manage',
-  'billing.manage',
+  'billing.view',
+  'billing.operate',
+  'billing.refund',
+  'billing.close',
+  'billing.settings',
 ] as const;
 
 export type OrgPermissionKey = (typeof ORG_PERMISSION_KEYS)[number];
@@ -34,9 +55,21 @@ export const ORG_PERMISSION_DETAILS: Record<
   OrgPermissionKey,
   { label: string; description: string }
 > = {
-  'users.manage': {
-    label: 'Users & families',
-    description: 'Invite people, edit profiles and manage families.',
+  'users.view': {
+    label: 'View users & families',
+    description: 'Open the users and families lists and each person’s profile.',
+  },
+  'users.invite': {
+    label: 'Invite people',
+    description: 'Invite new people and resend invitations.',
+  },
+  'users.update': {
+    label: 'Edit people',
+    description: 'Change profiles, contact details, family links and user settings.',
+  },
+  'users.remove': {
+    label: 'Remove people',
+    description: 'Delete people from the organization.',
   },
   'classrooms.view': {
     label: 'View classrooms',
@@ -63,29 +96,101 @@ export const ORG_PERMISSION_DETAILS: Record<
     label: 'Attendance',
     description: 'See and correct attendance and session quality reports.',
   },
-  'channels.manage': {
-    label: 'Channels',
-    description: 'Create, edit and archive channels and direct messages.',
+  'channels.view': {
+    label: 'View channels',
+    description: 'Open the channels list and each channel’s details and members.',
   },
-  'assessments.manage': {
-    label: 'Assessments',
-    description: 'Build tests, send deliveries and grade results.',
+  'channels.create': {
+    label: 'Create channels',
+    description: 'Add channels.',
+  },
+  'channels.update': {
+    label: 'Edit channels',
+    description: 'Change a channel’s details, members and settings.',
+  },
+  'channels.archive': {
+    label: 'Archive and delete channels',
+    description: 'Archive, restore and delete channels.',
+  },
+  'assessments.view': {
+    label: 'View assessments',
+    description: 'Open tests, items, curriculum, deliveries and results.',
+  },
+  'assessments.author': {
+    label: 'Write assessments',
+    description: 'Create and edit tests, items and the curriculum.',
+  },
+  'assessments.assign': {
+    label: 'Send assessments',
+    description: 'Create deliveries, add participants and share links.',
+  },
+  'assessments.grade': {
+    label: 'Grade assessments',
+    description: 'Grade answers and recompute results.',
   },
   'activity.view': {
     label: 'Job activity',
     description: 'See background job runs and meeting quality reports.',
   },
-  'settings.manage': {
-    label: 'Organization settings',
-    description: 'Change general settings, subjects, activity controls and tools.',
+  'settings.general': {
+    label: 'General settings',
+    description: 'Change the organization’s name, profile and general settings.',
+  },
+  'settings.signup': {
+    label: 'Sign-up & joining',
+    description:
+      'Choose who may sign up, and whether they need approval or an invitation.',
+  },
+  'settings.subjects': {
+    label: 'Subjects',
+    description: 'Manage the organization’s subject catalogue.',
+  },
+  'settings.messaging': {
+    label: 'Messaging & AI',
+    description: 'Change messaging and AI assistant settings.',
+  },
+  'settings.activity': {
+    label: 'Activity controls',
+    description: 'Choose which activity is hidden from feeds.',
+  },
+  'settings.tools': {
+    label: 'Tools',
+    description: 'Run maintenance tools and background functions.',
+  },
+  'messages.moderate': {
+    label: 'Moderate messages',
+    description: 'Delete other people’s messages.',
+  },
+  'audit.view': {
+    label: 'Audit log',
+    description: 'See who changed roles, permissions and organization rules.',
   },
   'roles.manage': {
     label: 'Roles & permissions',
     description: 'Assign roles and manage custom roles.',
   },
-  'billing.manage': {
-    label: 'Billing',
-    description: 'Billing operations and payment settings. Granted by an owner.',
+  'billing.view': {
+    label: 'View billing',
+    description:
+      'Billing overview, families’ balances, bills, payments, reports and the billing audit log.',
+  },
+  'billing.operate': {
+    label: 'Run family billing',
+    description:
+      'Book for families, send bills and payment requests, record payments, activate classrooms and change lessons.',
+  },
+  'billing.refund': {
+    label: 'Refunds',
+    description: 'Refund families and approve or reject refund requests.',
+  },
+  'billing.close': {
+    label: 'Month end & payouts',
+    description:
+      'Issue and void monthly bills, approve tutor rates, and record tutor payouts.',
+  },
+  'billing.settings': {
+    label: 'Payment settings',
+    description: 'Payment providers, prices, rates, discounts, tax and receipts.',
   },
 };
 
@@ -94,7 +199,12 @@ export const ORG_PERMISSION_DETAILS: Record<
  * has a `view` permission that every other permission in it needs.
  */
 export const ORG_PERMISSION_AREAS = [
-  { id: 'users', label: 'Users & families', permissions: ['users.manage'] },
+  {
+    id: 'users',
+    label: 'Users & families',
+    view: 'users.view',
+    permissions: ['users.view', 'users.invite', 'users.update', 'users.remove'],
+  },
   {
     id: 'classrooms',
     label: 'Classrooms',
@@ -108,18 +218,72 @@ export const ORG_PERMISSION_AREAS = [
       'classrooms.attendance',
     ],
   },
-  { id: 'channels', label: 'Channels', permissions: ['channels.manage'] },
-  { id: 'assessments', label: 'Assessments', permissions: ['assessments.manage'] },
+  {
+    id: 'channels',
+    label: 'Channels',
+    view: 'channels.view',
+    permissions: [
+      'channels.view',
+      'channels.create',
+      'channels.update',
+      'channels.archive',
+    ],
+  },
+  {
+    id: 'assessments',
+    label: 'Assessments',
+    view: 'assessments.view',
+    permissions: [
+      'assessments.view',
+      'assessments.author',
+      'assessments.assign',
+      'assessments.grade',
+    ],
+  },
   { id: 'activity', label: 'Job activity', permissions: ['activity.view'] },
-  { id: 'settings', label: 'Organization settings', permissions: ['settings.manage'] },
+  {
+    // Each settings page stands alone: there is no settings view to build on.
+    id: 'settings',
+    label: 'Organization settings',
+    permissions: [
+      'settings.general',
+      'settings.signup',
+      'settings.subjects',
+      'settings.messaging',
+      'settings.activity',
+      'settings.tools',
+    ],
+  },
+  { id: 'messages', label: 'Messages', permissions: ['messages.moderate'] },
+  { id: 'audit', label: 'Audit log', permissions: ['audit.view'] },
   { id: 'roles', label: 'Roles & permissions', permissions: ['roles.manage'] },
-  { id: 'billing', label: 'Billing', permissions: ['billing.manage'] },
+  {
+    id: 'billing',
+    label: 'Billing',
+    view: 'billing.view',
+    permissions: [
+      'billing.view',
+      'billing.operate',
+      'billing.refund',
+      'billing.close',
+      'billing.settings',
+    ],
+  },
 ] as const satisfies ReadonlyArray<{
   id: string;
   label: string;
   view?: OrgPermissionKey;
   permissions: readonly OrgPermissionKey[];
 }>;
+
+export type OrgPermissionAreaId = (typeof ORG_PERMISSION_AREAS)[number]['id'];
+
+/** Every permission in an admin area. */
+export function areaPermissions(
+  areaId: OrgPermissionAreaId,
+): readonly OrgPermissionKey[] {
+  return ORG_PERMISSION_AREAS.find(({ id }) => id === areaId)?.permissions ?? [];
+}
 
 /** The `view` permission a permission needs, if its area has one. */
 export function requiredViewPermission(
@@ -139,16 +303,29 @@ export function requiredViewPermission(
  * lists are rewritten by migration; this keeps any written meanwhile working.
  */
 export const LEGACY_PERMISSION_ALIASES: Record<string, readonly OrgPermissionKey[]> = {
-  'classrooms.manage': ORG_PERMISSION_AREAS[1].permissions,
+  'users.manage': areaPermissions('users'),
+  'classrooms.manage': areaPermissions('classrooms'),
+  'channels.manage': areaPermissions('channels'),
+  'assessments.manage': areaPermissions('assessments'),
+  'settings.manage': areaPermissions('settings'),
+  // `billing.manage` is deliberately absent: no role could ever hold it, so a stored
+  // copy is dropped rather than read as full billing access.
 };
+
+/** Billing permissions: only owners may add them to a role or take them away. */
+export const BILLING_PERMISSION_KEYS = areaPermissions('billing');
+
+export function isBillingPermissionKey(value: unknown): boolean {
+  return (BILLING_PERMISSION_KEYS as readonly unknown[]).includes(value);
+}
 
 /**
  * What a custom role, or an organization's Admin or Staff role, may switch on.
- * Roles & permissions and billing stay fixed: owners keep control of both.
+ * Roles & permissions stays fixed so owners keep control; billing keys are
+ * switchable, but only by owners (`isBillingPermissionKey`).
  */
 export const CUSTOM_ROLE_PERMISSION_KEYS = ORG_PERMISSION_KEYS.filter(
-  (key): key is Exclude<OrgPermissionKey, 'roles.manage' | 'billing.manage'> =>
-    key !== 'roles.manage' && key !== 'billing.manage',
+  (key): key is Exclude<OrgPermissionKey, 'roles.manage'> => key !== 'roles.manage',
 );
 
 export type CustomRolePermissionKey = (typeof CUSTOM_ROLE_PERMISSION_KEYS)[number];
@@ -175,8 +352,7 @@ export const ORG_ROLE_DETAILS: Record<RoleKey, { label: string; description: str
   },
   admin: {
     label: 'Admin',
-    description:
-      'Manages everything except billing and owners. Owners can grant billing.',
+    description: 'Manages everything except billing and owners. Owners can add billing.',
   },
   staff: {
     label: 'Staff',
@@ -197,13 +373,19 @@ export const ORG_ROLE_DETAILS: Record<RoleKey, { label: string; description: str
   },
 };
 
-const NON_BILLING = ORG_PERMISSION_KEYS.filter((key) => key !== 'billing.manage');
+const NON_BILLING = ORG_PERMISSION_KEYS.filter((key) => !isBillingPermissionKey(key));
 
 /** Built-in permission sets. */
 export const BUILTIN_ROLE_PERMISSIONS: Record<RoleKey, readonly OrgPermissionKey[]> = {
   owner: ORG_PERMISSION_KEYS,
   admin: NON_BILLING,
-  staff: ['users.manage', ...ORG_PERMISSION_AREAS[1].permissions, 'channels.manage'],
+  staff: [
+    ...areaPermissions('users'),
+    ...areaPermissions('classrooms'),
+    ...areaPermissions('channels'),
+    // Staff could already delete anyone's message before moderation was a permission.
+    'messages.moderate',
+  ],
   educator: [],
   guardian: [],
   child: [],
@@ -277,7 +459,7 @@ export function setPermission(
 
 /**
  * A built-in role's permissions in one organization. Admin and Staff may be
- * customized; the fixed keys (roles & permissions, billing) keep their defaults.
+ * customized; the fixed key (roles & permissions) keeps its default.
  */
 export function builtinRolePermissions(
   role: RoleKey,
@@ -321,14 +503,17 @@ export function resolveOrgPermissions(input: {
       granted.add(key),
     );
   }
-  if (input.billingGranted && hasAdminRole) granted.add('billing.manage');
+  // An owner's billing grant is full billing access.
+  if (input.billingGranted && hasAdminRole) {
+    BILLING_PERMISSION_KEYS.forEach((key) => granted.add(key));
+  }
   return ORG_PERMISSION_KEYS.filter((key) => granted.has(key));
 }
 
 /** Whether a permission list allows an area at all (its `view`, or its one key). */
 export function canOpenPermissionArea(
   permissions: readonly OrgPermissionKey[],
-  areaId: (typeof ORG_PERMISSION_AREAS)[number]['id'],
+  areaId: OrgPermissionAreaId,
 ): boolean {
   const area = ORG_PERMISSION_AREAS.find(({ id }) => id === areaId);
   if (!area) return false;
@@ -394,5 +579,7 @@ export type OrgRolesOverviewResponse = {
     canManageAdmins: boolean;
     /** Owners may change the Admin and Staff permission sets. */
     canEditBuiltinRoles: boolean;
+    /** Owners alone may add billing permissions to a role or take them away. */
+    canChangeBilling: boolean;
   };
 };

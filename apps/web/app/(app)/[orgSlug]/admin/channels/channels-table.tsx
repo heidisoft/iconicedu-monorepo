@@ -1,6 +1,10 @@
 'use client';
 
 import * as React from 'react';
+import {
+  ALL_ADMIN_ACTIONS,
+  type ChannelActionPermissions,
+} from '@iconicedu/web/lib/admin/admin-permissions';
 import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -52,6 +56,8 @@ type ChannelsTableProps = {
   view?: ChannelViewId;
   rows: AdminChannelListRow[];
   orgSlug: string;
+  /** The channel actions the caller may take; the rest are hidden. */
+  actions?: ChannelActionPermissions;
 };
 
 function resolveDashboardBasePath(pathname: string | null): string {
@@ -184,6 +190,7 @@ export function ChannelsTable({
   orgSlug,
   view = 'all',
   onChanged,
+  actions = ALL_ADMIN_ACTIONS.channels,
 }: ChannelsTableProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -325,32 +332,40 @@ export function ChannelsTable({
                 <AdminRowActions
                   name={channelTitle(row)}
                   editTitle="Edit channel"
-                  onEdit={() => router.push(channelEditHref(orgSlug, row.id, view))}
+                  onEdit={
+                    actions.update
+                      ? () => router.push(channelEditHref(orgSlug, row.id, view))
+                      : undefined
+                  }
                   pending={
                     archivingId === row.id ||
                     unarchivingId === row.id ||
                     deletingId === row.id
                   }
                 >
-                  {row.status === 'archived' ? (
-                    <DropdownMenuItem onSelect={() => handleUnarchive(row)}>
-                      <ArchiveRestore className="size-4" />
-                      Unarchive
-                    </DropdownMenuItem>
-                  ) : (
-                    <DropdownMenuItem onSelect={() => handleArchive(row)}>
-                      <Archive className="size-4" />
-                      Archive
-                    </DropdownMenuItem>
-                  )}
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    variant="destructive"
-                    onSelect={() => setConfirmDeleteRow(row)}
-                  >
-                    <Trash2 className="size-4" />
-                    Delete
-                  </DropdownMenuItem>
+                  {actions.archive ? (
+                    <>
+                      {row.status === 'archived' ? (
+                        <DropdownMenuItem onSelect={() => handleUnarchive(row)}>
+                          <ArchiveRestore className="size-4" />
+                          Unarchive
+                        </DropdownMenuItem>
+                      ) : (
+                        <DropdownMenuItem onSelect={() => handleArchive(row)}>
+                          <Archive className="size-4" />
+                          Archive
+                        </DropdownMenuItem>
+                      )}
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        variant="destructive"
+                        onSelect={() => setConfirmDeleteRow(row)}
+                      >
+                        <Trash2 className="size-4" />
+                        Delete
+                      </DropdownMenuItem>
+                    </>
+                  ) : null}
                 </AdminRowActions>
               </TableCell>
             </TableRow>

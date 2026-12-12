@@ -447,9 +447,27 @@ export const enableTutoringBooking = flag<boolean, { orgId?: string | null }>({
   },
 });
 
+export const enableMemberPolicies = flag<boolean, { orgId?: string | null }>({
+  key: platformFeatureFlagKeys.enableMemberPolicies,
+  description:
+    'Admins set who may sign up and who may message whom, and see the organization audit log.',
+  options: [
+    { label: 'Off', value: false },
+    { label: 'On', value: true },
+  ],
+  defaultValue: false,
+  async decide({ entities }) {
+    return evaluateOrgBooleanFlag({
+      flagKey: platformFeatureFlagKeys.enableMemberPolicies,
+      orgId: entities?.orgId,
+    });
+  },
+});
+
 export const webFlags = {
   enableAdminJobStorage,
   enablePaymentProviders,
+  enableMemberPolicies,
   enableStripeTax,
   enableTutoringBooking,
   enableClassroomWhiteboard,

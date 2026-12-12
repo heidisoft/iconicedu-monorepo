@@ -4,8 +4,11 @@ import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 
 interface BillingStaffChange {
   granted: boolean;
-  reason: string;
+  reason?: string | null;
 }
+
+/** Recorded in the billing audit log when the owner gives no reason. */
+export const DEFAULT_BILLING_ACCESS_REASON = 'Changed in Roles & permissions';
 
 @Injectable()
 export class BillingStaffService {
@@ -73,7 +76,7 @@ export class BillingStaffService {
           actorKind: 'staff',
           action: input.granted ? 'billing_access_granted' : 'billing_access_revoked',
           targetId: accountId,
-          reason: input.reason.trim(),
+          reason: input.reason?.trim() || DEFAULT_BILLING_ACCESS_REASON,
           requestSource: 'billing-api',
           beforeValues: { granted: !input.granted },
           afterValues: { granted: input.granted },

@@ -89,7 +89,7 @@ export class BillingAuditController {
     @Param('orgId', ParseUUIDPipe) orgId: string,
     @Query() query: BillingAuditQuery,
   ) {
-    await requireBillingStaff(req.user.id, orgId);
+    await requireBillingStaff(req.user.id, orgId, 'billing.view');
     const from = query.from ? new Date(query.from) : undefined;
     const before = query.before ? new Date(query.before) : undefined;
     if (from && before && from >= before) {

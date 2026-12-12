@@ -7,9 +7,12 @@ import {
 } from '@nestjs/common';
 import {
   DEFAULT_LIVE_SESSION_SETTINGS,
+  ORG_PERMISSION_DETAILS,
   platformFeatureFlagKeys,
   type ClassroomMeetingSettingsVM,
+  type OrgPermissionKey,
 } from '@iconicedu/shared-types';
+import { resolveAccountAccess } from '@iconicedu/api/lib/auth/org-access';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { loadAndAuthorizeProfile } from '@iconicedu/api/lib/actor/resolve-actor-profile';
@@ -24,23 +27,23 @@ export type SaveClassroomMeetingSettings = Context & {
 
 @Injectable()
 export class ClassroomMeetingSettingsService {
-  async authorize(accessToken: string, context: Context) {
+  /** Reading needs `classrooms.view`; saving needs `classrooms.update`. */
+  async authorize(
+    accessToken: string,
+    context: Context,
+    permission: Extract<OrgPermissionKey, 'classrooms.view' | 'classrooms.update'>,
+  ) {
     const supabase = createSupabaseServiceClient();
     const { profile, account } = await loadAndAuthorizeProfile({
       serviceSupabase: supabase,
       sessionSupabase: createSupabaseSessionClient(accessToken),
       ...context,
     });
-    const roles = await supabase
-      .from('user_roles')
-      .select('role_key')
-      .eq('org_id', context.orgId)
-      .eq('account_id', account.id)
-      .is('deleted_at', null);
-    if (roles.error)
-      throw new InternalServerErrorException('Unable to verify meeting settings access');
-    if (!roles.data?.some((role) => ['owner', 'admin', 'staff'].includes(role.role_key)))
-      throw new ForbiddenException('Classroom manager access required');
+    const access = await resolveAccountAccess(supabase, context.orgId, account);
+    if (!access.permissions.includes(permission))
+      throw new ForbiddenException(
+        `${ORG_PERMISSION_DETAILS[permission].label} permission required`,
+      );
     // Guardian delegation must never lend a manager account's permissions to a child.
     const user = await createSupabaseSessionClient(accessToken).auth.getUser();
     const ownAccount = await supabase
@@ -88,7 +91,11 @@ export class ClassroomMeetingSettingsService {
       .maybeSingle();
     if (profile.error || !profile.data)
       throw new ForbiddenException('Classroom manager access required');
-    await this.authorize(accessToken, { orgId: org.data.id, profileId: profile.data.id });
+    await this.authorize(
+      accessToken,
+      { orgId: org.data.id, profileId: profile.data.id },
+      'classrooms.view',
+    );
     const enabled = await evaluateApiBooleanFlag({
       flagKey: platformFeatureFlagKeys.enableClassroomMeetingSettings,
       distinctId: profile.data.id,
@@ -118,7 +125,7 @@ export class ClassroomMeetingSettingsService {
 
   async save(accessToken: string, input: SaveClassroomMeetingSettings) {
     const settings = parseLiveSessionSettings(input.settings);
-    const { supabase } = await this.authorize(accessToken, input);
+    const { supabase } = await this.authorize(accessToken, input, 'classrooms.update');
     const enabled = await evaluateApiBooleanFlag({
       flagKey: platformFeatureFlagKeys.enableClassroomMeetingSettings,
       distinctId: input.profileId,

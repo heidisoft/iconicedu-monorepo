@@ -33,7 +33,9 @@ export async function GET(request: Request) {
       );
     }
 
-    const authContext = await requireAdminOrgContext(org.id);
+    const authContext = await requireAdminOrgContext(org.id, {
+      permission: 'classrooms.view',
+    });
     if (!authContext.ok) {
       return NextResponse.json(
         { success: false, message: authContext.message },

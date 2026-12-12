@@ -16,48 +16,112 @@ import {
   Wallet,
   Wrench,
 } from 'lucide-react';
+import type { OrgPermissionKey } from '@iconicedu/shared-types';
 
-/** Billing operations' sections, grouped as the side menu shows them. */
+/**
+ * Billing operations' sections, grouped as the side menu shows them, with the
+ * permission each is for (ADR-014). The API checks every call on its own.
+ */
 export const BILLING_OPERATION_GROUPS = [
   {
     label: 'Daily',
     sections: [
-      { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-      { id: 'exceptions', label: 'Exception queue', icon: TriangleAlert },
-      { id: 'past-due', label: 'Past due', icon: Clock },
+      {
+        id: 'overview',
+        label: 'Overview',
+        icon: LayoutDashboard,
+        permission: 'billing.view',
+      },
+      {
+        id: 'exceptions',
+        label: 'Exception queue',
+        icon: TriangleAlert,
+        permission: 'billing.view',
+      },
+      { id: 'past-due', label: 'Past due', icon: Clock, permission: 'billing.view' },
     ],
   },
   {
     label: 'Families',
     sections: [
-      { id: 'families', label: 'Families', icon: Users },
-      { id: 'booking', label: 'Book for a family', icon: CalendarPlus },
-      { id: 'documents', label: 'Bills and top-ups', icon: FileText },
-      { id: 'payments', label: 'Payments received', icon: Banknote },
-      { id: 'refunds', label: 'Refunds', icon: Undo2 },
-      { id: 'legacy', label: 'Legacy payment links', icon: Link2 },
+      { id: 'families', label: 'Families', icon: Users, permission: 'billing.view' },
+      {
+        id: 'booking',
+        label: 'Book for a family',
+        icon: CalendarPlus,
+        permission: 'billing.operate',
+      },
+      {
+        id: 'documents',
+        label: 'Bills and top-ups',
+        icon: FileText,
+        permission: 'billing.view',
+      },
+      {
+        id: 'payments',
+        label: 'Payments received',
+        icon: Banknote,
+        permission: 'billing.view',
+      },
+      { id: 'refunds', label: 'Refunds', icon: Undo2, permission: 'billing.refund' },
+      {
+        id: 'legacy',
+        label: 'Legacy payment links',
+        icon: Link2,
+        permission: 'billing.operate',
+      },
     ],
   },
   {
     label: 'Month end',
     sections: [
-      { id: 'review', label: 'Month-end review', icon: ClipboardCheck },
-      { id: 'payouts', label: 'Payouts to bank', icon: Landmark },
-      { id: 'reports', label: 'Reports', icon: BarChart3 },
+      {
+        id: 'review',
+        label: 'Month-end review',
+        icon: ClipboardCheck,
+        permission: 'billing.close',
+      },
+      {
+        id: 'payouts',
+        label: 'Payouts to bank',
+        icon: Landmark,
+        permission: 'billing.view',
+      },
+      { id: 'reports', label: 'Reports', icon: BarChart3, permission: 'billing.view' },
     ],
   },
   {
     label: 'Classrooms',
     sections: [
-      { id: 'activation', label: 'Classroom activation', icon: Power },
-      { id: 'tools', label: 'Classroom tools', icon: Wrench },
+      {
+        id: 'activation',
+        label: 'Classroom activation',
+        icon: Power,
+        permission: 'billing.operate',
+      },
+      {
+        id: 'tools',
+        label: 'Classroom tools',
+        icon: Wrench,
+        permission: 'billing.operate',
+      },
     ],
   },
   {
     label: 'Tutors',
     sections: [
-      { id: 'tutor-rates', label: 'Rate approvals', icon: BadgeCheck },
-      { id: 'tutor-earnings', label: 'Tutor earnings', icon: Wallet },
+      {
+        id: 'tutor-rates',
+        label: 'Rate approvals',
+        icon: BadgeCheck,
+        permission: 'billing.close',
+      },
+      {
+        id: 'tutor-earnings',
+        label: 'Tutor earnings',
+        icon: Wallet,
+        permission: 'billing.view',
+      },
     ],
   },
 ] as const;
@@ -65,15 +129,32 @@ export const BILLING_OPERATION_GROUPS = [
 export type BillingOperationSection =
   (typeof BILLING_OPERATION_GROUPS)[number]['sections'][number]['id'];
 
-const SECTION_IDS: readonly string[] = BILLING_OPERATION_GROUPS.flatMap(({ sections }) =>
-  sections.map(({ id }) => id),
+const ALL_SECTIONS: ReadonlyArray<{
+  id: BillingOperationSection;
+  permission: OrgPermissionKey;
+}> = BILLING_OPERATION_GROUPS.flatMap(
+  ({
+    sections,
+  }): ReadonlyArray<{ id: BillingOperationSection; permission: OrgPermissionKey }> =>
+    sections,
 );
 
-/** The section a `?section=` value opens; anything unknown opens the overview. */
+/**
+ * The section a `?section=` value opens. Anything unknown, or a section the caller
+ * may not use, opens the overview (which needs only `billing.view`, as the page does).
+ */
 export function resolveBillingSection(
   section: string | undefined,
+  can: (permission: OrgPermissionKey) => boolean = () => true,
 ): BillingOperationSection {
-  return (
-    section && SECTION_IDS.includes(section) ? section : 'overview'
-  ) as BillingOperationSection;
+  const match = ALL_SECTIONS.find(({ id }) => id === section);
+  return match && can(match.permission) ? match.id : 'overview';
+}
+
+/** The menu groups, keeping only the sections the caller may use. */
+export function billingOperationGroups(can: (permission: OrgPermissionKey) => boolean) {
+  return BILLING_OPERATION_GROUPS.map(({ label, sections }) => ({
+    label,
+    sections: sections.filter((section) => can(section.permission)),
+  })).filter(({ sections }) => sections.length > 0);
 }

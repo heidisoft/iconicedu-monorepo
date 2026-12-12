@@ -213,7 +213,7 @@ export class TutorEarningsService {
     month: string,
     now = new Date(),
   ): Promise<TutorEarningsReportVM> {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     requireMonth(month);
     const tutors = await this.staffPeriods(orgId, month, now);
     const payouts = await this.readPayouts(orgId, { month });
@@ -249,7 +249,7 @@ export class TutorEarningsService {
     month: string,
     now = new Date(),
   ): Promise<TutorEarningsExportVM> {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     requireMonth(month);
     const tutors = await this.staffPeriods(orgId, month, now);
     return { filename: `tutor-payroll-${month}.csv`, csv: payrollCsv(tutors) };
@@ -265,7 +265,7 @@ export class TutorEarningsService {
     month: string,
     groupBy: MarginReportGroup,
   ): Promise<MarginReportVM> {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     requireMonth(month);
     const rows = await this.prisma.$queryRaw<
       Array<{
@@ -426,7 +426,7 @@ export class TutorEarningsService {
   }
 
   async listPayouts(authUserId: string, orgId: string, month?: string) {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     return {
       payouts: await this.readPayouts(orgId, month ? { month: requireMonth(month) } : {}),
     };
@@ -434,7 +434,7 @@ export class TutorEarningsService {
 
   /** Staff record a payout made outside the app (MVP: no transfers), audited. */
   async recordPayout(authUserId: string, orgId: string, input: RecordTutorPayoutPayload) {
-    const actorId = await requireBillingStaff(authUserId, orgId);
+    const actorId = await requireBillingStaff(authUserId, orgId, 'billing.close');
     requirePayoutDates(input);
     await this.requireEducatorProfile(orgId, input.tutorProfileId);
     return this.prisma.$transaction((tx) =>
@@ -454,7 +454,7 @@ export class TutorEarningsService {
     payoutId: string,
     input: VoidTutorPayoutPayload,
   ) {
-    const actorId = await requireBillingStaff(authUserId, orgId);
+    const actorId = await requireBillingStaff(authUserId, orgId, 'billing.close');
     const reason = input.reason.trim();
     if (!reason) throw new BadRequestException('Give a reason for voiding the payout.');
     if (input.replacement) requirePayoutDates(input.replacement);
@@ -591,7 +591,7 @@ export class TutorEarningsService {
     status?: string,
     now = new Date(),
   ): Promise<StaffCoverUpsVM> {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     const { today } = await this.today(orgId, now);
     const open = !status || status === 'open';
     const rows = await this.prisma.$queryRaw<
@@ -664,7 +664,7 @@ export class TutorEarningsService {
     input: ResolveCoverUpPayload,
     now = new Date(),
   ) {
-    const actorId = await requireBillingStaff(authUserId, orgId);
+    const actorId = await requireBillingStaff(authUserId, orgId, 'billing.close');
     if (input.coveringTutorProfileId)
       await this.requireEducatorProfile(orgId, input.coveringTutorProfileId);
     if (input.deadline) requireDate(input.deadline, 'deadline');
@@ -838,7 +838,7 @@ export class TutorEarningsService {
     authUserId: string,
     orgId: string,
   ): Promise<{ overrides: TutorPayTimingOverrideVM[] }> {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     const rows = await this.prisma.$queryRaw<
       Array<Omit<TutorPayTimingOverrideVM, 'createdAt' | 'scope'> & { createdAt: Date }>
     >`
@@ -870,7 +870,7 @@ export class TutorEarningsService {
     orgId: string,
     input: PublishPayTimingOverridePayload,
   ) {
-    const actorId = await requireBillingStaff(authUserId, orgId);
+    const actorId = await requireBillingStaff(authUserId, orgId, 'billing.close');
     requireDate(input.effectiveFrom, 'effective date');
     const tutorProfileId = input.scope === 'tutor' ? input.tutorProfileId : undefined;
     const classroomId = input.scope === 'classroom' ? input.classroomId : undefined;

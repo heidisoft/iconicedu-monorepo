@@ -133,6 +133,7 @@ describe('getAdminUserProfilePreview', () => {
 
     expect(requireAdminOrgContextMock).toHaveBeenCalledWith('org-1', {
       allowStaff: true,
+      permission: 'users.view',
     });
     expect(getUserRolesMock).toHaveBeenCalledWith(supabase, 'account-1', 'org-1');
     expect(buildUserProfileByAccountIdMock).toHaveBeenCalledWith(supabase, 'account-1', {

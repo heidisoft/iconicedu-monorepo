@@ -40,7 +40,7 @@ export class PastDueService {
   now: () => Date = () => new Date();
 
   async overview(authUserId: string, orgId: string): Promise<PastDueOverviewVM> {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     const settings = await this.settings(orgId);
     const today = this.today(settings.billingTimezone);
     const rows = await this.prisma.$queryRaw<
@@ -176,7 +176,11 @@ export class PastDueService {
     enrollmentId: string,
     input: RecordPastDueDecisionPayload,
   ) {
-    const staffAccountId = await requireBillingStaff(authUserId, orgId);
+    const staffAccountId = await requireBillingStaff(
+      authUserId,
+      orgId,
+      'billing.operate',
+    );
     const reason = input.reason.trim();
     if (reason.length < 3)
       throw new BadRequestException('Give a reason for the decision.');

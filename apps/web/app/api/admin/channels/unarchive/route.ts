@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 
+import { adminErrorStatus } from '@iconicedu/web/lib/admin/org-permission.server';
 import { unarchiveChannel } from '@iconicedu/web/lib/admin/channel-unarchive';
 
 type UnarchiveChannelRequest = {
@@ -25,7 +26,7 @@ export async function POST(request: Request) {
         success: false,
         message: error instanceof Error ? error.message : 'Unknown error',
       },
-      { status: 500 },
+      { status: adminErrorStatus(error) },
     );
   }
 }

@@ -38,7 +38,7 @@ it('scopes the preview and hides unmatched occurrences', async () => {
   await expect(controller.preview(request, 'org-a', query)).rejects.toBeInstanceOf(
     NotFoundException,
   );
-  expect(authorize).toHaveBeenCalledWith('user-a', 'org-a');
+  expect(authorize).toHaveBeenCalledWith('user-a', 'org-a', 'billing.view');
   expect(read).toHaveBeenCalledWith(
     expect.anything(),
     { ...query, orgId: 'org-a', occurrenceKey: new Date(query.occurrenceKey) },

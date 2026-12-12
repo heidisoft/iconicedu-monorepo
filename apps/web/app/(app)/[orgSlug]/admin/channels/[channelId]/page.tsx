@@ -1,5 +1,9 @@
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
+
+import { getAdminActions } from '@iconicedu/web/lib/admin/org-access.server';
+import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
+import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 
 import { Pencil } from 'lucide-react';
 import { Badge } from '@iconicedu/ui-web';
@@ -38,6 +42,10 @@ export default async function AdminChannelEditPage({
   // highlighted in the menu, and where Back and Save return.
   const listView = channelEditorListView(from, detail.basics.kind);
   const listHref = channelListHref(orgSlug, listView);
+  // People who may only look at channels go back to the list.
+  const org = await buildOrgBySlug(await createSupabaseServerClient(), orgSlug);
+  if (!org) notFound();
+  if (!(await getAdminActions(org.id)).channels.update) redirect(listHref);
 
   return (
     <AdminPageShell

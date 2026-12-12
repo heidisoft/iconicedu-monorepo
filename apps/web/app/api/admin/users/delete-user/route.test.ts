@@ -85,7 +85,10 @@ describe('POST /api/admin/users/delete-user', () => {
 
   it('checks admin access for the target account’s org', async () => {
     await POST(request({ accountId: 'acc-1' }));
-    expect(requireAdminOrgContext).toHaveBeenCalledWith('org-1', { allowStaff: true });
+    expect(requireAdminOrgContext).toHaveBeenCalledWith('org-1', {
+      allowStaff: true,
+      permission: 'users.remove',
+    });
   });
 
   it.each([

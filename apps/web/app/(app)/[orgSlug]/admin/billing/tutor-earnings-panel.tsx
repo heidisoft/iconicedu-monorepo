@@ -33,6 +33,7 @@ import {
 } from '@iconicedu/web/lib/billing/tutor-earnings.api';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 import { ActionStatus, useStaffAction } from './use-staff-action';
+import { useBillingActions } from './billing-actions';
 
 const currentMonth = () => new Date().toISOString().slice(0, 7);
 
@@ -64,6 +65,8 @@ export function TutorEarningsPanel({
   const [coverUps, setCoverUps] = useState<StaffCoverUpVM[]>([]);
   const [voiding, setVoiding] = useState<string | null>(null);
   const { busy, error, notice, run } = useStaffAction();
+  // Payouts and cover-up decisions are month-end work; reading needs view only.
+  const { close: canClose } = useBillingActions();
 
   const load = useCallback(async () => {
     const result = await run(
@@ -278,26 +281,28 @@ export function TutorEarningsPanel({
                   </Badge>
                 )}
               </div>
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => void resolve(cover, 'confirm')}
-                >
-                  Confirm delivered
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => void resolve(cover, 'credit')}
-                >
-                  Return {formatMinor(cover.familyShareMinor, cover.currency)} as credit
-                </Button>
-              </div>
+              {canClose && (
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => void resolve(cover, 'confirm')}
+                  >
+                    Confirm delivered
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => void resolve(cover, 'credit')}
+                  >
+                    Return {formatMinor(cover.familyShareMinor, cover.currency)} as credit
+                  </Button>
+                </div>
+              )}
             </li>
           ))}
         </ul>
@@ -305,62 +310,64 @@ export function TutorEarningsPanel({
 
       <div className={cn(ADMIN_SURFACE_CLASS, 'space-y-3')}>
         <h3 className="text-sm font-semibold">Payouts</h3>
-        <form
-          aria-label="Record a payout"
-          className={adminFieldRowClass}
-          onSubmit={(event) => void recordPayout(event)}
-        >
-          <AdminField id={`${fid}-recordPayout-tutor`} label="Tutor" required>
-            <AdminNativeSelect id={`${fid}-recordPayout-tutor`} name="tutor" required>
-              {report?.rows.map((row) => (
-                <option
-                  key={`${row.tutorProfileId}-${row.currency}`}
-                  value={`${row.tutorProfileId}|${row.currency}`}
-                >
-                  {row.tutorName ?? 'Tutor'} ({row.currency})
-                </option>
-              ))}
-            </AdminNativeSelect>
-          </AdminField>
-          <AdminField id={`${fid}-recordPayout-amount`} label="Amount" required>
-            <Input
-              id={`${fid}-recordPayout-amount`}
-              name="amount"
-              type="number"
-              min="0.01"
-              step="0.01"
-              required
-            />
-          </AdminField>
-          <AdminField id={`${fid}-recordPayout-paidOn`} label="Paid on" required>
-            <Input
-              id={`${fid}-recordPayout-paidOn`}
-              name="paidOn"
-              type="date"
-              defaultValue={new Date().toISOString().slice(0, 10)}
-              required
-            />
-          </AdminField>
-          <AdminField id={`${fid}-recordPayout-method`} label="Method">
-            <AdminNativeSelect id={`${fid}-recordPayout-method`} name="method">
-              {Object.entries(PAYOUT_METHOD_LABELS).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </AdminNativeSelect>
-          </AdminField>
-          <AdminField id={`${fid}-recordPayout-reference`} label="Reference">
-            <Input
-              id={`${fid}-recordPayout-reference`}
-              name="reference"
-              maxLength={200}
-            />
-          </AdminField>
-          <AdminSubmitButton pending={busy} disabled={!report?.rows.length}>
-            Record payout
-          </AdminSubmitButton>
-        </form>
+        {canClose && (
+          <form
+            aria-label="Record a payout"
+            className={adminFieldRowClass}
+            onSubmit={(event) => void recordPayout(event)}
+          >
+            <AdminField id={`${fid}-recordPayout-tutor`} label="Tutor" required>
+              <AdminNativeSelect id={`${fid}-recordPayout-tutor`} name="tutor" required>
+                {report?.rows.map((row) => (
+                  <option
+                    key={`${row.tutorProfileId}-${row.currency}`}
+                    value={`${row.tutorProfileId}|${row.currency}`}
+                  >
+                    {row.tutorName ?? 'Tutor'} ({row.currency})
+                  </option>
+                ))}
+              </AdminNativeSelect>
+            </AdminField>
+            <AdminField id={`${fid}-recordPayout-amount`} label="Amount" required>
+              <Input
+                id={`${fid}-recordPayout-amount`}
+                name="amount"
+                type="number"
+                min="0.01"
+                step="0.01"
+                required
+              />
+            </AdminField>
+            <AdminField id={`${fid}-recordPayout-paidOn`} label="Paid on" required>
+              <Input
+                id={`${fid}-recordPayout-paidOn`}
+                name="paidOn"
+                type="date"
+                defaultValue={new Date().toISOString().slice(0, 10)}
+                required
+              />
+            </AdminField>
+            <AdminField id={`${fid}-recordPayout-method`} label="Method">
+              <AdminNativeSelect id={`${fid}-recordPayout-method`} name="method">
+                {Object.entries(PAYOUT_METHOD_LABELS).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </AdminNativeSelect>
+            </AdminField>
+            <AdminField id={`${fid}-recordPayout-reference`} label="Reference">
+              <Input
+                id={`${fid}-recordPayout-reference`}
+                name="reference"
+                maxLength={200}
+              />
+            </AdminField>
+            <AdminSubmitButton pending={busy} disabled={!report?.rows.length}>
+              Record payout
+            </AdminSubmitButton>
+          </form>
+        )}
         <ul className="space-y-1 text-sm">
           {payouts.map((payout) => (
             <li key={payout.id} className="space-y-1">
@@ -379,7 +386,7 @@ export function TutorEarningsPanel({
                 {payout.replacesPayoutId ? (
                   <Badge variant="secondary">Correction</Badge>
                 ) : null}
-                {!payout.voided && voiding !== payout.id ? (
+                {canClose && !payout.voided && voiding !== payout.id ? (
                   <Button
                     size="sm"
                     variant="outline"
@@ -390,7 +397,7 @@ export function TutorEarningsPanel({
                   </Button>
                 ) : null}
               </div>
-              {voiding === payout.id ? (
+              {canClose && voiding === payout.id ? (
                 <form
                   aria-label="Void a payout"
                   className={adminFieldRowClass}

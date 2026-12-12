@@ -155,7 +155,9 @@ export async function getLearningSpaceDetail(learningSpaceId: string) {
   }
 
   const orgId = accountResponse.data.org_id;
-  const authContext = await requireAdminOrgContext(orgId);
+  const authContext = await requireAdminOrgContext(orgId, {
+    permission: 'classrooms.view',
+  });
   throwAdminOrgContextError(authContext);
 
   const { data: learningSpace, error: learningSpaceError } = await supabase

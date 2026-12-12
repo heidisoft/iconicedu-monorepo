@@ -19,7 +19,10 @@ import {
   type StripeConnectRedirectVM,
 } from '@iconicedu/shared-types';
 import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
-import { requireBillingStaff } from '@iconicedu/api/modules/billing/require-billing-staff';
+import {
+  requireBillingStaff,
+  type BillingPermission,
+} from '@iconicedu/api/modules/billing/require-billing-staff';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { ManualPaymentProvider } from './manual-payment-provider';
 import { describePaymentProvider, type PaymentProviderRecord } from './payment-provider';
@@ -94,7 +97,7 @@ export class PaymentProvidersService {
   ) {}
 
   async list(authUserId: string, orgId: string): Promise<PaymentProvidersVM> {
-    await this.authorize(authUserId, orgId);
+    await this.authorize(authUserId, orgId, 'billing.view');
     const rows = await this.prisma.orgPaymentProvider.findMany({ where: { orgId } });
     const byKind = new Map(rows.map((row) => [row.provider, row]));
     return {
@@ -143,7 +146,7 @@ export class PaymentProvidersService {
     orgId: string,
     input: { returnPath: string; refreshPath: string; country?: string },
   ): Promise<StripeConnectRedirectVM> {
-    const actorId = await this.authorize(authUserId, orgId);
+    const actorId = await this.authorize(authUserId, orgId, 'billing.settings');
     const gateway = this.requireConnect();
     const origin = this.requireWebOrigin();
     const returnUrl = webReturnUrl(origin, input.returnPath);
@@ -206,7 +209,7 @@ export class PaymentProvidersService {
     authUserId: string,
     orgId: string,
   ): Promise<StripeConnectRedirectVM> {
-    await this.authorize(authUserId, orgId);
+    await this.authorize(authUserId, orgId, 'billing.settings');
     const gateway = this.requireConnect();
     if (!gateway.oauthAvailable)
       throw new ServiceUnavailableException(
@@ -240,7 +243,7 @@ export class PaymentProvidersService {
     orgId: string,
     input: { code: string; state: string },
   ) {
-    const actorId = await this.authorize(authUserId, orgId);
+    const actorId = await this.authorize(authUserId, orgId, 'billing.settings');
     const gateway = this.requireConnect();
     const rowId = await this.prisma.$transaction(async (tx) => {
       const row = await this.lockProvider(tx, orgId, 'stripe');
@@ -312,7 +315,7 @@ export class PaymentProvidersService {
 
   /** Reads the account from Stripe now, for staff returning from onboarding. */
   async refreshStripe(authUserId: string, orgId: string) {
-    const actorId = await this.authorize(authUserId, orgId);
+    const actorId = await this.authorize(authUserId, orgId, 'billing.settings');
     const gateway = this.requireStripe();
     const row = await this.prisma.orgPaymentProvider.findUnique({
       where: { orgId_provider: { orgId, provider: 'stripe' } },
@@ -343,7 +346,7 @@ export class PaymentProvidersService {
     orgId: string,
     input: { enabled: boolean; reason: string },
   ) {
-    const actorId = await this.authorize(authUserId, orgId);
+    const actorId = await this.authorize(authUserId, orgId, 'billing.settings');
     const gateway = input.enabled ? this.requireStripe() : null;
     const row = await this.prisma.orgPaymentProvider.findUnique({
       where: { orgId_provider: { orgId, provider: 'stripe' } },
@@ -392,7 +395,7 @@ export class PaymentProvidersService {
     orgId: string,
     input: ConnectStripeApiKeyPayload,
   ) {
-    const actorId = await this.authorize(authUserId, orgId);
+    const actorId = await this.authorize(authUserId, orgId, 'billing.settings');
     const gateway = this.requireStripe();
     const apiKeys = this.requireApiKeyStore();
     const apiKey = input.apiKey.trim();
@@ -535,7 +538,7 @@ export class PaymentProvidersService {
 
   /** Stops using the organization's own key: payments stop, the key and webhook are removed. */
   async removeStripeApiKey(authUserId: string, orgId: string, input: { reason: string }) {
-    const actorId = await this.authorize(authUserId, orgId);
+    const actorId = await this.authorize(authUserId, orgId, 'billing.settings');
     const apiKeys = this.requireApiKeyStore();
     const apiKey = await apiKeys.apiKeyForOrg(orgId);
     const endpoint = await this.prisma.$transaction(async (tx) => {
@@ -655,7 +658,7 @@ export class PaymentProvidersService {
     orgId: string,
     input: { enabled: boolean; paymentInstructions?: string; reason: string },
   ) {
-    const actorId = await this.authorize(authUserId, orgId);
+    const actorId = await this.authorize(authUserId, orgId, 'billing.settings');
     const instructions = input.paymentInstructions?.trim() || null;
     if (input.enabled && !instructions)
       throw new BadRequestException('Add the payment instructions families will see');
@@ -893,8 +896,12 @@ export class PaymentProvidersService {
     });
   }
 
-  private async authorize(authUserId: string, orgId: string) {
-    const actorId = await requireBillingStaff(authUserId, orgId);
+  private async authorize(
+    authUserId: string,
+    orgId: string,
+    permission: BillingPermission,
+  ) {
+    const actorId = await requireBillingStaff(authUserId, orgId, permission);
     if (!(await this.paymentProvidersEnabled(orgId))) {
       throw new NotFoundException('Payment settings are not available yet.');
     }

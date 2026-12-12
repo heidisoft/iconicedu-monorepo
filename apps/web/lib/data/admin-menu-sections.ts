@@ -2,6 +2,8 @@ import type { AdminMenuSectionVM } from '@iconicedu/shared-types';
 
 import {
   adminPermissionCheck,
+  MEMBER_POLICY_PATHS,
+  SETTINGS_LANDING_ORDER,
   type AdminPermissionCheck,
 } from '@iconicedu/web/lib/admin/admin-permissions';
 
@@ -18,6 +20,8 @@ export function buildAdminMenuSections(
     includeBillingOperations?: boolean;
     /** Payment settings live under Settings when payments are on. */
     includePaymentSettings?: boolean;
+    /** Sign-up rules and the organization audit log (`enableMemberPolicies`). */
+    includeMemberPolicies?: boolean;
     /** The caller's permissions; areas they lack are left out. Omit to show every area. */
     can?: AdminPermissionCheck;
   } = {},
@@ -25,18 +29,18 @@ export function buildAdminMenuSections(
   const admin = `${basePath}/admin`;
   const can = options.can ?? adminPermissionCheck(null);
   // Settings opens on the first of its pages the caller may use.
-  const settingsUrl = can('settings.manage')
-    ? `${admin}/settings/general`
-    : can('roles.manage')
-      ? `${admin}/settings/roles`
-      : options.includePaymentSettings && can('billing.manage')
-        ? `${admin}/settings/payments`
-        : null;
+  const settingsPage = SETTINGS_LANDING_ORDER.find(
+    ({ path, permission }) =>
+      can(permission) &&
+      (path !== 'settings/payments' || options.includePaymentSettings) &&
+      (!MEMBER_POLICY_PATHS.has(path) || options.includeMemberPolicies),
+  );
+  const settingsUrl = settingsPage ? `${admin}/${settingsPage.path}` : null;
   const sections: AdminMenuSectionVM[] = [
-    ...(can('users.manage')
+    ...(can('users.view')
       ? [{ title: 'Users', iconKey: 'users' as const, url: `${admin}/users` }]
       : []),
-    ...(options.includeAssessments && can('assessments.manage')
+    ...(options.includeAssessments && can('assessments.view')
       ? [
           {
             title: 'Assessments',
@@ -55,13 +59,13 @@ export function buildAdminMenuSections(
           },
         ]
       : []),
-    ...(can('channels.manage')
+    ...(can('channels.view')
       ? [{ title: 'Channels', iconKey: 'channels' as const, url: `${admin}/channels` }]
       : []),
     ...(can('activity.view')
       ? [{ title: 'Activity', iconKey: 'activity' as const, url: `${admin}/activity` }]
       : []),
-    ...(options.includeBillingOperations && can('billing.manage')
+    ...(options.includeBillingOperations && can('billing.view')
       ? [
           {
             title: 'Billing operations',

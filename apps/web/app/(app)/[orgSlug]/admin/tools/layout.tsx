@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 
 import { requireAdminPermission } from '@iconicedu/web/lib/admin/org-access.server';
 
-/** Needs the `settings.manage` permission (Settings → Roles & permissions). */
+/** Needs the `settings.tools` permission (Settings → Roles & permissions). */
 export default async function Layout({
   children,
   params,
@@ -10,6 +10,6 @@ export default async function Layout({
   children: ReactNode;
   params: Promise<{ orgSlug: string }>;
 }) {
-  await requireAdminPermission((await params).orgSlug, 'settings.manage');
+  await requireAdminPermission((await params).orgSlug, 'settings.tools');
   return children;
 }

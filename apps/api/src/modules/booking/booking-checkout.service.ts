@@ -241,7 +241,7 @@ export class BookingCheckoutService implements OnModuleInit {
     authUserId: string,
     orgId: string,
   ): Promise<BookingCheckoutExceptionsVM> {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     const rows = await this.prisma.bookingCheckoutAttempt.findMany({
       where: {
         orgId,

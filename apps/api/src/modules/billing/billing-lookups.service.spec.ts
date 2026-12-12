@@ -57,7 +57,7 @@ it('groups guardians and learners under their family', async () => {
       },
     ],
   });
-  expect(requireBillingStaff).toHaveBeenCalledWith('auth-user', 'org-1');
+  expect(requireBillingStaff).toHaveBeenCalledWith('auth-user', 'org-1', 'billing.view');
 });
 
 it('needs billing permission', async () => {

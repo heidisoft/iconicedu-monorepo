@@ -34,7 +34,7 @@ export class AssessmentTestsController {
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
-    await requireAssessmentOrgManager(req.user.id, orgId);
+    await requireAssessmentOrgManager(req.user.id, orgId, 'assessments.view');
     return this.service.listTests(orgId, {
       search: search || undefined,
       mode: mode || undefined,
@@ -50,7 +50,7 @@ export class AssessmentTestsController {
     @Param('id') id: string,
     @Query('orgId') orgId: string,
   ) {
-    await requireAssessmentOrgManager(req.user.id, orgId);
+    await requireAssessmentOrgManager(req.user.id, orgId, 'assessments.view');
     return this.service.getTest(id, orgId);
   }
 
@@ -73,7 +73,7 @@ export class AssessmentTestsController {
       adaptiveConfig?: Record<string, unknown>;
     },
   ) {
-    await requireAssessmentOrgManager(req.user.id, body.orgId);
+    await requireAssessmentOrgManager(req.user.id, body.orgId, 'assessments.author');
     return this.service.createTest(body.orgId, req.user.id, body);
   }
 
@@ -84,7 +84,7 @@ export class AssessmentTestsController {
     @Param('id') id: string,
     @Body() body: { orgId: string } & Record<string, unknown>,
   ) {
-    await requireAssessmentOrgManager(req.user.id, body.orgId);
+    await requireAssessmentOrgManager(req.user.id, body.orgId, 'assessments.author');
     return this.service.updateTest(id, body.orgId, body);
   }
 
@@ -95,7 +95,7 @@ export class AssessmentTestsController {
     @Param('id') id: string,
     @Query('orgId') orgId: string,
   ) {
-    await requireAssessmentOrgManager(req.user.id, orgId);
+    await requireAssessmentOrgManager(req.user.id, orgId, 'assessments.author');
     return this.service.deleteTest(id, orgId);
   }
 
@@ -113,7 +113,7 @@ export class AssessmentTestsController {
       itemsToShow?: number;
     },
   ) {
-    await requireAssessmentTestManager(req.user.id, testId);
+    await requireAssessmentTestManager(req.user.id, testId, 'assessments.author');
     return this.service.addSection(testId, body);
   }
 
@@ -123,7 +123,7 @@ export class AssessmentTestsController {
     @Req() req: AuthenticatedRequest,
     @Param('sectionId') sectionId: string,
   ) {
-    await requireAssessmentSectionManager(req.user.id, sectionId);
+    await requireAssessmentSectionManager(req.user.id, sectionId, 'assessments.author');
     return this.service.deleteSection(sectionId);
   }
 
@@ -134,7 +134,11 @@ export class AssessmentTestsController {
     @Param('sectionId') sectionId: string,
     @Body() body: { itemId: string; orderPosition?: number; points?: number },
   ) {
-    const actor = await requireAssessmentSectionManager(req.user.id, sectionId);
+    const actor = await requireAssessmentSectionManager(
+      req.user.id,
+      sectionId,
+      'assessments.author',
+    );
     return this.service.addItemToSection(sectionId, body, actor.orgId);
   }
 
@@ -145,7 +149,7 @@ export class AssessmentTestsController {
     @Param('sectionId') sectionId: string,
     @Param('itemId') itemId: string,
   ) {
-    await requireAssessmentSectionManager(req.user.id, sectionId);
+    await requireAssessmentSectionManager(req.user.id, sectionId, 'assessments.author');
     return this.service.removeItemFromSection(sectionId, itemId);
   }
 
@@ -156,7 +160,7 @@ export class AssessmentTestsController {
     @Param('sectionId') sectionId: string,
     @Body() body: { items: { itemId: string; orderPosition: number }[] },
   ) {
-    await requireAssessmentSectionManager(req.user.id, sectionId);
+    await requireAssessmentSectionManager(req.user.id, sectionId, 'assessments.author');
     return this.service.reorderSectionItems(sectionId, body.items);
   }
 
@@ -176,7 +180,11 @@ export class AssessmentTestsController {
       orderPosition?: number;
     },
   ) {
-    const actor = await requireAssessmentTestManager(req.user.id, testId);
+    const actor = await requireAssessmentTestManager(
+      req.user.id,
+      testId,
+      'assessments.author',
+    );
     return this.service.addSkillPool(testId, body, actor.orgId);
   }
 
@@ -194,7 +202,7 @@ export class AssessmentTestsController {
       orderPosition?: number;
     },
   ) {
-    await requireAssessmentSkillPoolManager(req.user.id, poolId);
+    await requireAssessmentSkillPoolManager(req.user.id, poolId, 'assessments.author');
     return this.service.updateSkillPool(poolId, body);
   }
 
@@ -204,7 +212,7 @@ export class AssessmentTestsController {
     @Req() req: AuthenticatedRequest,
     @Param('poolId') poolId: string,
   ) {
-    await requireAssessmentSkillPoolManager(req.user.id, poolId);
+    await requireAssessmentSkillPoolManager(req.user.id, poolId, 'assessments.author');
     return this.service.removeSkillPool(poolId);
   }
 }

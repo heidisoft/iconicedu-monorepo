@@ -28,6 +28,18 @@ vi.mock(
     ),
   }),
 );
+const memberPoliciesFlag = vi.fn(async () => false);
+vi.mock('@iconicedu/web/flags', () => ({
+  enableMemberPolicies: { run: (...args: unknown[]) => memberPoliciesFlag(...args) },
+}));
+vi.mock('@iconicedu/web/components/admin/member-rules', () => ({
+  MessagingRulesSection: ({ orgId }: { orgId: string }) => (
+    <div data-testid="messaging-rules">{orgId}</div>
+  ),
+}));
+vi.mock('@iconicedu/web/components/admin/admin-area-menu', () => ({
+  AdminAreaMenu: () => null,
+}));
 vi.mock('@iconicedu/web/components/admin/admin-page-layout', () => ({
   AdminPageShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   AdminPageHeading: ({ title }: { title: string }) => <h1>{title}</h1>,
@@ -54,6 +66,20 @@ describe('messaging settings page', () => {
     expect(screen.getByTestId('settings-dashboard')).toHaveTextContent('org-1');
     expect(requireAdminOrgContext).toHaveBeenCalledWith('org-1');
     expect(notFoundMock).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('messaging-rules')).not.toBeInTheDocument();
+  });
+
+  it('adds the messaging rules when member rules are on for the organization', async () => {
+    memberPoliciesFlag.mockResolvedValueOnce(true);
+    vi.mocked(requireAdminOrgContext).mockResolvedValue({
+      ok: true,
+      actorProfileId: 'admin-1',
+    } as AdminContext);
+
+    render(await Page({ params: Promise.resolve({ orgSlug: 'iconic-academy' }) }));
+
+    expect(screen.getByTestId('messaging-rules')).toHaveTextContent('org-1');
+    expect(memberPoliciesFlag).toHaveBeenCalledWith({ identify: { orgId: 'org-1' } });
   });
 
   it('returns notFound for non-admins', async () => {

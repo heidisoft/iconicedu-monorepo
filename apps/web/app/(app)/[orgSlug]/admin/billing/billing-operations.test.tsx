@@ -433,3 +433,57 @@ it("books a family from their credit when it covers today's lessons", async () =
   expect(await screen.findByText(/classroom is ready/)).toBeTruthy();
   expect(ops.sendPaymentRequest).not.toHaveBeenCalled();
 });
+
+it('passes the caller’s billing permissions to the section, hiding what they may not do', async () => {
+  const VIEW_ONLY = {
+    view: true,
+    operate: false,
+    refund: false,
+    close: false,
+    settings: false,
+  };
+  const documents = {
+    documents: [
+      {
+        id: 'doc-a',
+        familyId: 'family-a',
+        kind: 'lessons_bill',
+        status: 'issued',
+        familyName: 'Rivera family',
+        currency: 'USD',
+        outstandingMinor: 9000,
+        totalDueMinor: 9000,
+        periodMonth: '2026-11',
+        number: 1,
+      },
+    ],
+  };
+  const api = fakeOps({ documents: vi.fn().mockResolvedValue(documents) });
+  const { unmount } = render(
+    <BillingOperations
+      orgId="org-a"
+      api={api as unknown as BillingStaffOps}
+      section="documents"
+      actions={VIEW_ONLY}
+    />,
+  );
+  expect(await screen.findByText(/Rivera family/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Mark payment received…' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Run monthly billing now' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Void/ })).toBeNull();
+  unmount();
+
+  // Day-to-day billing records payments; running and voiding bills is month end.
+  render(
+    <BillingOperations
+      orgId="org-a"
+      api={api as unknown as BillingStaffOps}
+      section="documents"
+      actions={{ ...VIEW_ONLY, operate: true }}
+    />,
+  );
+  expect(
+    await screen.findByRole('button', { name: 'Mark payment received…' }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Run monthly billing now' })).toBeNull();
+});

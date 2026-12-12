@@ -230,7 +230,7 @@ describe('OrgAiSettingsService.getAdminView', () => {
     expect(requireAdminAccount).toHaveBeenCalledWith(
       AUTH_USER_ID,
       ORG_ID,
-      'settings.manage',
+      'settings.messaging',
     );
   });
 

@@ -37,6 +37,9 @@ import {
   enforceMessageAudiencePolicy,
   isMessageAudienceReviewer,
 } from '@iconicedu/api/lib/messages/message-audience-policy';
+import { requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
+import { recordOrgAuditEvent } from '@iconicedu/api/lib/org/audit-log';
+import { loadOrgMemberPolicies } from '@iconicedu/api/lib/org/member-policies';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { assertChannelWritable } from '@iconicedu/api/lib/messages/assert-channel-writable';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
@@ -901,6 +904,19 @@ async function markSupportStaffVolunteerAssignment(input: {
     assignedByProfileId: input.assignedByProfileId,
     now: input.now,
   });
+}
+
+/** Students may send files only when the organization allows it (Settings → Messaging). */
+export async function assertMayAttachFiles(
+  supabase: ReturnType<typeof createSupabaseServiceClient>,
+  orgId: string,
+  senderKind: string | null | undefined,
+) {
+  if (senderKind !== 'child') return;
+  const { messaging } = await loadOrgMemberPolicies(supabase, orgId);
+  if (!messaging.studentAttachments) {
+    throw new ForbiddenException('Students can’t send files in this organization.');
+  }
 }
 
 @Injectable()
@@ -2142,6 +2158,7 @@ export class MessagesService {
         senderProfileId: input.senderProfileId,
       });
       const serviceSupabase = createSupabaseServiceClient();
+      await assertMayAttachFiles(serviceSupabase, input.orgId, actor.profile.kind);
       if (
         !isValidMessageAssetPath({
           storagePath: input.storagePath,
@@ -2405,6 +2422,7 @@ export class MessagesService {
         senderProfileId: input.senderProfileId,
       });
       const serviceSupabase = createSupabaseServiceClient();
+      await assertMayAttachFiles(serviceSupabase, input.orgId, actor.profile.kind);
       for (const asset of input.assets) {
         if (!asset.name?.trim()) {
           throw new BadRequestException('File name is required');
@@ -2664,7 +2682,13 @@ export class MessagesService {
     }
   }
 
+  /**
+   * Deletes a message. Its sender (or a parent acting for a child sender) may delete
+   * it; anyone else needs `messages.moderate`, and their deletion is recorded in the
+   * organization audit log.
+   */
   async deleteMessage(
+    authUserId: string,
     accessToken: string,
     messageId: string,
     body: { orgId: string; profileId: string },
@@ -2674,6 +2698,33 @@ export class MessagesService {
     }
 
     const serviceSupabase = createSupabaseServiceClient();
+    const { data: message, error: messageError } = await serviceSupabase
+      .from('messages')
+      .select('id, org_id, channel_id, sender_profile_id, deleted_at')
+      .eq('id', messageId)
+      .eq('org_id', body.orgId)
+      .maybeSingle<{
+        id: string;
+        org_id: string;
+        channel_id: string;
+        sender_profile_id: string;
+        deleted_at: string | null;
+      }>();
+    if (messageError) throw new InternalServerErrorException(messageError.message);
+    if (!message || message.deleted_at) throw new NotFoundException('Message not found');
+
+    // The deleting profile must be one the caller may act as.
+    const actor = await this.resolveWritableProfile({
+      authUserId,
+      accessToken,
+      orgId: body.orgId,
+      senderProfileId: body.profileId,
+    });
+    const moderated = message.sender_profile_id !== actor.profile.id;
+    if (moderated) {
+      await requireOrgPermission(authUserId, body.orgId, 'messages.moderate');
+    }
+
     const now = new Date().toISOString();
     const { error } = await serviceSupabase
       .from('messages')
@@ -2687,6 +2738,19 @@ export class MessagesService {
       .eq('id', messageId);
 
     if (error) throw new InternalServerErrorException(error.message);
+    if (moderated) {
+      await recordOrgAuditEvent(serviceSupabase, {
+        orgId: body.orgId,
+        actorAccountId: actor.accountId,
+        action: 'message.moderated',
+        targetType: 'message',
+        targetId: messageId,
+        details: {
+          channelId: message.channel_id,
+          senderProfileId: message.sender_profile_id,
+        },
+      });
+    }
     return { success: true };
   }
 

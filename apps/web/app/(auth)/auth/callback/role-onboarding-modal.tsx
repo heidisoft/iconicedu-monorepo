@@ -12,7 +12,7 @@ import {
   Label,
 } from '@iconicedu/ui-web';
 
-type RoleSelection = 'parent' | 'educator' | 'student';
+export type RoleSelection = 'parent' | 'educator' | 'student';
 
 export interface RoleOnboardingSubmitInput {
   role: RoleSelection;
@@ -25,6 +25,10 @@ type RoleOnboardingModalProps = {
   open: boolean;
   referralsEnabled?: boolean;
   linkedReferrerName?: string;
+  /** The roles this organization lets people pick (its sign-up rules); omit for all. */
+  availableRoles?: readonly RoleSelection[];
+  /** New families wait for staff approval before they can continue. */
+  parentsNeedApproval?: boolean;
   onSubmit: (
     input: RoleOnboardingSubmitInput,
   ) => Promise<{ success: boolean; message?: string }>;
@@ -57,7 +61,19 @@ export function RoleOnboardingModal({
   onSubmit,
   referralsEnabled = false,
   linkedReferrerName = '',
+  availableRoles,
+  parentsNeedApproval = false,
 }: RoleOnboardingModalProps) {
+  const roleOptions = ROLE_OPTIONS.filter(
+    (option) => !availableRoles || availableRoles.includes(option.value),
+  ).map((option) =>
+    option.value === 'parent' && parentsNeedApproval
+      ? {
+          ...option,
+          description: 'Set up your family class. We review each new family first.',
+        }
+      : option,
+  );
   const [selectedRole, setSelectedRole] = React.useState<RoleSelection | null>(null);
   const [inviteCode, setInviteCode] = React.useState('');
   const [referrerName, setReferrerName] = React.useState('');
@@ -112,7 +128,7 @@ export function RoleOnboardingModal({
         </DialogHeader>
 
         <div className="grid gap-3" role="radiogroup" aria-label="Role selection">
-          {ROLE_OPTIONS.map((option) => (
+          {roleOptions.map((option) => (
             <button
               key={option.value}
               type="button"

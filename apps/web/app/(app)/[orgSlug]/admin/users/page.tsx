@@ -4,6 +4,11 @@ import { UsersTable } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/users
 import { USERS_PAGE_SIZE } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/users-table.utils';
 import { AdminPageShell } from '@iconicedu/web/components/admin/admin-page-layout';
 import { requireAdminOrgContext } from '@iconicedu/web/lib/admin/require-admin-org-context';
+import { getAdminActions } from '@iconicedu/web/lib/admin/org-access.server';
+import {
+  ALL_ADMIN_ACTIONS,
+  type UserActionPermissions,
+} from '@iconicedu/web/lib/admin/admin-permissions';
 import {
   getAdminUserRowsPaginated,
   type AdminUserRowsPage,
@@ -29,7 +34,9 @@ async function getInitialUsersPage(
 ): Promise<AdminUserRowsPage | null> {
   try {
     const { account } = await getDashboardAccountContext(orgSlug);
-    const authContext = await requireAdminOrgContext(account.org_id);
+    const authContext = await requireAdminOrgContext(account.org_id, {
+      permission: 'users.view',
+    });
     if (!authContext.ok) return null;
     return await getAdminUserRowsPaginated(authContext, {
       page: 1,
@@ -43,6 +50,16 @@ async function getInitialUsersPage(
   }
 }
 
+/** The people actions the caller may take; everything when access can't be read. */
+async function getUsersPageActions(orgSlug: string): Promise<UserActionPermissions> {
+  try {
+    const { account } = await getDashboardAccountContext(orgSlug);
+    return (await getAdminActions(account.org_id)).users;
+  } catch {
+    return ALL_ADMIN_ACTIONS.users;
+  }
+}
+
 export default async function AdminUsersPage({
   params,
   searchParams,
@@ -53,13 +70,20 @@ export default async function AdminUsersPage({
   const { orgSlug } = await params;
   const view = resolveUserView((await searchParams)?.view);
   const initialPage = await getInitialUsersPage(orgSlug, view);
+  const actions = await getUsersPageActions(orgSlug);
 
   return (
     <AdminPageShell
       title={USER_VIEWS[view].title}
       menu={<AdminAreaMenu area="users" activeId={view} />}
     >
-      <UsersTable key={view} orgSlug={orgSlug} initialPage={initialPage} view={view} />
+      <UsersTable
+        key={view}
+        orgSlug={orgSlug}
+        initialPage={initialPage}
+        view={view}
+        actions={actions}
+      />
     </AdminPageShell>
   );
 }

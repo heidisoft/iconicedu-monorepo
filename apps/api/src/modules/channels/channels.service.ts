@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { isUUID } from 'class-validator';
 import { requireAdminAccount } from '@iconicedu/api/lib/auth/require-admin-account';
+import { loadOrgMemberPolicies } from '@iconicedu/api/lib/org/member-policies';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { ThreadsService } from '@iconicedu/api/modules/threads/threads.service';
@@ -162,6 +163,50 @@ function resolveMessageUiThemeKey(uiDefaults: unknown): 'classic' | 'feed' | nul
 }
 
 const TUTOR_CONTACT_KINDS = new Set(['child', 'guardian']);
+
+type DirectMessageParty = {
+  id: string;
+  account_id?: string | null;
+  kind?: string | null;
+};
+
+/**
+ * The organization's messaging rules for starting a new direct message: whether tutors
+ * may message tutors, and whom students may message. The class rule for tutors and
+ * families is checked separately and always applies.
+ */
+export async function mayStartDirectMessage(
+  supabase: ReturnType<typeof createSupabaseServiceClient>,
+  orgId: string,
+  from: DirectMessageParty,
+  to: DirectMessageParty,
+): Promise<boolean> {
+  if (from.kind !== 'educator' && from.kind !== 'child') return true;
+  const { messaging } = await loadOrgMemberPolicies(supabase, orgId);
+  if (from.kind === 'educator') {
+    return to.kind !== 'educator' || messaging.tutorDirectMessages;
+  }
+  switch (messaging.studentDirectMessages) {
+    case 'anyone':
+      return true;
+    case 'none':
+      return false;
+    case 'tutors_and_family': {
+      if (to.kind === 'educator') return true;
+      if (to.kind !== 'guardian' || !from.account_id || !to.account_id) return false;
+      const { data, error } = await supabase
+        .from('family_links')
+        .select('id')
+        .eq('org_id', orgId)
+        .eq('guardian_account_id', to.account_id)
+        .eq('child_account_id', from.account_id)
+        .is('deleted_at', null)
+        .limit(1);
+      if (error) throw new InternalServerErrorException(error.message);
+      return Boolean(data?.length);
+    }
+  }
+}
 
 /**
  * Educator <-> child/guardian DMs are only allowed while an active class
@@ -931,7 +976,7 @@ export class ChannelsService {
       writeSupabase
         .from('profiles')
         .select(
-          'id, org_id, display_name, first_name, last_name, avatar_url, avatar_seed, timezone, city, country_code, country_name, kind, ui_theme_key',
+          'id, org_id, account_id, display_name, first_name, last_name, avatar_url, avatar_seed, timezone, city, country_code, country_name, kind, ui_theme_key',
         )
         .eq('id', input.otherProfileId)
         .eq('org_id', input.orgId)
@@ -939,6 +984,7 @@ export class ChannelsService {
         .maybeSingle<{
           id: string;
           org_id: string;
+          account_id?: string | null;
           display_name: string | null;
           first_name: string | null;
           last_name: string | null;
@@ -1056,6 +1102,19 @@ export class ChannelsService {
       if (channels[0]) {
         return buildDirectMessageChannelResult(channels[0].id, targetProfile);
       }
+    }
+
+    // A new conversation: the organization's messaging rules decide whether this
+    // person may start one (Settings → Messaging). Existing ones stay open above.
+    if (
+      !(await mayStartDirectMessage(
+        writeSupabase,
+        input.orgId,
+        currentProfile,
+        targetProfile,
+      ))
+    ) {
+      return null;
     }
 
     const dmKey = `dm:${[input.profileId, input.otherProfileId].sort().join('-')}`;
@@ -1828,7 +1887,7 @@ export class ChannelsService {
     if (!isUUID(input.orgId) || !isUUID(input.channelId)) {
       throw new BadRequestException('A valid orgId and channel id are required');
     }
-    await requireAdminAccount(authUserId, input.orgId, 'channels.manage');
+    await requireAdminAccount(authUserId, input.orgId, 'channels.archive');
     const serviceSupabase = createSupabaseServiceClient();
 
     const { data: channel, error: channelError } = await serviceSupabase

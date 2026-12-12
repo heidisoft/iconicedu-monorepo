@@ -54,10 +54,13 @@ export function TutorRatesAdminPanel({
   orgId,
   tutorProfileId,
   api,
+  canEdit = true,
 }: {
   orgId: string;
   tutorProfileId: string;
   api?: TutorRatesAdminApi;
+  /** Setting rates needs `billing.settings`; without it the rates are read-only. */
+  canEdit?: boolean;
 }) {
   const client = useMemo(
     () =>
@@ -134,7 +137,7 @@ export function TutorRatesAdminPanel({
   const rowProps = (key: string) => ({
     money,
     currency: pricing?.currency ?? '',
-    canSubmit: true,
+    canSubmit: canEdit,
     requireStaffApproval: false,
     busy,
     editing: editing === key,
@@ -150,7 +153,9 @@ export function TutorRatesAdminPanel({
   return (
     <section className="space-y-6" aria-label="Tutor rates">
       <RateNotice>
-        Changes you make here apply from their date without approval.
+        {canEdit
+          ? 'Changes you make here apply from their date without approval.'
+          : 'Your role can see these rates but not change them.'}
         {bounds ? (
           <>
             {' '}

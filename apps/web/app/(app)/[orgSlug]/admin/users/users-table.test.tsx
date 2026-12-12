@@ -260,6 +260,7 @@ describe('UsersTable', () => {
       />,
     );
 
+    expect(screen.getByText('Invite user')).toBeInTheDocument();
     const edit = screen.getByRole('button', { name: 'Edit Invited User' });
     expect(screen.queryByRole('button', { name: 'Delete Invited User' })).toBeNull();
     expect(
@@ -278,6 +279,38 @@ describe('UsersTable', () => {
       screen.getByRole('menuitem', { name: 'Generate login link' }),
     ).toBeInTheDocument();
     expect(screen.getAllByRole('menuitem').at(-1)).toHaveTextContent('Delete');
+  });
+
+  it('hides invite and delete from a role that may only view people', async () => {
+    vi.stubGlobal('fetch', vi.fn());
+    render(
+      <UsersTable
+        orgSlug="i"
+        actions={{ invite: false, update: false, remove: false }}
+        initialPage={{
+          rows: [
+            buildRow({
+              id: 'invited-user',
+              displayName: 'Invited User',
+              updatedAt: '2026-01-01T00:00:00.000Z',
+            }),
+          ].map((row) => ({ ...row, status: 'invited' })),
+          total: 1,
+          pageCount: 1,
+        }}
+      />,
+    );
+
+    expect(screen.queryByText('Invite user')).toBeNull();
+    const more = screen.getByRole('button', { name: 'More actions for Invited User' });
+    more.focus();
+    fireEvent.keyDown(more, { key: 'Enter' });
+    expect(
+      await screen.findByRole('menuitem', { name: 'Send message' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Resend invite' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Generate login link' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull();
   });
 
   it('lets an admin clear a remembered page even with no filters set', async () => {

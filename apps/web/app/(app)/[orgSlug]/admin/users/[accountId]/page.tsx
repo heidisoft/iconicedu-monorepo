@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+
+import { getAdminActions } from '@iconicedu/web/lib/admin/org-access.server';
 import { Badge } from '@iconicedu/ui-web';
 import { cn } from '@iconicedu/ui-web/lib/utils';
 
@@ -76,6 +78,7 @@ export default async function EditUserPage({
       .catch(() => null),
   ]);
   if (!preview) notFound();
+  const actions = await getAdminActions(dashboardAccount.org_id);
 
   const { account, profile } = preview;
   if (!account) notFound();
@@ -84,9 +87,12 @@ export default async function EditUserPage({
   const profileId = profile?.ids.id ?? null;
   const orgId = account.ids.orgId;
   const kind = profile?.kind ?? null;
-  // Staff see a tutor's rates once tutoring booking is on; the API checks billing permission.
+  // Staff with billing view see a tutor's rates once tutoring booking is on; the API
+  // checks the permission each change needs.
   const tutorRatesEnabled =
-    kind === 'educator' && (await enableTutoringBooking.run({ identify: { orgId } }));
+    kind === 'educator' &&
+    actions.billing.view &&
+    (await enableTutoringBooking.run({ identify: { orgId } }));
 
   const { data: rawAccount } = await supabase
     .from('accounts')
@@ -236,6 +242,8 @@ export default async function EditUserPage({
         initialData={initialData}
         initialTab={typeof tab === 'string' ? tab : undefined}
         tutorRatesEnabled={tutorRatesEnabled}
+        tutorRatesEditable={actions.billing.settings}
+        readOnly={!actions.users.update}
       />
     </AdminPageShell>
   );
