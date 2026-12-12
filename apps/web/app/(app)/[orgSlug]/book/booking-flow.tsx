@@ -765,6 +765,14 @@ function SlotResults({
       </Card>
     );
   const last = slots[slots.length - 1];
+  const slotsByDayAndTime = new Map<string, WeeklySlotVM[]>();
+  for (const slot of slots) {
+    const key = `${slot.displayWeekday}:${slot.displayLocalTime}`;
+    slotsByDayAndTime.set(key, [...(slotsByDayAndTime.get(key) ?? []), slot]);
+  }
+  const displayedTimes = Array.from(
+    new Set(slots.map((slot) => slot.displayLocalTime)),
+  ).sort((left, right) => left.localeCompare(right));
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-4">
@@ -791,7 +799,7 @@ function SlotResults({
           </Button>
         </div>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+      <CardContent className="flex flex-col gap-4">
         {!slots.length ? (
           <div className="flex flex-col gap-2 text-sm text-muted-foreground">
             <p>
@@ -811,56 +819,84 @@ function SlotResults({
             ) : null}
           </div>
         ) : null}
-        {slots.map((slot) => {
-          const first = slot.lessons[0];
-          return (
+        {slots.length ? (
+          <div className="overflow-x-auto rounded-lg border" aria-label="Weekly times">
             <div
-              key={`${slot.tutor.profileId}:${first?.startAt}`}
-              className="flex flex-col gap-2 rounded-md border p-3 text-sm sm:flex-row sm:items-center sm:justify-between"
+              role="grid"
+              aria-label={`Available weekly times in ${search.displayTimezone}`}
+              className="min-w-[58rem]"
             >
-              <div className="flex flex-col gap-1">
-                <p className="font-medium">
-                  {weeklyLabel(slot.displayWeekday, slot.displayLocalTime)}
-                </p>
-                <p className="text-muted-foreground">
-                  with {slot.tutor.displayName} · {slot.durationMinutes} min ·{' '}
-                  {formatMinor(slot.firstLessonPriceMinor, slot.currency)}{' '}
-                  <MoneyEstimate
-                    amountMinor={slot.firstLessonPriceMinor}
-                    currency={slot.currency}
-                  />{' '}
-                  a lesson
-                </p>
-                {first ? (
-                  <p className="text-xs text-muted-foreground">
-                    First lesson {lessonDateLabel(first.startAt, timezone)} · then{' '}
-                    {slot.lessons
-                      .slice(1, 4)
-                      .map((lesson) => lessonDateLabel(lesson.startAt, timezone))
-                      .join(', ')}
-                  </p>
-                ) : null}
-                {slot.skippedForClosure.length ? (
-                  <p className="text-xs text-muted-foreground">
-                    No lesson on{' '}
-                    {slot.skippedForClosure
-                      .map((lesson) => lessonDateLabel(lesson.startAt, timezone))
-                      .join(', ')}{' '}
-                    (closed)
-                  </p>
-                ) : null}
-                {slot.displayTimeVaries ? (
-                  <p className="text-xs text-muted-foreground">
-                    The time shifts by an hour for some lessons when clocks change.
-                  </p>
-                ) : null}
+              <div
+                role="row"
+                className="grid grid-cols-[5.5rem_repeat(7,minmax(7.5rem,1fr))] border-b bg-muted/40"
+              >
+                <div
+                  role="columnheader"
+                  className="flex items-center px-3 py-3 text-xs font-medium text-muted-foreground"
+                >
+                  Time
+                </div>
+                {BOOKING_WEEKDAYS.map((day, index) => (
+                  <div
+                    key={day.key}
+                    role="columnheader"
+                    className="border-l px-2 py-2.5 text-center"
+                  >
+                    <span className="block text-sm font-semibold">{day.short}</span>
+                    <span className="block text-xs font-normal text-muted-foreground">
+                      {weekDateLabel(search.weekStart, index)}
+                    </span>
+                  </div>
+                ))}
               </div>
-              <Button size="sm" disabled={busy !== null} onClick={() => onHold(slot)}>
-                Choose this time
-              </Button>
+              {displayedTimes.map((time) => (
+                <div
+                  key={time}
+                  role="row"
+                  className="grid grid-cols-[5.5rem_repeat(7,minmax(7.5rem,1fr))] border-b last:border-b-0"
+                >
+                  <div
+                    role="rowheader"
+                    className="px-3 py-3 text-sm font-medium text-muted-foreground"
+                  >
+                    {displayTimeLabel(time)}
+                  </div>
+                  {BOOKING_WEEKDAYS.map((day) => {
+                    const cellSlots = slotsByDayAndTime.get(`${day.key}:${time}`) ?? [];
+                    return (
+                      <div
+                        key={day.key}
+                        role="gridcell"
+                        className="min-h-24 border-l p-1.5"
+                      >
+                        {cellSlots.length ? (
+                          <div className="flex flex-col gap-1.5">
+                            {cellSlots.map((slot) => (
+                              <WeeklySlotButton
+                                key={`${slot.tutor.profileId}:${slot.lessons[0]?.startAt}`}
+                                slot={slot}
+                                timezone={timezone}
+                                disabled={busy !== null}
+                                onChoose={onHold}
+                              />
+                            ))}
+                          </div>
+                        ) : (
+                          <span
+                            className="flex min-h-20 items-center justify-center text-muted-foreground/40"
+                            aria-hidden="true"
+                          >
+                            —
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
             </div>
-          );
-        })}
+          </div>
+        ) : null}
         {search.nextTutorCursor && last ? (
           <Button
             variant="outline"
@@ -874,6 +910,87 @@ function SlotResults({
         ) : null}
       </CardContent>
     </Card>
+  );
+}
+
+const BOOKING_WEEKDAYS = [
+  { key: 'MO', short: 'Mon' },
+  { key: 'TU', short: 'Tue' },
+  { key: 'WE', short: 'Wed' },
+  { key: 'TH', short: 'Thu' },
+  { key: 'FR', short: 'Fri' },
+  { key: 'SA', short: 'Sat' },
+  { key: 'SU', short: 'Sun' },
+] as const;
+
+function weekDateLabel(weekStart: string, dayOffset: number) {
+  const date = new Date(`${weekStart}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + dayOffset);
+  return date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+function displayTimeLabel(localTime: string) {
+  const [hours, minutes] = localTime.split(':').map(Number) as [number, number];
+  return new Date(Date.UTC(2000, 0, 1, hours, minutes)).toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: 'UTC',
+  });
+}
+
+function WeeklySlotButton({
+  slot,
+  timezone,
+  disabled,
+  onChoose,
+}: {
+  slot: WeeklySlotVM;
+  timezone: string;
+  disabled: boolean;
+  onChoose: (slot: WeeklySlotVM) => void;
+}) {
+  const first = slot.lessons[0];
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      aria-label="Choose this time"
+      title={`${weeklyLabel(slot.displayWeekday, slot.displayLocalTime)} with ${slot.tutor.displayName}`}
+      onClick={() => onChoose(slot)}
+      className="group flex w-full flex-col rounded-md border border-primary/25 bg-primary-subtle px-2 py-2 text-left text-primary shadow-sm outline-none transition-colors hover:border-primary/50 hover:bg-primary-subtle/70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50"
+    >
+      <span className="sr-only">
+        <span>{weeklyLabel(slot.displayWeekday, slot.displayLocalTime)}</span> with{' '}
+        {slot.tutor.displayName}.
+      </span>
+      <span className="font-semibold">{displayTimeLabel(slot.displayLocalTime)}</span>
+      <span className="truncate text-xs font-medium">{slot.tutor.displayName}</span>
+      <span className="text-[11px] text-primary/80">
+        {slot.durationMinutes} min ·{' '}
+        {formatMinor(slot.firstLessonPriceMinor, slot.currency)}
+        <MoneyEstimate
+          amountMinor={slot.firstLessonPriceMinor}
+          currency={slot.currency}
+        />
+      </span>
+      {first ? (
+        <span className="sr-only">
+          First lesson {lessonDateLabel(first.startAt, timezone)}.{' '}
+          {slot.displayTimeVaries
+            ? 'The time shifts by an hour for some lessons when clocks change.'
+            : ''}
+          {slot.skippedForClosure.length
+            ? ` Closed on ${slot.skippedForClosure
+                .map((lesson) => lessonDateLabel(lesson.startAt, timezone))
+                .join(', ')}.`
+            : ''}
+        </span>
+      ) : null}
+    </button>
   );
 }
 

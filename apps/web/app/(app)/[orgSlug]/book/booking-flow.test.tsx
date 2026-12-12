@@ -224,6 +224,30 @@ describe('BookingFlow', () => {
     );
   });
 
+  it('shows available slots in a dated weekly grid', async () => {
+    render(
+      <BookingFlow
+        orgId="org-1"
+        orgSlug="iconic"
+        api={fakeApi()}
+        navigate={vi.fn()}
+        timezone="UTC"
+      />,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Algebra' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Find a weekly time' }));
+
+    const grid = await screen.findByRole('grid', {
+      name: 'Available weekly times in UTC',
+    });
+    expect(within(grid).getByRole('columnheader', { name: /Mon Jan 4/ })).toBeTruthy();
+    expect(within(grid).getByRole('columnheader', { name: /Tue Jan 5/ })).toBeTruthy();
+    expect(within(grid).getByRole('rowheader', { name: '5:00 PM' })).toBeTruthy();
+    expect(
+      within(grid).getByRole('button', { name: 'Choose this time' }),
+    ).toHaveTextContent('Sam');
+  });
+
   it('starts on the subject chosen in Explore Classes', async () => {
     searchParams.value = new URLSearchParams('subject=algebra');
     const api = fakeApi();
