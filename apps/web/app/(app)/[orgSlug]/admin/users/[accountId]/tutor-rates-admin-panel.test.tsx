@@ -133,4 +133,22 @@ describe('TutorRatesAdminPanel', () => {
       ),
     );
   });
+
+  it('shows rates without change controls when the role can only view them', async () => {
+    const api = fakeApi();
+    render(
+      <TutorRatesAdminPanel
+        orgId="org-1"
+        tutorProfileId="tutor-a"
+        api={api}
+        canEdit={false}
+      />,
+    );
+    await screen.findByText('Math', { selector: 'p.font-medium' });
+    expect(
+      screen.getByText(/Your role can see these rates but not change them\./),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change rate' })).not.toBeInTheDocument();
+    expect(api.setSubjectRate).not.toHaveBeenCalled();
+  });
 });

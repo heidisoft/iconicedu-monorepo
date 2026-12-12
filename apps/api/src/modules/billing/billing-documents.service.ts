@@ -412,7 +412,7 @@ export class BillingDocumentsService {
 
   /** TASK-036: the month-end review list, flagged families first. */
   async reviewList(authUserId: string, orgId: string): Promise<MonthEndReviewVM> {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     const settings = await this.settings(orgId, new Date());
     if (!settings) return { reviewDays: MONTH_END_REVIEW_DAYS, items: [] };
     const drafts = await this.reviewDrafts(orgId, settings);
@@ -873,7 +873,7 @@ export class BillingDocumentsService {
 
   /** Staff approve reviewed drafts (REQ-025); each is issued on its own. */
   async issueDrafts(authUserId: string, orgId: string, documentIds: string[]) {
-    const staffId = await requireBillingStaff(authUserId, orgId);
+    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.close');
     const settings = await this.settings(orgId, new Date());
     const today =
       getLocalDate(new Date().toISOString(), settings?.billingTimezone ?? 'UTC') ??
@@ -915,7 +915,7 @@ export class BillingDocumentsService {
     documentId: string,
     reason: string,
   ) {
-    const staffId = await requireBillingStaff(authUserId, orgId);
+    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.close');
     await this.prisma.$transaction(async (tx) => {
       const [document] = await tx.$queryRaw<
         Array<{
@@ -991,7 +991,7 @@ export class BillingDocumentsService {
     orgId: string,
     filter: { status?: string; familyId?: string },
   ) {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     const documents = await this.prisma.$queryRaw<
       Array<{
         id: string;
@@ -1049,13 +1049,13 @@ export class BillingDocumentsService {
   }
 
   async detail(authUserId: string, orgId: string, documentId: string) {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     return readDocumentDetail(this.prisma, orgId, documentId);
   }
 
   /** Staff run the month now, for example after changing settings. */
   async runNow(authUserId: string, orgId: string) {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.close');
     return { documents: await this.runOrg(orgId) };
   }
 

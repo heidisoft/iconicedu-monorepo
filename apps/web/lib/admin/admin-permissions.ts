@@ -8,21 +8,23 @@ export const ADMIN_PATH_PERMISSIONS: ReadonlyArray<{
   path: string;
   permission: OrgPermissionKey;
 }> = [
-  { path: 'users', permission: 'users.manage' },
+  { path: 'users', permission: 'users.view' },
   { path: 'classrooms', permission: 'classrooms.view' },
   { path: 'attendance', permission: 'classrooms.attendance' },
   { path: 'spaces', permission: 'classrooms.view' },
-  { path: 'channels', permission: 'channels.manage' },
-  { path: 'assessments', permission: 'assessments.manage' },
+  { path: 'channels', permission: 'channels.view' },
+  { path: 'assessments', permission: 'assessments.view' },
   { path: 'activity', permission: 'activity.view' },
-  { path: 'billing', permission: 'billing.manage' },
-  { path: 'tools', permission: 'settings.manage' },
-  { path: 'settings/general', permission: 'settings.manage' },
-  { path: 'settings/subjects', permission: 'settings.manage' },
-  { path: 'settings/messaging', permission: 'settings.manage' },
-  { path: 'settings/activity', permission: 'settings.manage' },
+  { path: 'billing', permission: 'billing.view' },
+  { path: 'tools', permission: 'settings.tools' },
+  { path: 'settings/general', permission: 'settings.general' },
+  { path: 'settings/subjects', permission: 'settings.subjects' },
+  { path: 'settings/messaging', permission: 'settings.messaging' },
+  { path: 'settings/signup', permission: 'settings.signup' },
+  { path: 'settings/audit', permission: 'audit.view' },
+  { path: 'settings/activity', permission: 'settings.activity' },
   { path: 'settings/roles', permission: 'roles.manage' },
-  { path: 'settings/payments', permission: 'billing.manage' },
+  { path: 'settings/payments', permission: 'billing.settings' },
 ];
 
 /** Admin landing pages in sidebar order, for sending someone to the first they may open. */
@@ -33,9 +35,32 @@ const LANDING_ORDER = [
   'assessments',
   'activity',
   'settings/general',
+  'settings/subjects',
+  'settings/messaging',
   'settings/roles',
+  'settings/activity',
+  'tools',
   'settings/payments',
 ] as const;
+
+/** Settings pages behind `enableMemberPolicies`. */
+export const MEMBER_POLICY_PATHS: ReadonlySet<string> = new Set([
+  'settings/signup',
+  'settings/audit',
+]);
+
+/** Settings pages in menu order, for opening Settings on the first the caller may use. */
+export const SETTINGS_LANDING_ORDER = [
+  'settings/general',
+  'settings/subjects',
+  'settings/messaging',
+  'settings/signup',
+  'settings/roles',
+  'settings/audit',
+  'settings/activity',
+  'tools',
+  'settings/payments',
+].map((path) => ({ path, permission: permissionForAdminPath(path)! }));
 
 export type AdminPermissionCheck = (permission: OrgPermissionKey) => boolean;
 
@@ -75,21 +100,78 @@ export type ClassroomActionPermissions = {
   schedule: boolean;
 };
 
-/** Everything allowed: for callers rendered without access (tests, the API fallback). */
-export const ALL_CLASSROOM_ACTIONS: ClassroomActionPermissions = {
-  create: true,
-  update: true,
-  archive: true,
-  schedule: true,
+export type UserActionPermissions = { invite: boolean; update: boolean; remove: boolean };
+export type ChannelActionPermissions = {
+  create: boolean;
+  update: boolean;
+  archive: boolean;
 };
+export type AssessmentActionPermissions = {
+  author: boolean;
+  assign: boolean;
+  grade: boolean;
+};
+export type BillingActionPermissions = {
+  view: boolean;
+  operate: boolean;
+  refund: boolean;
+  close: boolean;
+  settings: boolean;
+};
+
+/**
+ * The actions the caller may take in each admin area. Server pages work it out once
+ * and pass the area's part to client components, which hide the rest.
+ */
+export type AdminActionPermissions = {
+  classrooms: ClassroomActionPermissions;
+  users: UserActionPermissions;
+  channels: ChannelActionPermissions;
+  assessments: AssessmentActionPermissions;
+  billing: BillingActionPermissions;
+};
+
+export function adminActionPermissions(
+  can: AdminPermissionCheck,
+): AdminActionPermissions {
+  return {
+    classrooms: {
+      create: can('classrooms.create'),
+      update: can('classrooms.update'),
+      archive: can('classrooms.archive'),
+      schedule: can('classrooms.schedule'),
+    },
+    users: {
+      invite: can('users.invite'),
+      update: can('users.update'),
+      remove: can('users.remove'),
+    },
+    channels: {
+      create: can('channels.create'),
+      update: can('channels.update'),
+      archive: can('channels.archive'),
+    },
+    assessments: {
+      author: can('assessments.author'),
+      assign: can('assessments.assign'),
+      grade: can('assessments.grade'),
+    },
+    billing: {
+      view: can('billing.view'),
+      operate: can('billing.operate'),
+      refund: can('billing.refund'),
+      close: can('billing.close'),
+      settings: can('billing.settings'),
+    },
+  };
+}
+
+/** Everything allowed: for components rendered without access (tests, the API fallback). */
+export const ALL_ADMIN_ACTIONS = adminActionPermissions(() => true);
+export const ALL_CLASSROOM_ACTIONS = ALL_ADMIN_ACTIONS.classrooms;
 
 export function classroomActionPermissions(
   can: AdminPermissionCheck,
 ): ClassroomActionPermissions {
-  return {
-    create: can('classrooms.create'),
-    update: can('classrooms.update'),
-    archive: can('classrooms.archive'),
-    schedule: can('classrooms.schedule'),
-  };
+  return adminActionPermissions(can).classrooms;
 }

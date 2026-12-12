@@ -584,7 +584,11 @@ export class BookingHoldsService {
     orgId: string,
     input: CreateHoldInput & { billingFamilyId: string },
   ): Promise<BookingHoldVM> {
-    const staffAccountId = await requireBillingStaff(authUserId, orgId);
+    const staffAccountId = await requireBillingStaff(
+      authUserId,
+      orgId,
+      'billing.operate',
+    );
     return this.createHold(authUserId, orgId, input, staffAccountId);
   }
 
@@ -595,7 +599,11 @@ export class BookingHoldsService {
    */
   async sendPaymentRequest(authUserId: string, orgId: string, holdId: string) {
     await assertTutoringBookingEnabled(orgId);
-    const staffAccountId = await requireBillingStaff(authUserId, orgId);
+    const staffAccountId = await requireBillingStaff(
+      authUserId,
+      orgId,
+      'billing.operate',
+    );
     return this.prisma.$transaction(async (tx) => {
       const [hold] = await tx.$queryRaw<Array<{ id: string }>>`
         select id from public.booking_holds
@@ -659,7 +667,11 @@ export class BookingHoldsService {
     holdId: string,
     input: { termsVersion: string; payingGuardianAccountId: string; consentNote: string },
   ): Promise<BookingHoldVM> {
-    const staffAccountId = await requireBillingStaff(authUserId, orgId);
+    const staffAccountId = await requireBillingStaff(
+      authUserId,
+      orgId,
+      'billing.operate',
+    );
     try {
       return await this.confirmPayAfter(
         authUserId,
@@ -700,7 +712,11 @@ export class BookingHoldsService {
     holdId: string,
     input: { payingGuardianAccountId: string },
   ) {
-    const staffAccountId = await requireBillingStaff(authUserId, orgId);
+    const staffAccountId = await requireBillingStaff(
+      authUserId,
+      orgId,
+      'billing.operate',
+    );
     return this.confirmFromCredit(authUserId, orgId, holdId, {
       staffAccountId,
       payingGuardianAccountId: input.payingGuardianAccountId,
@@ -892,7 +908,7 @@ export class BookingHoldsService {
 
   /** TASK-033: staff let go of a hold they made, freeing its time. */
   async releaseForFamily(authUserId: string, orgId: string, holdId: string) {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.operate');
     const released = await this.prisma.bookingHold.updateMany({
       where: { orgId, id: holdId, status: 'held' },
       data: { status: 'released', resolvedAt: new Date() },
@@ -941,7 +957,11 @@ export class BookingHoldsService {
     input: { note: string },
   ): Promise<{ holdId: string; confirmed: boolean; hold: BookingHoldVM | null }> {
     await assertTutoringBookingEnabled(orgId);
-    const staffAccountId = await requireBillingStaff(authUserId, orgId);
+    const staffAccountId = await requireBillingStaff(
+      authUserId,
+      orgId,
+      'billing.operate',
+    );
     const note = input.note.trim();
     if (note.length < 3) throw new BadRequestException('Give a reason for the approval.');
     const [request] = await this.prisma.$queryRaw<
@@ -1032,7 +1052,11 @@ export class BookingHoldsService {
     input: { note: string },
   ): Promise<{ holdId: string; declined: true }> {
     await assertTutoringBookingEnabled(orgId);
-    const staffAccountId = await requireBillingStaff(authUserId, orgId);
+    const staffAccountId = await requireBillingStaff(
+      authUserId,
+      orgId,
+      'billing.operate',
+    );
     const note = input.note.trim();
     if (note.length < 3) throw new BadRequestException('Give a reason for declining.');
     const [request] = await this.prisma.$queryRaw<

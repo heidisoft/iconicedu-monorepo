@@ -12,6 +12,7 @@ import {
 } from '@iconicedu/web/lib/billing/billing-operations.api';
 import { formatMinor } from '@iconicedu/web/lib/billing/family-billing.api';
 import { ActionStatus, useStaffAction } from './use-staff-action';
+import { useBillingActions } from './billing-actions';
 
 const DECISION_LABELS: Record<PastDueDecision, string> = {
   pause: 'Pause lessons',
@@ -36,6 +37,8 @@ export function PastDuePanel({ ops }: { ops: BillingOperationsApi }) {
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [resumeOn, setResumeOn] = useState<Record<string, string>>({});
   const { busy, error, notice, run } = useStaffAction();
+  // Deciding needs day-to-day billing; with view alone the lists are read-only.
+  const { operate: canDecide } = useBillingActions();
 
   const load = useCallback(async () => {
     const result = await run(() => ops.pastDue(), {
@@ -123,24 +126,26 @@ export function PastDuePanel({ ops }: { ops: BillingOperationsApi }) {
               {formatMinor(request.pastDueMinor, request.currency)} past due. Held until{' '}
               {new Date(request.expiresAt).toLocaleString()}.
             </p>
-            {reasonInput(request.holdId, 'Reason for your decision')}
-            <div className="flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                disabled={busy || reasonFor(request.holdId).length < 3}
-                onClick={() => void approve(request.holdId)}
-              >
-                Approve booking
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy || reasonFor(request.holdId).length < 3}
-                onClick={() => void decline(request.holdId)}
-              >
-                Decline booking
-              </Button>
-            </div>
+            {canDecide && reasonInput(request.holdId, 'Reason for your decision')}
+            {canDecide && (
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  disabled={busy || reasonFor(request.holdId).length < 3}
+                  onClick={() => void approve(request.holdId)}
+                >
+                  Approve booking
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy || reasonFor(request.holdId).length < 3}
+                  onClick={() => void decline(request.holdId)}
+                >
+                  Decline booking
+                </Button>
+              </div>
+            )}
           </li>
         ))}
       </ul>
@@ -175,8 +180,8 @@ export function PastDuePanel({ ops }: { ops: BillingOperationsApi }) {
                 {row.lastDecision.decidedAt.slice(0, 10)} ({row.lastDecision.reason})
               </p>
             ) : null}
-            {reasonInput(row.enrollmentId, 'Reason')}
-            {row.status !== 'paused' ? (
+            {canDecide && reasonInput(row.enrollmentId, 'Reason')}
+            {canDecide && row.status !== 'paused' ? (
               <AdminField
                 id={`resume-${row.enrollmentId}`}
                 label="Lessons resume on (for a pause)"
@@ -191,33 +196,35 @@ export function PastDuePanel({ ops }: { ops: BillingOperationsApi }) {
                 />
               </AdminField>
             ) : null}
-            <div className="flex flex-wrap gap-2">
-              {(Object.keys(DECISION_LABELS) as PastDueDecision[])
-                .filter(
-                  (decision) =>
-                    !(
-                      decision === 'move_to_credit' &&
-                      row.paymentOption === 'lesson_credit'
-                    ) &&
-                    !(decision === 'pause' && row.status === 'paused') &&
-                    !(decision === 'release' && row.status !== 'paused'),
-                )
-                .map((decision) => (
-                  <Button
-                    key={decision}
-                    size="sm"
-                    variant="outline"
-                    disabled={
-                      busy ||
-                      reasonFor(row.enrollmentId).length < 3 ||
-                      (decision === 'pause' && !resumeOn[row.enrollmentId])
-                    }
-                    onClick={() => void decide(row.enrollmentId, decision)}
-                  >
-                    {DECISION_LABELS[decision]}
-                  </Button>
-                ))}
-            </div>
+            {canDecide && (
+              <div className="flex flex-wrap gap-2">
+                {(Object.keys(DECISION_LABELS) as PastDueDecision[])
+                  .filter(
+                    (decision) =>
+                      !(
+                        decision === 'move_to_credit' &&
+                        row.paymentOption === 'lesson_credit'
+                      ) &&
+                      !(decision === 'pause' && row.status === 'paused') &&
+                      !(decision === 'release' && row.status !== 'paused'),
+                  )
+                  .map((decision) => (
+                    <Button
+                      key={decision}
+                      size="sm"
+                      variant="outline"
+                      disabled={
+                        busy ||
+                        reasonFor(row.enrollmentId).length < 3 ||
+                        (decision === 'pause' && !resumeOn[row.enrollmentId])
+                      }
+                      onClick={() => void decide(row.enrollmentId, decision)}
+                    >
+                      {DECISION_LABELS[decision]}
+                    </Button>
+                  ))}
+              </div>
+            )}
           </li>
         ))}
       </ul>

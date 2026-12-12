@@ -52,7 +52,7 @@ export class StripeTaxRateService {
     orgId: string,
     input: StripeTaxSyncSubmission,
   ): Promise<StripeTaxSyncResultVM> {
-    const actorId = await requireBillingStaff(authUserId, orgId);
+    const actorId = await requireBillingStaff(authUserId, orgId, 'billing.settings');
     if (!(await stripeTaxEnabled(orgId)))
       throw new NotFoundException('Stripe Tax is not available yet.');
     let effectiveFrom: Date;

@@ -12,7 +12,8 @@ import {
 const DEFAULT_CAPABILITIES: ChannelCapabilityVM[] = [];
 
 export async function createAdminChannel(payload: ChannelCreatePayload) {
-  const { supabase, orgId, profileId, now } = await requireAdminAuthContext();
+  const { supabase, orgId, profileId, now } =
+    await requireAdminAuthContext('channels.create');
 
   const channelId = randomUUID();
   const status = payload.lifecycle?.status ?? 'active';

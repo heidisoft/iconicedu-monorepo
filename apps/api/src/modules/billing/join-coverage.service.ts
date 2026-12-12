@@ -192,7 +192,7 @@ export class JoinCoverageService {
        limit 1
     `;
     if (!viewer)
-      await requireBillingStaff(authUserId, orgId).catch(() => {
+      await requireBillingStaff(authUserId, orgId, 'billing.view').catch(() => {
         throw new ForbiddenException(
           'Only the learner, their guardians or staff can see this.',
         );
@@ -207,7 +207,7 @@ export class JoinCoverageService {
     enrollmentId: string,
     input: { occurrenceKey: string; reason: string },
   ) {
-    const staffId = await requireBillingStaff(authUserId, orgId);
+    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.operate');
     const enrollment = await this.prisma.tutoringEnrollment.findFirst({
       where: { orgId, id: enrollmentId },
       select: { id: true },
@@ -261,7 +261,7 @@ export class JoinCoverageService {
       reason: string;
     },
   ) {
-    const staffId = await requireBillingStaff(authUserId, orgId);
+    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.operate');
     if (Boolean(input.enrollmentId) === Boolean(input.familyId))
       throw new HttpException(
         'Name a classroom or a family, not both.',

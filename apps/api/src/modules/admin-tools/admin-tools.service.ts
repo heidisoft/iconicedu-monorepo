@@ -40,7 +40,7 @@ export class AdminToolsService {
     if (accountError) throw new InternalServerErrorException(accountError.message);
     if (!account) throw new ForbiddenException('Forbidden');
     const access = await resolveAccountAccess(supabase, input.orgId, account);
-    if (!access.permissions.includes('settings.manage')) {
+    if (!access.permissions.includes('settings.tools')) {
       throw new ForbiddenException('Forbidden');
     }
 

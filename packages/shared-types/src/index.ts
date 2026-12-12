@@ -67,6 +67,7 @@ export * from './payloads/admin-user-profile';
 export * from './payloads/admin-channels';
 export * from './payloads/org-access';
 export * from './payloads/org-profile';
+export * from './payloads/org-member-policies';
 
 export * from './vm/live-session-settings';
 export * from './vm/screen-annotation';

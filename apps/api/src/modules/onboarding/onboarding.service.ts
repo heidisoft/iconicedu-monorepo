@@ -27,7 +27,12 @@ import {
   isClassRequestIntent,
   OTHER_SUBJECT_OPTION,
   STANDARD_SUBJECT_OPTIONS,
+  selfSignupRoles,
 } from '@iconicedu/shared-types';
+import {
+  decideSelfSignup,
+  loadOrgMemberPolicies,
+} from '@iconicedu/api/lib/org/member-policies';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { NotificationPreferencesService } from '@iconicedu/api/modules/notification-preferences/notification-preferences.service';
@@ -524,6 +529,31 @@ export class OnboardingService {
     };
   }
 
+  /**
+   * The roles the sign-up screen may offer in an organization, from its sign-up rules.
+   * Students always join with a code, so they are not listed. completeRole enforces
+   * the same rules; this only keeps closed roles off the screen.
+   */
+  async signupOptions(
+    accessToken: string,
+    orgSlug?: string | null,
+  ): Promise<{
+    roles: Array<'parent' | 'educator' | 'staff'>;
+    parentsNeedApproval: boolean;
+    /** Parents may still join through another family's invitation. */
+    parentsByInvitation: boolean;
+  }> {
+    const { user, serviceSupabase } = await this.requireUser(accessToken);
+    const orgId = await this.resolveOrgIdForUser(serviceSupabase, user.id, orgSlug);
+    if (!orgId) throw new BadRequestException('No organization found for onboarding');
+    const { signup } = await loadOrgMemberPolicies(serviceSupabase, orgId);
+    return {
+      roles: selfSignupRoles(signup),
+      parentsNeedApproval: signup.parents === 'approval',
+      parentsByInvitation: signup.parents !== 'closed',
+    };
+  }
+
   async completeRole(
     accessToken: string,
     body: {
@@ -594,23 +624,24 @@ export class OnboardingService {
     if (hasReferral && account.primary_role && account.primary_role !== 'guardian')
       throw new BadRequestException('Invitations apply to new parent accounts only.');
 
-    if (role === 'staff') {
-      const staffAccessCode =
-        typeof body.staffAccessCode === 'string' ? body.staffAccessCode : null;
-      if (
-        !isStaffAccessCodeValid(staffAccessCode) &&
-        !isStaffEmailAllowed(user.email ?? null)
-      ) {
-        throw new ForbiddenException(
-          'Staff access is restricted. Contact support if you need access.',
-        );
-      }
-    }
+    // The organization's sign-up rules (Settings → Sign-up & joining) decide who may
+    // join as what, and who waits for approval.
+    const staffAccessCode =
+      typeof body.staffAccessCode === 'string' ? body.staffAccessCode : null;
+    const { signup } = await loadOrgMemberPolicies(serviceSupabase, account.org_id);
+    const decision = decideSelfSignup(signup, role, {
+      hasParentInvitation: Boolean(invitation),
+      staffAccessGranted:
+        role === 'staff' &&
+        (isStaffAccessCodeValid(staffAccessCode) ||
+          isStaffEmailAllowed(user.email ?? null)),
+    });
+    if (!decision.allowed) throw new ForbiddenException(decision.message);
 
     const roleKey = role === 'parent' ? 'guardian' : role;
     const profileKind = roleKey === 'guardian' ? 'guardian' : roleKey;
     const now = new Date().toISOString();
-    const roleStatus = role === 'educator' ? 'pending' : 'active';
+    const roleStatus = decision.roleStatus;
     const profile = await this.ensureProfile(serviceSupabase, account, profileKind);
 
     await this.notificationPreferencesService.seedDefaults(accessToken, {

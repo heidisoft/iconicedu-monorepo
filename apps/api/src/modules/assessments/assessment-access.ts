@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
+import type { OrgPermissionKey } from '@iconicedu/shared-types';
 import { resolveAccountAccess } from '@iconicedu/api/lib/auth/org-access';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 
@@ -51,25 +52,38 @@ async function findCallerAccount(
   return data ?? null;
 }
 
+/** The assessment permissions: view, plus one per kind of change. */
+export type AssessmentPermission = Extract<OrgPermissionKey, `assessments.${string}`>;
+
+const ASSESSMENT_PERMISSION_DENIED: Record<AssessmentPermission, string> = {
+  'assessments.view': 'Viewing assessments requires the View assessments permission',
+  'assessments.author':
+    'Changing tests, items or the curriculum requires the Write assessments permission',
+  'assessments.assign': 'Sending assessments requires the Send assessments permission',
+  'assessments.grade': 'Grading requires the Grade assessments permission',
+};
+
 /**
- * The caller's highest admin role when they may manage assessments (the
- * `assessments.manage` permission; `accounts.primary_role` counts as a role), else null.
+ * The caller's highest admin role when they hold `permission`
+ * (`accounts.primary_role` counts as a role), else null.
  */
 async function findManagerRole(
   supabase: ReturnType<typeof createSupabaseServiceClient>,
   account: AccountRow,
   orgId: string,
+  permission: AssessmentPermission,
 ): Promise<string | null> {
   const access = await resolveAccountAccess(supabase, orgId, account, {
     includePrimaryRole: true,
   });
-  if (!access.permissions.includes('assessments.manage')) return null;
+  if (!access.permissions.includes(permission)) return null;
   return MANAGER_ROLES.find((role) => access.roles.includes(role)) ?? null;
 }
 
 export async function requireAssessmentOrgManager(
   authUserId: string,
   orgIdInput: string | undefined | null,
+  permission: AssessmentPermission,
 ): Promise<AssessmentActor> {
   const orgId = requireOrgId(orgIdInput);
   const supabase = createSupabaseServiceClient();
@@ -78,9 +92,9 @@ export async function requireAssessmentOrgManager(
   if (!account)
     throw new ForbiddenException('You do not have access to this organization');
 
-  const role = await findManagerRole(supabase, account, orgId);
+  const role = await findManagerRole(supabase, account, orgId, permission);
   if (!role) {
-    throw new ForbiddenException('Assessment management requires an org staff role');
+    throw new ForbiddenException(ASSESSMENT_PERMISSION_DENIED[permission]);
   }
 
   return {
@@ -117,14 +131,16 @@ async function resolveTestOrgId(testId: string): Promise<string> {
 export async function requireAssessmentTestManager(
   authUserId: string,
   testId: string,
+  permission: AssessmentPermission,
 ): Promise<AssessmentActor> {
   const orgId = await resolveTestOrgId(testId);
-  return requireAssessmentOrgManager(authUserId, orgId);
+  return requireAssessmentOrgManager(authUserId, orgId, permission);
 }
 
 export async function requireAssessmentSectionManager(
   authUserId: string,
   sectionId: string,
+  permission: AssessmentPermission,
 ): Promise<AssessmentActor> {
   if (!sectionId) throw new BadRequestException('Missing section id');
   const supabase = createSupabaseServiceClient();
@@ -138,12 +154,13 @@ export async function requireAssessmentSectionManager(
   if (!data?.test_id) throw new NotFoundException('Test section not found');
 
   const orgId = await resolveTestOrgId(data.test_id);
-  return requireAssessmentOrgManager(authUserId, orgId);
+  return requireAssessmentOrgManager(authUserId, orgId, permission);
 }
 
 export async function requireAssessmentSkillPoolManager(
   authUserId: string,
   poolId: string,
+  permission: AssessmentPermission,
 ): Promise<AssessmentActor> {
   if (!poolId) throw new BadRequestException('Missing skill pool id');
   const supabase = createSupabaseServiceClient();
@@ -157,13 +174,14 @@ export async function requireAssessmentSkillPoolManager(
   if (!data?.test_id) throw new NotFoundException('Skill pool not found');
 
   const orgId = await resolveTestOrgId(data.test_id);
-  return requireAssessmentOrgManager(authUserId, orgId);
+  return requireAssessmentOrgManager(authUserId, orgId, permission);
 }
 
 /** Skills have no soft delete, so they are resolved directly (not via resolveOrgIdFromTable). */
 export async function requireAssessmentSkillManager(
   authUserId: string,
   skillId: string,
+  permission: AssessmentPermission,
 ): Promise<AssessmentActor> {
   if (!skillId) throw new BadRequestException('Missing skill id');
   const supabase = createSupabaseServiceClient();
@@ -175,19 +193,20 @@ export async function requireAssessmentSkillManager(
 
   if (error) throw new BadRequestException(error.message);
   if (!data?.org_id) throw new NotFoundException('Skill not found');
-  return requireAssessmentOrgManager(authUserId, data.org_id);
+  return requireAssessmentOrgManager(authUserId, data.org_id, permission);
 }
 
 export async function requireAssessmentDeliveryManager(
   authUserId: string,
   deliveryId: string,
+  permission: AssessmentPermission,
 ): Promise<AssessmentActor> {
   const orgId = await resolveOrgIdFromTable(
     'assessment_deliveries',
     deliveryId,
     'Delivery not found',
   );
-  return requireAssessmentOrgManager(authUserId, orgId);
+  return requireAssessmentOrgManager(authUserId, orgId, permission);
 }
 
 export async function resolveAssessmentActorProfile(
@@ -322,7 +341,7 @@ export async function requireAssessmentSessionAccess(
     if (link) return { sessionId, orgId: session.orgId, anonymous: false };
   }
 
-  if (await findManagerRole(supabase, account, session.orgId)) {
+  if (await findManagerRole(supabase, account, session.orgId, 'assessments.view')) {
     return { sessionId, orgId: session.orgId, anonymous: false };
   }
 
@@ -333,8 +352,9 @@ export async function requireAssessmentSessionAccess(
 export async function requireAssessmentSessionManager(
   authUserId: string,
   sessionId: string,
+  permission: AssessmentPermission,
 ): Promise<AssessmentActor> {
   const supabase = createSupabaseServiceClient();
   const session = await loadSessionForAccess(supabase, sessionId);
-  return requireAssessmentOrgManager(authUserId, session.orgId);
+  return requireAssessmentOrgManager(authUserId, session.orgId, permission);
 }

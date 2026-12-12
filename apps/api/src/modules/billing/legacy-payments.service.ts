@@ -125,7 +125,7 @@ export class LegacyPaymentsService {
     orgId: string,
     input: { sourceAccountId?: string; transactionId: string },
   ): Promise<LegacyPaymentLookupVM> {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     const transactionId = input.transactionId.trim();
     const connected = await this.connectedAccount(orgId);
     const sourceAccountId = input.sourceAccountId?.trim() || connected || '';
@@ -154,7 +154,7 @@ export class LegacyPaymentsService {
     orgId: string,
     input: RecordLegacyPaymentPayload,
   ): Promise<LegacyPaymentRecordResultVM> {
-    const staffId = await requireBillingStaff(authUserId, orgId);
+    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.operate');
     try {
       const verified = await this.verify(orgId, input);
       return await this.prisma.$transaction(
@@ -168,7 +168,7 @@ export class LegacyPaymentsService {
   }
 
   async list(authUserId: string, orgId: string, familyId?: string) {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     return { payments: await this.listFor(orgId, familyId) };
   }
 
@@ -183,7 +183,7 @@ export class LegacyPaymentsService {
     orgId: string,
     input: { csv: string; fileName?: string; apply: boolean },
   ): Promise<LegacyImportVM> {
-    const staffId = await requireBillingStaff(authUserId, orgId);
+    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.operate');
     let records: ReturnType<typeof csvRecords>;
     try {
       records = csvRecords(input.csv);
@@ -297,7 +297,7 @@ export class LegacyPaymentsService {
     familyId: string,
     currency?: string,
   ) {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     return this.creditHistory(orgId, familyId, currency);
   }
 

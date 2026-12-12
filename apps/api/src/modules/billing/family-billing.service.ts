@@ -814,7 +814,7 @@ export class FamilyBillingService implements OnModuleInit {
     authUserId: string,
     orgId: string,
   ): Promise<FamilyPaymentExceptionsVM> {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     const rows = await this.prisma.$queryRaw<
       Array<{
         id: string;
@@ -878,7 +878,7 @@ export class FamilyBillingService implements OnModuleInit {
     paymentId: string,
     input: { note: string },
   ) {
-    const staffId = await requireBillingStaff(authUserId, orgId);
+    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.operate');
     const note = input.note.trim();
     if (!note) throw new BadRequestException('Describe what was done');
     await this.prisma.$transaction(async (tx) => {
@@ -934,7 +934,7 @@ export class FamilyBillingService implements OnModuleInit {
 
   /** Staff retry a payment whose settlement keeps failing, ignoring the sweep's limit. */
   async retrySettlement(authUserId: string, orgId: string, paymentId: string) {
-    const staffId = await requireBillingStaff(authUserId, orgId);
+    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.operate');
     const payment = await this.prisma.familyPayment.findFirst({
       where: { orgId, id: paymentId, status: 'paid' },
       select: { id: true },
@@ -948,7 +948,7 @@ export class FamilyBillingService implements OnModuleInit {
   }
 
   async summaryForStaff(authUserId: string, orgId: string, familyId: string) {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     return this.summaryOf(orgId, familyId);
   }
 
@@ -958,7 +958,7 @@ export class FamilyBillingService implements OnModuleInit {
     familyId: string,
     input: { currency: string; selection: FamilyPaymentSelection },
   ) {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     const account = await this.account(orgId, familyId, input.currency);
     return this.quoteFor(this.prisma, account, input.selection);
   }
@@ -980,7 +980,7 @@ export class FamilyBillingService implements OnModuleInit {
       reason?: string;
     },
   ) {
-    const staffId = await requireBillingStaff(authUserId, orgId);
+    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.operate');
     if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0)
       throw new BadRequestException(
         'Amount must be a positive whole number of minor units',

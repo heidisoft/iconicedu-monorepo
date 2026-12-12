@@ -209,6 +209,7 @@ export function RolesManagementDashboard({
           roles={overview.customRoles}
           builtinRoles={overview.builtinRoles}
           canEditBuiltinRoles={overview.viewer.canEditBuiltinRoles}
+          canChangeBilling={overview.viewer.canChangeBilling}
           onSave={saveCustomRole}
           onDelete={deleteCustomRole}
           builtinActions={builtinActions}

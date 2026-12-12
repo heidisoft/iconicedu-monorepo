@@ -66,7 +66,7 @@ it('saves the currency on the account profile and the contact channels on the ac
     }),
   );
 
-  expect(requireAdminAccount).toHaveBeenCalledWith('auth-user', ORG, 'users.manage');
+  expect(requireAdminAccount).toHaveBeenCalledWith('auth-user', ORG, 'users.update');
   expect(calls[0]).toMatchObject({
     table: 'profiles',
     payload: expect.objectContaining({ preferred_currency: 'AUD' }),

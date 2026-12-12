@@ -100,7 +100,7 @@ export class BillingStaffAreaService {
     orgId: string,
     now = new Date(),
   ): Promise<BillingOverviewVM> {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     const org = await this.orgBilling(orgId, now);
     const month = org.today.slice(0, 7);
     const { from, to } = this.instantRange(monthRange(month), org.timezone);
@@ -179,7 +179,7 @@ export class BillingStaffAreaService {
     range: { from?: string; to?: string; familyId?: string },
     now = new Date(),
   ): Promise<ReceivedPaymentsVM> {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     const org = await this.orgBilling(orgId, now);
     const dates = this.dateRange(range, org);
     return {
@@ -328,7 +328,7 @@ export class BillingStaffAreaService {
     month: string | undefined,
     now = new Date(),
   ): Promise<PayoutsVM> {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     const org = await this.orgBilling(orgId, now);
     const chosen = month ?? org.today.slice(0, 7);
     const [provider] = await this.prisma.$queryRaw<Array<{ accountId: string | null }>>`
@@ -432,7 +432,7 @@ export class BillingStaffAreaService {
     query: { q?: string; filter?: StaffFamilyFilter },
     now = new Date(),
   ): Promise<StaffFamilySearchVM> {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     const org = await this.orgBilling(orgId, now);
     const pattern = query.q?.trim()
       ? `%${query.q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`
@@ -533,7 +533,7 @@ export class BillingStaffAreaService {
     orgId: string,
     familyId: string,
   ): Promise<StaffFamilyDetailVM> {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     const [family] = await this.prisma.$queryRaw<Array<{ name: string }>>`
       select display_name as name from public.families
        where org_id = ${orgId}::uuid and id = ${familyId}::uuid and deleted_at is null`;
@@ -700,7 +700,7 @@ export class BillingStaffAreaService {
     orgId: string,
     now = new Date(),
   ): Promise<BillingExceptionQueueVM> {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     const exceptions = await this.buildQueue(
       orgId,
       await this.orgBilling(orgId, now),
@@ -1127,7 +1127,7 @@ export class BillingStaffAreaService {
     range: { from?: string; to?: string },
     now = new Date(),
   ): Promise<BillingReportVM> {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     const org = await this.orgBilling(orgId, now);
     const dates = this.dateRange(range, org);
     const { from, to } = this.instantRange(dates, org.timezone);
@@ -1342,7 +1342,7 @@ export class BillingStaffAreaService {
   // --- Document PDF and resend (TASK-009) -----------------------------------------
 
   async documentPdf(authUserId: string, orgId: string, documentId: string) {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     const document = await readDocumentDetail(this.prisma, orgId, documentId);
     const [org] = await this.prisma.$queryRaw<Array<{ name: string }>>`
       select name from public.orgs where id = ${orgId}::uuid`;
@@ -1363,7 +1363,7 @@ export class BillingStaffAreaService {
     documentId: string,
     operationKey: string,
   ): Promise<ResendBillingDocumentResultVM> {
-    const staffId = await requireBillingStaff(authUserId, orgId);
+    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.operate');
     return this.prisma.$transaction(async (tx) => {
       const [document] = await tx.$queryRaw<
         Array<{

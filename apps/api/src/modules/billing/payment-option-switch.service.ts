@@ -75,7 +75,7 @@ export class PaymentOptionSwitchService {
     enrollmentId: string,
     input: { toOption: TutoringPaymentOption; effectiveFrom?: string },
   ): Promise<PaymentOptionSwitchPreviewVM> {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     const context = await this.context(this.prisma, orgId, enrollmentId);
     const today = this.today(context);
     const effectiveFrom = input.effectiveFrom ?? defaultSwitchDate(today);
@@ -117,7 +117,11 @@ export class PaymentOptionSwitchService {
     enrollmentId: string,
     input: SwitchPaymentOptionPayload,
   ): Promise<PaymentOptionSwitchPreviewVM> {
-    const staffAccountId = await requireBillingStaff(authUserId, orgId);
+    const staffAccountId = await requireBillingStaff(
+      authUserId,
+      orgId,
+      'billing.operate',
+    );
     if (!/^\d{4}-\d{2}-\d{2}$/.test(input.effectiveFrom))
       throw new BadRequestException('Give the effective date as YYYY-MM-DD.');
     await this.prisma.$transaction(

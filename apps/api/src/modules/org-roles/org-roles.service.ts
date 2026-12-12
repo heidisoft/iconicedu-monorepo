@@ -10,6 +10,7 @@ import {
   BUILTIN_ROLE_PERMISSIONS,
   EDITABLE_BUILTIN_ROLE_KEYS,
   builtinRolePermissions,
+  isBillingPermissionKey,
   normalizeCustomRolePermissions,
   resolveOrgPermissions,
   type BuiltinRoleOverrides,
@@ -28,6 +29,7 @@ import {
   loadOrgAccess,
   requireOrgPermission,
 } from '@iconicedu/api/lib/auth/org-access';
+import { recordOrgAuditEvent } from '@iconicedu/api/lib/org/audit-log';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 
 type ServiceClient = ReturnType<typeof createSupabaseServiceClient>;
@@ -87,6 +89,18 @@ function canManageOwners(actor: OrgAccessVM) {
 function canManageAdmins(actor: OrgAccessVM) {
   return actor.roles.includes('owner');
 }
+
+/** Billing permissions are an owner's to give or take away, in any role. */
+function canChangeBilling(actor: OrgAccessVM) {
+  return actor.roles.includes('owner');
+}
+
+/** The billing permissions in a permission list, in catalogue order. */
+function billingKeys(permissions: unknown): string[] {
+  return normalizeCustomRolePermissions(permissions).filter(isBillingPermissionKey);
+}
+
+const BILLING_OWNER_ONLY = 'Only owners can give or take away billing permissions.';
 
 /** Changing what every admin or staff member may do is an owner's decision. */
 function canEditBuiltinRoles(actor: OrgAccessVM) {
@@ -262,6 +276,7 @@ export class OrgRolesService {
         canManageOwners: canManageOwners(actor),
         canManageAdmins: canManageAdmins(actor),
         canEditBuiltinRoles: canEditBuiltinRoles(actor),
+        canChangeBilling: canChangeBilling(actor),
       },
     };
   }
@@ -277,6 +292,7 @@ export class OrgRolesService {
     const targetRoles = await this.requireTarget(supabase, orgId, accountId);
     this.assertMayChange(actor, accountId, targetRoles, roleKey);
     if (targetRoles.includes(roleKey)) return { status: 'unchanged' };
+    await this.assertStaffBillingUnchanged(supabase, actor, orgId, accountId, roleKey);
 
     const now = new Date().toISOString();
     const { error } = await supabase.from('user_roles').upsert(
@@ -294,6 +310,14 @@ export class OrgRolesService {
       { onConflict: 'org_id,account_id,role_key' },
     );
     if (error) fail('Could not assign the role');
+    await recordOrgAuditEvent(supabase, {
+      orgId,
+      actorAccountId: actor.accountId,
+      action: 'role.assigned',
+      targetType: 'account',
+      targetId: accountId,
+      details: { roleKey },
+    });
     return { status: 'changed' };
   }
 
@@ -308,6 +332,7 @@ export class OrgRolesService {
     const targetRoles = await this.requireTarget(supabase, orgId, accountId);
     this.assertMayChange(actor, accountId, targetRoles, roleKey);
     if (!targetRoles.includes(roleKey)) return { status: 'unchanged' };
+    await this.assertStaffBillingUnchanged(supabase, actor, orgId, accountId, roleKey);
 
     if (roleKey === 'owner') {
       const { data: org, error: orgError } = await supabase
@@ -367,6 +392,14 @@ export class OrgRolesService {
         .eq('account_id', accountId);
       if (clearError) fail('Could not clear the custom role');
     }
+    await recordOrgAuditEvent(supabase, {
+      orgId,
+      actorAccountId: actor.accountId,
+      action: 'role.removed',
+      targetType: 'account',
+      targetId: accountId,
+      details: { roleKey },
+    });
     return { status: 'changed' };
   }
 
@@ -379,6 +412,19 @@ export class OrgRolesService {
     const actor = await this.requireCustomRoles(authUserId, orgId);
     const supabase = createSupabaseServiceClient();
     const targetRoles = await this.requireTarget(supabase, orgId, accountId);
+    if (!canChangeBilling(actor) && targetRoles.includes('staff')) {
+      const [current, next] = await Promise.all([
+        this.memberCustomRolePermissions(supabase, orgId, accountId),
+        customRoleId ? this.customRolePermissions(supabase, orgId, customRoleId) : null,
+      ]);
+      const staffDefault = await this.staffDefaultPermissions(supabase, orgId);
+      if (
+        billingKeys(current ?? staffDefault).join() !==
+        billingKeys(next ?? staffDefault).join()
+      ) {
+        throw new ForbiddenException(BILLING_OWNER_ONLY);
+      }
+    }
 
     if (customRoleId === null) {
       const { error } = await supabase
@@ -387,6 +433,14 @@ export class OrgRolesService {
         .eq('org_id', orgId)
         .eq('account_id', accountId);
       if (error) fail('Could not clear the custom role');
+      await recordOrgAuditEvent(supabase, {
+        orgId,
+        actorAccountId: actor.accountId,
+        action: 'custom_role.assigned',
+        targetType: 'account',
+        targetId: accountId,
+        details: { customRoleId: null },
+      });
       return { status: 'changed' };
     }
 
@@ -410,6 +464,14 @@ export class OrgRolesService {
       { onConflict: 'org_id,account_id' },
     );
     if (error) fail('Could not assign the custom role');
+    await recordOrgAuditEvent(supabase, {
+      orgId,
+      actorAccountId: actor.accountId,
+      action: 'custom_role.assigned',
+      targetType: 'account',
+      targetId: accountId,
+      details: { customRoleId },
+    });
     return { status: 'changed' };
   }
 
@@ -419,7 +481,11 @@ export class OrgRolesService {
     input: OrgCustomRoleInput,
   ): Promise<OrgCustomRoleVM> {
     const actor = await this.requireCustomRoles(authUserId, orgId);
-    const { data, error } = await createSupabaseServiceClient()
+    if (!canChangeBilling(actor) && billingKeys(input.permissions).length) {
+      throw new ForbiddenException(BILLING_OWNER_ONLY);
+    }
+    const supabase = createSupabaseServiceClient();
+    const { data, error } = await supabase
       .from('org_custom_roles')
       .insert({
         org_id: orgId,
@@ -432,7 +498,16 @@ export class OrgRolesService {
     if (error?.code === '23505')
       throw new ConflictException('A role with that name exists.');
     if (error || !data) fail('Could not create the role');
-    return toCustomRole(data, 0);
+    const role = toCustomRole(data, 0);
+    await recordOrgAuditEvent(supabase, {
+      orgId,
+      actorAccountId: actor.accountId,
+      action: 'custom_role.created',
+      targetType: 'custom_role',
+      targetId: role.id,
+      details: { name: role.name, permissions: role.permissions },
+    });
+    return role;
   }
 
   async updateCustomRole(
@@ -443,6 +518,13 @@ export class OrgRolesService {
   ): Promise<OrgCustomRoleVM> {
     const actor = await this.requireCustomRoles(authUserId, orgId);
     const supabase = createSupabaseServiceClient();
+    if (!canChangeBilling(actor)) {
+      const before = await this.customRolePermissions(supabase, orgId, roleId);
+      if (before === null) throw new NotFoundException('Role not found');
+      if (billingKeys(before).join() !== billingKeys(input.permissions).join()) {
+        throw new ForbiddenException(BILLING_OWNER_ONLY);
+      }
+    }
     const { data, error } = await supabase
       .from('org_custom_roles')
       .update({
@@ -463,7 +545,16 @@ export class OrgRolesService {
       .select('account_id', { count: 'exact', head: true })
       .eq('org_id', orgId)
       .eq('custom_role_id', roleId);
-    return toCustomRole(data, count ?? 0);
+    const role = toCustomRole(data, count ?? 0);
+    await recordOrgAuditEvent(supabase, {
+      orgId,
+      actorAccountId: actor.accountId,
+      action: 'custom_role.updated',
+      targetType: 'custom_role',
+      targetId: role.id,
+      details: { name: role.name, permissions: role.permissions },
+    });
+    return role;
   }
 
   async deleteCustomRole(
@@ -471,21 +562,37 @@ export class OrgRolesService {
     orgId: string,
     roleId: string,
   ): Promise<{ status: 'deleted' }> {
-    await this.requireCustomRoles(authUserId, orgId);
-    const { data, error } = await createSupabaseServiceClient()
+    const actor = await this.requireCustomRoles(authUserId, orgId);
+    const supabase = createSupabaseServiceClient();
+    if (!canChangeBilling(actor)) {
+      const before = await this.customRolePermissions(supabase, orgId, roleId);
+      if (before && billingKeys(before).length) {
+        throw new ForbiddenException(BILLING_OWNER_ONLY);
+      }
+    }
+    const { data, error } = await supabase
       .from('org_custom_roles')
       .delete()
       .eq('org_id', orgId)
       .eq('id', roleId)
-      .select('id');
+      .select('id, name');
     if (error) fail('Could not delete the role');
     if (!data?.length) throw new NotFoundException('Role not found');
+    await recordOrgAuditEvent(supabase, {
+      orgId,
+      actorAccountId: actor.accountId,
+      action: 'custom_role.deleted',
+      targetType: 'custom_role',
+      targetId: roleId,
+      details: { name: (data[0] as { name?: string }).name ?? null },
+    });
     return { status: 'deleted' };
   }
 
   /**
    * Sets what everyone with the Admin or Staff role may do in this organization.
-   * Roles & permissions and billing stay fixed, so nobody can lock owners out.
+   * Roles & permissions stays fixed, so nobody can lock owners out. Only owners get
+   * here, so billing permissions may be part of the set.
    */
   async setBuiltinRolePermissions(
     authUserId: string,
@@ -507,6 +614,14 @@ export class OrgRolesService {
       { onConflict: 'org_id,role_key' },
     );
     if (error) fail('Could not save the role permissions');
+    await recordOrgAuditEvent(supabase, {
+      orgId,
+      actorAccountId: actor.accountId,
+      action: 'builtin_role.updated',
+      targetType: 'builtin_role',
+      targetId: roleKey,
+      details: { permissions: chosen },
+    });
     return {
       roleKey,
       permissions: [...builtinRolePermissions(roleKey, { [roleKey]: chosen })],
@@ -520,13 +635,21 @@ export class OrgRolesService {
     orgId: string,
     roleKey: EditableBuiltinRoleKey,
   ): Promise<OrgBuiltinRoleVM> {
-    await this.requireBuiltinRoleEditor(authUserId, orgId);
-    const { error } = await createSupabaseServiceClient()
+    const actor = await this.requireBuiltinRoleEditor(authUserId, orgId);
+    const supabase = createSupabaseServiceClient();
+    const { error } = await supabase
       .from('org_builtin_role_permissions')
       .delete()
       .eq('org_id', orgId)
       .eq('role_key', roleKey);
     if (error) fail('Could not reset the role permissions');
+    await recordOrgAuditEvent(supabase, {
+      orgId,
+      actorAccountId: actor.accountId,
+      action: 'builtin_role.reset',
+      targetType: 'builtin_role',
+      targetId: roleKey,
+    });
     return {
       roleKey,
       permissions: [...BUILTIN_ROLE_PERMISSIONS[roleKey]],
@@ -575,6 +698,14 @@ export class OrgRolesService {
     if (!data?.length) {
       throw new ConflictException('Primary ownership changed. Reload and try again.');
     }
+    await recordOrgAuditEvent(supabase, {
+      orgId,
+      actorAccountId: actor.accountId,
+      action: 'primary_owner.transferred',
+      targetType: 'account',
+      targetId: accountId,
+      details: { previousAccountId: current },
+    });
     return { status: 'changed' };
   }
 
@@ -584,6 +715,63 @@ export class OrgRolesService {
       throw new ForbiddenException('Only owners can change the Admin and Staff roles.');
     }
     return actor;
+  }
+
+  /** A custom role's stored permissions, or null when there is no such role. */
+  private async customRolePermissions(
+    supabase: ServiceClient,
+    orgId: string,
+    roleId: string,
+  ): Promise<unknown> {
+    const { data, error } = await supabase
+      .from('org_custom_roles')
+      .select('permissions')
+      .eq('org_id', orgId)
+      .eq('id', roleId)
+      .maybeSingle<{ permissions: unknown }>();
+    if (error) fail('Could not load the role');
+    return data ? data.permissions : null;
+  }
+
+  /** The permissions of the custom role a member holds, or null with none. */
+  private async memberCustomRolePermissions(
+    supabase: ServiceClient,
+    orgId: string,
+    accountId: string,
+  ): Promise<unknown> {
+    const { data, error } = await supabase
+      .from('org_member_custom_roles')
+      .select('custom_role_id')
+      .eq('org_id', orgId)
+      .eq('account_id', accountId)
+      .maybeSingle<{ custom_role_id: string }>();
+    if (error) fail('Could not load the custom role');
+    return data ? this.customRolePermissions(supabase, orgId, data.custom_role_id) : null;
+  }
+
+  private async staffDefaultPermissions(supabase: ServiceClient, orgId: string) {
+    return builtinRolePermissions(
+      'staff',
+      await loadBuiltinRoleOverrides(supabase, orgId),
+    );
+  }
+
+  /**
+   * Adding or removing Staff gives or takes away whatever billing Staff carries for
+   * this person (their custom role, or the organization's Staff set).
+   */
+  private async assertStaffBillingUnchanged(
+    supabase: ServiceClient,
+    actor: OrgAccessVM,
+    orgId: string,
+    accountId: string,
+    roleKey: RoleKey,
+  ) {
+    if (roleKey !== 'staff' || canChangeBilling(actor)) return;
+    const staff =
+      (await this.memberCustomRolePermissions(supabase, orgId, accountId)) ??
+      (await this.staffDefaultPermissions(supabase, orgId));
+    if (billingKeys(staff).length) throw new ForbiddenException(BILLING_OWNER_ONLY);
   }
 
   private requireCustomRoles(authUserId: string, orgId: string) {

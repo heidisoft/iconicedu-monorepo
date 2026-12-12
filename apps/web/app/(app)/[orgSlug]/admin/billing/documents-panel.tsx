@@ -20,6 +20,7 @@ import {
 import type { BillingStaffOps } from '@iconicedu/web/lib/billing/billing-staff-area.api';
 import { DocumentFileActions } from './staff-area-panels';
 import { ActionStatus, useStaffAction } from './use-staff-action';
+import { useBillingActions } from './billing-actions';
 
 const STATUSES: Array<{ value: BillingDocumentStatus | ''; label: string }> = [
   { value: '', label: 'All' },
@@ -37,6 +38,8 @@ export function DocumentsPanel({ ops }: { ops: BillingOperationsApi }) {
   const [voiding, setVoiding] = useState<string>();
   const [recording, setRecording] = useState<string>();
   const { busy, error, notice, run } = useStaffAction();
+  // Recording a payment is day-to-day work; running and voiding bills is month end.
+  const { operate: canRecord, close: canClose } = useBillingActions();
 
   const load = useCallback(
     async (next: BillingDocumentStatus | '') => {
@@ -140,14 +143,16 @@ export function DocumentsPanel({ ops }: { ops: BillingOperationsApi }) {
               ))}
             </AdminNativeSelect>
           </AdminField>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy}
-            onClick={() => void runBilling()}
-          >
-            Run monthly billing now
-          </Button>
+          {canClose && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void runBilling()}
+            >
+              Run monthly billing now
+            </Button>
+          )}
         </div>
       </div>
       <ActionStatus error={error} notice={notice} />
@@ -182,7 +187,8 @@ export function DocumentsPanel({ ops }: { ops: BillingOperationsApi }) {
                 fileName={`${document.kind.replace(/_/g, '-')}-${document.number ?? 'draft'}-${document.periodMonth}.pdf`}
               />
             )}
-            {document.status === 'issued' &&
+            {canRecord &&
+              document.status === 'issued' &&
               document.outstandingMinor > 0 &&
               (recording === document.id ? (
                 <form
@@ -230,7 +236,8 @@ export function DocumentsPanel({ ops }: { ops: BillingOperationsApi }) {
                   Mark payment received…
                 </Button>
               ))}
-            {(document.status === 'draft' || document.status === 'issued') &&
+            {canClose &&
+              (document.status === 'draft' || document.status === 'issued') &&
               (voiding === document.id ? (
                 <form
                   className={adminFieldRowClass}

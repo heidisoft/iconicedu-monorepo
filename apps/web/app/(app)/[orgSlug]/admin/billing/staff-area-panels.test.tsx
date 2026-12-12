@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { BillingStaffOps } from '@iconicedu/web/lib/billing/billing-staff-area.api';
 import { billingStaffAreaApi } from '@iconicedu/web/lib/billing/billing-staff-area.api';
+import { BillingActionsProvider } from './billing-actions';
 import {
   DocumentFileActions,
   ExceptionQueuePanel,
@@ -361,4 +362,74 @@ it('exports a report as CSV', async () => {
   await user.click(screen.getByRole('button', { name: 'Export CSV' }));
   expect(ops.reportCsv).toHaveBeenCalledWith('collected', {});
   expect(createObjectURL).toHaveBeenCalled();
+});
+
+it('hides refunds and resends from someone who may only view billing', async () => {
+  const VIEW_ONLY = {
+    view: true,
+    operate: false,
+    refund: false,
+    close: false,
+    settings: false,
+  };
+  const payment = {
+    id: 'pay-1',
+    source: 'family_payment',
+    paidAt: '2026-12-03T10:00:00Z',
+    familyId: 'family-1',
+    familyName: 'Rivera family',
+    method: 'online_checkout',
+    currency: 'USD',
+    amountMinor: 9_000,
+    unappliedMinor: 0,
+    externalReference: null,
+    stripePaymentIntentId: null,
+    stripeUrl: null,
+    splits: [],
+  };
+  const ops = fakeOps({
+    paymentsReceived: vi
+      .fn()
+      .mockResolvedValue({ from: '2026-12-01', to: '2027-01-01', payments: [payment] }),
+    exceptionQueue: vi.fn().mockResolvedValue({
+      counts: {},
+      exceptions: [
+        {
+          id: 'refund_requested:r1',
+          kind: 'refund_requested',
+          category: 'refund',
+          sourceId: 'r1',
+          familyId: 'family-1',
+          familyName: 'Rivera family',
+          currency: 'USD',
+          amountMinor: 500,
+          occurredAt: '2026-12-01T00:00:00Z',
+          dueDate: null,
+          familyStatus: 'Refund requested, waiting for approval',
+          affected: 'Credit refund',
+          detail: null,
+          nextActions: ['approve_refund', 'reject_refund', 'resend_notice'],
+        },
+      ],
+    }),
+  });
+  const { unmount } = render(
+    <BillingActionsProvider value={VIEW_ONLY}>
+      <PaymentsReceivedPanel ops={ops} />
+    </BillingActionsProvider>,
+  );
+  expect(await screen.findByText(/Rivera family/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Refund…' })).toBeNull();
+  unmount();
+
+  // Day-to-day billing resends; only refunds approve or reject a refund.
+  render(
+    <BillingActionsProvider value={{ ...VIEW_ONLY, operate: true }}>
+      <ExceptionQueuePanel ops={ops} />
+    </BillingActionsProvider>,
+  );
+  expect(await screen.findByText('Refund awaiting approval')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Approve refund' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Reject refund' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Resend to family' })).toBeInTheDocument();
 });

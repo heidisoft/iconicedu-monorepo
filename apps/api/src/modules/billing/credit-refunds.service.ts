@@ -115,7 +115,7 @@ export class CreditRefundsService implements OnModuleInit {
     orgId: string,
     input: { familyId: string; currency: string; amountMinor: number; reason: string },
   ) {
-    const staffId = await requireBillingStaff(authUserId, orgId);
+    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.refund');
     const request = await this.createRequest(orgId, input.familyId, input, {
       origin: 'staff',
       requestedByKind: 'staff',
@@ -169,7 +169,7 @@ export class CreditRefundsService implements OnModuleInit {
   }
 
   async approve(authUserId: string, orgId: string, requestId: string, reason?: string) {
-    const staffId = await requireBillingStaff(authUserId, orgId);
+    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.refund');
     await this.approveRequest(
       orgId,
       requestId,
@@ -180,7 +180,7 @@ export class CreditRefundsService implements OnModuleInit {
   }
 
   async reject(authUserId: string, orgId: string, requestId: string, reason: string) {
-    const staffId = await requireBillingStaff(authUserId, orgId);
+    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.refund');
     await this.prisma.$transaction(async (tx) => {
       const request = await this.lockRequest(tx, orgId, requestId);
       if (request.status !== 'requested')
@@ -219,7 +219,7 @@ export class CreditRefundsService implements OnModuleInit {
     portionId: string,
     reference: string,
   ) {
-    const staffId = await requireBillingStaff(authUserId, orgId);
+    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.refund');
     const requestId = await this.prisma.$transaction(async (tx) => {
       const [portion] = await tx.$queryRaw<Array<{ requestId: string; status: string }>>`
         select request_id as "requestId", status from public.credit_refund_portions
@@ -262,7 +262,7 @@ export class CreditRefundsService implements OnModuleInit {
     orgId: string,
     status?: string,
   ): Promise<StaffRefundRequestsVM> {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     const requests = await this.prisma.creditRefundRequest.findMany({
       where: { orgId, ...(status ? { status } : {}) },
       orderBy: { createdAt: 'desc' },

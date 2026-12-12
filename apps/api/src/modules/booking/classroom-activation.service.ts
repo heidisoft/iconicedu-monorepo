@@ -101,7 +101,7 @@ export class ClassroomActivationService {
   }
 
   async dryRun(authUserId: string, orgId: string): Promise<ClassroomActivationDryRunVM> {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     const now = new Date();
     const { previews, truncated } = await this.previews(orgId, now);
     return {
@@ -130,7 +130,7 @@ export class ClassroomActivationService {
     learningSpaceId: string,
     input: { month?: string; paymentOption?: TutoringPaymentOption },
   ) {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     const now = new Date();
     const preview = await this.preview(orgId, learningSpaceId, now);
     if (!preview.subjectId)
@@ -219,7 +219,7 @@ export class ClassroomActivationService {
     learningSpaceId: string,
     input: ClassroomActivationInput,
   ): Promise<ClassroomActivationResultVM> {
-    const staffId = await requireBillingStaff(authUserId, orgId);
+    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.operate');
     if (!input.legacyCollectionClosed)
       throw new BadRequestException(
         'Close the legacy payment link and balance before activating, so the family is not charged twice.',

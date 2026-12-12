@@ -226,7 +226,7 @@ export class ProviderReconciliationService {
     orgId: string,
     include: 'open' | 'all' = 'open',
   ): Promise<ReconciliationOverviewVM> {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     const [runs, differences] = await Promise.all([
       this.prisma.billingReconciliationRun.findMany({
         where: { orgId },
@@ -291,7 +291,7 @@ export class ProviderReconciliationService {
 
   /** Staff record what they did about a difference; it leaves the open list. */
   async resolve(authUserId: string, orgId: string, differenceId: string, note: string) {
-    const staffId = await requireBillingStaff(authUserId, orgId);
+    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.operate');
     const trimmed = note.trim();
     await this.prisma.$transaction(async (tx) => {
       const { count } = await tx.billingReconciliationDifference.updateMany({

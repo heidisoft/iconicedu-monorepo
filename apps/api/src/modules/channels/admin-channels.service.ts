@@ -115,7 +115,7 @@ export class AdminChannelsService {
     orgId: string,
     query: AdminChannelListQuery,
   ): Promise<AdminChannelListResponse> {
-    await requireAdminAccount(authUserId, orgId, 'channels.manage');
+    await requireAdminAccount(authUserId, orgId, 'channels.view');
     const supabase = createSupabaseServiceClient();
     const page = query.page ?? 1;
     const term = toSearchTerm(query.search);

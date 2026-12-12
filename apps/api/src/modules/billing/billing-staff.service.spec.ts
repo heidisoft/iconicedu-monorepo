@@ -1,5 +1,8 @@
 import type { PrismaService } from '@iconicedu/api/prisma/prisma.service';
-import { BillingStaffService } from './billing-staff.service';
+import {
+  BillingStaffService,
+  DEFAULT_BILLING_ACCESS_REASON,
+} from './billing-staff.service';
 
 describe('BillingStaffService', () => {
   const tx = {
@@ -70,6 +73,18 @@ describe('BillingStaffService', () => {
         actorId: 'owner-a',
         targetId: 'staff-a',
         action: 'billing_access_granted',
+      }),
+    });
+  });
+
+  it('records a default reason when the switch sends none', async () => {
+    tx.$queryRaw.mockResolvedValue([{ id: 'owner-a' }]);
+    tx.orgBillingStaff.deleteMany.mockResolvedValue({ count: 1 });
+    await service.change('auth-a', 'org-a', 'staff-a', { granted: false });
+    expect(tx.billingAuditEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: 'billing_access_revoked',
+        reason: DEFAULT_BILLING_ACCESS_REASON,
       }),
     });
   });

@@ -275,7 +275,7 @@ export class BookingSlotsService {
     orgId: string,
     query: { learnerProfileId: string; subjectId: string },
   ): Promise<BookableTutorsVM> {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     await assertTutoringBookingEnabled(orgId);
     const learner = await readStaffBookingLearnerContext(this.prisma, {
       orgId,
@@ -324,7 +324,7 @@ export class BookingSlotsService {
     orgId: string,
     query: SlotSearchQuery,
   ): Promise<WeeklySlotSearchVM> {
-    const staffAccountId = await requireBillingStaff(authUserId, orgId);
+    const staffAccountId = await requireBillingStaff(authUserId, orgId, 'billing.view');
     return this.searchSlots(authUserId, orgId, query, staffAccountId);
   }
 

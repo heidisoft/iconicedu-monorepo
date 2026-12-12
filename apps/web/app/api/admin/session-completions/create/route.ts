@@ -25,7 +25,10 @@ export async function POST(request: Request) {
     );
   }
 
-  const authContext = await requireAdminOrgContext(orgId, { allowStaff: true });
+  const authContext = await requireAdminOrgContext(orgId, {
+    allowStaff: true,
+    permission: 'classrooms.attendance',
+  });
   if (!authContext.ok) {
     return NextResponse.json(
       { success: false, message: authContext.message },

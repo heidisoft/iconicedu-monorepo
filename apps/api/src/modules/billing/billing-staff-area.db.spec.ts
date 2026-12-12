@@ -143,7 +143,11 @@ describeDb('staff billing area (database)', () => {
   it('shows the overview and payments received for this organization only', () =>
     inRollback(async (service, _tx, ids, other) => {
       const overview = await service.overview('auth-user', ids.org, NOW);
-      expect(requireBillingStaff).toHaveBeenCalledWith('auth-user', ids.org);
+      expect(requireBillingStaff).toHaveBeenCalledWith(
+        'auth-user',
+        ids.org,
+        'billing.view',
+      );
       expect(overview).toMatchObject({
         month: '2026-12',
         totals: [

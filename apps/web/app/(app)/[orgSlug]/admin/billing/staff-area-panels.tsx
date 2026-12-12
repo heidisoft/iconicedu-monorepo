@@ -71,6 +71,7 @@ import {
   parseMajorToMinor,
 } from '@iconicedu/web/lib/billing/family-billing.api';
 import { ActionStatus, useStaffAction } from './use-staff-action';
+import { useBillingActions } from './billing-actions';
 
 type PanelProps = { ops: BillingStaffOps };
 
@@ -225,6 +226,7 @@ function PaymentRow({
   onChange: () => void;
 }) {
   const [refunding, setRefunding] = useState(false);
+  const { refund: canRefund } = useBillingActions();
   return (
     <li className="space-y-2 px-5 py-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -259,7 +261,7 @@ function PaymentRow({
             Open in Stripe
           </a>
         )}
-        {payment.familyId && (
+        {payment.familyId && canRefund && (
           <Button
             type="button"
             size="sm"
@@ -270,7 +272,7 @@ function PaymentRow({
           </Button>
         )}
       </div>
-      {refunding && payment.familyId && (
+      {refunding && payment.familyId && canRefund && (
         <RefundForm
           ops={ops}
           familyId={payment.familyId}
@@ -788,7 +790,9 @@ export function DocumentFileActions({
             : 'This notice was already sent.',
     });
   }
-  const canResend = kind !== 'credit_note' && (status === 'issued' || status === 'paid');
+  const { operate } = useBillingActions();
+  const canResend =
+    operate && kind !== 'credit_note' && (status === 'issued' || status === 'paid');
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Button
@@ -860,6 +864,14 @@ const CATEGORY_LABELS: Record<BillingExceptionVM['category'], string> = {
  * queue only once its outcome is recorded.
  */
 export function ExceptionQueuePanel({ ops }: PanelProps) {
+  const allowed = useBillingActions();
+  // Refund actions need refunds; the rest are day-to-day operations.
+  const mayTake = (action: BillingExceptionVM['nextActions'][number]) =>
+    action === 'approve_refund' ||
+    action === 'reject_refund' ||
+    action === 'record_manual_payout'
+      ? allowed.refund
+      : allowed.operate;
   const [queue, setQueue] = useState<BillingExceptionQueueVM>();
   const { busy, error, notice, run } = useStaffAction();
   const load = useCallback(async () => {
@@ -879,7 +891,7 @@ export function ExceptionQueuePanel({ ops }: PanelProps) {
   }
 
   function actions(item: BillingExceptionVM) {
-    return item.nextActions.map((action) => {
+    return item.nextActions.filter(mayTake).map((action) => {
       switch (action) {
         case 'retry_settlement':
           return (

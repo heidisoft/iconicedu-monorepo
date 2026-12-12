@@ -1,3 +1,4 @@
+import { BILLING_PERMISSION_KEYS, isBillingPermissionKey } from '@iconicedu/shared-types';
 import { ForbiddenException } from '@nestjs/common';
 import { loadOrgAccess, requireOrgPermission } from './org-access';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
@@ -47,29 +48,37 @@ beforeEach(() => {
 describe('loadOrgAccess', () => {
   it('gives built-in staff the day-to-day areas and owners billing', async () => {
     expect((await loadOrgAccess('auth-staff', ORG)).permissions).toEqual([
-      'users.manage',
+      'users.view',
+      'users.invite',
+      'users.update',
+      'users.remove',
       'classrooms.view',
       'classrooms.create',
       'classrooms.update',
       'classrooms.archive',
       'classrooms.schedule',
       'classrooms.attendance',
-      'channels.manage',
+      'channels.view',
+      'channels.create',
+      'channels.update',
+      'channels.archive',
+      'messages.moderate',
     ]);
-    expect((await loadOrgAccess('auth-owner', ORG)).permissions).toContain(
-      'billing.manage',
+    expect((await loadOrgAccess('auth-owner', ORG)).permissions).toEqual(
+      expect.arrayContaining([...BILLING_PERMISSION_KEYS]),
     );
     const admin = await loadOrgAccess('auth-admin', ORG);
     expect(admin.permissions).toContain('roles.manage');
-    expect(admin.permissions).not.toContain('billing.manage');
+    expect(admin.permissions.filter(isBillingPermissionKey)).toEqual([]);
   });
 
   it('adds billing from an owner grant, for admin roles only', async () => {
     tables.org_billing_staff!.push({ org_id: ORG, account_id: 'admin' });
     tables.org_billing_staff!.push({ org_id: ORG, account_id: 'tutor' });
-    expect((await loadOrgAccess('auth-admin', ORG)).permissions).toContain(
-      'billing.manage',
-    );
+    // An owner's grant is full billing access.
+    expect(
+      (await loadOrgAccess('auth-admin', ORG)).permissions.filter(isBillingPermissionKey),
+    ).toEqual(BILLING_PERMISSION_KEYS);
     expect((await loadOrgAccess('auth-tutor', ORG)).permissions).toEqual([]);
   });
 
@@ -81,13 +90,24 @@ describe('loadOrgAccess', () => {
       org_custom_roles: {
         id: 'role-1',
         name: 'Coordinator',
-        permissions: ['assessments.manage', 'billing.manage', 'roles.manage'],
+        permissions: [
+          'assessments.grade',
+          'billing.manage',
+          'billing.refund',
+          'roles.manage',
+        ],
       },
     });
     const access = await loadOrgAccess('auth-staff', ORG);
     expect(access.customRole).toEqual({ id: 'role-1', name: 'Coordinator' });
-    // Billing and roles can never come from a custom role.
-    expect(access.permissions).toEqual(['assessments.manage']);
+    // Roles never come from a custom role; billing does, key by key (the retired
+    // `billing.manage` is dropped, never read as full access).
+    expect(access.permissions).toEqual([
+      'assessments.view',
+      'assessments.grade',
+      'billing.view',
+      'billing.refund',
+    ]);
   });
 
   it('marks the primary owner, and every owner while none is on record', async () => {
@@ -114,8 +134,8 @@ describe('loadOrgAccess', () => {
 describe('requireOrgPermission', () => {
   it('names the missing permission', async () => {
     await expect(
-      requireOrgPermission('auth-staff', ORG, 'settings.manage'),
-    ).rejects.toThrow('Organization settings permission required');
+      requireOrgPermission('auth-staff', ORG, 'settings.general'),
+    ).rejects.toThrow('General settings permission required');
     await expect(
       requireOrgPermission('auth-staff', ORG, 'classrooms.schedule'),
     ).resolves.toMatchObject({ accountId: 'staff' });

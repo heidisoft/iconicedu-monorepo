@@ -28,6 +28,7 @@ import {
   enableAssessments,
   enablePaymentProviders,
   enableTutoringBooking,
+  enableMemberPolicies,
 } from '@iconicedu/web/flags';
 
 export const metadata: Metadata = {
@@ -157,10 +158,12 @@ export default async function Layout({
   const includeReports = false;
   // Admin menus follow the person's role permissions (Settings → Roles & permissions).
   // The sidebar shows admin links to staff profiles only, so only they need asking.
-  const adminPermissions =
-    familyViewResolution.effectiveProfile.kind === 'staff'
-      ? ((await getOrgAccess(account.org_id))?.permissions ?? null)
-      : null;
+  const isStaff = familyViewResolution.effectiveProfile.kind === 'staff';
+  const adminPermissions = isStaff
+    ? ((await getOrgAccess(account.org_id))?.permissions ?? null)
+    : null;
+  const memberPoliciesEnabled =
+    isStaff && (await enableMemberPolicies.run({ identify: { orgId: account.org_id } }));
 
   return (
     <SidebarProvider>
@@ -175,6 +178,7 @@ export default async function Layout({
           includeAssessments: assessmentsEnabled,
           includeBillingOperations: billingOperationsEnabled,
           includePaymentSettings: paymentsEnabled,
+          includeMemberPolicies: memberPoliciesEnabled,
           can: adminPermissionCheck(adminPermissions),
         })}
         subjectOptions={subjectOptions}
@@ -186,6 +190,7 @@ export default async function Layout({
             basePath: `/${orgSlug}`,
             payments: paymentsEnabled,
             billingOperations: billingOperationsEnabled,
+            memberPolicies: memberPoliciesEnabled,
             permissions: adminPermissions,
           }}
         >

@@ -152,7 +152,7 @@ export class LessonChargesService {
       reason: string;
     },
   ) {
-    const actorId = await requireBillingStaff(authUserId, orgId);
+    const actorId = await requireBillingStaff(authUserId, orgId, 'billing.operate');
     const lesson = await this.prisma.$queryRaw<Array<{ scheduleId: string }>>`
       select schedule.id as "scheduleId"
         from public.tutoring_enrollments enrollment
@@ -220,7 +220,7 @@ export class LessonChargesService {
 
   /** Lessons staff must decide: on hold, or failing to post. */
   async listAttention(authUserId: string, orgId: string) {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     const rows = await this.prisma.lessonBillingState.findMany({
       where: { orgId, OR: [{ status: 'on_hold' }, { lastError: { not: null } }] },
       orderBy: { occurrenceKey: 'asc' },
@@ -246,7 +246,7 @@ export class LessonChargesService {
    * its error. Draft bills are corrected when the charge changes.
    */
   async listAdjustments(authUserId: string, orgId: string): Promise<LessonAdjustmentsVM> {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     const pending = await this.prisma.$queryRaw<
       Array<{
         enrollmentId: string;

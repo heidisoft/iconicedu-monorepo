@@ -21,7 +21,7 @@ export async function updateChannelFromPayload(
         orgId: actorContext.orgId,
         profileId: actorContext.actorProfileId,
       }
-    : await requireAdminAuthContext();
+    : await requireAdminAuthContext('channels.update');
 
   const orgId = authContext.orgId;
   const profileId = authContext.profileId;

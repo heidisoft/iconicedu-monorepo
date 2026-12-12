@@ -550,12 +550,18 @@ export function UserEditForm({
   initialData,
   initialTab,
   tutorRatesEnabled = false,
+  tutorRatesEditable = true,
+  readOnly = false,
 }: {
   orgSlug: string;
   initialData: UserEditInitialData;
   initialTab?: string;
   /** Tutoring booking is on: staff see and set this tutor's rates. */
   tutorRatesEnabled?: boolean;
+  /** The caller may change those rates (`billing.settings`). */
+  tutorRatesEditable?: boolean;
+  /** The caller may see this person but not edit them (`users.update`). */
+  readOnly?: boolean;
 }) {
   const router = useRouter();
   const kind = initialData.kind;
@@ -826,7 +832,8 @@ export function UserEditForm({
           )}
         />
 
-        <div className="min-w-0">
+        {/* Without the Edit people permission the profile is shown but cannot change. */}
+        <fieldset disabled={readOnly} className="m-0 min-w-0 border-0 p-0">
           <TabsContent value="account">
             <AdminEditorPanel
               title="Account access"
@@ -1456,6 +1463,7 @@ export function UserEditForm({
                     <TutorRatesAdminPanel
                       orgId={initialData.orgId}
                       tutorProfileId={initialData.profileId}
+                      canEdit={tutorRatesEditable}
                     />
                   </AdminEditorPanel>
                 </TabsContent>
@@ -1483,7 +1491,7 @@ export function UserEditForm({
             </TabsContent>
           )}
 
-          {SAVE_BAR_TABS.has(activeTab) && (
+          {SAVE_BAR_TABS.has(activeTab) && !readOnly && (
             <ProfileSaveBar
               dirty={dirty.length > 0}
               dirtyMessage={`Unsaved changes in ${dirtyTabLabels.join(', ')}`}
@@ -1492,7 +1500,7 @@ export function UserEditForm({
               saving={saving}
             />
           )}
-        </div>
+        </fieldset>
       </div>
     </Tabs>
   );

@@ -59,7 +59,9 @@ export async function getChannelDetail(channelId: string): Promise<ChannelDetail
   }
 
   const orgId = accountResponse.data.org_id;
-  const authContext = await requireAdminOrgContext(orgId);
+  const authContext = await requireAdminOrgContext(orgId, {
+    permission: 'channels.view',
+  });
   throwAdminOrgContextError(authContext);
 
   const channelResponse = await getChannelById(supabase, orgId, channelId);

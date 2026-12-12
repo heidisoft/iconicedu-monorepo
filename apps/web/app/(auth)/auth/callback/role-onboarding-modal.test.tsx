@@ -73,3 +73,20 @@ it('shows an attached invitation without requiring typing and supports removing 
     ),
   );
 });
+
+it('offers only the roles the organization allows', () => {
+  render(
+    <RoleOnboardingModal
+      open
+      availableRoles={['parent', 'student']}
+      parentsNeedApproval
+      onSubmit={vi.fn()}
+    />,
+  );
+  const roles = screen.getAllByRole('radio');
+  expect(roles.map((role) => role.querySelector('p')?.textContent)).toEqual([
+    'Parent',
+    'Student',
+  ]);
+  expect(screen.getByText(/We review each new family first/)).toBeInTheDocument();
+});

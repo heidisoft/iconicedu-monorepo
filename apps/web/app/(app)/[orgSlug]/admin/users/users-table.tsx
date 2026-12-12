@@ -83,6 +83,10 @@ import {
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/user-views';
 import { InviteUserDialog } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/invite-dialog';
 import {
+  ALL_ADMIN_ACTIONS,
+  type UserActionPermissions,
+} from '@iconicedu/web/lib/admin/admin-permissions';
+import {
   buildAdminUserDmPath,
   USERS_PAGE_SIZE,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/users-table.utils';
@@ -97,6 +101,8 @@ type UsersTableProps = {
   initialPage?: AdminUserRowsPage | null;
   /** The preset view from the People menu; it fixes the role or status filter. */
   view?: UserViewId;
+  /** The people actions the caller may take; buttons for the rest are hidden. */
+  actions?: UserActionPermissions;
 };
 
 type SortBy = 'recently_active' | 'created';
@@ -195,7 +201,12 @@ const LIST_DEFAULTS = {
   sortBy: 'recently_active' as SortBy,
 };
 
-export function UsersTable({ orgSlug, initialPage, view = 'all' }: UsersTableProps) {
+export function UsersTable({
+  orgSlug,
+  initialPage,
+  view = 'all',
+  actions = ALL_ADMIN_ACTIONS.users,
+}: UsersTableProps) {
   const router = useRouter();
   const preset = USER_VIEWS[view];
   // Each view keeps its own saved filters; stable so the saved state restores once.
@@ -584,7 +595,7 @@ export function UsersTable({ orgSlug, initialPage, view = 'all' }: UsersTablePro
               <MessageCircle className="size-4" />
               Send message
             </DropdownMenuItem>
-            {row.status === 'invited' && (
+            {actions.invite && row.status === 'invited' && (
               <DropdownMenuItem
                 onSelect={() => void handleRowInviteAction(row, 'invite')}
               >
@@ -592,19 +603,25 @@ export function UsersTable({ orgSlug, initialPage, view = 'all' }: UsersTablePro
                 Resend invite
               </DropdownMenuItem>
             )}
-            <DropdownMenuItem onSelect={() => void handleRowInviteAction(row, 'link')}>
-              <Link2 className="size-4" />
-              Generate login link
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              variant="destructive"
-              disabled={deletingId === row.id}
-              onSelect={() => openDeleteDialog(row)}
-            >
-              <Trash2 className="size-4" />
-              Delete
-            </DropdownMenuItem>
+            {actions.invite && (
+              <DropdownMenuItem onSelect={() => void handleRowInviteAction(row, 'link')}>
+                <Link2 className="size-4" />
+                Generate login link
+              </DropdownMenuItem>
+            )}
+            {actions.remove && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  variant="destructive"
+                  disabled={deletingId === row.id}
+                  onSelect={() => openDeleteDialog(row)}
+                >
+                  <Trash2 className="size-4" />
+                  Delete
+                </DropdownMenuItem>
+              </>
+            )}
           </AdminRowActions>
         </TableCell>
       </TableRow>
@@ -616,7 +633,7 @@ export function UsersTable({ orgSlug, initialPage, view = 'all' }: UsersTablePro
       <AdminPageHeading
         title={preset.title}
         description={preset.description}
-        actions={<InviteUserDialog />}
+        actions={actions.invite ? <InviteUserDialog /> : undefined}
       />
 
       <div className="rounded-xl border bg-card overflow-hidden">

@@ -18,6 +18,8 @@ const {
   enableAssessmentsRunMock,
   enablePaymentProvidersRunMock,
   enableTutoringBookingRunMock,
+  enableMemberPoliciesRunMock,
+  getOrgAccessMock,
   shouldRedirectToAuthResumeMock,
   resolveOrgDashboardPathMock,
   redirectMock,
@@ -39,6 +41,8 @@ const {
   enableAssessmentsRunMock: vi.fn(),
   enablePaymentProvidersRunMock: vi.fn(),
   enableTutoringBookingRunMock: vi.fn(),
+  enableMemberPoliciesRunMock: vi.fn(),
+  getOrgAccessMock: vi.fn(),
   shouldRedirectToAuthResumeMock: vi.fn(),
   resolveOrgDashboardPathMock: vi.fn(),
   redirectMock: vi.fn(),
@@ -112,6 +116,13 @@ vi.mock('@iconicedu/web/flags', () => ({
   enableTutoringBooking: {
     run: (...args: unknown[]) => enableTutoringBookingRunMock(...args),
   },
+  enableMemberPolicies: {
+    run: (...args: unknown[]) => enableMemberPoliciesRunMock(...args),
+  },
+}));
+
+vi.mock('@iconicedu/web/lib/admin/org-access.server', () => ({
+  getOrgAccess: (...args: unknown[]) => getOrgAccessMock(...args),
 }));
 
 vi.mock('@iconicedu/web/app/(app)/[orgSlug]/layout-auth-gate', () => ({
@@ -206,6 +217,10 @@ describe('org layout persona flags', () => {
     enableAssessmentsRunMock.mockResolvedValue(false);
     enablePaymentProvidersRunMock.mockResolvedValue(false);
     enableTutoringBookingRunMock.mockResolvedValue(false);
+    enableMemberPoliciesRunMock.mockReset();
+    enableMemberPoliciesRunMock.mockResolvedValue(false);
+    getOrgAccessMock.mockReset();
+    getOrgAccessMock.mockResolvedValue({ permissions: ['settings.signup'] });
     resolveOrgDashboardPathMock.mockResolvedValue('/iconic-academy');
   });
 
@@ -304,6 +319,49 @@ describe('org layout persona flags', () => {
       '/iconic-academy',
       expect.objectContaining({ includeBillingOperations: true }),
     );
+  });
+
+  it('opens member rules in the admin menus for staff when the flag is on', async () => {
+    enableMemberPoliciesRunMock.mockResolvedValue(true);
+    resolveEffectiveProfileForAccountInOrgMock.mockResolvedValue({
+      effectiveProfile: {
+        id: 'profile-1',
+        account_id: 'account-1',
+        org_id: 'org-1',
+        kind: 'staff',
+      },
+      familySwitchOptions: [],
+      isViewingAsChild: false,
+      viewingAsProfileId: null,
+    });
+    const element = await Layout({
+      children: null,
+      params: Promise.resolve({ orgSlug: 'iconic-academy' }),
+    });
+    expect(enableMemberPoliciesRunMock).toHaveBeenCalledWith({
+      identify: { orgId: 'org-1' },
+    });
+    expect(buildAdminMenuSectionsMock).toHaveBeenCalledWith(
+      '/iconic-academy',
+      expect.objectContaining({ includeMemberPolicies: true }),
+    );
+    const shell = (element as React.ReactElement<{ children: React.ReactElement }>).props
+      .children;
+    const provider = (shell as React.ReactElement<{ children: React.ReactElement }>).props
+      .children;
+    expect(
+      (provider as React.ReactElement<{ value: { memberPolicies: boolean } }>).props
+        .value,
+    ).toMatchObject({ memberPolicies: true, permissions: ['settings.signup'] });
+  });
+
+  it('does not ask for the member rules flag for someone who is not staff', async () => {
+    await Layout({
+      children: null,
+      params: Promise.resolve({ orgSlug: 'iconic-academy' }),
+    });
+    expect(enableMemberPoliciesRunMock).not.toHaveBeenCalled();
+    expect(getOrgAccessMock).not.toHaveBeenCalled();
   });
 
   it('does not ask for the booking flag for someone who is not a guardian', async () => {

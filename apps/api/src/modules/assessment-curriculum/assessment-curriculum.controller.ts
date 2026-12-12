@@ -30,7 +30,7 @@ export class AssessmentCurriculumController {
     @Query('orgId') orgId: string,
     @Query('search') search?: string,
   ) {
-    await requireAssessmentOrgManager(req.user.id, orgId);
+    await requireAssessmentOrgManager(req.user.id, orgId, 'assessments.view');
     return this.service.listSubjects(orgId, search || undefined);
   }
 
@@ -40,7 +40,7 @@ export class AssessmentCurriculumController {
     @Req() req: AuthenticatedRequest,
     @Body() body: { orgId: string; name: string; icon?: string; color?: string },
   ) {
-    await requireAssessmentOrgManager(req.user.id, body.orgId);
+    await requireAssessmentOrgManager(req.user.id, body.orgId, 'assessments.author');
     return this.service.createSubject(body.orgId, req.user.id, body);
   }
 
@@ -51,7 +51,7 @@ export class AssessmentCurriculumController {
     @Param('id') id: string,
     @Body() body: { orgId: string; name?: string; icon?: string; color?: string },
   ) {
-    await requireAssessmentOrgManager(req.user.id, body.orgId);
+    await requireAssessmentOrgManager(req.user.id, body.orgId, 'assessments.author');
     return this.service.updateSubject(id, body.orgId, body);
   }
 
@@ -62,7 +62,7 @@ export class AssessmentCurriculumController {
     @Param('id') id: string,
     @Query('orgId') orgId: string,
   ) {
-    await requireAssessmentOrgManager(req.user.id, orgId);
+    await requireAssessmentOrgManager(req.user.id, orgId, 'assessments.author');
     return this.service.deleteSubject(id, orgId);
   }
 
@@ -73,7 +73,7 @@ export class AssessmentCurriculumController {
     @Param('id') id: string,
     @Query('orgId') orgId: string,
   ) {
-    await requireAssessmentOrgManager(req.user.id, orgId);
+    await requireAssessmentOrgManager(req.user.id, orgId, 'assessments.view');
     return this.service.getSubjectTree(id, orgId);
   }
 
@@ -85,7 +85,7 @@ export class AssessmentCurriculumController {
     @Query('orgId') orgId: string,
     @Query('subjectId') subjectId?: string,
   ) {
-    await requireAssessmentOrgManager(req.user.id, orgId);
+    await requireAssessmentOrgManager(req.user.id, orgId, 'assessments.view');
     return this.service.listDomains(orgId, subjectId);
   }
 
@@ -102,7 +102,7 @@ export class AssessmentCurriculumController {
       description?: string;
     },
   ) {
-    await requireAssessmentOrgManager(req.user.id, body.orgId);
+    await requireAssessmentOrgManager(req.user.id, body.orgId, 'assessments.author');
     return this.service.createDomain(body.orgId, body);
   }
 
@@ -120,7 +120,7 @@ export class AssessmentCurriculumController {
       orderPosition?: number;
     },
   ) {
-    await requireAssessmentOrgManager(req.user.id, body.orgId);
+    await requireAssessmentOrgManager(req.user.id, body.orgId, 'assessments.author');
     return this.service.updateDomain(id, body.orgId, body);
   }
 
@@ -131,7 +131,7 @@ export class AssessmentCurriculumController {
     @Param('id') id: string,
     @Query('orgId') orgId: string,
   ) {
-    await requireAssessmentOrgManager(req.user.id, orgId);
+    await requireAssessmentOrgManager(req.user.id, orgId, 'assessments.author');
     return this.service.deleteDomain(id, orgId);
   }
 
@@ -146,7 +146,7 @@ export class AssessmentCurriculumController {
     @Query('grade') grade?: string,
     @Query('standard') standard?: string,
   ) {
-    await requireAssessmentOrgManager(req.user.id, orgId);
+    await requireAssessmentOrgManager(req.user.id, orgId, 'assessments.view');
     return this.service.listSkills(orgId, {
       domainId,
       subjectId,
@@ -162,7 +162,7 @@ export class AssessmentCurriculumController {
     @Param('id') id: string,
     @Query('orgId') orgId: string,
   ) {
-    await requireAssessmentOrgManager(req.user.id, orgId);
+    await requireAssessmentOrgManager(req.user.id, orgId, 'assessments.view');
     return this.service.getSkill(id, orgId);
   }
 
@@ -181,7 +181,7 @@ export class AssessmentCurriculumController {
       estimatedTimeSeconds?: number;
     },
   ) {
-    await requireAssessmentOrgManager(req.user.id, body.orgId);
+    await requireAssessmentOrgManager(req.user.id, body.orgId, 'assessments.author');
     return this.service.createSkill(body.orgId, body);
   }
 
@@ -202,7 +202,7 @@ export class AssessmentCurriculumController {
       prerequisiteIds?: string[];
     },
   ) {
-    await requireAssessmentOrgManager(req.user.id, body.orgId);
+    await requireAssessmentOrgManager(req.user.id, body.orgId, 'assessments.author');
     return this.service.updateSkill(id, body.orgId, body);
   }
 
@@ -213,14 +213,14 @@ export class AssessmentCurriculumController {
     @Param('id') id: string,
     @Query('orgId') orgId: string,
   ) {
-    await requireAssessmentOrgManager(req.user.id, orgId);
+    await requireAssessmentOrgManager(req.user.id, orgId, 'assessments.author');
     return this.service.deleteSkill(id, orgId);
   }
 
   @Get('skills/:id/prerequisites')
   @UseGuards(AuthGuard)
   async getPrerequisites(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
-    await requireAssessmentSkillManager(req.user.id, id);
+    await requireAssessmentSkillManager(req.user.id, id, 'assessments.view');
     return this.service.getPrerequisitesForSkill(id);
   }
 }

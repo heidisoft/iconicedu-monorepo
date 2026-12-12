@@ -18,6 +18,15 @@ export class OnboardingController {
     );
   }
 
+  @Get('onboarding/signup-options')
+  @UseGuards(AuthGuard)
+  signupOptions(@Req() req: AuthenticatedRequest, @Query('org') orgSlug?: string) {
+    return this.onboardingService.signupOptions(
+      extractBearerToken(req.headers.authorization),
+      orgSlug,
+    );
+  }
+
   @Post('onboarding/role')
   @UseGuards(AuthGuard)
   role(

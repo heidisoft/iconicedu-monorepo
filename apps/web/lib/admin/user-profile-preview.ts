@@ -111,6 +111,7 @@ export async function getAdminUserProfilePreview(
 
   const authContext = await requireAdminOrgContext(accountRow.org_id, {
     allowStaff: true,
+    permission: 'users.view',
   });
   if (!authContext.ok) {
     throw new Error(authContext.message);

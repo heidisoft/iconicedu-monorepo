@@ -27,8 +27,9 @@ define its own roles.
 - **Permissions say which admin areas someone may use.** The catalogue lives in
   `packages/shared-types/src/payloads/org-access.ts`:
   - `users.manage`, `classrooms.manage`, `channels.manage` and `assessments.manage`
-    (`classrooms.manage` was later split into per-action keys: see ADR-012);
-  - `activity.view`, `settings.manage` and `roles.manage`;
+    (each was later split into per-action keys: see ADR-012);
+  - `activity.view`, `settings.manage` (later split per settings page, ADR-012) and
+    `roles.manage`;
   - `billing.manage`.
 
   The built-in matrix gives owners everything. Admins get everything except billing.
@@ -59,13 +60,13 @@ define its own roles.
 
 ## Alternatives considered
 
-| Option                                                | Why rejected                                                                                                                              |
-| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Add new `role_key` values (coordinator, finance)      | Fixed in an enum; every organization gets the same roles, and each new one is a migration and RLS change.                                 |
-| Permission rows per person, no roles                  | Hard to reason about and to audit; Slack and Brightbean both group permissions into roles.                                                |
-| Custom roles may include billing                      | Billing access is audited per person with a reason (SEC-002); folding it into a role would lose that trail.                               |
-| Brightbean-style admin billing                        | The product owner chose Slack's model: owners decide who sees money.                                                                      |
-| Make tutor, parent and student abilities editable now | Those abilities are enforced across RLS, channel capabilities and many API services; making them switchable is a separate, larger change. |
+| Option                                                                | Why rejected                                                                                                                              |
+| --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Add new `role_key` values (coordinator, finance)                      | Fixed in an enum; every organization gets the same roles, and each new one is a migration and RLS change.                                 |
+| Permission rows per person, no roles                                  | Hard to reason about and to audit; Slack and Brightbean both group permissions into roles.                                                |
+| Custom roles may include billing (now allowed by ADR-014, owner-only) | Billing access is audited per person with a reason (SEC-002); folding it into a role would lose that trail.                               |
+| Brightbean-style admin billing                                        | The product owner chose Slack's model: owners decide who sees money.                                                                      |
+| Make tutor, parent and student abilities editable now                 | Those abilities are enforced across RLS, channel capabilities and many API services; making them switchable is a separate, larger change. |
 
 ## Consequences
 

@@ -1,4 +1,13 @@
 import { OnboardingService } from './onboarding.service';
+
+// Default sign-up rules: parents may join on their own, as before the rules existed.
+jest.mock('@iconicedu/api/lib/org/member-policies', () => ({
+  ...jest.requireActual('@iconicedu/api/lib/org/member-policies'),
+  loadOrgMemberPolicies: jest.fn(async () => ({
+    ...jest.requireActual('@iconicedu/shared-types').DEFAULT_ORG_MEMBER_POLICIES,
+    updatedAt: null,
+  })),
+}));
 const code = 'a'.repeat(48);
 const actorId = 'test-verified-auth-id';
 const orgId = 'test-organization';

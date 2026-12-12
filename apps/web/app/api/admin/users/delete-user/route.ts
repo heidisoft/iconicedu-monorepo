@@ -41,7 +41,10 @@ export async function POST(request: Request) {
     );
   }
 
-  const authContext = await requireAdminOrgContext(account.org_id, { allowStaff: true });
+  const authContext = await requireAdminOrgContext(account.org_id, {
+    allowStaff: true,
+    permission: 'users.remove',
+  });
   if (!authContext.ok) {
     return NextResponse.json(
       { success: false, message: authContext.message },

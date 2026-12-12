@@ -36,7 +36,9 @@ ADRs are written when a decision is made and are **never deleted** — if a deci
 | [009](009-stripe-tax-rates-and-price-breakdown.md)            | Stripe Tax sets the organization tax rate; the API keeps discounts and shows both on Stripe      | Proposed |
 | [010](010-org-roles-and-permissions.md)                       | Built-in role permissions, custom staff roles and a primary owner, enforced by the API           | Proposed |
 | [011](011-org-stripe-api-keys.md)                             | Self-serve Stripe with an organization's own API key, kept in Vault, alongside Connect           | Proposed |
-| [012](012-granular-permissions-and-editable-builtin-roles.md) | Per-action classroom permissions and organization-editable Admin and Staff roles                 | Proposed |
+| [012](012-granular-permissions-and-editable-builtin-roles.md) | Per-action admin permissions and organization-editable Admin and Staff roles                     | Proposed |
+| [013](013-member-rules-and-org-audit-log.md)                  | Member rules for sign-up and messaging, and an organization audit log                            | Proposed |
+| [014](014-granular-billing-permissions.md)                    | Granular billing permissions, granted by owners through roles                                    | Proposed |
 
 ## Creating a new ADR
 

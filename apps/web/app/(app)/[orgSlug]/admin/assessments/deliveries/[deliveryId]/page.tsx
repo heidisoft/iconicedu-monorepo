@@ -1,4 +1,6 @@
 import type { Metadata } from 'next';
+import { getAdminActions } from '@iconicedu/web/lib/admin/org-access.server';
+import { PermissionFieldset } from '@iconicedu/web/components/admin/permission-fieldset';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getDashboardAccountContext } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
@@ -57,6 +59,7 @@ export default async function DeliveryResultsPage({
   const { supabase } = await getDashboardAccountContext(orgSlug);
   const org = await buildOrgBySlug(supabase, orgSlug);
   if (!org) notFound();
+  const actions = (await getAdminActions(org.id)).assessments;
 
   const api = createAssessmentApiClient(supabase);
   const [delivery, rawResults] = await Promise.all([
@@ -156,12 +159,17 @@ export default async function DeliveryResultsPage({
 
       {/* Share panel */}
       {delivery.accessType === 'public' && (
-        <DeliverySharePanel
-          deliveryId={delivery.id}
-          accessToken={delivery.accessToken}
-          publicUrl={delivery.publicUrl}
-          orgId={org.id}
-        />
+        <PermissionFieldset
+          allowed={actions.assign}
+          reason="Your role can view deliveries but not change or share them."
+        >
+          <DeliverySharePanel
+            deliveryId={delivery.id}
+            accessToken={delivery.accessToken}
+            publicUrl={delivery.publicUrl}
+            orgId={org.id}
+          />
+        </PermissionFieldset>
       )}
 
       {/* Sessions table */}

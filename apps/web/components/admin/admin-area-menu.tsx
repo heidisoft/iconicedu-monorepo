@@ -11,6 +11,7 @@ import {
   CreditCard,
   History,
   House,
+  ScrollText,
   LayoutDashboard,
   Library,
   ListTree,
@@ -21,11 +22,12 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  UserPlus,
   Wrench,
 } from 'lucide-react';
 import type { OrgPermissionKey } from '@iconicedu/shared-types';
 import { adminPermissionCheck } from '@iconicedu/web/lib/admin/admin-permissions';
-import { BILLING_OPERATION_GROUPS } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/billing-sections';
+import { billingOperationGroups } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/billing-sections';
 import {
   CLASSROOM_LIST_VIEW_IDS,
   CLASSROOM_STATUS_VIEW_IDS,
@@ -61,6 +63,8 @@ export type AdminMenuOptions = {
   payments: boolean;
   /** Tutoring billing settings (payments and booking on). */
   billingOperations: boolean;
+  /** Sign-up rules and the organization audit log (`enableMemberPolicies`). */
+  memberPolicies?: boolean;
   /** The caller's admin permissions; null or omitted shows every page (the API decides). */
   permissions?: readonly OrgPermissionKey[] | null;
 };
@@ -119,7 +123,7 @@ export function buildAdminAreaGroups(
       const payments = `${admin}/settings/payments`;
       const can = adminPermissionCheck(options.permissions);
       const organization: AdminSideMenuItem[] = [
-        ...(can('settings.manage')
+        ...(can('settings.general')
           ? [
               {
                 id: 'general',
@@ -127,17 +131,35 @@ export function buildAdminAreaGroups(
                 href: `${admin}/settings/general`,
                 icon: Settings,
               },
+            ]
+          : []),
+        ...(can('settings.subjects')
+          ? [
               {
                 id: 'subjects',
                 label: 'Subjects',
                 href: `${admin}/settings/subjects`,
                 icon: BookOpen,
               },
+            ]
+          : []),
+        ...(can('settings.messaging')
+          ? [
               {
                 id: 'messaging',
                 label: 'Messaging',
                 href: `${admin}/settings/messaging`,
                 icon: MessageSquare,
+              },
+            ]
+          : []),
+        ...(options.memberPolicies && can('settings.signup')
+          ? [
+              {
+                id: 'signup',
+                label: 'Sign-up & joining',
+                href: `${admin}/settings/signup`,
+                icon: UserPlus,
               },
             ]
           : []),
@@ -154,7 +176,7 @@ export function buildAdminAreaGroups(
       ];
       const groups: AdminSideMenuGroup[] = [
         { label: 'Organization', items: organization },
-        ...(options.payments && can('billing.manage')
+        ...(options.payments && can('billing.settings')
           ? [
               {
                 label: 'Payments',
@@ -167,32 +189,47 @@ export function buildAdminAreaGroups(
               },
             ]
           : []),
-        ...(can('settings.manage')
-          ? [
-              {
-                label: 'System',
-                items: [
+        {
+          label: 'System',
+          items: [
+            ...(options.memberPolicies && can('audit.view')
+              ? [
+                  {
+                    id: 'org-audit',
+                    label: 'Admin audit log',
+                    href: `${admin}/settings/audit`,
+                    icon: ScrollText,
+                  },
+                ]
+              : []),
+            ...(can('settings.activity')
+              ? [
                   {
                     id: 'activity-controls',
                     label: 'Activity controls',
                     href: `${admin}/settings/activity`,
                     icon: SlidersHorizontal,
                   },
-                  { id: 'tools', label: 'Tools', href: `${admin}/tools`, icon: Wrench },
-                ],
-              },
-            ]
-          : []),
+                ]
+              : []),
+            ...(can('settings.tools')
+              ? [{ id: 'tools', label: 'Tools', href: `${admin}/tools`, icon: Wrench }]
+              : []),
+          ],
+        },
       ];
       return groups.filter((group) => group.items.length > 0);
     }
     case 'billing':
-      return BILLING_OPERATION_GROUPS.map(({ label, sections }, groupIndex) => ({
-        label,
-        items: sectionItems(`${admin}/billing`, sections, {
-          firstIsDefault: groupIndex === 0,
+      return billingOperationGroups(adminPermissionCheck(options.permissions)).map(
+        ({ label, sections }, groupIndex) => ({
+          label,
+          // The overview (first of the first group) always stays: it needs only view.
+          items: sectionItems(`${admin}/billing`, sections, {
+            firstIsDefault: groupIndex === 0,
+          }),
         }),
-      }));
+      );
     case 'assessments':
       return [
         {

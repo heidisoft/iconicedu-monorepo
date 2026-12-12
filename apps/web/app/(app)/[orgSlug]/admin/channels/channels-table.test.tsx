@@ -161,4 +161,16 @@ describe('ChannelsTable', () => {
     expect(screen.getByText('Maya C', { selector: 'span.truncate' })).toBeInTheDocument();
     expect(screen.getByText('Archived')).toBeInTheDocument();
   });
+
+  it('hides the actions the caller may not take', () => {
+    render(
+      <ChannelsTable
+        rows={[baseRow]}
+        orgSlug="iconic-academy"
+        actions={{ create: false, update: false, archive: false }}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Edit General' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'More actions for General' })).toBeNull();
+  });
 });

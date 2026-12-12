@@ -5,6 +5,7 @@ import {
   BUILTIN_ROLE_PERMISSIONS,
   CUSTOM_ROLE_PERMISSION_KEYS,
   ORG_PERMISSION_AREAS,
+  isBillingPermissionKey,
   ORG_PERMISSION_DETAILS,
   ORG_ROLE_DETAILS,
   normalizeCustomRolePermissions,
@@ -91,12 +92,13 @@ const START_OPTIONS: Array<{ value: CustomRoleStart; label: string }> = [
 export function startingPermissions(
   start: CustomRoleStart,
   builtinRoles: readonly OrgBuiltinRoleVM[] = [],
+  { withBilling = true }: { withBilling?: boolean } = {},
 ): CustomRolePermissionKey[] {
   if (start === 'blank') return [];
   const current = builtinRoles.find((role) => role.roleKey === start);
   return normalizeCustomRolePermissions(
     current?.permissions ?? BUILTIN_ROLE_PERMISSIONS[start],
-  );
+  ).filter((key) => withBilling || !isBillingPermissionKey(key));
 }
 
 function isCustomKey(
@@ -158,13 +160,14 @@ const columnName = (column: Column) =>
 /**
  * One grid of permissions by role, grouped by admin area. Owner always holds
  * everything. Owners may change what Admin and Staff can do; each custom role is a
- * column of checkboxes. Ticks save straight away. Roles & permissions and billing are
- * never switchable: billing is granted per person on the Members tab.
+ * column of checkboxes. Ticks save straight away. Roles & permissions is never
+ * switchable; billing permissions are, but only by owners (the API checks).
  */
 export function RolesMatrix({
   roles,
   builtinRoles = [],
   canEditBuiltinRoles = false,
+  canChangeBilling = false,
   onSave,
   onDelete,
   builtinActions,
@@ -172,6 +175,8 @@ export function RolesMatrix({
   roles: OrgCustomRoleVM[];
   builtinRoles?: OrgBuiltinRoleVM[];
   canEditBuiltinRoles?: boolean;
+  /** Owners alone may tick or untick billing permissions. */
+  canChangeBilling?: boolean;
   onSave: SaveCustomRole;
   onDelete: (roleId: string) => Promise<boolean>;
   builtinActions?: BuiltinRoleActions;
@@ -243,12 +248,12 @@ export function RolesMatrix({
     const has = permissionsOf(column).includes(permission);
     const name = columnName(column);
     const label = `${permissionLabel(permission)} for ${name}`;
-    if (permission === 'billing.manage') {
-      return column.kind === 'owner' ? (
-        <FixedCell has perPerson />
-      ) : (
-        <FixedCell has={false} perPerson />
-      );
+    if (
+      column.kind !== 'owner' &&
+      isBillingPermissionKey(permission) &&
+      !canChangeBilling
+    ) {
+      return <FixedCell has={has} />;
     }
     if (column.kind === 'owner' || !isCustomKey(permission)) {
       if (column.kind === 'custom') {
@@ -262,10 +267,10 @@ export function RolesMatrix({
           />
         );
       }
-      return <FixedCell has={has} perPerson={false} />;
+      return <FixedCell has={has} />;
     }
     if (column.kind === 'builtin' && !column.editable) {
-      return <FixedCell has={has} perPerson={false} />;
+      return <FixedCell has={has} />;
     }
     return (
       <Checkbox
@@ -379,6 +384,7 @@ export function RolesMatrix({
         <CustomRoleDialog
           role={editing === 'new' ? null : editing}
           builtinRoles={builtinRoles}
+          canChangeBilling={canChangeBilling}
           onClose={() => setEditing(null)}
           onSave={async (input) => {
             const saved = await onSave(input, editing === 'new' ? undefined : editing.id);
@@ -497,20 +503,21 @@ function ColumnHeading({
   );
 }
 
-function FixedCell({ has, perPerson }: { has: boolean; perPerson: boolean }) {
+function FixedCell({ has }: { has: boolean }) {
   if (has) return <Check className="mx-auto size-4 text-success" aria-label="Yes" />;
-  if (perPerson) return <span className="text-xs text-muted-foreground">If granted</span>;
   return <Minus className="mx-auto size-4 text-muted-foreground/50" aria-label="No" />;
 }
 
 function CustomRoleDialog({
   role,
   builtinRoles,
+  canChangeBilling,
   onClose,
   onSave,
 }: {
   role: OrgCustomRoleVM | null;
   builtinRoles: readonly OrgBuiltinRoleVM[];
+  canChangeBilling: boolean;
   onClose: () => void;
   onSave: (input: OrgCustomRoleInput) => Promise<void>;
 }) {
@@ -524,7 +531,9 @@ function CustomRoleDialog({
 
   const chooseStart = (value: CustomRoleStart) => {
     setStart(value);
-    setPermissions(startingPermissions(value, builtinRoles));
+    setPermissions(
+      startingPermissions(value, builtinRoles, { withBilling: canChangeBilling }),
+    );
   };
 
   const toggle = (permission: CustomRolePermissionKey, on: boolean) =>
@@ -599,9 +608,15 @@ function CustomRoleDialog({
           {ORG_PERMISSION_AREAS.map((area) => {
             const switchable = area.permissions.filter(isCustomKey);
             if (!switchable.length) return null;
+            const locked = area.id === 'billing' && !canChangeBilling;
             return (
               <FieldSet key={area.id} className="gap-2">
                 <FieldLegend variant="label">{area.label}</FieldLegend>
+                {locked && (
+                  <p className="-mt-1 text-xs text-muted-foreground">
+                    Only owners can change billing permissions.
+                  </p>
+                )}
                 {switchable.map((permission) => {
                   const id = `custom-role-${permission}`;
                   return (
@@ -615,6 +630,7 @@ function CustomRoleDialog({
                       <Checkbox
                         id={id}
                         checked={permissions.includes(permission)}
+                        disabled={locked}
                         onCheckedChange={(checked) =>
                           toggle(permission, checked === true)
                         }

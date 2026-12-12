@@ -1125,7 +1125,7 @@ describe('ChannelsService.archiveChannel', () => {
     expect(mockRequireAdminAccount).toHaveBeenCalledWith(
       'auth-user-1',
       ORG_ID,
-      'channels.manage',
+      'channels.archive',
     );
     expect(mockServiceClient.update).not.toHaveBeenCalled();
   });

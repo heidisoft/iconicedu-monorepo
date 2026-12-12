@@ -55,7 +55,7 @@ export class FxController {
     @Req() req: AuthenticatedRequest,
     @Param('orgId', ParseUUIDPipe) orgId: string,
   ) {
-    await requireBillingStaff(req.user.id, orgId);
+    await requireBillingStaff(req.user.id, orgId, 'billing.view');
     return this.fx.listManual(orgId);
   }
 
@@ -67,7 +67,7 @@ export class FxController {
     @Param('quote') quote: string,
     @Body() body: SetManualRateDto,
   ) {
-    const accountId = await requireBillingStaff(req.user.id, orgId);
+    const accountId = await requireBillingStaff(req.user.id, orgId, 'billing.settings');
     return this.fx.setManual(orgId, accountId, quote, body.rate);
   }
 
@@ -78,7 +78,7 @@ export class FxController {
     @Param('orgId', ParseUUIDPipe) orgId: string,
     @Param('quote') quote: string,
   ) {
-    await requireBillingStaff(req.user.id, orgId);
+    await requireBillingStaff(req.user.id, orgId, 'billing.settings');
     return this.fx.deleteManual(orgId, quote);
   }
 }

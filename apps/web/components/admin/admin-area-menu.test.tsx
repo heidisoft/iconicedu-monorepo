@@ -1,5 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { adminPermissionCheck } from '@iconicedu/web/lib/admin/admin-permissions';
 
 import {
   BILLING_OPERATION_GROUPS,
@@ -58,6 +59,29 @@ it('lists every billing operations section once, grouped by category', () => {
     'href',
     '/i/admin/billing',
   );
+});
+
+it('lists only the billing sections the person may use', () => {
+  const sections = (permissions: AdminMenuOptions['permissions']) =>
+    buildAdminAreaGroups('billing', { ...OPTIONS, permissions }).map(
+      ({ label, items }) => [label, items.map(({ id }) => id)],
+    );
+  expect(sections(['billing.view'])).toEqual([
+    ['Daily', ['overview', 'exceptions', 'past-due']],
+    ['Families', ['families', 'documents', 'payments']],
+    ['Month end', ['payouts', 'reports']],
+    ['Tutors', ['tutor-earnings']],
+  ]);
+  expect(sections(['billing.view', 'billing.refund', 'billing.close'])).toEqual([
+    ['Daily', ['overview', 'exceptions', 'past-due']],
+    ['Families', ['families', 'documents', 'payments', 'refunds']],
+    ['Month end', ['review', 'payouts', 'reports']],
+    ['Tutors', ['tutor-rates', 'tutor-earnings']],
+  ]);
+  const can = adminPermissionCheck(['billing.view']);
+  // A section the caller may not use opens the overview instead.
+  expect(resolveBillingSection('refunds', can)).toBe('overview');
+  expect(resolveBillingSection('reports', can)).toBe('reports');
 });
 
 it('marks the link for the current page, preferring the longest matching path', () => {
@@ -120,15 +144,43 @@ it('keeps only the settings pages the person may use', () => {
       ({ label, items }) => [label, items.map(({ id }) => id)],
     );
   expect(ids(['roles.manage'])).toEqual([['Organization', ['roles']]]);
-  expect(ids(['settings.manage'])).toEqual([
+  expect(
+    ids([
+      'settings.general',
+      'settings.subjects',
+      'settings.messaging',
+      'settings.activity',
+      'settings.tools',
+    ]),
+  ).toEqual([
     ['Organization', ['general', 'subjects', 'messaging']],
     ['System', ['activity-controls', 'tools']],
   ]);
-  expect(ids(['billing.manage'])[0]![0]).toBe('Payments');
+  // Each settings page has its own permission.
+  expect(ids(['settings.subjects', 'settings.tools'])).toEqual([
+    ['Organization', ['subjects']],
+    ['System', ['tools']],
+  ]);
+  expect(ids(['billing.settings'])[0]![0]).toBe('Payments');
+  expect(ids(['billing.view', 'billing.refund'])).toEqual([]);
   expect(ids(null).map(([label]) => label)).toEqual([
     'Organization',
     'Payments',
     'System',
+  ]);
+});
+
+it('adds sign-up rules and the admin audit log only when member rules are on', () => {
+  const ids = (memberPolicies: boolean) =>
+    buildAdminAreaGroups('settings', {
+      ...OPTIONS,
+      memberPolicies,
+      permissions: ['settings.signup', 'audit.view', 'roles.manage'],
+    }).map(({ label, items }) => [label, items.map(({ id }) => id)]);
+  expect(ids(false)).toEqual([['Organization', ['roles']]]);
+  expect(ids(true)).toEqual([
+    ['Organization', ['signup', 'roles']],
+    ['System', ['org-audit']],
   ]);
 });
 

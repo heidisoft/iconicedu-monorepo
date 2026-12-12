@@ -1,4 +1,6 @@
 import type { Metadata } from 'next';
+import { getAdminActions } from '@iconicedu/web/lib/admin/org-access.server';
+import { PermissionFieldset } from '@iconicedu/web/components/admin/permission-fieldset';
 import { notFound } from 'next/navigation';
 import { getDashboardAccountContext } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
@@ -22,6 +24,7 @@ export default async function SessionResultPage({
   const { supabase } = await getDashboardAccountContext(orgSlug);
   const org = await buildOrgBySlug(supabase, orgSlug);
   if (!org) notFound();
+  const actions = (await getAdminActions(org.id)).assessments;
 
   const api = createAssessmentApiClient(supabase);
   const result = await api.getResult(sessionId).catch(() => null);
@@ -37,7 +40,12 @@ export default async function SessionResultPage({
           }}
           title="Session Results"
         />
-        <ResultsView result={computed} showAllReports />
+        <PermissionFieldset
+          allowed={actions.grade}
+          reason="Your role can view results but not grade them."
+        >
+          <ResultsView result={computed} showAllReports />
+        </PermissionFieldset>
       </AdminPageShell>
     );
   }

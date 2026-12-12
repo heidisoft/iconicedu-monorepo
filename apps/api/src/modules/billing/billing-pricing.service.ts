@@ -13,7 +13,7 @@ import type {
   TutorSubjectRateVM,
 } from '@iconicedu/shared-types';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
-import { requireBillingStaff } from './require-billing-staff';
+import { requireBillingStaff, type BillingPermission } from './require-billing-staff';
 import { approveTutorRateWithAudit } from './tutor-rate-approval';
 import { assertTutorRateWithinBounds } from './tutor-rate-bounds';
 import { parsePricingDate } from './tutoring-pricing-reader';
@@ -123,12 +123,16 @@ function rethrowPricingConflict(error: unknown): never {
 export class BillingPricingService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private requireBillingStaff(authUserId: string, orgId: string) {
-    return requireBillingStaff(authUserId, orgId);
+  private requireBillingStaff(
+    authUserId: string,
+    orgId: string,
+    permission: BillingPermission,
+  ) {
+    return requireBillingStaff(authUserId, orgId, permission);
   }
 
   async listPending(authUserId: string, orgId: string): Promise<PendingTutorRateVM[]> {
-    await this.requireBillingStaff(authUserId, orgId);
+    await this.requireBillingStaff(authUserId, orgId, 'billing.view');
     const rows = await this.prisma.tutoringPricingSetting.findMany({
       where: {
         orgId,
@@ -186,7 +190,11 @@ export class BillingPricingService {
   }
 
   async approve(authUserId: string, orgId: string, settingId: string, reason: string) {
-    const staffActorId = await this.requireBillingStaff(authUserId, orgId);
+    const staffActorId = await this.requireBillingStaff(
+      authUserId,
+      orgId,
+      'billing.close',
+    );
     const status = await approveTutorRateWithAudit(this.prisma, {
       orgId,
       settingId,
@@ -199,7 +207,7 @@ export class BillingPricingService {
   }
 
   async submit(authUserId: string, orgId: string, input: TutorRateSubmission) {
-    const actorId = await this.requireBillingStaff(authUserId, orgId);
+    const actorId = await this.requireBillingStaff(authUserId, orgId, 'billing.settings');
     return this.submitRate(orgId, input, { id: actorId, kind: 'staff' });
   }
 
@@ -234,7 +242,7 @@ export class BillingPricingService {
     requestedCurrency: string | undefined,
     asOf: string,
   ): Promise<TutorPricingWithBoundsVM> {
-    await this.requireBillingStaff(authUserId, orgId);
+    await this.requireBillingStaff(authUserId, orgId, 'billing.view');
     const tutor = await this.prisma.$queryRaw<Array<{ id: string }>>`
       select profile_id as id from public.educator_profiles
        where org_id = ${orgId}::uuid and profile_id = ${tutorProfileId}::uuid
@@ -566,7 +574,7 @@ export class BillingPricingService {
     orgId: string,
     input: PricingDefaultSubmission,
   ) {
-    const actorId = await this.requireBillingStaff(authUserId, orgId);
+    const actorId = await this.requireBillingStaff(authUserId, orgId, 'billing.settings');
     const effectiveFrom = requirePricingDate(input.effectiveFrom);
     const { kind, subjectId, marginUnit, currency, amount } = input;
     if ((kind === 'organization_margin') === !!subjectId) {
@@ -625,7 +633,7 @@ export class BillingPricingService {
     classroomId: string,
     input: ClassroomPriceOverride,
   ) {
-    const actorId = await this.requireBillingStaff(authUserId, orgId);
+    const actorId = await this.requireBillingStaff(authUserId, orgId, 'billing.settings');
     const effectiveFrom = requirePricingDate(input.effectiveFrom);
     const { kind, marginUnit, currency, amount } = input;
     const tutorAgreement = input.tutorAgreement?.trim();
@@ -691,7 +699,7 @@ export class BillingPricingService {
       requireStaffApproval?: boolean;
     },
   ) {
-    const actorId = await this.requireBillingStaff(authUserId, orgId);
+    const actorId = await this.requireBillingStaff(authUserId, orgId, 'billing.settings');
     const effectiveFrom = requirePricingDate(input.effectiveFrom);
     const { currency, minimum, maximum } = input;
     const allowTutorSubmission = input.allowTutorSubmission ?? false;

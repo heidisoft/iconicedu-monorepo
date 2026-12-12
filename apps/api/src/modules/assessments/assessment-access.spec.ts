@@ -107,7 +107,9 @@ beforeEach(() => {
 
 describe('requireAssessmentOrgManager', () => {
   it('matches the caller by auth_user_id and returns the real account id', async () => {
-    await expect(requireAssessmentOrgManager('auth-staff', ORG)).resolves.toMatchObject({
+    await expect(
+      requireAssessmentOrgManager('auth-staff', ORG, 'assessments.view'),
+    ).resolves.toMatchObject({
       accountId: 'acc-staff',
       role: 'admin',
     });
@@ -118,43 +120,65 @@ describe('requireAssessmentOrgManager', () => {
   });
 
   it('accepts a manager primary role', async () => {
-    await expect(requireAssessmentOrgManager('auth-owner', ORG)).resolves.toMatchObject({
+    await expect(
+      requireAssessmentOrgManager('auth-owner', ORG, 'assessments.view'),
+    ).resolves.toMatchObject({
       accountId: 'acc-owner',
       role: 'owner',
     });
   });
 
   it('rejects members without a manager role and non-members', async () => {
-    await expect(requireAssessmentOrgManager('auth-learner', ORG)).rejects.toBeInstanceOf(
-      ForbiddenException,
-    );
-    await expect(requireAssessmentOrgManager('auth-unknown', ORG)).rejects.toBeInstanceOf(
-      ForbiddenException,
-    );
+    await expect(
+      requireAssessmentOrgManager('auth-learner', ORG, 'assessments.view'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      requireAssessmentOrgManager('auth-unknown', ORG, 'assessments.view'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('no longer accepts an account id in place of the auth user id', async () => {
     // A caller presenting an admin's *account id* as their identity must fail.
-    await expect(requireAssessmentOrgManager('acc-owner', ORG)).rejects.toBeInstanceOf(
-      ForbiddenException,
-    );
+    await expect(
+      requireAssessmentOrgManager('acc-owner', ORG, 'assessments.view'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('needs the assessments permission, which built-in staff lack', async () => {
     // Built-in staff run the day-to-day areas only; owners keep everything.
     await expect(
-      requireAssessmentOrgManager('auth-builtin-staff', ORG),
+      requireAssessmentOrgManager('auth-builtin-staff', ORG, 'assessments.view'),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(requireAssessmentOrgManager('auth-owner', ORG)).resolves.toMatchObject({
+    await expect(
+      requireAssessmentOrgManager('auth-owner', ORG, 'assessments.view'),
+    ).resolves.toMatchObject({
       role: 'owner',
     });
   });
 
+  it('lets a view-only role read assessments but not change, send or grade them', async () => {
+    tables.org_builtin_role_permissions = [
+      { org_id: ORG, role_key: 'staff', permissions: ['assessments.view'] },
+    ];
+    await expect(
+      requireAssessmentOrgManager('auth-builtin-staff', ORG, 'assessments.view'),
+    ).resolves.toMatchObject({ role: 'staff' });
+    for (const permission of [
+      'assessments.author',
+      'assessments.assign',
+      'assessments.grade',
+    ] as const) {
+      await expect(
+        requireAssessmentOrgManager('auth-builtin-staff', ORG, permission),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    }
+  });
+
   it('ignores soft-deleted roles', async () => {
     tables.user_roles[0]!.deleted_at = '2026-01-01T00:00:00.000Z';
-    await expect(requireAssessmentOrgManager('auth-staff', ORG)).rejects.toBeInstanceOf(
-      ForbiddenException,
-    );
+    await expect(
+      requireAssessmentOrgManager('auth-staff', ORG, 'assessments.view'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 });
 
@@ -217,13 +241,17 @@ describe('requireAssessmentSessionAccess', () => {
 describe('requireAssessmentSessionManager', () => {
   it('requires an assessment manager of the session org', async () => {
     await expect(
-      requireAssessmentSessionManager('auth-staff', 'sess-profile'),
+      requireAssessmentSessionManager('auth-staff', 'sess-profile', 'assessments.grade'),
     ).resolves.toMatchObject({ accountId: 'acc-staff' });
     await expect(
-      requireAssessmentSessionManager('auth-learner', 'sess-profile'),
+      requireAssessmentSessionManager(
+        'auth-learner',
+        'sess-profile',
+        'assessments.grade',
+      ),
     ).rejects.toBeInstanceOf(ForbiddenException);
     await expect(
-      requireAssessmentSessionManager('auth-guardian', 'sess-anon'),
+      requireAssessmentSessionManager('auth-guardian', 'sess-anon', 'assessments.grade'),
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 });
@@ -231,19 +259,19 @@ describe('requireAssessmentSessionManager', () => {
 describe('requireAssessmentSkillManager', () => {
   it('requires a manager of the skill’s org', async () => {
     await expect(
-      requireAssessmentSkillManager('auth-staff', 'skill-1'),
+      requireAssessmentSkillManager('auth-staff', 'skill-1', 'assessments.author'),
     ).resolves.toMatchObject({
       accountId: 'acc-staff',
       orgId: ORG,
     });
     await expect(
-      requireAssessmentSkillManager('auth-learner', 'skill-1'),
+      requireAssessmentSkillManager('auth-learner', 'skill-1', 'assessments.author'),
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('404s for unknown skills', async () => {
     await expect(
-      requireAssessmentSkillManager('auth-staff', 'missing'),
+      requireAssessmentSkillManager('auth-staff', 'missing', 'assessments.author'),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 });

@@ -81,7 +81,7 @@ export class LessonChangesService {
     enrollmentId: string,
     input: CancelLessonPayload,
   ): Promise<LessonChangeResultVM> {
-    const staffId = await requireBillingStaff(authUserId, orgId);
+    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.operate');
     const occurrenceKey = parseInstant(input.occurrenceKey, 'occurrenceKey');
     const context = await readClassroomContext(this.prisma, orgId, enrollmentId);
     const replay = await this.existing(orgId, enrollmentId, input.operationKey);
@@ -178,7 +178,7 @@ export class LessonChangesService {
     enrollmentId: string,
     input: CorrectAttendancePayload,
   ): Promise<LessonChangeResultVM> {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.operate');
     const occurrenceKey = parseInstant(input.occurrenceKey, 'occurrenceKey');
     const context = await readClassroomContext(this.prisma, orgId, enrollmentId);
     const decision = resolutionOfCorrection(input.correction);
@@ -229,7 +229,7 @@ export class LessonChangesService {
     enrollmentId: string,
     input: ScheduleMakeUpPayload,
   ): Promise<LessonChangeResultVM> {
-    const staffId = await requireBillingStaff(authUserId, orgId);
+    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.operate');
     const occurrenceKey = parseInstant(input.occurrenceKey, 'occurrenceKey');
     const startAt = parseInstant(input.startAt, 'startAt');
     const endAt = parseInstant(input.endAt, 'endAt');

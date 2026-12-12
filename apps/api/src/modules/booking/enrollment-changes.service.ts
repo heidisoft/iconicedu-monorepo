@@ -113,7 +113,7 @@ export class EnrollmentChangesService {
     enrollmentId: string,
     input: EnrollmentChangeInput,
   ): Promise<EnrollmentChangePreviewVM> {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     return (await this.plan(this.prisma, orgId, enrollmentId, input)).preview;
   }
 
@@ -124,7 +124,7 @@ export class EnrollmentChangesService {
     enrollmentId: string,
     input: ApplyEnrollmentChangePayload,
   ): Promise<EnrollmentChangeResultVM> {
-    const staffId = await requireBillingStaff(authUserId, orgId);
+    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.operate');
     const replay = await this.prisma.tutoringEnrollmentChange.findUnique({
       where: { orgId_operationKey: { orgId, operationKey: input.operationKey } },
     });

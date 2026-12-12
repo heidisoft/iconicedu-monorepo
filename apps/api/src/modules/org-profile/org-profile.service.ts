@@ -34,11 +34,11 @@ function toVM(row: OrgRow): OrgProfileVM {
   };
 }
 
-/** The organization's own details (name, contact, timezone); settings.manage only. */
+/** The organization's own details (name, contact, timezone); settings.general only. */
 @Injectable()
 export class OrgProfileService {
   async get(authUserId: string, orgId: string): Promise<OrgProfileVM> {
-    await requireOrgPermission(authUserId, orgId, 'settings.manage');
+    await requireOrgPermission(authUserId, orgId, 'settings.general');
     const { data, error } = await createSupabaseServiceClient()
       .from('orgs')
       .select(COLUMNS)
@@ -55,7 +55,7 @@ export class OrgProfileService {
     orgId: string,
     input: OrgProfileInput,
   ): Promise<OrgProfileVM> {
-    await requireOrgPermission(authUserId, orgId, 'settings.manage');
+    await requireOrgPermission(authUserId, orgId, 'settings.general');
     const { data, error } = await createSupabaseServiceClient()
       .from('orgs')
       .update({

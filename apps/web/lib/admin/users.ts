@@ -127,7 +127,10 @@ export async function getAdminUserRows(orgId: string): Promise<AdminUserRow[]> {
     return [];
   }
 
-  const authContext = await requireAdminOrgContext(orgId, { allowStaff: true });
+  const authContext = await requireAdminOrgContext(orgId, {
+    allowStaff: true,
+    permission: 'users.view',
+  });
   throwAdminOrgContextError(authContext);
 
   const supabase = createSupabaseServiceClient();

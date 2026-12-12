@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { getAdminActions } from '@iconicedu/web/lib/admin/org-access.server';
+import { notFound, redirect } from 'next/navigation';
 import { getDashboardAccountContext } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { ItemEditor } from '@iconicedu/web/components/assessments/item-editor';
@@ -20,6 +21,9 @@ export default async function NewItemPage({
   const { supabase } = await getDashboardAccountContext(orgSlug);
   const org = await buildOrgBySlug(supabase, orgSlug);
   if (!org) notFound();
+  // People who may only look at assessments go back to the list.
+  if (!(await getAdminActions(org.id)).assessments.author)
+    redirect(`/${orgSlug}/admin/assessments/items`);
 
   return (
     <AdminPageShell title="New Question" menu={<AdminAreaMenu area="assessments" />}>

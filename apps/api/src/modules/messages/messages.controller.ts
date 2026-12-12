@@ -160,6 +160,6 @@ export class MessagesController {
     @Body() body: { orgId: string; profileId: string },
   ) {
     const accessToken = extractBearerToken(req.headers.authorization);
-    return this.messagesService.deleteMessage(accessToken, id, body);
+    return this.messagesService.deleteMessage(req.user.id, accessToken, id, body);
   }
 }

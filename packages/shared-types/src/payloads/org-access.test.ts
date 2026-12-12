@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  areaPermissions,
+  BILLING_PERMISSION_KEYS,
   BUILTIN_ROLE_PERMISSIONS,
+  isBillingPermissionKey,
   CUSTOM_ROLE_PERMISSION_KEYS,
   ORG_PERMISSION_AREAS,
   ORG_PERMISSION_KEYS,
@@ -22,21 +25,49 @@ describe('permission catalogue', () => {
     expect([...inAreas].sort()).toEqual([...ORG_PERMISSION_KEYS].sort());
   });
 
-  it('never lets roles or billing be switched on a role', () => {
+  it('never lets roles be switched on a role, but lets billing be', () => {
     expect(CUSTOM_ROLE_PERMISSION_KEYS).not.toContain('roles.manage');
-    expect(CUSTOM_ROLE_PERMISSION_KEYS).not.toContain('billing.manage');
+    expect(CUSTOM_ROLE_PERMISSION_KEYS).toEqual(
+      expect.arrayContaining([...BILLING_PERMISSION_KEYS]),
+    );
+    expect(isBillingPermissionKey('billing.refund')).toBe(true);
+    expect(isBillingPermissionKey('users.view')).toBe(false);
+  });
+
+  it('makes each billing action need billing view', () => {
+    expect(requiredViewPermission('billing.refund')).toBe('billing.view');
+    expect(requiredViewPermission('billing.settings')).toBe('billing.view');
   });
 
   it('makes each classroom action need classroom view', () => {
     expect(requiredViewPermission('classrooms.schedule')).toBe('classrooms.view');
     expect(requiredViewPermission('classrooms.view')).toBeNull();
-    expect(requiredViewPermission('users.manage')).toBeNull();
+    expect(requiredViewPermission('users.remove')).toBe('users.view');
+    expect(requiredViewPermission('assessments.grade')).toBe('assessments.view');
+    // Settings pages stand alone.
+    expect(requiredViewPermission('settings.tools')).toBeNull();
   });
 });
 
 describe('normalizeCustomRolePermissions', () => {
   it('expands the legacy classrooms permission to every classroom action', () => {
     expect(normalizeCustomRolePermissions(['classrooms.manage'])).toEqual(CLASSROOMS);
+  });
+
+  it('expands every legacy area permission to its actions', () => {
+    expect(
+      normalizeCustomRolePermissions([
+        'users.manage',
+        'channels.manage',
+        'assessments.manage',
+        'settings.manage',
+      ]),
+    ).toEqual([
+      ...areaPermissions('users'),
+      ...areaPermissions('channels'),
+      ...areaPermissions('assessments'),
+      ...areaPermissions('settings'),
+    ]);
   });
 
   it('adds view to an action and drops unknown or fixed keys', () => {
@@ -80,9 +111,16 @@ describe('builtinRolePermissions', () => {
 describe('resolveOrgPermissions', () => {
   it('gives built-in staff every classroom action, as the old single key did', () => {
     expect(resolveOrgPermissions({ roles: ['staff'] })).toEqual([
-      'users.manage',
+      'users.view',
+      'users.invite',
+      'users.update',
+      'users.remove',
       ...CLASSROOMS,
-      'channels.manage',
+      'channels.view',
+      'channels.create',
+      'channels.update',
+      'channels.archive',
+      'messages.moderate',
     ]);
   });
 
@@ -90,7 +128,7 @@ describe('resolveOrgPermissions', () => {
     expect(
       resolveOrgPermissions({
         roles: ['staff'],
-        builtinOverrides: { staff: ['users.manage'] },
+        builtinOverrides: { staff: ['users.view'] },
         customRolePermissions: ['classrooms.attendance'],
       }),
     ).toEqual(['classrooms.view', 'classrooms.attendance']);
@@ -109,9 +147,24 @@ describe('resolveOrgPermissions', () => {
     expect(resolveOrgPermissions({ roles: ['educator'], billingGranted: true })).toEqual(
       [],
     );
-    expect(resolveOrgPermissions({ roles: ['staff'], billingGranted: true })).toContain(
-      'billing.manage',
-    );
+    // A billing grant is full billing access.
+    expect(
+      resolveOrgPermissions({ roles: ['staff'], billingGranted: true }).filter(
+        isBillingPermissionKey,
+      ),
+    ).toEqual(BILLING_PERMISSION_KEYS);
+  });
+
+  it('lets a role carry part of billing', () => {
+    expect(
+      resolveOrgPermissions({
+        roles: ['staff'],
+        customRolePermissions: ['billing.refund'],
+      }),
+    ).toEqual(['billing.view', 'billing.refund']);
+    expect(
+      resolveOrgPermissions({ roles: ['admin'] }).filter(isBillingPermissionKey),
+    ).toEqual([]);
   });
 });
 
@@ -119,7 +172,9 @@ describe('canOpenPermissionArea', () => {
   it('opens classrooms with view and single-key areas with their key', () => {
     expect(canOpenPermissionArea(['classrooms.view'], 'classrooms')).toBe(true);
     expect(canOpenPermissionArea(['classrooms.schedule'], 'classrooms')).toBe(false);
-    expect(canOpenPermissionArea(['users.manage'], 'users')).toBe(true);
+    expect(canOpenPermissionArea(['users.invite'], 'users')).toBe(false);
+    expect(canOpenPermissionArea(['activity.view'], 'activity')).toBe(true);
+    expect(canOpenPermissionArea(['settings.subjects'], 'settings')).toBe(true);
   });
 });
 

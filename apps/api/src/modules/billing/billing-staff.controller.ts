@@ -9,7 +9,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { IsBoolean, IsString, Length, Matches } from 'class-validator';
+import { IsBoolean, IsOptional, IsString, Length, Matches } from 'class-validator';
 import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 import { BillingStaffService } from './billing-staff.service';
@@ -18,10 +18,12 @@ class BillingStaffChangeDto {
   @IsBoolean()
   granted!: boolean;
 
+  /** Optional: the Roles & permissions switch sends none. */
+  @IsOptional()
   @IsString()
   @Length(1, 500)
   @Matches(/\S/)
-  reason!: string;
+  reason?: string;
 }
 
 @Controller('billing/:orgId/staff')

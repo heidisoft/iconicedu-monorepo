@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { getAdminActions } from '@iconicedu/web/lib/admin/org-access.server';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getDashboardAccountContext } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
@@ -31,6 +32,7 @@ export default async function CurriculumPage({
   const { supabase } = await getDashboardAccountContext(orgSlug);
   const org = await buildOrgBySlug(supabase, orgSlug);
   if (!org) notFound();
+  const actions = (await getAdminActions(org.id)).assessments;
 
   const api = createAssessmentApiClient(supabase);
   const subjects = await api.listSubjects(org.id, filters.search).catch(() => []);
@@ -42,7 +44,7 @@ export default async function CurriculumPage({
       <AdminPageHeading
         title="Curriculum"
         description="Define subjects, domains, and skills. Every question must be tagged to a skill."
-        actions={<CreateSubjectForm orgId={org.id} />}
+        actions={actions.author ? <CreateSubjectForm orgId={org.id} /> : undefined}
       />
 
       {/* Filters — only shown once there's data or an active filter */}
@@ -74,7 +76,7 @@ export default async function CurriculumPage({
               </>
             )}
           </div>
-          {!hasActiveFilters && <CreateSubjectForm orgId={org.id} />}
+          {!hasActiveFilters && actions.author && <CreateSubjectForm orgId={org.id} />}
         </div>
       ) : (
         <div className="rounded-xl border bg-card overflow-hidden">

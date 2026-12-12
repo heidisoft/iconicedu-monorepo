@@ -35,7 +35,9 @@ export async function GET(request: Request) {
   }
 
   try {
-    const authContext = await requireAdminOrgContext(orgId);
+    const authContext = await requireAdminOrgContext(orgId, {
+      permission: 'settings.activity',
+    });
     if (!authContext.ok) {
       return NextResponse.json(
         { success: false, message: authContext.message },
@@ -146,7 +148,9 @@ export async function POST(request: Request) {
   }
 
   try {
-    const authContext = await requireAdminOrgContext(orgId);
+    const authContext = await requireAdminOrgContext(orgId, {
+      permission: 'settings.activity',
+    });
     if (!authContext.ok) {
       return NextResponse.json(
         { success: false, message: authContext.message },
@@ -239,7 +243,9 @@ export async function DELETE(request: Request) {
   }
 
   try {
-    const authContext = await requireAdminOrgContext(orgId);
+    const authContext = await requireAdminOrgContext(orgId, {
+      permission: 'settings.activity',
+    });
     if (!authContext.ok) {
       return NextResponse.json(
         { success: false, message: authContext.message },

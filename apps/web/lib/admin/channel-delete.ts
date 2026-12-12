@@ -7,7 +7,8 @@ function canManageChannels(roleKey: string | null | undefined) {
 }
 
 export async function deleteChannel(channelId: string) {
-  const { supabase, accountId, orgId, profileId, now } = await requireAdminAuthContext();
+  const { supabase, accountId, orgId, profileId, now } =
+    await requireAdminAuthContext('channels.archive');
 
   const rolesResponse = await getUserRoles(supabase, accountId, orgId);
   if (rolesResponse.error) {

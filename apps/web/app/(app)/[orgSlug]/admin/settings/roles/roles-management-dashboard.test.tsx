@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   BUILTIN_ROLE_PERMISSIONS,
+  ORG_PERMISSION_KEYS,
   type OrgRoleMemberVM,
   type OrgRolesOverviewResponse,
 } from '@iconicedu/shared-types';
@@ -57,7 +58,7 @@ function overview(viewer: Partial<OrgRolesOverviewResponse['viewer']> = {}) {
     members: [
       person('owner', 'Olive Owner', ['owner'], {
         isPrimaryOwner: true,
-        permissions: ['users.manage', 'billing.manage'],
+        permissions: ['users.view', 'billing.view'],
       }),
       person('staff', 'Sam Staff', ['staff'], {
         permissions: [...BUILTIN_ROLE_PERMISSIONS.staff],
@@ -83,6 +84,7 @@ function overview(viewer: Partial<OrgRolesOverviewResponse['viewer']> = {}) {
       canManageOwners: false,
       canManageAdmins: false,
       canEditBuiltinRoles: false,
+      canChangeBilling: false,
       ...viewer,
     },
   } satisfies OrgRolesOverviewResponse;
@@ -143,7 +145,7 @@ describe('RolesManagementDashboard', () => {
       ...overview({ accountId: 'owner', canManageOwners: true, canManageAdmins: true }),
       members: [
         ...overview().members,
-        person('owner-2', 'Quinn Owner', ['owner'], { permissions: ['users.manage'] }),
+        person('owner-2', 'Quinn Owner', ['owner'], { permissions: ['users.view'] }),
       ],
     });
     const user = userEvent.setup();
@@ -188,24 +190,17 @@ describe('RolesManagementDashboard', () => {
     expect(
       within(dialog).getByRole('checkbox', { name: /Change schedules/ }),
     ).toBeChecked();
-    await user.click(within(dialog).getByRole('checkbox', { name: /Assessments/ }));
+    await user.click(within(dialog).getByRole('checkbox', { name: /View assessments/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Create role' }));
 
     await waitFor(() =>
       expect(api.post).toHaveBeenCalledWith('/org-roles/org-1/custom-roles', {
         name: 'Coordinator',
         description: null,
-        permissions: [
-          'users.manage',
-          'classrooms.view',
-          'classrooms.create',
-          'classrooms.update',
-          'classrooms.archive',
-          'classrooms.schedule',
-          'classrooms.attendance',
-          'channels.manage',
-          'assessments.manage',
-        ],
+        // Saved in catalogue order.
+        permissions: ORG_PERMISSION_KEYS.filter((key) =>
+          [...BUILTIN_ROLE_PERMISSIONS.staff, 'assessments.view'].includes(key),
+        ),
       }),
     );
   });
@@ -235,13 +230,58 @@ describe('RolesManagementDashboard', () => {
     ).toBeNull();
 
     await user.click(
-      within(table).getByRole('checkbox', { name: /Assessments for Coordinator/ }),
+      within(table).getByRole('checkbox', { name: /View assessments for Coordinator/ }),
     );
     await waitFor(() =>
       expect(api.patch).toHaveBeenCalledWith('/org-roles/org-1/custom-roles/role-1', {
         name: 'Coordinator',
         description: 'Runs classrooms.',
-        permissions: ['classrooms.view', 'assessments.manage'],
+        permissions: ['classrooms.view', 'assessments.view'],
+      }),
+    );
+  });
+
+  it('lets only owners tick billing on a role', async () => {
+    const role = {
+      id: 'role-1',
+      name: 'Finance',
+      description: null,
+      permissions: ['billing.view'],
+      memberCount: 1,
+      updatedAt: '2026-12-01T00:00:00Z',
+    } satisfies OrgRolesOverviewResponse['customRoles'][number];
+    api.get.mockResolvedValue({ ...overview(), customRoles: [role] });
+    api.patch.mockResolvedValue({});
+    const user = userEvent.setup();
+    const { unmount } = render(<RolesManagementDashboard orgId={ORG_ID} />);
+    await user.click(await screen.findByRole('tab', { name: 'Roles' }));
+    let table = screen.getByRole('table', { name: 'Role permissions' });
+    // Not an owner: billing shows as fixed marks, not checkboxes.
+    expect(
+      within(table).queryByRole('checkbox', { name: 'Refunds for Finance' }),
+    ).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'New role' }));
+    expect(
+      await screen.findByText('Only owners can change billing permissions.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /^Refunds/ })).toBeDisabled();
+    unmount();
+
+    api.get.mockResolvedValue({
+      ...overview({ canChangeBilling: true }),
+      customRoles: [role],
+    });
+    render(<RolesManagementDashboard orgId={ORG_ID} />);
+    await user.click(await screen.findByRole('tab', { name: 'Roles' }));
+    table = screen.getByRole('table', { name: 'Role permissions' });
+    await user.click(
+      within(table).getByRole('checkbox', { name: 'Refunds for Finance' }),
+    );
+    await waitFor(() =>
+      expect(api.patch).toHaveBeenCalledWith('/org-roles/org-1/custom-roles/role-1', {
+        name: 'Finance',
+        description: null,
+        permissions: ['billing.view', 'billing.refund'],
       }),
     );
   });
@@ -296,7 +336,7 @@ describe('RolesManagementDashboard', () => {
         },
         {
           roleKey: 'staff',
-          permissions: ['users.manage', 'classrooms.view', 'classrooms.schedule'],
+          permissions: ['users.view', 'classrooms.view', 'classrooms.schedule'],
           customized: true,
         },
       ],
@@ -312,7 +352,7 @@ describe('RolesManagementDashboard', () => {
     );
     await waitFor(() =>
       expect(api.put).toHaveBeenCalledWith('/org-roles/org-1/builtin-roles/staff', {
-        permissions: ['users.manage'],
+        permissions: ['users.view'],
       }),
     );
 
@@ -338,7 +378,9 @@ describe('RolesManagementDashboard', () => {
     render(<RolesManagementDashboard orgId={ORG_ID} />);
 
     await user.click(await screen.findByRole('tab', { name: 'Roles' }));
-    const box = screen.getByRole('checkbox', { name: /Assessments for Coordinator/ });
+    const box = screen.getByRole('checkbox', {
+      name: /View assessments for Coordinator/,
+    });
     await user.click(box);
     await waitFor(() => expect(api.patch).toHaveBeenCalled());
     await waitFor(() => expect(box).not.toBeChecked());

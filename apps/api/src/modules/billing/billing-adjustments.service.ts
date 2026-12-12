@@ -126,7 +126,7 @@ export class BillingAdjustmentsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async publishDiscount(authUserId: string, orgId: string, input: DiscountSubmission) {
-    const actorId = await requireBillingStaff(authUserId, orgId);
+    const actorId = await requireBillingStaff(authUserId, orgId, 'billing.settings');
     const effectiveFrom = requireDate(input.effectiveFrom);
     const kind = DISCOUNT_KINDS[input.scope];
     if (!kind) throw new BadRequestException('Unknown discount scope');
@@ -203,7 +203,7 @@ export class BillingAdjustmentsService {
   }
 
   async publishTaxRate(authUserId: string, orgId: string, input: TaxRateSubmission) {
-    const actorId = await requireBillingStaff(authUserId, orgId);
+    const actorId = await requireBillingStaff(authUserId, orgId, 'billing.settings');
     const effectiveFrom = requireDate(input.effectiveFrom);
     if (input.basisPoints < 0 || input.basisPoints > 10_000)
       throw new BadRequestException('Tax rate must be between 0% and 100%');
@@ -253,7 +253,7 @@ export class BillingAdjustmentsService {
     orgId: string,
     input: ReceiptIdentitySubmission,
   ) {
-    const actorId = await requireBillingStaff(authUserId, orgId);
+    const actorId = await requireBillingStaff(authUserId, orgId, 'billing.settings');
     const effectiveFrom = requireDate(input.effectiveFrom);
     const values = {
       legalName: input.legalName.trim(),
@@ -295,7 +295,7 @@ export class BillingAdjustmentsService {
     orgId: string,
     now = new Date(),
   ): Promise<BillingSettingsOverviewVM> {
-    await requireBillingStaff(authUserId, orgId);
+    await requireBillingStaff(authUserId, orgId, 'billing.view');
     const today = isoDate(now);
     const [settings, offerings, pricing, bounds, identities, subjects, families] =
       await Promise.all([

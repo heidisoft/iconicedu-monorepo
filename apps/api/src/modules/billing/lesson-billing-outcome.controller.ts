@@ -123,7 +123,7 @@ export class LessonBillingOutcomeController {
     @Param('orgId', ParseUUIDPipe) orgId: string,
     @Query() query: LessonOutcomeSweepQuery,
   ) {
-    await requireBillingStaff(req.user.id, orgId);
+    await requireBillingStaff(req.user.id, orgId, 'billing.close');
     const after = query.after ? new Date(query.after) : null;
     if (after && !Number.isFinite(after.getTime())) {
       throw new BadRequestException('Invalid sweep cursor');
@@ -171,7 +171,7 @@ export class LessonBillingOutcomeController {
     @Param('orgId', ParseUUIDPipe) orgId: string,
     @Query() query: LessonOutcomeQuery,
   ) {
-    await requireBillingStaff(req.user.id, orgId);
+    await requireBillingStaff(req.user.id, orgId, 'billing.view');
     const occurrenceKey = new Date(query.occurrenceKey);
     if (!Number.isFinite(occurrenceKey.getTime())) {
       throw new BadRequestException('Invalid occurrence timestamp');

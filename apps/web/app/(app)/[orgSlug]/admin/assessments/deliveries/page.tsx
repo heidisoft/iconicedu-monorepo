@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { getAdminActions } from '@iconicedu/web/lib/admin/org-access.server';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getDashboardAccountContext } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
@@ -40,6 +41,7 @@ export default async function DeliveriesPage({
   const { supabase } = await getDashboardAccountContext(orgSlug);
   const org = await buildOrgBySlug(supabase, orgSlug);
   if (!org) notFound();
+  const actions = (await getAdminActions(org.id)).assessments;
 
   const api = createAssessmentApiClient(supabase);
   const { deliveries, total } = await api
@@ -59,11 +61,13 @@ export default async function DeliveriesPage({
         title="Deliveries"
         description="Assign tests to classes or create public links for anonymous participants."
         actions={
-          <Button asChild size="sm">
-            <Link href={`/${orgSlug}/admin/assessments/deliveries/new`}>
-              <Plus className="mr-1.5 h-3.5 w-3.5" /> New Delivery
-            </Link>
-          </Button>
+          actions.assign ? (
+            <Button asChild size="sm">
+              <Link href={`/${orgSlug}/admin/assessments/deliveries/new`}>
+                <Plus className="mr-1.5 h-3.5 w-3.5" /> New Delivery
+              </Link>
+            </Button>
+          ) : undefined
         }
       />
 
@@ -110,7 +114,7 @@ export default async function DeliveriesPage({
               </>
             )}
           </div>
-          {!hasActiveFilters && (
+          {!hasActiveFilters && actions.assign && (
             <Button asChild size="sm">
               <Link href={`/${orgSlug}/admin/assessments/deliveries/new`}>
                 <Plus className="mr-1.5 h-3.5 w-3.5" /> New Delivery

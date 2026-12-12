@@ -87,7 +87,7 @@ export class BillingSettingsService {
     orgId: string,
     input: BillingSettingsSubmission,
   ) {
-    const actorId = await requireBillingStaff(authUserId, orgId);
+    const actorId = await requireBillingStaff(authUserId, orgId, 'billing.settings');
     const effectiveFrom = requireEffectiveDate(input.effectiveFrom);
     if (!isValidTimezone(input.billingTimezone))
       throw new BadRequestException('Invalid billing timezone');
@@ -163,7 +163,7 @@ export class BillingSettingsService {
     orgId: string,
     input: ClassOfferingSubmission,
   ) {
-    const actorId = await requireBillingStaff(authUserId, orgId);
+    const actorId = await requireBillingStaff(authUserId, orgId, 'billing.settings');
     const effectiveFrom = requireEffectiveDate(input.effectiveFrom);
     const allowed = [...new Set(input.allowedFirstPurchases)];
     if (!allowed.includes(input.defaultFirstPurchase)) {

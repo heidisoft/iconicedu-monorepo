@@ -1,4 +1,6 @@
 import type { Metadata } from 'next';
+import { getAdminActions } from '@iconicedu/web/lib/admin/org-access.server';
+import { PermissionFieldset } from '@iconicedu/web/components/admin/permission-fieldset';
 import { notFound } from 'next/navigation';
 import { getDashboardAccountContext } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
@@ -23,6 +25,7 @@ export default async function EditItemPage({
   const { supabase } = await getDashboardAccountContext(orgSlug);
   const org = await buildOrgBySlug(supabase, orgSlug);
   if (!org) notFound();
+  const actions = (await getAdminActions(org.id)).assessments;
 
   const api = createAssessmentApiClient(supabase);
   const item = await api.getItem(itemId, org.id).catch(() => null);
@@ -47,7 +50,12 @@ export default async function EditItemPage({
           .join(' · ')}
       />
 
-      <ItemEditor orgId={org.id} orgSlug={orgSlug} item={item} />
+      <PermissionFieldset
+        allowed={actions.author}
+        reason="Your role can view questions but not change them."
+      >
+        <ItemEditor orgId={org.id} orgSlug={orgSlug} item={item} />
+      </PermissionFieldset>
     </AdminPageShell>
   );
 }

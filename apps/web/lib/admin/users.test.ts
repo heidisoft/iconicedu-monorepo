@@ -176,6 +176,7 @@ describe('getAdminUserRows', () => {
 
     expect(requireAdminOrgContextMock).toHaveBeenCalledWith('org-1', {
       allowStaff: true,
+      permission: 'users.view',
     });
     expect(getAccountsByOrgIdMock).toHaveBeenCalledWith(supabase, 'org-1');
     expect(getProfileSummariesByAccountIdsMock).toHaveBeenCalledWith(supabase, 'org-1', [
