@@ -39,6 +39,8 @@ export const ORG_PERMISSION_KEYS = [
   'settings.messaging',
   'settings.activity',
   'settings.tools',
+  'messages.view',
+  'messages.post',
   'messages.moderate',
   'audit.view',
   'roles.manage',
@@ -157,9 +159,18 @@ export const ORG_PERMISSION_DETAILS: Record<
     label: 'Tools',
     description: 'Run maintenance tools and background functions.',
   },
+  'messages.view': {
+    label: 'View all conversations',
+    description: 'Read any channel or direct message without joining it. Read only.',
+  },
+  'messages.post': {
+    label: 'Post without joining',
+    description: 'Post in classroom channels without being a member.',
+  },
   'messages.moderate': {
     label: 'Moderate messages',
-    description: 'Delete other people’s messages.',
+    description:
+      'Delete other people’s messages and reactions, and pin messages in any channel.',
   },
   'audit.view': {
     label: 'Audit log',
@@ -254,7 +265,12 @@ export const ORG_PERMISSION_AREAS = [
       'settings.tools',
     ],
   },
-  { id: 'messages', label: 'Messages', permissions: ['messages.moderate'] },
+  {
+    // Each stands alone: moderating needs no view of every conversation.
+    id: 'messages',
+    label: 'Messages',
+    permissions: ['messages.view', 'messages.post', 'messages.moderate'],
+  },
   { id: 'audit', label: 'Audit log', permissions: ['audit.view'] },
   { id: 'roles', label: 'Roles & permissions', permissions: ['roles.manage'] },
   {
@@ -311,6 +327,18 @@ export const LEGACY_PERMISSION_ALIASES: Record<string, readonly OrgPermissionKey
   // `billing.manage` is deliberately absent: no role could ever hold it, so a stored
   // copy is dropped rather than read as full billing access.
 };
+
+/**
+ * Permissions the database also checks, in `public.has_org_permission`, because
+ * reads and live updates are filtered by row-level security rather than by apps/api.
+ * Their built-in defaults are copied into `public.builtin_role_default_permissions`;
+ * change both together (a test compares them).
+ */
+export const DATABASE_CHECKED_PERMISSION_KEYS = [
+  'messages.view',
+  'messages.post',
+  'messages.moderate',
+] as const satisfies readonly OrgPermissionKey[];
 
 /** Billing permissions: only owners may add them to a role or take them away. */
 export const BILLING_PERMISSION_KEYS = areaPermissions('billing');
@@ -378,12 +406,17 @@ const NON_BILLING = ORG_PERMISSION_KEYS.filter((key) => !isBillingPermissionKey(
 /** Built-in permission sets. */
 export const BUILTIN_ROLE_PERMISSIONS: Record<RoleKey, readonly OrgPermissionKey[]> = {
   owner: ORG_PERMISSION_KEYS,
-  admin: NON_BILLING,
+  // Admins never read conversations they weren't in before this was a permission, so
+  // the default keeps it that way; an organization can tick it for its Admin role.
+  admin: NON_BILLING.filter((key) => key !== 'messages.view'),
   staff: [
     ...areaPermissions('users'),
     ...areaPermissions('classrooms'),
     ...areaPermissions('channels'),
-    // Staff could already delete anyone's message before moderation was a permission.
+    // Staff could already read every conversation, post in classroom channels and
+    // delete anyone's message before these were permissions.
+    'messages.view',
+    'messages.post',
     'messages.moderate',
   ],
   educator: [],

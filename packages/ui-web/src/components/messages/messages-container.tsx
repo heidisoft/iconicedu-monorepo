@@ -108,6 +108,11 @@ export interface MessagesContainerProps {
   showAiRefine?: boolean;
   showAiSuggestedReplies?: boolean;
   enableMessagePinning?: boolean;
+  /**
+   * The caller's role has `messages.moderate`: they may delete and pin other people's
+   * messages. Left out, staff profiles get these controls, as before roles decided it.
+   */
+  canModerateMessages?: boolean;
   enableMessageSearch?: boolean;
   enableScheduledSend?: boolean;
   enableMessageMarkUnread?: boolean;
@@ -421,6 +426,7 @@ export function MessagesContainer({
   showAiRefine = false,
   showAiSuggestedReplies = false,
   enableMessagePinning = false,
+  canModerateMessages,
   enableScheduledSend = false,
   enableMessageReplyReference = false,
   enableThreadReplyFocus = false,
@@ -2193,6 +2199,8 @@ export function MessagesContainer({
     };
   }, [activeTab, channel.ids.id, loadedSessionCompletions, runWithNetworkActivity]);
 
+  const mayModerate = canModerateMessages ?? currentUserProfile?.kind === 'staff';
+
   const messageListProps = useMemo(() => {
     const emptyStateCopy = buildChannelEmptyStateCopy({
       channel,
@@ -2230,10 +2238,10 @@ export function MessagesContainer({
       getMessageActionState,
       currentUserId,
       currentUserProfile: resolvedCurrentUserProfile,
-      currentUserCanDeleteAnyMessages: currentUserProfile?.kind === 'staff',
+      currentUserCanDeleteAnyMessages: mayModerate,
+      // Tutors may pin in channels they belong to; the API checks the membership.
       currentUserCanPinMessages:
-        enableMessagePinning &&
-        (currentUserProfile?.kind === 'staff' || currentUserProfile?.kind === 'educator'),
+        enableMessagePinning && (mayModerate || currentUserProfile?.kind === 'educator'),
       pinnedMessageIds,
       pinningMessageIds: new Set(Object.keys(pinningMessageIds)),
       onTogglePinned: handleTogglePinned,
@@ -2270,6 +2278,7 @@ export function MessagesContainer({
     getMessageActionState,
     currentUserId,
     currentUserProfile?.kind,
+    mayModerate,
     resolvedCurrentUserProfile,
     readOnly,
     handleSendThreadReply,

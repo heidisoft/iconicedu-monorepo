@@ -2918,69 +2918,69 @@ describe('toggleMessageReactionAction', () => {
 });
 
 describe('deleteMessageAction', () => {
-  it('soft deletes using service client after ownership checks', async () => {
+  function deleteFixtures() {
     const supabase = {
       auth: { getUser: vi.fn(async () => ({ data: { user: { id: 'auth-user' } } })) },
-      from: vi.fn(),
+      from: vi.fn(() => ({})),
     };
+    const updateMessage = vi.fn();
+    const activityEventSelectChain: any = {};
+    activityEventSelectChain.eq = vi.fn(() => activityEventSelectChain);
+    activityEventSelectChain.contains = vi.fn(() => activityEventSelectChain);
+    activityEventSelectChain.is = vi.fn(() => activityEventSelectChain);
+    activityEventSelectChain.returns = vi.fn(async () => ({ data: [], error: null }));
     const serviceSupabase = {
-      from: vi.fn(),
+      from: vi.fn((table: string) => {
+        if (table === 'messages') return { update: updateMessage };
+        if (table === 'activity_events')
+          return { select: () => activityEventSelectChain };
+        return {};
+      }),
     };
+    return { supabase, serviceSupabase, updateMessage, activityEventSelectChain };
+  }
+
+  async function useFixtures(fixtures: ReturnType<typeof deleteFixtures>) {
     const { createSupabaseServerClient } =
       await import('@iconicedu/web/lib/supabase/server');
     const { createSupabaseServiceClient } =
       await import('@iconicedu/web/lib/supabase/service');
     (
       createSupabaseServerClient as unknown as { mockReturnValue: (value: any) => void }
-    ).mockReturnValue(supabase);
+    ).mockReturnValue(fixtures.supabase);
     (
       createSupabaseServiceClient as unknown as { mockReturnValue: (value: any) => void }
-    ).mockReturnValue(serviceSupabase);
+    ).mockReturnValue(fixtures.serviceSupabase);
+  }
 
-    const selectChain: any = {};
-    selectChain.eq = vi.fn(() => selectChain);
-    selectChain.maybeSingle = vi.fn(async () => ({
-      data: { id: 'message-1', org_id: 'org-1', sender_profile_id: 'profile-1' },
-    }));
-
-    const deleteUpdateChain: any = {};
-    deleteUpdateChain.eq = vi.fn(() => deleteUpdateChain);
-    deleteUpdateChain.is = vi.fn(async () => ({ error: null }));
-    const updateMessage = vi.fn(() => deleteUpdateChain);
-    const activityEventSelectChain: any = {};
-    activityEventSelectChain.eq = vi.fn(() => activityEventSelectChain);
-    activityEventSelectChain.contains = vi.fn(() => activityEventSelectChain);
-    activityEventSelectChain.is = vi.fn(() => activityEventSelectChain);
-    activityEventSelectChain.returns = vi.fn(async () => ({ data: [], error: null }));
-
-    supabase.from.mockImplementation((table: string) => {
-      if (table === 'messages') {
-        return { select: () => selectChain };
-      }
-      return {};
-    });
-    serviceSupabase.from.mockImplementation((table: string) => {
-      if (table === 'messages') {
-        return { update: updateMessage };
-      }
-      if (table === 'activity_events') {
-        return { select: () => activityEventSelectChain };
-      }
-      return {};
-    });
+  it('asks the API to delete the message, as the acting profile', async () => {
+    const fixtures = deleteFixtures();
+    await useFixtures(fixtures);
+    apiDelete.mockResolvedValueOnce({ success: true });
 
     await deleteMessageAction({ orgId: 'org-1', messageId: 'message-1' });
 
-    expect(updateMessage).toHaveBeenCalledWith(
-      expect.objectContaining({
-        deleted_at: expect.any(String),
-        deleted_by: 'profile-1',
-      }),
+    // apps/api decides between the sender and `messages.moderate`, and audits it.
+    expect(apiDelete).toHaveBeenCalledWith('/messages/message-1', {
+      orgId: 'org-1',
+      profileId: 'profile-1',
+    });
+    expect(fixtures.updateMessage).not.toHaveBeenCalled();
+    expect(fixtures.activityEventSelectChain.contains).toHaveBeenCalledWith(
+      'object_ref',
+      { kind: 'message', id: 'message-1' },
     );
-    expect(deleteUpdateChain.eq).toHaveBeenCalledWith('id', 'message-1');
-    expect(deleteUpdateChain.eq).toHaveBeenCalledWith('org_id', 'org-1');
-    expect(deleteUpdateChain.eq).toHaveBeenCalledWith('sender_profile_id', 'profile-1');
-    expect(deleteUpdateChain.is).toHaveBeenCalledWith('deleted_at', null);
+  });
+
+  it('leaves the activity feed alone when the API refuses', async () => {
+    const fixtures = deleteFixtures();
+    await useFixtures(fixtures);
+    apiDelete.mockRejectedValueOnce(new Error('Moderate messages permission required'));
+
+    await expect(
+      deleteMessageAction({ orgId: 'org-1', messageId: 'message-1' }),
+    ).rejects.toThrow('Moderate messages permission required');
+    expect(fixtures.serviceSupabase.from).not.toHaveBeenCalledWith('activity_events');
   });
 
   it('recalls related activity events/items and updates affected groups', async () => {
@@ -3070,122 +3070,6 @@ describe('deleteMessageAction', () => {
 
     expect(updateActivityEvents).toHaveBeenCalled();
     expect(updateFeedItems).toHaveBeenCalled();
-  });
-
-  it('rejects deleting another user message when actor is not staff', async () => {
-    const supabase = {
-      auth: { getUser: vi.fn(async () => ({ data: { user: { id: 'auth-user' } } })) },
-      from: vi.fn(),
-    };
-    const serviceSupabase = { from: vi.fn() };
-    const { createSupabaseServerClient } =
-      await import('@iconicedu/web/lib/supabase/server');
-    const { createSupabaseServiceClient } =
-      await import('@iconicedu/web/lib/supabase/service');
-    (
-      createSupabaseServerClient as unknown as { mockReturnValue: (value: any) => void }
-    ).mockReturnValue(supabase);
-    (
-      createSupabaseServiceClient as unknown as { mockReturnValue: (value: any) => void }
-    ).mockReturnValue(serviceSupabase);
-
-    const messageSelectChain: any = {};
-    messageSelectChain.eq = vi.fn(() => messageSelectChain);
-    messageSelectChain.maybeSingle = vi.fn(async () => ({
-      data: { id: 'message-1', org_id: 'org-1', sender_profile_id: 'profile-2' },
-    }));
-
-    supabase.from.mockImplementation((table: string) => {
-      if (table === 'messages') {
-        return { select: () => messageSelectChain };
-      }
-      return {};
-    });
-
-    await expect(
-      deleteMessageAction({ orgId: 'org-1', messageId: 'message-1' }),
-    ).rejects.toThrow('Unauthorized: You can only delete your own messages');
-  });
-
-  it('allows staff to delete any org message', async () => {
-    const supabase = {
-      auth: { getUser: vi.fn(async () => ({ data: { user: { id: 'auth-user' } } })) },
-      from: vi.fn(),
-    };
-    const serviceSupabase = { from: vi.fn() };
-    const { createSupabaseServerClient } =
-      await import('@iconicedu/web/lib/supabase/server');
-    const { createSupabaseServiceClient } =
-      await import('@iconicedu/web/lib/supabase/service');
-    const { getProfileByAccountId } =
-      await import('@iconicedu/web/lib/profile/queries/profiles.query');
-    (
-      createSupabaseServerClient as unknown as { mockReturnValue: (value: any) => void }
-    ).mockReturnValue(supabase);
-    (
-      createSupabaseServiceClient as unknown as { mockReturnValue: (value: any) => void }
-    ).mockReturnValue(serviceSupabase);
-    (
-      getProfileByAccountId as unknown as { mockResolvedValueOnce: (value: any) => void }
-    ).mockResolvedValueOnce({ data: { id: 'profile-1', kind: 'staff' } });
-
-    const messageSelectChain: any = {};
-    messageSelectChain.eq = vi.fn(() => messageSelectChain);
-    messageSelectChain.maybeSingle = vi.fn(async () => ({
-      data: { id: 'message-1', org_id: 'org-1', sender_profile_id: 'profile-2' },
-    }));
-
-    const staffRoleChain: any = {};
-    staffRoleChain.eq = vi.fn(() => staffRoleChain);
-    staffRoleChain.is = vi.fn(() => staffRoleChain);
-    staffRoleChain.limit = vi.fn(() => staffRoleChain);
-    staffRoleChain.maybeSingle = vi.fn(async () => ({ data: { id: 'role-1' } }));
-
-    const deleteUpdateChain: any = {};
-    deleteUpdateChain.eq = vi.fn(() => deleteUpdateChain);
-    deleteUpdateChain.is = vi.fn(async () => ({ error: null }));
-    const updateMessage = vi.fn(() => deleteUpdateChain);
-
-    const activityEventSelectChain: any = {};
-    activityEventSelectChain.eq = vi.fn(() => activityEventSelectChain);
-    activityEventSelectChain.contains = vi.fn(() => activityEventSelectChain);
-    activityEventSelectChain.is = vi.fn(() => activityEventSelectChain);
-    activityEventSelectChain.returns = vi.fn(async () => ({ data: [], error: null }));
-
-    supabase.from.mockImplementation((table: string) => {
-      if (table === 'messages') {
-        return { select: () => messageSelectChain };
-      }
-      if (table === 'user_roles') {
-        return { select: () => staffRoleChain };
-      }
-      return {};
-    });
-
-    serviceSupabase.from.mockImplementation((table: string) => {
-      if (table === 'messages') {
-        return { update: updateMessage };
-      }
-      if (table === 'activity_events') {
-        return { select: () => activityEventSelectChain };
-      }
-      return {};
-    });
-
-    await deleteMessageAction({ orgId: 'org-1', messageId: 'message-1' });
-
-    expect(updateMessage).toHaveBeenCalledWith(
-      expect.objectContaining({
-        deleted_at: expect.any(String),
-        deleted_by: 'profile-1',
-      }),
-    );
-    expect(deleteUpdateChain.eq).toHaveBeenCalledWith('id', 'message-1');
-    expect(deleteUpdateChain.eq).toHaveBeenCalledWith('org_id', 'org-1');
-    expect(deleteUpdateChain.eq).not.toHaveBeenCalledWith(
-      'sender_profile_id',
-      'profile-1',
-    );
   });
 });
 

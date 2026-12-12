@@ -153,6 +153,7 @@ type MessagesShellClientProps = {
   showAiRefine?: boolean;
   showAiSuggestedReplies?: boolean;
   enableMessagePinning?: boolean;
+  canModerateMessages?: boolean;
   enableMessageSearch?: boolean;
   enableScheduledSend?: boolean;
   enableMessageMarkUnread?: boolean;
@@ -205,6 +206,7 @@ export function MessagesShellClient({
   showAiRefine = false,
   showAiSuggestedReplies = false,
   enableMessagePinning = false,
+  canModerateMessages,
   enableMessageSearch = false,
   enableScheduledSend = false,
   enableMessageMarkUnread = false,
@@ -596,6 +598,7 @@ export function MessagesShellClient({
         showAiRefine={showAiRefine}
         showAiSuggestedReplies={showAiSuggestedReplies}
         enableMessagePinning={enableMessagePinning}
+        canModerateMessages={canModerateMessages}
         enableMessageSearch={enableMessageSearch}
         enableScheduledSend={enableScheduledSend}
         enableMessageMarkUnread={enableMessageMarkUnread}

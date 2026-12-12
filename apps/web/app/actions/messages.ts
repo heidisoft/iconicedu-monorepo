@@ -1802,53 +1802,19 @@ export async function deleteMessageAction(input: {
     orgId: input.orgId,
   });
 
-  const messageResponse = await supabase
-    .from('messages')
-    .select('id, org_id, sender_profile_id')
-    .eq('id', input.messageId)
-    .maybeSingle<{ id: string; org_id: string; sender_profile_id: string }>();
-
-  if (!messageResponse.data || messageResponse.data.org_id !== input.orgId) {
-    throw new Error('Message not found');
-  }
-
-  const isStaffActor = await isStaffActorInOrg(supabase, {
-    orgId: input.orgId,
-    accountId: actor.account.id,
-    profileKind: actor.profile.kind,
-  });
-
-  if (!isStaffActor && messageResponse.data.sender_profile_id !== actor.profile.id) {
-    throw new Error('Unauthorized: You can only delete your own messages');
-  }
-
-  const now = new Date().toISOString();
-
-  const deleteQuery = serviceSupabase
-    .from('messages')
-    .update({
-      deleted_at: now,
-      deleted_by: actor.profile.id,
-    })
-    .eq('id', input.messageId)
-    .eq('org_id', input.orgId);
-
-  if (!isStaffActor) {
-    deleteQuery.eq('sender_profile_id', actor.profile.id);
-  }
-
-  const deleteResult = await deleteQuery.is('deleted_at', null);
-
-  if (deleteResult.error) {
-    throw new Error(deleteResult.error.message);
-  }
+  // apps/api decides who may delete: the sender, or someone whose role has
+  // `messages.moderate`, and it records moderated deletions in the audit log.
+  await createApiClient(supabase).delete(
+    `/messages/${encodeURIComponent(input.messageId)}`,
+    { orgId: input.orgId, profileId: actor.profile.id },
+  );
 
   await recallMessageActivities({
     serviceSupabase,
     orgId: input.orgId,
     messageId: input.messageId,
     actorProfileId: actor.profile.id,
-    now,
+    now: new Date().toISOString(),
   });
 }
 

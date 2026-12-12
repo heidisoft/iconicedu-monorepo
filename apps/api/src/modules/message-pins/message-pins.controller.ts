@@ -41,7 +41,6 @@ export class MessagePinsController {
       profileId: string;
     },
   ) {
-    const accessToken = extractBearerToken(req.headers.authorization);
-    return this.messagePinsService.togglePin(accessToken, body);
+    return this.messagePinsService.togglePin(req.user.id, body);
   }
 }

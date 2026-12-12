@@ -33,6 +33,7 @@ import {
   enableChannelCommunications,
 } from '@iconicedu/web/flags';
 import { resolveThreadReplyFocusParams } from '@iconicedu/web/lib/messages/thread-reply-focus';
+import { getOrgAccess } from '@iconicedu/web/lib/admin/org-access.server';
 
 const INITIAL_MESSAGES_PAGE_SIZE = 40;
 
@@ -64,6 +65,7 @@ export default async function Page({
   if (!channel) {
     notFound();
   }
+  const orgAccessRequest = getOrgAccess(account.org_id);
   const identify = { profileId: profileResponse.data?.id ?? null };
   const [
     showCreateMessageTypeButton,
@@ -102,6 +104,7 @@ export default async function Page({
     await searchParams,
     threadReplyFocusEnabled,
   );
+  const orgAccess = await orgAccessRequest;
   return (
     <div className="flex h-[calc(100vh-1.0rem)] flex-col">
       <DashboardHeader />
@@ -115,6 +118,7 @@ export default async function Page({
         showAiRefine={showAiRefine}
         showAiSuggestedReplies={showAiSuggestedReplies}
         enableMessagePinning={showMessagePinning}
+        canModerateMessages={orgAccess?.permissions.includes('messages.moderate')}
         enableMessageSearch={showMessageSearch}
         enableScheduledSend={showScheduledSend}
         enableMessageMarkUnread={markUnreadEnabled}
