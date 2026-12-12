@@ -42,8 +42,17 @@ asks is how people join and what they may do, which is policy rather than a role
 2. **New permissions.**
    - `settings.signup` changes the sign-up rules.
    - `settings.messaging` (existing) changes the messaging rules.
-   - `messages.moderate` lets someone delete other people's messages. Built-in Staff have it
-     by default, because staff could already do this before it was a permission.
+   - `messages.moderate` lets someone delete other people's messages and pin messages in
+     any channel. ADR-015 adds reading and posting without joining, and has the
+     database check them. Built-in Staff have it by default, because staff could already do both
+     before it was a permission.
+   - Tutors keep pinning without a permission, but only in channels they belong to.
+     `MessagePinsService` checks both rules. The old `message_pins` write policy let any
+     owner, admin, staff member or tutor pin anywhere with their own token, so it was
+     dropped; pins are written only through apps/api.
+   - The web shows the delete and pin controls from the caller's permissions. When it
+     can't load them, it falls back to the old staff-profile check, and the API still
+     refuses the action.
    - `audit.view` lets someone read the organization audit log.
 3. **Organization audit log.** `org_audit_events` is append-only: the service role may only
    select and insert, and RLS has no policies, so no user can read it directly.

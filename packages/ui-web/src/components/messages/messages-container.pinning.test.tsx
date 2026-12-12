@@ -211,6 +211,46 @@ describe('MessagesContainer pinning', () => {
     expect(latestMessageListProps.current?.currentUserCanPinMessages).toBe(false);
   });
 
+  it('follows the Moderate messages permission when the page passes it', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, json: async () => ({ success: true, data: [] }) })),
+    );
+
+    const { unmount } = render(
+      <MessagesContainer
+        channel={channel}
+        currentUserId="profile-1"
+        currentUserProfile={makeParticipant('profile-1', 'staff')}
+        enableMessagePinning
+        canModerateMessages={false}
+      />,
+    );
+    await waitFor(() => {
+      expect(latestMessageListProps.current).not.toBeNull();
+    });
+    // A staff profile whose role lacks the permission gets neither control.
+    expect(latestMessageListProps.current?.currentUserCanPinMessages).toBe(false);
+    expect(latestMessageListProps.current?.currentUserCanDeleteAnyMessages).toBe(false);
+    unmount();
+
+    latestMessageListProps.current = null;
+    render(
+      <MessagesContainer
+        channel={channel}
+        currentUserId="profile-3"
+        currentUserProfile={makeParticipant('profile-3', 'guardian')}
+        enableMessagePinning
+        canModerateMessages
+      />,
+    );
+    await waitFor(() => {
+      expect(latestMessageListProps.current).not.toBeNull();
+    });
+    expect(latestMessageListProps.current?.currentUserCanPinMessages).toBe(true);
+    expect(latestMessageListProps.current?.currentUserCanDeleteAnyMessages).toBe(true);
+  });
+
   it('optimistically pins, then rolls back and surfaces the error when the API rejects (e.g. the 25-pin cap)', async () => {
     // The channel already has one other pinned message ("message-2"), so the
     // initial-load fetch resolving gives a signal distinct from the Set's

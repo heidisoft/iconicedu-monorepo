@@ -62,6 +62,8 @@ describe('loadOrgAccess', () => {
       'channels.create',
       'channels.update',
       'channels.archive',
+      'messages.view',
+      'messages.post',
       'messages.moderate',
     ]);
     expect((await loadOrgAccess('auth-owner', ORG)).permissions).toEqual(

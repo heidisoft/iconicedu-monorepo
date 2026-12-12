@@ -120,8 +120,17 @@ describe('resolveOrgPermissions', () => {
       'channels.create',
       'channels.update',
       'channels.archive',
+      'messages.view',
+      'messages.post',
       'messages.moderate',
     ]);
+  });
+
+  it('keeps reading every conversation off the default Admin set', () => {
+    const admin = resolveOrgPermissions({ roles: ['admin'] });
+    expect(admin).not.toContain('messages.view');
+    expect(admin).toEqual(expect.arrayContaining(['messages.post', 'messages.moderate']));
+    expect(resolveOrgPermissions({ roles: ['owner'] })).toContain('messages.view');
   });
 
   it('uses a custom role instead of the organization’s Staff set', () => {
