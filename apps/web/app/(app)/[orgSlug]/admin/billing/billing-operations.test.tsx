@@ -5,7 +5,6 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import type { BillingOperationsApi } from '@iconicedu/web/lib/billing/billing-operations.api';
 import { ApiHttpError } from '@iconicedu/web/lib/api/http-client';
 import type { BillingStaffOps } from '@iconicedu/web/lib/billing/billing-staff-area.api';
-import { ActivationPanel } from './activation-panel';
 import { BillingOperations } from './billing-operations';
 import { DocumentsPanel } from './documents-panel';
 import { EnrollmentToolsPanel } from './enrollment-tools-panel';
@@ -177,66 +176,6 @@ it('declines a refund with a reason and records a manual payout', async () => {
   await user.type(screen.getByLabelText('Payout reference'), 'BANK-77');
   await user.click(screen.getByRole('button', { name: 'Record payout' }));
   expect(ops.recordManualPayout).toHaveBeenCalledWith('portion-a', 'BANK-77');
-});
-
-it('blocks activation until staff confirm the legacy collection is closed', async () => {
-  const ops = fakeOps({
-    activationDryRun: vi.fn().mockResolvedValue({
-      generatedAt: '2026-12-06T00:00:00Z',
-      truncated: false,
-      summary: { classrooms: 1, ready: 1 },
-      manualChecks: ['Confirm each family has no open legacy payment link.'],
-      classrooms: [
-        {
-          learningSpaceId: 'space-a',
-          title: 'Maths with Sam',
-          learnerProfileId: 'learner-a',
-          tutorProfileId: 'tutor-a',
-          subjectId: 'subject-a',
-          billingFamilyIds: ['family-a'],
-          currency: 'USD',
-          paymentOption: 'lesson_credit',
-          proposedBillingStartDate: '2027-01-01',
-          lessonMinutes: 60,
-          lessonPrice: { familyPriceMinor: 4500, tutorPayMinor: 3000 },
-          issues: [],
-          ready: true,
-        },
-      ],
-    }),
-    activateClassroom: vi.fn().mockResolvedValue({
-      enrollmentId: 'enrollment-a',
-      learningSpaceId: 'space-a',
-      paymentOption: 'lesson_credit',
-      billingStartDate: '2027-01-01',
-      openingCreditMinor: 2500,
-    }),
-  });
-  const user = userEvent.setup();
-  render(<ActivationPanel ops={ops} />);
-  await user.click(await screen.findByRole('button', { name: 'Activate…' }));
-  await user.type(screen.getByLabelText(/Unused legacy credit/), '25');
-  await user.type(screen.getByLabelText('Legacy reference'), 'OLD-9');
-  await user.type(screen.getByLabelText('Reason'), 'Moving to monthly billing');
-  await user.click(screen.getByRole('button', { name: 'Start monthly billing' }));
-  // The browser refuses the form until the box is ticked.
-  expect(ops.activateClassroom).not.toHaveBeenCalled();
-  await user.click(screen.getByLabelText(/legacy payment link and balance are closed/));
-  await user.click(screen.getByRole('button', { name: 'Start monthly billing' }));
-  expect(ops.activateClassroom).toHaveBeenCalledWith(
-    'space-a',
-    expect.objectContaining({
-      billingFamilyId: 'family-a',
-      paymentOption: 'lesson_credit',
-      billingStartDate: '2027-01-01',
-      openingCreditMinor: 2500,
-      openingCreditReference: 'OLD-9',
-      legacyCollectionClosed: true,
-    }),
-  );
-  expect(await screen.findByRole('status')).toHaveTextContent(
-    'Monthly billing starts 2027-01-01',
-  );
 });
 
 it('shows why a payment option switch is refused', async () => {

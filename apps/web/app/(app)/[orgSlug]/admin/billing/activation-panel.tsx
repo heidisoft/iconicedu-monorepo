@@ -1,6 +1,18 @@
 'use client';
 
-import { ADMIN_LIST_CLASS } from '@iconicedu/web/components/admin/admin-table';
+import { cn } from '@iconicedu/ui-web/lib/utils';
+import {
+  ADMIN_TABLE_CLASS,
+  ADMIN_TABLE_HEADER_CLASS,
+  ADMIN_TABLE_HEAD_CLASS,
+  ADMIN_TABLE_ROW_CLASS,
+} from '@iconicedu/web/components/admin/admin-table';
+import {
+  AdminEmptyState,
+  AdminTableCard,
+} from '@iconicedu/web/components/admin/admin-table-card';
+import { AdminTableRowsSkeleton } from '@iconicedu/web/components/admin/admin-skeletons';
+import { AdminEditorPanel } from '@iconicedu/web/components/admin/admin-editor-tabs';
 
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
 import type {
@@ -8,7 +20,23 @@ import type {
   ClassroomActivationPreviewVM,
   TutoringPaymentOption,
 } from '@iconicedu/shared-types';
-import { Badge, Button, Input } from '@iconicedu/ui-web';
+import {
+  Badge,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  Input,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@iconicedu/ui-web';
+import { RefreshCw } from 'lucide-react';
 import {
   AdminField,
   AdminFieldGroup,
@@ -87,7 +115,7 @@ function ActivateForm({
   }
 
   return (
-    <form className="space-y-4" onSubmit={submit}>
+    <form className="space-y-4" onSubmit={submit} aria-label="Start monthly billing">
       <AdminFieldGroup columns={2}>
         <AdminField id={`${id}-family`} label="Billing family" required>
           <AdminNativeSelect
@@ -187,19 +215,33 @@ function ActivateForm({
   );
 }
 
+const COLUMNS = 5;
+
+/** Family price and tutor pay for one lesson, or a dash when no price is set. */
+function Price({ minor, currency }: { minor?: number; currency: string | null }) {
+  return minor !== undefined && currency ? (
+    <span className="tabular-nums">{formatMinor(minor, currency)}</span>
+  ) : (
+    <span className="text-muted-foreground">—</span>
+  );
+}
+
 /** TASK-041: move existing classrooms onto monthly billing, with a dry run first. */
 export function ActivationPanel({ ops }: { ops: BillingOperationsApi }) {
   const [dryRun, setDryRun] = useState<ClassroomActivationDryRunVM>();
-  const [activating, setActivating] = useState<string>();
+  const [loading, setLoading] = useState(true);
+  const [activating, setActivating] = useState<ClassroomActivationPreviewVM>();
   const { busy, error, notice, run } = useStaffAction();
   const lookups = useBillingLookups(ops);
 
   const load = useCallback(async () => {
+    setLoading(true);
     const result = await run(() => ops.activationDryRun(), {
       fallback: 'Could not load classrooms awaiting activation.',
       keepMessages: true,
     });
     if (result) setDryRun(result);
+    setLoading(false);
   }, [ops, run]);
 
   useEffect(() => {
@@ -220,68 +262,156 @@ export function ActivationPanel({ ops }: { ops: BillingOperationsApi }) {
     }
   }
 
+  const classrooms = dryRun?.classrooms ?? [];
+  const firstLoad = loading && !dryRun;
+
   return (
-    <section aria-labelledby="activation-heading" className="space-y-4">
-      <h2 id="activation-heading" className="text-base font-semibold tracking-tight">
-        Classroom activation
-      </h2>
-      {dryRun && (
-        <p className="text-sm text-muted-foreground">
-          {dryRun.summary.ready} of {dryRun.summary.classrooms} classrooms are ready.{' '}
-          {dryRun.manualChecks.join(' ')}
-          {dryRun.truncated && ' Only the first classrooms are shown.'}
-        </p>
-      )}
-      <ActionStatus error={error} notice={notice} />
-      {dryRun && dryRun.classrooms.length === 0 && (
-        <p>Every classroom is already on monthly billing.</p>
-      )}
-      <ul className={ADMIN_LIST_CLASS}>
-        {dryRun?.classrooms.map((classroom) => (
-          <li key={classroom.learningSpaceId} className="space-y-2 px-5 py-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-medium">{classroom.title}</span>
-              {classroom.lessonPrice && classroom.currency && (
-                <span className="text-sm">
-                  {formatMinor(
-                    classroom.lessonPrice.familyPriceMinor,
-                    classroom.currency,
-                  )}{' '}
-                  a lesson · tutor{' '}
-                  {formatMinor(classroom.lessonPrice.tutorPayMinor, classroom.currency)}
-                </span>
-              )}
-            </div>
-            <div className="flex flex-wrap gap-1">
-              {classroom.issues.map((issue) => (
-                <Badge key={issue} variant="secondary">
-                  {ACTIVATION_ISSUE_LABELS[issue]}
-                </Badge>
-              ))}
-              {classroom.ready && <Badge>Ready</Badge>}
-            </div>
-            {activating === classroom.learningSpaceId ? (
-              <ActivateForm
-                classroom={classroom}
-                lookups={lookups}
-                busy={busy}
-                onActivate={(input) => void activate(classroom.learningSpaceId, input)}
-                onCancel={() => setActivating(undefined)}
-              />
-            ) : (
+    <AdminEditorPanel
+      title="Classroom activation"
+      description={
+        dryRun?.manualChecks.length
+          ? dryRun.manualChecks.join(' ')
+          : 'Move existing classrooms onto monthly billing. Each one is checked first; nothing is charged until billing starts.'
+      }
+    >
+      {!activating && <ActionStatus error={error} notice={notice} />}
+
+      {dryRun && !loading && classrooms.length === 0 ? (
+        <AdminEmptyState
+          title="Every classroom is already on monthly billing"
+          description="Classrooms that still need activating will appear here."
+        />
+      ) : (
+        <AdminTableCard
+          loading={loading && !!dryRun}
+          loadingLabel="Refreshing classrooms"
+          toolbar={
+            <>
+              <p className="text-sm text-muted-foreground">
+                {dryRun
+                  ? `${dryRun.summary.ready} of ${dryRun.summary.classrooms} classrooms are ready.${
+                      dryRun.truncated ? ' Only the first classrooms are shown.' : ''
+                    }`
+                  : 'Checking classrooms…'}
+              </p>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                disabled={!classroom.billingFamilyIds.length}
-                onClick={() => setActivating(classroom.learningSpaceId)}
+                disabled={loading}
+                onClick={() => void load()}
               >
-                Activate…
+                <RefreshCw className="size-4" aria-hidden />
+                Refresh
               </Button>
-            )}
-          </li>
-        ))}
-      </ul>
-    </section>
+            </>
+          }
+        >
+          <Table
+            className={ADMIN_TABLE_CLASS}
+            aria-label="Classrooms awaiting activation"
+          >
+            <TableHeader className={ADMIN_TABLE_HEADER_CLASS}>
+              <TableRow>
+                <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pl-6')}>
+                  Classroom
+                </TableHead>
+                <TableHead className={ADMIN_TABLE_HEAD_CLASS}>
+                  Family price / lesson
+                </TableHead>
+                <TableHead className={ADMIN_TABLE_HEAD_CLASS}>
+                  Tutor pay / lesson
+                </TableHead>
+                <TableHead className={ADMIN_TABLE_HEAD_CLASS}>Status</TableHead>
+                <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pr-6 text-right')}>
+                  <span className="sr-only">Actions</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {firstLoad ? (
+                <AdminTableRowsSkeleton
+                  rows={4}
+                  columns={COLUMNS}
+                  label="Loading classrooms…"
+                />
+              ) : (
+                classrooms.map((classroom) => (
+                  <TableRow
+                    key={classroom.learningSpaceId}
+                    className={ADMIN_TABLE_ROW_CLASS}
+                  >
+                    <TableCell className="py-3 pl-6">
+                      <p className="font-medium">{classroom.title}</p>
+                      {classroom.lessonMinutes && (
+                        <p className="text-xs text-muted-foreground">
+                          {classroom.lessonMinutes}-minute lessons
+                        </p>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <Price
+                        minor={classroom.lessonPrice?.familyPriceMinor}
+                        currency={classroom.currency}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <Price
+                        minor={classroom.lessonPrice?.tutorPayMinor}
+                        currency={classroom.currency}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap gap-1">
+                        {classroom.ready && <Badge>Ready</Badge>}
+                        {classroom.issues.map((issue) => (
+                          <Badge key={issue} variant="secondary">
+                            {ACTIVATION_ISSUE_LABELS[issue]}
+                          </Badge>
+                        ))}
+                      </div>
+                    </TableCell>
+                    <TableCell className="pr-6 text-right">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={!classroom.billingFamilyIds.length}
+                        aria-label={`Activate ${classroom.title}`}
+                        onClick={() => setActivating(classroom)}
+                      >
+                        Activate…
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </AdminTableCard>
+      )}
+
+      {activating && (
+        <Dialog open onOpenChange={(open) => !open && !busy && setActivating(undefined)}>
+          <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+            <DialogHeader>
+              <DialogTitle>Start monthly billing</DialogTitle>
+              <DialogDescription>
+                {activating.title}: choose who pays and how. Any unused legacy credit
+                carries over, and the old payment link must be closed first.
+              </DialogDescription>
+            </DialogHeader>
+            <ActionStatus error={error} notice="" />
+            <ActivateForm
+              classroom={activating}
+              lookups={lookups}
+              busy={busy}
+              onActivate={(input) => void activate(activating.learningSpaceId, input)}
+              onCancel={() => setActivating(undefined)}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
+    </AdminEditorPanel>
   );
 }
