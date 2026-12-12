@@ -9,7 +9,7 @@ import {
 import { queryKeys } from '@/lib/api/query-keys';
 import { useAccount } from '@/hooks/use-account';
 import { useProfile } from '@/hooks/use-profile';
-import { resolveIsOrgAdminView } from '@/hooks/use-completed-sessions';
+import { useOrgPermissions } from '@/hooks/use-org-permissions';
 import {
   adminRowsForTab,
   fromProfileCompletion,
@@ -38,10 +38,11 @@ export function useCompletedSessionsHistory(
   const { data: profile } = useProfile();
   const orgId = typeof account?.org_id === 'string' ? account.org_id : '';
   const profileId = typeof profile?.id === 'string' ? profile.id : '';
-  const isOrgAdminView = resolveIsOrgAdminView(
-    profile?.kind,
-    (account as { primary_role?: unknown } | null)?.primary_role,
-  );
+  // Everyone's sessions need the attendance permission, as the API checks; until
+  // permissions load, neither list is fetched.
+  const permissions = useOrgPermissions();
+  const isOrgAdminView = permissions.can('classrooms.attendance');
+  const ready = permissions.isReady;
 
   const historyQuery = useInfiniteQuery({
     queryKey: queryKeys.sessionCompletionHistory(orgId, profileId, tab, month.monthKey),
@@ -57,7 +58,7 @@ export function useCompletedSessionsHistory(
       }),
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-    enabled: Boolean(orgId && profileId && !isOrgAdminView),
+    enabled: Boolean(ready && orgId && profileId && !isOrgAdminView),
     staleTime: 60_000,
     retry: 1,
   });
@@ -72,7 +73,7 @@ export function useCompletedSessionsHistory(
         completedSince: month.start,
         completedUntil: month.end,
       }),
-    enabled: Boolean(orgId && isOrgAdminView),
+    enabled: Boolean(ready && orgId && isOrgAdminView),
     staleTime: 60_000,
     retry: 1,
   });
@@ -95,7 +96,7 @@ export function useCompletedSessionsHistory(
             completedSince: month.start,
             completedUntil: month.end,
           }),
-    enabled: Boolean(orgId && (isOrgAdminView || profileId)),
+    enabled: Boolean(ready && orgId && (isOrgAdminView || profileId)),
     staleTime: 60_000,
     retry: 1,
   });
@@ -113,7 +114,7 @@ export function useCompletedSessionsHistory(
     rows,
     counts: summaryQuery.data ?? null,
     isOrgAdminView,
-    isPending: listQuery.isPending,
+    isPending: !ready || listQuery.isPending,
     isError: listQuery.isError,
     hasNextPage: !isOrgAdminView && Boolean(historyQuery.hasNextPage),
     isFetchingNextPage: historyQuery.isFetchingNextPage,

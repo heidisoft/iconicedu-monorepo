@@ -1,11 +1,8 @@
-import type { LiveSessionProviderVM, ProfileRow } from '@iconicedu/shared-types';
+import type { LiveSessionProviderVM } from '@iconicedu/shared-types';
 
 import {
   getLiveSessionProvider,
-  hasOrgStaffRole,
   insertParticipantEvent,
-  resolveAuthorizedLiveSessionProfileIds,
-  verifyChannelMembership,
 } from '@iconicedu/live-sessions-core';
 import {
   evaluateLiveSessionAttendance,
@@ -252,88 +249,6 @@ async function upsertProviderParticipantState(input: {
   if (updateResponse.error) {
     throw new Error(updateResponse.error.message);
   }
-}
-
-export async function getLiveSessionById(
-  supabase: SupabaseServiceClient,
-  liveSessionId: string,
-) {
-  return supabase
-    .from('channel_live_sessions')
-    .select('*')
-    .eq('id', liveSessionId)
-    .is('deleted_at', null)
-    .maybeSingle<ChannelLiveSessionRowRecord>();
-}
-
-export async function resolveLiveSessionJoinAccess(input: {
-  serviceSupabase: SupabaseServiceClient;
-  liveSessionId: string;
-  profile: ProfileRow;
-}) {
-  const sessionResponse = await getLiveSessionById(
-    input.serviceSupabase,
-    input.liveSessionId,
-  );
-  if (sessionResponse.error) {
-    throw new Error(sessionResponse.error.message);
-  }
-  if (!sessionResponse.data) {
-    throw new Error('Live session not found');
-  }
-  if (sessionResponse.data.status !== 'live') {
-    throw new Error('Live session is not active');
-  }
-
-  const authorizedProfileIds = await resolveAuthorizedLiveSessionProfileIds({
-    supabase: input.serviceSupabase,
-    orgId: sessionResponse.data.org_id,
-    profile: input.profile,
-  });
-  const hasMembership = await verifyChannelMembership(
-    input.serviceSupabase,
-    sessionResponse.data.org_id,
-    sessionResponse.data.channel_id,
-    authorizedProfileIds,
-  );
-  if (!hasMembership) {
-    throw new Error('Unauthorized');
-  }
-
-  const provider = getLiveSessionProvider(
-    sessionResponse.data.provider as LiveSessionProviderVM,
-  );
-  const displayName =
-    input.profile.display_name ??
-    ([input.profile.first_name, input.profile.last_name].filter(Boolean).join(' ') ||
-      'User');
-  // Host is a role, not a race — whoever happens to call join()/start the
-  // session first used to become "host" (started_by_profile_id), which let a
-  // student who joined early outrank the teacher. The educator always hosts;
-  // org staff (owner/admin/staff) also host so they can moderate/observe with
-  // full controls, matching the same bypass verifyChannelMembership grants
-  // them for access in the first place.
-  const isHost =
-    input.profile.kind === 'educator' ||
-    (await hasOrgStaffRole(
-      input.serviceSupabase,
-      sessionResponse.data.org_id,
-      authorizedProfileIds,
-    ));
-
-  const joinAccess = await provider.getJoinAccess({
-    sessionId: sessionResponse.data.id,
-    providerSessionId: sessionResponse.data.provider_session_id ?? null,
-    providerMetadata: sessionResponse.data.provider_metadata ?? {},
-    profileId: input.profile.id,
-    displayName,
-    isHost,
-  });
-
-  return {
-    session: sessionResponse.data,
-    joinAccess,
-  };
 }
 
 export async function processLiveSessionProviderWebhook(input: {

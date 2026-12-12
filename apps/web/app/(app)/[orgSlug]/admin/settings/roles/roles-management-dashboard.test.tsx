@@ -205,6 +205,23 @@ describe('RolesManagementDashboard', () => {
     );
   });
 
+  it('groups roles under Users, hosting under Classrooms and the logs together', async () => {
+    const user = userEvent.setup();
+    render(<RolesManagementDashboard orgId={ORG_ID} />);
+    await user.click(await screen.findByRole('tab', { name: 'Roles' }));
+    const table = screen.getByRole('table', { name: 'Role permissions' });
+    const rows = within(table)
+      .getAllByRole('row')
+      .map((row) => row.textContent ?? '');
+    const at = (text: string) => rows.findIndex((row) => row.startsWith(text));
+    const between = (row: string, section: string, next: string) =>
+      at(row) > at(section) && at(row) < at(next);
+    expect(between('Roles & permissions', 'Users & families', 'Classrooms')).toBe(true);
+    expect(between('Host live sessions', 'Classrooms', 'Channels')).toBe(true);
+    expect(between('Audit log', 'Activity & audit', 'Billing')).toBe(true);
+    expect(between('Job activity', 'Activity & audit', 'Billing')).toBe(true);
+  });
+
   it('saves a custom role as you tick and keeps owner-only cells locked', async () => {
     const role = {
       id: 'role-1',

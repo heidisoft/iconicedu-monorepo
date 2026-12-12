@@ -21,6 +21,7 @@ import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 import { createSupabaseServiceClient } from '@iconicedu/web/lib/supabase/service';
 import { requireAuthedUser } from '@iconicedu/web/lib/auth/requireAuthedUser';
 import { createApiClient } from '../../lib/api/http-client';
+import { hasOrgPermission } from '@iconicedu/web/lib/admin/org-access.server';
 import { resolveEffectiveProfileForAuthUserInOrg } from '@iconicedu/web/lib/family-view/effective-profile';
 import { buildUserProfileById } from '@iconicedu/web/lib/profile/builders/user-profile.builder';
 import { mapMessageRowToVM } from '@iconicedu/web/lib/messages/mappers/message.mapper';
@@ -37,7 +38,6 @@ import {
 } from '@iconicedu/web/lib/messages/link-preview';
 import {
   buildSupportVisibilityFields,
-  isStaffActorInOrg,
   listSupportPrivilegedProfileIds,
   resolveSupportQuestionOwnerProfileId,
 } from '@iconicedu/web/lib/messages/support-visibility';
@@ -794,11 +794,10 @@ export async function sendTextMessageWithSupabase(
   });
   const isSupportChannel = activityContext.channelPurpose === 'support';
   const isSupportThreadReply = Boolean(input.threadParentId);
-  const staffSender = await isStaffActorInOrg(supabase, {
-    orgId: accountOrgId,
-    accountId: actor.account.id,
-    profileKind: actor.profile.kind,
-  });
+  // Support answerers (`support.answer`) reply in the asker's thread, and may reply in
+  // anyone's. If the API can't say, the sender is treated as a member.
+  const staffSender =
+    isSupportChannel && (await hasOrgPermission(accountOrgId, 'support.answer')) === true;
   const supportQuestionOwnerProfileId =
     isSupportChannel && isSupportThreadReply
       ? await resolveSupportQuestionOwnerProfileId({
@@ -1113,11 +1112,10 @@ export async function sendFileMessageWithSupabase(
   });
   const isSupportChannel = activityContext.channelPurpose === 'support';
   const isSupportThreadReply = Boolean(input.threadParentId);
-  const staffSender = await isStaffActorInOrg(supabase, {
-    orgId: input.orgId,
-    accountId: actor.account.id,
-    profileKind: actor.profile.kind,
-  });
+  // Support answerers (`support.answer`) reply in the asker's thread, and may reply in
+  // anyone's. If the API can't say, the sender is treated as a member.
+  const staffSender =
+    isSupportChannel && (await hasOrgPermission(input.orgId, 'support.answer')) === true;
   const supportQuestionOwnerProfileId =
     isSupportChannel && isSupportThreadReply
       ? await resolveSupportQuestionOwnerProfileId({
@@ -1476,11 +1474,10 @@ export async function sendFilesMessageWithSupabase(
   });
   const isSupportChannel = activityContext.channelPurpose === 'support';
   const isSupportThreadReply = Boolean(input.threadParentId);
-  const staffSender = await isStaffActorInOrg(supabase, {
-    orgId: input.orgId,
-    accountId: actor.account.id,
-    profileKind: actor.profile.kind,
-  });
+  // Support answerers (`support.answer`) reply in the asker's thread, and may reply in
+  // anyone's. If the API can't say, the sender is treated as a member.
+  const staffSender =
+    isSupportChannel && (await hasOrgPermission(input.orgId, 'support.answer')) === true;
   const supportQuestionOwnerProfileId =
     isSupportChannel && isSupportThreadReply
       ? await resolveSupportQuestionOwnerProfileId({

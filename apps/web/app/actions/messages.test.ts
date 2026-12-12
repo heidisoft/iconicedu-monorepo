@@ -40,6 +40,15 @@ function createChannelLookupChain(
   return chain;
 }
 
+const { hasOrgPermissionMock } = vi.hoisted(() => ({
+  hasOrgPermissionMock: vi.fn(
+    async (..._args: unknown[]): Promise<boolean | null> => false,
+  ),
+}));
+vi.mock('@iconicedu/web/lib/admin/org-access.server', () => ({
+  hasOrgPermission: hasOrgPermissionMock,
+}));
+
 vi.mock('@iconicedu/web/lib/supabase/server', () => ({
   createSupabaseServerClient: vi.fn(),
 }));
@@ -2528,7 +2537,8 @@ describe('sendTextMessageAction', () => {
     expect(publishActivityEvent).not.toHaveBeenCalled();
   });
 
-  it('rejects staff top-level support posts', async () => {
+  it('rejects top-level support posts from people who answer support', async () => {
+    hasOrgPermissionMock.mockResolvedValueOnce(true);
     const supabase = {
       auth: { getUser: vi.fn(async () => ({ data: { user: { id: 'auth-user' } } })) },
       from: vi.fn(),
@@ -2585,6 +2595,7 @@ describe('sendTextMessageAction', () => {
       }),
     ).rejects.toThrow('Support staff must reply in a thread');
     expect(insertMessage).not.toHaveBeenCalled();
+    expect(hasOrgPermissionMock).toHaveBeenCalledWith('org-1', 'support.answer');
   });
 
   it('stores support thread replies with visibility scoped to the question owner', async () => {

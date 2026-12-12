@@ -67,16 +67,14 @@ type MessageActionsSheetProps = {
   onSave?: (messageId: string, saved: boolean) => void;
   onHide?: (messageId: string) => void;
   /**
-   * Gated by `enableMessagePinning`. Pinning is authorization-restricted
-   * server-side (staff/educators/org admins who can manage *this specific*
-   * channel, plus a 25-active-pins-per-channel cap) — a client-side kind
-   * check (e.g. profile.kind === 'staff') can't reliably predict that, since
-   * an educator's kind doesn't tell us whether they're assigned to this
-   * channel. So we show the action to everyone when the flag is on, and
-   * surface a 403/cap error from `onTogglePin` via `Alert` instead of
-   * hiding the row for users who might actually be authorized.
+   * Gated by `enableMessagePinning` and decided by the caller: people with
+   * `messages.moderate`, and educators, who may pin in channels they belong to.
+   * The API checks again and enforces the 25-active-pins cap; its errors surface
+   * from `onTogglePin` via `Alert`.
    */
   enablePinning?: boolean;
+  /** `messages.moderate`: may delete other people's messages. The API checks again. */
+  canModerate?: boolean;
   isPinned?: boolean;
   onTogglePin?: (messageId: string, nextPinned: boolean) => Promise<void> | void;
   /** When provided (feature-flag gated by the caller), shows a "Quote reply" row. */
@@ -187,6 +185,7 @@ export const MessageActionsSheet: React.FC<MessageActionsSheetProps> = ({
   onSave,
   onHide,
   enablePinning = false,
+  canModerate = false,
   isPinned = false,
   onTogglePin,
   onQuoteReply,
@@ -444,26 +443,22 @@ export const MessageActionsSheet: React.FC<MessageActionsSheetProps> = ({
                   />
                 </>
               )}
-              {!isReadOnly && isOwn && (
-                <>
-                  {!!onHide && (
-                    <OptionRow
-                      leading={
-                        <OptionIcon Icon={EyeOff} tone="neutral" colors={colors} />
-                      }
-                      label="Hide message"
-                      onPress={handleHide}
-                      colors={colors}
-                    />
-                  )}
-                  <OptionRow
-                    leading={<OptionIcon Icon={Trash2} tone="danger" colors={colors} />}
-                    label="Delete message"
-                    destructive
-                    onPress={handleDelete}
-                    colors={colors}
-                  />
-                </>
+              {!isReadOnly && isOwn && !!onHide && (
+                <OptionRow
+                  leading={<OptionIcon Icon={EyeOff} tone="neutral" colors={colors} />}
+                  label="Hide message"
+                  onPress={handleHide}
+                  colors={colors}
+                />
+              )}
+              {!isReadOnly && (isOwn || canModerate) && (
+                <OptionRow
+                  leading={<OptionIcon Icon={Trash2} tone="danger" colors={colors} />}
+                  label="Delete message"
+                  destructive
+                  onPress={handleDelete}
+                  colors={colors}
+                />
               )}
             </View>
           </>

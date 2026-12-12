@@ -49,6 +49,7 @@ import { ConversationHeader } from '@/components/messages/conversation-header';
 import { ClassroomHeroHeader } from '@/components/messages/classroom-hero-header';
 import { useCollapsibleHeader } from '@/hooks/use-collapsible-header';
 import { MessageActionsSheet } from '@/components/messages/message-actions-sheet';
+import { useOrgPermissions } from '@/hooks/use-org-permissions';
 import { ChannelInfoSheet } from '@/components/messages/channel-info-sheet';
 import { ProfileSheet } from '@/components/messages/profile-sheet';
 import { SpaceSessionsTab } from '@/components/messages/space-sessions-tab';
@@ -119,6 +120,8 @@ export default function SpaceDetailScreen() {
   const queryClient = useQueryClient();
   const { data: account } = useAccount();
   const { data: profile } = useProfile();
+  const { can } = useOrgPermissions();
+  const canModerate = can('messages.moderate');
   const { colors } = useTheme();
   const enableMessageReplyReference = useMobileFeatureFlag(
     mobileFeatureFlagKeys.enableMessageReplyReference,
@@ -1186,7 +1189,12 @@ export default function SpaceDetailScreen() {
         onReact={handleReactionToggle}
         onThread={handleThreadOpen}
         onDelete={handleDelete}
-        enablePinning={p2.enablePinning}
+        enablePinning={
+          p2.enablePinning &&
+          (canModerate ||
+            (profile as { kind?: unknown } | null | undefined)?.kind === 'educator')
+        }
+        canModerate={canModerate}
         isPinned={actionsMessage ? p2.pinnedMessageIds.has(actionsMessage.ids.id) : false}
         onTogglePin={p2.handleTogglePin}
         onQuoteReply={enableMessageReplyReference ? handleQuoteReply : undefined}

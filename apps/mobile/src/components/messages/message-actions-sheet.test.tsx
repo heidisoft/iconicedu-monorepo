@@ -378,3 +378,45 @@ it('swaps in the same compact emoji picker without growing the sheet', () => {
     expect.not.objectContaining({ fullScreen: true }),
   );
 });
+
+describe('MessageActionsSheet — Delete row', () => {
+  function renderSheet(props: {
+    isOwn: boolean;
+    canModerate?: boolean;
+    isReadOnly?: boolean;
+  }) {
+    render(
+      <MessageActionsSheet
+        visible
+        message={baseMessage}
+        onClose={noop}
+        onReact={noop}
+        onThread={noop}
+        onDelete={noop}
+        onHide={noop}
+        {...props}
+      />,
+    );
+  }
+
+  it('offers Delete on someone else’s message only to people who can moderate', () => {
+    renderSheet({ isOwn: false });
+    expect(screen.queryByText('Delete message')).toBeNull();
+    screen.unmount();
+    renderSheet({ isOwn: false, canModerate: true });
+    expect(screen.getByText('Delete message')).toBeTruthy();
+    // Hiding stays a sender-only action.
+    expect(screen.queryByText('Hide message')).toBeNull();
+  });
+
+  it('still offers Delete and Hide on your own message', () => {
+    renderSheet({ isOwn: true });
+    expect(screen.getByText('Delete message')).toBeTruthy();
+    expect(screen.getByText('Hide message')).toBeTruthy();
+  });
+
+  it('hides Delete in read-only mode, even for moderators', () => {
+    renderSheet({ isOwn: false, canModerate: true, isReadOnly: true });
+    expect(screen.queryByText('Delete message')).toBeNull();
+  });
+});

@@ -42,6 +42,9 @@ export const ORG_PERMISSION_KEYS = [
   'messages.view',
   'messages.post',
   'messages.moderate',
+  'messages.review',
+  'support.answer',
+  'sessions.host',
   'audit.view',
   'roles.manage',
   'billing.view',
@@ -172,6 +175,20 @@ export const ORG_PERMISSION_DETAILS: Record<
     description:
       'Delete other people’s messages and reactions, and pin messages in any channel.',
   },
+  'messages.review': {
+    label: 'Review private messages',
+    description:
+      'Read messages sent to only some people in channels they can see, for safeguarding. Read only.',
+  },
+  'support.answer': {
+    label: 'Answer support questions',
+    description: 'Reply to anyone’s question in support channels.',
+  },
+  'sessions.host': {
+    label: 'Host live sessions',
+    description:
+      'Join any live session in a channel they can see as a host. Tutors always host their own classes.',
+  },
   'audit.view': {
     label: 'Audit log',
     description: 'See who changed roles, permissions and organization rules.',
@@ -269,8 +286,15 @@ export const ORG_PERMISSION_AREAS = [
     // Each stands alone: moderating needs no view of every conversation.
     id: 'messages',
     label: 'Messages',
-    permissions: ['messages.view', 'messages.post', 'messages.moderate'],
+    permissions: [
+      'messages.view',
+      'messages.post',
+      'messages.moderate',
+      'messages.review',
+      'support.answer',
+    ],
   },
+  { id: 'sessions', label: 'Live sessions', permissions: ['sessions.host'] },
   { id: 'audit', label: 'Audit log', permissions: ['audit.view'] },
   { id: 'roles', label: 'Roles & permissions', permissions: ['roles.manage'] },
   {
@@ -293,6 +317,46 @@ export const ORG_PERMISSION_AREAS = [
 }>;
 
 export type OrgPermissionAreaId = (typeof ORG_PERMISSION_AREAS)[number]['id'];
+
+/**
+ * How the roles screen groups permissions. Display only: what a permission needs, and
+ * what Staff and the legacy keys include, still come from ORG_PERMISSION_AREAS (so
+ * listing Roles & permissions under Users doesn't put it in the Users area).
+ */
+export const ORG_PERMISSION_SECTIONS: ReadonlyArray<{
+  id: string;
+  label: string;
+  permissions: readonly OrgPermissionKey[];
+}> = [
+  {
+    id: 'users',
+    label: 'Users & families',
+    permissions: [...areaPermissions('users'), 'roles.manage'],
+  },
+  {
+    id: 'classrooms',
+    label: 'Classrooms',
+    permissions: [...areaPermissions('classrooms'), 'sessions.host'],
+  },
+  { id: 'channels', label: 'Channels', permissions: areaPermissions('channels') },
+  { id: 'messages', label: 'Messages', permissions: areaPermissions('messages') },
+  {
+    id: 'assessments',
+    label: 'Assessments',
+    permissions: areaPermissions('assessments'),
+  },
+  {
+    id: 'settings',
+    label: 'Organization settings',
+    permissions: areaPermissions('settings'),
+  },
+  {
+    id: 'logs',
+    label: 'Activity & audit',
+    permissions: ['activity.view', 'audit.view'],
+  },
+  { id: 'billing', label: 'Billing', permissions: areaPermissions('billing') },
+];
 
 /** Every permission in an admin area. */
 export function areaPermissions(
@@ -338,6 +402,8 @@ export const DATABASE_CHECKED_PERMISSION_KEYS = [
   'messages.view',
   'messages.post',
   'messages.moderate',
+  'messages.review',
+  'sessions.host',
 ] as const satisfies readonly OrgPermissionKey[];
 
 /** Billing permissions: only owners may add them to a role or take them away. */
@@ -406,9 +472,10 @@ const NON_BILLING = ORG_PERMISSION_KEYS.filter((key) => !isBillingPermissionKey(
 /** Built-in permission sets. */
 export const BUILTIN_ROLE_PERMISSIONS: Record<RoleKey, readonly OrgPermissionKey[]> = {
   owner: ORG_PERMISSION_KEYS,
-  // Admins never read conversations they weren't in before this was a permission, so
-  // the default keeps it that way; an organization can tick it for its Admin role.
-  admin: NON_BILLING.filter((key) => key !== 'messages.view'),
+  // Admins never read conversations they weren't in, or answered support questions,
+  // before these were permissions, so the defaults keep it that way; an organization
+  // can tick them for its Admin role.
+  admin: NON_BILLING.filter((key) => key !== 'messages.view' && key !== 'support.answer'),
   staff: [
     ...areaPermissions('users'),
     ...areaPermissions('classrooms'),
@@ -418,6 +485,11 @@ export const BUILTIN_ROLE_PERMISSIONS: Record<RoleKey, readonly OrgPermissionKey
     'messages.view',
     'messages.post',
     'messages.moderate',
+    // Owner, Admin and Staff could already review private messages and host any live
+    // session; only Staff answered support questions.
+    'messages.review',
+    'support.answer',
+    'sessions.host',
   ],
   educator: [],
   guardian: [],

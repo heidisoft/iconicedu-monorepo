@@ -7,6 +7,7 @@ import {
   CUSTOM_ROLE_PERMISSION_KEYS,
   ORG_PERMISSION_AREAS,
   ORG_PERMISSION_KEYS,
+  ORG_PERMISSION_SECTIONS,
   builtinRolePermissions,
   canOpenPermissionArea,
   normalizeCustomRolePermissions,
@@ -123,6 +124,9 @@ describe('resolveOrgPermissions', () => {
       'messages.view',
       'messages.post',
       'messages.moderate',
+      'messages.review',
+      'support.answer',
+      'sessions.host',
     ]);
   });
 
@@ -131,6 +135,19 @@ describe('resolveOrgPermissions', () => {
     expect(admin).not.toContain('messages.view');
     expect(admin).toEqual(expect.arrayContaining(['messages.post', 'messages.moderate']));
     expect(resolveOrgPermissions({ roles: ['owner'] })).toContain('messages.view');
+  });
+
+  it('keeps who reviews, answers support and hosts as it was before these were permissions', () => {
+    const admin = resolveOrgPermissions({ roles: ['admin'] });
+    expect(admin).toEqual(expect.arrayContaining(['messages.review', 'sessions.host']));
+    // Only Staff answered support questions.
+    expect(admin).not.toContain('support.answer');
+    expect(resolveOrgPermissions({ roles: ['staff'] })).toEqual(
+      expect.arrayContaining(['messages.review', 'support.answer', 'sessions.host']),
+    );
+    for (const role of ['educator', 'guardian', 'child'] as const) {
+      expect(resolveOrgPermissions({ roles: [role] })).toEqual([]);
+    }
   });
 
   it('uses a custom role instead of the organization’s Staff set', () => {
@@ -195,5 +212,18 @@ describe('setPermission', () => {
     expect(setPermission(scheduling, 'classrooms.schedule', false)).toEqual([
       'classrooms.view',
     ]);
+  });
+});
+
+describe('ORG_PERMISSION_SECTIONS', () => {
+  it('shows every permission once', () => {
+    const shown = ORG_PERMISSION_SECTIONS.flatMap(({ permissions }) => permissions);
+    expect([...shown].sort()).toEqual([...ORG_PERMISSION_KEYS].sort());
+  });
+
+  it('only changes where a permission is shown, not what it needs or who holds it', () => {
+    expect(requiredViewPermission('roles.manage')).toBeNull();
+    expect(requiredViewPermission('sessions.host')).toBeNull();
+    expect(BUILTIN_ROLE_PERMISSIONS.staff).not.toContain('roles.manage');
   });
 });
