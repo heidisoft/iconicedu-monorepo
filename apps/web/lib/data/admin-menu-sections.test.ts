@@ -33,7 +33,7 @@ describe('buildAdminMenuSections', () => {
     const titles = (options?: Parameters<typeof buildAdminMenuSections>[1]) =>
       buildAdminMenuSections('/iconic-academy', options).map(({ title }) => title);
     expect(titles()).not.toContain('Assessments');
-    expect(titles()).not.toContain('Billing operations');
+    expect(titles()).not.toContain('Billing');
 
     const sections = buildAdminMenuSections('/iconic-academy', {
       includeAssessments: true,
@@ -43,7 +43,7 @@ describe('buildAdminMenuSections', () => {
       title: 'Assessments',
       url: '/iconic-academy/admin/assessments',
     });
-    expect(sections.find(({ title }) => title === 'Billing operations')?.url).toBe(
+    expect(sections.find(({ title }) => title === 'Billing')?.url).toBe(
       '/iconic-academy/admin/billing',
     );
   });
@@ -74,13 +74,13 @@ describe('buildAdminMenuSections', () => {
     ]);
     // An action alone opens nothing: each area needs its view permission.
     expect(titles(['users.invite', 'channels.create'])).toEqual([]);
-    // Billing operations needs billing view; payment settings needs its own permission.
+    // Billing needs billing view; payment settings needs its own permission.
     expect(titles(['billing.view', 'billing.settings'])).toEqual([
-      ['Billing operations', '/i/admin/billing'],
+      ['Billing', '/i/admin/billing'],
       ['Settings', '/i/admin/settings/payments'],
     ]);
     expect(titles(['billing.view', 'billing.refund'])).toEqual([
-      ['Billing operations', '/i/admin/billing'],
+      ['Billing', '/i/admin/billing'],
     ]);
     // Sign-up rules and the audit log open Settings only while their flag is on.
     expect(titles(['settings.signup', 'audit.view'])).toEqual([]);

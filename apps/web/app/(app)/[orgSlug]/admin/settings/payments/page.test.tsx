@@ -4,8 +4,15 @@ import { beforeEach, expect, it, vi } from 'vitest';
 
 import { AdminMenuProvider } from '@iconicedu/web/components/admin/admin-area-menu';
 import Page from './page';
+import TaxPage from './tax/page';
+import AuditPage from './audit/page';
 
 const { bookingEnabled } = vi.hoisted(() => ({ bookingEnabled: vi.fn() }));
+
+vi.mock('next/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/navigation')>()),
+  usePathname: () => '/',
+}));
 
 vi.mock('@iconicedu/web/flags', () => ({
   enablePaymentProviders: { run: async () => true },
@@ -48,10 +55,9 @@ vi.mock('./billing-audit', () => ({
   BillingAudit: () => <div>Audit content</div>,
 }));
 
-async function renderPage(query: { section?: string; stripe?: string }) {
-  const page = await Page({
+async function renderPage(route = Page) {
+  const page = await route({
     params: Promise.resolve({ orgSlug: 'i' }),
-    searchParams: Promise.resolve(query),
   });
   // The org layout provides the same flags the page reads.
   render(
@@ -71,11 +77,11 @@ beforeEach(() => {
   bookingEnabled.mockResolvedValue(true);
 });
 
-it('opens a bookmarked billing section and marks its link as current', async () => {
-  await renderPage({ section: 'tax' });
+it('opens the Tax route and marks its link as current', async () => {
+  await renderPage(TaxPage);
   expect(screen.getByRole('link', { name: 'Tax', current: 'page' })).toHaveAttribute(
     'href',
-    '/i/admin/settings/payments?section=tax',
+    '/i/admin/settings/payments/tax',
   );
   expect(screen.getByText('Editing tax')).toBeInTheDocument();
   expect(screen.queryByText('Provider settings content')).not.toBeInTheDocument();
@@ -83,12 +89,12 @@ it('opens a bookmarked billing section and marks its link as current', async () 
 });
 
 it('shows the payment settings in the Settings menu, grouped by category', async () => {
-  await renderPage({});
+  await renderPage();
   expect(
     within(screen.getByRole('list', { name: 'Payments' })).getByRole('link', {
       name: 'Discounts',
     }),
-  ).toHaveAttribute('href', '/i/admin/settings/payments?section=discounts');
+  ).toHaveAttribute('href', '/i/admin/settings/payments/discounts');
   expect(
     within(screen.getByRole('list', { name: 'Payments' })).getByRole('link', {
       name: 'Payment methods',
@@ -97,8 +103,8 @@ it('shows the payment settings in the Settings menu, grouped by category', async
   ).toHaveAttribute('href', '/i/admin/settings/payments');
 });
 
-it('keeps the Stripe return on payment methods', async () => {
-  await renderPage({ section: 'tax', stripe: 'return' });
+it('opens payment methods at the Payments root', async () => {
+  await renderPage();
   expect(
     screen.getByRole('link', { name: 'Payment methods', current: 'page' }),
   ).toBeVisible();
@@ -107,8 +113,15 @@ it('keeps the Stripe return on payment methods', async () => {
 
 it('hides booking settings when booking is off and keeps the audit log available', async () => {
   bookingEnabled.mockResolvedValue(false);
-  await renderPage({ section: 'audit' });
+  await renderPage(AuditPage);
   expect(screen.queryByRole('link', { name: 'Tax' })).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Audit log', current: 'page' })).toBeVisible();
   expect(screen.getByText('Audit content')).toBeInTheDocument();
+});
+
+it('rejects direct booking-settings routes when booking is off', async () => {
+  bookingEnabled.mockResolvedValue(false);
+  await expect(TaxPage({ params: Promise.resolve({ orgSlug: 'i' }) })).rejects.toThrow(
+    'NEXT_HTTP_ERROR_FALLBACK;404',
+  );
 });

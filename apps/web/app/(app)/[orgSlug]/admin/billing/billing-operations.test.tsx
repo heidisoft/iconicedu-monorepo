@@ -54,6 +54,21 @@ it('opens only the selected section, and the overview for an unknown one', async
   await waitFor(() => expect(overview).toHaveBeenCalledTimes(1));
 });
 
+it('filters the documents table by status and clears back to issued', async () => {
+  const documents = vi.fn().mockResolvedValue({ documents: [] });
+  const user = userEvent.setup();
+  render(<DocumentsPanel ops={fakeOps({ documents })} />);
+
+  const table = screen.getByRole('table', { name: 'Bills and top-ups' });
+  expect(within(table).getByRole('columnheader', { name: 'Status' })).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Issued', exact: true }));
+  await user.click(await screen.findByRole('option', { name: 'Paid' }));
+  await waitFor(() => expect(documents).toHaveBeenLastCalledWith('paid'));
+  await user.keyboard('{Escape}');
+  await user.click(screen.getByRole('button', { name: 'Clear Status' }));
+  await waitFor(() => expect(documents).toHaveBeenLastCalledWith('issued'));
+});
+
 it('records an issued bill as paid using its current quote and the external reference', async () => {
   const ops = fakeOps({
     documents: vi
@@ -119,12 +134,33 @@ it('approves unflagged drafts and shows why flagged ones wait', async () => {
   const user = userEvent.setup();
   render(<ReviewPanel ops={ops} />);
   expect(await screen.findByText('Much larger than last month')).toBeInTheDocument();
+  const table = screen.getByRole('table', { name: 'Month-end review' });
+  expect(within(table).getAllByRole('button', { name: 'Issue now' })).toHaveLength(2);
+  await user.click(screen.getByRole('button', { name: 'All drafts' }));
+  await user.click(await screen.findByRole('option', { name: 'Flagged' }));
+  await user.keyboard('{Escape}');
+  expect(within(table).getAllByRole('button', { name: 'Issue now' })).toHaveLength(1);
+  expect(within(table).getByText('Much larger than last month')).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Approve 1 unflagged' }));
   expect(await screen.findByRole('status')).toHaveTextContent('Issued 1 bill(s).');
   expect(ops.approveUnflagged).toHaveBeenCalledTimes(1);
   await waitFor(() =>
     expect(screen.getByRole('button', { name: 'Approve 0 unflagged' })).toBeDisabled(),
   );
+});
+
+it('filters the refunds table by status and clears back to pending decisions', async () => {
+  const refunds = vi.fn().mockResolvedValue({ refunds: [] });
+  const user = userEvent.setup();
+  render(<RefundsPanel ops={fakeOps({ refunds })} />);
+
+  expect(screen.getByRole('table', { name: 'Refunds' })).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Waiting for a decision' }));
+  await user.click(await screen.findByRole('option', { name: 'Being sent' }));
+  await waitFor(() => expect(refunds).toHaveBeenLastCalledWith('approved'));
+  await user.keyboard('{Escape}');
+  await user.click(screen.getByRole('button', { name: 'Clear Status' }));
+  await waitFor(() => expect(refunds).toHaveBeenLastCalledWith('requested'));
 });
 
 it('declines a refund with a reason and records a manual payout', async () => {
@@ -268,7 +304,7 @@ it('holds a time for a family and sends them the payment link', async () => {
   await user.type(screen.getByLabelText('Learner'), 'learner-a');
   await user.type(screen.getByLabelText('Subject'), 'subject-a');
   await user.click(screen.getByRole('button', { name: 'Find times' }));
-  await user.click(await screen.findByRole('button', { name: 'Hold' }));
+  await user.click(await screen.findByRole('button', { name: /^Hold Sam/ }));
   expect(ops.holdForFamily).toHaveBeenCalledWith(
     expect.objectContaining({
       billingFamilyId: 'family-a',
@@ -286,6 +322,75 @@ it('holds a time for a family and sends them the payment link', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'The family has no guardian who can pay.',
   );
+});
+
+it('lists free times in a table and reopens the hold from its row', async () => {
+  const slot = {
+    tutor: { profileId: 'tutor-a', displayName: 'Sam' },
+    weekday: 'MO',
+    tutorLocalTime: '17:00',
+    tutorTimezone: 'UTC',
+    displayWeekday: 'MO',
+    displayLocalTime: '17:00',
+    displayTimeVaries: false,
+    durationMinutes: 60,
+    currency: 'USD',
+    paymentOption: 'lesson_credit',
+    firstLessonPriceMinor: 4500,
+    lessons: [
+      {
+        startAt: '2026-12-07T17:00:00Z',
+        endAt: '2026-12-07T18:00:00Z',
+        billingDate: '2026-12-07',
+        priceMinor: 4500,
+      },
+    ],
+    skippedForClosure: [],
+    quoteVersion: 'q'.repeat(64),
+  };
+  const ops = fakeOps({
+    searchSlotsForFamily: vi.fn().mockResolvedValue({
+      status: 'ready',
+      weekStart: '2026-12-07',
+      displayTimezone: 'UTC',
+      slots: [slot],
+      nextTutorCursor: null,
+    }),
+    holdForFamily: vi.fn().mockResolvedValue({
+      holdId: 'hold-t',
+      status: 'held',
+      expiresAt: '2026-12-08T17:00:00Z',
+      paymentOption: 'lesson_credit',
+      currency: 'USD',
+      quoteVersion: slot.quoteVersion,
+      lessons: slot.lessons,
+      firstPurchaseOptions: [],
+      selectedFirstPurchase: null,
+      payAfterEstimate: null,
+      payAfterTerms: null,
+      enrollmentId: null,
+      classroom: null,
+    }),
+  });
+  const user = userEvent.setup();
+  render(<StaffBookingPanel ops={ops} />);
+  expect(screen.getByText('Find a time')).toBeTruthy();
+  await user.type(screen.getByLabelText('Family'), 'family-a');
+  await user.type(screen.getByLabelText('Learner'), 'learner-a');
+  await user.type(screen.getByLabelText('Subject'), 'subject-a');
+  await user.click(screen.getByRole('button', { name: 'Find times' }));
+
+  const table = await screen.findByRole('table', { name: 'Free times' });
+  expect(within(table).getByText('$45.00')).toBeTruthy();
+  await user.click(within(table).getByRole('button', { name: /^Hold Sam/ }));
+
+  const dialog = await screen.findByRole('dialog');
+  expect(within(dialog).getByText('Time held for the family')).toBeTruthy();
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(within(table).getByText('Held')).toBeTruthy();
+  await user.click(within(table).getByRole('button', { name: 'View hold…' }));
+  expect(await screen.findByRole('dialog')).toBeTruthy();
 });
 
 it("books a family from their credit when it covers today's lessons", async () => {
@@ -357,7 +462,7 @@ it("books a family from their credit when it covers today's lessons", async () =
   await user.type(screen.getByLabelText('Learner'), 'learner-a');
   await user.type(screen.getByLabelText('Subject'), 'subject-a');
   await user.click(screen.getByRole('button', { name: 'Find times' }));
-  await user.click(await screen.findByRole('button', { name: 'Hold' }));
+  await user.click(await screen.findByRole('button', { name: /^Hold Sam/ }));
 
   expect(await screen.findByText(/Nothing to pay today/)).toHaveTextContent('$45.00');
   expect(

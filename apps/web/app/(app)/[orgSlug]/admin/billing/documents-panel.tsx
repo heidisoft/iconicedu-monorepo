@@ -1,13 +1,27 @@
 'use client';
 
-import { ADMIN_LIST_CLASS } from '@iconicedu/web/components/admin/admin-table';
+import {
+  ADMIN_TABLE_CLASS,
+  ADMIN_TABLE_HEAD_CLASS,
+  ADMIN_TABLE_HEADER_CLASS,
+} from '@iconicedu/web/components/admin/admin-table';
+import { AdminTableCard } from '@iconicedu/web/components/admin/admin-table-card';
+import { FilterDropdown } from '@iconicedu/web/components/admin/admin-filter-bar';
 
 import { useCallback, useEffect, useState, useId, type FormEvent } from 'react';
 import type { BillingDocumentStatus, BillingDocumentVM } from '@iconicedu/shared-types';
-import { Button, Input } from '@iconicedu/ui-web';
+import {
+  Button,
+  Input,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@iconicedu/ui-web';
 import {
   AdminField,
-  AdminNativeSelect,
   AdminSubmitButton,
   adminFieldRowClass,
 } from '@iconicedu/web/components/admin/admin-form';
@@ -23,9 +37,9 @@ import { ActionStatus, useStaffAction } from './use-staff-action';
 import { useBillingActions } from './billing-actions';
 
 const STATUSES: Array<{ value: BillingDocumentStatus | ''; label: string }> = [
+  { value: 'issued', label: 'Issued' },
   { value: '', label: 'All' },
   { value: 'draft', label: 'Draft' },
-  { value: 'issued', label: 'Issued' },
   { value: 'paid', label: 'Paid' },
   { value: 'void', label: 'Void' },
 ];
@@ -127,164 +141,206 @@ export function DocumentsPanel({ ops }: { ops: BillingOperationsApi }) {
         <h2 id="documents-heading" className="text-base font-semibold tracking-tight">
           Bills and top-ups
         </h2>
-        <div className="flex flex-wrap items-end gap-3">
-          <AdminField id={`${fid}-filter-status`} label="Status">
-            <AdminNativeSelect
-              id={`${fid}-filter-status`}
-              value={status}
-              onChange={(event) =>
-                setStatus(event.target.value as BillingDocumentStatus | '')
-              }
-            >
-              {STATUSES.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </AdminNativeSelect>
-          </AdminField>
-          {canClose && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy}
-              onClick={() => void runBilling()}
-            >
-              Run monthly billing now
-            </Button>
-          )}
-        </div>
+        {canClose && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={() => void runBilling()}
+          >
+            Run monthly billing now
+          </Button>
+        )}
       </div>
       <ActionStatus error={error} notice={notice} />
-      {documents && documents.length === 0 && <p>No documents match.</p>}
-      <ul className={ADMIN_LIST_CLASS}>
-        {documents?.map((document) => (
-          <li key={document.id} className="space-y-2 px-5 py-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-medium">
-                {document.number !== null ? `#${document.number} · ` : ''}
-                {DOCUMENT_KIND_LABELS[document.kind]} · {document.familyName ?? 'Family'}{' '}
-                · {document.periodMonth}
-              </span>
-              <span>
-                {formatMinor(document.totalDueMinor, document.currency)}
-                {document.outstandingMinor > 0 &&
-                  document.status === 'issued' &&
-                  ` (${formatMinor(document.outstandingMinor, document.currency)} outstanding)`}
-              </span>
-            </div>
-            <p className="text-sm text-muted-foreground">
-              {document.status}
-              {document.dueDate ? ` · due ${document.dueDate}` : ''}
-            </p>
-            {/* TASK-009: PDF and resend; the staff-area calls exist on the full screen's ops. */}
-            {'documentPdf' in ops && (
-              <DocumentFileActions
-                ops={ops as BillingStaffOps}
-                documentId={document.id}
-                status={document.status}
-                kind={document.kind}
-                fileName={`${document.kind.replace(/_/g, '-')}-${document.number ?? 'draft'}-${document.periodMonth}.pdf`}
-              />
+      <AdminTableCard
+        loading={busy}
+        loadingLabel="Loading bills and top-ups"
+        toolbar={
+          <FilterDropdown
+            group={{
+              label: 'Status',
+              value: status || 'all',
+              options: STATUSES.map(({ value, label }) => ({
+                value: value || 'all',
+                label,
+              })),
+              onChange: (value) => {
+                setStatus(value === 'all' ? '' : (value as BillingDocumentStatus));
+                setRecording(undefined);
+                setVoiding(undefined);
+              },
+            }}
+          />
+        }
+      >
+        <Table className={ADMIN_TABLE_CLASS} aria-label="Bills and top-ups">
+          <TableHeader className={ADMIN_TABLE_HEADER_CLASS}>
+            <TableRow>
+              {['Document', 'Family', 'Period', 'Status', 'Total', 'Actions'].map(
+                (label) => (
+                  <TableHead key={label} className={ADMIN_TABLE_HEAD_CLASS}>
+                    {label}
+                  </TableHead>
+                ),
+              )}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {documents?.length === 0 && (
+              <TableRow>
+                <TableCell
+                  colSpan={6}
+                  className="py-10 text-center text-muted-foreground"
+                >
+                  No documents match.
+                </TableCell>
+              </TableRow>
             )}
-            {canRecord &&
-              document.status === 'issued' &&
-              document.outstandingMinor > 0 &&
-              (recording === document.id ? (
-                <form
-                  className={adminFieldRowClass}
-                  onSubmit={(event) => void recordPayment(event, document)}
-                >
-                  <AdminField
-                    id={`${fid}-recordPayment-reference`}
-                    label="External transaction reference"
-                    required
-                  >
-                    <Input
-                      id={`${fid}-recordPayment-reference`}
-                      name="reference"
-                      required
-                      minLength={2}
-                      maxLength={200}
-                    />
-                  </AdminField>
-                  <AdminSubmitButton pending={busy} size="sm">
-                    Record {formatMinor(document.outstandingMinor, document.currency)}{' '}
-                    received
-                  </AdminSubmitButton>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    disabled={busy}
-                    onClick={() => setRecording(undefined)}
-                  >
-                    Cancel
-                  </Button>
-                </form>
-              ) : (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => {
-                    setRecording(document.id);
-                    setVoiding(undefined);
-                  }}
-                >
-                  Mark payment received…
-                </Button>
-              ))}
-            {canClose &&
-              (document.status === 'draft' || document.status === 'issued') &&
-              (voiding === document.id ? (
-                <form
-                  className={adminFieldRowClass}
-                  onSubmit={(event) => void voidDocument(event, document.id)}
-                >
-                  <AdminField
-                    id={`${fid}-voidDocument-reason`}
-                    label="Reason for voiding"
-                    required
-                  >
-                    <Input
-                      id={`${fid}-voidDocument-reason`}
-                      name="reason"
-                      required
-                      minLength={3}
-                      maxLength={1000}
-                    />
-                  </AdminField>
-                  <AdminSubmitButton pending={busy} size="sm" variant="destructive">
-                    Void
-                  </AdminSubmitButton>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setVoiding(undefined)}
-                  >
-                    Cancel
-                  </Button>
-                </form>
-              ) : (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => {
-                    setVoiding(document.id);
-                    setRecording(undefined);
-                  }}
-                >
-                  Void…
-                </Button>
-              ))}
-          </li>
-        ))}
-      </ul>
+            {documents?.map((document) => (
+              <TableRow key={document.id}>
+                <TableCell className="font-medium">
+                  {document.number != null ? `#${document.number} · ` : ''}
+                  {DOCUMENT_KIND_LABELS[document.kind]}
+                </TableCell>
+                <TableCell>{document.familyName ?? 'Family'}</TableCell>
+                <TableCell>{document.periodMonth}</TableCell>
+                <TableCell className="capitalize">
+                  {document.status}
+                  {document.dueDate && (
+                    <div className="text-xs text-muted-foreground">
+                      Due {document.dueDate}
+                    </div>
+                  )}
+                </TableCell>
+                <TableCell>
+                  {formatMinor(document.totalDueMinor, document.currency)}
+                  {document.outstandingMinor > 0 && document.status === 'issued' && (
+                    <div className="text-xs text-muted-foreground">
+                      {formatMinor(document.outstandingMinor, document.currency)}{' '}
+                      outstanding
+                    </div>
+                  )}
+                </TableCell>
+                <TableCell>
+                  <div className="flex flex-wrap gap-2">
+                    {/* TASK-009: PDF and resend; the staff-area calls exist on the full screen's ops. */}
+                    {'documentPdf' in ops && (
+                      <DocumentFileActions
+                        ops={ops as BillingStaffOps}
+                        documentId={document.id}
+                        status={document.status}
+                        kind={document.kind}
+                        fileName={`${document.kind.replace(/_/g, '-')}-${document.number ?? 'draft'}-${document.periodMonth}.pdf`}
+                      />
+                    )}
+                    {canRecord &&
+                      document.status === 'issued' &&
+                      document.outstandingMinor > 0 &&
+                      (recording === document.id ? (
+                        <form
+                          className={adminFieldRowClass}
+                          onSubmit={(event) => void recordPayment(event, document)}
+                        >
+                          <AdminField
+                            id={`${fid}-recordPayment-reference`}
+                            label="External transaction reference"
+                            required
+                          >
+                            <Input
+                              id={`${fid}-recordPayment-reference`}
+                              name="reference"
+                              required
+                              minLength={2}
+                              maxLength={200}
+                            />
+                          </AdminField>
+                          <AdminSubmitButton pending={busy} size="sm">
+                            Record{' '}
+                            {formatMinor(document.outstandingMinor, document.currency)}{' '}
+                            received
+                          </AdminSubmitButton>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            disabled={busy}
+                            onClick={() => setRecording(undefined)}
+                          >
+                            Cancel
+                          </Button>
+                        </form>
+                      ) : (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => {
+                            setRecording(document.id);
+                            setVoiding(undefined);
+                          }}
+                        >
+                          Mark payment received…
+                        </Button>
+                      ))}
+                    {canClose &&
+                      (document.status === 'draft' || document.status === 'issued') &&
+                      (voiding === document.id ? (
+                        <form
+                          className={adminFieldRowClass}
+                          onSubmit={(event) => void voidDocument(event, document.id)}
+                        >
+                          <AdminField
+                            id={`${fid}-voidDocument-reason`}
+                            label="Reason for voiding"
+                            required
+                          >
+                            <Input
+                              id={`${fid}-voidDocument-reason`}
+                              name="reason"
+                              required
+                              minLength={3}
+                              maxLength={1000}
+                            />
+                          </AdminField>
+                          <AdminSubmitButton
+                            pending={busy}
+                            size="sm"
+                            variant="destructive"
+                          >
+                            Void
+                          </AdminSubmitButton>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setVoiding(undefined)}
+                          >
+                            Cancel
+                          </Button>
+                        </form>
+                      ) : (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => {
+                            setVoiding(document.id);
+                            setRecording(undefined);
+                          }}
+                        >
+                          Void…
+                        </Button>
+                      ))}
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </AdminTableCard>
     </section>
   );
 }

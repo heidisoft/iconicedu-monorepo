@@ -10,3 +10,8 @@ export const BILLING_SECTIONS = [
 ] as const;
 
 export type BillingSection = (typeof BILLING_SECTIONS)[number]['id'];
+export type PaymentSettingsSection = 'methods' | BillingSection | 'audit';
+
+export function paymentSettingsPath(base: string, section: PaymentSettingsSection) {
+  return section === 'methods' ? base : `${base}/${section}`;
+}

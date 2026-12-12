@@ -19,7 +19,7 @@ import {
 import { getOrgAccess } from '@iconicedu/web/lib/admin/org-access.server';
 
 export const metadata: Metadata = {
-  title: 'Admin · Billing operations',
+  title: 'Admin · Billing',
   description: 'Review bills, approve refunds and resolve payment exceptions.',
 };
 
@@ -52,11 +52,11 @@ export default async function AdminBillingOperationsPage({
   );
   return (
     <AdminPageShell
-      title="Billing operations"
+      title="Billing"
       menu={<AdminAreaMenu area="billing" activeId={active} />}
     >
       <AdminPageHeading
-        title="Billing operations"
+        title="Billing"
         description="Month-end review, bills and top-ups, refunds, payment exceptions, classroom activation and booking for families. Every action is recorded in the billing audit log."
       />
       {/* flag-exempt: Navigation for existing billing operations retains their existing gates. */}

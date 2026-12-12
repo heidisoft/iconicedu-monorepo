@@ -13,6 +13,8 @@ import {
   ADMIN_TABLE_ROW_CLASS,
 } from '@iconicedu/web/components/admin/admin-table';
 import { AdminLoadingBar } from '@iconicedu/web/components/admin/admin-skeletons';
+import { FilterDropdown } from '@iconicedu/web/components/admin/admin-filter-bar';
+import { AdminTableCard } from '@iconicedu/web/components/admin/admin-table-card';
 import {
   InputGroup,
   InputGroupAddon,
@@ -228,62 +230,67 @@ function PaymentRow({
   const [refunding, setRefunding] = useState(false);
   const { refund: canRefund } = useBillingActions();
   return (
-    <li className="space-y-2 px-5 py-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-medium">
-          {payment.paidAt.slice(0, 10)} · {payment.familyName ?? 'Family'} ·{' '}
-          {PAYMENT_METHOD_LABELS[payment.method]}
-        </span>
-        <span>{formatMinor(payment.amountMinor, payment.currency)}</span>
-      </div>
-      <ul className="text-sm text-muted-foreground">
-        {payment.splits.map((split, index) => (
-          <li key={index}>
-            {split.description}:{' '}
-            {split.appliedMinor === null
-              ? `${formatMinor(split.quotedMinor, payment.currency)} (not applied yet)`
-              : formatMinor(split.appliedMinor, payment.currency)}
-          </li>
-        ))}
-        {payment.unappliedMinor > 0 && (
-          <li>Kept as credit: {formatMinor(payment.unappliedMinor, payment.currency)}</li>
+    <TableRow className={ADMIN_TABLE_ROW_CLASS}>
+      <TableCell>{payment.paidAt.slice(0, 10)}</TableCell>
+      <TableCell className="font-medium">{payment.familyName ?? 'Family'}</TableCell>
+      <TableCell>{PAYMENT_METHOD_LABELS[payment.method]}</TableCell>
+      <TableCell className="tabular-nums">
+        {formatMinor(payment.amountMinor, payment.currency)}
+      </TableCell>
+      <TableCell>
+        <ul className="text-sm text-muted-foreground">
+          {payment.splits.map((split, index) => (
+            <li key={index}>
+              {split.description}:{' '}
+              {split.appliedMinor === null
+                ? `${formatMinor(split.quotedMinor, payment.currency)} (not applied yet)`
+                : formatMinor(split.appliedMinor, payment.currency)}
+            </li>
+          ))}
+          {payment.unappliedMinor > 0 && (
+            <li>
+              Kept as credit: {formatMinor(payment.unappliedMinor, payment.currency)}
+            </li>
+          )}
+          {payment.externalReference && <li>Reference: {payment.externalReference}</li>}
+        </ul>
+      </TableCell>
+      <TableCell className="space-y-2">
+        <div className="flex flex-wrap gap-2">
+          {payment.stripeUrl && (
+            <a
+              className="text-sm underline"
+              href={payment.stripeUrl}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open in Stripe
+            </a>
+          )}
+          {payment.familyId && canRefund && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setRefunding((value) => !value)}
+            >
+              Refund…
+            </Button>
+          )}
+        </div>
+        {refunding && payment.familyId && canRefund && (
+          <RefundForm
+            ops={ops}
+            familyId={payment.familyId}
+            currency={payment.currency}
+            onDone={() => {
+              setRefunding(false);
+              onChange();
+            }}
+          />
         )}
-        {payment.externalReference && <li>Reference: {payment.externalReference}</li>}
-      </ul>
-      <div className="flex flex-wrap gap-2">
-        {payment.stripeUrl && (
-          <a
-            className="text-sm underline"
-            href={payment.stripeUrl}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Open in Stripe
-          </a>
-        )}
-        {payment.familyId && canRefund && (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => setRefunding((value) => !value)}
-          >
-            Refund…
-          </Button>
-        )}
-      </div>
-      {refunding && payment.familyId && canRefund && (
-        <RefundForm
-          ops={ops}
-          familyId={payment.familyId}
-          currency={payment.currency}
-          onDone={() => {
-            setRefunding(false);
-            onChange();
-          }}
-        />
-      )}
-    </li>
+      </TableCell>
+    </TableRow>
   );
 }
 
@@ -338,35 +345,69 @@ export function PaymentsReceivedPanel({ ops }: PanelProps) {
   }
   return (
     <Section id="payments-heading" title="Payments received">
-      <form
-        className={adminFieldRowClass}
-        onSubmit={(event) => setRange(readRange(event))}
-      >
-        <RangeFields from={result?.from} to={result?.to} />
-        <AdminSubmitButton pending={busy} variant="outline">
-          Show
-        </AdminSubmitButton>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={busy}
-          onClick={() => void exportCsv()}
-        >
-          Export CSV
-        </Button>
-      </form>
       <ActionStatus error={error} notice={notice} />
-      {result && result.payments.length === 0 && <p>No payments in this period.</p>}
-      <ul className="space-y-3">
-        {result?.payments.map((payment) => (
-          <PaymentRow
-            key={`${payment.source}:${payment.id}`}
-            payment={payment}
-            ops={ops}
-            onChange={() => void load()}
-          />
-        ))}
-      </ul>
+      <AdminTableCard
+        loading={busy}
+        loadingLabel="Loading payments"
+        toolbar={
+          <form
+            className={adminFieldRowClass}
+            aria-label="Filter payments by date"
+            onSubmit={(event) => setRange(readRange(event))}
+          >
+            <RangeFields
+              key={result ? `${result.from}:${result.to}` : undefined}
+              from={result?.from}
+              to={result?.to}
+            />
+            <AdminSubmitButton pending={busy} variant="outline">
+              Show
+            </AdminSubmitButton>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void exportCsv()}
+            >
+              Export CSV
+            </Button>
+          </form>
+        }
+      >
+        <Table className={ADMIN_TABLE_CLASS} aria-label="Payments received">
+          <TableHeader className={ADMIN_TABLE_HEADER_CLASS}>
+            <TableRow>
+              {['Paid on', 'Family', 'Method', 'Amount', 'Applied to', 'Actions'].map(
+                (label) => (
+                  <TableHead key={label} className={ADMIN_TABLE_HEAD_CLASS}>
+                    {label}
+                  </TableHead>
+                ),
+              )}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {result?.payments.length === 0 && (
+              <TableRow>
+                <TableCell
+                  colSpan={6}
+                  className="py-10 text-center text-muted-foreground"
+                >
+                  No payments in this period.
+                </TableCell>
+              </TableRow>
+            )}
+            {result?.payments.map((payment) => (
+              <PaymentRow
+                key={`${payment.source}:${payment.id}`}
+                payment={payment}
+                ops={ops}
+                onChange={() => void load()}
+              />
+            ))}
+          </TableBody>
+        </Table>
+      </AdminTableCard>
     </Section>
   );
 }
@@ -376,7 +417,7 @@ export function PayoutsPanel({ ops }: PanelProps) {
   const fid = useId();
   const [month, setMonth] = useState<string>();
   const [payouts, setPayouts] = useState<PayoutsVM>();
-  const { error, notice, run } = useStaffAction();
+  const { busy, error, notice, run } = useStaffAction();
   useEffect(() => {
     void run(() => ops.payouts(month), { fallback: 'Could not load payouts.' }).then(
       (result) => result && setPayouts(result),
@@ -384,80 +425,115 @@ export function PayoutsPanel({ ops }: PanelProps) {
   }, [ops, month, run]);
   return (
     <Section id="payouts-heading" title="Payouts to bank">
-      <AdminField id={`${fid}-month`} label="Month" className="w-48">
-        <Input
-          id={`${fid}-month`}
-          type="month"
-          value={month ?? payouts?.month ?? ''}
-          onChange={(event) => setMonth(event.target.value || undefined)}
-        />
-      </AdminField>
       <ActionStatus error={error} notice={notice} />
-      {payouts && !payouts.connected && (
-        <p>Connect Stripe in payment settings to see payouts.</p>
-      )}
-      {payouts?.error && (
-        <p role="alert" className="text-sm text-destructive">
-          {payouts.error}
-        </p>
-      )}
-      {payouts?.connected && !payouts.error && payouts.payouts.length === 0 && (
-        <p>No payouts arrive in this month.</p>
-      )}
-      <ul className={ADMIN_LIST_CLASS}>
-        {payouts?.payouts.map((payout) => (
-          <li key={payout.id} className="space-y-2 px-5 py-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-medium">
-                {payout.arrivalDate} · {payout.status}
-              </span>
-              <span>{formatMinor(payout.amountMinor, payout.currency)}</span>
-            </div>
-            <p className="text-sm">
-              Payments {formatMinor(payout.paymentsMinor, payout.currency)} · Refunds{' '}
-              {formatMinor(payout.refundsMinor, payout.currency)} · Fees{' '}
-              {formatMinor(payout.feesMinor, payout.currency)}
-              {payout.otherMinor !== 0 &&
-                ` · Other ${formatMinor(payout.otherMinor, payout.currency)}`}
-            </p>
-            <p className="text-sm">
-              {payout.matchedCount} matched to billing
-              {payout.unmatchedCount > 0 && (
-                <Badge variant="destructive" className="ml-2">
-                  {payout.unmatchedCount} not matched
-                </Badge>
+      <AdminTableCard
+        loading={busy}
+        loadingLabel="Loading payouts"
+        toolbar={
+          <AdminField id={`${fid}-month`} label="Month" className="w-48">
+            <Input
+              id={`${fid}-month`}
+              type="month"
+              value={month ?? payouts?.month ?? ''}
+              onChange={(event) => setMonth(event.target.value || undefined)}
+            />
+          </AdminField>
+        }
+      >
+        <Table className={ADMIN_TABLE_CLASS} aria-label="Payouts to bank">
+          <TableHeader className={ADMIN_TABLE_HEADER_CLASS}>
+            <TableRow>
+              {[
+                'Arrival date',
+                'Status',
+                'Payout',
+                'Breakdown',
+                'Reconciliation',
+                'Actions',
+              ].map((label) => (
+                <TableHead key={label} className={ADMIN_TABLE_HEAD_CLASS}>
+                  {label}
+                </TableHead>
+              ))}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {payouts &&
+              (!payouts.connected || payouts.error || payouts.payouts.length === 0) && (
+                <TableRow>
+                  <TableCell
+                    colSpan={6}
+                    className="py-10 text-center text-muted-foreground"
+                  >
+                    {payouts.error ? (
+                      <span role="alert" className="text-destructive">
+                        {payouts.error}
+                      </span>
+                    ) : !payouts.connected ? (
+                      'Connect Stripe in payment settings to see payouts.'
+                    ) : (
+                      'No payouts arrive in this month.'
+                    )}
+                  </TableCell>
+                </TableRow>
               )}
-            </p>
-            <a
-              className="text-sm underline"
-              href={payout.stripeUrl}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Open in Stripe
-            </a>
-            {payout.unmatchedCount > 0 && (
-              <ul className="text-sm text-muted-foreground">
-                {payout.transactions
-                  .filter(
-                    (row) =>
-                      row.match === 'not_in_billing' || row.match === 'amount_differs',
-                  )
-                  .map((row) => (
-                    <li key={row.id}>
-                      {row.type} {row.sourceId ?? row.id}:{' '}
-                      {formatMinor(row.grossMinor, payout.currency)} (
-                      {row.match === 'not_in_billing'
-                        ? 'not in billing'
-                        : 'amount differs'}
-                      )
-                    </li>
-                  ))}
-              </ul>
-            )}
-          </li>
-        ))}
-      </ul>
+            {payouts?.payouts.map((payout) => (
+              <TableRow key={payout.id}>
+                <TableCell>{payout.arrivalDate}</TableCell>
+                <TableCell className="capitalize">{payout.status}</TableCell>
+                <TableCell className="font-medium tabular-nums">
+                  {formatMinor(payout.amountMinor, payout.currency)}
+                </TableCell>
+                <TableCell>
+                  Payments {formatMinor(payout.paymentsMinor, payout.currency)} · Refunds{' '}
+                  {formatMinor(payout.refundsMinor, payout.currency)} · Fees{' '}
+                  {formatMinor(payout.feesMinor, payout.currency)}
+                  {payout.otherMinor !== 0 &&
+                    ` · Other ${formatMinor(payout.otherMinor, payout.currency)}`}
+                </TableCell>
+                <TableCell className="space-y-2">
+                  {payout.matchedCount} matched to billing
+                  {payout.unmatchedCount > 0 && (
+                    <Badge variant="destructive" className="ml-2">
+                      {payout.unmatchedCount} not matched
+                    </Badge>
+                  )}
+                  {payout.unmatchedCount > 0 && (
+                    <ul className="text-sm text-muted-foreground">
+                      {payout.transactions
+                        .filter(
+                          (row) =>
+                            row.match === 'not_in_billing' ||
+                            row.match === 'amount_differs',
+                        )
+                        .map((row) => (
+                          <li key={row.id}>
+                            {row.type} {row.sourceId ?? row.id}:{' '}
+                            {formatMinor(row.grossMinor, payout.currency)} (
+                            {row.match === 'not_in_billing'
+                              ? 'not in billing'
+                              : 'amount differs'}
+                            )
+                          </li>
+                        ))}
+                    </ul>
+                  )}
+                </TableCell>
+                <TableCell>
+                  <a
+                    className="text-sm underline"
+                    href={payout.stripeUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open in Stripe
+                  </a>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </AdminTableCard>
     </Section>
   );
 }
@@ -873,6 +949,7 @@ export function ExceptionQueuePanel({ ops }: PanelProps) {
       ? allowed.refund
       : allowed.operate;
   const [queue, setQueue] = useState<BillingExceptionQueueVM>();
+  const [category, setCategory] = useState('all');
   const { busy, error, notice, run } = useStaffAction();
   const load = useCallback(async () => {
     const result = await run(() => ops.exceptionQueue(), {
@@ -1022,44 +1099,85 @@ export function ExceptionQueuePanel({ ops }: PanelProps) {
     });
   }
 
-  const categories = queue
-    ? [...new Set(queue.exceptions.map((item) => item.category))]
-    : [];
+  const exceptions = queue?.exceptions.filter(
+    (item) => category === 'all' || item.category === category,
+  );
 
   return (
     <Section id="exception-queue-heading" title="Exception queue">
       <ActionStatus error={error} notice={notice} />
-      {queue && queue.exceptions.length === 0 && <p>Nothing needs attention.</p>}
-      {categories.map((category) => (
-        <div key={category} className="space-y-3">
-          <h3 className="text-sm font-semibold">{CATEGORY_LABELS[category]}</h3>
-          <ul className={ADMIN_LIST_CLASS}>
-            {queue!.exceptions
-              .filter((item) => item.category === category)
-              .map((item) => (
-                <li key={item.id} className="space-y-2 px-5 py-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-medium">
-                      {item.familyName ?? 'No family'} · {item.affected}
-                      {item.amountMinor !== null && item.currency
-                        ? ` · ${formatMinor(item.amountMinor, item.currency)}`
-                        : ''}
-                    </span>
-                    <Badge variant="secondary">{EXCEPTION_KIND_LABELS[item.kind]}</Badge>
-                  </div>
-                  <p className="text-sm">Family sees: {item.familyStatus}</p>
-                  {item.dueDate && (
-                    <p className="text-sm text-muted-foreground">Date: {item.dueDate}</p>
-                  )}
-                  {item.detail && (
-                    <p className="text-sm text-muted-foreground">{item.detail}</p>
-                  )}
-                  <div className={adminFieldRowClass}>{actions(item)}</div>
-                </li>
+      <AdminTableCard
+        loading={busy}
+        loadingLabel="Loading exceptions"
+        toolbar={
+          <FilterDropdown
+            group={{
+              label: 'Category',
+              value: category,
+              options: [
+                { value: 'all', label: 'All categories' },
+                ...Object.entries(CATEGORY_LABELS).map(([value, label]) => ({
+                  value,
+                  label,
+                })),
+              ],
+              onChange: setCategory,
+            }}
+          />
+        }
+      >
+        <Table className={ADMIN_TABLE_CLASS} aria-label="Exception queue">
+          <TableHeader className={ADMIN_TABLE_HEADER_CLASS}>
+            <TableRow>
+              {['Exception', 'Family', 'Amount', 'Due date', 'Actions'].map((label) => (
+                <TableHead key={label} className={ADMIN_TABLE_HEAD_CLASS}>
+                  {label}
+                </TableHead>
               ))}
-          </ul>
-        </div>
-      ))}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {exceptions?.length === 0 && (
+              <TableRow>
+                <TableCell
+                  colSpan={5}
+                  className="py-10 text-center text-muted-foreground"
+                >
+                  {category === 'all'
+                    ? 'Nothing needs attention.'
+                    : 'No exceptions in this category.'}
+                </TableCell>
+              </TableRow>
+            )}
+            {exceptions?.map((item) => (
+              <TableRow key={item.id} className={ADMIN_TABLE_ROW_CLASS}>
+                <TableCell>
+                  <Badge variant="secondary">{EXCEPTION_KIND_LABELS[item.kind]}</Badge>
+                  <div className="font-medium">{item.affected}</div>
+                  {item.detail && (
+                    <div className="text-xs text-muted-foreground">{item.detail}</div>
+                  )}
+                </TableCell>
+                <TableCell>
+                  {item.familyName ?? 'No family'}
+                  <div className="text-xs text-muted-foreground">
+                    Family sees: {item.familyStatus}
+                  </div>
+                </TableCell>
+                <TableCell>
+                  {item.amountMinor !== null && item.currency
+                    ? formatMinor(item.amountMinor, item.currency)
+                    : '—'}
+                </TableCell>
+                <TableCell>{item.dueDate ?? '—'}</TableCell>
+                <TableCell>
+                  <div className={adminFieldRowClass}>{actions(item)}</div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </AdminTableCard>
     </Section>
   );
 }
@@ -1085,64 +1203,81 @@ export function ReportsPanel({ ops }: PanelProps) {
   }
   return (
     <Section id="reports-heading" title="Reports">
-      <form
-        className={adminFieldRowClass}
-        onSubmit={(event) => setRange(readRange(event))}
-      >
-        <AdminField id={`${fid}-setRange-report`} label="Report">
-          <AdminNativeSelect
-            id={`${fid}-setRange-report`}
-            value={report}
-            onChange={(event) => setReport(event.target.value as BillingReportKind)}
-          >
-            {Object.entries(REPORT_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </AdminNativeSelect>
-        </AdminField>
-        <RangeFields from={data?.from} to={data?.to} />
-        <AdminSubmitButton pending={busy} variant="outline">
-          Show
-        </AdminSubmitButton>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={busy}
-          onClick={() => void exportCsv()}
-        >
-          Export CSV
-        </Button>
-      </form>
       <ActionStatus error={error} notice={notice} />
-      {data && data.rows.length === 0 && <p>No rows.</p>}
-      {data && data.rows.length > 0 && (
-        <div>
-          <table className={cn(ADMIN_TABLE_CLASS, 'w-full text-sm')}>
-            <thead>
-              <tr>
-                {data.columns.map((column) => (
-                  <th key={column} className="border-b p-1 text-left">
-                    {column}
-                  </th>
+      <AdminTableCard
+        loading={busy}
+        loadingLabel="Loading report"
+        toolbar={
+          <form
+            className={adminFieldRowClass}
+            aria-label="Filter report"
+            onSubmit={(event) => setRange(readRange(event))}
+          >
+            <AdminField id={`${fid}-setRange-report`} label="Report">
+              <AdminNativeSelect
+                id={`${fid}-setRange-report`}
+                value={report}
+                onChange={(event) => setReport(event.target.value as BillingReportKind)}
+              >
+                {Object.entries(REPORT_LABELS).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
                 ))}
-              </tr>
-            </thead>
-            <tbody>
+              </AdminNativeSelect>
+            </AdminField>
+            <RangeFields
+              key={data ? `${data.from}:${data.to}` : undefined}
+              from={data?.from}
+              to={data?.to}
+            />
+            <AdminSubmitButton pending={busy} variant="outline">
+              Show
+            </AdminSubmitButton>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void exportCsv()}
+            >
+              Export CSV
+            </Button>
+          </form>
+        }
+      >
+        {data && (
+          <Table className={ADMIN_TABLE_CLASS} aria-label="Report results">
+            <TableHeader className={ADMIN_TABLE_HEADER_CLASS}>
+              <TableRow>
+                {data.columns.map((column) => (
+                  <TableHead key={column} className={ADMIN_TABLE_HEAD_CLASS}>
+                    {column}
+                  </TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data.rows.length === 0 && (
+                <TableRow>
+                  <TableCell
+                    colSpan={Math.max(data.columns.length, 1)}
+                    className="py-10 text-center text-muted-foreground"
+                  >
+                    No rows.
+                  </TableCell>
+                </TableRow>
+              )}
               {data.rows.slice(0, 200).map((row, index) => (
-                <tr key={index}>
+                <TableRow key={index} className={ADMIN_TABLE_ROW_CLASS}>
                   {row.map((cell, cellIndex) => (
-                    <td key={cellIndex} className="border-b p-1">
-                      {cell ?? ''}
-                    </td>
+                    <TableCell key={cellIndex}>{cell ?? ''}</TableCell>
                   ))}
-                </tr>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+            </TableBody>
+          </Table>
+        )}
+      </AdminTableCard>
     </Section>
   );
 }

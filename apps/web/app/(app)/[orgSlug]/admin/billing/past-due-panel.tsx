@@ -1,10 +1,26 @@
 'use client';
 
-import { ADMIN_LIST_CLASS } from '@iconicedu/web/components/admin/admin-table';
+import {
+  ADMIN_TABLE_CLASS,
+  ADMIN_TABLE_HEAD_CLASS,
+  ADMIN_TABLE_HEADER_CLASS,
+} from '@iconicedu/web/components/admin/admin-table';
+import { FilterDropdown } from '@iconicedu/web/components/admin/admin-filter-bar';
+import { AdminTableCard } from '@iconicedu/web/components/admin/admin-table-card';
 
 import { useCallback, useEffect, useState } from 'react';
 import type { PastDueDecision, PastDueOverviewVM } from '@iconicedu/shared-types';
-import { Badge, Button, Input } from '@iconicedu/ui-web';
+import {
+  Badge,
+  Button,
+  Input,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@iconicedu/ui-web';
 import { AdminField } from '@iconicedu/web/components/admin/admin-form';
 import {
   operationKey,
@@ -33,6 +49,7 @@ const DECISION_DONE: Record<PastDueDecision, string> = {
  * families waiting for approval. Every action is audited by the API.
  */
 export function PastDuePanel({ ops }: { ops: BillingOperationsApi }) {
+  const [type, setType] = useState('all');
   const [overview, setOverview] = useState<PastDueOverviewVM>();
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [resumeOn, setResumeOn] = useState<Record<string, string>>({});
@@ -110,124 +127,171 @@ export function PastDuePanel({ ops }: { ops: BillingOperationsApi }) {
   return (
     <section className="flex flex-col gap-4" aria-label="Past due">
       <ActionStatus error={error} notice={notice} />
-      <h3 className="text-sm font-semibold">Bookings waiting for approval</h3>
-      {overview && !overview.approvals.length ? (
-        <p className="text-sm text-muted-foreground">No bookings are waiting.</p>
-      ) : null}
-      <ul className={ADMIN_LIST_CLASS}>
-        {overview?.approvals.map((request) => (
-          <li key={request.holdId} className="flex flex-col gap-2 px-5 py-4 text-sm">
-            <p className="font-medium">
-              {request.familyName ?? 'Family'}
-              {request.learnerName ? ` · ${request.learnerName}` : ''}
-            </p>
-            <p className="text-muted-foreground">
-              Pay after lessons, asked {request.requestedAt.slice(0, 10)} with{' '}
-              {formatMinor(request.pastDueMinor, request.currency)} past due. Held until{' '}
-              {new Date(request.expiresAt).toLocaleString()}.
-            </p>
-            {canDecide && reasonInput(request.holdId, 'Reason for your decision')}
-            {canDecide && (
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  size="sm"
-                  disabled={busy || reasonFor(request.holdId).length < 3}
-                  onClick={() => void approve(request.holdId)}
-                >
-                  Approve booking
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busy || reasonFor(request.holdId).length < 3}
-                  onClick={() => void decline(request.holdId)}
-                >
-                  Decline booking
-                </Button>
-              </div>
-            )}
-          </li>
-        ))}
-      </ul>
-
-      <h3 className="text-sm font-semibold">Past-due classrooms</h3>
-      {overview && !overview.classrooms.length ? (
-        <p className="text-sm text-muted-foreground">Nothing is past due.</p>
-      ) : null}
-      <ul className={ADMIN_LIST_CLASS}>
-        {overview?.classrooms.map((row) => (
-          <li key={row.enrollmentId} className="flex flex-col gap-2 px-5 py-4 text-sm">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-medium">
-                {row.familyName ?? 'Family'} · {row.learnerName ?? 'Learner'} ·{' '}
-                {row.classroomTitle ?? 'Classroom'}
-              </span>
-              <Badge variant={row.pastGrace ? 'destructive' : 'secondary'}>
-                {row.pastGrace ? 'Past grace' : 'In grace'}
-              </Badge>
-              {row.status === 'paused' ? <Badge variant="outline">Paused</Badge> : null}
-            </div>
-            <p className="text-muted-foreground">
-              {formatMinor(row.pastDueMinor, row.currency)} past due since{' '}
-              {row.oldestDueDate} ·{' '}
-              {row.paymentOption === 'lesson_credit'
-                ? 'Lesson credit'
-                : 'Pay after lessons'}
-            </p>
-            {row.lastDecision ? (
-              <p className="text-muted-foreground">
-                Last decision: {DECISION_LABELS[row.lastDecision.decision]} on{' '}
-                {row.lastDecision.decidedAt.slice(0, 10)} ({row.lastDecision.reason})
-              </p>
-            ) : null}
-            {canDecide && reasonInput(row.enrollmentId, 'Reason')}
-            {canDecide && row.status !== 'paused' ? (
-              <AdminField
-                id={`resume-${row.enrollmentId}`}
-                label="Lessons resume on (for a pause)"
-              >
-                <Input
-                  id={`resume-${row.enrollmentId}`}
-                  type="date"
-                  value={resumeOn[row.enrollmentId] ?? ''}
-                  onChange={(event) =>
-                    setResumeOn({ ...resumeOn, [row.enrollmentId]: event.target.value })
-                  }
-                />
-              </AdminField>
-            ) : null}
-            {canDecide && (
-              <div className="flex flex-wrap gap-2">
-                {(Object.keys(DECISION_LABELS) as PastDueDecision[])
-                  .filter(
-                    (decision) =>
-                      !(
-                        decision === 'move_to_credit' &&
-                        row.paymentOption === 'lesson_credit'
-                      ) &&
-                      !(decision === 'pause' && row.status === 'paused') &&
-                      !(decision === 'release' && row.status !== 'paused'),
-                  )
-                  .map((decision) => (
-                    <Button
-                      key={decision}
-                      size="sm"
-                      variant="outline"
-                      disabled={
-                        busy ||
-                        reasonFor(row.enrollmentId).length < 3 ||
-                        (decision === 'pause' && !resumeOn[row.enrollmentId])
-                      }
-                      onClick={() => void decide(row.enrollmentId, decision)}
-                    >
-                      {DECISION_LABELS[decision]}
-                    </Button>
-                  ))}
-              </div>
-            )}
-          </li>
-        ))}
-      </ul>
+      <AdminTableCard
+        loading={busy}
+        loadingLabel="Loading past-due items"
+        toolbar={
+          <FilterDropdown
+            group={{
+              label: 'Type',
+              value: type,
+              options: [
+                { value: 'all', label: 'All types' },
+                { value: 'classrooms', label: 'Past-due classrooms' },
+                { value: 'approvals', label: 'Bookings awaiting approval' },
+              ],
+              onChange: setType,
+            }}
+          />
+        }
+      >
+        <Table className={ADMIN_TABLE_CLASS} aria-label="Past due">
+          <TableHeader className={ADMIN_TABLE_HEADER_CLASS}>
+            <TableRow>
+              <TableHead className={ADMIN_TABLE_HEAD_CLASS}>Type</TableHead>
+              <TableHead className={ADMIN_TABLE_HEAD_CLASS}>Details</TableHead>
+              <TableHead className={ADMIN_TABLE_HEAD_CLASS}>Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {overview &&
+              (type === 'classrooms' || overview.approvals.length === 0) &&
+              (type === 'approvals' || overview.classrooms.length === 0) && (
+                <TableRow>
+                  <TableCell
+                    colSpan={3}
+                    className="py-10 text-center text-muted-foreground"
+                  >
+                    No past-due items match.
+                  </TableCell>
+                </TableRow>
+              )}
+            {type !== 'classrooms' &&
+              overview?.approvals.map((request) => (
+                <TableRow key={request.holdId}>
+                  <TableCell>Booking awaiting approval</TableCell>
+                  <TableCell>
+                    <p className="font-medium">
+                      {request.familyName ?? 'Family'}
+                      {request.learnerName ? ` · ${request.learnerName}` : ''}
+                    </p>
+                    <p className="text-muted-foreground">
+                      Pay after lessons, asked {request.requestedAt.slice(0, 10)} with{' '}
+                      {formatMinor(request.pastDueMinor, request.currency)} past due. Held
+                      until {new Date(request.expiresAt).toLocaleString()}.
+                    </p>
+                  </TableCell>
+                  <TableCell className="space-y-2">
+                    {canDecide && reasonInput(request.holdId, 'Reason for your decision')}
+                    {canDecide && (
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          size="sm"
+                          disabled={busy || reasonFor(request.holdId).length < 3}
+                          onClick={() => void approve(request.holdId)}
+                        >
+                          Approve booking
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy || reasonFor(request.holdId).length < 3}
+                          onClick={() => void decline(request.holdId)}
+                        >
+                          Decline booking
+                        </Button>
+                      </div>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            {type !== 'approvals' &&
+              overview?.classrooms.map((row) => (
+                <TableRow key={row.enrollmentId}>
+                  <TableCell>Past-due classroom</TableCell>
+                  <TableCell>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium">
+                        {row.familyName ?? 'Family'} · {row.learnerName ?? 'Learner'} ·{' '}
+                        {row.classroomTitle ?? 'Classroom'}
+                      </span>
+                      <Badge variant={row.pastGrace ? 'destructive' : 'secondary'}>
+                        {row.pastGrace ? 'Past grace' : 'In grace'}
+                      </Badge>
+                      {row.status === 'paused' ? (
+                        <Badge variant="outline">Paused</Badge>
+                      ) : null}
+                    </div>
+                    <p className="text-muted-foreground">
+                      {formatMinor(row.pastDueMinor, row.currency)} past due since{' '}
+                      {row.oldestDueDate} ·{' '}
+                      {row.paymentOption === 'lesson_credit'
+                        ? 'Lesson credit'
+                        : 'Pay after lessons'}
+                    </p>
+                    {row.lastDecision ? (
+                      <p className="text-muted-foreground">
+                        Last decision: {DECISION_LABELS[row.lastDecision.decision]} on{' '}
+                        {row.lastDecision.decidedAt.slice(0, 10)} (
+                        {row.lastDecision.reason})
+                      </p>
+                    ) : null}
+                  </TableCell>
+                  <TableCell className="space-y-2">
+                    {canDecide && reasonInput(row.enrollmentId, 'Reason')}
+                    {canDecide && row.status !== 'paused' ? (
+                      <AdminField
+                        id={`resume-${row.enrollmentId}`}
+                        label="Lessons resume on (for a pause)"
+                      >
+                        <Input
+                          id={`resume-${row.enrollmentId}`}
+                          type="date"
+                          value={resumeOn[row.enrollmentId] ?? ''}
+                          onChange={(event) =>
+                            setResumeOn({
+                              ...resumeOn,
+                              [row.enrollmentId]: event.target.value,
+                            })
+                          }
+                        />
+                      </AdminField>
+                    ) : null}
+                    {canDecide && (
+                      <div className="flex flex-wrap gap-2">
+                        {(Object.keys(DECISION_LABELS) as PastDueDecision[])
+                          .filter(
+                            (decision) =>
+                              !(
+                                decision === 'move_to_credit' &&
+                                row.paymentOption === 'lesson_credit'
+                              ) &&
+                              !(decision === 'pause' && row.status === 'paused') &&
+                              !(decision === 'release' && row.status !== 'paused'),
+                          )
+                          .map((decision) => (
+                            <Button
+                              key={decision}
+                              size="sm"
+                              variant="outline"
+                              disabled={
+                                busy ||
+                                reasonFor(row.enrollmentId).length < 3 ||
+                                (decision === 'pause' && !resumeOn[row.enrollmentId])
+                              }
+                              onClick={() => void decide(row.enrollmentId, decision)}
+                            >
+                              {DECISION_LABELS[decision]}
+                            </Button>
+                          ))}
+                      </div>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+          </TableBody>
+        </Table>
+      </AdminTableCard>
     </section>
   );
 }

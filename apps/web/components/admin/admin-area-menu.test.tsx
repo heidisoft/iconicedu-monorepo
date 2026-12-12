@@ -119,11 +119,11 @@ it('folds payment settings into the Settings menu and follows the flags', () => 
     href: '/i/admin/settings/payments',
   });
   expect(payments.find(({ id }) => id === 'tax')?.href).toBe(
-    '/i/admin/settings/payments?section=tax',
+    '/i/admin/settings/payments/tax',
   );
-  // Billing operations lives in the main admin menu, not under Settings.
+  // Billing lives in the main admin menu, not under Settings.
   expect(payments.at(-1)).toMatchObject({ id: 'audit', label: 'Audit log' });
-  expect(payments.some(({ label }) => label === 'Billing operations')).toBe(false);
+  expect(payments.some(({ label }) => label === 'Billing')).toBe(false);
 
   const withoutBooking = buildAdminAreaGroups('settings', {
     ...OPTIONS,
