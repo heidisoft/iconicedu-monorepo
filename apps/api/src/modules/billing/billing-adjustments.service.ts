@@ -297,32 +297,40 @@ export class BillingAdjustmentsService {
   ): Promise<BillingSettingsOverviewVM> {
     await requireBillingStaff(authUserId, orgId, 'billing.view');
     const today = isoDate(now);
-    const [settings, offerings, pricing, bounds, identities, subjects, families] =
-      await Promise.all([
-        this.prisma.orgBillingSetting.findMany({ where: { orgId } }),
-        this.prisma.tutoringClassOffering.findMany({ where: { orgId } }),
-        this.prisma.tutoringPricingSetting.findMany({
-          where: {
-            orgId,
-            kind: {
-              in: [
-                'subject_rate',
-                'subject_margin',
-                'organization_margin',
-                'tax_rate',
-                ...Object.values(DISCOUNT_KINDS),
-              ],
-            },
+    const [
+      settings,
+      offerings,
+      pricing,
+      bounds,
+      identities,
+      subjects,
+      families,
+      issuerDefaults,
+    ] = await Promise.all([
+      this.prisma.orgBillingSetting.findMany({ where: { orgId } }),
+      this.prisma.tutoringClassOffering.findMany({ where: { orgId } }),
+      this.prisma.tutoringPricingSetting.findMany({
+        where: {
+          orgId,
+          kind: {
+            in: [
+              'subject_rate',
+              'subject_margin',
+              'organization_margin',
+              'tax_rate',
+              ...Object.values(DISCOUNT_KINDS),
+            ],
           },
-        }),
-        this.prisma.tutoringRateBound.findMany({ where: { orgId } }),
-        this.prisma.orgReceiptIdentity.findMany({ where: { orgId } }),
-        this.prisma.$queryRaw<Array<{ id: string; name: string }>>`
+        },
+      }),
+      this.prisma.tutoringRateBound.findMany({ where: { orgId } }),
+      this.prisma.orgReceiptIdentity.findMany({ where: { orgId } }),
+      this.prisma.$queryRaw<Array<{ id: string; name: string }>>`
           select id::text as id, subject as name from public.org_subject_catalog
            where org_id = ${orgId}::uuid and is_active and deleted_at is null
            order by subject
         `,
-        this.prisma.$queryRaw<Array<{ id: string; name: string }>>`
+      this.prisma.$queryRaw<Array<{ id: string; name: string }>>`
           select family.id::text as id, coalesce(family.display_name, 'Family') as name
             from public.families family
            where family.org_id = ${orgId}::uuid and family.deleted_at is null
@@ -333,7 +341,12 @@ export class BillingAdjustmentsService {
            order by 2
            limit 500
         `,
-      ]);
+      this.prisma.$queryRaw<BillingSettingsOverviewVM['receiptDefaults'][]>`
+          select name as "legalName", address, contact_email as "supportEmail"
+            from public.orgs
+           where id = ${orgId}::uuid and deleted_at is null
+        `,
+    ]);
     const settingRows = currentAndScheduled(
       settings.map((row) => ({
         id: row.id,
@@ -454,6 +467,7 @@ export class BillingAdjustmentsService {
         (row) => row.currency,
         today,
       ),
+      receiptDefaults: issuerDefaults[0] ?? null,
       receiptIdentities: currentAndScheduled(
         identities.map((row) => ({
           id: row.id,

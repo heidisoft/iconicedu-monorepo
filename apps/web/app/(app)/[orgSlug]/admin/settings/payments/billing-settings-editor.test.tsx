@@ -48,11 +48,75 @@ const overview: BillingSettingsOverviewVM = {
     },
   ],
   receiptIdentities: [],
+  receiptDefaults: {
+    legalName: 'Example Academy',
+    address: '10 Example Street',
+    supportEmail: 'office@example.test',
+  },
 };
 
 beforeEach(() => {
   get.mockReset().mockResolvedValue(overview);
   post.mockReset().mockResolvedValue({ id: 'new' });
+});
+
+it('prefills the first receipt version from Organization Settings and publishes edits', async () => {
+  const user = userEvent.setup();
+  render(<BillingSettingsEditor orgId="org-a" section="receipts" />);
+  await user.click(await screen.findByRole('button', { name: 'Add receipt version' }));
+  const form = within(screen.getByRole('form', { name: 'Add receipt version' }));
+  expect(form.getByLabelText('Legal name')).toHaveValue('Example Academy');
+  expect(form.getByLabelText('Address')).toHaveValue('10 Example Street');
+  expect(form.getByLabelText('Support email')).toHaveValue('office@example.test');
+  expect(form.getByLabelText('Tax ID')).toHaveValue('');
+  await user.clear(form.getByLabelText('Support email'));
+  await user.type(form.getByLabelText('Support email'), 'receipts@example.test');
+  await user.type(form.getByLabelText('Reason for the change'), 'Set up receipts');
+  await user.click(form.getByRole('button', { name: 'Publish receipt details' }));
+  expect(post).toHaveBeenCalledWith('/billing/org-a/settings/receipt-identity', {
+    effectiveFrom: overview.today,
+    reason: 'Set up receipts',
+    legalName: 'Example Academy',
+    address: '10 Example Street',
+    supportEmail: 'receipts@example.test',
+    taxId: undefined,
+    logoUrl: undefined,
+  });
+});
+
+it('prefills a new version from the active receipt and edits the selected version', async () => {
+  const active = {
+    id: 'active',
+    effectiveFrom: '2026-12-01',
+    current: true,
+    legalName: 'Current receipt name',
+    address: 'Current address',
+    supportEmail: 'receipts@example.test',
+    taxId: null,
+    logoUrl: null,
+  };
+  get.mockResolvedValue({
+    ...overview,
+    receiptIdentities: [
+      active,
+      {
+        ...active,
+        id: 'scheduled',
+        effectiveFrom: '2027-01-01',
+        current: false,
+        legalName: 'Scheduled receipt name',
+      },
+    ],
+  });
+  const user = userEvent.setup();
+  render(<BillingSettingsEditor orgId="org-a" section="receipts" />);
+  await user.click(await screen.findByRole('button', { name: 'Add receipt version' }));
+  expect(screen.getByLabelText('Legal name')).toHaveValue(active.legalName);
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  await user.click(
+    screen.getByRole('button', { name: 'Edit receipt details from 2027-01-01' }),
+  );
+  expect(screen.getByLabelText('Legal name')).toHaveValue('Scheduled receipt name');
 });
 
 it('lists current and scheduled discounts in a table, without unrelated settings', async () => {
@@ -137,13 +201,10 @@ it('reports a refused change and keeps the dialog open', async () => {
   post.mockRejectedValueOnce(new Error('Billing permission required'));
   const user = userEvent.setup();
   render(<BillingSettingsEditor orgId="org-a" section="receipts" />);
-  await user.click(await screen.findByRole('button', { name: 'Add receipt details' }));
+  await user.click(await screen.findByRole('button', { name: 'Add receipt version' }));
   const receipts = within(
-    await screen.findByRole('form', { name: 'Add receipt details' }),
+    await screen.findByRole('form', { name: 'Add receipt version' }),
   );
-  await user.type(receipts.getByLabelText('Legal name'), 'Iconic Academy Pty Ltd');
-  await user.type(receipts.getByLabelText('Address'), '1 Example St');
-  await user.type(receipts.getByLabelText('Support email'), 'billing@example.com');
   await user.type(receipts.getByLabelText('Reason for the change'), 'Set up');
   await user.click(receipts.getByRole('button', { name: 'Publish receipt details' }));
   expect(await receipts.findByRole('alert')).toHaveTextContent(

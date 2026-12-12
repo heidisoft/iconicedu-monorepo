@@ -1388,22 +1388,14 @@ export function BillingSettingsEditor({
         <Section<ReceiptIdentityRowVM>
           title="Receipts and branding"
           description="The legal name, address, tax ID, support contact and logo on top-ups, bills and receipts. Issued documents keep the details of their issue date."
-          addLabel={
-            data.receiptIdentities.length
-              ? 'Change receipt details'
-              : 'Add receipt details'
-          }
-          changeTitle="Change receipt details"
+          addLabel="Add receipt version"
+          changeTitle="Edit receipt details"
           submitLabel="Publish receipt details"
           today={data.today}
           rows={data.receiptIdentities}
-          newSeed={
-            data.receiptIdentities.find((row) => row.current) ??
-            data.receiptIdentities[0] ??
-            null
-          }
+          newSeed={data.receiptIdentities.find((row) => row.current) ?? null}
           rowName={(row) => `receipt details from ${row.effectiveFrom}`}
-          empty="No receipt details yet. Documents show the organization name only."
+          empty="No receipt details have been published. Add a version to review and publish the defaults from Organization Settings."
           columns={[
             {
               header: 'Legal name',
@@ -1429,13 +1421,13 @@ export function BillingSettingsEditor({
                 label="Legal name"
                 name="legalName"
                 required
-                defaultValue={seed?.legalName}
+                defaultValue={seed?.legalName ?? data.receiptDefaults?.legalName}
               />
               <Field
                 label="Address"
                 name="address"
                 required
-                defaultValue={seed?.address}
+                defaultValue={seed?.address ?? data.receiptDefaults?.address ?? undefined}
               />
               <Field
                 label="Tax ID"
@@ -1447,7 +1439,9 @@ export function BillingSettingsEditor({
                 name="supportEmail"
                 type="email"
                 required
-                defaultValue={seed?.supportEmail}
+                defaultValue={
+                  seed?.supportEmail ?? data.receiptDefaults?.supportEmail ?? undefined
+                }
               />
               <Field
                 label="Logo URL (https)"
