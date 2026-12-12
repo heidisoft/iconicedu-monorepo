@@ -23,19 +23,20 @@ ADRs are written when a decision is made and are **never deleted** — if a deci
 
 ## Index
 
-| ADR                                                | Title                                                                                            | Status   |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------ | -------- |
-| [001](001-monorepo-turborepo-pnpm.md)              | Monorepo with Turborepo and pnpm                                                                 | Accepted |
-| [002](002-supabase.md)                             | Supabase as database and auth platform                                                           | Accepted |
-| [003](003-expo-react-native.md)                    | Expo for cross-platform mobile                                                                   | Accepted |
-| [004](004-api-first-frontend-boundary.md)          | API-first frontend data boundary                                                                 | Accepted |
-| [005](005-zoom-video-sdk-live-sessions.md)         | Zoom Video SDK as a live-session video provider                                                  | Accepted |
-| [006](006-private-message-safeguarding.md)         | Safeguarding rules for private channel messages                                                  | Proposed |
-| [007](007-booked-classroom-provisioning.md)        | Booked classroom provisioning: leased queue plus a classroom-ready event                         | Proposed |
-| [008](008-organization-payment-providers.md)       | Organization payment providers: provider-neutral billing with Stripe Connect and manual adapters | Proposed |
-| [009](009-stripe-tax-rates-and-price-breakdown.md) | Stripe Tax sets the organization tax rate; the API keeps discounts and shows both on Stripe      | Proposed |
-| [010](010-org-roles-and-permissions.md)            | Built-in role permissions, custom staff roles and a primary owner, enforced by the API           | Proposed |
-| [011](011-org-stripe-api-keys.md)                  | Self-serve Stripe with an organization's own API key, kept in Vault, alongside Connect           | Proposed |
+| ADR                                                           | Title                                                                                            | Status   |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | -------- |
+| [001](001-monorepo-turborepo-pnpm.md)                         | Monorepo with Turborepo and pnpm                                                                 | Accepted |
+| [002](002-supabase.md)                                        | Supabase as database and auth platform                                                           | Accepted |
+| [003](003-expo-react-native.md)                               | Expo for cross-platform mobile                                                                   | Accepted |
+| [004](004-api-first-frontend-boundary.md)                     | API-first frontend data boundary                                                                 | Accepted |
+| [005](005-zoom-video-sdk-live-sessions.md)                    | Zoom Video SDK as a live-session video provider                                                  | Accepted |
+| [006](006-private-message-safeguarding.md)                    | Safeguarding rules for private channel messages                                                  | Proposed |
+| [007](007-booked-classroom-provisioning.md)                   | Booked classroom provisioning: leased queue plus a classroom-ready event                         | Proposed |
+| [008](008-organization-payment-providers.md)                  | Organization payment providers: provider-neutral billing with Stripe Connect and manual adapters | Proposed |
+| [009](009-stripe-tax-rates-and-price-breakdown.md)            | Stripe Tax sets the organization tax rate; the API keeps discounts and shows both on Stripe      | Proposed |
+| [010](010-org-roles-and-permissions.md)                       | Built-in role permissions, custom staff roles and a primary owner, enforced by the API           | Proposed |
+| [011](011-org-stripe-api-keys.md)                             | Self-serve Stripe with an organization's own API key, kept in Vault, alongside Connect           | Proposed |
+| [012](012-granular-permissions-and-editable-builtin-roles.md) | Per-action classroom permissions and organization-editable Admin and Staff roles                 | Proposed |
 
 ## Creating a new ADR
 

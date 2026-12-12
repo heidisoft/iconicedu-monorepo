@@ -16,7 +16,11 @@ import {
 } from '@iconicedu/web/components/admin/admin-editor-tabs';
 import { AdminListSkeleton } from '@iconicedu/web/components/admin/admin-skeletons';
 import { RoleMembersPanel, type RoleMemberActions } from './role-members-panel';
-import { RolesMatrix, type SaveCustomRole } from './role-definitions-panel';
+import {
+  RolesMatrix,
+  type BuiltinRoleActions,
+  type SaveCustomRole,
+} from './role-definitions-panel';
 import { roleLabel } from './role-labels';
 
 type RolesManagementDashboardProps = {
@@ -124,6 +128,31 @@ export function RolesManagementDashboard({
     }
   };
 
+  const builtinActions: BuiltinRoleActions = {
+    async save(roleKey, permissions, successMessage) {
+      try {
+        await api.put(`${base}/builtin-roles/${roleKey}`, { permissions });
+        toast.success(successMessage);
+        await load();
+        return true;
+      } catch (error) {
+        toast.error(errorMessage(error, 'Could not save the role.'));
+        return false;
+      }
+    },
+    async reset(roleKey) {
+      try {
+        await api.delete(`${base}/builtin-roles/${roleKey}`);
+        toast.success(`${roleLabel(roleKey)} is back to its default permissions`);
+        await load();
+        return true;
+      } catch (error) {
+        toast.error(errorMessage(error, 'Could not reset the role.'));
+        return false;
+      }
+    },
+  };
+
   async function deleteCustomRole(roleId: string) {
     try {
       await api.delete(`${base}/custom-roles/${roleId}`);
@@ -178,8 +207,11 @@ export function RolesManagementDashboard({
       <TabsContent value="roles" className="mt-0 flex flex-col gap-8">
         <RolesMatrix
           roles={overview.customRoles}
+          builtinRoles={overview.builtinRoles}
+          canEditBuiltinRoles={overview.viewer.canEditBuiltinRoles}
           onSave={saveCustomRole}
           onDelete={deleteCustomRole}
+          builtinActions={builtinActions}
         />
       </TabsContent>
     </Tabs>

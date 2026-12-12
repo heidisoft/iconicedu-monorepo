@@ -1,7 +1,9 @@
 import { ForbiddenException, InternalServerErrorException } from '@nestjs/common';
 import {
   ORG_PERMISSION_DETAILS,
+  isEditableBuiltinRoleKey,
   resolveOrgPermissions,
+  type BuiltinRoleOverrides,
   type OrgAccessVM,
   type OrgPermissionKey,
   type RoleKey,
@@ -46,6 +48,26 @@ export async function loadAccountRoles(
   return ROLE_KEYS.filter((role) => roles.has(role));
 }
 
+/** An organization's own Admin and Staff permission sets, where it has changed them. */
+export async function loadBuiltinRoleOverrides(
+  supabase: ServiceClient,
+  orgId: string,
+): Promise<BuiltinRoleOverrides> {
+  const { data, error } = await supabase
+    .from('org_builtin_role_permissions')
+    .select('role_key, permissions')
+    .eq('org_id', orgId)
+    .returns<Array<{ role_key: string; permissions: unknown }>>();
+  if (error) fail('Could not load role permissions');
+  const overrides: BuiltinRoleOverrides = {};
+  (data ?? []).forEach(({ role_key, permissions }) => {
+    if (isEditableBuiltinRoleKey(role_key) && Array.isArray(permissions)) {
+      overrides[role_key] = permissions as string[];
+    }
+  });
+  return overrides;
+}
+
 /**
  * The caller's roles and permissions in an org. Members without an admin role get an
  * empty permission list rather than an error, so menus can ask safely.
@@ -78,7 +100,7 @@ export async function resolveAccountAccess(
   account: { id: string; primary_role?: string | null },
   options: { includePrimaryRole?: boolean } = {},
 ): Promise<OrgAccessVM> {
-  const [roles, org, customRole, billing] = await Promise.all([
+  const [roles, org, customRole, billing, builtinOverrides] = await Promise.all([
     loadAccountRoles(supabase, orgId, account.id),
     supabase
       .from('orgs')
@@ -103,6 +125,7 @@ export async function resolveAccountAccess(
       .eq('account_id', account.id)
       .eq('accounts.status', 'active')
       .maybeSingle(),
+    loadBuiltinRoleOverrides(supabase, orgId),
   ]);
   if (org.error) fail('Could not load the organization');
   if (customRole.error) fail('Could not load the custom role');
@@ -141,6 +164,7 @@ export async function resolveAccountAccess(
       customRolePermissions: activeCustomRole
         ? (activeCustomRole.permissions as string[])
         : null,
+      builtinOverrides,
       billingGranted: Boolean(billing.data),
     }),
   };

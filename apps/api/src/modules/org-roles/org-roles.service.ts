@@ -7,8 +7,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  BUILTIN_ROLE_PERMISSIONS,
+  EDITABLE_BUILTIN_ROLE_KEYS,
+  builtinRolePermissions,
   normalizeCustomRolePermissions,
   resolveOrgPermissions,
+  type BuiltinRoleOverrides,
+  type EditableBuiltinRoleKey,
+  type OrgBuiltinRoleVM,
   type OrgAccessVM,
   type OrgCustomRoleInput,
   type OrgCustomRoleVM,
@@ -18,6 +24,7 @@ import {
 } from '@iconicedu/shared-types';
 import {
   loadAccountRoles,
+  loadBuiltinRoleOverrides,
   loadOrgAccess,
   requireOrgPermission,
 } from '@iconicedu/api/lib/auth/org-access';
@@ -81,6 +88,19 @@ function canManageAdmins(actor: OrgAccessVM) {
   return actor.roles.includes('owner');
 }
 
+/** Changing what every admin or staff member may do is an owner's decision. */
+function canEditBuiltinRoles(actor: OrgAccessVM) {
+  return actor.roles.includes('owner');
+}
+
+function toBuiltinRoles(overrides: BuiltinRoleOverrides): OrgBuiltinRoleVM[] {
+  return EDITABLE_BUILTIN_ROLE_KEYS.map((roleKey) => ({
+    roleKey,
+    permissions: [...builtinRolePermissions(roleKey, overrides)],
+    customized: overrides[roleKey] != null,
+  }));
+}
+
 /**
  * Role assignments, custom roles and primary ownership (Slack/Brightbean style).
  * Everything here needs `roles.manage`; owners and admins carry extra rules:
@@ -97,59 +117,68 @@ export class OrgRolesService {
     const supabase = createSupabaseServiceClient();
     const viewerIsOwner = actor.roles.includes('owner');
 
-    const [accounts, profiles, roles, assignments, billing, customRoles, org] =
-      await Promise.all([
-        supabase
-          .from('accounts')
-          .select('id, email')
-          .eq('org_id', orgId)
-          .is('deleted_at', null)
-          .returns<Array<{ id: string; email: string | null }>>(),
-        supabase
-          .from('profiles')
-          .select('account_id, kind, display_name, first_name, last_name, created_at')
-          .eq('org_id', orgId)
-          .is('deleted_at', null)
-          .returns<
-            Array<{
-              account_id: string;
-              kind: string | null;
-              display_name: string | null;
-              first_name: string | null;
-              last_name: string | null;
-              created_at: string;
-            }>
-          >(),
-        supabase
-          .from('user_roles')
-          .select('account_id, role_key')
-          .eq('org_id', orgId)
-          .is('deleted_at', null)
-          .returns<Array<{ account_id: string; role_key: RoleKey }>>(),
-        supabase
-          .from('org_member_custom_roles')
-          .select('account_id, custom_role_id')
-          .eq('org_id', orgId)
-          .returns<Array<{ account_id: string; custom_role_id: string }>>(),
-        viewerIsOwner
-          ? supabase
-              .from('org_billing_staff')
-              .select('account_id')
-              .eq('org_id', orgId)
-              .returns<Array<{ account_id: string }>>()
-          : Promise.resolve({ data: [] as Array<{ account_id: string }>, error: null }),
-        supabase
-          .from('org_custom_roles')
-          .select(ROLE_SELECT)
-          .eq('org_id', orgId)
-          .order('name')
-          .returns<CustomRoleRow[]>(),
-        supabase
-          .from('orgs')
-          .select('primary_owner_account_id')
-          .eq('id', orgId)
-          .maybeSingle<{ primary_owner_account_id: string | null }>(),
-      ]);
+    const [
+      accounts,
+      profiles,
+      roles,
+      assignments,
+      billing,
+      customRoles,
+      org,
+      builtinOverrides,
+    ] = await Promise.all([
+      supabase
+        .from('accounts')
+        .select('id, email')
+        .eq('org_id', orgId)
+        .is('deleted_at', null)
+        .returns<Array<{ id: string; email: string | null }>>(),
+      supabase
+        .from('profiles')
+        .select('account_id, kind, display_name, first_name, last_name, created_at')
+        .eq('org_id', orgId)
+        .is('deleted_at', null)
+        .returns<
+          Array<{
+            account_id: string;
+            kind: string | null;
+            display_name: string | null;
+            first_name: string | null;
+            last_name: string | null;
+            created_at: string;
+          }>
+        >(),
+      supabase
+        .from('user_roles')
+        .select('account_id, role_key')
+        .eq('org_id', orgId)
+        .is('deleted_at', null)
+        .returns<Array<{ account_id: string; role_key: RoleKey }>>(),
+      supabase
+        .from('org_member_custom_roles')
+        .select('account_id, custom_role_id')
+        .eq('org_id', orgId)
+        .returns<Array<{ account_id: string; custom_role_id: string }>>(),
+      viewerIsOwner
+        ? supabase
+            .from('org_billing_staff')
+            .select('account_id')
+            .eq('org_id', orgId)
+            .returns<Array<{ account_id: string }>>()
+        : Promise.resolve({ data: [] as Array<{ account_id: string }>, error: null }),
+      supabase
+        .from('org_custom_roles')
+        .select(ROLE_SELECT)
+        .eq('org_id', orgId)
+        .order('name')
+        .returns<CustomRoleRow[]>(),
+      supabase
+        .from('orgs')
+        .select('primary_owner_account_id')
+        .eq('id', orgId)
+        .maybeSingle<{ primary_owner_account_id: string | null }>(),
+      loadBuiltinRoleOverrides(supabase, orgId),
+    ]);
     for (const response of [
       accounts,
       profiles,
@@ -214,6 +243,7 @@ export class OrgRolesService {
         permissions: resolveOrgPermissions({
           roles: memberRoles,
           customRolePermissions: customRole ? (customRole.permissions as string[]) : null,
+          builtinOverrides,
           billingGranted,
         }),
       };
@@ -225,11 +255,13 @@ export class OrgRolesService {
       customRoles: (customRoles.data ?? []).map((row) =>
         toCustomRole(row, memberCount.get(row.id) ?? 0),
       ),
+      builtinRoles: toBuiltinRoles(builtinOverrides),
       primaryOwnerAccountId,
       viewer: {
         accountId: actor.accountId,
         canManageOwners: canManageOwners(actor),
         canManageAdmins: canManageAdmins(actor),
+        canEditBuiltinRoles: canEditBuiltinRoles(actor),
       },
     };
   }
@@ -451,6 +483,57 @@ export class OrgRolesService {
     return { status: 'deleted' };
   }
 
+  /**
+   * Sets what everyone with the Admin or Staff role may do in this organization.
+   * Roles & permissions and billing stay fixed, so nobody can lock owners out.
+   */
+  async setBuiltinRolePermissions(
+    authUserId: string,
+    orgId: string,
+    roleKey: EditableBuiltinRoleKey,
+    permissions: readonly string[],
+  ): Promise<OrgBuiltinRoleVM> {
+    const actor = await this.requireBuiltinRoleEditor(authUserId, orgId);
+    const chosen = normalizeCustomRolePermissions(permissions);
+    const supabase = createSupabaseServiceClient();
+    const { error } = await supabase.from('org_builtin_role_permissions').upsert(
+      {
+        org_id: orgId,
+        role_key: roleKey,
+        permissions: chosen,
+        updated_by: actor.accountId,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'org_id,role_key' },
+    );
+    if (error) fail('Could not save the role permissions');
+    return {
+      roleKey,
+      permissions: [...builtinRolePermissions(roleKey, { [roleKey]: chosen })],
+      customized: true,
+    };
+  }
+
+  /** Puts Admin or Staff back to the default permission set. */
+  async resetBuiltinRolePermissions(
+    authUserId: string,
+    orgId: string,
+    roleKey: EditableBuiltinRoleKey,
+  ): Promise<OrgBuiltinRoleVM> {
+    await this.requireBuiltinRoleEditor(authUserId, orgId);
+    const { error } = await createSupabaseServiceClient()
+      .from('org_builtin_role_permissions')
+      .delete()
+      .eq('org_id', orgId)
+      .eq('role_key', roleKey);
+    if (error) fail('Could not reset the role permissions');
+    return {
+      roleKey,
+      permissions: [...BUILTIN_ROLE_PERMISSIONS[roleKey]],
+      customized: false,
+    };
+  }
+
   async transferPrimaryOwner(
     authUserId: string,
     orgId: string,
@@ -493,6 +576,14 @@ export class OrgRolesService {
       throw new ConflictException('Primary ownership changed. Reload and try again.');
     }
     return { status: 'changed' };
+  }
+
+  private async requireBuiltinRoleEditor(authUserId: string, orgId: string) {
+    const actor = await requireOrgPermission(authUserId, orgId, 'roles.manage');
+    if (!canEditBuiltinRoles(actor)) {
+      throw new ForbiddenException('Only owners can change the Admin and Staff roles.');
+    }
+    return actor;
   }
 
   private requireCustomRoles(authUserId: string, orgId: string) {

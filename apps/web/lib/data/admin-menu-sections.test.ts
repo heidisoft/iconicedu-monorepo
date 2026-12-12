@@ -62,7 +62,7 @@ describe('buildAdminMenuSections', () => {
       }).map(({ title, url }) => [title, url]);
 
     // Built-in staff: the day-to-day areas, no Settings.
-    expect(titles(['users.manage', 'classrooms.manage', 'channels.manage'])).toEqual([
+    expect(titles(['users.manage', 'classrooms.view', 'channels.manage'])).toEqual([
       ['Users', '/i/admin/users'],
       ['Classrooms', '/i/admin/classrooms'],
       ['Channels', '/i/admin/channels'],

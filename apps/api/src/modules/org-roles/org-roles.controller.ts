@@ -26,7 +26,9 @@ import {
 } from 'class-validator';
 import {
   CUSTOM_ROLE_PERMISSION_KEYS,
+  isEditableBuiltinRoleKey,
   type CustomRolePermissionKey,
+  type EditableBuiltinRoleKey,
   type RoleKey,
 } from '@iconicedu/shared-types';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
@@ -51,6 +53,13 @@ class CustomRoleDto {
   permissions!: CustomRolePermissionKey[];
 }
 
+class BuiltinRolePermissionsDto {
+  @IsArray()
+  @ArrayMaxSize(CUSTOM_ROLE_PERMISSION_KEYS.length)
+  @IsIn(CUSTOM_ROLE_PERMISSION_KEYS, { each: true })
+  permissions!: CustomRolePermissionKey[];
+}
+
 class MemberCustomRoleDto {
   @ValidateIf((_, value) => value !== null)
   @IsUUID()
@@ -66,6 +75,13 @@ function roleKey(value: string): RoleKey {
   if (!(ROLE_KEYS as string[]).includes(value))
     throw new BadRequestException('Unknown role');
   return value as RoleKey;
+}
+
+function builtinRoleKey(value: string): EditableBuiltinRoleKey {
+  if (!isEditableBuiltinRoleKey(value)) {
+    throw new BadRequestException('Only the Admin and Staff roles can be changed');
+  }
+  return value;
 }
 
 /** The caller's own roles and permissions: any org member may ask. */
@@ -157,6 +173,34 @@ export class OrgRolesController {
     @Param('roleId', ParseUUIDPipe) roleId: string,
   ) {
     return this.roles.deleteCustomRole(req.user.id, orgId, roleId);
+  }
+
+  @Put('builtin-roles/:roleKey')
+  setBuiltinRolePermissions(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('roleKey') role: string,
+    @Body() body: BuiltinRolePermissionsDto,
+  ) {
+    return this.roles.setBuiltinRolePermissions(
+      req.user.id,
+      orgId,
+      builtinRoleKey(role),
+      body.permissions,
+    );
+  }
+
+  @Delete('builtin-roles/:roleKey')
+  resetBuiltinRolePermissions(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('roleKey') role: string,
+  ) {
+    return this.roles.resetBuiltinRolePermissions(
+      req.user.id,
+      orgId,
+      builtinRoleKey(role),
+    );
   }
 
   @Put('primary-owner')

@@ -64,7 +64,7 @@ export class LearningSpaceLifecycleService {
     const { accountId } = await requireAdminAccount(
       authUserId,
       input.orgId,
-      'classrooms.manage',
+      'classrooms.archive',
     );
     const supabase = createSupabaseServiceClient();
     const actorProfileId = await this.resolveActorProfileId(

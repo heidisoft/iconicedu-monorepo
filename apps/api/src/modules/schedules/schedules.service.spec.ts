@@ -7,6 +7,7 @@ import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { publishActivityEvent } from '@iconicedu/api/lib/activity-feed/activity-publisher';
 import { SchedulesService } from '@iconicedu/api/modules/schedules/schedules.service';
+import { requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
 
 jest.mock('@iconicedu/api/lib/supabase/service', () => ({
   createSupabaseServiceClient: jest.fn(),
@@ -18,6 +19,24 @@ jest.mock('@iconicedu/api/lib/supabase/session', () => ({
 
 jest.mock('@iconicedu/api/lib/activity-feed/activity-publisher', () => ({
   publishActivityEvent: jest.fn(async () => null),
+}));
+
+// Stands in for the org permission check with a roles-only one that reads the next
+// mocked service client, so each test's `user_roles` mock is consumed where the old
+// inline role check read it. org-access.spec.ts covers the real resolution.
+jest.mock('@iconicedu/api/lib/auth/org-access', () => ({
+  requireOrgPermission: jest.fn(async () => {
+    const { createSupabaseServiceClient: client } = jest.requireMock(
+      '@iconicedu/api/lib/supabase/service',
+    );
+    const { data } = await client().from('user_roles').select('role_key').returns();
+    const roles = (data ?? []) as Array<{ role_key: string }>;
+    if (!roles.some(({ role_key }) => ['owner', 'admin', 'staff'].includes(role_key))) {
+      const { ForbiddenException: Forbidden } = jest.requireActual('@nestjs/common');
+      throw new Forbidden('Change schedules permission required');
+    }
+    return { accountId: 'account-1' };
+  }),
 }));
 
 describe('SchedulesService authorization', () => {
@@ -447,6 +466,41 @@ describe('SchedulesService authorization', () => {
     await expect(requireOrgActorWithRoles(['guardian'])).rejects.toThrow(
       ForbiddenException,
     );
+  });
+
+  it('asks for the change-schedules permission, not just an admin role', async () => {
+    await requireOrgActorWithRoles(['staff']);
+    expect(requireOrgPermission).toHaveBeenCalledWith(
+      'auth-user-1',
+      'org-1',
+      'classrooms.schedule',
+    );
+  });
+
+  it('refuses staff whose role does not include changing schedules', async () => {
+    jest
+      .mocked(requireOrgPermission)
+      .mockRejectedValueOnce(
+        new ForbiddenException('Change schedules permission required'),
+      );
+    createSupabaseSessionClientMock.mockReturnValue({
+      auth: {
+        getUser: jest.fn(async () => ({
+          data: { user: { id: 'auth-user-1' } },
+          error: null,
+        })),
+      },
+    } as never);
+    createSupabaseServiceClientMock.mockReturnValueOnce(
+      makeSingleResult({ id: 'account-1', active_profile_id: 'profile-staff' }) as never,
+    );
+    const service = new SchedulesService();
+    await expect(
+      service.getSessionEditContext('token-1', {
+        orgId: 'org-1',
+        scheduleId: 'schedule-1',
+      }),
+    ).rejects.toThrow('Change schedules permission required');
   });
 
   it('falls back to the account profile when active_profile_id is missing', async () => {

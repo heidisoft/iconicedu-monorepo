@@ -9,9 +9,9 @@ export const ADMIN_PATH_PERMISSIONS: ReadonlyArray<{
   permission: OrgPermissionKey;
 }> = [
   { path: 'users', permission: 'users.manage' },
-  { path: 'classrooms', permission: 'classrooms.manage' },
-  { path: 'attendance', permission: 'classrooms.manage' },
-  { path: 'spaces', permission: 'classrooms.manage' },
+  { path: 'classrooms', permission: 'classrooms.view' },
+  { path: 'attendance', permission: 'classrooms.attendance' },
+  { path: 'spaces', permission: 'classrooms.view' },
   { path: 'channels', permission: 'channels.manage' },
   { path: 'assessments', permission: 'assessments.manage' },
   { path: 'activity', permission: 'activity.view' },
