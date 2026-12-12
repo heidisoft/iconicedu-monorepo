@@ -477,6 +477,37 @@ describe('SchedulesService authorization', () => {
     );
   });
 
+  it('lets the classroom edit form load with view permission alone', async () => {
+    createSupabaseSessionClientMock.mockReturnValue({
+      auth: {
+        getUser: jest.fn(async () => ({
+          data: { user: { id: 'auth-user-1' } },
+          error: null,
+        })),
+      },
+    } as never);
+    createSupabaseServiceClientMock
+      .mockReturnValueOnce(
+        makeSingleResult({ id: 'account-1', active_profile_id: 'profile-1' }) as never,
+      )
+      .mockReturnValueOnce(makeSingleResult([{ role_key: 'staff' }]) as never);
+    const service = new SchedulesService();
+    await (
+      service as unknown as {
+        requireOrgActor(
+          token: string,
+          orgId: string,
+          permission: string,
+        ): Promise<unknown>;
+      }
+    ).requireOrgActor('token-1', 'org-1', 'classrooms.view');
+    expect(requireOrgPermission).toHaveBeenLastCalledWith(
+      'auth-user-1',
+      'org-1',
+      'classrooms.view',
+    );
+  });
+
   it('refuses staff whose role does not include changing schedules', async () => {
     jest
       .mocked(requireOrgPermission)

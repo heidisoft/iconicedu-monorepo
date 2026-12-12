@@ -63,6 +63,8 @@ const ACCESS_TABLES: Record<string, () => unknown> = {
   orgs: () => makeSingleQuery({ primary_owner_account_id: null }),
   org_member_custom_roles: () => makeSingleQuery(null),
   org_billing_staff: () => makeSingleQuery(null),
+  // No organization-specific Admin or Staff set: the built-in defaults apply.
+  org_builtin_role_permissions: () => makeFilteredQuery([]),
 };
 
 function mockClient(handlers: Record<string, () => unknown>) {

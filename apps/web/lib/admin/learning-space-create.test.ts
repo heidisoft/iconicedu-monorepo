@@ -7,7 +7,6 @@ const {
   requireAdminAuthContextMock,
   getAccountByAuthUserIdMock,
   getProfileByAccountIdMock,
-  insertClassSchedulesMock,
 } = vi.hoisted(() => ({
   createSupabaseServerClientMock: vi.fn(),
   createSupabaseServiceClientMock: vi.fn(),
@@ -15,7 +14,6 @@ const {
   requireAdminAuthContextMock: vi.fn(),
   getAccountByAuthUserIdMock: vi.fn(),
   getProfileByAccountIdMock: vi.fn(),
-  insertClassSchedulesMock: vi.fn(),
 }));
 
 vi.mock('@iconicedu/web/lib/supabase/server', () => ({
@@ -42,17 +40,6 @@ vi.mock('@iconicedu/web/lib/profile/queries/profiles.query', () => ({
   getProfileByAccountId: getProfileByAccountIdMock,
 }));
 
-vi.mock('@iconicedu/web/lib/admin/learning-space-create', async () => {
-  const actual = await vi.importActual<
-    typeof import('@iconicedu/web/lib/admin/learning-space-create')
-  >('@iconicedu/web/lib/admin/learning-space-create');
-
-  return {
-    ...actual,
-    insertClassSchedules: insertClassSchedulesMock,
-  };
-});
-
 import { createLearningSpaceFromPayload } from '@iconicedu/web/lib/admin/learning-space-create';
 
 describe('createLearningSpaceFromPayload', () => {
@@ -69,7 +56,11 @@ describe('createLearningSpaceFromPayload', () => {
     };
     createSupabaseServerClientMock.mockResolvedValue(serverClient);
     createSupabaseServiceClientMock.mockReturnValue({});
-    apiPostMock.mockResolvedValue({ scheduleIds: ['schedule-1'] });
+    apiPostMock.mockResolvedValue({
+      learningSpaceId: 'space-1',
+      channelId: 'channel-1',
+      scheduleIds: ['schedule-1'],
+    });
     getAccountByAuthUserIdMock.mockResolvedValue({
       data: { id: 'account-1', org_id: 'org-1' },
       error: null,
@@ -78,7 +69,6 @@ describe('createLearningSpaceFromPayload', () => {
       data: { id: 'profile-1' },
       error: null,
     });
-    insertClassSchedulesMock.mockResolvedValue(['schedule-1']);
     requireAdminAuthContextMock.mockResolvedValue({
       supabase: serverClient,
       accountId: 'account-1',
@@ -88,8 +78,8 @@ describe('createLearningSpaceFromPayload', () => {
     });
   });
 
-  it('creates a learning space and compiles reminder jobs without publishing legacy activities', async () => {
-    await createLearningSpaceFromPayload({
+  it('creates the classroom through apps/api in one request, without writing tables', async () => {
+    const result = await createLearningSpaceFromPayload({
       basics: {
         title: 'Math Foundations',
         kind: 'small_group',
@@ -147,19 +137,39 @@ describe('createLearningSpaceFromPayload', () => {
       ],
     });
 
+    expect(result).toEqual({
+      learningSpaceId: 'space-1',
+      channelId: 'channel-1',
+      scheduleIds: ['schedule-1'],
+    });
+    expect(apiPostMock).toHaveBeenCalledTimes(1);
     expect(apiPostMock).toHaveBeenCalledWith(
-      '/schedules/learning-space/replace',
+      '/admin/learning-spaces',
       expect.objectContaining({
         orgId: 'org-1',
-        learningSpaceId: expect.any(String),
+        basics: expect.objectContaining({
+          title: 'Math Foundations',
+          kind: 'small_group',
+        }),
+        channel: expect.objectContaining({
+          themeKey: 'teal',
+          liveSessionConfig: null,
+          uiDefaults: expect.objectContaining({ messageUiThemeKey: expect.any(String) }),
+        }),
         participants: [
           expect.objectContaining({ profileId: 'educator-1', kind: 'educator' }),
           expect.objectContaining({ profileId: 'student-1', kind: 'child' }),
           expect.objectContaining({ profileId: 'guardian-1', kind: 'guardian' }),
           expect.objectContaining({ profileId: 'staff-1', kind: 'staff' }),
         ],
+        schedules: {
+          rows: [expect.objectContaining({ recurrence: expect.any(Object) })],
+          removedScheduleIds: [],
+        },
       }),
     );
+    const { supabase } = await requireAdminAuthContextMock.mock.results[0]!.value;
+    expect(supabase.from).not.toHaveBeenCalled();
   });
 
   it('supports creating a learning space with multiple participants under the pruned activity model', async () => {

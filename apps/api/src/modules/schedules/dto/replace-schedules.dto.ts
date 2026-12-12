@@ -99,7 +99,7 @@ function asRequiredArray<T>(
   return value.map(itemParser);
 }
 
-function parseParticipant(item: unknown, index: number): ParticipantRowInput {
+export function parseParticipant(item: unknown, index: number): ParticipantRowInput {
   if (!item || typeof item !== 'object' || Array.isArray(item)) {
     throw new BadRequestException(`participants[${index}] is invalid`);
   }
@@ -232,7 +232,7 @@ function parseScheduleId(
   return value;
 }
 
-function parseScheduleRow(item: unknown, index: number): ScheduleRowInput {
+export function parseScheduleRow(item: unknown, index: number): ScheduleRowInput {
   if (!item || typeof item !== 'object' || Array.isArray(item)) {
     throw new BadRequestException(`schedules[${index}] is invalid`);
   }
@@ -246,7 +246,7 @@ function parseScheduleRow(item: unknown, index: number): ScheduleRowInput {
   };
 }
 
-function parseRemovedScheduleIds(body: Record<string, unknown>): string[] {
+export function parseRemovedScheduleIds(body: Record<string, unknown>): string[] {
   const value = body['removedScheduleIds'];
   if (value === null || value === undefined) return [];
   if (!Array.isArray(value)) {

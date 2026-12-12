@@ -1,7 +1,8 @@
 /**
  * A small in-memory stand-in for the Supabase service client, for the org roles specs.
  * It supports the query shapes org-access.ts and OrgRolesService use: eq/is/in
- * filters, maybeSingle/single/returns, head counts, insert/update/upsert/delete.
+ * filters, maybeSingle/single/returns, head counts, insert (one row or many),
+ * update/upsert/delete.
  * Filters on embedded columns (`accounts.status`) are ignored.
  */
 type Row = Record<string, unknown>;
@@ -14,6 +15,7 @@ export function createFakeSupabase(tables: FakeTables) {
     const filters: Filter[] = [];
     let op: 'select' | 'insert' | 'update' | 'upsert' | 'delete' = 'select';
     let payload: Row = {};
+    let inserts: Row[] = [];
     let onConflict: string[] = [];
     const rows = () => (tables[table] ??= []);
     const matches = (row: Row) =>
@@ -45,13 +47,13 @@ export function createFakeSupabase(tables: FakeTables) {
         ) {
           return { data: [], error: { code: '23505', message: 'duplicate' } };
         }
-        const row = {
+        const inserted = inserts.map((value) => ({
           id: `${table}-${rows().length + 1}`,
           updated_at: '2026-12-09T00:00:00.000Z',
-          ...payload,
-        };
-        rows().push(row);
-        return { data: [row], error: null };
+          ...value,
+        }));
+        inserted.forEach((row) => rows().push(row));
+        return { data: inserted, error: null };
       }
       if (op === 'update') {
         const hit = rows().filter(matches);
@@ -78,7 +80,12 @@ export function createFakeSupabase(tables: FakeTables) {
       in: (key: string, value: unknown[]) => (filters.push(['in', key, value]), query),
       order: () => query,
       limit: () => query,
-      insert: (value: Row) => ((op = 'insert'), (payload = value), query),
+      insert: (value: Row | Row[]) => {
+        op = 'insert';
+        inserts = Array.isArray(value) ? value : [value];
+        payload = inserts[0] ?? {};
+        return query;
+      },
       update: (value: Row) => ((op = 'update'), (payload = value), query),
       upsert: (value: Row, options?: { onConflict?: string }) => {
         op = 'upsert';

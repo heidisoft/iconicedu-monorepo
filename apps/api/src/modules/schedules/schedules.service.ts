@@ -43,6 +43,7 @@ import type {
   ClassScheduleSessionContextVM,
   ClassScheduleVM,
   LearningSpaceEditContextVM,
+  OrgPermissionKey,
 } from '@iconicedu/shared-types';
 
 const CLASS_SCHEDULE_SELECT = `
@@ -239,7 +240,9 @@ export class SchedulesService {
     accessToken: string,
     input: { orgId: string; learningSpaceId: string; channelId: string },
   ): Promise<LearningSpaceEditContextVM> {
-    await this.requireOrgActor(accessToken, input.orgId);
+    // A read for the classroom edit form, which roles that cannot change
+    // schedules also open (ADR-012).
+    await this.requireOrgActor(accessToken, input.orgId, 'classrooms.view');
     const supabase = createSupabaseServiceClient();
 
     const [participantsResult, schedulesResult, channelResult] = await Promise.all([
@@ -1211,7 +1214,11 @@ export class SchedulesService {
 
   // ─── Private helpers ─────────────────────────────────────────────────────────
 
-  private async requireOrgActor(accessToken: string, orgId: string) {
+  private async requireOrgActor(
+    accessToken: string,
+    orgId: string,
+    permission: OrgPermissionKey = 'classrooms.schedule',
+  ) {
     const sessionSupabase = createSupabaseSessionClient(accessToken);
     const {
       data: { user },
@@ -1237,8 +1244,8 @@ export class SchedulesService {
       throw new ForbiddenException('Not a member of this organization');
     }
 
-    // Owners, and admins or staff whose role includes changing schedules (ADR-012).
-    await requireOrgPermission(user.id, orgId, 'classrooms.schedule');
+    // Owners, and admins or staff whose role includes it (ADR-012).
+    await requireOrgPermission(user.id, orgId, permission);
 
     const profileId =
       account.active_profile_id ??
