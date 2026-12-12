@@ -138,6 +138,11 @@ export interface BillingSettingsOverviewVM {
   discounts: DiscountRowVM[];
   taxRates: TaxRateRowVM[];
   receiptIdentities: ReceiptIdentityRowVM[];
+  receiptDefaults: {
+    legalName: string;
+    address: string | null;
+    supportEmail: string | null;
+  } | null;
 }
 
 /** Issuer details and tax shown on a billing document or receipt (REQ-013, REQ-017). */

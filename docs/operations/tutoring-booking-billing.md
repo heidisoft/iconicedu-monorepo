@@ -383,7 +383,7 @@ Routes (billing staff only):
 
 | Route                                            | Purpose                                                                                                                    |
 | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| `GET /billing/:orgId/settings/overview`          | Current and scheduled settings, offerings, rates and margins, rate bounds, discounts, tax and receipt identity             |
+| `GET /billing/:orgId/settings/overview`          | Current and scheduled billing settings, plus the organization name, address, and contact email for receipt defaults        |
 | `POST /billing/:orgId/pricing/discounts`         | `scope` (`organization`, `subject`, `classroom`, `family`), `scopeId`, `unit` (`fixed` or `percentage`), `amount`, `label` |
 | `POST /billing/:orgId/pricing/tax`               | `basisPoints` (0 = no tax), `inclusive`, `label`                                                                           |
 | `POST /billing/:orgId/settings/receipt-identity` | Legal name, address, tax ID, support email, `https://` logo URL                                                            |
