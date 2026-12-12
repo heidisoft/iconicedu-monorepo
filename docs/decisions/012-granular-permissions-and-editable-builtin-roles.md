@@ -68,6 +68,12 @@ Two gaps also showed up:
   organization. The classroom edit form's read (`schedules/learning-space/context`) needs
   `classrooms.view`.
 
+- **The classroom pages hide what the caller cannot do.** `getClassroomActions` reads the
+  caller's permissions once per request. The list hides Add new, Edit and the
+  archive/delete menu, the New and Edit pages send people without `create` or `update`
+  back to the list, and the editor shows the schedule read-only without `schedule`. This
+  is only for display: the API still refuses each action.
+
 - **No feature flag** (`flag-exempt: extends the unflagged ADR-010 roles model`; built-in
   sets are unchanged until an owner edits them).
 

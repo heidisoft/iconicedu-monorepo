@@ -7,6 +7,7 @@ import { LearningSpacesDashboard } from '@iconicedu/web/app/(app)/[orgSlug]/admi
 import { AdminPageShell } from '@iconicedu/web/components/admin/admin-page-layout';
 import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 import { resolveClassroomView } from '@iconicedu/web/app/(app)/[orgSlug]/admin/classrooms/classroom-views';
+import { getClassroomActions } from '@iconicedu/web/lib/admin/org-access.server';
 
 export const metadata: Metadata = {
   title: 'Admin · Classrooms',
@@ -28,13 +29,19 @@ export default async function AdminLearningSpacesPage({
   if (!org) {
     notFound();
   }
+  const actions = await getClassroomActions(org.id);
 
   return (
     <AdminPageShell
       title="Classrooms"
       menu={<AdminAreaMenu area="classrooms" activeId={view} />}
     >
-      <LearningSpacesDashboard key={view} orgSlug={orgSlug} view={view} />
+      <LearningSpacesDashboard
+        key={view}
+        orgSlug={orgSlug}
+        view={view}
+        actions={actions}
+      />
     </AdminPageShell>
   );
 }

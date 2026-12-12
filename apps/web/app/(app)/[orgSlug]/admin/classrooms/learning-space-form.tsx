@@ -129,6 +129,11 @@ type LearningSpaceFormProps = {
   initialData?: LearningSpaceDetail | null;
   /** The list to return to on Cancel or after saving; defaults to all classrooms. */
   backHref?: string;
+  /**
+   * False when the caller may edit the classroom but not change its schedule
+   * (`classrooms.schedule`): the schedule is shown but cannot be changed.
+   */
+  canEditSchedule?: boolean;
 };
 
 export function LearningSpaceForm({
@@ -139,6 +144,7 @@ export function LearningSpaceForm({
   mode = 'create',
   initialData,
   backHref,
+  canEditSchedule = true,
 }: LearningSpaceFormProps) {
   const router = useRouter();
   const createdClassroomId = React.useRef<string | undefined>(undefined);
@@ -473,8 +479,14 @@ export function LearningSpaceForm({
           className={ADMIN_EDITOR_TAB_CONTENT_CLASS}
         >
           <AdminEditorCard>
-            <FieldSet>
+            <FieldSet disabled={!canEditSchedule}>
               <FieldLegend>Schedule</FieldLegend>
+              {canEditSchedule ? null : (
+                <FieldDescription>
+                  Your role can&apos;t change schedules. Ask someone with the Change
+                  schedules permission.
+                </FieldDescription>
+              )}
               <RecurrenceScheduler
                 className="max-w-none"
                 defaultTimezone={defaultScheduleTimezone}

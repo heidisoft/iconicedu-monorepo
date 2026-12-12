@@ -7,7 +7,9 @@ import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 import {
   adminPermissionCheck,
+  classroomActionPermissions,
   firstAdminHref,
+  type ClassroomActionPermissions,
 } from '@iconicedu/web/lib/admin/admin-permissions';
 
 /**
@@ -43,4 +45,15 @@ export async function requireAdminPermission(
   const can = adminPermissionCheck(access?.permissions);
   if (can(permission)) return;
   redirect(firstAdminHref(`/${orgSlug}`, can) ?? `/${orgSlug}`);
+}
+
+/**
+ * The classroom actions the signed-in person may take in an org. Pages pass these to
+ * client components to hide buttons; apps/api still refuses what they may not do.
+ */
+export async function getClassroomActions(
+  orgId: string,
+): Promise<ClassroomActionPermissions> {
+  const access = await getOrgAccess(orgId);
+  return classroomActionPermissions(adminPermissionCheck(access?.permissions));
 }

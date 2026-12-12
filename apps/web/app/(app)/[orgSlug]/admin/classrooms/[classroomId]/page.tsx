@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { Pencil } from 'lucide-react';
 import { Badge } from '@iconicedu/ui-web';
 
 import { getDashboardAccountContext } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
+import { getClassroomActions } from '@iconicedu/web/lib/admin/org-access.server';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { getActiveParticipantProfiles } from '@iconicedu/web/lib/admin/participants';
 import { getLearningSpaceDetail } from '@iconicedu/web/lib/admin/learning-space-detail';
@@ -39,6 +40,9 @@ export default async function EditClassroomPage({
   const { supabase, account } = await getDashboardAccountContext(orgSlug);
   const org = await buildOrgBySlug(supabase, orgSlug);
   if (!org) notFound();
+  const actions = await getClassroomActions(org.id);
+  // People who may only look at classrooms go back to the list.
+  if (!actions.update) redirect(listHref);
 
   const [detail, participantOptions, subjectCatalogResponse, profileResponse] =
     await Promise.all([
@@ -83,6 +87,7 @@ export default async function EditClassroomPage({
         defaultScheduleTimezone={defaultTimezone}
         mode="edit"
         initialData={detail}
+        canEditSchedule={actions.schedule}
       />
     </AdminPageShell>
   );
