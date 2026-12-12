@@ -30,6 +30,10 @@ import { AdminFilterBar } from '@iconicedu/web/components/admin/admin-filter-bar
 import { AdminPageHeading } from '@iconicedu/web/components/admin/admin-page-layout';
 
 import type { AdminLearningSpaceRow } from '@iconicedu/web/lib/admin/learning-spaces';
+import {
+  ALL_CLASSROOM_ACTIONS,
+  type ClassroomActionPermissions,
+} from '@iconicedu/web/lib/admin/admin-permissions';
 import { LearningSpacesTable } from '@iconicedu/web/app/(app)/[orgSlug]/admin/classrooms/learning-spaces-table';
 import type { UserProfileVM } from '@iconicedu/shared-types';
 import {
@@ -44,11 +48,14 @@ type LearningSpacesDashboardProps = {
   orgSlug: string;
   /** The preset view from the side menu; it fixes the status filter. */
   view?: ClassroomViewId;
+  /** The classroom actions the caller may take; buttons for the rest are hidden. */
+  actions?: ClassroomActionPermissions;
 };
 
 export function LearningSpacesDashboard({
   orgSlug,
   view = 'all',
+  actions = ALL_CLASSROOM_ACTIONS,
 }: LearningSpacesDashboardProps) {
   const preset = CLASSROOM_VIEWS[view];
   // Each view keeps its own saved filters; stable so the saved state restores once.
@@ -150,12 +157,14 @@ export function LearningSpacesDashboard({
         title={preset.title}
         description={preset.description}
         actions={
-          <Button asChild size="sm" className="flex items-center gap-2">
-            <Link href={classroomEditHref(orgSlug, 'new', view)}>
-              <Plus className="size-4" />
-              Add new
-            </Link>
-          </Button>
+          actions.create ? (
+            <Button asChild size="sm" className="flex items-center gap-2">
+              <Link href={classroomEditHref(orgSlug, 'new', view)}>
+                <Plus className="size-4" />
+                Add new
+              </Link>
+            </Button>
+          ) : undefined
         }
       />
 
@@ -288,6 +297,7 @@ export function LearningSpacesDashboard({
                 rows={rows}
                 orgSlug={orgSlug}
                 view={view}
+                actions={actions}
                 onChanged={() => void reload()}
               />
             </div>

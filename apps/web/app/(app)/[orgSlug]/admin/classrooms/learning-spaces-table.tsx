@@ -44,6 +44,10 @@ import {
   classroomEditHref,
   type ClassroomViewId,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/classrooms/classroom-views';
+import {
+  ALL_CLASSROOM_ACTIONS,
+  type ClassroomActionPermissions,
+} from '@iconicedu/web/lib/admin/admin-permissions';
 
 const SCHEDULE_COLLAPSED_LIMIT = 2;
 
@@ -54,6 +58,8 @@ type LearningSpacesTableProps = {
   view?: ClassroomViewId;
   rows: AdminLearningSpaceRow[];
   orgSlug: string;
+  /** The classroom actions the caller may take; the rest are hidden. */
+  actions?: ClassroomActionPermissions;
 };
 
 const STATUS_BADGES: Record<string, { label: string; className: string }> = {
@@ -170,6 +176,7 @@ export function LearningSpacesTable({
   orgSlug,
   view = 'all',
   onChanged,
+  actions = ALL_CLASSROOM_ACTIONS,
 }: LearningSpacesTableProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -330,32 +337,40 @@ export function LearningSpacesTable({
                   <AdminRowActions
                     name={row.title}
                     editTitle="Edit classroom"
-                    onEdit={() => router.push(classroomEditHref(orgSlug, row.id, view))}
+                    onEdit={
+                      actions.update
+                        ? () => router.push(classroomEditHref(orgSlug, row.id, view))
+                        : undefined
+                    }
                     pending={
                       archivingId === row.id ||
                       unarchivingId === row.id ||
                       deletingId === row.id
                     }
                   >
-                    {row.status === 'archived' ? (
-                      <DropdownMenuItem onSelect={() => handleUnarchive(row)}>
-                        <ArchiveRestore className="size-4" />
-                        Unarchive
-                      </DropdownMenuItem>
-                    ) : (
-                      <DropdownMenuItem onSelect={() => handleArchive(row)}>
-                        <Archive className="size-4" />
-                        Archive
-                      </DropdownMenuItem>
-                    )}
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      variant="destructive"
-                      onSelect={() => setConfirmDeleteRow(row)}
-                    >
-                      <Trash2 className="size-4" />
-                      Delete
-                    </DropdownMenuItem>
+                    {actions.archive ? (
+                      <>
+                        {row.status === 'archived' ? (
+                          <DropdownMenuItem onSelect={() => handleUnarchive(row)}>
+                            <ArchiveRestore className="size-4" />
+                            Unarchive
+                          </DropdownMenuItem>
+                        ) : (
+                          <DropdownMenuItem onSelect={() => handleArchive(row)}>
+                            <Archive className="size-4" />
+                            Archive
+                          </DropdownMenuItem>
+                        )}
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          variant="destructive"
+                          onSelect={() => setConfirmDeleteRow(row)}
+                        >
+                          <Trash2 className="size-4" />
+                          Delete
+                        </DropdownMenuItem>
+                      </>
+                    ) : null}
                   </AdminRowActions>
                 </TableCell>
               </TableRow>

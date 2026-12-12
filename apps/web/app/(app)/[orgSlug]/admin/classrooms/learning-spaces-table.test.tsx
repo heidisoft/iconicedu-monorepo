@@ -142,4 +142,32 @@ describe('LearningSpacesTable', () => {
     expect(await screen.findByRole('menuitem', { name: 'Archive' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
   });
+
+  it('hides the actions the caller may not take', () => {
+    const { rerender } = render(
+      <LearningSpacesTable
+        rows={[baseRow]}
+        orgSlug="iconic-academy"
+        actions={{ create: false, update: false, archive: false, schedule: false }}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Edit Algebra Foundations' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'More actions for Algebra Foundations' }),
+    ).toBeNull();
+
+    rerender(
+      <LearningSpacesTable
+        rows={[baseRow]}
+        orgSlug="iconic-academy"
+        actions={{ create: false, update: true, archive: false, schedule: false }}
+      />,
+    );
+    expect(
+      screen.getByRole('button', { name: 'Edit Algebra Foundations' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'More actions for Algebra Foundations' }),
+    ).toBeNull();
+  });
 });

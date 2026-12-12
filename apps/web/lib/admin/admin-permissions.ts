@@ -66,3 +66,30 @@ export function firstAdminHref(
   });
   return path ? `${basePath}/admin/${path}` : null;
 }
+
+/** What the caller may do with classrooms, for showing or hiding each action. */
+export type ClassroomActionPermissions = {
+  create: boolean;
+  update: boolean;
+  archive: boolean;
+  schedule: boolean;
+};
+
+/** Everything allowed: for callers rendered without access (tests, the API fallback). */
+export const ALL_CLASSROOM_ACTIONS: ClassroomActionPermissions = {
+  create: true,
+  update: true,
+  archive: true,
+  schedule: true,
+};
+
+export function classroomActionPermissions(
+  can: AdminPermissionCheck,
+): ClassroomActionPermissions {
+  return {
+    create: can('classrooms.create'),
+    update: can('classrooms.update'),
+    archive: can('classrooms.archive'),
+    schedule: can('classrooms.schedule'),
+  };
+}

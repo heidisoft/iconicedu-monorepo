@@ -201,6 +201,29 @@ describe('LearningSpacesDashboard', () => {
     });
   });
 
+  it('hides Add new from people who may not create classrooms', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url) => {
+      if (String(url).includes('/api/admin/spaces/list'))
+        return Promise.resolve(makeListResponse([]));
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ data: participantOptions }),
+      } as Response);
+    });
+
+    render(
+      <LearningSpacesDashboard
+        orgSlug="iconic-academy"
+        actions={{ create: false, update: true, archive: true, schedule: true }}
+      />,
+    );
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Classrooms' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /add new/i })).toBeNull();
+  });
+
   it('shows placeholder rows under a loading bar until the first page arrives', async () => {
     let answer!: (response: Response) => void;
     vi.spyOn(globalThis, 'fetch').mockImplementation((url) =>
