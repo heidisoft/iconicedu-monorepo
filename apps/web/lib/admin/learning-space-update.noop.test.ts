@@ -7,6 +7,7 @@ const {
   getProfileByAccountIdMock,
   publishActivityEventMock,
   apiPostMock,
+  apiPutMock,
   getLearningSpaceEditContextMock,
 } = vi.hoisted(() => ({
   createSupabaseServerClientMock: vi.fn(),
@@ -15,6 +16,7 @@ const {
   getProfileByAccountIdMock: vi.fn(),
   publishActivityEventMock: vi.fn(),
   apiPostMock: vi.fn(),
+  apiPutMock: vi.fn(),
   getLearningSpaceEditContextMock: vi.fn(),
 }));
 
@@ -39,7 +41,7 @@ vi.mock('@iconicedu/web/lib/activity-feed/publisher/activity-publisher', () => (
 }));
 
 vi.mock('@iconicedu/web/lib/api/http-client', () => ({
-  createApiClient: vi.fn(() => ({ post: apiPostMock })),
+  createApiClient: vi.fn(() => ({ post: apiPostMock, put: apiPutMock })),
 }));
 
 vi.mock('@iconicedu/web/lib/api/schedules', () => ({
@@ -162,6 +164,14 @@ function buildEditContextFixture(input: {
         }
       : null,
   };
+}
+
+/** Every classroom write the API received left the schedules alone. */
+function expectSchedulesUntouched() {
+  expect(apiPostMock).not.toHaveBeenCalled();
+  for (const [, body] of apiPutMock.mock.calls) {
+    expect(body).toMatchObject({ schedules: null });
+  }
 }
 
 describe('updateLearningSpaceFromPayload no-op behavior', () => {
@@ -308,7 +318,7 @@ describe('updateLearningSpaceFromPayload no-op behavior', () => {
     await updateLearningSpaceFromPayload('space-1', payload);
 
     expect(publishActivityEventMock).not.toHaveBeenCalled();
-    expect(apiPostMock).not.toHaveBeenCalled();
+    expectSchedulesUntouched();
   });
 
   it('emits class.updated only for info-only edits with unchanged schedule semantics', async () => {
@@ -435,7 +445,13 @@ describe('updateLearningSpaceFromPayload no-op behavior', () => {
 
     await updateLearningSpaceFromPayload('space-1', payload);
 
-    expect(apiPostMock).not.toHaveBeenCalled();
+    // An info-only edit saves the details and leaves the schedules alone, so
+    // roles without change-schedules permission can make it (ADR-012).
+    expect(apiPutMock).toHaveBeenCalledWith(
+      '/admin/learning-spaces/space-1',
+      expect.objectContaining({ orgId: 'org-1', schedules: null }),
+    );
+    expectSchedulesUntouched();
     expect(publishActivityEventMock).not.toHaveBeenCalled();
   });
 
@@ -573,9 +589,15 @@ describe('updateLearningSpaceFromPayload no-op behavior', () => {
 
     await updateLearningSpaceFromPayload('space-1', payload);
 
-    expect(apiPostMock).toHaveBeenCalledWith(
-      '/schedules/learning-space/replace',
-      expect.objectContaining({ orgId: 'org-1', learningSpaceId: 'space-1' }),
+    expect(apiPutMock).toHaveBeenCalledWith(
+      '/admin/learning-spaces/space-1',
+      expect.objectContaining({
+        orgId: 'org-1',
+        schedules: expect.objectContaining({
+          rows: [expect.objectContaining({ id: 'schedule-1' })],
+          removedScheduleIds: [],
+        }),
+      }),
     );
     expect(publishActivityEventMock).not.toHaveBeenCalled();
 
@@ -1158,7 +1180,7 @@ describe('updateLearningSpaceFromPayload no-op behavior', () => {
     await updateLearningSpaceFromPayload('space-1', payload);
 
     expect(publishActivityEventMock).not.toHaveBeenCalled();
-    expect(apiPostMock).not.toHaveBeenCalled();
+    expectSchedulesUntouched();
   });
 
   it('does not emit schedule activity for unchanged overrides saved with legacy patch keys', async () => {
@@ -1331,6 +1353,6 @@ describe('updateLearningSpaceFromPayload no-op behavior', () => {
     await updateLearningSpaceFromPayload('space-1', payload);
 
     expect(publishActivityEventMock).not.toHaveBeenCalled();
-    expect(apiPostMock).not.toHaveBeenCalled();
+    expectSchedulesUntouched();
   });
 });

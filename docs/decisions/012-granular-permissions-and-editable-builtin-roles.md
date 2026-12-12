@@ -59,6 +59,15 @@ Two gaps also showed up:
   `requireOrgPermission`. Tutors are not given schedule control of their own classrooms.
   That would need per-classroom checks and was left out of scope.
 
+- **Classroom create and edit go through the API.** `POST /admin/learning-spaces` needs
+  `classrooms.create`, and creating includes the first schedule. `PUT
+/admin/learning-spaces/:id` needs `classrooms.update`, and also `classrooms.schedule`
+  when the request carries `schedules`. The web sends `schedules: null` when only details
+  changed, so roles that cannot change schedules can still edit a classroom. The API
+  writes with the service role, so it checks that every participant belongs to the
+  organization. The classroom edit form's read (`schedules/learning-space/context`) needs
+  `classrooms.view`.
+
 - **No feature flag** (`flag-exempt: extends the unflagged ADR-010 roles model`; built-in
   sets are unchanged until an owner edits them).
 
@@ -82,10 +91,9 @@ Two gaps also showed up:
 ### Negative / trade-offs
 
 - Access resolution reads one more table per request.
-- `classrooms.create` and `classrooms.update` are enforced in the API only where classroom
-  writes already go through it. Until `learning-space-create.ts` and
-  `learning-space-update.ts` move to `apps/api`, the web hides those actions but RLS still
-  allows any owner, admin or staff to write.
+- The edit form still works out locally which parts changed (schedule diffing and change
+  detection in `lib/admin/learning-space-update.ts`) and reads the classroom row to do it.
+  Only the writes moved to the API, so the diffing is logic that could also move later.
 
 ### Risks
 
