@@ -30,6 +30,13 @@ vi.mock('next/cache', () => ({
 
 import { cancelClassScheduleSessionAction } from './cancel-class-schedule-session';
 
+const { hasOrgPermissionMock } = vi.hoisted(() => ({
+  hasOrgPermissionMock: vi.fn(async () => true as boolean | null),
+}));
+vi.mock('@iconicedu/web/lib/admin/org-access.server', () => ({
+  hasOrgPermission: (...args: unknown[]) => hasOrgPermissionMock(...args),
+}));
+
 function createServerSupabase() {
   return {
     auth: {
@@ -109,10 +116,8 @@ describe('cancelClassScheduleSessionAction', () => {
     });
   });
 
-  it('rejects non-staff non-owner profiles', async () => {
-    getAccountByAuthUserIdInOrgMock.mockResolvedValue({
-      data: { id: 'account-1', org_id: 'org-1', primary_role: 'guardian' },
-    });
+  it('rejects a role without the class-schedule permission', async () => {
+    hasOrgPermissionMock.mockResolvedValueOnce(false);
 
     await expect(
       cancelClassScheduleSessionAction({
@@ -120,7 +125,7 @@ describe('cancelClassScheduleSessionAction', () => {
         scheduleId: 'schedule-1',
         occurrenceKey: '2026-03-21T10:00:00.000Z',
       }),
-    ).rejects.toThrow('Only staff or owner users can cancel sessions.');
+    ).rejects.toThrow('Your role can’t cancel class sessions.');
   });
 
   it('passes silent cancellation intent to the API', async () => {

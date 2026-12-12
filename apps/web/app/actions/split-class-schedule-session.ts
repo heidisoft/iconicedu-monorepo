@@ -12,6 +12,7 @@ import {
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { getClassScheduleSessionContext } from '@iconicedu/web/lib/api/schedules';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
+import { hasOrgPermission } from '@iconicedu/web/lib/admin/org-access.server';
 
 /** "This and following events": splits the recurring series at the edited
  * occurrence — everything before it keeps the old day/time (and its history,
@@ -85,10 +86,9 @@ export async function splitClassScheduleSessionAction(
     throw new Error('Account record not found');
   }
 
-  const canManageSessions =
-    account.primary_role === 'staff' || account.primary_role === 'owner';
-  if (!canManageSessions) {
-    throw new Error('Only staff or owner users can edit sessions.');
+  // The class-schedule permission, as the API checks it again.
+  if ((await hasOrgPermission(org.id, 'classrooms.schedule')) === false) {
+    throw new Error('Your role can’t edit class sessions.');
   }
 
   const profileResponse = await getProfileByAccountId(supabase, account.id);

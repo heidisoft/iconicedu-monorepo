@@ -1,5 +1,7 @@
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
+import { requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
+import { ForbiddenException } from '@nestjs/common';
 import { ActivityFeedQueryService } from '@iconicedu/api/modules/activity-feed/activity-feed-query.service';
 
 jest.mock('@iconicedu/api/lib/supabase/session', () => ({
@@ -8,6 +10,10 @@ jest.mock('@iconicedu/api/lib/supabase/session', () => ({
 
 jest.mock('@iconicedu/api/lib/supabase/service', () => ({
   createSupabaseServiceClient: jest.fn(),
+}));
+
+jest.mock('@iconicedu/api/lib/auth/org-access', () => ({
+  requireOrgPermission: jest.fn(async () => ({})),
 }));
 
 const createSupabaseSessionClientMock = jest.mocked(createSupabaseSessionClient);
@@ -247,13 +253,9 @@ describe('ActivityFeedQueryService', () => {
     });
   });
 
-  it('allows staff to fetch the admin activity feed audit', async () => {
-    const accountQuery = makeAdminAuditQuery([{ id: 'account-staff' }]);
-    const rolesQuery = makeAdminAuditQuery([{ role_key: 'staff' }]);
+  it('lets a role with job activity fetch the admin activity feed audit', async () => {
     const activityQuery = makeAdminAuditQuery([]);
     const from = jest.fn((table: string) => {
-      if (table === 'accounts') return accountQuery;
-      if (table === 'user_roles') return rolesQuery;
       if (table === 'activity_feed_items') return activityQuery;
       throw new Error(`Unexpected table ${table}`);
     });
@@ -262,7 +264,11 @@ describe('ActivityFeedQueryService', () => {
     const service = new ActivityFeedQueryService();
     const audit = await service.fetchAdminActivityFeedAudit('auth-user-1', 'org-1');
 
-    expect(rolesQuery.returns).toHaveBeenCalled();
+    expect(requireOrgPermission).toHaveBeenCalledWith(
+      'auth-user-1',
+      'org-1',
+      'activity.view',
+    );
     expect(audit).toMatchObject({
       totalCount: 0,
       unreadCount: 0,
@@ -271,6 +277,15 @@ describe('ActivityFeedQueryService', () => {
       verbSummaries: [],
       items: [],
     });
+  });
+
+  it('refuses the admin activity feed audit without job activity', async () => {
+    jest.mocked(requireOrgPermission).mockRejectedValueOnce(new ForbiddenException());
+    createSupabaseServiceClientMock.mockReturnValue({ from: jest.fn() } as never);
+
+    await expect(
+      new ActivityFeedQueryService().fetchAdminActivityFeedAudit('auth-user-1', 'org-1'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('fetches unread badge count for the authenticated account in an org', async () => {

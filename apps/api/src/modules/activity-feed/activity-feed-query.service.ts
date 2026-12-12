@@ -32,6 +32,7 @@ import type {
 import { buildSenderProfile } from '@iconicedu/utils';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
+import { requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
 
 const ACTIVITY_FEED_ITEM_SELECT = [
   'id',
@@ -77,20 +78,8 @@ type RawActivityActorProfile = {
   kind?: string | null;
 };
 
-type AdminAccountRoleContext = {
-  accountId: string;
-};
-
-type RawAdminAccountRow = {
-  id: string;
-};
-
 type RawUnreadBadgeAccountRow = {
   id: string;
-};
-
-type RawRoleRow = {
-  role_key: string | null;
 };
 
 const ADMIN_ACTIVITY_FEED_LIMIT = 500;
@@ -293,43 +282,6 @@ function mapFeedRow(row: ActivityFeedItemRow): ActivityFeedItemVM {
 
 @Injectable()
 export class ActivityFeedQueryService {
-  private async requireAdminRole(
-    authUserId: string,
-    orgId: string,
-  ): Promise<AdminAccountRoleContext> {
-    const supabase = createSupabaseServiceClient();
-    const { data: account, error: accountError } = await supabase
-      .from('accounts')
-      .select('id')
-      .eq('auth_user_id', authUserId)
-      .eq('org_id', orgId)
-      .is('deleted_at', null)
-      .maybeSingle<RawAdminAccountRow>();
-
-    if (accountError) throw new InternalServerErrorException(accountError.message);
-    if (!account) throw new ForbiddenException('Not a member of this organization');
-
-    const { data: roles, error: rolesError } = await supabase
-      .from('user_roles')
-      .select('role_key')
-      .eq('account_id', account.id)
-      .eq('org_id', orgId)
-      .is('deleted_at', null)
-      .returns<RawRoleRow[]>();
-
-    if (rolesError) throw new InternalServerErrorException(rolesError.message);
-
-    const isAdmin = (roles ?? []).some(
-      (role) =>
-        role.role_key === 'owner' ||
-        role.role_key === 'admin' ||
-        role.role_key === 'staff',
-    );
-    if (!isAdmin) throw new ForbiddenException('Forbidden');
-
-    return { accountId: account.id };
-  }
-
   private async loadAdminProfiles(orgId: string, profileIds: string[]) {
     const ids = Array.from(new Set(profileIds.filter(Boolean)));
     if (!ids.length) return new Map<string, ProfileRow>();
@@ -531,7 +483,7 @@ export class ActivityFeedQueryService {
     orgId: string,
     options: { limit?: number } = {},
   ): Promise<AdminActivityFeedAuditVM> {
-    await this.requireAdminRole(authUserId, orgId);
+    await requireOrgPermission(authUserId, orgId, 'activity.view');
 
     const limit = Math.min(Math.max(options.limit ?? ADMIN_ACTIVITY_FEED_LIMIT, 1), 1000);
     const { data, error } = await createSupabaseServiceClient()
