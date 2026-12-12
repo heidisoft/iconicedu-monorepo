@@ -8,7 +8,7 @@ import {
 
 describe('admin permissions', () => {
   it('maps admin pages to the permission they need', () => {
-    expect(permissionForAdminPath('attendance')).toBe('classrooms.manage');
+    expect(permissionForAdminPath('attendance')).toBe('classrooms.attendance');
     expect(permissionForAdminPath('tools')).toBe('settings.manage');
     expect(permissionForAdminPath('settings/roles')).toBe('roles.manage');
     expect(permissionForAdminPath('settings/payments')).toBe('billing.manage');

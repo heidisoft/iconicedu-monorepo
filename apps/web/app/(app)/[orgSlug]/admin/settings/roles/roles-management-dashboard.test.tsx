@@ -2,7 +2,11 @@ import React from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { OrgRoleMemberVM, OrgRolesOverviewResponse } from '@iconicedu/shared-types';
+import {
+  BUILTIN_ROLE_PERMISSIONS,
+  type OrgRoleMemberVM,
+  type OrgRolesOverviewResponse,
+} from '@iconicedu/shared-types';
 
 import { RolesManagementDashboard } from '@iconicedu/web/app/(app)/[orgSlug]/admin/settings/roles/roles-management-dashboard';
 
@@ -56,16 +60,29 @@ function overview(viewer: Partial<OrgRolesOverviewResponse['viewer']> = {}) {
         permissions: ['users.manage', 'billing.manage'],
       }),
       person('staff', 'Sam Staff', ['staff'], {
-        permissions: ['users.manage', 'classrooms.manage', 'channels.manage'],
+        permissions: [...BUILTIN_ROLE_PERMISSIONS.staff],
       }),
       person('parent', 'Pat Parent', ['guardian']),
     ],
     customRoles: [],
+    builtinRoles: [
+      {
+        roleKey: 'admin' as const,
+        permissions: [...BUILTIN_ROLE_PERMISSIONS.admin],
+        customized: false,
+      },
+      {
+        roleKey: 'staff' as const,
+        permissions: [...BUILTIN_ROLE_PERMISSIONS.staff],
+        customized: false,
+      },
+    ],
     primaryOwnerAccountId: 'owner',
     viewer: {
       accountId: 'admin',
       canManageOwners: false,
       canManageAdmins: false,
+      canEditBuiltinRoles: false,
       ...viewer,
     },
   } satisfies OrgRolesOverviewResponse;
@@ -168,7 +185,9 @@ describe('RolesManagementDashboard', () => {
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getByLabelText('Name'), 'Coordinator');
     await user.click(within(dialog).getByRole('radio', { name: 'Staff' }));
-    expect(within(dialog).getByRole('checkbox', { name: /Classrooms/ })).toBeChecked();
+    expect(
+      within(dialog).getByRole('checkbox', { name: /Change schedules/ }),
+    ).toBeChecked();
     await user.click(within(dialog).getByRole('checkbox', { name: /Assessments/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Create role' }));
 
@@ -178,7 +197,12 @@ describe('RolesManagementDashboard', () => {
         description: null,
         permissions: [
           'users.manage',
-          'classrooms.manage',
+          'classrooms.view',
+          'classrooms.create',
+          'classrooms.update',
+          'classrooms.archive',
+          'classrooms.schedule',
+          'classrooms.attendance',
           'channels.manage',
           'assessments.manage',
         ],
@@ -191,7 +215,7 @@ describe('RolesManagementDashboard', () => {
       id: 'role-1',
       name: 'Coordinator',
       description: 'Runs classrooms.',
-      permissions: ['classrooms.manage'],
+      permissions: ['classrooms.view'],
       memberCount: 2,
       updatedAt: '2026-12-01T00:00:00Z',
     } satisfies OrgRolesOverviewResponse['customRoles'][number];
@@ -217,8 +241,85 @@ describe('RolesManagementDashboard', () => {
       expect(api.patch).toHaveBeenCalledWith('/org-roles/org-1/custom-roles/role-1', {
         name: 'Coordinator',
         description: 'Runs classrooms.',
-        permissions: ['classrooms.manage', 'assessments.manage'],
+        permissions: ['classrooms.view', 'assessments.manage'],
       }),
+    );
+  });
+
+  it('ticks view with a classroom action on a custom role', async () => {
+    const role = {
+      id: 'role-1',
+      name: 'Scheduler',
+      description: null,
+      permissions: [],
+      memberCount: 0,
+      updatedAt: '2026-12-01T00:00:00Z',
+    } satisfies OrgRolesOverviewResponse['customRoles'][number];
+    api.get.mockResolvedValue({ ...overview(), customRoles: [role] });
+    api.patch.mockResolvedValue({});
+    const user = userEvent.setup();
+    render(<RolesManagementDashboard orgId={ORG_ID} />);
+
+    await user.click(await screen.findByRole('tab', { name: 'Roles' }));
+    const table = screen.getByRole('table', { name: 'Role permissions' });
+    expect(within(table).getByText('Classrooms')).toBeInTheDocument();
+    await user.click(
+      within(table).getByRole('checkbox', { name: 'Change schedules for Scheduler' }),
+    );
+    await waitFor(() =>
+      expect(api.patch).toHaveBeenCalledWith('/org-roles/org-1/custom-roles/role-1', {
+        name: 'Scheduler',
+        description: null,
+        permissions: ['classrooms.view', 'classrooms.schedule'],
+      }),
+    );
+  });
+
+  it('shows Admin and Staff as fixed to anyone but owners', async () => {
+    const user = userEvent.setup();
+    render(<RolesManagementDashboard orgId={ORG_ID} />);
+    await user.click(await screen.findByRole('tab', { name: 'Roles' }));
+    const table = screen.getByRole('table', { name: 'Role permissions' });
+    expect(
+      within(table).queryByRole('checkbox', { name: 'Change schedules for Staff' }),
+    ).toBeNull();
+  });
+
+  it('lets owners change what Staff can do and reset it', async () => {
+    api.get.mockResolvedValue({
+      ...overview({ canEditBuiltinRoles: true }),
+      builtinRoles: [
+        {
+          roleKey: 'admin',
+          permissions: [...BUILTIN_ROLE_PERMISSIONS.admin],
+          customized: false,
+        },
+        {
+          roleKey: 'staff',
+          permissions: ['users.manage', 'classrooms.view', 'classrooms.schedule'],
+          customized: true,
+        },
+      ],
+    });
+    api.delete.mockResolvedValue({});
+    const user = userEvent.setup();
+    render(<RolesManagementDashboard orgId={ORG_ID} />);
+    await user.click(await screen.findByRole('tab', { name: 'Roles' }));
+    const table = screen.getByRole('table', { name: 'Role permissions' });
+
+    await user.click(
+      within(table).getByRole('checkbox', { name: 'View classrooms for Staff' }),
+    );
+    await waitFor(() =>
+      expect(api.put).toHaveBeenCalledWith('/org-roles/org-1/builtin-roles/staff', {
+        permissions: ['users.manage'],
+      }),
+    );
+
+    await user.click(within(table).getByRole('button', { name: /Staff/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Reset to default' }));
+    await waitFor(() =>
+      expect(api.delete).toHaveBeenCalledWith('/org-roles/org-1/builtin-roles/staff'),
     );
   });
 

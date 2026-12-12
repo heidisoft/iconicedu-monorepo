@@ -45,7 +45,7 @@ export function buildAdminMenuSections(
           },
         ]
       : []),
-    ...(can('classrooms.manage')
+    ...(can('classrooms.view')
       ? [
           {
             title: 'Classrooms',

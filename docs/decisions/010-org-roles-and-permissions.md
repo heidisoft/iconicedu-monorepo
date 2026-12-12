@@ -26,7 +26,8 @@ define its own roles.
   permission.
 - **Permissions say which admin areas someone may use.** The catalogue lives in
   `packages/shared-types/src/payloads/org-access.ts`:
-  - `users.manage`, `classrooms.manage`, `channels.manage` and `assessments.manage`;
+  - `users.manage`, `classrooms.manage`, `channels.manage` and `assessments.manage`
+    (`classrooms.manage` was later split into per-action keys: see ADR-012);
   - `activity.view`, `settings.manage` and `roles.manage`;
   - `billing.manage`.
 

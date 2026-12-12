@@ -22,7 +22,7 @@ export class BookingAdminService {
     const { accountId } = await requireAdminAccount(
       authUserId,
       orgId,
-      'classrooms.manage',
+      'classrooms.schedule',
     );
     const startsAt = new Date(input.startsAt);
     const endsAt = new Date(input.endsAt);
@@ -42,7 +42,7 @@ export class BookingAdminService {
   }
 
   async cancelClosure(authUserId: string, orgId: string, closureId: string) {
-    await requireAdminAccount(authUserId, orgId, 'classrooms.manage');
+    await requireAdminAccount(authUserId, orgId, 'classrooms.schedule');
     const result = await this.prisma.orgClosure.updateMany({
       where: { orgId, id: closureId, cancelledAt: null },
       data: { cancelledAt: new Date() },
@@ -54,7 +54,7 @@ export class BookingAdminService {
     const { accountId } = await requireAdminAccount(
       authUserId,
       orgId,
-      'classrooms.manage',
+      'classrooms.create',
     );
     const [tutor] = await this.prisma.$queryRaw<Array<{ id: string }>>`
       select tutor.profile_id as id from public.educator_profiles tutor
@@ -89,7 +89,7 @@ export class BookingAdminService {
   }
 
   async revokeTutorCode(authUserId: string, orgId: string, codeId: string) {
-    await requireAdminAccount(authUserId, orgId, 'classrooms.manage');
+    await requireAdminAccount(authUserId, orgId, 'classrooms.create');
     const result = await this.prisma.tutorBookingCode.updateMany({
       where: { orgId, id: codeId, revokedAt: null },
       data: { revokedAt: new Date() },

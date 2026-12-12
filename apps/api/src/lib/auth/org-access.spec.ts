@@ -48,7 +48,12 @@ describe('loadOrgAccess', () => {
   it('gives built-in staff the day-to-day areas and owners billing', async () => {
     expect((await loadOrgAccess('auth-staff', ORG)).permissions).toEqual([
       'users.manage',
-      'classrooms.manage',
+      'classrooms.view',
+      'classrooms.create',
+      'classrooms.update',
+      'classrooms.archive',
+      'classrooms.schedule',
+      'classrooms.attendance',
       'channels.manage',
     ]);
     expect((await loadOrgAccess('auth-owner', ORG)).permissions).toContain(
@@ -112,7 +117,46 @@ describe('requireOrgPermission', () => {
       requireOrgPermission('auth-staff', ORG, 'settings.manage'),
     ).rejects.toThrow('Organization settings permission required');
     await expect(
-      requireOrgPermission('auth-staff', ORG, 'classrooms.manage'),
+      requireOrgPermission('auth-staff', ORG, 'classrooms.schedule'),
     ).resolves.toMatchObject({ accountId: 'staff' });
+  });
+});
+
+describe('editable built-in roles', () => {
+  it('applies the organization’s own Staff set', async () => {
+    tables.org_builtin_role_permissions = [
+      { org_id: ORG, role_key: 'staff', permissions: ['classrooms.attendance'] },
+    ];
+    expect((await loadOrgAccess('auth-staff', ORG)).permissions).toEqual([
+      'classrooms.view',
+      'classrooms.attendance',
+    ]);
+    await expect(
+      requireOrgPermission('auth-staff', ORG, 'classrooms.schedule'),
+    ).rejects.toThrow('Change schedules permission required');
+  });
+
+  it('keeps roles & permissions on Admin even when the set is emptied', async () => {
+    tables.org_builtin_role_permissions = [
+      { org_id: ORG, role_key: 'admin', permissions: [] },
+    ];
+    expect((await loadOrgAccess('auth-admin', ORG)).permissions).toEqual([
+      'roles.manage',
+    ]);
+  });
+
+  it('reads a legacy custom role key as every classroom action', async () => {
+    tables.org_custom_roles = [
+      { id: 'role-1', org_id: ORG, name: 'Old', permissions: ['classrooms.manage'] },
+    ];
+    tables.org_member_custom_roles!.push({
+      org_id: ORG,
+      account_id: 'staff',
+      custom_role_id: 'role-1',
+      org_custom_roles: { id: 'role-1', name: 'Old', permissions: ['classrooms.manage'] },
+    });
+    expect((await loadOrgAccess('auth-staff', ORG)).permissions).toContain(
+      'classrooms.schedule',
+    );
   });
 });

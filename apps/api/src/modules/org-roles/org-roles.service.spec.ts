@@ -206,3 +206,50 @@ describe('OrgRolesService primary ownership', () => {
     expect(tables.orgs![0]!.primary_owner_account_id).toBe('owner');
   });
 });
+
+describe('OrgRolesService built-in roles', () => {
+  it('lets owners narrow Staff, keeping view with any action', async () => {
+    const staff = await service.setBuiltinRolePermissions('auth-owner', ORG, 'staff', [
+      'classrooms.schedule',
+      'billing.manage',
+    ]);
+    expect(staff).toEqual({
+      roleKey: 'staff',
+      permissions: ['classrooms.view', 'classrooms.schedule'],
+      customized: true,
+    });
+    const overview = await service.overview('auth-owner', ORG);
+    expect(overview.viewer.canEditBuiltinRoles).toBe(true);
+    expect(overview.builtinRoles.find((role) => role.roleKey === 'staff')).toEqual(staff);
+    expect(overview.members.find((m) => m.accountId === 'staff')?.permissions).toEqual([
+      'classrooms.view',
+      'classrooms.schedule',
+    ]);
+  });
+
+  it('keeps admins from changing the built-in roles', async () => {
+    await expect(
+      service.setBuiltinRolePermissions('auth-admin', ORG, 'staff', []),
+    ).rejects.toThrow('Only owners can change the Admin and Staff roles.');
+    await expect(
+      service.resetBuiltinRolePermissions('auth-admin', ORG, 'admin'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect((await service.overview('auth-admin', ORG)).viewer.canEditBuiltinRoles).toBe(
+      false,
+    );
+  });
+
+  it('never takes roles & permissions away from Admin', async () => {
+    const admin = await service.setBuiltinRolePermissions('auth-owner', ORG, 'admin', []);
+    expect(admin.permissions).toEqual(['roles.manage']);
+    await expect(service.overview('auth-admin', ORG)).resolves.toBeDefined();
+  });
+
+  it('resets a role to its default set', async () => {
+    await service.setBuiltinRolePermissions('auth-owner', ORG, 'staff', []);
+    const staff = await service.resetBuiltinRolePermissions('auth-owner', ORG, 'staff');
+    expect(staff.customized).toBe(false);
+    expect(staff.permissions).toContain('classrooms.schedule');
+    expect(tables.org_builtin_role_permissions).toEqual([]);
+  });
+});

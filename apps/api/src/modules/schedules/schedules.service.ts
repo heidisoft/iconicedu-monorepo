@@ -12,6 +12,7 @@ import {
   buildClassSchedulesByOrg,
 } from '@iconicedu/live-sessions-core';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
+import { requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
 import { publishActivityEvent } from '@iconicedu/api/lib/activity-feed/activity-publisher';
 import {
   createSupabaseServiceClient,
@@ -1236,27 +1237,8 @@ export class SchedulesService {
       throw new ForbiddenException('Not a member of this organization');
     }
 
-    const { data: roles, error: rolesError } = await createSupabaseServiceClient()
-      .from('user_roles')
-      .select('role_key')
-      .eq('account_id', account.id)
-      .eq('org_id', orgId)
-      .is('deleted_at', null)
-      .returns<Array<{ role_key: string | null }>>();
-
-    if (rolesError) {
-      throw new InternalServerErrorException(rolesError.message);
-    }
-
-    const canManageSchedules = (roles ?? []).some(
-      (role) =>
-        role.role_key === 'owner' ||
-        role.role_key === 'admin' ||
-        role.role_key === 'staff',
-    );
-    if (!canManageSchedules) {
-      throw new ForbiddenException('Forbidden');
-    }
+    // Owners, and admins or staff whose role includes changing schedules (ADR-012).
+    await requireOrgPermission(user.id, orgId, 'classrooms.schedule');
 
     const profileId =
       account.active_profile_id ??
