@@ -102,6 +102,12 @@ Two gaps also showed up:
   Classroom meeting settings in the API now need `classrooms.view` to read and
   `classrooms.update` to save.
 
+- **The member app follows the same keys.** Session-completion admin actions in the API
+  need `classrooms.attendance`, not just an admin role. The class-schedule page shows
+  edit and cancel, and its actions allow them, from `classrooms.schedule` rather than
+  `primary_role` (which had left Admins out). The classroom list shows every classroom to
+  roles with `classrooms.view`, and the activity-feed audit needs `activity.view`.
+
 - **Admin pages hide what the caller cannot do.** `getAdminActions` reads the caller's
   permissions once per request and pages pass each area's part to client components. Lists
   hide create, edit and archive/delete; New and Edit pages send people without the action

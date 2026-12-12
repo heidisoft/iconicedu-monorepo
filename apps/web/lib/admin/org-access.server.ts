@@ -32,6 +32,18 @@ export const getOrgAccess = cache(async (orgId: string): Promise<OrgAccessVM | n
 });
 
 /**
+ * Whether the signed-in person holds `permission` in an org: null when the API can't
+ * say, so callers can leave the decision to the API, which checks it again.
+ */
+export async function hasOrgPermission(
+  orgId: string,
+  permission: OrgPermissionKey,
+): Promise<boolean | null> {
+  const access = await getOrgAccess(orgId);
+  return access ? access.permissions.includes(permission) : null;
+}
+
+/**
  * For an admin area's layout: sends people without `permission` to the first admin page
  * they may open, or home when there is none.
  */

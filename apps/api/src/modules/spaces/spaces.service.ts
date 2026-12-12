@@ -3,6 +3,7 @@ import {
   Injectable,
   InternalServerErrorException,
 } from '@nestjs/common';
+import { loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 
 const STAFF_ENGAGEMENT_PAGE_SIZE = 1000;
@@ -35,6 +36,10 @@ export class SpacesService {
     return data ?? [];
   }
 
+  /**
+   * Who is looking at the classroom list. Someone whose role has `classrooms.view` sees
+   * every current classroom; everyone else sees the ones they joined.
+   */
   private async classroomViewer(
     supabase: ReturnType<typeof createSupabaseSessionClient>,
     orgId: string,
@@ -42,41 +47,11 @@ export class SpacesService {
     const auth = await supabase.auth.getUser();
     if (auth.error || !auth.data.user)
       throw new ForbiddenException('Authentication required');
-    const account = await supabase
-      .from('accounts')
-      .select('id, primary_role')
-      .eq('auth_user_id', auth.data.user.id)
-      .eq('org_id', orgId)
-      .is('deleted_at', null)
-      .maybeSingle<{ id: string; primary_role: string | null }>();
-    if (account.error) throw new InternalServerErrorException(account.error.message);
-    if (!account.data) throw new ForbiddenException('Organization access denied');
-    if (['owner', 'admin', 'staff'].includes(account.data.primary_role ?? '')) {
-      return { accountId: account.data.id, staff: true };
-    }
-    const [role, profile] = await Promise.all([
-      supabase
-        .from('user_roles')
-        .select('id')
-        .eq('org_id', orgId)
-        .eq('account_id', account.data.id)
-        .in('role_key', ['owner', 'admin', 'staff'])
-        .is('deleted_at', null)
-        .limit(1)
-        .maybeSingle(),
-      supabase
-        .from('profiles')
-        .select('id')
-        .eq('org_id', orgId)
-        .eq('account_id', account.data.id)
-        .eq('kind', 'staff')
-        .is('deleted_at', null)
-        .limit(1)
-        .maybeSingle(),
-    ]);
-    if (role.error) throw new InternalServerErrorException(role.error.message);
-    if (profile.error) throw new InternalServerErrorException(profile.error.message);
-    return { accountId: account.data.id, staff: Boolean(role.data || profile.data) };
+    const access = await loadOrgAccess(auth.data.user.id, orgId);
+    return {
+      accountId: access.accountId,
+      staff: access.permissions.includes('classrooms.view'),
+    };
   }
 
   async channels(

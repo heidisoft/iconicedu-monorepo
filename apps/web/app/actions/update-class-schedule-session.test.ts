@@ -55,6 +55,13 @@ vi.mock('next/cache', () => ({
 
 import { updateClassScheduleSessionAction } from './update-class-schedule-session';
 
+const { hasOrgPermissionMock } = vi.hoisted(() => ({
+  hasOrgPermissionMock: vi.fn(async () => true as boolean | null),
+}));
+vi.mock('@iconicedu/web/lib/admin/org-access.server', () => ({
+  hasOrgPermission: (...args: unknown[]) => hasOrgPermissionMock(...args),
+}));
+
 function createServerSupabase() {
   return {
     auth: {
@@ -260,10 +267,8 @@ describe('updateClassScheduleSessionAction', () => {
     });
   });
 
-  it('rejects non-staff non-owner profiles', async () => {
-    getAccountByAuthUserIdInOrgMock.mockResolvedValue({
-      data: { id: 'account-1', org_id: 'org-1', primary_role: 'guardian' },
-    });
+  it('rejects a role without the class-schedule permission', async () => {
+    hasOrgPermissionMock.mockResolvedValueOnce(false);
 
     await expect(
       updateClassScheduleSessionAction({
@@ -275,7 +280,7 @@ describe('updateClassScheduleSessionAction', () => {
         endTime: '12:45',
         timezone: 'America/New_York',
       }),
-    ).rejects.toThrow('Only staff or owner users can edit sessions.');
+    ).rejects.toThrow('Your role can’t edit class sessions.');
   });
 
   it('passes silent reschedule intent to the API', async () => {

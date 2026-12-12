@@ -35,6 +35,7 @@ import {
   createSupabaseServiceClient,
   type SupabaseServiceClient,
 } from '@iconicedu/api/lib/supabase/service';
+import { requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
 import { publishActivityEvent } from '@iconicedu/api/lib/activity-feed/activity-publisher';
 
 type AccountRow = { id: string; org_id: string };
@@ -1014,6 +1015,7 @@ export class SessionCompletionsService {
     return targetProfile;
   }
 
+  /** Any admin role: for the org-wide summary on admins' home pages. */
   private async assertAdminAccess(
     supabase: SupabaseServiceClient,
     account: AccountRow,
@@ -1190,7 +1192,7 @@ export class SessionCompletionsService {
 
     const supabase = createSupabaseServiceClient();
     const account = await this.resolveAccount(supabase, authUserId, body.orgId);
-    await this.assertAdminAccess(supabase, account, body.orgId);
+    await requireOrgPermission(authUserId, body.orgId, 'classrooms.attendance');
 
     const { data: rows, error } = await supabase
       .from('class_session_completions')
@@ -1302,7 +1304,7 @@ export class SessionCompletionsService {
 
     const supabase = createSupabaseServiceClient();
     const account = await this.resolveAccount(supabase, authUserId, body.orgId);
-    await this.assertAdminAccess(supabase, account, body.orgId);
+    await requireOrgPermission(authUserId, body.orgId, 'classrooms.attendance');
 
     const { data: rows, error } = await supabase
       .from('class_session_completions')
@@ -1414,7 +1416,7 @@ export class SessionCompletionsService {
 
     const supabase = createSupabaseServiceClient();
     const account = await this.resolveAccount(supabase, authUserId, body.orgId);
-    await this.assertAdminAccess(supabase, account, body.orgId);
+    await requireOrgPermission(authUserId, body.orgId, 'classrooms.attendance');
 
     const { data: staffProfile, error: staffProfileError } = await supabase
       .from('profiles')
@@ -1550,7 +1552,7 @@ export class SessionCompletionsService {
 
     const supabase = createSupabaseServiceClient();
     const account = await this.resolveAccount(supabase, authUserId, body.orgId);
-    await this.assertAdminAccess(supabase, account, body.orgId);
+    await requireOrgPermission(authUserId, body.orgId, 'classrooms.attendance');
 
     const { data: staffProfile, error: staffProfileError } = await supabase
       .from('profiles')
@@ -1628,7 +1630,7 @@ export class SessionCompletionsService {
 
     const supabase = createSupabaseServiceClient();
     const account = await this.resolveAccount(supabase, authUserId, body.orgId);
-    await this.assertAdminAccess(supabase, account, body.orgId);
+    await requireOrgPermission(authUserId, body.orgId, 'classrooms.attendance');
 
     const { data: schedule, error: scheduleError } = await supabase
       .from('class_schedules')
@@ -1739,8 +1741,7 @@ export class SessionCompletionsService {
     }
 
     const supabase = createSupabaseServiceClient();
-    const account = await this.resolveAccount(supabase, authUserId, params.orgId);
-    await this.assertAdminAccess(supabase, account, params.orgId);
+    await requireOrgPermission(authUserId, params.orgId, 'classrooms.attendance');
 
     const { data, error } = await supabase
       .from('profiles')
@@ -1782,8 +1783,7 @@ export class SessionCompletionsService {
     }
 
     const supabase = createSupabaseServiceClient();
-    const account = await this.resolveAccount(supabase, authUserId, params.orgId);
-    await this.assertAdminAccess(supabase, account, params.orgId);
+    await requireOrgPermission(authUserId, params.orgId, 'classrooms.attendance');
 
     // Clamp every admin read to the rolling three-month reporting window,
     // including callers that omit bounds or request an older month.

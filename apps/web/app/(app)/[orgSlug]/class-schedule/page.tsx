@@ -6,6 +6,7 @@ import {
   getDashboardAccountContext,
   getDashboardProfileContext,
 } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
+import { hasOrgPermission } from '@iconicedu/web/lib/admin/org-access.server';
 
 export const metadata: Metadata = {
   title: 'Class Schedule',
@@ -68,7 +69,7 @@ export default async function ClassSchedulePage({
   const allEvents = await buildClassSchedulesByOrg(supabase, account.org_id);
   const events = filterSchedulesForViewerProfile(allEvents, currentUserProfile);
   const canManageSessions =
-    account.primary_role === 'staff' || account.primary_role === 'owner';
+    (await hasOrgPermission(account.org_id, 'classrooms.schedule')) === true;
 
   return (
     <ClassScheduleClient
