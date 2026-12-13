@@ -7,6 +7,7 @@ import type {
   ConfirmFamilySkipPayload,
   ConfirmFamilyReschedulePayload,
   FamilyMakeUpVM,
+  FamilyMovePreviewVM,
   FamilySkipPreviewVM,
   FamilyUpcomingLessonVM,
   IntroductoryGuaranteeResultVM,
@@ -71,6 +72,16 @@ export const fetchFamilyRescheduleOptions = (
 ) =>
   apiGet<Array<{ startAt: string; endAt: string }>>(
     `${familyLessons(orgId, familyId, enrollmentId)}/reschedule-options?occurrenceKey=${encodeURIComponent(occurrenceKey)}`,
+  );
+
+export const previewFamilyMove = (
+  orgId: string,
+  familyId: string,
+  enrollmentId: string,
+  occurrenceKey: string,
+) =>
+  apiGet<FamilyMovePreviewVM>(
+    `${familyLessons(orgId, familyId, enrollmentId)}/reschedule-preview?occurrenceKey=${encodeURIComponent(occurrenceKey)}`,
   );
 
 export const confirmFamilyReschedule = (

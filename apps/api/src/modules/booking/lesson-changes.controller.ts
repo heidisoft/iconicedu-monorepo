@@ -68,6 +68,7 @@ class ConfirmFamilyRescheduleDto
 {
   @IsString() @Length(8, 200) @Matches(OPERATION_KEY) operationKey!: string;
   @IsISO8601({ strict: true }) @Matches(INSTANT) startAt!: string;
+  @IsOptional() @IsBoolean() expectedUsesAllowance?: boolean;
 }
 
 class UseIntroductoryGuaranteeDto {
@@ -156,6 +157,24 @@ export class FamilyLessonChangesController {
     @Query() query: FamilySkipQuery,
   ) {
     return this.lessons.listFamilyRescheduleOptions(
+      req.user.id,
+      orgId,
+      familyId,
+      enrollmentId,
+      query.occurrenceKey,
+    );
+  }
+
+  @Get('reschedule-preview')
+  @Header('Cache-Control', 'no-store')
+  previewMove(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('familyId', ParseUUIDPipe) familyId: string,
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
+    @Query() query: FamilySkipQuery,
+  ) {
+    return this.lessons.previewFamilyMove(
       req.user.id,
       orgId,
       familyId,

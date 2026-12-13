@@ -5,6 +5,7 @@ import {
   formatCalendarDate,
   LATE_CANCEL_ALLOWANCE_COPY,
   type FamilyMakeUpVM,
+  type FamilyMovePreviewVM,
   type FamilySkipPreviewVM,
   type FamilyUpcomingLessonVM,
 } from '@iconicedu/shared-types';
@@ -38,6 +39,8 @@ export function FamilyLessonSkip({
   const [move, setMove] = useState<{
     lesson: FamilyUpcomingLessonVM;
     options: Array<{ startAt: string; endAt: string }>;
+    /** Absent for a make-up, which has no terms of its own. */
+    preview?: FamilyMovePreviewVM;
     selected?: { startAt: string; key: string };
   }>();
   const [message, setMessage] = useState('');
@@ -104,12 +107,12 @@ export function FamilyLessonSkip({
               void run(async () => {
                 setReview(undefined);
                 setMove(undefined);
-                const options = await api.rescheduleOptions(
-                  familyId,
-                  enrollmentId,
-                  lesson.occurrenceKey,
-                );
-                setMove({ lesson, options });
+                const key = lesson.occurrenceKey;
+                const [preview, options] = await Promise.all([
+                  api.previewMove(familyId, enrollmentId, key),
+                  api.rescheduleOptions(familyId, enrollmentId, key),
+                ]);
+                setMove({ lesson, preview, options: preview.allowed ? options : [] });
               })
             }
           >
@@ -148,7 +151,13 @@ export function FamilyLessonSkip({
       {move && (
         <div role="group" aria-label="Replacement times" className="space-y-2">
           <p>Moving the lesson on {new Date(move.lesson.startAt).toLocaleString()}</p>
-          {move.options.length === 0 && <p>No replacement times are available.</p>}
+          {move.preview?.allowed === false ? (
+            <p>{LATE_CANCEL_ALLOWANCE_COPY.moveRefused}</p>
+          ) : move.options.length === 0 ? (
+            <p>No replacement times are available.</p>
+          ) : move.preview?.usesAllowance ? (
+            <p>{LATE_CANCEL_ALLOWANCE_COPY.moveUses}</p>
+          ) : null}
           {!move.selected &&
             move.options.map((option) => (
               <Button
@@ -179,6 +188,7 @@ export function FamilyLessonSkip({
                       occurrenceKey: move.lesson.occurrenceKey,
                       startAt: selected.startAt,
                       operationKey: selected.key,
+                      expectedUsesAllowance: move.preview?.usesAllowance ?? false,
                     });
                     setMove(undefined);
                     const isMoved = (lesson: FamilyUpcomingLessonVM) =>

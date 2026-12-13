@@ -5,6 +5,7 @@ import type {
   ConfirmFamilySkipPayload,
   ConfirmFamilyReschedulePayload,
   FamilyMakeUpVM,
+  FamilyMovePreviewVM,
   FamilySkipPreviewVM,
   FamilyUpcomingLessonVM,
   IntroductoryGuaranteeResultVM,
@@ -56,6 +57,10 @@ export function familyBillingApi(api: ApiClient, orgId: string) {
     rescheduleOptions: (familyId: string, enrollmentId: string, occurrenceKey: string) =>
       api.get<Array<{ startAt: string; endAt: string }>>(
         `${lessons(familyId, enrollmentId)}/reschedule-options?occurrenceKey=${encodeURIComponent(occurrenceKey)}`,
+      ),
+    previewMove: (familyId: string, enrollmentId: string, occurrenceKey: string) =>
+      api.get<FamilyMovePreviewVM>(
+        `${lessons(familyId, enrollmentId)}/reschedule-preview?occurrenceKey=${encodeURIComponent(occurrenceKey)}`,
       ),
     confirmReschedule: (
       familyId: string,

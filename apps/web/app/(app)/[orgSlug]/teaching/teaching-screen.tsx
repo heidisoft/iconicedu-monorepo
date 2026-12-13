@@ -40,6 +40,7 @@ import {
   type TutorBookingApi,
 } from '@iconicedu/web/lib/booking/tutor-booking.api';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
+import { CancellationTermsPanel } from './cancellation-terms-panel';
 import {
   ActionStatus,
   useStaffAction,
@@ -664,7 +665,16 @@ export function RatesPanel({ api }: { api: TutorBookingApi }) {
 }
 
 /** The tutor's booking readiness: availability with busy time, away times and rates. */
-export function TeachingScreen({ orgId, api }: { orgId: string; api?: TutorBookingApi }) {
+export function TeachingScreen({
+  orgId,
+  api,
+  showCancellationTerms = false,
+}: {
+  orgId: string;
+  api?: TutorBookingApi;
+  /** `enable-tutor-cancellation-terms`: tutors propose their cancellation terms. */
+  showCancellationTerms?: boolean;
+}) {
   const client = useMemo(
     () => api ?? tutorBookingApi(createApiClient(createSupabaseBrowserClient()), orgId),
     [api, orgId],
@@ -675,6 +685,9 @@ export function TeachingScreen({ orgId, api }: { orgId: string; api?: TutorBooki
         <TabsTrigger value="availability">Availability</TabsTrigger>
         <TabsTrigger value="away">Away times</TabsTrigger>
         <TabsTrigger value="rates">Rates</TabsTrigger>
+        {showCancellationTerms ? (
+          <TabsTrigger value="cancellations">Cancellations</TabsTrigger>
+        ) : null}
       </TabsList>
       <TabsContent value="availability">
         <AvailabilityPanel api={client} />
@@ -685,6 +698,11 @@ export function TeachingScreen({ orgId, api }: { orgId: string; api?: TutorBooki
       <TabsContent value="rates">
         <RatesPanel api={client} />
       </TabsContent>
+      {showCancellationTerms ? (
+        <TabsContent value="cancellations">
+          <CancellationTermsPanel api={client} />
+        </TabsContent>
+      ) : null}
     </Tabs>
   );
 }

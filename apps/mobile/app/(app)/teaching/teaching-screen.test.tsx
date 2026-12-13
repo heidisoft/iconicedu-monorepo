@@ -27,7 +27,13 @@ const mockApi = {
   removeTutorAway: jest.fn(),
   fetchOwnTutorRates: jest.fn(),
   submitOwnTutorRate: jest.fn(),
+  fetchOwnCancellationTerms: jest.fn(),
+  submitOwnCancellationTerms: jest.fn(),
 };
+let mockCancellationTerms = false;
+jest.mock('@/hooks/use-mobile-feature-flag', () => ({
+  useMobileFeatureFlag: () => mockCancellationTerms,
+}));
 jest.mock('@/lib/api/tutor-booking', () =>
   Object.fromEntries(
     [
@@ -40,6 +46,8 @@ jest.mock('@/lib/api/tutor-booking', () =>
       'removeTutorAway',
       'fetchOwnTutorRates',
       'submitOwnTutorRate',
+      'fetchOwnCancellationTerms',
+      'submitOwnCancellationTerms',
     ].map((name) => [
       name,
       (...args: unknown[]) => mockApi[name as keyof typeof mockApi](...args),
@@ -68,6 +76,7 @@ const EMPTY = { Mon: [], Tue: [], Wed: [], Thu: [], Fri: [], Sat: [], Sun: [] };
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockCancellationTerms = false;
   mockApi.fetchTutorCalendar.mockResolvedValue({
     timezone: 'UTC',
     weekStart: '2026-12-07',
@@ -187,4 +196,41 @@ it('parses rates typed in major units', () => {
   expect(parseRateToMinor('45.5')).toBe(4550);
   expect(parseRateToMinor('45.555')).toBeNull();
   expect(parseRateToMinor('abc')).toBeNull();
+});
+
+it('hides cancellation terms while they are off', async () => {
+  renderScreen();
+  expect(await screen.findByText('Weekly availability')).toBeTruthy();
+  expect(screen.queryByLabelText('Cancellations')).toBeNull();
+});
+
+it('sends the tutor’s cancellation terms to the academy (ADR-020)', async () => {
+  mockCancellationTerms = true;
+  mockApi.fetchOwnCancellationTerms.mockResolvedValue({
+    approved: null,
+    pending: null,
+    declined: null,
+  });
+  mockApi.submitOwnCancellationTerms.mockResolvedValue({
+    approved: null,
+    pending: { lateCancelAllowancePerMonth: 1, lateMovesCount: true, submittedAt: 'now' },
+    declined: null,
+  });
+  renderScreen();
+  fireEvent.press(screen.getByLabelText('Cancellations'));
+  const allowance = await screen.findByLabelText(/Late cancellations forgiven/);
+  fireEvent.changeText(allowance, '11');
+  fireEvent.press(screen.getByLabelText('Send for approval'));
+  expect(await screen.findByText('Enter a whole number from 0 to 10.')).toBeTruthy();
+  expect(mockApi.submitOwnCancellationTerms).not.toHaveBeenCalled();
+
+  fireEvent.changeText(allowance, '1');
+  fireEvent(screen.getByLabelText(/Count late moves/), 'valueChange', true);
+  fireEvent.press(screen.getByLabelText('Send for approval'));
+  expect(await screen.findByText('Sent to the academy for approval.')).toBeTruthy();
+  expect(mockApi.submitOwnCancellationTerms).toHaveBeenCalledWith('org-1', {
+    lateCancelAllowancePerMonth: 1,
+    lateMovesCount: true,
+  });
+  expect(screen.getByText(/Waiting for the academy: One late cancellation/)).toBeTruthy();
 });

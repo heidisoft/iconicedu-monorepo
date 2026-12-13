@@ -508,6 +508,11 @@ export default function BookScreen() {
                           )}
                         </Text>
                       ) : null}
+                      {hold.lessonCreditTerms.lateMovesCount ? (
+                        <Text style={s.muted}>
+                          {LATE_CANCEL_ALLOWANCE_COPY.moveTerms}
+                        </Text>
+                      ) : null}
                       <Text style={s.muted}>{LESSON_CREDIT_SAFETY_COPY.refund}</Text>
                       <Text style={s.muted}>{LESSON_CREDIT_SAFETY_COPY.promotion}</Text>
                     </View>
@@ -566,6 +571,9 @@ export default function BookScreen() {
                         hold.payAfterTerms.lateCancelAllowancePerMonth,
                       )}
                     </Text>
+                  ) : null}
+                  {hold.payAfterTerms.lateMovesCount ? (
+                    <Text style={s.muted}>{LATE_CANCEL_ALLOWANCE_COPY.moveTerms}</Text>
                   ) : null}
                   <TouchableOpacity
                     accessibilityRole="checkbox"

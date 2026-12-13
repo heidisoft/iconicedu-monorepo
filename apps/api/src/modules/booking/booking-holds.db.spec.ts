@@ -397,6 +397,52 @@ describeDb('booking holds (database)', () => {
     }
   });
 
+  it('books under the tutor’s approved cancellation terms and shows them (ADR-020)', async () => {
+    const terms = await prisma.tutorCancellationTerm.create({
+      data: {
+        orgId: ids.org,
+        tutorProfileId: ids.tutor,
+        lateCancelAllowancePerMonth: 2,
+        lateMovesCount: true,
+        submittedByAccountId: ids.staff,
+      },
+    });
+    try {
+      let [slot] = await slotFor(1);
+      const before = await holds.create(
+        ids.guardianUsers[1]!,
+        ids.org,
+        holdInput(1, slot!),
+      );
+      // Waiting for the academy: not in force.
+      expect(before.payAfterTerms).not.toHaveProperty('lateMovesCount');
+      await holds.release(ids.guardianUsers[1]!, ids.org, before.holdId);
+      await prisma.tutorCancellationTerm.update({
+        where: { id: terms.id },
+        data: {
+          status: 'approved',
+          decidedAt: new Date(),
+          decidedByAccountId: ids.staff,
+          decisionReason: 'Fair',
+        },
+      });
+      [slot] = await slotFor(1);
+      const after = await holds.create(
+        ids.guardianUsers[1]!,
+        ids.org,
+        holdInput(1, slot!),
+      );
+      expect(after.payAfterTerms).toMatchObject({
+        lateCancelAllowancePerMonth: 2,
+        lateMovesCount: true,
+      });
+      expect(after.payAfterTerms!.version).not.toBe(before.payAfterTerms!.version);
+      await holds.release(ids.guardianUsers[1]!, ids.org, after.holdId);
+    } finally {
+      await prisma.tutorCancellationTerm.delete({ where: { id: terms.id } });
+    }
+  });
+
   it('holds a trial as one lesson at the trial price, recorded as a discount (CON-009)', async () => {
     let [slot] = await slotFor(1);
     const refused = await holds
@@ -1512,7 +1558,7 @@ describeDb('booking holds (database)', () => {
     ).rejects.toMatchObject({ response: { code: 'approval_declined' } });
   });
 
-  it('refuses a new guardian trial once introductory offers replace trials (ADR-017)', async () => {
+  it('refuses a new trial, from a guardian or staff, once introductory offers replace trials (ADR-017)', async () => {
     const [slot] = await slotFor(1);
     holds.trialsRetired = async () => true;
     try {
@@ -1520,6 +1566,14 @@ describeDb('booking holds (database)', () => {
         .create(ids.guardianUsers[1]!, ids.org, { ...holdInput(1, slot!), kind: 'trial' })
         .catch((caught) => caught);
       expect(refused.getResponse()).toMatchObject({ code: 'trials_retired' });
+      holds.trialsRetired = async (_user, _org, bookedBy) => bookedBy === 'staff';
+      const staffRefused = await holds
+        .createForFamily(ids.staffUser, ids.org, {
+          ...holdInput(1, slot!),
+          kind: 'trial',
+        })
+        .catch((caught) => caught);
+      expect(staffRefused.getResponse()).toMatchObject({ code: 'trials_retired' });
     } finally {
       holds.trialsRetired = async () => false;
     }

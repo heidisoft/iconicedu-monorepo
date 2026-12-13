@@ -14,6 +14,8 @@ export interface CancellationPolicy {
   lateCancelAllowancePerMonth: number;
   lateCancelMakeUpDays: number;
   lateCancelTutorShareBps: number;
+  /** ADR-020: a late move is judged like a late cancellation. */
+  lateMovesCount: boolean;
 }
 
 /** The booking's snapshotted policy, with the platform defaults for older bookings. */
@@ -31,6 +33,7 @@ export function cancellationPolicyOf(
     lateCancelAllowancePerMonth: count(snapshot.lateCancelAllowancePerMonth, 0),
     lateCancelMakeUpDays: count(snapshot.lateCancelMakeUpDays, 14),
     lateCancelTutorShareBps: count(snapshot.lateCancelTutorShareBps, 5000),
+    lateMovesCount: snapshot.lateMovesCount === true,
   };
 }
 

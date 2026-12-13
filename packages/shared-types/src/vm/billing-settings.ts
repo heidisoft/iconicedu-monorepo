@@ -57,6 +57,8 @@ export interface ClassOfferingRowVM extends EffectiveRowVM {
   lateCancelMakeUpDays: number;
   /** The tutor's share of the lesson's pay for a forgiven cancellation, in basis points. */
   lateCancelTutorShareBps: number;
+  /** Hours from now before the earliest time a family can move a lesson to. */
+  familyMoveNoticeHours: number;
   noShowBillable: boolean;
   defaultPaymentOption: 'lesson_credit' | 'pay_after';
   allowedFirstPurchases: string[];

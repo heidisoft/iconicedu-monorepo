@@ -58,6 +58,7 @@ function BookingTermsRow({
   canEdit,
   busy,
   editing,
+  trialsRetired,
   onToggle,
   onSubmit,
 }: {
@@ -66,6 +67,7 @@ function BookingTermsRow({
   canEdit: boolean;
   busy: boolean;
   editing: boolean;
+  trialsRetired: boolean;
   onToggle: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
@@ -113,7 +115,8 @@ function BookingTermsRow({
             </Badge>
           </div>
           <p className="text-sm text-muted-foreground">
-            {payment} · {trial} · {introductory} · effective {terms.effectiveFrom}
+            {payment} · {trialsRetired ? null : `${trial} · `}
+            {introductory} · effective {terms.effectiveFrom}
           </p>
         </div>
         {canEdit ? (
@@ -165,23 +168,29 @@ function BookingTermsRow({
                 required
               />
             </AdminField>
-            <AdminToggleField
-              id={`trial-enabled-${subject.subjectId}`}
-              label="Offer one trial lesson"
-              description="Families can use this once before regular lessons."
-              className="self-center"
-            >
-              <Checkbox
+            {trialsRetired ? null : (
+              <AdminToggleField
                 id={`trial-enabled-${subject.subjectId}`}
-                name="trialEnabled"
-                checked={trialEnabled}
-                onCheckedChange={(checked) => setTrialEnabled(checked === true)}
-              />
-            </AdminToggleField>
+                label="Offer one trial lesson"
+                description="Families can use this once before regular lessons."
+                className="self-center"
+              >
+                <Checkbox
+                  id={`trial-enabled-${subject.subjectId}`}
+                  name="trialEnabled"
+                  checked={trialEnabled}
+                  onCheckedChange={(checked) => setTrialEnabled(checked === true)}
+                />
+              </AdminToggleField>
+            )}
             <AdminField
               id={`introductory-offer-${subject.subjectId}`}
               label="Introductory offer"
-              description="Once per learner and subject, on prepaid or pay-after. Replaces trials, so turn trials off to offer it."
+              description={
+                trialsRetired
+                  ? 'Once per learner and subject, on prepaid or pay-after.'
+                  : 'Once per learner and subject, on prepaid or pay-after. Replaces trials, so turn trials off to offer it.'
+              }
             >
               <AdminNativeSelect
                 id={`introductory-offer-${subject.subjectId}`}
@@ -193,24 +202,26 @@ function BookingTermsRow({
                 <option value="first_week_free">First week free (up to 2 lessons)</option>
               </AdminNativeSelect>
             </AdminField>
-            <AdminField
-              id={`trial-price-${subject.subjectId}`}
-              label={`Trial price (${currency})`}
-              description={trialEnabled ? 'Leave empty for a free trial.' : undefined}
-            >
-              <Input
+            {trialsRetired ? null : (
+              <AdminField
                 id={`trial-price-${subject.subjectId}`}
-                name="trialPrice"
-                inputMode="decimal"
-                placeholder="Free"
-                defaultValue={
-                  terms.trialPriceMinor === null
-                    ? ''
-                    : (terms.trialPriceMinor / 100).toFixed(2)
-                }
-                disabled={!trialEnabled}
-              />
-            </AdminField>
+                label={`Trial price (${currency})`}
+                description={trialEnabled ? 'Leave empty for a free trial.' : undefined}
+              >
+                <Input
+                  id={`trial-price-${subject.subjectId}`}
+                  name="trialPrice"
+                  inputMode="decimal"
+                  placeholder="Free"
+                  defaultValue={
+                    terms.trialPriceMinor === null
+                      ? ''
+                      : (terms.trialPriceMinor / 100).toFixed(2)
+                  }
+                  disabled={!trialEnabled}
+                />
+              </AdminField>
+            )}
             <AdminField
               id={`terms-reason-${subject.subjectId}`}
               label="Reason"
@@ -250,12 +261,15 @@ export function TutorRatesAdminPanel({
   tutorProfileId,
   api,
   canEdit = true,
+  trialsRetired = false,
 }: {
   orgId: string;
   tutorProfileId: string;
   api?: TutorRatesAdminApi;
   /** Setting rates needs `billing.settings`; without it the rates are read-only. */
   canEdit?: boolean;
+  /** ADR-017: introductory offers are on, so new trials are not offered. */
+  trialsRetired?: boolean;
 }) {
   const client = useMemo(
     () =>
@@ -444,7 +458,7 @@ export function TutorRatesAdminPanel({
       <RateSection
         icon={BookOpen}
         title="Booking terms"
-        description="Choose how families pay and whether this tutor offers a trial for each subject. Academy class-offering terms apply until you save a tutor-specific version."
+        description={`Choose how families pay${trialsRetired ? ' and the introductory offer' : ' and whether this tutor offers a trial'} for each subject. Academy class-offering terms apply until you save a tutor-specific version.`}
         count={pricing?.subjects.length}
       >
         {pricing?.subjects.map((subject) => (
@@ -454,6 +468,7 @@ export function TutorRatesAdminPanel({
             currency={pricing.currency}
             canEdit={canEdit}
             busy={busy}
+            trialsRetired={trialsRetired}
             editing={editing === `terms:${subject.subjectId}`}
             onToggle={() =>
               setEditing(

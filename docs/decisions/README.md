@@ -44,6 +44,7 @@ ADRs are written when a decision is made and are **never deleted** — if a deci
 | [017](017-introductory-offers-replace-trials.md)              | Introductory offers replace trial lessons, with a "not a fit" guarantee                          | Proposed |
 | [018](018-notice-before-class-price-increases.md)             | Families get notice before the price of their class goes up                                      | Proposed |
 | [019](019-late-cancel-allowance-with-tutor-share.md)          | Families get a late-cancel allowance, and the tutor is still paid a share                        | Proposed |
+| [020](020-tutor-set-cancellation-terms.md)                    | Tutors set their cancellation terms, and the academy approves them                               | Proposed |
 
 ## Creating a new ADR
 

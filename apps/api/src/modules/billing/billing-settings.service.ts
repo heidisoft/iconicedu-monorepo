@@ -50,6 +50,8 @@ export interface ClassOfferingSubmission {
   lateCancelAllowancePerMonth?: number;
   lateCancelMakeUpDays?: number;
   lateCancelTutorShareBps?: number;
+  /** Hours from now before the earliest time a family can move a lesson to. */
+  familyMoveNoticeHours?: number;
   noShowBillable?: boolean;
   defaultPaymentOption: 'lesson_credit' | 'pay_after';
   allowedFirstPurchases: Array<
@@ -217,6 +219,7 @@ export class BillingSettingsService {
       lateCancelAllowancePerMonth: input.lateCancelAllowancePerMonth,
       lateCancelMakeUpDays: input.lateCancelMakeUpDays,
       lateCancelTutorShareBps: input.lateCancelTutorShareBps,
+      familyMoveNoticeHours: input.familyMoveNoticeHours,
       noShowBillable: input.noShowBillable,
       defaultPaymentOption: input.defaultPaymentOption,
       defaultFirstPurchase: input.defaultFirstPurchase,

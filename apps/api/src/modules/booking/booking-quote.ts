@@ -150,6 +150,7 @@ export const LESSON_CREDIT_TERMS_DOCUMENT_VERSION = 'lesson-credit-terms-2026-12
 export function lessonCreditTermsOf(policy: {
   cancellationCutoffHours: number;
   lateCancelAllowancePerMonth?: number;
+  lateMovesCount?: boolean;
 }) {
   const terms = {
     documentVersion: LESSON_CREDIT_TERMS_DOCUMENT_VERSION,
@@ -157,6 +158,7 @@ export function lessonCreditTermsOf(policy: {
     ...(policy.lateCancelAllowancePerMonth
       ? { lateCancelAllowancePerMonth: policy.lateCancelAllowancePerMonth }
       : {}),
+    ...(policy.lateMovesCount ? { lateMovesCount: true as const } : {}),
     paidCreditRefundableWhenUnused: true as const,
     promotionalCreditRefundable: false as const,
     creditExpires: false as const,
@@ -170,6 +172,7 @@ export function payAfterTermsOf(
     cancellationCutoffHours: number;
     lateCancellationBillable: boolean;
     lateCancelAllowancePerMonth?: number;
+    lateMovesCount?: boolean;
     noShowBillable: boolean;
     completionCutoffDays: number;
     dueWindowDays: number;
@@ -185,6 +188,7 @@ export function payAfterTermsOf(
     ...(policy.lateCancelAllowancePerMonth
       ? { lateCancelAllowancePerMonth: policy.lateCancelAllowancePerMonth }
       : {}),
+    ...(policy.lateMovesCount ? { lateMovesCount: true as const } : {}),
     noShowBillable: policy.noShowBillable,
     completionCutoffDays: policy.completionCutoffDays,
     dueWindowDays: policy.dueWindowDays,

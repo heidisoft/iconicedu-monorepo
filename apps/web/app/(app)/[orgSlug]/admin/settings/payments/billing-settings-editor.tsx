@@ -586,11 +586,14 @@ export function BillingSettingsEditor({
   orgId,
   section,
   stripeTax = false,
+  trialsRetired = false,
 }: {
   orgId: string;
   section: BillingSection;
   /** ADR-009: offer taking the tax rate from Stripe Tax. */
   stripeTax?: boolean;
+  /** ADR-017: introductory offers are on, so new trials are not offered. */
+  trialsRetired?: boolean;
 }) {
   const [load, setLoad] = React.useState<Load>({ kind: 'loading' });
   const lookups = useBillingLookups(billingLookupsSource(orgId));
@@ -906,15 +909,19 @@ export function BillingSettingsEditor({
                 FIRST_PURCHASE_LABELS[row.defaultFirstPurchase] ??
                 row.defaultFirstPurchase,
             },
-            {
-              header: 'Trial',
-              cell: (row) =>
-                row.trialEnabled
-                  ? row.trialPriceMinor
-                    ? `${currency} ${fromMinor(row.trialPriceMinor)}`
-                    : 'Free'
-                  : muted('None'),
-            },
+            ...(trialsRetired
+              ? []
+              : [
+                  {
+                    header: 'Trial',
+                    cell: (row: ClassOfferingRowVM) =>
+                      row.trialEnabled
+                        ? row.trialPriceMinor
+                          ? `${currency} ${fromMinor(row.trialPriceMinor)}`
+                          : 'Free'
+                        : muted('None'),
+                  },
+                ]),
             {
               header: 'Introductory offer',
               cell: (row) =>
@@ -965,6 +972,7 @@ export function BillingSettingsEditor({
                 text(fields, 'lateCancelAllowancePerMonth'),
               ),
               lateCancelMakeUpDays: optionalInt(text(fields, 'lateCancelMakeUpDays')),
+              familyMoveNoticeHours: optionalInt(text(fields, 'familyMoveNoticeHours')),
               lateCancelTutorShareBps: optionalBps(
                 text(fields, 'lateCancelTutorSharePercent'),
               ),
@@ -1053,7 +1061,7 @@ export function BillingSettingsEditor({
                 </Group>
                 <Group
                   legend="Cancellations"
-                  description="Classes keep the rules they were booked with. The allowance forgives late cancellations: the family is not charged and can take a make-up, and the academy pays the tutor a share for the time kept free. The tutor earns the rest if the make-up is taught."
+                  description="Classes keep the rules they were booked with. The allowance forgives late cancellations: the family is not charged and can take a make-up, and the academy pays the tutor a share for the time kept free. The tutor earns the rest if the make-up is taught. A tutor’s own approved terms replace the allowance for their new classes."
                 >
                   <Field
                     label="Free cancellation until"
@@ -1097,25 +1105,37 @@ export function BillingSettingsEditor({
                     suffix="%"
                     defaultValue={(seed?.lateCancelTutorShareBps ?? 5000) / 100}
                   />
-                </Group>
-                <Group legend="Trial lesson">
-                  <Check
-                    label="Offer a trial lesson"
-                    name="trialEnabled"
-                    defaultChecked={seed?.trialEnabled ?? false}
-                  />
                   <Field
-                    label="Trial price (empty for free)"
-                    name="trialPrice"
+                    label="Notice to move a lesson or take a make-up"
+                    name="familyMoveNoticeHours"
                     type="number"
-                    step="0.01"
                     min="0"
-                    suffix={currency}
-                    defaultValue={
-                      seed?.trialPriceMinor ? fromMinor(seed.trialPriceMinor) : undefined
-                    }
+                    suffix="hours"
+                    defaultValue={seed?.familyMoveNoticeHours ?? 24}
                   />
                 </Group>
+                {trialsRetired ? null : (
+                  <Group legend="Trial lesson">
+                    <Check
+                      label="Offer a trial lesson"
+                      name="trialEnabled"
+                      defaultChecked={seed?.trialEnabled ?? false}
+                    />
+                    <Field
+                      label="Trial price (empty for free)"
+                      name="trialPrice"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      suffix={currency}
+                      defaultValue={
+                        seed?.trialPriceMinor
+                          ? fromMinor(seed.trialPriceMinor)
+                          : undefined
+                      }
+                    />
+                  </Group>
+                )}
                 <Group legend="Introductory offer">
                   <Select
                     label="Weekly class offer"
@@ -1135,8 +1155,10 @@ export function BillingSettingsEditor({
                   />
                   <p className="text-sm text-muted-foreground">
                     Lesson 1 of the real weekly class, on prepaid or pay-after. Once per
-                    learner and subject; the academy funds the tutor’s normal pay. It
-                    replaces trials, so turn trials off to offer it.
+                    learner and subject; the academy funds the tutor’s normal pay.
+                    {trialsRetired
+                      ? ''
+                      : ' It replaces trials, so turn trials off to offer it.'}
                   </p>
                 </Group>
               </>

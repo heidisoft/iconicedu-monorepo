@@ -25,6 +25,9 @@ import { CreditRefundsService } from './credit-refunds.service';
 import { approveTutorRateWithAudit } from './tutor-rate-approval';
 import { priceEnrolledLesson } from './lesson-charge.reader';
 import { readEarningFacts } from './tutor-earnings.reader';
+import * as billingStaff from './require-billing-staff';
+import { readApprovedCancellationTerms } from './tutor-cancellation-terms';
+import { TutorCancellationTermsService } from './tutor-cancellation-terms.service';
 import * as supabaseService from '@iconicedu/api/lib/supabase/service';
 
 const databaseUrl = process.env.LEDGER_TEST_DATABASE_URL;
@@ -434,6 +437,158 @@ describeDb('lesson changes through billing (database)', () => {
       await service.sweep(later);
       const charges = await tx.lessonCharge.findMany({ where: { orgId: ids.org } });
       expect(charges.map((row) => row.outcome)).toEqual(['not_billable']);
+    }));
+
+  it('counts a late move when the tutor’s terms say so, and never pays the tutor more than the lesson (ADR-020)', () =>
+    inRollback(async (service, tx, ids, scoped) => {
+      const account = await fundLesson(tx, ids, FIRST);
+      await fundLesson(tx, ids, SECOND);
+      const now = minutesAfter(FIRST, -120);
+      const { authId, changes } = await familyChanges(tx, ids, scoped, service, now);
+      changes.listOccurrences = lessonsAt(ids.schedule, cancelledKeys);
+      const terms = {
+        ...ALLOWANCE,
+        lateCancelAllowancePerMonth: 2,
+        lateCancelTutorShareBps: 7000,
+        lateMovesCount: true,
+        familyMoveNoticeHours: 24,
+      };
+      await tx.$executeRaw`update public.tutoring_enrollments
+        set policy_snapshot = policy_snapshot || ${JSON.stringify(terms)}::jsonb
+        where id = ${ids.enrollment}::uuid`;
+      await tx.$executeRaw`update public.profiles set timezone = 'UTC' where id = ${ids.tutor}::uuid`;
+      await tx.$executeRaw`update public.accounts set status = 'active' where id = ${ids.tutorAccount}::uuid`;
+      await tx.$executeRaw`insert into public.educator_availabilities (org_id, profile_id, class_types, availability)
+        values (${ids.org}::uuid, ${ids.tutor}::uuid, array['one-one'], '{"Wed":[17]}'::jsonb)`;
+      jest
+        .spyOn(supabaseService, 'createSupabaseServiceClient')
+        .mockReturnValue({} as never);
+      const scope = [authId, ids.org, ids.family, ids.enrollment] as const;
+
+      await expect(
+        changes.previewFamilyMove(...scope, FIRST.toISOString()),
+      ).resolves.toMatchObject({ allowed: true, usesAllowance: true });
+      const move = {
+        occurrenceKey: FIRST.toISOString(),
+        startAt: '2027-01-06T17:00:00.000Z',
+        operationKey: 'late-move-1',
+      };
+      // A client that did not tell the family cannot use their allowance.
+      await expect(changes.confirmFamilyReschedule(...scope, move)).rejects.toThrow(
+        'The terms for moving changed',
+      );
+      await changes.confirmFamilyReschedule(...scope, {
+        ...move,
+        expectedUsesAllowance: true,
+      });
+      const shares = () =>
+        tx.tutoringLessonChange.findMany({
+          where: { orgId: ids.org, allowanceMonth: { not: null } },
+          orderBy: { allowanceNumber: 'asc' },
+          select: { kind: true, tutorShareMinor: true, makeUpBy: true },
+        });
+      expect(await shares()).toEqual([
+        { kind: 'makeup', tutorShareMinor: 2800n, makeUpBy: null },
+      ]);
+      // The credit stays on the moved lesson, and nothing extra is charged.
+      expect(await readBalances(tx, account.id)).toMatchObject({
+        paid_reserved: 9000,
+        recognized: 0,
+      });
+
+      // Then it is cancelled late as well: only the rest of the pay is left.
+      const movedStart = new Date(move.startAt);
+      changes.listOccurrences = async () => [
+        {
+          scheduleId: ids.schedule,
+          occurrenceKey: FIRST,
+          startAt: movedStart,
+          endAt: minutesAfter(movedStart, 60),
+        },
+        ...(await lessonsAt(ids.schedule, new Set([FIRST.getTime()]))()),
+      ];
+      await changes.confirmSkip(...scope, {
+        occurrenceKey: FIRST.toISOString(),
+        operationKey: 'late-move-cancelled',
+        expectedBillable: false,
+      });
+      expect(await shares()).toEqual([
+        { kind: 'makeup', tutorShareMinor: 2800n, makeUpBy: null },
+        { kind: 'cancellation', tutorShareMinor: 1200n, makeUpBy: null },
+      ]);
+
+      // Both are used, so the next late move is refused and changes nothing.
+      await expect(
+        changes.previewFamilyMove(...scope, SECOND.toISOString()),
+      ).resolves.toMatchObject({ allowed: false, usesAllowance: false });
+      await expect(
+        changes.confirmFamilyReschedule(...scope, {
+          occurrenceKey: SECOND.toISOString(),
+          startAt: '2027-01-13T17:00:00.000Z',
+          operationKey: 'late-move-2',
+        }),
+      ).rejects.toThrow('It’s too late to move this lesson');
+    }));
+
+  it('puts a tutor’s cancellation terms in force only once staff approve them (ADR-020)', () =>
+    inRollback(async (_service, tx, ids, scoped) => {
+      const tutorUser = randomUUID();
+      await tx.$executeRaw`insert into auth.users (id) values (${tutorUser}::uuid)`;
+      await tx.$executeRaw`update public.accounts set auth_user_id = ${tutorUser}::uuid, status = 'active'
+        where id = ${ids.tutorAccount}::uuid`;
+      const staff = jest
+        .spyOn(billingStaff, 'requireBillingStaff')
+        .mockResolvedValue(ids.staff);
+      const terms = new TutorCancellationTermsService(scoped);
+      terms.enabled = async () => false;
+      const ask = { lateCancelAllowancePerMonth: 1, lateMovesCount: true };
+      await expect(terms.submit(tutorUser, ids.org, ask)).rejects.toThrow(
+        'not available yet',
+      );
+      terms.enabled = async () => true;
+      const inForce = () =>
+        readApprovedCancellationTerms(tx, { orgId: ids.org, tutorProfileId: ids.tutor });
+
+      await terms.submit(tutorUser, ids.org, {
+        lateCancelAllowancePerMonth: 5,
+        lateMovesCount: false,
+      });
+      const [replaced] = await terms.listPending('staff', ids.org);
+      await terms.submit(tutorUser, ids.org, ask);
+      const pending = await terms.listPending('staff', ids.org);
+      expect(pending).toEqual([expect.objectContaining({ ...ask, current: null })]);
+      expect(await inForce()).toBeNull();
+      // Staff had the older request open: it can no longer be approved.
+      await expect(
+        terms.decide('staff', ids.org, replaced!.id, {
+          decision: 'approved',
+          reason: 'ok',
+        }),
+      ).rejects.toThrow('already decided');
+
+      await terms.decide('staff', ids.org, pending[0]!.id, {
+        decision: 'approved',
+        reason: 'Fair',
+      });
+      expect(staff).toHaveBeenLastCalledWith('staff', ids.org, 'billing.close');
+      expect(await inForce()).toEqual(ask);
+
+      // A declined request leaves the approved terms in force and says why.
+      await terms.submit(tutorUser, ids.org, {
+        lateCancelAllowancePerMonth: 10,
+        lateMovesCount: false,
+      });
+      const [next] = await terms.listPending('staff', ids.org);
+      await terms.decide('staff', ids.org, next!.id, {
+        decision: 'declined',
+        reason: 'Too many',
+      });
+      expect(await inForce()).toEqual(ask);
+      await expect(terms.own(tutorUser, ids.org)).resolves.toMatchObject({
+        approved: ask,
+        pending: null,
+        declined: { lateCancelAllowancePerMonth: 10, reason: 'Too many' },
+      });
     }));
 
   it('gives the last allowance to only one of two cancellations made at the same time (#370)', async () => {

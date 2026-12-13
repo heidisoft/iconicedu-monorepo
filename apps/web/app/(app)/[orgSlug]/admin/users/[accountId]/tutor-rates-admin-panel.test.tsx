@@ -196,6 +196,31 @@ describe('TutorRatesAdminPanel', () => {
     );
   });
 
+  it('offers no trial once introductory offers replace them (ADR-017)', async () => {
+    const api = fakeApi();
+    render(
+      <TutorRatesAdminPanel
+        orgId="org-1"
+        tutorProfileId="tutor-a"
+        api={api}
+        trialsRetired
+      />,
+    );
+    const section = (await screen.findByText('Booking terms')).closest(
+      'div.space-y-3',
+    ) as HTMLElement;
+    await userEvent.click(within(section).getByRole('button', { name: 'Change terms' }));
+    expect(within(section).queryByText(/trial/i)).not.toBeInTheDocument();
+    await userEvent.type(within(section).getByLabelText('Reason'), 'Agreed');
+    await userEvent.click(within(section).getByRole('button', { name: 'Save terms' }));
+    await waitFor(() =>
+      expect(api.setBookingTerms).toHaveBeenCalledWith(
+        'tutor-a',
+        expect.objectContaining({ trialEnabled: false }),
+      ),
+    );
+  });
+
   it('shows rates without change controls when the role can only view them', async () => {
     const api = fakeApi();
     render(

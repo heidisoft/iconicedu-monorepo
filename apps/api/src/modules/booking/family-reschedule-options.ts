@@ -1,14 +1,18 @@
 import { DAY_KEYS, type DayAvailability } from '@iconicedu/shared-types';
 import { getLocalDate, getLocalTime, toUtcFromLocal } from '@iconicedu/utils';
-import { earliestFirstLessonAt } from './booking-notice';
 import { lessonsFitTutorAvailability } from './weekly-slot-candidates';
 
-const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+
+/** Platform default, matching the column default on `tutoring_class_offerings`. */
+export const DEFAULT_FAMILY_MOVE_NOTICE_HOURS = 24;
 
 export function familyRescheduleCandidates(input: {
   original: { startAt: Date; endAt: Date };
   now: Date;
-  noticeDays: number;
+  /** Hours from now before the earliest new time. */
+  noticeHours: number;
   timezone: string;
   availability: DayAvailability;
   /** A cancelled lesson's make-up window (#370): its last date and the timezone it is counted in. */
@@ -20,7 +24,7 @@ export function familyRescheduleCandidates(input: {
   if (duration <= 0 || (!makeUp && originalStart <= input.now.getTime())) return [];
   const from = Math.max(
     originalStart - 14 * DAY_MS,
-    earliestFirstLessonAt(input.now, input.noticeDays, input.timezone).getTime(),
+    input.now.getTime() + Math.max(0, input.noticeHours) * HOUR_MS,
   );
   // A day past the make-up date covers timezones; each option's own date decides below.
   const to = makeUp

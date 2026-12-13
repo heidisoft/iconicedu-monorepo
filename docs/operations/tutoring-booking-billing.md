@@ -134,7 +134,7 @@ When a guardian is linked to or unlinked from the learner in the billing family,
 
 ### Trial lessons
 
-Trials are being replaced by introductory offers ([ADR-017](../decisions/017-introductory-offers-replace-trials.md)). With `enable-tutoring-introductory-offers` on, guardians are not shown trials and a new guardian trial hold returns `409 trials_retired`. Existing trials run as described here.
+Trials are being replaced by introductory offers ([ADR-017](../decisions/017-introductory-offers-replace-trials.md)). With `enable-tutoring-introductory-offers` on, trials are not shown in booking or in staff settings, and a new trial hold from a guardian or staff returns `409 trials_retired`. Existing trials run as described here.
 
 A tutor's effective subject terms can allow a trial (`trialEnabled`, with an optional `trialPriceMinor`; no price means free); the class offering is the fallback when no tutor version exists. The family sends `kind: 'trial'` when creating a hold. The hold claims only the first lesson of the chosen weekly time, and the enrollment's kind is `trial`. The trial price is stored as a discount on that lesson's price snapshot, so the tutor's pay is unchanged and a shortened lesson keeps the same price ratio. A free trial is confirmed like pay-after and its zero charge never appears on a bill. A priced trial on a lesson-credit offering is bought as `first_lesson`. A learner can have one active trial per subject (database unique index). A second one returns `409 trial_used`, a learner already enrolled in the subject gets `409 already_enrolled`, and a trial hold while another trial for the same learner and subject is still held returns `409 trial_pending`. If two trials are confirmed anyway, the first wins: the other pay-after confirmation returns `409 trial_used`, and a paid one is kept as credit like any lapsed hold.
 
@@ -344,17 +344,31 @@ Guardians who manage billing can review a skip or choose a replacement time from
 
 **Late-cancel allowance (#370, [ADR-019](../decisions/019-late-cancel-allowance-with-tutor-share.md)).** A class offering can forgive some late family cancellations. Set it in **Admin → Settings → Payments → Class offerings**, under **Cancellations**:
 
-| Setting (`tutoring_class_offerings`) | Default | Meaning                                                                         |
-| ------------------------------------ | ------- | ------------------------------------------------------------------------------- |
-| `late_cancel_allowance_per_month`    | 0 (off) | Late cancellations not charged, per class and billing month of the lesson       |
-| `late_cancel_make_up_days`           | 14      | Days after the lesson's original date the family can rebook it                  |
-| `late_cancel_tutor_share_bps`        | 5000    | Share of the lesson's tutor pay the tutor earns when a cancellation is forgiven |
+| Setting (`tutoring_class_offerings`) | Default | Meaning                                                                                 |
+| ------------------------------------ | ------- | --------------------------------------------------------------------------------------- |
+| `late_cancel_allowance_per_month`    | 0 (off) | Late cancellations not charged, per class and billing month of the lesson               |
+| `late_cancel_make_up_days`           | 14      | Days after the lesson's original date the family can rebook it                          |
+| `late_cancel_tutor_share_bps`        | 5000    | Share of the lesson's tutor pay the tutor earns when a cancellation is forgiven         |
+| `family_move_notice_hours`           | 24      | Hours from now before the earliest time a family can move a lesson or take a make-up to |
 
 - The settings are copied into the enrollment's policy snapshot at booking, so a change affects new bookings only. Booking terms mention the allowance only when it is above 0.
 - Staff cancellations recorded for the family use the same allowance. A lesson that has already started is never covered.
 - The cancellation row records the month, its number in that month, the make-up deadline and the tutor's share. The count is taken under a lock on the enrollment.
-- `GET /booking/:orgId/families/:familyId/enrollments/:enrollmentId/lessons/make-ups` lists lessons the family can still rebook. Web and mobile **Billing** show them with **Choose a make-up time**, behind `enable-family-lesson-self-service`. Make-up times follow the usual availability and new-class notice rules.
+- `GET /booking/:orgId/families/:familyId/enrollments/:enrollmentId/lessons/make-ups` lists lessons the family can still rebook. Web and mobile **Billing** show them with **Choose a make-up time**, behind `enable-family-lesson-self-service`. Make-up times follow the usual availability rules and `family_move_notice_hours`. Bookings made before that setting existed use 24 hours.
 - Rebooking returns the lesson to the calendar and reserves its credit again when the family has enough. An unused make-up lapses with no charge.
+
+**Tutor cancellation terms ([ADR-020](../decisions/020-tutor-set-cancellation-terms.md)).** Behind the default-off `enable-tutor-cancellation-terms` flag, a tutor proposes their own monthly allowance and whether late moves count. The tutor uses **Teaching → Cancellations** on web or mobile. Staff approve or decline, with a reason, in **Admin → Billing → Rate approvals**.
+
+| Route                                                        | Who                                    | Purpose                                                            |
+| ------------------------------------------------------------ | -------------------------------------- | ------------------------------------------------------------------ |
+| `GET\|POST /billing/:orgId/tutor-cancellation-terms/self`    | The tutor; `404` while the flag is off | Read their terms, or send new ones. A waiting request is replaced. |
+| `GET /billing/:orgId/tutor-cancellation-terms/pending`       | `billing.view`                         | Requests waiting, with the terms in force now                      |
+| `POST /billing/:orgId/tutor-cancellation-terms/:id/decision` | `billing.close`                        | `decision` (`approved` or `declined`) and `reason`. Audited.       |
+
+- The latest approved terms are copied into each new booking's policy snapshot and shown in its terms. Classes already booked keep theirs. Turning the flag off stops new requests but leaves approved terms in force.
+- With `lateMovesCount`, a family move after the cutoff uses the month's allowance and pays the tutor their share. When the allowance is used and late cancellations are billable, the move is refused. Taking a make-up is never counted, and neither is a make-up staff schedule.
+- `GET …/lessons/reschedule-preview?occurrenceKey=` tells the family what a move means before they pick a time. `POST …/lessons/reschedule` takes `expectedUsesAllowance` and returns `409` when it no longer matches.
+- The tutor's shares for one lesson never add up to more than its pay.
 
 `GET /billing/:orgId/lesson-outcomes/adjustments` lists issued-bill corrections still waiting for the next bill, and lessons that failed to post (retried every 15 minutes). The **Show pending and failed adjustments** button shows the same list.
 

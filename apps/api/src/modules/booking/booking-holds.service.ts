@@ -11,6 +11,7 @@ import type {
   BookingClassroomVM,
   BookingHoldVM,
   FirstCreditPurchaseOption,
+  TutorCancellationTermsValues,
   TutoringPaymentOption,
   WeekdayVM,
 } from '@iconicedu/shared-types';
@@ -28,6 +29,7 @@ import {
 } from '@iconicedu/api/modules/billing/effective-lesson-quote';
 import { enqueueBillingNotice } from '@iconicedu/api/modules/billing/billing-notice-event';
 import { requireBillingStaff } from '@iconicedu/api/modules/billing/require-billing-staff';
+import { readApprovedCancellationTerms } from '@iconicedu/api/modules/billing/tutor-cancellation-terms';
 import {
   hasPastDueApproval,
   readFamilyPastDue,
@@ -269,12 +271,17 @@ export class BookingHoldsService {
    * with an introductory offer and new trials are refused. Trials already held
    * or enrolled are unaffected.
    */
-  trialsRetired = (authUserId: string, orgId: string) =>
+  trialsRetired = (
+    authUserId: string,
+    orgId: string,
+    bookedBy: 'guardian' | 'staff' = 'guardian',
+  ) =>
     guardianFeatureEnabled(
       this.prisma,
       platformFeatureFlagKeys.enableTutoringIntroductoryOffers,
       authUserId,
       orgId,
+      bookedBy,
     );
 
   async create(
@@ -354,8 +361,7 @@ export class BookingHoldsService {
     if (replay) return this.replayed(replay, learner.guardianAccountId);
     if (
       input.kind === 'trial' &&
-      !staffAccountId &&
-      (await this.trialsRetired(authUserId, orgId))
+      (await this.trialsRetired(authUserId, orgId, staffAccountId ? 'staff' : 'guardian'))
     )
       throw new ConflictException({
         code: 'trials_retired',
@@ -376,6 +382,10 @@ export class BookingHoldsService {
       subjectId: input.subjectId,
       onDate: now,
       offering,
+    });
+    const cancellationTerms = await readApprovedCancellationTerms(this.prisma, {
+      orgId,
+      tutorProfileId: input.tutorProfileId,
     });
     // The slot was quoted under this tutor's effective commercial terms.
     const paymentOption = tutorTerms.paymentOption;
@@ -612,6 +622,7 @@ export class BookingHoldsService {
             orgId,
             billingFamilyId,
             config,
+            cancellationTerms,
             paymentOption: holdPaymentOption,
             trial: Boolean(trial),
             lessons: booked.lessons,
@@ -1521,6 +1532,7 @@ export class BookingHoldsService {
       introductoryOffer: BookingHoldVM['introductoryOffer'];
       skippedForClosure: HoldQuote['skippedForClosure'];
       slotQuoteVersion: string;
+      cancellationTerms: TutorCancellationTermsValues | null;
     },
   ): Promise<HoldQuote> {
     const { settings, offering } = input.config;
@@ -1560,7 +1572,7 @@ export class BookingHoldsService {
                 : offering.defaultFirstPurchase,
           }
         : offering;
-    const policy = policySnapshotOf(input.config);
+    const policy = policySnapshotOf(input.config, input.cancellationTerms);
     const payAfterEstimate = lessonCredit
       ? null
       : estimatePayAfter(input.lessons, settings);

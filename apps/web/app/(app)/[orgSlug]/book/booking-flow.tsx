@@ -1968,6 +1968,9 @@ function HoldStep({
                     )}
                   </li>
                 ) : null}
+                {hold.lessonCreditTerms.lateMovesCount ? (
+                  <li>{LATE_CANCEL_ALLOWANCE_COPY.moveTerms}</li>
+                ) : null}
                 <li>{LESSON_CREDIT_SAFETY_COPY.refund}</li>
                 <li>{LESSON_CREDIT_SAFETY_COPY.promotion}</li>
               </ul>
@@ -2067,6 +2070,9 @@ function HoldStep({
                   hold.payAfterTerms.lateCancelAllowancePerMonth,
                 )}
               </li>
+            ) : null}
+            {hold.payAfterTerms.lateMovesCount ? (
+              <li>{LATE_CANCEL_ALLOWANCE_COPY.moveTerms}</li>
             ) : null}
             {hold.payAfterTerms.noShowBillable ? (
               <li>Missed lessons are billed.</li>

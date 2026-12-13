@@ -1,4 +1,5 @@
 import type { PrismaClient } from '@prisma/client';
+import type { TutorCancellationTermsValues } from '@iconicedu/shared-types';
 import { isValidTimezone } from '@iconicedu/utils';
 import { newClassNoticeDaysOf } from './booking-notice';
 
@@ -49,7 +50,11 @@ export type BookingConfiguration = NonNullable<
 >;
 
 /** The policy copied onto an enrollment at booking, so later setting changes never rewrite it. */
-export function policySnapshotOf({ settings, offering }: BookingConfiguration) {
+export function policySnapshotOf(
+  { settings, offering }: BookingConfiguration,
+  /** The tutor's approved terms (ADR-020), or null for the offering's. */
+  tutorTerms: TutorCancellationTermsValues | null = null,
+) {
   return {
     offeringId: offering.id,
     durationMinutes: offering.durationMinutes,
@@ -57,7 +62,10 @@ export function policySnapshotOf({ settings, offering }: BookingConfiguration) {
     cancellationCutoffHours: offering.cancellationCutoffHours,
     lateCancellationBillable: offering.lateCancellationBillable,
     /** #370: the late-cancel allowance as at booking. */
-    lateCancelAllowancePerMonth: offering.lateCancelAllowancePerMonth,
+    lateCancelAllowancePerMonth:
+      tutorTerms?.lateCancelAllowancePerMonth ?? offering.lateCancelAllowancePerMonth,
+    lateMovesCount: tutorTerms?.lateMovesCount ?? false,
+    familyMoveNoticeHours: offering.familyMoveNoticeHours,
     lateCancelMakeUpDays: offering.lateCancelMakeUpDays,
     lateCancelTutorShareBps: offering.lateCancelTutorShareBps,
     noShowBillable: offering.noShowBillable,

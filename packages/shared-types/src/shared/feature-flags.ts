@@ -22,6 +22,7 @@ export const platformFeatureFlagKeys = {
   enableTutoringIntroductoryOffers: 'enable-tutoring-introductory-offers',
   enableCreditSafetyCopy: 'enable-credit-safety-copy',
   enableFamilyLessonSelfService: 'enable-family-lesson-self-service',
+  enableTutorCancellationTerms: 'enable-tutor-cancellation-terms',
   enableThreadReplyFocus: 'enable-thread-reply-focus',
   enableMobileClassroomHeroHeader: 'enable-mobile-classroom-hero-header',
   enableMobileInstantSend: 'enable-mobile-instant-send',
