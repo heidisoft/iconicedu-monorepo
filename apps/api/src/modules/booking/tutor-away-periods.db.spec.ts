@@ -46,6 +46,9 @@ const withSupabase =
   process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY ? it : it.skip;
 const ALL_HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 
+// Some tests create a real classroom, which can take several seconds.
+jest.setTimeout(30_000);
+
 describeDb('tutor away periods (database)', () => {
   let prisma: PrismaClient;
   let slots: BookingSlotsService;
@@ -216,6 +219,9 @@ describeDb('tutor away periods (database)', () => {
       subjectId: ids.subject,
       tutorProfileId: slot!.tutor.profileId,
       firstLessonAt: slot!.lessons[0]!.startAt,
+      recurrenceWeekday: slot!.recurrenceWeekday,
+      recurrenceLocalTime: slot!.recurrenceLocalTime,
+      recurrenceTimezone: slot!.recurrenceTimezone,
       quoteVersion: slot!.quoteVersion,
     });
     const day = slot!.lessons[0]!.startAt.slice(0, 10);
@@ -251,6 +257,9 @@ describeDb('tutor away periods (database)', () => {
         subjectId: ids.subject,
         tutorProfileId: slot!.tutor.profileId,
         firstLessonAt: slot!.lessons[0]!.startAt,
+        recurrenceWeekday: slot!.recurrenceWeekday,
+        recurrenceLocalTime: slot!.recurrenceLocalTime,
+        recurrenceTimezone: slot!.recurrenceTimezone,
         quoteVersion: slot!.quoteVersion,
       }),
       tutorBooking.createAway(ids.tutorUser, ids.org, {

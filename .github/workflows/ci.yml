@@ -27,6 +27,7 @@ jobs:
     outputs:
       code: ${{ steps.classify.outputs.code }}
       supabase: ${{ steps.classify.outputs.supabase }}
+      database: ${{ steps.classify.outputs.database }}
 
     steps:
       - name: Checkout
@@ -43,6 +44,7 @@ jobs:
 
           code=false
           supabase=false
+          database=false
           changed_files=$(git diff --name-only --diff-filter=ACMRD "${BASE_SHA}...HEAD")
 
           while IFS= read -r file; do
@@ -60,12 +62,23 @@ jobs:
                 code=true
                 ;;
             esac
+
+            # What the database tests run: the API, its packages and the schema.
+            case "$file" in
+              docs/*|*.md)
+                ;;
+              supabase/*|apps/api/*|packages/*|pnpm-lock.yaml|package.json|.github/workflows/ci.yml)
+                database=true
+                ;;
+            esac
           done <<< "$changed_files"
 
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "supabase=$supabase" >> "$GITHUB_OUTPUT"
+          echo "database=$database" >> "$GITHUB_OUTPUT"
           echo "Code changes: $code"
           echo "Supabase changes: $supabase"
+          echo "Database test changes: $database"
 
   # ──────────────────────────────────────────────────────────────
   # Job 1: Code quality — format · lint · typecheck
@@ -210,6 +223,91 @@ jobs:
           CI: true
           TURBO_SCM_BASE: ${{ github.event.pull_request.base.sha }}
           TURBO_SCM_HEAD: ${{ github.sha }}
+
+  # ──────────────────────────────────────────────────────────────
+  # Job 2b: Database tests — the booking, billing and permission specs that
+  # need a real Postgres (*.db.spec.ts), and the billing pgTAP invariants.
+  # Runs against a disposable local Supabase; no shared database or secret.
+  # ──────────────────────────────────────────────────────────────
+  database-tests:
+    # Branch protection depends on this exact job name.
+    # If you rename it, update .github/branch-protection/main.json and
+    # scripts/github/apply-branch-protection.sh in the same change.
+    name: Database Tests
+    if: >
+      github.event.action != 'closed' &&
+      needs.changes.outputs.database == 'true'
+    needs: [changes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: ci-database-${{ github.ref }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 10.33.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.19.0
+          cache: pnpm
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.122.0
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm --filter api db:generate
+
+      - name: Build shared packages
+        run: pnpm build:packages
+
+      # Applies every migration and the seed to an empty database. The output is
+      # kept off the log because it ends with the stack's keys.
+      - name: Start disposable local Supabase
+        run: |
+          supabase start \
+            -x studio,imgproxy,vector,logflare,edge-runtime,postgres-meta,mailpit,realtime \
+            > /tmp/supabase-start.log 2>&1 || {
+              grep -viE 'key|secret' /tmp/supabase-start.log | tail -40
+              exit 1
+            }
+
+      - name: Test API against the database
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env 2>/dev/null | grep -E '^(API_URL|DB_URL|SERVICE_ROLE_KEY)=')"
+          LEDGER_TEST_DATABASE_URL="$DB_URL" \
+          SUPABASE_URL="$API_URL" \
+          SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" \
+            pnpm --filter api test:db
+        env:
+          CI: true
+
+      - name: Test billing database invariants
+        run: |
+          supabase test db --local \
+            supabase/tests/tutoring_billing_ledger.test.sql \
+            supabase/tests/family_auto_reload.test.sql \
+            supabase/tests/org_payment_providers.test.sql \
+            supabase/tests/classroom_provisioning_worker.test.sql \
+            supabase/tests/enrollment_member_sync.test.sql
+
+      - name: Stop local services
+        if: always()
+        run: supabase stop --no-backup
 
   # ──────────────────────────────────────────────────────────────
   # Job 3: Bundle sizes — compares PR sizes (measured in build job)

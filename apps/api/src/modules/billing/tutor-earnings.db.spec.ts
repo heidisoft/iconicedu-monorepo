@@ -28,10 +28,12 @@ const describeDb = databaseUrl ? describe : describe.skip;
 
 class Rollback extends Error {}
 
-const FIRST = new Date('2027-01-05T17:00:00.000Z');
-const SECOND = new Date('2027-01-12T17:00:00.000Z');
+// 2037 and 2038 have the calendar of 2026 and 2027, so weekdays read naturally and
+// today is always before these lessons, as the database clock and triggers expect.
+const FIRST = new Date('2038-01-05T17:00:00.000Z');
+const SECOND = new Date('2038-01-12T17:00:00.000Z');
 const JANUARY = [5, 12, 19, 26].map(
-  (day) => new Date(`2027-01-${String(day).padStart(2, '0')}T17:00:00.000Z`),
+  (day) => new Date(`2038-01-${String(day).padStart(2, '0')}T17:00:00.000Z`),
 );
 const minutesAfter = (date: Date, minutes: number) =>
   new Date(date.getTime() + minutes * 60_000);
@@ -129,7 +131,7 @@ describeDb('tutor earnings (database)', () => {
         orgId: ids.org,
         tutorProfileId: ids.tutor,
         classroomId: ids.classroom,
-        billingDate: '2027-01-05',
+        billingDate: '2038-01-05',
       };
       expect(await resolvePayTiming(tx, lessonScope)).toBe('on_collection');
       await tx.tutorPayTimingOverride.create({
@@ -137,7 +139,7 @@ describeDb('tutor earnings (database)', () => {
           orgId: ids.org,
           tutorProfileId: ids.tutor,
           payTiming: 'on_delivery',
-          effectiveFrom: new Date('2027-01-01T00:00:00Z'),
+          effectiveFrom: new Date('2038-01-01T00:00:00Z'),
           reason: 'Tutor agreement',
           createdByAccountId: ids.staff,
         },
@@ -148,7 +150,7 @@ describeDb('tutor earnings (database)', () => {
           orgId: ids.org,
           classroomId: ids.classroom,
           payTiming: 'on_collection',
-          effectiveFrom: new Date('2027-01-10T00:00:00Z'),
+          effectiveFrom: new Date('2038-01-10T00:00:00Z'),
           reason: 'Late payer',
           createdByAccountId: ids.staff,
         },
@@ -156,7 +158,7 @@ describeDb('tutor earnings (database)', () => {
       // Not yet effective on the 5th; effective on the 12th.
       expect(await resolvePayTiming(tx, lessonScope)).toBe('on_delivery');
       expect(
-        await resolvePayTiming(tx, { ...lessonScope, billingDate: '2027-01-12' }),
+        await resolvePayTiming(tx, { ...lessonScope, billingDate: '2038-01-12' }),
       ).toBe('on_collection');
 
       await resolveDelivered(tx, ids, FIRST, 60);
@@ -180,11 +182,11 @@ describeDb('tutor earnings (database)', () => {
         familyShareMinor: 1125n,
         coveringTutorProfileId: ids.tutor,
       });
-      expect(cover.deadline.toISOString().slice(0, 10)).toBe('2027-02-04');
+      expect(cover.deadline.toISOString().slice(0, 10)).toBe('2038-02-04');
 
-      const now = new Date('2027-01-15T12:00:00Z');
+      const now = new Date('2038-01-15T12:00:00Z');
       asTutor(earnings, ids.tutor);
-      const mine = await earnings.myEarnings('auth', ids.org, '2027-01', now);
+      const mine = await earnings.myEarnings('auth', ids.org, '2038-01', now);
       const [period] = mine.periods;
       expect(period!.totals).toMatchObject({
         earnedMinor: 3000,
@@ -199,7 +201,7 @@ describeDb('tutor earnings (database)', () => {
         expect.objectContaining({
           id: cover.id,
           missingMinutes: 15,
-          deadline: '2027-02-04',
+          deadline: '2038-02-04',
         }),
       ]);
 
@@ -207,7 +209,7 @@ describeDb('tutor earnings (database)', () => {
       await tx.$executeRaw`insert into public.tutoring_pricing_settings
           (org_id, subject_id, tutor_profile_id, kind, currency, effective_from, amount, approved_at, created_at)
         values (${ids.org}::uuid, ${ids.subject}::uuid, ${ids.coverTutor}::uuid, 'tutor_rate', 'USD',
-                '2026-12-01', 6000, '2026-12-01', '2026-12-01')`;
+                '2037-12-01', 6000, '2037-12-01', '2037-12-01')`;
       await earnings.resolveCoverUp(
         'auth',
         ids.org,
@@ -223,11 +225,11 @@ describeDb('tutor earnings (database)', () => {
         await tx.lessonCoverUp.findUniqueOrThrow({ where: { id: cover.id } }),
       ).toMatchObject({ status: 'confirmed', coveringPayMinor: 1500n });
 
-      const original = await earnings.myEarnings('auth', ids.org, '2027-01', now);
+      const original = await earnings.myEarnings('auth', ids.org, '2038-01', now);
       expect(original.periods[0]!.totals.earnedMinor).toBe(3000);
       expect(original.coverUpsOwed).toEqual([]);
       asTutor(earnings, ids.coverTutor);
-      const covering = await earnings.myEarnings('auth', ids.org, '2027-01', now);
+      const covering = await earnings.myEarnings('auth', ids.org, '2038-01', now);
       expect(covering.periods[0]!.totals.earnedMinor).toBe(1500);
       // The covering tutor never sees the original tutor's lessons.
       expect(covering.periods[0]!.payable).toHaveLength(1);
@@ -282,11 +284,11 @@ describeDb('tutor earnings (database)', () => {
       const [document] = await tx.$queryRaw<Array<{ id: string }>>`
         insert into public.billing_documents
           (org_id, billing_account_id, currency, kind, period_month, subtotal_minor, total_due_minor, generation_key)
-        values (${ids.org}::uuid, ${account.id}::uuid, 'USD', 'lessons_bill', '2027-01-01', 4500, 4500, 'spec-bill')
+        values (${ids.org}::uuid, ${account.id}::uuid, 'USD', 'lessons_bill', '2038-01-01', 4500, 4500, 'spec-bill')
         returning id
       `;
       expect(await lockTutorPayAndNotify(tx, document!.id)).toEqual([
-        { orgId: ids.org, tutorProfileId: ids.tutor, month: '2027-01' },
+        { orgId: ids.org, tutorProfileId: ids.tutor, month: '2038-01' },
       ]);
       expect(await lockTutorPayAndNotify(tx, document!.id)).toEqual([]);
       const outbox = await tx.$queryRaw<
@@ -300,7 +302,7 @@ describeDb('tutor earnings (database)', () => {
       expect(outbox).toHaveLength(1);
       expect(outbox[0]!.payload).toMatchObject({
         verb: 'billing.tutor_earnings.ready',
-        earningsMonth: '2027-01',
+        earningsMonth: '2038-01',
         recipientProfileIds: [ids.tutor],
       });
 
@@ -322,8 +324,8 @@ describeDb('tutor earnings (database)', () => {
       const january = await earnings.myEarnings(
         'auth',
         ids.org,
-        '2027-01',
-        new Date('2027-01-06T12:00:00Z'),
+        '2038-01',
+        new Date('2038-01-06T12:00:00Z'),
       );
       expect(january.periods[0]!.payable[0]).toMatchObject({
         locked: true,
@@ -337,22 +339,22 @@ describeDb('tutor earnings (database)', () => {
       await resolveDelivered(tx, ids, SECOND, 60);
       await charges.evaluate(scope(ids, FIRST), minutesAfter(SECOND, 200));
       await charges.evaluate(scope(ids, SECOND), minutesAfter(SECOND, 200));
-      const now = new Date('2027-01-20T12:00:00Z');
-      const report = await earnings.report('auth', ids.org, '2027-01', now);
+      const now = new Date('2038-01-20T12:00:00Z');
+      const report = await earnings.report('auth', ids.org, '2038-01', now);
       expect(report.rows).toEqual([
         expect.objectContaining({
           tutorProfileId: ids.tutor,
           totals: expect.objectContaining({ earnedMinor: 8000, payableMinor: 8000 }),
         }),
       ]);
-      const exported = await earnings.exportPayroll('auth', ids.org, '2027-01', now);
+      const exported = await earnings.exportPayroll('auth', ids.org, '2038-01', now);
       const rows = exported.csv.trim().split('\n').slice(1);
       expect(rows).toHaveLength(2);
       expect(rows.reduce((sum, line) => sum + Number(line.split(',').at(-2)), 0)).toBe(
         report.rows.reduce((sum, row) => sum + row.totals.payableMinor, 0),
       );
 
-      const margins = await earnings.marginReport('auth', ids.org, '2027-01', 'subject');
+      const margins = await earnings.marginReport('auth', ids.org, '2038-01', 'subject');
       expect(margins.rows).toEqual([
         expect.objectContaining({
           groupName: 'Algebra',
@@ -368,12 +370,12 @@ describeDb('tutor earnings (database)', () => {
         tutorProfileId: ids.tutor,
         currency: 'USD',
         amountMinor: 8000,
-        paidOn: '2027-02-01',
+        paidOn: '2038-02-01',
         method: 'bank_transfer',
         reference: 'TRX-1',
-        periodMonth: '2027-01',
+        periodMonth: '2038-01',
       });
-      const withPayout = await earnings.report('auth', ids.org, '2027-01', now);
+      const withPayout = await earnings.report('auth', ids.org, '2038-01', now);
       expect(withPayout.rows[0]!.paidOutMinor).toBe(8000);
       expect(
         await tx.billingAuditEvent.count({
@@ -384,25 +386,25 @@ describeDb('tutor earnings (database)', () => {
 
   it('voids a wrong payout and records its correction, keeping both (TASK-031)', () =>
     inRollback(async ({ earnings }, tx, ids) => {
-      const now = new Date('2027-01-20T12:00:00Z');
+      const now = new Date('2038-01-20T12:00:00Z');
       const { id } = await earnings.recordPayout('auth', ids.org, {
         tutorProfileId: ids.tutor,
         currency: 'USD',
         amountMinor: 80000,
-        paidOn: '2027-02-01',
+        paidOn: '2038-02-01',
         method: 'bank_transfer',
         reference: 'TRX-TYPO',
-        periodMonth: '2027-01',
+        periodMonth: '2038-01',
       });
       const result = await earnings.voidPayout('auth', ids.org, id, {
         reason: 'Typed an extra zero',
         replacement: {
           currency: 'USD',
           amountMinor: 8000,
-          paidOn: '2027-02-01',
+          paidOn: '2038-02-01',
           method: 'bank_transfer',
           reference: 'TRX-1',
-          periodMonth: '2027-01',
+          periodMonth: '2038-01',
         },
       });
       expect(result).toMatchObject({
@@ -414,7 +416,7 @@ describeDb('tutor earnings (database)', () => {
         earnings.voidPayout('auth', ids.org, id, { reason: 'Again' }),
       ).rejects.toMatchObject({ response: { code: 'payout_already_voided' } });
 
-      const { payouts } = await earnings.listPayouts('auth', ids.org, '2027-01');
+      const { payouts } = await earnings.listPayouts('auth', ids.org, '2038-01');
       expect(payouts).toHaveLength(2);
       const original = payouts.find((payout) => payout.id === id)!;
       const replacement = payouts.find((payout) => payout.id === result.replacementId)!;
@@ -429,7 +431,7 @@ describeDb('tutor earnings (database)', () => {
         voided: null,
         replacesPayoutId: id,
       });
-      const report = await earnings.report('auth', ids.org, '2027-01', now);
+      const report = await earnings.report('auth', ids.org, '2038-01', now);
       expect(report.rows[0]?.paidOutMinor ?? 0).toBe(8000);
       const actions = await tx.billingAuditEvent.findMany({
         where: { orgId: ids.org, action: { startsWith: 'tutor_payout_' } },
@@ -461,10 +463,10 @@ describeDb('tutor earnings (database)', () => {
       const month = {
         orgId: ids.org,
         billingAccountId: account.id,
-        periodMonth: '2027-01-01',
+        periodMonth: '2038-01-01',
       };
       expect(await lockTutorPayAndNotify(tx, month)).toEqual([
-        { orgId: ids.org, tutorProfileId: ids.tutor, month: '2027-01' },
+        { orgId: ids.org, tutorProfileId: ids.tutor, month: '2038-01' },
       ]);
       expect(await lockTutorPayAndNotify(tx, month)).toEqual([]);
       const [lock] = await tx.$queryRaw<
@@ -522,9 +524,9 @@ async function seed(tx: Prisma.TransactionClient) {
     pricing: [
       {
         startAt: FIRST.toISOString(),
-        billingDate: '2027-01-05',
+        billingDate: '2038-01-05',
         snapshot: {
-          lessonDate: '2027-01-05',
+          lessonDate: '2038-01-05',
           baseMinutes: 60,
           lessonMinutes: 60,
           tutorRateMinor: 4000,
@@ -547,15 +549,15 @@ async function seed(tx: Prisma.TransactionClient) {
     (${ids.coverTutor}::uuid, ${ids.org}::uuid, ${ids.coverAccount}::uuid, 'educator')`;
   await tx.$executeRaw`insert into public.educator_profiles (profile_id, org_id) values (${ids.tutor}::uuid, ${ids.org}::uuid), (${ids.coverTutor}::uuid, ${ids.org}::uuid)`;
   await tx.$executeRaw`insert into public.org_billing_settings (org_id, effective_from, currency, billing_timezone, created_by_account_id)
-    values (${ids.org}::uuid, '2026-12-01', 'USD', 'UTC', ${ids.staff}::uuid)`;
+    values (${ids.org}::uuid, '2037-12-01', 'USD', 'UTC', ${ids.staff}::uuid)`;
   await tx.$executeRaw`insert into public.org_subject_catalog (id, org_id, subject, subject_key) values (${ids.subject}::uuid, ${ids.org}::uuid, 'Algebra', 'algebra')`;
   await tx.$executeRaw`insert into public.tutoring_class_offerings (id, org_id, subject_id, effective_from, duration_minutes, base_minutes,
       default_payment_option, allowed_first_purchases, default_first_purchase, created_by_account_id)
-    values (${ids.offering}::uuid, ${ids.org}::uuid, ${ids.subject}::uuid, '2026-12-01', 60, 60, 'lesson_credit', array['first_lesson'], 'first_lesson', ${ids.staff}::uuid)`;
+    values (${ids.offering}::uuid, ${ids.org}::uuid, ${ids.subject}::uuid, '2037-12-01', 60, 60, 'lesson_credit', array['first_lesson'], 'first_lesson', ${ids.staff}::uuid)`;
   await tx.$executeRaw`insert into public.tutoring_pricing_settings (org_id, subject_id, kind, currency, effective_from, amount)
-    values (${ids.org}::uuid, ${ids.subject}::uuid, 'subject_rate', 'USD', '2026-12-01', 4000)`;
+    values (${ids.org}::uuid, ${ids.subject}::uuid, 'subject_rate', 'USD', '2037-12-01', 4000)`;
   await tx.$executeRaw`insert into public.tutoring_pricing_settings (org_id, kind, currency, effective_from, amount, margin_unit)
-    values (${ids.org}::uuid, 'organization_margin', 'USD', '2026-12-01', 500, 'fixed')`;
+    values (${ids.org}::uuid, 'organization_margin', 'USD', '2037-12-01', 500, 'fixed')`;
   await tx.$executeRaw`insert into public.learning_spaces (id, org_id, kind, title)
     values (${ids.classroom}::uuid, ${ids.org}::uuid, 'one_on_one', 'Algebra')`;
   await tx.$executeRaw`insert into public.class_schedules (id, org_id, title, start_at, end_at, visibility, source_kind, source_learning_space_id)
@@ -570,7 +572,7 @@ async function seed(tx: Prisma.TransactionClient) {
       subject_id, offering_id, payment_option, first_purchase, billing_start_date, policy_snapshot, quote, confirmed_by_kind,
       confirmation_method, classroom_id, provisioning_status, provisioned_at)
     values (${ids.enrollment}::uuid, ${ids.org}::uuid, ${ids.hold}::uuid, 'recurring', ${ids.family}::uuid, ${ids.learner}::uuid, ${ids.tutor}::uuid,
-      ${ids.subject}::uuid, ${ids.offering}::uuid, 'lesson_credit', 'first_lesson', '2027-01-01',
+      ${ids.subject}::uuid, ${ids.offering}::uuid, 'lesson_credit', 'first_lesson', '2038-01-01',
       ${JSON.stringify(policy)}::jsonb, ${JSON.stringify(quote)}::jsonb, 'stripe', 'credit_payment',
       ${ids.classroom}::uuid, 'provisioned', now())`;
   return ids;

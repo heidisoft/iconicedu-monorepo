@@ -38,8 +38,10 @@ const describeDb = databaseUrl ? describe : describe.skip;
 
 class Rollback extends Error {}
 
-const FIRST = new Date('2027-01-05T17:00:00.000Z');
-const SECOND = new Date('2027-01-12T17:00:00.000Z');
+// 2037 and 2038 have the calendar of 2026 and 2027, so weekdays read naturally and
+// today is always before these lessons, as the database clock and triggers expect.
+const FIRST = new Date('2038-01-05T17:00:00.000Z');
+const SECOND = new Date('2038-01-12T17:00:00.000Z');
 const minutesAfter = (date: Date, minutes: number) =>
   new Date(date.getTime() + minutes * 60_000);
 
@@ -191,11 +193,11 @@ describeDb('lesson changes through billing (database)', () => {
 
   it('holds an approved classroom rate increase for the notice period and tells the family once (#369)', () =>
     inRollback(async (service, tx, ids, scoped) => {
-      const now = new Date('2026-12-20T12:00:00.000Z');
+      const now = new Date('2037-12-20T12:00:00.000Z');
       await familyChanges(tx, ids, scoped, service, now);
       await tx.$executeRaw`insert into public.org_billing_settings
           (org_id, effective_from, currency, billing_timezone, rate_change_notice_days, created_by_account_id)
-        values (${ids.org}::uuid, '2026-12-01', 'USD', 'UTC', 30, ${ids.staff}::uuid)`;
+        values (${ids.org}::uuid, '2037-12-01', 'USD', 'UTC', 30, ${ids.staff}::uuid)`;
       const submit = (amount: number, effectiveFrom: string) =>
         tx.tutoringPricingSetting.create({
           data: {
@@ -235,19 +237,19 @@ describeDb('lesson changes through billing (database)', () => {
         return snapshot.familySubtotalMinor;
       };
 
-      const raise = await submit(5000, '2027-01-01');
+      const raise = await submit(5000, '2038-01-01');
       await expect(approve(raise.id)).resolves.toEqual({
         status: 'approved',
-        effectiveFrom: '2027-01-19',
+        effectiveFrom: '2038-01-19',
         noticeDays: 30,
       });
       await expect(approve(raise.id)).resolves.toEqual({ status: 'unchanged' });
-      expect(await priceOn('2027-01-12')).toBe(4500);
-      expect(await priceOn('2027-01-19')).toBe(5500);
+      expect(await priceOn('2038-01-12')).toBe(4500);
+      expect(await priceOn('2038-01-19')).toBe(5500);
 
-      const cut = await submit(4800, '2027-01-26');
+      const cut = await submit(4800, '2038-01-26');
       await expect(approve(cut.id)).resolves.toEqual({ status: 'approved' });
-      expect(await priceOn('2027-01-26')).toBe(5300);
+      expect(await priceOn('2038-01-26')).toBe(5300);
 
       const notices = await tx.$queryRaw<Array<{ payload: Record<string, unknown> }>>`
         select payload from public.event_outbox
@@ -258,12 +260,12 @@ describeDb('lesson changes through billing (database)', () => {
         expect.objectContaining({
           previousAmountMinor: 4500,
           amountMinor: 5500,
-          effectiveFrom: '2027-01-19',
+          effectiveFrom: '2038-01-19',
         }),
         expect.objectContaining({
           previousAmountMinor: 5500,
           amountMinor: 5300,
-          effectiveFrom: '2027-01-26',
+          effectiveFrom: '2038-01-26',
         }),
       ]);
     }));
@@ -348,7 +350,7 @@ describeDb('lesson changes through billing (database)', () => {
 
   it('previews a tutor’s rate for staff, and gives a paused family notice of a staff override (#369)', () =>
     inRollback(async (service, tx, ids, scoped) => {
-      const now = new Date('2026-12-20T12:00:00.000Z');
+      const now = new Date('2037-12-20T12:00:00.000Z');
       jest.useFakeTimers({
         now,
         doNotFake: [
@@ -367,7 +369,7 @@ describeDb('lesson changes through billing (database)', () => {
       await familyChanges(tx, ids, scoped, service, now);
       await tx.$executeRaw`insert into public.org_billing_settings
           (org_id, effective_from, currency, billing_timezone, rate_change_notice_days, created_by_account_id)
-        values (${ids.org}::uuid, '2026-12-01', 'USD', 'UTC', 30, ${ids.staff}::uuid)`;
+        values (${ids.org}::uuid, '2037-12-01', 'USD', 'UTC', 30, ${ids.staff}::uuid)`;
       jest.spyOn(billingStaff, 'requireBillingStaff').mockResolvedValue(ids.staff);
       const pricing = new BillingPricingService(scoped);
       const weekly = [0, 7, 14, 21].map((days) => minutesAfter(FIRST, days * 24 * 60));
@@ -389,19 +391,19 @@ describeDb('lesson changes through billing (database)', () => {
           tutorProfileId: ids.tutor,
           currency: 'USD',
           amount: 5000,
-          effectiveFrom: new Date('2027-01-01T00:00:00.000Z'),
+          effectiveFrom: new Date('2038-01-01T00:00:00.000Z'),
           createdAt: now,
         },
       });
       await expect(pricing.previewApproval('staff', ids.org, asked.id)).resolves.toEqual({
         currency: 'USD',
-        requestedFrom: '2027-01-01',
+        requestedFrom: '2038-01-01',
         change: {
-          effectiveFrom: '2027-01-19',
+          effectiveFrom: '2038-01-19',
           noticeDays: 30,
           before: { familyMinor: 4500, tutorPayMinor: 4000, marginMinor: 500 },
           after: { familyMinor: 5500, tutorPayMinor: 5000, marginMinor: 500 },
-          firstLessonAt: '2027-01-19T17:00:00.000Z',
+          firstLessonAt: '2038-01-19T17:00:00.000Z',
           billingTimezone: 'UTC',
           blockedBy: null,
         },
@@ -419,11 +421,11 @@ describeDb('lesson changes through billing (database)', () => {
           kind: 'classroom_rate',
           currency: 'USD',
           amount: 6000,
-          effectiveFrom: '2026-12-28',
+          effectiveFrom: '2037-12-28',
           reason: 'New agreement',
           tutorAgreement: 'Agreed by phone',
         }),
-      ).resolves.toMatchObject({ effectiveFrom: '2027-01-19', noticeDays: 30 });
+      ).resolves.toMatchObject({ effectiveFrom: '2038-01-19', noticeDays: 30 });
       const notices = await tx.$queryRaw<Array<{ payload: Record<string, unknown> }>>`
         select payload from public.event_outbox
          where org_id = ${ids.org}::uuid
@@ -433,7 +435,7 @@ describeDb('lesson changes through billing (database)', () => {
           familyId: ids.family,
           previousAmountMinor: 4500,
           amountMinor: 6500,
-          effectiveFrom: '2027-01-19',
+          effectiveFrom: '2038-01-19',
         }),
       ]);
     }));
@@ -450,7 +452,7 @@ describeDb('lesson changes through billing (database)', () => {
           enrollmentId: ids.enrollment,
           fromOption: 'lesson_credit',
           toOption: 'pay_after',
-          effectiveFrom: new Date('2027-01-01T00:00:00Z'),
+          effectiveFrom: new Date('2038-01-01T00:00:00Z'),
           reason: 'Spec',
           actorAccountId: ids.staff,
           operationKey: 'switch-pay-after',
@@ -528,7 +530,7 @@ describeDb('lesson changes through billing (database)', () => {
         cancellation: 'family_late',
         billable: false,
         coveredByAllowance: true,
-        makeUpBy: '2027-01-19',
+        makeUpBy: '2038-01-19',
         estimatedCreditReturnMinor: 4500,
       });
       const skipped = await changes.confirmSkip(...scope, {
@@ -556,8 +558,8 @@ describeDb('lesson changes through billing (database)', () => {
           tx,
           {
             orgId: ids.org,
-            fromMonth: '2027-01',
-            toMonth: '2027-01',
+            fromMonth: '2038-01',
+            toMonth: '2038-01',
             tutorProfileId: ids.tutor,
             timezone: 'UTC',
             now,
@@ -568,7 +570,7 @@ describeDb('lesson changes through billing (database)', () => {
         expect.objectContaining({
           tutorProfileId: ids.tutor,
           payMinor: 2000,
-          earnedOn: '2027-01-05',
+          earnedOn: '2038-01-05',
         }),
       ]);
 
@@ -576,7 +578,7 @@ describeDb('lesson changes through billing (database)', () => {
       await expect(changes.listFamilyMakeUps(...scope)).resolves.toEqual([
         expect.objectContaining({
           occurrenceKey: FIRST.toISOString(),
-          makeUpBy: '2027-01-19',
+          makeUpBy: '2038-01-19',
         }),
       ]);
       await tx.$executeRaw`update public.profiles set timezone = 'UTC' where id = ${ids.tutor}::uuid`;
@@ -591,10 +593,10 @@ describeDb('lesson changes through billing (database)', () => {
         FIRST.toISOString(),
       );
       expect(options.map((option) => option.startAt)).toEqual([
-        '2027-01-06T17:00:00.000Z',
-        '2027-01-13T17:00:00.000Z',
+        '2038-01-06T17:00:00.000Z',
+        '2038-01-13T17:00:00.000Z',
       ]);
-      const makeUpAt = new Date('2027-01-06T17:00:00.000Z');
+      const makeUpAt = new Date('2038-01-06T17:00:00.000Z');
       // Taken after the original lesson time: the calendar trigger says nothing
       // then (here triggers are off), so the service itself tells the members.
       const bookedAt = minutesAfter(FIRST, 120);
@@ -664,7 +666,7 @@ describeDb('lesson changes through billing (database)', () => {
       const report = await new TutorEarningsService(scoped).marginReport(
         'staff',
         ids.org,
-        '2027-01',
+        '2038-01',
         'tutor',
       );
       expect(report.rows).toEqual([
@@ -714,7 +716,7 @@ describeDb('lesson changes through billing (database)', () => {
         expectedBillable: false,
       });
       cancelledKeys.add(FIRST.getTime());
-      const later = new Date('2027-01-25T12:00:00.000Z');
+      const later = new Date('2038-01-25T12:00:00.000Z');
       changes.now = () => later;
       await expect(changes.listFamilyMakeUps(...scope)).resolves.toEqual([]);
       await service.sweep(later);
@@ -753,7 +755,7 @@ describeDb('lesson changes through billing (database)', () => {
       ).resolves.toMatchObject({ allowed: true, usesAllowance: true });
       const move = {
         occurrenceKey: FIRST.toISOString(),
-        startAt: '2027-01-06T17:00:00.000Z',
+        startAt: '2038-01-06T17:00:00.000Z',
         operationKey: 'late-move-1',
       };
       // A client that did not tell the family cannot use their allowance.
@@ -811,7 +813,7 @@ describeDb('lesson changes through billing (database)', () => {
       await expect(
         changes.confirmFamilyReschedule(...scope, {
           occurrenceKey: SECOND.toISOString(),
-          startAt: '2027-01-13T17:00:00.000Z',
+          startAt: '2038-01-13T17:00:00.000Z',
           operationKey: 'late-move-2',
         }),
       ).rejects.toThrow('It’s too late to move this lesson');
@@ -823,6 +825,12 @@ describeDb('lesson changes through billing (database)', () => {
       await tx.$executeRaw`insert into auth.users (id) values (${tutorUser}::uuid)`;
       await tx.$executeRaw`update public.accounts set auth_user_id = ${tutorUser}::uuid, status = 'active'
         where id = ${ids.tutorAccount}::uuid`;
+      const approver = randomUUID();
+      await tx.$executeRaw`update public.accounts set status = 'active' where id = ${ids.staff}::uuid`;
+      await tx.$executeRaw`insert into public.profiles (id, org_id, account_id, kind)
+        values (${approver}::uuid, ${ids.org}::uuid, ${ids.staff}::uuid, 'staff')`;
+      await tx.$executeRaw`insert into public.user_roles (org_id, account_id, role_key)
+        values (${ids.org}::uuid, ${ids.staff}::uuid, 'owner')`;
       const staff = jest
         .spyOn(billingStaff, 'requireBillingStaff')
         .mockResolvedValue(ids.staff);
@@ -871,6 +879,20 @@ describeDb('lesson changes through billing (database)', () => {
         pending: null,
         declined: { lateCancelAllowancePerMonth: 10, reason: 'Too many' },
       });
+
+      const notices = await tx.$queryRaw<Array<{ verb: string; to: string[] }>>`
+        select payload ->> 'verb' as verb, payload -> 'recipientProfileIds' as "to"
+          from public.event_outbox
+         where org_id = ${ids.org}::uuid
+           and payload ->> 'verb' like 'billing.cancellation_terms.%'
+         order by 1`;
+      expect(notices).toEqual([
+        { verb: 'billing.cancellation_terms.approved', to: [ids.tutor] },
+        { verb: 'billing.cancellation_terms.declined', to: [ids.tutor] },
+        { verb: 'billing.cancellation_terms.submitted', to: [approver] },
+        { verb: 'billing.cancellation_terms.submitted', to: [approver] },
+        { verb: 'billing.cancellation_terms.submitted', to: [approver] },
+      ]);
     }));
 
   it('gives the last allowance to only one of two cancellations made at the same time (#370)', async () => {
@@ -1423,7 +1445,7 @@ describeDb('lesson changes through billing (database)', () => {
             orgId: ids.org,
             enrollmentId: ids.enrollment,
             kind: 'billing_family',
-            effectiveFrom: new Date('2027-01-10T00:00:00Z'),
+            effectiveFrom: new Date('2038-01-10T00:00:00Z'),
             billingFamilyId: ids.otherFamily,
             reason: 'Custody change',
             actorAccountId: ids.staff,
@@ -1433,7 +1455,7 @@ describeDb('lesson changes through billing (database)', () => {
             orgId: ids.org,
             enrollmentId: ids.enrollment,
             kind: 'tutor',
-            effectiveFrom: new Date('2027-01-10T00:00:00Z'),
+            effectiveFrom: new Date('2038-01-10T00:00:00Z'),
             tutorProfileId: ids.otherTutor,
             reason: 'Tutor moved',
             actorAccountId: ids.staff,
@@ -1572,7 +1594,7 @@ describeDb('lesson changes through billing (database)', () => {
           enrollmentId: ids.enrollment,
           fromOption: 'lesson_credit',
           toOption: 'pay_after',
-          effectiveFrom: new Date('2027-01-01T00:00:00Z'),
+          effectiveFrom: new Date('2038-01-01T00:00:00Z'),
           reason: 'Spec',
           actorAccountId: ids.staff,
           operationKey: 'switch-pay-after',
@@ -1606,10 +1628,10 @@ describeDb('lesson changes through billing (database)', () => {
           billingAccountId: account.id,
           currency: 'USD',
           kind: 'lessons_bill',
-          periodMonth: new Date('2027-01-01T00:00:00Z'),
+          periodMonth: new Date('2038-01-01T00:00:00Z'),
           subtotalMinor: 9000n,
           totalDueMinor: 9000n,
-          generationKey: `bill:${account.id}:2027-01-01`,
+          generationKey: `bill:${account.id}:2038-01-01`,
         },
       });
       await tx.billingDocumentLine.createMany({
@@ -1662,7 +1684,7 @@ describeDb('lesson changes through billing (database)', () => {
           enrollmentId: ids.enrollment,
           fromOption: 'lesson_credit',
           toOption: 'pay_after',
-          effectiveFrom: new Date('2027-01-01T00:00:00Z'),
+          effectiveFrom: new Date('2038-01-01T00:00:00Z'),
           reason: 'Spec',
           actorAccountId: ids.staff,
           operationKey: 'switch-pay-after',
@@ -1697,10 +1719,10 @@ describeDb('lesson changes through billing (database)', () => {
             billingAccountId: accountId,
             currency: 'USD',
             kind: 'lessons_bill',
-            periodMonth: new Date('2027-01-01T00:00:00Z'),
+            periodMonth: new Date('2038-01-01T00:00:00Z'),
             subtotalMinor: subtotal,
             totalDueMinor: subtotal,
-            generationKey: `bill:${accountId}:2027-01-01`,
+            generationKey: `bill:${accountId}:2038-01-01`,
           },
         });
       const oldDraft = await draft(oldAccount!.id, 9000n);
@@ -1726,7 +1748,7 @@ describeDb('lesson changes through billing (database)', () => {
           orgId: ids.org,
           enrollmentId: ids.enrollment,
           kind: 'billing_family',
-          effectiveFrom: new Date('2027-01-10T00:00:00Z'),
+          effectiveFrom: new Date('2038-01-10T00:00:00Z'),
           billingFamilyId: ids.otherFamily,
           reason: 'Custody change',
           actorAccountId: ids.staff,
@@ -1817,9 +1839,9 @@ async function seed(tx: Prisma.TransactionClient) {
     pricing: [
       {
         startAt: FIRST.toISOString(),
-        billingDate: '2027-01-05',
+        billingDate: '2038-01-05',
         snapshot: {
-          lessonDate: '2027-01-05',
+          lessonDate: '2038-01-05',
           baseMinutes: 60,
           lessonMinutes: 60,
           tutorRateMinor: 4000,
@@ -1850,11 +1872,11 @@ async function seed(tx: Prisma.TransactionClient) {
   await tx.$executeRaw`insert into public.org_subject_catalog (id, org_id, subject, subject_key) values (${ids.subject}::uuid, ${ids.org}::uuid, 'Algebra', 'algebra')`;
   await tx.$executeRaw`insert into public.tutoring_class_offerings (id, org_id, subject_id, effective_from, duration_minutes, base_minutes,
       default_payment_option, allowed_first_purchases, default_first_purchase, created_by_account_id)
-    values (${ids.offering}::uuid, ${ids.org}::uuid, ${ids.subject}::uuid, '2026-12-01', 60, 60, 'lesson_credit', array['first_lesson'], 'first_lesson', ${ids.staff}::uuid)`;
+    values (${ids.offering}::uuid, ${ids.org}::uuid, ${ids.subject}::uuid, '2037-12-01', 60, 60, 'lesson_credit', array['first_lesson'], 'first_lesson', ${ids.staff}::uuid)`;
   await tx.$executeRaw`insert into public.tutoring_pricing_settings (org_id, subject_id, kind, currency, effective_from, amount)
-    values (${ids.org}::uuid, ${ids.subject}::uuid, 'subject_rate', 'USD', '2026-12-01', 4000)`;
+    values (${ids.org}::uuid, ${ids.subject}::uuid, 'subject_rate', 'USD', '2037-12-01', 4000)`;
   await tx.$executeRaw`insert into public.tutoring_pricing_settings (org_id, kind, currency, effective_from, amount, margin_unit)
-    values (${ids.org}::uuid, 'organization_margin', 'USD', '2026-12-01', 500, 'fixed')`;
+    values (${ids.org}::uuid, 'organization_margin', 'USD', '2037-12-01', 500, 'fixed')`;
   await tx.$executeRaw`insert into public.learning_spaces (id, org_id, kind, title)
     values (${ids.classroom}::uuid, ${ids.org}::uuid, 'one_on_one', 'Algebra')`;
   await tx.$executeRaw`insert into public.class_schedules (id, org_id, title, start_at, end_at, visibility, source_kind, source_learning_space_id)
@@ -1869,7 +1891,7 @@ async function seed(tx: Prisma.TransactionClient) {
       subject_id, offering_id, payment_option, first_purchase, billing_start_date, policy_snapshot, quote, confirmed_by_kind,
       confirmation_method, classroom_id, provisioning_status, provisioned_at)
     values (${ids.enrollment}::uuid, ${ids.org}::uuid, ${ids.hold}::uuid, 'recurring', ${ids.family}::uuid, ${ids.learner}::uuid, ${ids.tutor}::uuid,
-      ${ids.subject}::uuid, ${ids.offering}::uuid, 'lesson_credit', 'first_lesson', '2027-01-01',
+      ${ids.subject}::uuid, ${ids.offering}::uuid, 'lesson_credit', 'first_lesson', '2038-01-01',
       ${JSON.stringify(policy)}::jsonb, ${JSON.stringify(quote)}::jsonb, 'stripe', 'credit_payment',
       ${ids.classroom}::uuid, 'provisioned', now())`;
   return ids;
