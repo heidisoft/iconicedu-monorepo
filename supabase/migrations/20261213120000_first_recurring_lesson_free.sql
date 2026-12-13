@@ -26,7 +26,7 @@ create table public.tutoring_introductory_offer_redemptions (
   discount_minor bigint not null check (discount_minor >= 0),
   created_at timestamptz not null default now(),
   foreign key (org_id, learner_profile_id)
-    references public.learner_profiles(org_id, profile_id) on delete restrict,
+    references public.profiles(org_id, id) on delete restrict,
   foreign key (org_id, tutor_profile_id)
     references public.educator_profiles(org_id, profile_id) on delete restrict,
   foreign key (org_id, subject_id)
