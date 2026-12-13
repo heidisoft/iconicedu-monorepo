@@ -198,6 +198,7 @@ export async function priceEnrolledLesson(
 }
 
 export interface LessonEvaluation {
+  cancelled?: boolean;
   scope: LessonScope;
   enrollment: Omit<EnrollmentRow, 'quote' | 'policySnapshot' | 'pricedAt' | 'subjectId'>;
   billingDate: string;
@@ -295,6 +296,7 @@ export async function readLessonEvaluation(
   enrollmentVM.tutorProfileId = terms.tutorProfileId;
   enrollmentVM.billingFamilyId = terms.billingFamilyId;
   const base = {
+    cancelled: Boolean(cancelled),
     scope,
     enrollment: enrollmentVM,
     billingDate,
