@@ -1,7 +1,7 @@
 # ADR-020 — Tutors set their cancellation terms, and the academy approves them
 
 **Date:** 2026-12-13
-**Status:** Proposed
+**Status:** Accepted
 
 ---
 
