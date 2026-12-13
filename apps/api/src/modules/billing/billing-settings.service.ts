@@ -57,7 +57,7 @@ export interface ClassOfferingSubmission {
   /** TASK-033: one trial lesson per learner and subject; free unless a price is set. */
   trialEnabled?: boolean;
   trialPriceMinor?: number;
-  introductoryOffer?: 'none' | 'first_recurring_lesson_free';
+  introductoryOffer?: 'none' | 'first_recurring_lesson_free' | 'first_week_free';
 }
 
 function requireEffectiveDate(date: string) {
@@ -183,18 +183,19 @@ export class BillingSettingsService {
     if (input.trialPriceMinor !== undefined && !input.trialEnabled) {
       throw new BadRequestException('A trial price needs trials turned on');
     }
-    if (
-      input.introductoryOffer === 'first_recurring_lesson_free' &&
-      input.defaultPaymentOption !== 'lesson_credit'
-    ) {
-      throw new BadRequestException('First lesson free requires prepaid lesson credit');
+    const offer = input.introductoryOffer ?? 'none';
+    if (offer !== 'none' && input.trialEnabled) {
+      throw new BadRequestException(
+        'An introductory offer replaces trials. Turn trials off to offer it.',
+      );
     }
     if (
-      input.introductoryOffer === 'first_recurring_lesson_free' &&
+      offer !== 'none' &&
+      input.defaultPaymentOption === 'lesson_credit' &&
       !allowed.some((option) => option !== 'first_lesson')
     ) {
       throw new BadRequestException(
-        'First lesson free requires a purchase option covering later lessons',
+        'An introductory offer on lesson credit needs a purchase option covering later lessons',
       );
     }
     const { reason } = input;

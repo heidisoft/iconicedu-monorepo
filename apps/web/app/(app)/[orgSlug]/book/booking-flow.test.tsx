@@ -172,7 +172,7 @@ async function selectSubject(name: string) {
 async function chooseTime(
   api: Api,
   navigate = vi.fn(),
-  options: { showCreditSafetyCopy?: boolean } = {},
+  options: { showCreditSafetyCopy?: boolean; showIntroductoryOffers?: boolean } = {},
 ) {
   render(
     <BookingFlow
@@ -183,6 +183,7 @@ async function chooseTime(
       timezone="UTC"
       pollMs={5}
       showCreditSafetyCopy={options.showCreditSafetyCopy}
+      showIntroductoryOffers={options.showIntroductoryOffers}
     />,
   );
   await selectSubject('Algebra');
@@ -196,6 +197,31 @@ describe('BookingFlow', () => {
   beforeEach(() => {
     replaceMock.mockReset();
     searchParams.value = new URLSearchParams();
+  });
+
+  it('explains a free first week on a pay-after booking', async () => {
+    const api = fakeApi({
+      createHold: vi.fn().mockResolvedValue({
+        ...payAfterHold,
+        introductoryOffer: {
+          type: 'first_week_free',
+          lessonStartAt: slot.lessons[0]!.startAt,
+          discountMinor: 9000,
+          freeLessonCount: 2,
+        },
+      }),
+    });
+
+    await chooseTime(api, vi.fn(), { showIntroductoryOffers: true });
+
+    // The offer replaces trials (ADR-017).
+    expect(api.createHold).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: undefined }),
+    );
+    expect(await screen.findByText('Your first week is free (2 lessons)')).toBeTruthy();
+    expect(
+      screen.getByText(/Free lessons never appear on your monthly bill\./),
+    ).toBeTruthy();
   });
 
   it('shows the versioned lesson-credit protections with the actual cutoff when enabled', async () => {
@@ -975,6 +1001,21 @@ describe('BookingFlow', () => {
     expect(api.searchSlots).toHaveBeenCalledWith(
       expect.objectContaining({ learnerProfileId: 'maya', subjectId: 'algebra' }),
     );
+  });
+
+  it('does not offer trials once introductory offers are on', async () => {
+    render(
+      <BookingFlow
+        orgId="org-1"
+        orgSlug="iconic"
+        api={fakeApi()}
+        timezone="UTC"
+        showIntroductoryOffers
+      />,
+    );
+    await selectSubject('Algebra');
+    await screen.findByRole('button', { name: /^Choose Tuesday at 5:00 PM/ });
+    expect(screen.queryByLabelText(/trial lesson/)).toBeNull();
   });
 
   it('books a free trial as one lesson with nothing to pay', async () => {

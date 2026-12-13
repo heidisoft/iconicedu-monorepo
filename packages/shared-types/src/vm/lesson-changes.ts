@@ -54,6 +54,44 @@ export interface ConfirmFamilySkipPayload {
   expectedBillable: boolean;
 }
 
+/** The introductory offer's "not a fit" guarantee for one classroom (ADR-017). */
+export interface IntroductoryGuaranteeVM {
+  available: boolean;
+  /** Open until the first paid lesson starts; null when none is scheduled. */
+  availableUntil: string | null;
+  /** Unused paid credit for this class that would be requested back. */
+  refundMinor: number;
+  currency: string;
+}
+
+export interface IntroductoryGuaranteeResultVM {
+  refundMinor: number;
+  currency: string;
+  /** False when nothing was paid, or the credit was kept because the request failed. */
+  refundRequested: boolean;
+}
+
+/** Family wording of the guarantee, shared by web and mobile. */
+export const INTRODUCTORY_GUARANTEE_COPY = {
+  question: 'Not the right fit?',
+  intro:
+    'You can stop before the first paid lesson. You won’t be charged for the free lesson.',
+  action: 'End this class',
+  confirm: 'Yes, end this class',
+  keep: 'Keep this class',
+  /** `refund` is the formatted amount, or null when nothing was paid. */
+  consequence: (refund: string | null) =>
+    refund
+      ? `This ends the weekly class and asks the academy to refund ${refund}. Credit for your other classes is not affected.`
+      : 'This ends the weekly class. There is nothing to pay.',
+  done: (refund: string | null, refundRequested: boolean) =>
+    !refund
+      ? 'This class has ended. There is nothing to pay.'
+      : refundRequested
+        ? `This class has ended. Your ${refund} refund request was sent to the academy.`
+        : `This class has ended. ${refund} is in your credit; you can request a refund from Billing.`,
+} as const;
+
 export interface FamilyUpcomingLessonVM {
   occurrenceKey: string;
   startAt: string;

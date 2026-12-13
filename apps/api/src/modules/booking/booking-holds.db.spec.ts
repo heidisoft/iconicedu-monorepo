@@ -156,6 +156,8 @@ describeDb('booking holds (database)', () => {
         new SchedulesService(undefined, guard),
       ),
     );
+    // The local flag override turns introductory offers on, which retires trials.
+    holds.trialsRetired = async () => false;
     const { org, subject, staff, tutor, tutorAccount } = ids;
 
     for (const user of authUsers)
@@ -261,6 +263,7 @@ describeDb('booking holds (database)', () => {
       // with triggers off (local superuser only).
       await prisma.$transaction(async (tx) => {
         await tx.$executeRaw`set local session_replication_role = replica`;
+        await tx.$executeRaw`delete from public.tutoring_introductory_offer_redemptions where org_id = ${org}::uuid`;
         await tx.$executeRaw`delete from public.booking_checkout_attempts where org_id = ${org}::uuid`;
         await tx.$executeRaw`delete from public.billing_credit_allocations where org_id = ${org}::uuid`;
         await tx.$executeRaw`delete from public.billing_ledger_lines where org_id = ${org}::uuid`;
@@ -1507,5 +1510,58 @@ describeDb('booking holds (database)', () => {
         note: 'Changed my mind',
       }),
     ).rejects.toMatchObject({ response: { code: 'approval_declined' } });
+  });
+
+  it('refuses a new guardian trial once introductory offers replace trials (ADR-017)', async () => {
+    const [slot] = await slotFor(1);
+    holds.trialsRetired = async () => true;
+    try {
+      const refused = await holds
+        .create(ids.guardianUsers[1]!, ids.org, { ...holdInput(1, slot!), kind: 'trial' })
+        .catch((caught) => caught);
+      expect(refused.getResponse()).toMatchObject({ code: 'trials_retired' });
+    } finally {
+      holds.trialsRetired = async () => false;
+    }
+  });
+
+  it('gives a pay-after learner one introductory offer per subject (ADR-017)', async () => {
+    await prisma.$executeRaw`
+      update public.tutoring_class_offerings set introductory_offer = 'first_week_free'
+       where org_id = ${ids.org}::uuid
+    `;
+    const [slot] = await slotFor(1);
+    expect(slot!.lessons[0]!.priceMinor).toBe(0);
+    const hold = await holds.create(ids.guardianUsers[1]!, ids.org, holdInput(1, slot!));
+    expect(hold).toMatchObject({
+      paymentOption: 'pay_after',
+      introductoryOffer: { type: 'first_week_free', freeLessonCount: 1 },
+    });
+    const confirmed = await holds.acceptPayAfter(
+      ids.guardianUsers[1]!,
+      ids.org,
+      hold.holdId,
+      { termsVersion: hold.payAfterTerms!.version },
+    );
+    expect(
+      await prisma.tutoringIntroductoryOfferRedemption.findMany({
+        where: { orgId: ids.org },
+      }),
+    ).toEqual([
+      expect.objectContaining({
+        enrollmentId: confirmed.enrollmentId,
+        learnerProfileId: ids.learners[1],
+        offerType: 'first_week_free',
+      }),
+    ]);
+
+    // A different offer type for the same subject is not a second free lesson.
+    await prisma.$executeRaw`
+      update public.tutoring_class_offerings
+         set introductory_offer = 'first_recurring_lesson_free'
+       where org_id = ${ids.org}::uuid
+    `;
+    const again = await slotFor(1);
+    expect(again.every((next) => next.lessons[0]!.priceMinor > 0)).toBe(true);
   });
 });

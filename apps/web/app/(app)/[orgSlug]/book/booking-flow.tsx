@@ -969,7 +969,7 @@ export function BookingFlow({
           >
             <div className="flex flex-col gap-4">
               <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
-                {trialPrice || trial ? (
+                {!showIntroductoryOffers && (trialPrice || trial) ? (
                   <div className="flex items-center gap-2">
                     <Checkbox
                       id="trial-lesson"
@@ -1936,10 +1936,12 @@ function HoldStep({
       <LessonList hold={hold} timezone={timezone} />
       {showIntroductoryOffers && hold.introductoryOffer ? (
         <div className="rounded-md border border-primary/25 bg-primary-subtle p-3 text-sm">
-          <p className="font-medium">Your first recurring lesson is free</p>
+          <p className="font-medium">{introductoryOfferTitle(hold.introductoryOffer)}</p>
           <p className="text-muted-foreground">
-            The academy covers {money(hold.introductoryOffer.discountMinor)}. Your
-            starting payment covers only the remaining prepaid lessons.
+            The academy covers {money(hold.introductoryOffer.discountMinor)}.{' '}
+            {hold.paymentOption === 'lesson_credit'
+              ? 'Your starting payment covers only the remaining prepaid lessons.'
+              : 'Free lessons never appear on your monthly bill.'}
           </p>
         </div>
       ) : null}
@@ -2165,4 +2167,12 @@ function LessonList({ hold, timezone }: { hold: BookingHoldVM; timezone: string 
       </ul>
     </div>
   );
+}
+
+function introductoryOfferTitle(offer: NonNullable<BookingHoldVM['introductoryOffer']>) {
+  if (offer.type === 'first_week_free')
+    return (offer.freeLessonCount ?? 1) > 1
+      ? `Your first week is free (${offer.freeLessonCount} lessons)`
+      : 'Your first week is free';
+  return 'Your first lesson is free';
 }

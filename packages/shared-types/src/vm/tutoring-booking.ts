@@ -6,6 +6,7 @@ export type TutoringPaymentOption = (typeof TUTORING_PAYMENT_OPTIONS)[number];
 export const TUTORING_INTRODUCTORY_OFFERS = [
   'none',
   'first_recurring_lesson_free',
+  'first_week_free',
 ] as const;
 export type TutoringIntroductoryOffer = (typeof TUTORING_INTRODUCTORY_OFFERS)[number];
 
@@ -102,8 +103,12 @@ export interface FirstCreditPurchaseQuoteVM {
 
 export interface IntroductoryOfferQuoteVM {
   type: Exclude<TutoringIntroductoryOffer, 'none'>;
+  /** The first free lesson. */
   lessonStartAt: string;
+  /** Total saved across the free lessons, tax included. */
   discountMinor: number;
+  /** How many lessons the offer makes free (1, or up to 2 for `first_week_free`). */
+  freeLessonCount?: number;
 }
 
 export interface PayAfterEstimateVM {

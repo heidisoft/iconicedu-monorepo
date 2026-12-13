@@ -80,6 +80,25 @@ export const enableTutoringIntroductoryOffers = flag<
   },
 });
 
+export const enableFamilyLessonSelfService = flag<boolean, { profileId?: string | null }>(
+  {
+    key: platformFeatureFlagKeys.enableFamilyLessonSelfService,
+    description:
+      'Lets guardians skip and reschedule their tutoring lessons from Billing.',
+    options: [
+      { label: 'Off', value: false },
+      { label: 'On', value: true },
+    ],
+    defaultValue: false,
+    async decide({ entities }) {
+      return evaluateWebBooleanFlag({
+        flagKey: platformFeatureFlagKeys.enableFamilyLessonSelfService,
+        profileId: entities?.profileId,
+      });
+    },
+  },
+);
+
 export const enableCreditSafetyCopy = flag<boolean, { profileId?: string | null }>({
   key: platformFeatureFlagKeys.enableCreditSafetyCopy,
   description: 'Shows versioned lesson-credit protections during booking and billing.',
@@ -427,6 +446,9 @@ export const webFlags = {
   enableMessageSendReliability,
   enableSessionCompletionReports,
   enableThreadReplyFocus,
+  enableTutoringIntroductoryOffers,
+  enableCreditSafetyCopy,
+  enableFamilyLessonSelfService,
 } as const;
 
 export type WebFlagKey = keyof typeof webFlags;

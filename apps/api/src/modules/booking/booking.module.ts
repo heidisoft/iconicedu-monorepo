@@ -8,6 +8,7 @@ import { EnrollmentChangesService } from './enrollment-changes.service';
 import { PastDueEnforcementService } from './past-due-enforcement.service';
 import {
   FamilyLessonChangesController,
+  IntroductoryGuaranteeController,
   LessonChangesController,
 } from './lesson-changes.controller';
 import { LessonChangesService } from './lesson-changes.service';
@@ -41,6 +42,7 @@ import { TutorBookingService } from './tutor-booking.service';
     TutorBookingController,
     LessonChangesController,
     FamilyLessonChangesController,
+    IntroductoryGuaranteeController,
   ],
   providers: [
     BookingFunnel,

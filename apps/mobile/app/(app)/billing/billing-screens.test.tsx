@@ -10,8 +10,15 @@ jest.mock('expo-web-browser', () => ({
 }));
 const mockReplace = jest.fn();
 let mockCreditSafety = false;
+let mockLessonSelfService = true;
+let mockIntroductoryOffers = false;
 jest.mock('@/hooks/use-mobile-feature-flag', () => ({
-  useMobileFeatureFlag: () => mockCreditSafety,
+  useMobileFeatureFlag: (key: string) =>
+    key === 'enable-family-lesson-self-service'
+      ? mockLessonSelfService
+      : key === 'enable-tutoring-introductory-offers'
+        ? mockIntroductoryOffers
+        : mockCreditSafety,
 }));
 const mockPush = jest.fn();
 const mockSubmitClassRequest = jest.fn();
@@ -41,6 +48,8 @@ jest.mock('@/providers/family-view-provider', () => ({
 }));
 
 const mockApi = {
+  fetchIntroductoryGuarantee: jest.fn(),
+  confirmIntroductoryGuarantee: jest.fn(),
   fetchFamilyRescheduleOptions: jest.fn(),
   confirmFamilyReschedule: jest.fn(),
   fetchFamilyUpcomingLessons: jest.fn(),
@@ -65,6 +74,10 @@ const mockApi = {
   fetchBookableTutors: jest.fn(),
 };
 jest.mock('@/lib/api/billing', () => ({
+  fetchIntroductoryGuarantee: (...args: unknown[]) =>
+    mockApi.fetchIntroductoryGuarantee(...args),
+  confirmIntroductoryGuarantee: (...args: unknown[]) =>
+    mockApi.confirmIntroductoryGuarantee(...args),
   fetchFamilyRescheduleOptions: (...args: unknown[]) =>
     mockApi.fetchFamilyRescheduleOptions(...args),
   confirmFamilyReschedule: (...args: unknown[]) =>
@@ -119,6 +132,8 @@ const families = {
 beforeEach(() => {
   jest.clearAllMocks();
   mockCreditSafety = false;
+  mockLessonSelfService = true;
+  mockIntroductoryOffers = false;
   mockParams = {};
   mockApi.fetchMyBillingFamilies.mockResolvedValue(families);
   mockApi.fetchBookableTutors.mockResolvedValue({
@@ -176,6 +191,46 @@ it('lets new guardians skip booking and finish at Home', () => {
   fireEvent.press(screen.getByText('Skip for now'));
   expect(mockReplace).toHaveBeenCalledWith('/(app)/(tabs)');
   expect(mockApi.createBookingHold).not.toHaveBeenCalled();
+});
+
+it('ends a class after its free lesson only once the guardian confirms', async () => {
+  mockIntroductoryOffers = true;
+  mockApi.fetchFamilyBillingSummary.mockResolvedValue({
+    classrooms: [
+      { enrollmentId: 'enrollment-1', currency: 'USD', paymentOption: 'lesson_credit' },
+    ],
+    accounts: [],
+  });
+  mockApi.fetchIntroductoryGuarantee.mockResolvedValue({
+    available: true,
+    availableUntil: null,
+    refundMinor: 4500,
+    currency: 'USD',
+  });
+  mockApi.confirmIntroductoryGuarantee.mockResolvedValue({
+    refundMinor: 4500,
+    currency: 'USD',
+    refundRequested: true,
+  });
+  renderWithQuery(<BillingScreen />);
+  fireEvent.press(await screen.findByRole('button', { name: 'End this class' }));
+  expect(mockApi.confirmIntroductoryGuarantee).not.toHaveBeenCalled();
+  fireEvent.press(screen.getByRole('button', { name: 'Yes, end this class' }));
+  expect(await screen.findByText(/refund request was sent/)).toBeTruthy();
+});
+
+it('hides lesson skip and reschedule while self-service is off', async () => {
+  mockLessonSelfService = false;
+  mockApi.fetchFamilyBillingSummary.mockResolvedValue({
+    classrooms: [
+      { enrollmentId: 'enrollment-1', currency: 'USD', paymentOption: 'lesson_credit' },
+    ],
+    accounts: [],
+  });
+  renderWithQuery(<BillingScreen />);
+  await waitFor(() => expect(mockApi.fetchFamilyBillingSummary).toHaveBeenCalled());
+  expect(screen.queryByRole('button', { name: 'View upcoming lessons' })).toBeNull();
+  expect(mockApi.fetchFamilyUpcomingLessons).not.toHaveBeenCalled();
 });
 
 it('requires confirmation before moving a lesson in Billing', async () => {

@@ -907,8 +907,10 @@ export function BillingSettingsEditor({
               header: 'Introductory offer',
               cell: (row) =>
                 row.introductoryOffer === 'first_recurring_lesson_free'
-                  ? 'First recurring lesson free'
-                  : muted('None'),
+                  ? 'First lesson free'
+                  : row.introductoryOffer === 'first_week_free'
+                    ? 'First week free'
+                    : muted('None'),
             },
             {
               header: 'Meetings',
@@ -1044,20 +1046,25 @@ export function BillingSettingsEditor({
                 </Group>
                 <Group legend="Introductory offer">
                   <Select
-                    label="Prepaid recurring offer"
+                    label="Weekly class offer"
                     name="introductoryOffer"
                     defaultValue={seed?.introductoryOffer ?? 'none'}
                     options={[
                       { value: 'none', label: 'No introductory offer' },
                       {
                         value: 'first_recurring_lesson_free',
-                        label: 'First recurring lesson free',
+                        label: 'First lesson free',
+                      },
+                      {
+                        value: 'first_week_free',
+                        label: 'First week free (up to 2 lessons)',
                       },
                     ]}
                   />
                   <p className="text-sm text-muted-foreground">
-                    Available once per learner and subject. The academy funds the tutor’s
-                    normal pay.
+                    Lesson 1 of the real weekly class, on prepaid or pay-after. Once per
+                    learner and subject; the academy funds the tutor’s normal pay. It
+                    replaces trials, so turn trials off to offer it.
                   </p>
                 </Group>
               </>

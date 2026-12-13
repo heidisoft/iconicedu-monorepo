@@ -557,7 +557,7 @@ model TutoringIntroductoryOfferRedemption {
   discountMinor    BigInt   @map("discount_minor")
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  @@unique([orgId, learnerProfileId, subjectId, offerType])
+  @@unique([orgId, learnerProfileId, subjectId], map: "tutoring_intro_offer_redemptions_learner_subject_key")
   @@unique([orgId, enrollmentId])
   @@map("tutoring_introductory_offer_redemptions")
 }

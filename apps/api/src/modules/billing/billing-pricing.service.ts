@@ -37,7 +37,7 @@ export interface TutorBookingTermsSubmission {
   paymentOption: 'lesson_credit' | 'pay_after';
   trialEnabled: boolean;
   trialPriceMinor?: number;
-  introductoryOffer: 'none' | 'first_recurring_lesson_free';
+  introductoryOffer: 'none' | 'first_recurring_lesson_free' | 'first_week_free';
   reason: string;
 }
 
@@ -273,11 +273,10 @@ export class BillingPricingService {
     if (!input.trialEnabled && input.trialPriceMinor !== undefined) {
       throw new BadRequestException('A trial price needs trials turned on');
     }
-    if (
-      input.introductoryOffer === 'first_recurring_lesson_free' &&
-      input.paymentOption !== 'lesson_credit'
-    ) {
-      throw new BadRequestException('First lesson free requires prepaid lesson credit');
+    if (input.introductoryOffer !== 'none' && input.trialEnabled) {
+      throw new BadRequestException(
+        'An introductory offer replaces trials. Turn trials off to offer it.',
+      );
     }
     const [qualified] = await this.prisma.$queryRaw<Array<{ qualified: boolean }>>`
       select exists (
@@ -475,7 +474,8 @@ export class BillingPricingService {
             source.trialPriceMinor === null ? null : Number(source.trialPriceMinor),
           introductoryOffer: source.introductoryOffer as
             | 'none'
-            | 'first_recurring_lesson_free',
+            | 'first_recurring_lesson_free'
+            | 'first_week_free',
           effectiveFrom: source.effectiveFrom.toISOString().slice(0, 10),
           inherited: !own,
         },

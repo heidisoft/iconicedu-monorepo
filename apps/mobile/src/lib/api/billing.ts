@@ -8,6 +8,8 @@ import type {
   ConfirmFamilyReschedulePayload,
   FamilySkipPreviewVM,
   FamilyUpcomingLessonVM,
+  IntroductoryGuaranteeResultVM,
+  IntroductoryGuaranteeVM,
   LessonChangeResultVM,
   FamilyCreditHistoryVM,
   FamilyPaymentQuoteVM,
@@ -73,6 +75,25 @@ export const confirmFamilyReschedule = (
     `${familyLessons(orgId, familyId, enrollmentId)}/reschedule`,
     input,
   );
+
+const guarantee = (orgId: string, familyId: string, enrollmentId: string) =>
+  familyLessons(orgId, familyId, enrollmentId).replace(/lessons$/, 'guarantee');
+
+export const fetchIntroductoryGuarantee = (
+  orgId: string,
+  familyId: string,
+  enrollmentId: string,
+) => apiGet<IntroductoryGuaranteeVM>(guarantee(orgId, familyId, enrollmentId));
+
+export const confirmIntroductoryGuarantee = (
+  orgId: string,
+  familyId: string,
+  enrollmentId: string,
+  operationKey: string,
+) =>
+  apiPost<IntroductoryGuaranteeResultVM>(guarantee(orgId, familyId, enrollmentId), {
+    operationKey,
+  });
 
 const family = (orgId: string, familyId: string) =>
   `${billing(orgId)}/families/${encodeURIComponent(familyId)}/billing`;

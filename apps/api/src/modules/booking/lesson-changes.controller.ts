@@ -70,6 +70,50 @@ class ConfirmFamilyRescheduleDto
   @IsISO8601({ strict: true }) @Matches(INSTANT) startAt!: string;
 }
 
+class UseIntroductoryGuaranteeDto {
+  @IsString() @Length(8, 200) @Matches(OPERATION_KEY) operationKey!: string;
+}
+
+/** The introductory offer's "not a fit" guarantee (ADR-017). */
+@Controller('booking/:orgId/families/:familyId/enrollments/:enrollmentId/guarantee')
+@UseGuards(AuthGuard)
+export class IntroductoryGuaranteeController {
+  constructor(private readonly changes: EnrollmentChangesService) {}
+
+  @Get()
+  @Header('Cache-Control', 'no-store')
+  preview(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('familyId', ParseUUIDPipe) familyId: string,
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
+  ) {
+    return this.changes.previewIntroductoryGuarantee(
+      req.user.id,
+      orgId,
+      familyId,
+      enrollmentId,
+    );
+  }
+
+  @Post()
+  use(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('familyId', ParseUUIDPipe) familyId: string,
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
+    @Body() body: UseIntroductoryGuaranteeDto,
+  ) {
+    return this.changes.useIntroductoryGuarantee(
+      req.user.id,
+      orgId,
+      familyId,
+      enrollmentId,
+      body.operationKey,
+    );
+  }
+}
+
 @Controller('booking/:orgId/families/:familyId/enrollments/:enrollmentId/lessons')
 @UseGuards(AuthGuard)
 export class FamilyLessonChangesController {

@@ -58,7 +58,7 @@ export interface ClassOfferingRowVM extends EffectiveRowVM {
   meetingProvider: 'daily' | 'zoom' | null;
   trialEnabled: boolean;
   trialPriceMinor: number | null;
-  introductoryOffer?: 'none' | 'first_recurring_lesson_free';
+  introductoryOffer?: 'none' | 'first_recurring_lesson_free' | 'first_week_free';
 }
 
 export interface PricingDefaultRowVM extends EffectiveRowVM {

@@ -41,6 +41,7 @@ ADRs are written when a decision is made and are **never deleted** — if a deci
 | [014](014-granular-billing-permissions.md)                    | Granular billing permissions, granted by owners through roles                                    | Proposed |
 | [015](015-messaging-access-follows-roles.md)                  | Messaging access follows roles, checked in the database too                                      | Proposed |
 | [016](016-review-support-and-hosting-follow-roles.md)         | Reviewing private messages, answering support and hosting follow roles                           | Proposed |
+| [017](017-introductory-offers-replace-trials.md)              | Introductory offers replace trial lessons, with a "not a fit" guarantee                          | Proposed |
 
 ## Creating a new ADR
 

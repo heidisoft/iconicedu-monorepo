@@ -5,6 +5,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { platformFeatureFlagKeys } from '@iconicedu/shared-types';
 import { Prisma } from '@prisma/client';
 import type {
   BookingClassroomVM,
@@ -73,9 +74,11 @@ import {
 } from './classroom-provisioning.service';
 import { utcDay } from './booking-slots.service';
 import { readTutorAvailability } from './tutor-availability-reader';
+import { guardianFeatureEnabled } from './guardian-feature-flag';
 import {
-  applyFirstRecurringLessonFree,
-  mayUseFirstRecurringLessonFree,
+  applyIntroductoryOffer,
+  IntroductoryOfferUsedError,
+  mayUseIntroductoryOffer,
   redeemIntroductoryOffer,
 } from './introductory-offer';
 import { fitsWeeklyCommitment } from './tutor-workload';
@@ -183,14 +186,11 @@ function isUniqueViolation(error: unknown) {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 }
 
-function isIntroductoryOfferUniqueViolation(error: unknown) {
-  if (!isUniqueViolation(error)) return false;
-  const target = (
-    error as Prisma.PrismaClientKnownRequestError & {
-      meta?: { target?: unknown };
-    }
-  ).meta?.target;
-  return JSON.stringify(target).includes('offer_type');
+function introductoryOfferUsed() {
+  return new ConflictException({
+    code: 'introductory_offer_used',
+    message: 'This learner has already used this introductory offer.',
+  });
 }
 
 export function toHoldVM(
@@ -263,6 +263,19 @@ export class BookingHoldsService {
     private readonly classrooms: ClassroomProvisioningService,
     @Optional() private readonly funnel?: BookingFunnel,
   ) {}
+
+  /**
+   * ADR-017: with `enable-tutoring-introductory-offers` on, guardians start
+   * with an introductory offer and new trials are refused. Trials already held
+   * or enrolled are unaffected.
+   */
+  trialsRetired = (authUserId: string, orgId: string) =>
+    guardianFeatureEnabled(
+      this.prisma,
+      platformFeatureFlagKeys.enableTutoringIntroductoryOffers,
+      authUserId,
+      orgId,
+    );
 
   async create(
     authUserId: string,
@@ -339,6 +352,15 @@ export class BookingHoldsService {
       where: { orgId_operationKey: { orgId, operationKey: input.operationKey } },
     });
     if (replay) return this.replayed(replay, learner.guardianAccountId);
+    if (
+      input.kind === 'trial' &&
+      !staffAccountId &&
+      (await this.trialsRetired(authUserId, orgId))
+    )
+      throw new ConflictException({
+        code: 'trials_retired',
+        message: 'Trial lessons are no longer offered. Book the weekly class instead.',
+      });
 
     const now = new Date();
     const config = await readBookingConfiguration(this.prisma, {
@@ -368,7 +390,7 @@ export class BookingHoldsService {
         : trial
           ? ('first_lesson' as const)
           : (input.firstPurchase ??
-            (tutorTerms.introductoryOffer === 'first_recurring_lesson_free' &&
+            (tutorTerms.introductoryOffer !== 'none' &&
             offering.defaultFirstPurchase === 'first_lesson'
               ? ((offering.allowedFirstPurchases.find(
                   (option) => option !== 'first_lesson',
@@ -544,16 +566,16 @@ export class BookingHoldsService {
           if (!priced)
             throw new NotFoundException('This subject is not open for booking.');
           let { lessons, pricing } = priced;
+          const offerType = tutorTerms.introductoryOffer;
           const introductory =
             !trial &&
-            paymentOption === 'lesson_credit' &&
-            tutorTerms.introductoryOffer === 'first_recurring_lesson_free' &&
-            (await mayUseFirstRecurringLessonFree(tx, {
+            offerType !== 'none' &&
+            (await mayUseIntroductoryOffer(tx, {
               orgId,
               learnerProfileId: input.learnerProfileId,
               subjectId: input.subjectId,
             }))
-              ? applyFirstRecurringLessonFree(lessons, pricing)
+              ? applyIntroductoryOffer(offerType, lessons, pricing)
               : null;
           if (introductory) {
             lessons = introductory.lessons;
@@ -780,11 +802,7 @@ export class BookingHoldsService {
         },
       );
     } catch (caught) {
-      if (isIntroductoryOfferUniqueViolation(caught))
-        throw new ConflictException({
-          code: 'introductory_offer_used',
-          message: 'This learner has already used this introductory offer.',
-        });
+      if (caught instanceof IntroductoryOfferUsedError) throw introductoryOfferUsed();
       if (isUniqueViolation(caught))
         throw new ConflictException({
           code: 'trial_used',
@@ -993,6 +1011,7 @@ export class BookingHoldsService {
         return { hold: confirmedHold, enrollmentId: enrollment.id };
       });
     } catch (caught) {
+      if (caught instanceof IntroductoryOfferUsedError) throw introductoryOfferUsed();
       if (isUniqueViolation(caught))
         throw new ConflictException({
           code: 'trial_used',
@@ -1270,12 +1289,15 @@ export class BookingHoldsService {
       return hold;
     } catch (caught) {
       // Two trials confirmed at the same instant: the one-trial index decides.
-      const error = isUniqueViolation(caught)
-        ? new ConflictException({
-            code: 'trial_used',
-            message: 'This learner has already had a trial in this subject.',
-          })
-        : caught;
+      const error =
+        caught instanceof IntroductoryOfferUsedError
+          ? introductoryOfferUsed()
+          : isUniqueViolation(caught)
+            ? new ConflictException({
+                code: 'trial_used',
+                message: 'This learner has already had a trial in this subject.',
+              })
+            : caught;
       const code = rejectionCodeOf(error);
       if (code)
         this.funnel?.forUser(authUserId, BOOKING_FUNNEL_EVENTS.confirmationRejected, {
@@ -1423,6 +1445,15 @@ export class BookingHoldsService {
             staff && !staff.pastDueApproval ? 'staff_phone_terms' : 'self_service',
         },
         select: { id: true },
+      });
+      // A pay-after introductory offer is claimed with the enrollment, like prepaid.
+      await redeemIntroductoryOffer(tx, {
+        orgId,
+        learnerProfileId: hold.learnerProfileId,
+        subjectId: hold.subjectId,
+        tutorProfileId: hold.tutorProfileId,
+        enrollmentId: enrollment.id,
+        offer: quote.introductoryOffer ?? null,
       });
       // REQ-023: staff record who agreed to the terms, how, and when.
       if (staff)

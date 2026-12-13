@@ -20,6 +20,8 @@ import {
 } from './credit-ledger.repository';
 import { LessonChargesService } from './lesson-charges.service';
 import { LessonChangesService } from '../booking/lesson-changes.service';
+import { EnrollmentChangesService } from '../booking/enrollment-changes.service';
+import { CreditRefundsService } from './credit-refunds.service';
 import * as supabaseService from '@iconicedu/api/lib/supabase/service';
 
 const databaseUrl = process.env.LEDGER_TEST_DATABASE_URL;
@@ -103,6 +105,7 @@ describeDb('lesson changes through billing (database)', () => {
       values (${recurrence}::uuid, ${ids.org}::uuid, ${ids.schedule}::uuid, 'weekly')`;
     const changes = new LessonChangesService(scoped, {} as never, billing);
     changes.now = () => now;
+    changes.familySelfServiceEnabled = async () => true;
     changes.listOccurrences = async () => [
       {
         scheduleId: ids.schedule,
@@ -563,6 +566,98 @@ describeDb('lesson changes through billing (database)', () => {
         // The classroom keeps its rate under the new tutor (REQ-019).
         [ids.otherFamily, ids.otherTutor, 4500],
       ]);
+    }));
+
+  it('ends a class after its free lesson and requests back only that class’s paid credit (ADR-017)', () =>
+    inRollback(async (service, tx, ids, scoped) => {
+      const now = minutesAfter(FIRST, 24 * 60);
+      const { authId, recurrence } = await familyChanges(tx, ids, scoped, service, now);
+      const account = await fundLesson(tx, ids, SECOND);
+      // Credit the family bought for something else must stay theirs to spend.
+      await postLedgerOperation(tx, {
+        orgId: ids.org,
+        billingAccountId: account.id,
+        operationKey: 'purchase:other-class',
+        operation: { type: 'purchase', amountMinor: 9900 },
+        actor: { kind: 'stripe', id: null },
+      });
+      const changes = new EnrollmentChangesService(
+        scoped,
+        {} as never,
+        new CreditRefundsService(scoped, {} as never, { register: jest.fn() } as never),
+        { reconcileAllSchedulesForLearningSpace: jest.fn() } as never,
+      );
+      changes.now = () => now;
+      changes.introductoryOffersEnabled = async () => true;
+      changes.listOccurrences = async (_org, _schedules, from, to) =>
+        [FIRST, SECOND]
+          .filter((key) => key >= from && key < to)
+          .map((key) => ({
+            scheduleId: ids.schedule,
+            occurrenceKey: key,
+            startAt: key,
+            endAt: minutesAfter(key, 60),
+          }));
+      const preview = () =>
+        changes.previewIntroductoryGuarantee(authId, ids.org, ids.family, ids.enrollment);
+      const use = () =>
+        changes.useIntroductoryGuarantee(
+          authId,
+          ids.org,
+          ids.family,
+          ids.enrollment,
+          'not-a-fit-1',
+        );
+
+      // A class that did not start with an offer has no guarantee.
+      await expect(preview()).resolves.toMatchObject({ available: false });
+      await expect(use()).rejects.toThrow('before the first paid lesson');
+
+      const lesson = (key: Date, free: boolean) => ({
+        startAt: key.toISOString(),
+        endAt: minutesAfter(key, 60).toISOString(),
+        billingDate: key.toISOString().slice(0, 10),
+        priceMinor: free ? 0 : 4500,
+        ...(free ? { introductoryDiscountMinor: 4500 } : {}),
+      });
+      await tx.$executeRaw`
+        update public.tutoring_enrollments
+           set quote = quote || ${JSON.stringify({ lessons: [lesson(FIRST, true), lesson(SECOND, false)] })}::jsonb
+         where id = ${ids.enrollment}::uuid
+      `;
+      await expect(preview()).resolves.toEqual({
+        available: true,
+        availableUntil: SECOND.toISOString(),
+        refundMinor: 4500,
+        currency: 'USD',
+      });
+
+      const result = { refundMinor: 4500, currency: 'USD', refundRequested: true };
+      await expect(use()).resolves.toEqual(result);
+      // A retried tap neither ends the class twice nor asks for a second refund.
+      await expect(use()).resolves.toEqual(result);
+
+      expect(
+        await tx.creditRefundRequest.findMany({ where: { orgId: ids.org } }),
+      ).toEqual([
+        expect.objectContaining({
+          amountMinor: 4500n,
+          status: 'requested',
+          origin: 'family',
+        }),
+      ]);
+      expect(await readBalances(tx, account.id)).toMatchObject({
+        paid_available: 14400,
+        paid_reserved: 0,
+      });
+      expect(
+        await tx.tutoringEnrollment.findUniqueOrThrow({ where: { id: ids.enrollment } }),
+      ).toMatchObject({ status: 'withdrawn' });
+      // The taught lesson stays on the calendar; the weekly time is free after it.
+      const [series] = await tx.$queryRaw<Array<{ until: Date }>>`
+        select until from public.class_schedule_recurrence where id = ${recurrence}::uuid
+      `;
+      expect(series!.until > FIRST && series!.until < SECOND).toBe(true);
     }));
 
   it('recalculates a draft pay-after bill when a billed lesson is cancelled (TASK-015)', () =>

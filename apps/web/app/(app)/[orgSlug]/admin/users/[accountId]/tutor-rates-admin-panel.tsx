@@ -93,8 +93,10 @@ function BookingTermsRow({
       : `${formatMinor(terms.trialPriceMinor, currency)} trial`;
   const introductory =
     terms.introductoryOffer === 'first_recurring_lesson_free'
-      ? 'First recurring lesson free'
-      : 'No introductory offer';
+      ? 'First lesson free'
+      : terms.introductoryOffer === 'first_week_free'
+        ? 'First week free'
+        : 'No introductory offer';
 
   return (
     <li className={editing ? 'bg-muted/30 px-4 py-4 sm:px-5' : 'px-4 py-4 sm:px-5'}>
@@ -178,7 +180,7 @@ function BookingTermsRow({
             <AdminField
               id={`introductory-offer-${subject.subjectId}`}
               label="Introductory offer"
-              description="Available once per learner and subject on prepaid recurring bookings."
+              description="Once per learner and subject, on prepaid or pay-after. Replaces trials, so turn trials off to offer it."
             >
               <AdminNativeSelect
                 id={`introductory-offer-${subject.subjectId}`}
@@ -186,9 +188,8 @@ function BookingTermsRow({
                 defaultValue={terms.introductoryOffer}
               >
                 <option value="none">No introductory offer</option>
-                <option value="first_recurring_lesson_free">
-                  First recurring lesson free
-                </option>
+                <option value="first_recurring_lesson_free">First lesson free</option>
+                <option value="first_week_free">First week free (up to 2 lessons)</option>
               </AdminNativeSelect>
             </AdminField>
             <AdminField
@@ -355,7 +356,8 @@ export function TutorRatesAdminPanel({
           trialEnabled,
           introductoryOffer: String(data.get('introductoryOffer')) as
             | 'none'
-            | 'first_recurring_lesson_free',
+            | 'first_recurring_lesson_free'
+            | 'first_week_free',
           ...(trialEnabled && typeof trialPriceMinor === 'number'
             ? { trialPriceMinor }
             : {}),

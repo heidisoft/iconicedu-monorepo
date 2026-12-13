@@ -22,6 +22,7 @@ describe('guardian skip preview', () => {
     );
     const occurrences = jest.fn();
     service.listOccurrences = occurrences;
+    service.familySelfServiceEnabled = jest.fn(async () => true);
     return { service, query, occurrences, execute, changes: tx.tutoringLessonChange };
   }
 
@@ -162,5 +163,27 @@ describe('guardian skip preview', () => {
       'family',
     );
     expect(occurrences).not.toHaveBeenCalled();
+  });
+
+  it('refuses every family change while self-service is off, before touching the database', async () => {
+    const { service, query } = setup();
+    service.familySelfServiceEnabled = jest.fn(async () => false);
+    const calls = [
+      service.listFamilyUpcomingLessons('user', 'org', 'family', 'lesson'),
+      service.listFamilyRescheduleOptions('user', 'org', 'family', 'lesson', key),
+      service.previewSkip('user', 'org', 'family', 'lesson', key),
+      service.confirmSkip('user', 'org', 'family', 'lesson', {
+        occurrenceKey: key,
+        operationKey: 'skip-test-1',
+        expectedBillable: false,
+      }),
+      service.confirmFamilyReschedule('user', 'org', 'family', 'lesson', {
+        occurrenceKey: key,
+        startAt: '2027-01-11T15:00:00.000Z',
+        operationKey: 'move-test-1',
+      }),
+    ];
+    for (const call of calls) await expect(call).rejects.toThrow(NotFoundException);
+    expect(query).not.toHaveBeenCalled();
   });
 });
