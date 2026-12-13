@@ -17,12 +17,11 @@ import type {
 
 import {
   editorHref,
-  listViewHref,
   resolveListView,
 } from '@iconicedu/web/components/admin/admin-list-views';
 
 /**
- * Preset views of the Channels list, opened from the side menu with `?view=`.
+ * Preset views of the Channels list, opened from dedicated menu pages.
  * A view fixes the type filter; search and the participant filter stay available.
  */
 type ChannelViewConfig = {
@@ -147,7 +146,8 @@ export function channelEditorListView(
 }
 
 export function channelListHref(orgSlug: string, view: ChannelViewId): string {
-  return listViewHref(`/${orgSlug}/admin/channels`, view);
+  const base = `/${orgSlug}/admin/channels`;
+  return view === 'all' ? base : `${base}/${view}`;
 }
 
 export function channelEditHref(

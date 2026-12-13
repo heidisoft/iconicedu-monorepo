@@ -4,6 +4,7 @@ import { adminPermissionCheck } from '@iconicedu/web/lib/admin/admin-permissions
 
 import {
   BILLING_OPERATION_GROUPS,
+  billingSectionHref,
   resolveBillingSection,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/billing-sections';
 import { channelEditorListView } from '@iconicedu/web/app/(app)/[orgSlug]/admin/channels/channel-views';
@@ -49,12 +50,14 @@ it('lists every billing operations section once, grouped by category', () => {
   expect(ids).toHaveLength(16);
   expect(resolveBillingSection('tutor-rates')).toBe('tutor-rates');
   expect(resolveBillingSection('nope')).toBe('overview');
+  expect(billingSectionHref('i', 'overview')).toBe('/i/admin/billing');
+  expect(billingSectionHref('i', 'documents')).toBe('/i/admin/billing/documents');
 
   renderMenu('billing', OPTIONS, 'tutor-rates');
   const tutors = screen.getByRole('list', { name: 'Tutors' });
   expect(
     within(tutors).getByRole('link', { name: 'Rate approvals', current: 'page' }),
-  ).toHaveAttribute('href', '/i/admin/billing?section=tutor-rates');
+  ).toHaveAttribute('href', '/i/admin/billing/tutor-rates');
   expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute(
     'href',
     '/i/admin/billing',
@@ -194,10 +197,10 @@ it('lists the user views, grouped by people and status, beside families', () => 
   expect(groups.map(({ label }) => label)).toEqual(['People', 'Status', 'Families']);
   expect(groups[0]!.items.map(({ label, href }) => [label, href])).toEqual([
     ['All users', '/i/admin/users'],
-    ['Parents', '/i/admin/users?view=parents'],
-    ['Students', '/i/admin/users?view=students'],
-    ['Tutors', '/i/admin/users?view=tutors'],
-    ['Staff', '/i/admin/users?view=staff'],
+    ['Parents', '/i/admin/users/parents'],
+    ['Students', '/i/admin/users/students'],
+    ['Tutors', '/i/admin/users/tutors'],
+    ['Staff', '/i/admin/users/staff'],
   ]);
   expect(groups[1]!.items.map(({ id }) => id)).toEqual(['pending', 'archived']);
 });
@@ -219,16 +222,16 @@ it('returns the editor to the list it was opened from', () => {
   expect(editorListView(undefined, 'staff')).toBe('staff');
   expect(editorListView('bogus', 'child')).toBe('students');
   expect(userListHref('acme', 'all')).toBe('/acme/admin/users');
-  expect(userListHref('acme', 'tutors')).toBe('/acme/admin/users?view=tutors');
+  expect(userListHref('acme', 'tutors')).toBe('/acme/admin/users/tutors');
 });
 
 it('lists classroom status views and completed sessions', () => {
   const groups = buildAdminAreaGroups('classrooms', OPTIONS);
   expect(groups.map((g) => g.label)).toEqual(['Classrooms', 'Status', 'Sessions']);
   expect(groups[1].items.map((i) => i.href)).toEqual([
-    '/i/admin/classrooms?view=active',
-    '/i/admin/classrooms?view=paused',
-    '/i/admin/classrooms?view=archived',
+    '/i/admin/classrooms/active',
+    '/i/admin/classrooms/paused',
+    '/i/admin/classrooms/archived',
   ]);
   expect(classroomEditHref('acme', 'cls-1', 'all')).toBe(
     '/acme/admin/classrooms/cls-1?from=all',
@@ -245,15 +248,15 @@ it('lists channel type views and returns the editor to its list', () => {
   ]);
   expect(groups.flatMap((g) => g.items.map((i) => i.href))).toEqual([
     '/i/admin/channels',
-    '/i/admin/channels?view=channels',
-    '/i/admin/channels?view=group-dms',
-    '/i/admin/channels?view=dms',
-    '/i/admin/channels?view=classrooms',
-    '/i/admin/channels?view=announcements',
-    '/i/admin/channels?view=support',
-    '/i/admin/channels?view=class-requests',
-    '/i/admin/channels?view=general',
-    '/i/admin/channels?view=archived',
+    '/i/admin/channels/channels',
+    '/i/admin/channels/group-dms',
+    '/i/admin/channels/dms',
+    '/i/admin/channels/classrooms',
+    '/i/admin/channels/announcements',
+    '/i/admin/channels/support',
+    '/i/admin/channels/class-requests',
+    '/i/admin/channels/general',
+    '/i/admin/channels/archived',
   ]);
   expect(channelEditorListView('all', 'dm')).toBe('all');
   expect(channelEditorListView(undefined, 'group_dm')).toBe('group-dms');

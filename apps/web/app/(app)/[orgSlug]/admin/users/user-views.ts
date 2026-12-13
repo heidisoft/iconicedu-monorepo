@@ -1,7 +1,7 @@
 import { Archive, Briefcase, GraduationCap, Hourglass, User, Users } from 'lucide-react';
 
 /**
- * Preset views of the Users list, opened from the People side menu with `?view=`.
+ * Preset views of the Users list, opened from dedicated People and Status pages.
  * A view fixes the role or status filter; the other filters stay available.
  */
 export const USER_VIEWS = {
@@ -68,7 +68,7 @@ export type UserViewId = keyof typeof USER_VIEWS;
 export const PEOPLE_VIEW_IDS = ['all', 'parents', 'students', 'tutors', 'staff'] as const;
 export const STATUS_VIEW_IDS = ['pending', 'archived'] as const;
 
-/** The view a `?view=` value opens; anything unknown opens all users. */
+/** The view a legacy `?view=` value opens; anything unknown opens all users. */
 export function resolveUserView(view: string | string[] | undefined): UserViewId {
   return typeof view === 'string' && view in USER_VIEWS ? (view as UserViewId) : 'all';
 }
@@ -88,7 +88,7 @@ export function userViewForKind(kind: string | null | undefined): UserViewId {
 /** The users list for a view. */
 export function userListHref(orgSlug: string, view: UserViewId): string {
   const base = `/${orgSlug}/admin/users`;
-  return view === 'all' ? base : `${base}?view=${view}`;
+  return view === 'all' ? base : `${base}/${view}`;
 }
 
 /** The user editor, remembering the list it was opened from. */
