@@ -50,6 +50,21 @@ export function classifyCancellation(input: {
   };
 }
 
+/** Preview a guardian's skip using the same policy as cancellation writes. */
+export function previewFamilySkip(input: {
+  lessonStartAt: Date;
+  now: Date;
+  policy: CancellationPolicy;
+  reservedMinor: number;
+}) {
+  if (input.lessonStartAt.getTime() <= input.now.getTime()) return null;
+  const decision = classifyCancellation({ ...input, cancelledBy: 'family' });
+  return {
+    ...decision,
+    estimatedCreditReturnMinor: decision.billable ? 0 : input.reservedMinor,
+  };
+}
+
 /** The staff resolution an attendance correction records for billing. */
 export function resolutionOfCorrection(correction: AttendanceCorrection) {
   switch (correction) {

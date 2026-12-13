@@ -3,6 +3,12 @@ import type { WeekdayVM } from './class-schedule';
 export const TUTORING_PAYMENT_OPTIONS = ['lesson_credit', 'pay_after'] as const;
 export type TutoringPaymentOption = (typeof TUTORING_PAYMENT_OPTIONS)[number];
 
+export const TUTORING_INTRODUCTORY_OFFERS = [
+  'none',
+  'first_recurring_lesson_free',
+] as const;
+export type TutoringIntroductoryOffer = (typeof TUTORING_INTRODUCTORY_OFFERS)[number];
+
 export const FIRST_CREDIT_PURCHASE_OPTIONS = [
   'first_lesson',
   'rest_of_month',
@@ -23,6 +29,8 @@ export interface BookingLessonVM extends BookingIntervalVM {
   priceMinor: number;
   /** Tax within `priceMinor`, present only when the organization charges tax (REQ-017). */
   taxMinor?: number;
+  /** Academy-funded introductory discount included in this price. */
+  introductoryDiscountMinor?: number;
 }
 
 export interface WeeklySlotVM {
@@ -42,6 +50,9 @@ export interface WeeklySlotVM {
   durationMinutes: number;
   currency: string;
   paymentOption: TutoringPaymentOption;
+  /** This tutor's trial price (0 = free), or null when this tutor offers no trial. */
+  trialPriceMinor: number | null;
+  introductoryOffer?: TutoringIntroductoryOffer;
   firstLessonPriceMinor: number;
   lessons: BookingLessonVM[];
   skippedForClosure: BookingIntervalVM[];
@@ -89,6 +100,12 @@ export interface FirstCreditPurchaseQuoteVM {
   isDefault: boolean;
 }
 
+export interface IntroductoryOfferQuoteVM {
+  type: Exclude<TutoringIntroductoryOffer, 'none'>;
+  lessonStartAt: string;
+  discountMinor: number;
+}
+
 export interface PayAfterEstimateVM {
   /** Lessons in the first billing month, labelled as an estimate. */
   firstBillEstimateMinor: number;
@@ -112,6 +129,17 @@ export interface PayAfterTermsVM {
   estimate: PayAfterEstimateVM;
 }
 
+/** Versioned credit protections shown when a family books with lesson credit. */
+export interface LessonCreditTermsVM {
+  /** Changes whenever the terms document or any term shown below changes. */
+  version: string;
+  documentVersion: string;
+  cancellationCutoffHours: number;
+  paidCreditRefundableWhenUnused: true;
+  promotionalCreditRefundable: false;
+  creditExpires: false;
+}
+
 /** The classroom a confirmed booking becomes; `setting_up` until it is created. */
 export interface BookingClassroomVM {
   status: 'setting_up' | 'ready';
@@ -133,10 +161,13 @@ export interface BookingHoldVM {
   currency: string;
   quoteVersion: string;
   lessons: BookingLessonVM[];
+  introductoryOffer?: IntroductoryOfferQuoteVM | null;
   firstPurchaseOptions: FirstCreditPurchaseQuoteVM[];
   selectedFirstPurchase: FirstCreditPurchaseOption | null;
   payAfterEstimate: PayAfterEstimateVM | null;
   payAfterTerms: PayAfterTermsVM | null;
+  /** Null for pay-after bookings and holds created before these terms existed. */
+  lessonCreditTerms?: LessonCreditTermsVM | null;
   enrollmentId: string | null;
   classroom: BookingClassroomVM | null;
 }

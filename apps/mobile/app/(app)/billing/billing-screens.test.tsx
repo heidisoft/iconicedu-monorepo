@@ -9,6 +9,10 @@ jest.mock('expo-web-browser', () => ({
   openBrowserAsync: (url: string) => mockOpenBrowser(url),
 }));
 const mockReplace = jest.fn();
+let mockCreditSafety = false;
+jest.mock('@/hooks/use-mobile-feature-flag', () => ({
+  useMobileFeatureFlag: () => mockCreditSafety,
+}));
 const mockPush = jest.fn();
 const mockSubmitClassRequest = jest.fn();
 jest.mock('@/lib/api/queries', () => ({
@@ -37,6 +41,11 @@ jest.mock('@/providers/family-view-provider', () => ({
 }));
 
 const mockApi = {
+  fetchFamilyRescheduleOptions: jest.fn(),
+  confirmFamilyReschedule: jest.fn(),
+  fetchFamilyUpcomingLessons: jest.fn(),
+  previewFamilyLessonSkip: jest.fn(),
+  confirmFamilyLessonSkip: jest.fn(),
   fetchMyBillingFamilies: jest.fn(),
   fetchFamilyBillingSummary: jest.fn(),
   fetchFamilyCreditHistory: jest.fn(),
@@ -56,6 +65,16 @@ const mockApi = {
   fetchBookableTutors: jest.fn(),
 };
 jest.mock('@/lib/api/billing', () => ({
+  fetchFamilyRescheduleOptions: (...args: unknown[]) =>
+    mockApi.fetchFamilyRescheduleOptions(...args),
+  confirmFamilyReschedule: (...args: unknown[]) =>
+    mockApi.confirmFamilyReschedule(...args),
+  fetchFamilyUpcomingLessons: (...args: unknown[]) =>
+    mockApi.fetchFamilyUpcomingLessons(...args),
+  previewFamilyLessonSkip: (...args: unknown[]) =>
+    mockApi.previewFamilyLessonSkip(...args),
+  confirmFamilyLessonSkip: (...args: unknown[]) =>
+    mockApi.confirmFamilyLessonSkip(...args),
   fetchMyBillingFamilies: (...args: unknown[]) => mockApi.fetchMyBillingFamilies(...args),
   fetchFamilyBillingSummary: (...args: unknown[]) =>
     mockApi.fetchFamilyBillingSummary(...args),
@@ -99,6 +118,7 @@ const families = {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockCreditSafety = false;
   mockParams = {};
   mockApi.fetchMyBillingFamilies.mockResolvedValue(families);
   mockApi.fetchBookableTutors.mockResolvedValue({
@@ -107,6 +127,49 @@ beforeEach(() => {
   });
 });
 
+it.each([true, false])(
+  'gates credit protections in Billing (enabled: %s)',
+  async (enabled) => {
+    mockCreditSafety = enabled;
+    mockApi.fetchFamilyBillingSummary.mockResolvedValue({
+      classrooms: [
+        {
+          currency: 'USD',
+          paymentOption: 'lesson_credit',
+          status: 'active',
+          lessonPriceMinor: 4500,
+        },
+      ],
+      accounts: [
+        {
+          currency: 'USD',
+          availableCreditMinor: 5000,
+          promoCreditMinor: 4000,
+          reservedCreditMinor: 4500,
+          totalDueMinor: 0,
+          openItems: [],
+          documents: [],
+          payments: [],
+        },
+      ],
+    });
+    renderWithQuery(<BillingScreen />);
+    await screen.findByText(/Credit available/);
+    if (enabled) {
+      expect(screen.getByText(/≈ 2 lessons/)).toBeTruthy();
+      expect(screen.getByText('Never expires.')).toBeTruthy();
+      expect(screen.getByText(/Promotional credit.*not refundable/)).toBeTruthy();
+      fireEvent.press(screen.getByRole('button', { name: 'Request refund on web' }));
+      expect(mockOpenBrowser).toHaveBeenCalledWith(
+        expect.stringContaining('/iconic-academy/billing?family=family-1'),
+      );
+    } else {
+      expect(screen.queryByText('Never expires.')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Request refund on web' })).toBeNull();
+    }
+  },
+);
+
 it('lets new guardians skip booking and finish at Home', () => {
   mockParams = { from: 'signup' };
   renderWithQuery(<BookScreen />);
@@ -114,6 +177,87 @@ it('lets new guardians skip booking and finish at Home', () => {
   expect(mockReplace).toHaveBeenCalledWith('/(app)/(tabs)');
   expect(mockApi.createBookingHold).not.toHaveBeenCalled();
 });
+
+it('requires confirmation before moving a lesson in Billing', async () => {
+  const occurrenceKey = '2027-01-10T15:00:00.000Z';
+  const startAt = '2027-01-11T16:00:00.000Z';
+  mockApi.fetchFamilyBillingSummary.mockResolvedValue({
+    classrooms: [
+      { enrollmentId: 'enrollment-1', currency: 'USD', paymentOption: 'lesson_credit' },
+    ],
+    accounts: [],
+  });
+  mockApi.fetchFamilyUpcomingLessons.mockResolvedValue([
+    { occurrenceKey, startAt: occurrenceKey },
+  ]);
+  mockApi.fetchFamilyRescheduleOptions.mockResolvedValue([
+    { startAt, endAt: '2027-01-11T17:00:00.000Z' },
+  ]);
+  mockApi.confirmFamilyReschedule.mockResolvedValue({});
+  renderWithQuery(<BillingScreen />);
+  fireEvent.press(await screen.findByRole('button', { name: 'View upcoming lessons' }));
+  fireEvent.press(await screen.findByRole('button', { name: 'Find replacement times' }));
+  fireEvent.press(
+    await screen.findByRole('button', { name: new Date(startAt).toLocaleString() }),
+  );
+  expect(mockApi.confirmFamilyReschedule).not.toHaveBeenCalled();
+  fireEvent.press(screen.getByRole('button', { name: 'Confirm reschedule' }));
+  expect(await screen.findByText('Lesson rescheduled.')).toBeTruthy();
+  expect(mockApi.confirmFamilyReschedule).toHaveBeenCalledWith(
+    'org-1',
+    'family-1',
+    'enrollment-1',
+    expect.objectContaining({ occurrenceKey, startAt }),
+  );
+});
+
+it.each([true, false])(
+  'shows the skip consequence and posted credit (billable: %s)',
+  async (billable) => {
+    const occurrenceKey = '2027-01-10T15:00:00.000Z';
+    mockApi.fetchFamilyBillingSummary.mockResolvedValue({
+      classrooms: [
+        { enrollmentId: 'enrollment-1', currency: 'USD', paymentOption: 'lesson_credit' },
+      ],
+      accounts: [],
+    });
+    mockApi.fetchFamilyUpcomingLessons.mockResolvedValue([
+      { occurrenceKey, startAt: occurrenceKey },
+    ]);
+    mockApi.previewFamilyLessonSkip.mockResolvedValue({
+      billable,
+      estimatedCreditReturnMinor: 4000,
+      currency: 'USD',
+    });
+    mockApi.confirmFamilyLessonSkip.mockResolvedValue({
+      billingStatus: 'settled',
+      creditReturnedMinor: billable ? 0 : 4500,
+    });
+    renderWithQuery(<BillingScreen />);
+    fireEvent.press(await screen.findByRole('button', { name: 'View upcoming lessons' }));
+    fireEvent.press(await screen.findByRole('button', { name: 'Review skip' }));
+    expect(
+      await screen.findByText(
+        billable
+          ? 'This lesson will still be charged.'
+          : 'Estimated credit returned: $40.00.',
+      ),
+    ).toBeTruthy();
+    expect(mockApi.confirmFamilyLessonSkip).not.toHaveBeenCalled();
+    fireEvent.press(screen.getByRole('button', { name: 'Confirm skip' }));
+    expect(
+      await screen.findByText(
+        billable ? 'Lesson skipped.' : '$45.00 returned to your credit.',
+      ),
+    ).toBeTruthy();
+    expect(mockApi.confirmFamilyLessonSkip).toHaveBeenCalledWith(
+      'org-1',
+      'family-1',
+      'enrollment-1',
+      expect.objectContaining({ occurrenceKey, expectedBillable: billable }),
+    );
+  },
+);
 
 it('pays everything owed in the browser and refreshes afterwards', async () => {
   mockApi.fetchFamilyBillingSummary.mockResolvedValue({
@@ -411,106 +555,115 @@ it('books on pay-after terms only once the guardian agrees', async () => {
   );
 });
 
-it('books with credit on hand and opens the new classroom without a checkout', async () => {
-  mockApi.fetchBookingOptions.mockResolvedValue({
-    currency: 'USD',
-    learners: [
-      { learnerProfileId: 'learner-1', displayName: 'Ana', gradeRequired: false },
-    ],
-    subjects: [{ subjectId: 'subject-1', name: 'Maths', paymentOption: 'lesson_credit' }],
-  });
-  const lesson = {
-    startAt: '2026-12-14T17:00:00Z',
-    endAt: '2026-12-14T18:00:00Z',
-    billingDate: '2026-12-14',
-    priceMinor: 4500,
-  };
-  mockApi.searchBookingSlots.mockResolvedValue({
-    status: 'ready',
-    weekStart: '2026-12-14',
-    displayTimezone: 'UTC',
-    nextTutorCursor: null,
-    slots: [
-      {
-        tutor: { profileId: 'tutor-1', displayName: 'Sam' },
-        weekday: 'MO',
-        tutorLocalTime: '17:00',
-        tutorTimezone: 'UTC',
-        displayWeekday: 'MO',
-        displayLocalTime: '17:00',
-        recurrenceWeekday: 'MO',
-        recurrenceLocalTime: '17:00',
-        recurrenceTimezone: 'UTC',
-        displayTimeVaries: false,
-        durationMinutes: 60,
-        currency: 'USD',
-        paymentOption: 'lesson_credit',
-        firstLessonPriceMinor: 4500,
-        lessons: [lesson],
-        skippedForClosure: [],
-        quoteVersion: 'q'.repeat(64),
-      },
-    ],
-  });
-  const hold = {
-    holdId: 'hold-2',
-    status: 'held',
-    expiresAt: '2026-12-14T12:00:00Z',
-    paymentOption: 'lesson_credit',
-    currency: 'USD',
-    quoteVersion: 'q'.repeat(64),
-    lessons: [lesson],
-    firstPurchaseOptions: [
-      {
-        option: 'rest_of_month',
-        lessonCount: 1,
-        lessonsMinor: 4500,
-        availableCreditAppliedMinor: 4500,
-        chargeTodayMinor: 0,
-        isDefault: true,
-      },
-    ],
-    selectedFirstPurchase: 'rest_of_month',
-    payAfterEstimate: null,
-    payAfterTerms: null,
-    enrollmentId: null,
-    classroom: null,
-  };
-  mockApi.createBookingHold.mockResolvedValue(hold);
-  mockApi.confirmBookingWithCredit.mockResolvedValue({
-    ...hold,
-    status: 'confirmed',
-    enrollmentId: 'enrollment-1',
-    classroom: { status: 'ready', classroomId: 'space-b', channelId: 'channel-b' },
-  });
+it.each([true, false])(
+  'books with credit and gates checkout protections (enabled: %s)',
+  async (enabled) => {
+    mockCreditSafety = enabled;
+    mockApi.fetchBookingOptions.mockResolvedValue({
+      currency: 'USD',
+      learners: [
+        { learnerProfileId: 'learner-1', displayName: 'Ana', gradeRequired: false },
+      ],
+      subjects: [
+        { subjectId: 'subject-1', name: 'Maths', paymentOption: 'lesson_credit' },
+      ],
+    });
+    const lesson = {
+      startAt: '2026-12-14T17:00:00Z',
+      endAt: '2026-12-14T18:00:00Z',
+      billingDate: '2026-12-14',
+      priceMinor: 4500,
+    };
+    mockApi.searchBookingSlots.mockResolvedValue({
+      status: 'ready',
+      weekStart: '2026-12-14',
+      displayTimezone: 'UTC',
+      nextTutorCursor: null,
+      slots: [
+        {
+          tutor: { profileId: 'tutor-1', displayName: 'Sam' },
+          weekday: 'MO',
+          tutorLocalTime: '17:00',
+          tutorTimezone: 'UTC',
+          displayWeekday: 'MO',
+          displayLocalTime: '17:00',
+          recurrenceWeekday: 'MO',
+          recurrenceLocalTime: '17:00',
+          recurrenceTimezone: 'UTC',
+          displayTimeVaries: false,
+          durationMinutes: 60,
+          currency: 'USD',
+          paymentOption: 'lesson_credit',
+          firstLessonPriceMinor: 4500,
+          lessons: [lesson],
+          skippedForClosure: [],
+          quoteVersion: 'q'.repeat(64),
+        },
+      ],
+    });
+    const hold = {
+      holdId: 'hold-2',
+      lessonCreditTerms: { cancellationCutoffHours: 12 },
+      status: 'held',
+      expiresAt: '2026-12-14T12:00:00Z',
+      paymentOption: 'lesson_credit',
+      currency: 'USD',
+      quoteVersion: 'q'.repeat(64),
+      lessons: [lesson],
+      firstPurchaseOptions: [
+        {
+          option: 'rest_of_month',
+          lessonCount: 1,
+          lessonsMinor: 4500,
+          availableCreditAppliedMinor: 4500,
+          chargeTodayMinor: 0,
+          isDefault: true,
+        },
+      ],
+      selectedFirstPurchase: 'rest_of_month',
+      payAfterEstimate: null,
+      payAfterTerms: null,
+      enrollmentId: null,
+      classroom: null,
+    };
+    mockApi.createBookingHold.mockResolvedValue(hold);
+    mockApi.confirmBookingWithCredit.mockResolvedValue({
+      ...hold,
+      status: 'confirmed',
+      enrollmentId: 'enrollment-1',
+      classroom: { status: 'ready', classroomId: 'space-b', channelId: 'channel-b' },
+    });
 
-  renderWithQuery(<BookScreen />);
-  fireEvent.press(await screen.findByText('Ana'));
-  fireEvent.press(screen.getByText('Maths'));
-  fireEvent.press(screen.getByText('Find times'));
-  fireEvent.press(await screen.findByText('Mondays at 5:00 PM'));
+    renderWithQuery(<BookScreen />);
+    fireEvent.press(await screen.findByText('Ana'));
+    fireEvent.press(screen.getByText('Maths'));
+    fireEvent.press(screen.getByText('Find times'));
+    fireEvent.press(await screen.findByText('Mondays at 5:00 PM'));
 
-  expect(
-    await screen.findByText(
-      'Nothing to pay today: $45.00 of your credit covers 1 lesson(s).',
-    ),
-  ).toBeTruthy();
-  expect(screen.queryByText('I have paid: check again')).toBeNull();
-  fireEvent.press(screen.getByText('Book using your credit'));
+    expect(
+      await screen.findByText(
+        'Nothing to pay today: $45.00 of your credit covers 1 lesson(s).',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText('I have paid: check again')).toBeNull();
+    const cutoff = screen.queryByText(/Cancel more than 12 hours/);
+    expect(Boolean(cutoff)).toBe(enabled);
+    fireEvent.press(screen.getByText('Book using your credit'));
 
-  await waitFor(() =>
-    expect(mockApi.confirmBookingWithCredit).toHaveBeenCalledWith('org-1', 'hold-2'),
-  );
-  expect(mockApi.startBookingCheckout).not.toHaveBeenCalled();
-  expect(mockOpenBrowser).not.toHaveBeenCalled();
-  await waitFor(() =>
-    expect(mockReplace).toHaveBeenCalledWith({
-      pathname: '/(app)/spaces/[channelId]',
-      params: { channelId: 'channel-b' },
-    }),
-  );
-  expect(mockReplace).toHaveBeenCalledTimes(1);
-});
+    await waitFor(() =>
+      expect(mockApi.confirmBookingWithCredit).toHaveBeenCalledWith('org-1', 'hold-2'),
+    );
+    expect(mockApi.startBookingCheckout).not.toHaveBeenCalled();
+    expect(mockOpenBrowser).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(mockReplace).toHaveBeenCalledWith({
+        pathname: '/(app)/spaces/[channelId]',
+        params: { channelId: 'channel-b' },
+      }),
+    );
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+  },
+);
 
 it('searches only the chosen teacher’s times', async () => {
   mockApi.fetchBookingOptions.mockResolvedValue({

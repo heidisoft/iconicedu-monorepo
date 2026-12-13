@@ -363,8 +363,39 @@ describeDb('booking holds (database)', () => {
     });
   });
 
+  it('quotes and holds with the tutor subject terms instead of academy defaults', async () => {
+    const terms = await prisma.tutorBookingTerm.create({
+      data: {
+        orgId: ids.org,
+        tutorProfileId: ids.tutor,
+        subjectId: ids.subject,
+        effectiveFrom: new Date('2026-12-01'),
+        paymentOption: 'lesson_credit',
+        trialEnabled: true,
+        trialPriceMinor: 1200n,
+        createdByAccountId: ids.staff,
+      },
+    });
+    try {
+      const [slot] = await slotFor(1);
+      expect(slot).toMatchObject({
+        paymentOption: 'lesson_credit',
+        trialPriceMinor: 1200,
+      });
+      const hold = await holds.create(ids.guardianUsers[1]!, ids.org, {
+        ...holdInput(1, slot!),
+        kind: 'trial',
+      });
+      expect(hold).toMatchObject({ paymentOption: 'lesson_credit', status: 'held' });
+      expect(hold.lessons).toEqual([expect.objectContaining({ priceMinor: 1200 })]);
+      await holds.release(ids.guardianUsers[1]!, ids.org, hold.holdId);
+    } finally {
+      await prisma.tutorBookingTerm.delete({ where: { id: terms.id } });
+    }
+  });
+
   it('holds a trial as one lesson at the trial price, recorded as a discount (CON-009)', async () => {
-    const [slot] = await slotFor(1);
+    let [slot] = await slotFor(1);
     const refused = await holds
       .create(ids.guardianUsers[1]!, ids.org, { ...holdInput(1, slot!), kind: 'trial' })
       .catch((caught) => caught);
@@ -374,6 +405,7 @@ describeDb('booking holds (database)', () => {
       update public.tutoring_class_offerings set trial_enabled = true where org_id = ${ids.org}::uuid
     `;
     try {
+      [slot] = await slotFor(1);
       const free = await holds.create(ids.guardianUsers[1]!, ids.org, {
         ...holdInput(1, slot!),
         kind: 'trial',
@@ -405,6 +437,7 @@ describeDb('booking holds (database)', () => {
       await prisma.$executeRaw`
         update public.tutoring_class_offerings set trial_price_minor = 1000 where org_id = ${ids.org}::uuid
       `;
+      [slot] = await slotFor(1);
       const priced = await holds.create(ids.guardianUsers[1]!, ids.org, {
         ...holdInput(1, slot!),
         kind: 'trial',

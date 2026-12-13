@@ -450,6 +450,7 @@ model PaymentProviderEvent {
 model TutoringRateBound {
   id                   String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   orgId                String   @map("org_id") @db.Uuid
+  subjectId            String?  @map("subject_id") @db.Uuid
   currency             String
   effectiveFrom        DateTime @map("effective_from") @db.Date
   minimum              Int
@@ -457,7 +458,8 @@ model TutoringRateBound {
   allowTutorSubmission Boolean  @default(false) @map("allow_tutor_submission")
   requireStaffApproval Boolean  @default(true) @map("require_staff_approval")
 
-  @@unique([orgId, currency, effectiveFrom])
+  @@unique([orgId, currency, subjectId, effectiveFrom])
+  @@index([orgId, subjectId, currency, effectiveFrom])
   @@map("tutoring_rate_bounds")
 }
 
@@ -517,11 +519,47 @@ model TutoringClassOffering {
   meetingMode              String   @default("video") @map("meeting_mode")
   trialEnabled             Boolean  @default(false) @map("trial_enabled")
   trialPriceMinor          BigInt?  @map("trial_price_minor")
+  introductoryOffer        String   @default("none") @map("introductory_offer")
   createdByAccountId       String   @map("created_by_account_id") @db.Uuid
   createdAt                DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   @@unique([orgId, id])
   @@map("tutoring_class_offerings")
+}
+
+model TutorBookingTerm {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId              String   @map("org_id") @db.Uuid
+  tutorProfileId     String   @map("tutor_profile_id") @db.Uuid
+  subjectId          String   @map("subject_id") @db.Uuid
+  effectiveFrom      DateTime @map("effective_from") @db.Date
+  paymentOption      String   @map("payment_option")
+  trialEnabled       Boolean  @default(false) @map("trial_enabled")
+  trialPriceMinor    BigInt?  @map("trial_price_minor")
+  introductoryOffer  String   @default("none") @map("introductory_offer")
+  createdByAccountId String   @map("created_by_account_id") @db.Uuid
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([orgId, tutorProfileId, subjectId, effectiveFrom])
+  @@index([orgId, tutorProfileId, subjectId, effectiveFrom(sort: Desc)])
+  @@map("tutor_booking_terms")
+}
+
+model TutoringIntroductoryOfferRedemption {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId            String   @map("org_id") @db.Uuid
+  learnerProfileId String   @map("learner_profile_id") @db.Uuid
+  subjectId        String   @map("subject_id") @db.Uuid
+  tutorProfileId   String   @map("tutor_profile_id") @db.Uuid
+  enrollmentId     String   @map("enrollment_id") @db.Uuid
+  offerType        String   @map("offer_type")
+  lessonStartAt    DateTime @map("lesson_start_at") @db.Timestamptz(6)
+  discountMinor    BigInt   @map("discount_minor")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([orgId, learnerProfileId, subjectId, offerType])
+  @@unique([orgId, enrollmentId])
+  @@map("tutoring_introductory_offer_redemptions")
 }
 
 model OrgClosure {

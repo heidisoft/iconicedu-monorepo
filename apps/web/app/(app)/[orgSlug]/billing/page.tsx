@@ -6,6 +6,7 @@ import { DashboardHeader } from '@iconicedu/ui-web';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 import { FamilyBillingScreen } from './family-billing-screen';
+import { enableCreditSafetyCopy } from '@iconicedu/web/flags';
 
 export const metadata: Metadata = {
   title: 'Billing',
@@ -21,13 +22,18 @@ export default async function FamilyBillingPage({
   const supabase = await createSupabaseServerClient();
   const org = await buildOrgBySlug(supabase, orgSlug);
   if (!org) notFound();
+  const showCreditSafetyCopy = await enableCreditSafetyCopy();
 
   return (
     <div className="flex flex-1 flex-col">
       <DashboardHeader title="Billing" />
       <main className="flex flex-1 flex-col gap-6 p-4 lg:p-6">
         <Suspense>
-          <FamilyBillingScreen orgId={org.id} orgSlug={org.slug ?? orgSlug} />
+          <FamilyBillingScreen
+            orgId={org.id}
+            orgSlug={org.slug ?? orgSlug}
+            showCreditSafetyCopy={showCreditSafetyCopy}
+          />
         </Suspense>
       </main>
     </div>

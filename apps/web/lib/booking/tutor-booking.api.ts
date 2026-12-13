@@ -84,6 +84,22 @@ export function tutorRatesAdminApi(api: ApiClient, orgId: string) {
     setSubjectRate: (
       input: RateChangeInput & { subjectId: string; tutorProfileId: string },
     ) => api.post<{ id: string }>(`${pricingBase(orgId)}/tutor-rates`, input),
+    setBookingTerms: (
+      tutorProfileId: string,
+      input: {
+        subjectId: string;
+        effectiveFrom: string;
+        paymentOption: 'lesson_credit' | 'pay_after';
+        trialEnabled: boolean;
+        trialPriceMinor?: number;
+        introductoryOffer: 'none' | 'first_recurring_lesson_free';
+        reason: string;
+      },
+    ) =>
+      api.post<{ id: string }>(
+        `${pricingBase(orgId)}/tutors/${encodeURIComponent(tutorProfileId)}/booking-terms`,
+        input,
+      ),
     setClassroomRate: (
       classroomId: string,
       input: RateChangeInput & { tutorAgreement: string },

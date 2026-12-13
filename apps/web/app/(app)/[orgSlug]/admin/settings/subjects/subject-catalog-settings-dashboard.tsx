@@ -2,10 +2,14 @@
 
 import { cn } from '@iconicedu/ui-web/lib/utils';
 import * as React from 'react';
-import type { OrgSubjectCatalogSnapshotVM } from '@iconicedu/shared-types';
+import type {
+  BillingSettingsOverviewVM,
+  OrgSubjectCatalogSnapshotVM,
+} from '@iconicedu/shared-types';
 import {
   Badge,
   Button,
+  Checkbox,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -33,6 +37,7 @@ import { AdminRowActions } from '@iconicedu/web/components/admin/admin-row-actio
 import {
   AdminField,
   AdminSubmitButton,
+  AdminToggleField,
 } from '@iconicedu/web/components/admin/admin-form';
 import { AdminListSkeleton } from '@iconicedu/web/components/admin/admin-skeletons';
 import {
@@ -46,6 +51,8 @@ import {
   ADMIN_TABLE_ROW_CLASS,
 } from '@iconicedu/web/components/admin/admin-table';
 import { normalizeSubjectKey } from '@iconicedu/web/lib/subjects/utils';
+import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 
 type SubjectCatalogSettingsDashboardProps = {
   orgId: string;
@@ -75,6 +82,7 @@ export function SubjectCatalogSettingsDashboard({
   const [snapshot, setSnapshot] = React.useState<OrgSubjectCatalogSnapshotVM>({
     items: [],
   });
+  const [billing, setBilling] = React.useState<BillingSettingsOverviewVM | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
   const [isSaving, setIsSaving] = React.useState(false);
   const [search, setSearch] = React.useState('');
@@ -84,13 +92,26 @@ export function SubjectCatalogSettingsDashboard({
   const [editingSubjectKeyValue, setEditingSubjectKeyValue] = React.useState('');
   const [isEditingKeyDirty, setIsEditingKeyDirty] = React.useState(false);
   const [adding, setAdding] = React.useState(false);
+  const [defaultRate, setDefaultRate] = React.useState('');
+  const [minimumRate, setMinimumRate] = React.useState('');
+  const [maximumRate, setMaximumRate] = React.useState('');
+  const [allowTutorSubmission, setAllowTutorSubmission] = React.useState(false);
+  const [requireStaffApproval, setRequireStaffApproval] = React.useState(true);
+  const [effectiveFrom, setEffectiveFrom] = React.useState(() =>
+    new Date().toISOString().slice(0, 10),
+  );
+  const [changeReason, setChangeReason] = React.useState('');
 
   const loadSnapshot = React.useCallback(async () => {
     setIsLoading(true);
     try {
-      const response = await fetch(
-        `/api/admin/settings/subjects?orgId=${encodeURIComponent(orgId)}`,
-      );
+      const api = createApiClient(createSupabaseBrowserClient());
+      const [response, billingOverview] = await Promise.all([
+        fetch(`/api/admin/settings/subjects?orgId=${encodeURIComponent(orgId)}`),
+        api
+          .get<BillingSettingsOverviewVM>(`/billing/${orgId}/settings/overview`)
+          .catch(() => null),
+      ]);
       const payload = (await response.json()) as {
         success?: boolean;
         message?: string;
@@ -100,6 +121,7 @@ export function SubjectCatalogSettingsDashboard({
         throw new Error(payload.message ?? 'Failed to load subject catalog.');
       }
       setSnapshot(payload.data);
+      setBilling(billingOverview);
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : 'Failed to load subject catalog.',
@@ -204,6 +226,31 @@ export function SubjectCatalogSettingsDashboard({
         if (!response.ok || !payload.success) {
           throw new Error(payload.message ?? 'Failed to rename subject.');
         }
+        if (billing) {
+          const api = createApiClient(createSupabaseBrowserClient());
+          const currency = billing.currency ?? 'USD';
+          const toMinor = (value: string) => Math.round(Number(value) * 100);
+          await Promise.all([
+            api.post(`/billing/${orgId}/pricing/defaults`, {
+              subjectId,
+              kind: 'subject_rate',
+              currency,
+              amount: toMinor(defaultRate),
+              effectiveFrom,
+              reason: changeReason,
+            }),
+            api.post(`/billing/${orgId}/pricing/rate-bounds`, {
+              subjectId,
+              currency,
+              minimum: toMinor(minimumRate),
+              maximum: toMinor(maximumRate),
+              allowTutorSubmission,
+              requireStaffApproval,
+              effectiveFrom,
+              reason: changeReason,
+            }),
+          ]);
+        }
         setEditingSubjectId(null);
         setEditingSubjectValue('');
         setEditingSubjectKeyValue('');
@@ -216,8 +263,50 @@ export function SubjectCatalogSettingsDashboard({
         setIsSaving(false);
       }
     },
-    [editingSubjectKeyValue, editingSubjectValue, loadSnapshot, orgId],
+    [
+      allowTutorSubmission,
+      billing,
+      changeReason,
+      defaultRate,
+      editingSubjectKeyValue,
+      editingSubjectValue,
+      effectiveFrom,
+      loadSnapshot,
+      maximumRate,
+      minimumRate,
+      orgId,
+      requireStaffApproval,
+    ],
   );
+
+  const currentCommercial = React.useCallback(
+    (subjectId: string) => {
+      const rate = billing?.pricingDefaults.find(
+        (row) =>
+          row.current && row.kind === 'subject_rate' && row.subjectId === subjectId,
+      );
+      const bounds =
+        billing?.rateBounds.find((row) => row.current && row.subjectId === subjectId) ??
+        billing?.rateBounds.find((row) => row.current && !row.subjectId);
+      return { rate, bounds };
+    },
+    [billing],
+  );
+
+  const beginEdit = (item: OrgSubjectCatalogSnapshotVM['items'][number]) => {
+    const commercial = currentCommercial(item.id);
+    setEditingSubjectId(item.id);
+    setEditingSubjectValue(item.subject);
+    setEditingSubjectKeyValue(item.subjectKey);
+    setIsEditingKeyDirty(false);
+    setDefaultRate(commercial.rate ? (commercial.rate.amount / 100).toFixed(2) : '');
+    setMinimumRate(commercial.bounds ? (commercial.bounds.minimum / 100).toFixed(2) : '');
+    setMaximumRate(commercial.bounds ? (commercial.bounds.maximum / 100).toFixed(2) : '');
+    setAllowTutorSubmission(commercial.bounds?.allowTutorSubmission ?? false);
+    setRequireStaffApproval(commercial.bounds?.requireStaffApproval ?? true);
+    setEffectiveFrom(new Date().toISOString().slice(0, 10));
+    setChangeReason('');
+  };
 
   const closeEdit = () => {
     setEditingSubjectId(null);
@@ -226,6 +315,14 @@ export function SubjectCatalogSettingsDashboard({
     setIsEditingKeyDirty(false);
   };
   const editingItem = snapshot.items.find((item) => item.id === editingSubjectId);
+  const commercialFieldsInvalid = billing
+    ? !defaultRate ||
+      !minimumRate ||
+      !maximumRate ||
+      Number(minimumRate) > Number(maximumRate) ||
+      !effectiveFrom ||
+      !changeReason.trim()
+    : false;
 
   if (isLoading && snapshot.items.length === 0) {
     return (
@@ -279,6 +376,8 @@ export function SubjectCatalogSettingsDashboard({
                   Subject
                 </TableHead>
                 <TableHead className={ADMIN_TABLE_HEAD_CLASS}>Used in</TableHead>
+                <TableHead className={ADMIN_TABLE_HEAD_CLASS}>Default rate</TableHead>
+                <TableHead className={ADMIN_TABLE_HEAD_CLASS}>Tutor range</TableHead>
                 <TableHead className={ADMIN_TABLE_HEAD_CLASS}>Status</TableHead>
                 <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pr-6 text-right')}>
                   <span className="sr-only">Actions</span>
@@ -298,6 +397,26 @@ export function SubjectCatalogSettingsDashboard({
                     {formatUsageLabel(item)}
                   </TableCell>
                   <TableCell>
+                    {currentCommercial(item.id).rate ? (
+                      <span className="font-medium tabular-nums">
+                        {billing?.currency ?? 'USD'}{' '}
+                        {(currentCommercial(item.id).rate!.amount / 100).toFixed(2)}
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground">Not set</span>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    {currentCommercial(item.id).bounds ? (
+                      <span className="tabular-nums">
+                        {(currentCommercial(item.id).bounds!.minimum / 100).toFixed(2)}–
+                        {(currentCommercial(item.id).bounds!.maximum / 100).toFixed(2)}
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground">Not set</span>
+                    )}
+                  </TableCell>
+                  <TableCell>
                     <Badge variant={item.isActive ? 'secondary' : 'outline'}>
                       {item.isActive ? 'Active' : 'Hidden'}
                     </Badge>
@@ -307,12 +426,7 @@ export function SubjectCatalogSettingsDashboard({
                       name={item.subject}
                       editTitle="Edit subject"
                       disabled={isSaving}
-                      onEdit={() => {
-                        setEditingSubjectId(item.id);
-                        setEditingSubjectValue(item.subject);
-                        setEditingSubjectKeyValue(item.subjectKey);
-                        setIsEditingKeyDirty(false);
-                      }}
+                      onEdit={() => beginEdit(item)}
                     >
                       <DropdownMenuItem
                         onSelect={() => void toggleSubject(item.id, !item.isActive)}
@@ -382,7 +496,7 @@ export function SubjectCatalogSettingsDashboard({
 
       {editingItem && (
         <Dialog open onOpenChange={(open) => !open && !isSaving && closeEdit()}>
-          <DialogContent className="sm:max-w-md">
+          <DialogContent className="sm:max-w-2xl">
             <form
               className="space-y-4"
               aria-label={`Edit ${editingItem.subject}`}
@@ -429,6 +543,95 @@ export function SubjectCatalogSettingsDashboard({
                   disabled={isSaving}
                 />
               </AdminField>
+              {billing ? (
+                <fieldset className="grid gap-4 rounded-lg border border-border/60 p-4 sm:grid-cols-2">
+                  <legend className="px-1 text-sm font-semibold">Tutor pricing</legend>
+                  <AdminField
+                    id="edit-default-rate"
+                    label={`Default tutor rate (${billing.currency ?? 'USD'})`}
+                    required
+                  >
+                    <Input
+                      id="edit-default-rate"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={defaultRate}
+                      onChange={(event) => setDefaultRate(event.target.value)}
+                      required
+                    />
+                  </AdminField>
+                  <AdminField id="edit-effective-from" label="Effective from" required>
+                    <Input
+                      id="edit-effective-from"
+                      type="date"
+                      value={effectiveFrom}
+                      onChange={(event) => setEffectiveFrom(event.target.value)}
+                      required
+                    />
+                  </AdminField>
+                  <AdminField id="edit-minimum-rate" label="Minimum tutor rate" required>
+                    <Input
+                      id="edit-minimum-rate"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={minimumRate}
+                      onChange={(event) => setMinimumRate(event.target.value)}
+                      required
+                    />
+                  </AdminField>
+                  <AdminField id="edit-maximum-rate" label="Maximum tutor rate" required>
+                    <Input
+                      id="edit-maximum-rate"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={maximumRate}
+                      onChange={(event) => setMaximumRate(event.target.value)}
+                      required
+                    />
+                  </AdminField>
+                  <AdminToggleField
+                    id="edit-tutor-submission"
+                    label="Tutors can propose their own rate"
+                  >
+                    <Checkbox
+                      id="edit-tutor-submission"
+                      checked={allowTutorSubmission}
+                      onCheckedChange={(checked) =>
+                        setAllowTutorSubmission(checked === true)
+                      }
+                    />
+                  </AdminToggleField>
+                  <AdminToggleField
+                    id="edit-staff-approval"
+                    label="Staff approval required"
+                  >
+                    <Checkbox
+                      id="edit-staff-approval"
+                      checked={requireStaffApproval}
+                      onCheckedChange={(checked) =>
+                        setRequireStaffApproval(checked === true)
+                      }
+                    />
+                  </AdminToggleField>
+                  <AdminField
+                    id="edit-change-reason"
+                    label="Reason for pricing change"
+                    required
+                    className="sm:col-span-2"
+                  >
+                    <Input
+                      id="edit-change-reason"
+                      value={changeReason}
+                      onChange={(event) => setChangeReason(event.target.value)}
+                      required
+                      maxLength={500}
+                    />
+                  </AdminField>
+                </fieldset>
+              ) : null}
               <DialogFooter>
                 <Button
                   type="button"
@@ -442,7 +645,8 @@ export function SubjectCatalogSettingsDashboard({
                   pending={isSaving}
                   disabled={
                     !editingSubjectValue.trim() ||
-                    !normalizeSubjectKey(editingSubjectKeyValue)
+                    !normalizeSubjectKey(editingSubjectKeyValue) ||
+                    commercialFieldsInvalid
                   }
                 >
                   Save subject

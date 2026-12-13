@@ -1,6 +1,7 @@
 import {
   cancellationPolicyOf,
   classifyCancellation,
+  previewFamilySkip,
   conflictsOf,
   reservationToRestore,
   resolutionOfCorrection,
@@ -14,6 +15,21 @@ const policy = cancellationPolicyOf({
 });
 const at = (offsetMs: number) =>
   new Date(Date.parse('2027-01-09T15:00:00.000Z') + offsetMs);
+
+describe('previewFamilySkip', () => {
+  it('uses the snapshot at the exact cutoff and excludes lessons that started', () => {
+    const input = { lessonStartAt, policy, reservedMinor: 4500 };
+    expect(previewFamilySkip({ ...input, now: at(-1) })).toMatchObject({
+      billable: false,
+      estimatedCreditReturnMinor: 4500,
+    });
+    expect(previewFamilySkip({ ...input, now: at(0) })).toMatchObject({
+      billable: true,
+      estimatedCreditReturnMinor: 0,
+    });
+    expect(previewFamilySkip({ ...input, now: lessonStartAt })).toBeNull();
+  });
+});
 
 describe('classifyCancellation (TEST-004)', () => {
   it('is on time just before the cutoff and late at and after it', () => {

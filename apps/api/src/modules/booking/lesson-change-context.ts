@@ -40,6 +40,7 @@ export async function readClassroomContext(
   db: Db,
   orgId: string,
   enrollmentId: string,
+  familyId?: string,
 ): Promise<ClassroomContext> {
   const [row] = await db.$queryRaw<
     Array<
@@ -64,6 +65,7 @@ export async function readClassroomContext(
        and account.family_id = enrollment.billing_family_id
        and account.currency = hold.currency
      where enrollment.org_id = ${orgId}::uuid and enrollment.id = ${enrollmentId}::uuid
+       and (${familyId ?? null}::uuid is null or enrollment.billing_family_id = ${familyId ?? null}::uuid)
        and enrollment.classroom_id is not null
   `;
   if (!row) throw new NotFoundException('Classroom booking not found');

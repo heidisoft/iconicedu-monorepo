@@ -29,6 +29,21 @@ const pricing: TutorPricingWithBoundsVM = {
       currentRate: { amountMinor: 4500, effectiveFrom: '2026-06-01' },
       upcomingRate: null,
       pendingRate: null,
+      rateBounds: {
+        effectiveFrom: '2026-01-01',
+        minimumMinor: 3000,
+        maximumMinor: 6000,
+        allowTutorSubmission: false,
+        requireStaffApproval: true,
+      },
+      bookingTerms: {
+        paymentOption: 'lesson_credit',
+        trialEnabled: true,
+        trialPriceMinor: 0,
+        introductoryOffer: 'none',
+        effectiveFrom: '2026-01-01',
+        inherited: true,
+      },
     },
   ],
   classrooms: [
@@ -51,6 +66,7 @@ function fakeApi(): TutorRatesAdminApi & Record<string, ReturnType<typeof vi.fn>
   return {
     rates: vi.fn().mockResolvedValue(pricing),
     setSubjectRate: vi.fn().mockResolvedValue({ id: 'r-1' }),
+    setBookingTerms: vi.fn().mockResolvedValue({ id: 't-1' }),
     setClassroomRate: vi.fn().mockResolvedValue({ id: 'c-1' }),
   };
 }
@@ -60,9 +76,12 @@ describe('TutorRatesAdminPanel', () => {
     const api = fakeApi();
     render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
 
-    const subject = (
-      await screen.findByText('Math', { selector: 'p.font-medium' })
-    ).closest('li') as HTMLElement;
+    const subjectsSection = (await screen.findByText('Subjects')).closest(
+      'div.space-y-3',
+    ) as HTMLElement;
+    const subject = within(subjectsSection)
+      .getByText('Math', { selector: 'p.font-medium' })
+      .closest('li') as HTMLElement;
     expect(within(subject).getByText('$45.00')).toBeInTheDocument();
     expect(within(subject).getByText("Tutor's rate")).toBeInTheDocument();
     expect(api.rates).toHaveBeenCalledWith('tutor-a', expect.any(String));
@@ -78,9 +97,12 @@ describe('TutorRatesAdminPanel', () => {
   it('sets a subject rate within bounds with a reason, even when tutors cannot submit', async () => {
     const api = fakeApi();
     render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
-    const subject = (
-      await screen.findByText('Math', { selector: 'p.font-medium' })
-    ).closest('li') as HTMLElement;
+    const subjectsSection = (await screen.findByText('Subjects')).closest(
+      'div.space-y-3',
+    ) as HTMLElement;
+    const subject = within(subjectsSection)
+      .getByText('Math', { selector: 'p.font-medium' })
+      .closest('li') as HTMLElement;
 
     await userEvent.click(within(subject).getByRole('button', { name: 'Change rate' }));
     await userEvent.type(within(subject).getByLabelText('New rate (USD)'), '70');
@@ -134,6 +156,46 @@ describe('TutorRatesAdminPanel', () => {
     );
   });
 
+  it('publishes tutor-specific payment, trial, and introductory terms', async () => {
+    const api = fakeApi();
+    render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
+    const bookingSection = (await screen.findByText('Booking terms')).closest(
+      'div.space-y-3',
+    ) as HTMLElement;
+    expect(
+      within(bookingSection).getByText(
+        'Prepaid credit · Free trial · No introductory offer · effective 2026-01-01',
+      ),
+    ).toBeVisible();
+    expect(
+      within(bookingSection).queryByLabelText('Family payment'),
+    ).not.toBeInTheDocument();
+    await userEvent.click(
+      within(bookingSection).getByRole('button', { name: 'Change terms' }),
+    );
+    const form = within(bookingSection)
+      .getByLabelText('Family payment')
+      .closest('form') as HTMLElement;
+    await userEvent.selectOptions(
+      within(form).getByLabelText('Introductory offer'),
+      'first_recurring_lesson_free',
+    );
+    await userEvent.type(within(form).getByLabelText('Reason'), 'Tutor agreement');
+    await userEvent.click(within(form).getByRole('button', { name: 'Save terms' }));
+    await waitFor(() =>
+      expect(api.setBookingTerms).toHaveBeenCalledWith(
+        'tutor-a',
+        expect.objectContaining({
+          subjectId: 'math',
+          paymentOption: 'lesson_credit',
+          trialEnabled: true,
+          introductoryOffer: 'first_recurring_lesson_free',
+          reason: 'Tutor agreement',
+        }),
+      ),
+    );
+  });
+
   it('shows rates without change controls when the role can only view them', async () => {
     const api = fakeApi();
     render(
@@ -144,7 +206,7 @@ describe('TutorRatesAdminPanel', () => {
         canEdit={false}
       />,
     );
-    await screen.findByText('Math', { selector: 'p.font-medium' });
+    await screen.findByText('Subjects');
     expect(
       screen.getByText(/Your role can see these rates but not change them\./),
     ).toBeInTheDocument();

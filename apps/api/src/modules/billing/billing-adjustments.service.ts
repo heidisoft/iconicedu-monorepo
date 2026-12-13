@@ -401,6 +401,9 @@ export class BillingAdjustmentsService {
           trialEnabled: row.trialEnabled,
           trialPriceMinor:
             row.trialPriceMinor === null ? null : Number(row.trialPriceMinor),
+          introductoryOffer: row.introductoryOffer as
+            | 'none'
+            | 'first_recurring_lesson_free',
         })),
         (row) => row.subjectId ?? '',
         today,
@@ -426,13 +429,14 @@ export class BillingAdjustmentsService {
         bounds.map((row) => ({
           id: row.id,
           effectiveFrom: isoDate(row.effectiveFrom),
+          subjectId: row.subjectId,
           currency: row.currency,
           minimum: row.minimum,
           maximum: row.maximum,
           allowTutorSubmission: row.allowTutorSubmission,
           requireStaffApproval: row.requireStaffApproval,
         })),
-        (row) => row.currency,
+        (row) => `${row.currency}|${row.subjectId ?? ''}`,
         today,
       ),
       discounts: currentAndScheduled(

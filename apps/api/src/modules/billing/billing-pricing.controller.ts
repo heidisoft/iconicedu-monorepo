@@ -28,6 +28,7 @@ import {
   BillingPricingService,
   type ClassroomPriceOverride,
   type PricingDefaultSubmission,
+  type TutorBookingTermsSubmission,
 } from './billing-pricing.service';
 
 class ApproveTutorRateDto {
@@ -53,6 +54,9 @@ class PricingAmountDto extends EffectivePricingDto {
 }
 
 class PublishRateBoundsDto extends EffectivePricingDto {
+  @IsUUID()
+  subjectId!: string;
+
   @ValidateIf((_, value) => value !== undefined)
   @IsBoolean()
   allowTutorSubmission?: boolean;
@@ -79,6 +83,32 @@ class SubmitOwnTutorRateDto extends PricingAmountDto {
 class SubmitTutorRateDto extends SubmitOwnTutorRateDto {
   @IsUUID()
   tutorProfileId!: string;
+}
+
+class PublishTutorBookingTermsDto
+  extends ApproveTutorRateDto
+  implements TutorBookingTermsSubmission
+{
+  @IsUUID()
+  subjectId!: string;
+
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  effectiveFrom!: string;
+
+  @IsIn(['lesson_credit', 'pay_after'])
+  paymentOption!: 'lesson_credit' | 'pay_after';
+
+  @IsBoolean()
+  trialEnabled!: boolean;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  @Min(0)
+  @Max(10_000_000)
+  trialPriceMinor?: number;
+
+  @IsIn(['none', 'first_recurring_lesson_free'])
+  introductoryOffer!: 'none' | 'first_recurring_lesson_free';
 }
 
 class TutorRatesQueryDto {
@@ -215,6 +245,22 @@ export class BillingPricingController {
       tutorProfileId,
       query.currency,
       query.asOf,
+    );
+  }
+
+  @Post('tutors/:tutorProfileId/booking-terms')
+  @Header('Cache-Control', 'no-store')
+  publishTutorBookingTerms(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('tutorProfileId', ParseUUIDPipe) tutorProfileId: string,
+    @Body() body: PublishTutorBookingTermsDto,
+  ) {
+    return this.pricing.publishTutorBookingTerms(
+      req.user.id,
+      orgId,
+      tutorProfileId,
+      body,
     );
   }
 

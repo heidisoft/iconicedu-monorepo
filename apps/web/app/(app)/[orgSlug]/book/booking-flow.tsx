@@ -14,7 +14,10 @@ import {
   Sunset,
   UserPlus,
 } from 'lucide-react';
-import { classRequestSubjectFields } from '@iconicedu/shared-types';
+import {
+  classRequestSubjectFields,
+  LESSON_CREDIT_SAFETY_COPY,
+} from '@iconicedu/shared-types';
 import type {
   BookingHoldVM,
   BookingOptionsVM,
@@ -70,6 +73,8 @@ type BookingFlowProps = {
   timezone?: string;
   /** How often to re-read a paid hold while payment is confirmed. */
   pollMs?: number;
+  showIntroductoryOffers?: boolean;
+  showCreditSafetyCopy?: boolean;
 };
 
 function errorMessage(error: unknown, fallback: string) {
@@ -102,6 +107,8 @@ export function BookingFlow({
   navigate = (url) => window.location.assign(url),
   timezone = Intl.DateTimeFormat().resolvedOptions().timeZone,
   pollMs = 3000,
+  showIntroductoryOffers = false,
+  showCreditSafetyCopy = false,
 }: BookingFlowProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -557,6 +564,8 @@ export function BookingFlow({
         homePath,
         fromSignup,
         acceptedTerms,
+        showIntroductoryOffers,
+        showCreditSafetyCopy,
         onAcceptTerms: setAcceptedTerms,
         onChangePurchase: (option: FirstCreditPurchaseOption) =>
           heldSlot && holdSlot(heldSlot, option),
@@ -676,12 +685,22 @@ export function BookingFlow({
       </Card>
     );
   const subject = options.subjects.find((row) => row.subjectId === subjectId);
+  const trialPrices = slots
+    .map((slot) => slot.trialPriceMinor)
+    .filter((price): price is number => price !== null);
+  const lowestTrialPrice = trialPrices.length ? Math.min(...trialPrices) : null;
   const trialPrice =
-    subject?.trialPriceMinor == null
+    lowestTrialPrice === null
       ? null
-      : subject.trialPriceMinor === 0
+      : lowestTrialPrice === 0
         ? 'free'
-        : formatMinor(subject.trialPriceMinor, options.currency ?? 'USD');
+        : `${new Set(trialPrices).size > 1 ? 'from ' : ''}${formatMinor(
+            lowestTrialPrice,
+            options.currency ?? 'USD',
+          )}`;
+  const displayedSlots = trial
+    ? slots.filter((slot) => slot.trialPriceMinor !== null)
+    : slots;
   const resetTimes = () => {
     setPreviousSlot(null);
     setSearch(null);
@@ -950,7 +969,7 @@ export function BookingFlow({
           >
             <div className="flex flex-col gap-4">
               <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
-                {trialPrice ? (
+                {trialPrice || trial ? (
                   <div className="flex items-center gap-2">
                     <Checkbox
                       id="trial-lesson"
@@ -961,7 +980,9 @@ export function BookingFlow({
                       }}
                     />
                     <Label htmlFor="trial-lesson" className="font-normal">
-                      Book a single trial lesson first ({trialPrice})
+                      {trialPrice
+                        ? `Book a single trial lesson first (${trialPrice})`
+                        : 'No tutors in these results currently offer a trial'}
                     </Label>
                   </div>
                 ) : null}
@@ -1054,7 +1075,7 @@ export function BookingFlow({
               {search ? (
                 <SlotResults
                   search={search}
-                  slots={slots}
+                  slots={displayedSlots}
                   timezone={timezone}
                   busy={busy}
                   tutorCodeUsed={Boolean(tutor)}
@@ -1807,6 +1828,8 @@ function HoldStep({
   homePath,
   fromSignup,
   acceptedTerms,
+  showIntroductoryOffers,
+  showCreditSafetyCopy,
   onAcceptTerms,
   onChangePurchase,
   onBack,
@@ -1823,6 +1846,8 @@ function HoldStep({
   homePath: string;
   fromSignup: boolean;
   acceptedTerms: boolean;
+  showIntroductoryOffers: boolean;
+  showCreditSafetyCopy: boolean;
   onAcceptTerms: (accepted: boolean) => void;
   onChangePurchase: (option: FirstCreditPurchaseOption) => void;
   onBack: () => void;
@@ -1909,10 +1934,35 @@ function HoldStep({
     <>
       <ReservationStatus expiresAt={hold.expiresAt} heldUntil={heldUntil} />
       <LessonList hold={hold} timezone={timezone} />
+      {showIntroductoryOffers && hold.introductoryOffer ? (
+        <div className="rounded-md border border-primary/25 bg-primary-subtle p-3 text-sm">
+          <p className="font-medium">Your first recurring lesson is free</p>
+          <p className="text-muted-foreground">
+            The academy covers {money(hold.introductoryOffer.discountMinor)}. Your
+            starting payment covers only the remaining prepaid lessons.
+          </p>
+        </div>
+      ) : null}
       <CurrencyEstimateNote currency={hold.currency} />
 
       {hold.paymentOption === 'lesson_credit' ? (
         <>
+          {showCreditSafetyCopy && hold.lessonCreditTerms ? (
+            <div className="rounded-md border bg-muted/40 p-3 text-sm">
+              <p className="font-medium">{LESSON_CREDIT_SAFETY_COPY.title}</p>
+              <ul className="mt-1 list-disc space-y-1 pl-5 text-muted-foreground">
+                <li>{LESSON_CREDIT_SAFETY_COPY.available}</li>
+                <li>{LESSON_CREDIT_SAFETY_COPY.neverExpires}</li>
+                <li>
+                  {LESSON_CREDIT_SAFETY_COPY.cancellation(
+                    hold.lessonCreditTerms.cancellationCutoffHours,
+                  )}
+                </li>
+                <li>{LESSON_CREDIT_SAFETY_COPY.refund}</li>
+                <li>{LESSON_CREDIT_SAFETY_COPY.promotion}</li>
+              </ul>
+            </div>
+          ) : null}
           <RadioGroup
             value={hold.selectedFirstPurchase ?? ''}
             onValueChange={(value) =>

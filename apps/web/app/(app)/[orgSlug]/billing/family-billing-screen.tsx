@@ -9,6 +9,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import {
   AUTOPAY_CONSENT_TEXT,
   LESSON_CREDIT_EXPLAINER,
+  LESSON_CREDIT_SAFETY_COPY,
   type FamilyBillingAccountVM,
   type FamilyBillingSummaryVM,
   type FamilyPaymentSelection,
@@ -40,6 +41,7 @@ import { ApiHttpError, createApiClient } from '@iconicedu/web/lib/api/http-clien
 import { CreditHistoryCard } from './credit-history-card';
 import { AddCreditCard, AutoReloadCard } from './family-credit-cards';
 import { FamilyStatementCard } from './family-statement-card';
+import { FamilyLessonSkip } from './family-lesson-skip';
 import {
   DOCUMENT_KIND_LABELS,
   PAYMENT_ORIGIN_LABELS,
@@ -61,6 +63,7 @@ type FamilyBillingScreenProps = {
   api?: FamilyBillingApi;
   /** Leaves the app for Stripe. Replaceable in tests. */
   navigate?: (url: string) => void;
+  showCreditSafetyCopy?: boolean;
 };
 
 type LoadState =
@@ -98,6 +101,7 @@ function formatDate(date: string) {
  */
 export function FamilyBillingScreen({
   orgId,
+  showCreditSafetyCopy = false,
   orgSlug,
   api: injectedApi,
   navigate = (url) => window.location.assign(url),
@@ -256,10 +260,24 @@ export function FamilyBillingScreen({
         </Card>
       ) : null}
 
+      {families.some(
+        (family) => family.familyId === familyId && family.canManageBilling,
+      ) &&
+        summary.classrooms.map((classroom) => (
+          <FamilyLessonSkip
+            key={`${familyId}:${classroom.enrollmentId}`}
+            api={api}
+            familyId={familyId}
+            enrollmentId={classroom.enrollmentId}
+            title={classroom.classroomTitle ?? 'Classroom'}
+            refreshBilling={() => load(familyId)}
+          />
+        ))}
       {summary.accounts.map((account) => (
         <AccountSection
           key={account.currency}
           account={account}
+          showCreditSafetyCopy={showCreditSafetyCopy}
           summary={summary}
           refunds={refunds.filter((refund) => refund.currency === account.currency)}
           busy={busy}
@@ -358,6 +376,7 @@ export function FamilyBillingScreen({
 
 function AccountSection({
   account,
+  showCreditSafetyCopy,
   summary,
   refunds,
   busy,
@@ -372,6 +391,7 @@ function AccountSection({
   onRefund,
 }: {
   account: FamilyBillingAccountVM;
+  showCreditSafetyCopy: boolean;
   summary: FamilyBillingSummaryVM;
   refunds: FamilyRefundRequestVM[];
   busy: string | null;
@@ -401,6 +421,22 @@ function AccountSection({
   const classrooms = summary.classrooms.filter(
     (classroom) => classroom.currency === account.currency,
   );
+  const currentLessonPrices = classrooms
+    .filter(
+      (classroom) =>
+        classroom.status === 'active' && classroom.paymentOption === 'lesson_credit',
+    )
+    .map((classroom) => classroom.lessonPriceMinor ?? 0)
+    .filter((price) => price > 0);
+  const averageLessonMinor = currentLessonPrices.length
+    ? currentLessonPrices.reduce((total, price) => total + price, 0) /
+      currentLessonPrices.length
+    : 0;
+  const availableLessonEstimate = averageLessonMinor
+    ? Math.floor(
+        (account.availableCreditMinor + account.promoCreditMinor) / averageLessonMinor,
+      )
+    : null;
   const learners = [
     ...new Set(classrooms.map((classroom) => classroom.learnerName ?? '')),
   ];
@@ -439,6 +475,28 @@ function AccountSection({
               </p>
             ) : null}
           </CardHeader>
+          {showCreditSafetyCopy ? (
+            <CardContent className="space-y-1 text-xs text-muted-foreground">
+              {availableLessonEstimate !== null ? (
+                <p>
+                  About {availableLessonEstimate} lesson
+                  {availableLessonEstimate === 1 ? '' : 's'} at your current average
+                  scheduled rate. Actual lesson prices may differ.
+                </p>
+              ) : null}
+              <p>
+                Paid credit: {money(account.availableCreditMinor)} · refundable while
+                unused and available
+              </p>
+              {account.promoCreditMinor > 0 ? (
+                <p>
+                  Promotional credit: {money(account.promoCreditMinor)} · not refundable
+                </p>
+              ) : null}
+              <p>{LESSON_CREDIT_SAFETY_COPY.available}</p>
+              <p>{LESSON_CREDIT_SAFETY_COPY.neverExpires}</p>
+            </CardContent>
+          ) : null}
         </Card>
         <Card>
           <CardHeader>

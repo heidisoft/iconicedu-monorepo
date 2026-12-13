@@ -14,6 +14,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { ChevronLeft } from 'lucide-react-native';
 import {
   classRequestSubjectFields,
+  LESSON_CREDIT_SAFETY_COPY,
   optionsForCountry,
   type BookingHoldVM,
   type BookingOptionsVM,
@@ -46,6 +47,8 @@ import {
 import { makeBillingStyles } from '@/lib/billing/billing-screen-styles';
 import { useFamilyView } from '@/providers/family-view-provider';
 import { useTheme } from '@/providers/theme-provider';
+import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
+import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 
 const GRADE_OPTIONS = optionsForCountry('global');
 
@@ -60,6 +63,9 @@ function messageOf(error: unknown, fallback: string) {
  */
 export default function BookScreen() {
   const router = useRouter();
+  const showCreditSafetyCopy = useMobileFeatureFlag(
+    mobileFeatureFlagKeys.enableCreditSafetyCopy,
+  );
   // Explore Classes on Home sends a guardian here with the subject they chose.
   const { from, subject: requestedSubjectId } = useLocalSearchParams<{
     from?: string;
@@ -482,6 +488,22 @@ export default function BookScreen() {
               hold.paymentOption === 'lesson_credit' &&
               selectedPurchase && (
                 <>
+                  {showCreditSafetyCopy && hold.lessonCreditTerms && (
+                    <View style={s.card}>
+                      <Text style={s.title}>{LESSON_CREDIT_SAFETY_COPY.title}</Text>
+                      <Text style={s.muted}>{LESSON_CREDIT_SAFETY_COPY.available}</Text>
+                      <Text style={s.muted}>
+                        {LESSON_CREDIT_SAFETY_COPY.neverExpires}
+                      </Text>
+                      <Text style={s.muted}>
+                        {LESSON_CREDIT_SAFETY_COPY.cancellation(
+                          hold.lessonCreditTerms.cancellationCutoffHours,
+                        )}
+                      </Text>
+                      <Text style={s.muted}>{LESSON_CREDIT_SAFETY_COPY.refund}</Text>
+                      <Text style={s.muted}>{LESSON_CREDIT_SAFETY_COPY.promotion}</Text>
+                    </View>
+                  )}
                   <Text style={s.body}>
                     {coveredByCredit
                       ? `Nothing to pay today: ${formatMinor(selectedPurchase.availableCreditAppliedMinor, hold.currency)} of your credit covers ${selectedPurchase.lessonCount} lesson(s).`
