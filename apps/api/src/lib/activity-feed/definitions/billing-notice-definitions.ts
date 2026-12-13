@@ -57,6 +57,8 @@ export type BillingNoticeCopyInput = {
   tutorName: string | null;
   rateFor: string | null;
   declineReason: string | null;
+  /** Tutor cancellation terms, in words. */
+  cancellationTerms: string | null;
 };
 
 const due = (notice: BillingNoticeCopyInput) =>
@@ -309,6 +311,33 @@ export const BILLING_NOTICE_SPECS: Record<BillingNoticeVerbVM, BillingNoticeSpec
       `You asked for ${amountOr(n, 'a new rate')} per lesson. ${n.declineReason ? `Reason: ${n.declineReason} ` : ''}Your current rate stays the same, and you can ask again.`,
     action: 'View rates',
   },
+  'billing.cancellation_terms.submitted': {
+    mandatory: false,
+    tone: 'info',
+    importance: 'important',
+    headline: (n) => `${n.tutorName ?? 'A tutor'} asked for new cancellation terms`,
+    summary: (n) =>
+      `${n.cancellationTerms ? `${n.cancellationTerms} ` : ''}They don’t apply until they’re approved.`,
+    action: 'Review terms',
+  },
+  'billing.cancellation_terms.approved': {
+    mandatory: false,
+    tone: 'success',
+    importance: 'important',
+    headline: () => 'Your cancellation terms were approved',
+    summary: (n) =>
+      `${n.cancellationTerms ? `${n.cancellationTerms} ` : ''}They apply to new bookings. Classes already booked keep their terms.`,
+    action: 'View terms',
+  },
+  'billing.cancellation_terms.declined': {
+    mandatory: false,
+    tone: 'warning',
+    importance: 'important',
+    headline: () => 'Your cancellation terms weren’t approved',
+    summary: (n) =>
+      `${n.declineReason ? `Reason: ${n.declineReason} ` : ''}Your current terms stay the same, and you can ask again.`,
+    action: 'View terms',
+  },
   'billing.refund.sent': {
     mandatory: true,
     tone: 'success',
@@ -371,7 +400,15 @@ export function billingNoticeCopy(
     tutorName: asText(payload.tutorName),
     rateFor: asText(payload.rateFor),
     declineReason: asText(payload.declineReason),
+    cancellationTerms: cancellationTermsText(payload),
   };
+}
+
+function cancellationTermsText(payload: Record<string, unknown>) {
+  const allowance = payload.lateCancelAllowancePerMonth;
+  if (typeof allowance !== 'number') return null;
+  if (allowance === 0) return 'No late cancellations forgiven.';
+  return `${allowance} late ${allowance === 1 ? 'cancellation' : 'cancellations'} forgiven each month. Late moves ${payload.lateMovesCount ? 'count' : 'don’t count'} toward it.`;
 }
 
 /** Tutor rate notices: staff review the request; the tutor sees their rates. */
@@ -380,11 +417,18 @@ const TUTOR_RATE_PATHS: Record<string, string> = {
   approved: 'teaching?tab=rates',
   declined: 'teaching?tab=rates',
 };
+const CANCELLATION_TERMS_PATHS: Record<string, string> = {
+  submitted: 'admin/billing/tutor-rates',
+  approved: 'teaching?tab=cancellations',
+  declined: 'teaching?tab=cancellations',
+};
 
 function billingHref(payload: Record<string, unknown>) {
   const orgSlug = asText(payload.orgSlug);
-  const ratePath = TUTOR_RATE_PATHS[asText(payload.tutorRate) ?? ''];
-  if (ratePath) return `${orgSlug ? `/${orgSlug}` : '..'}/${ratePath}`;
+  const tutorPath =
+    TUTOR_RATE_PATHS[asText(payload.tutorRate) ?? ''] ??
+    CANCELLATION_TERMS_PATHS[asText(payload.cancellationTerms) ?? ''];
+  if (tutorPath) return `${orgSlug ? `/${orgSlug}` : '..'}/${tutorPath}`;
   // A staff-made booking opens in the booking flow, on its hold (TASK-033).
   const holdId = asText(payload.holdId);
   // A tutor's earnings statement opens the Earnings screen on its month (TASK-031).
@@ -404,9 +448,11 @@ function billingHref(payload: Record<string, unknown>) {
  */
 export function billingQuery(payload: Record<string, unknown>) {
   const params = new URLSearchParams();
-  // A tutor rate notice has no family or bill; mobile opens the tutor's rates.
+  // Tutor rate and terms notices have no family or bill; mobile opens Teaching.
   const tutorRate = asText(payload.tutorRate);
   if (tutorRate) params.set('tutorRate', tutorRate);
+  const cancellationTerms = asText(payload.cancellationTerms);
+  if (cancellationTerms) params.set('cancellationTerms', cancellationTerms);
   const familyId = asText(payload.familyId);
   if (familyId) params.set('family', familyId);
   const ids = Array.isArray(payload.documentIds)

@@ -13,6 +13,10 @@ import type {
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { requireBillingStaff } from './require-billing-staff';
 import { cancellationTermsValues } from './tutor-cancellation-terms';
+import {
+  notifyCancellationTermsDecided,
+  notifyCancellationTermsSubmitted,
+} from './tutor-cancellation-terms-notices';
 
 const REQUEST_SOURCE = 'billing-api';
 
@@ -63,6 +67,7 @@ export class TutorCancellationTermsService {
             afterValues: { tutorProfileId: tutor.profileId, ...values },
           },
         });
+        await notifyCancellationTermsSubmitted(tx, orgId, row, tutor.accountId);
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')
@@ -150,6 +155,7 @@ export class TutorCancellationTermsService {
           },
         },
       });
+      await notifyCancellationTermsDecided(tx, orgId, row, input.decision, reason);
       return { status: input.decision };
     });
   }

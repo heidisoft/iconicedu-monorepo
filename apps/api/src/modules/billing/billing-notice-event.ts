@@ -54,6 +54,9 @@ export interface BillingNoticeEventV1 {
   tutorName?: string | null;
   rateFor?: string | null;
   declineReason?: string | null;
+  /** Tutor cancellation terms (ADR-020): the terms asked for. */
+  lateCancelAllowancePerMonth?: number | null;
+  lateMovesCount?: boolean | null;
 }
 
 export type BillingNoticeInput = Omit<
@@ -254,6 +257,11 @@ export async function publishBillingNoticeActivity(
         tutorRate: event.verb.startsWith('billing.tutor_rate.')
           ? event.verb.slice('billing.tutor_rate.'.length)
           : null,
+        cancellationTerms: event.verb.startsWith('billing.cancellation_terms.')
+          ? event.verb.slice('billing.cancellation_terms.'.length)
+          : null,
+        lateCancelAllowancePerMonth: event.lateCancelAllowancePerMonth ?? null,
+        lateMovesCount: event.lateMovesCount ?? null,
         tutorName: event.tutorName ?? null,
         rateFor: event.rateFor ?? null,
         declineReason: event.declineReason ?? null,

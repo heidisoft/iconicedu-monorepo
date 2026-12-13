@@ -16,6 +16,7 @@ import {
   EmptyTitle,
 } from '@iconicedu/ui-web/ui/empty';
 import { ActivityBasic } from '@iconicedu/ui-web/components/notification/activity-basic';
+import { ActivityBasicWithActionButton } from '@iconicedu/ui-web/components/notification/activity-basic-with-action-button';
 import { ActivityBasicWithExpandedContent } from '@iconicedu/ui-web/components/notification/activity-basic-with-expanded-content';
 import type {
   ActivityFeedItemVM,
@@ -323,6 +324,17 @@ export function InboxContainer({
           onMarkRead={markAsRead}
           onAutoRead={autoMarkAsRead}
           showActionButton={Boolean(displayActivity.content.actionButton)}
+        />
+      );
+    }
+
+    // A billing notice asks for something: pay, review, see a decision.
+    if (displayActivity.verb.startsWith('billing.')) {
+      return (
+        <ActivityBasicWithActionButton
+          activity={displayActivity}
+          onMarkRead={markAsRead}
+          onAutoRead={autoMarkAsRead}
         />
       );
     }
