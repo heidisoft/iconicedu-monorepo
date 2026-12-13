@@ -76,6 +76,7 @@ function tutorsIn(facts: EarningFacts) {
       ]),
       ...facts.locks.map((row) => row.tutorProfileId),
       ...facts.occurrences.map((row) => row.tutorProfileId),
+      ...facts.lateCancels.map((row) => row.tutorProfileId),
     ]),
   ];
 }
@@ -313,9 +314,42 @@ export class TutorEarningsService {
        where charge.outcome = 'billable'
        order by charge.occurrence_key
     `;
+    // #370: shares paid for forgiven late cancellations, in the month they were earned.
+    const lateCancels = await this.prisma.$queryRaw<
+      Array<Omit<(typeof rows)[number], 'chargeId'> & { costMinor: bigint }>
+    >`
+      select change.tutor_share_currency as currency, change.tutor_share_minor as "costMinor",
+             change.tutor_share_profile_id as "tutorId",
+             (select coalesce(nullif(p.display_name, ''), p.first_name) from public.profiles p
+               where p.id = change.tutor_share_profile_id) as "tutorName",
+             enrollment.subject_id as "subjectId",
+             (select subject.subject from public.org_subject_catalog subject
+               where subject.org_id = enrollment.org_id and subject.id = enrollment.subject_id)
+               as "subjectName",
+             enrollment.classroom_id as "classroomId",
+             (select room.title from public.learning_spaces room
+               where room.id = enrollment.classroom_id) as "classroomTitle"
+        from public.tutoring_lesson_changes change
+        join public.tutoring_enrollments enrollment
+          on enrollment.org_id = change.org_id and enrollment.id = change.enrollment_id
+       where change.org_id = ${orgId}::uuid and change.tutor_share_minor > 0
+         and change.tutor_share_on >= ${monthStartDate(month)}::date
+         and change.tutor_share_on < ${monthStartDate(month, 1)}::date
+    `;
     const groups = new Map<string, MarginReportRowVM>();
     const lossLessons: MarginReportVM['lossLessons'] = [];
-    for (const row of rows) {
+    const groupFor = (
+      row: Pick<
+        (typeof rows)[number],
+        | 'currency'
+        | 'tutorId'
+        | 'tutorName'
+        | 'subjectId'
+        | 'subjectName'
+        | 'classroomId'
+        | 'classroomTitle'
+      >,
+    ) => {
       const [groupId, groupName] =
         groupBy === 'tutor'
           ? [row.tutorId, row.tutorName]
@@ -323,7 +357,7 @@ export class TutorEarningsService {
             ? [row.subjectId, row.subjectName]
             : [row.classroomId, row.classroomTitle];
       const key = `${groupId}|${row.currency}`;
-      const group = groups.get(key) ?? {
+      const group: MarginReportRowVM = groups.get(key) ?? {
         groupId,
         groupName,
         currency: row.currency,
@@ -332,9 +366,15 @@ export class TutorEarningsService {
         tutorPayMinor: 0,
         marginMinor: 0,
         discountMinor: 0,
+        lateCancelCostMinor: 0,
         netMarginMinor: 0,
         lossLessonCount: 0,
       };
+      groups.set(key, group);
+      return group;
+    };
+    for (const row of rows) {
+      const group = groupFor(row);
       const margin = Number(row.marginMinor);
       const discount = Number(row.discountMinor);
       group.lessonCount += 1;
@@ -354,7 +394,11 @@ export class TutorEarningsService {
           discountMinor: discount,
         });
       }
-      groups.set(key, group);
+    }
+    for (const row of lateCancels) {
+      const group = groupFor(row);
+      group.lateCancelCostMinor += Number(row.costMinor);
+      group.netMarginMinor -= Number(row.costMinor);
     }
     return {
       month,

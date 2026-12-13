@@ -11,6 +11,7 @@ import {
   type StaffResolution,
 } from './lesson-billing-outcome';
 import {
+  lessTutorShare,
   priceLessonCharge,
   type LessonChargePrice,
   type LessonPriceSnapshot,
@@ -366,7 +367,8 @@ export async function readLessonEvaluation(
     now,
     completions,
     shortLessonPolicy: policy.shortLessonPolicy ?? 'cover_up',
-    lateCancellationBillable: policy.lateCancellationBillable ?? false,
+    lateCancellationBillable:
+      (policy.lateCancellationBillable ?? false) && !cancelled?.covered,
     noShowBillable: policy.noShowBillable ?? false,
     staffResolution,
     cancellation: cancelled?.cancellation,
@@ -409,6 +411,14 @@ export async function readLessonEvaluation(
     const snapshot = priced.snapshot;
     pricing = priced.pricing;
     price = priceLessonCharge(snapshot, outcome.chargeMinutes);
+    // #370: the tutor already earned part of this lesson when it was cancelled late.
+    const shareMinor = lessonChanges
+      .filter((change) => change.tutorShareProfileId === terms.tutorProfileId)
+      .reduce((total, change) => total + (change.tutorShareMinor ?? 0), 0);
+    if (shareMinor > 0) {
+      price = lessTutorShare(price, shareMinor);
+      pricing = { ...pricing, lateCancelShareMinor: shareMinor };
+    }
   }
 
   return {

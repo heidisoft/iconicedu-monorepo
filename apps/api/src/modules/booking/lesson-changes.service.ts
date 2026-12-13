@@ -12,6 +12,7 @@ import type {
   ConfirmFamilyReschedulePayload,
   ConfirmFamilySkipPayload,
   CorrectAttendancePayload,
+  FamilyMakeUpVM,
   FamilySkipPreviewVM,
   FamilyUpcomingLessonVM,
   LessonChangeResultVM,
@@ -19,15 +20,22 @@ import type {
 } from '@iconicedu/shared-types';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import {
+  type LedgerActor,
   postLedgerOperation,
   readBalances,
   readLessonReservation,
 } from '@iconicedu/api/modules/billing/credit-ledger.repository';
 import { recordLessonEvaluationFailure } from '@iconicedu/api/modules/billing/lesson-charge.repository';
-import { lessonChargeKey } from '@iconicedu/api/modules/billing/lesson-charge-plan';
+import {
+  lateCancelShare,
+  lessonChargeKey,
+} from '@iconicedu/api/modules/billing/lesson-charge-plan';
+import { readLessonTutorPay } from '@iconicedu/api/modules/billing/late-cancel-share';
+import { addCalendarDays } from '@iconicedu/api/modules/billing/classroom-rate-change';
 import {
   listScheduledOccurrences,
   type OccurrenceLister,
+  type ScheduledOccurrence,
 } from '@iconicedu/api/modules/billing/lesson-charge.reader';
 import { LessonChargesService } from '@iconicedu/api/modules/billing/lesson-charges.service';
 import {
@@ -53,7 +61,6 @@ import {
 import {
   cancellationPolicyOf,
   classifyCancellation,
-  previewFamilySkip,
   reservationToRestore,
   resolutionOfCorrection,
 } from './lesson-change-policy';
@@ -148,7 +155,7 @@ export class LessonChangesService {
       familyId,
     );
     if (context.kind !== 'recurring' || context.status !== 'active') return [];
-    const original = await findClassroomOccurrence(context, key, this.listOccurrences);
+    const original = await this.familyLesson(this.prisma, context, key);
     if (!original) throw new NotFoundException('Scheduled lesson not found');
     const moved = await this.prisma.tutoringLessonChange.findFirst({
       where: { orgId, enrollmentId, occurrenceKey: key, kind: 'makeup' },
@@ -158,10 +165,175 @@ export class LessonChangesService {
     return this.familyRescheduleOptions(this.prisma, context, original);
   }
 
+  /** Forgiven late cancellations the family can still rebook (#370). */
+  async listFamilyMakeUps(
+    authUserId: string,
+    orgId: string,
+    familyId: string,
+    enrollmentId: string,
+  ): Promise<FamilyMakeUpVM[]> {
+    await this.requireFamilySelfService(authUserId, orgId);
+    await requireGuardianForFamily(this.prisma, { authUserId, orgId, familyId });
+    const context = await readClassroomContext(
+      this.prisma,
+      orgId,
+      enrollmentId,
+      familyId,
+    );
+    if (context.kind !== 'recurring' || context.status !== 'active') return [];
+    const today = localDateOf(this.now(), context.timezone);
+    const changes = await this.prisma.tutoringLessonChange.findMany({
+      where: { orgId, enrollmentId },
+      orderBy: { createdAt: 'desc' },
+    });
+    const madeUp = new Set(
+      changes
+        .filter((row) => row.kind === 'makeup')
+        .map((row) => row.occurrenceKey.getTime()),
+    );
+    return changes
+      .flatMap((row) => {
+        const makeUpBy = row.makeUpBy?.toISOString().slice(0, 10);
+        if (!makeUpBy || makeUpBy < today || madeUp.has(row.occurrenceKey.getTime()))
+          return [];
+        return [
+          {
+            occurrenceKey: row.occurrenceKey.toISOString(),
+            startAt: row.scheduledStartAt.toISOString(),
+            endAt: row.scheduledEndAt.toISOString(),
+            makeUpBy,
+          },
+        ];
+      })
+      .sort((left, right) => left.startAt.localeCompare(right.startAt));
+  }
+
+  /**
+   * The lesson a family may move: one on the calendar, or one they cancelled
+   * late under the allowance, until its make-up date passes (#370).
+   */
+  private async familyLesson(
+    db: Pick<Tx, 'tutoringLessonChange'>,
+    context: ClassroomContext,
+    occurrenceKey: Date,
+  ): Promise<(ScheduledOccurrence & { makeUpBy?: string }) | null> {
+    const scheduled = await findClassroomOccurrence(
+      context,
+      occurrenceKey,
+      this.listOccurrences,
+    );
+    if (scheduled) return scheduled;
+    const latest = await db.tutoringLessonChange.findFirst({
+      where: { orgId: context.orgId, enrollmentId: context.enrollmentId, occurrenceKey },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (!latest?.makeUpBy) return null;
+    return {
+      scheduleId: latest.scheduleId,
+      occurrenceKey,
+      startAt: latest.scheduledStartAt,
+      endAt: latest.scheduledEndAt,
+      makeUpBy: latest.makeUpBy.toISOString().slice(0, 10),
+    };
+  }
+
+  /**
+   * How a family cancellation is judged, with the month's late-cancel
+   * allowance (#370). With `lock` the class is locked first, so two lessons
+   * cancelled at the same moment cannot both take the last one.
+   */
+  private async judgeFamilyCancellation(
+    db: Tx | PrismaService,
+    context: ClassroomContext,
+    lesson: { occurrenceKey: Date; startAt: Date },
+    now: Date,
+    lock: boolean,
+  ) {
+    const policy = cancellationPolicyOf(context.policySnapshot);
+    const judge = (allowanceUsed?: number) =>
+      classifyCancellation({
+        cancelledBy: 'family',
+        lessonStartAt: lesson.startAt,
+        now,
+        policy,
+        allowanceUsed: allowanceUsed ?? policy.lateCancelAllowancePerMonth,
+      });
+    const plain = judge();
+    if (plain.cancellation !== 'family_late' || !policy.lateCancelAllowancePerMonth)
+      return { policy, decision: plain, allowance: null };
+    const { orgId, enrollmentId } = context;
+    if (lock)
+      await db.$queryRaw`
+        select id from public.tutoring_enrollments
+         where org_id = ${orgId}::uuid and id = ${enrollmentId}::uuid for no key update
+      `;
+    const lessonDate = localDateOf(lesson.startAt, context.timezone);
+    const month = new Date(`${lessonDate.slice(0, 7)}-01T00:00:00.000Z`);
+    const used = await db.tutoringLessonChange.count({
+      where: { orgId, enrollmentId, allowanceMonth: month },
+    });
+    const decision = judge(used);
+    if (!decision.covered) return { policy, decision, allowance: null };
+    // A lesson is made up once: cancelling the make-up itself earns no other.
+    const madeUp = await db.tutoringLessonChange.findFirst({
+      where: {
+        orgId,
+        enrollmentId,
+        occurrenceKey: lesson.occurrenceKey,
+        kind: 'makeup',
+      },
+      select: { id: true },
+    });
+    return {
+      policy,
+      decision,
+      allowance: {
+        month,
+        number: used + 1,
+        lessonDate,
+        makeUpBy: madeUp
+          ? null
+          : addCalendarDays(lessonDate, policy.lateCancelMakeUpDays),
+      },
+    };
+  }
+
+  /** The allowance fields of a forgiven cancellation, with the tutor's share. */
+  private async allowanceRecord(
+    tx: Tx,
+    context: ClassroomContext,
+    lesson: { occurrenceKey: Date; startAt: Date; endAt: Date },
+    now: Date,
+    judged: Awaited<ReturnType<LessonChangesService['judgeFamilyCancellation']>>,
+  ) {
+    const { allowance, policy } = judged;
+    if (!allowance) return {};
+    const pay = await readLessonTutorPay(tx, {
+      orgId: context.orgId,
+      enrollmentId: context.enrollmentId,
+      lesson,
+      billingDate: allowance.lessonDate,
+      now,
+    });
+    return {
+      allowanceMonth: allowance.month,
+      allowanceNumber: allowance.number,
+      makeUpBy: allowance.makeUpBy
+        ? new Date(`${allowance.makeUpBy}T00:00:00.000Z`)
+        : null,
+      tutorShareProfileId: pay.tutorProfileId,
+      tutorShareMinor: BigInt(
+        lateCancelShare(pay.tutorPayMinor, policy.lateCancelTutorShareBps),
+      ),
+      tutorShareCurrency: pay.currency,
+      tutorShareOn: new Date(`${localDateOf(now, context.timezone)}T00:00:00.000Z`),
+    };
+  }
+
   private async familyRescheduleOptions(
     db: Tx,
     context: ClassroomContext,
-    original: { startAt: Date; endAt: Date },
+    original: { startAt: Date; endAt: Date; makeUpBy?: string },
   ) {
     const { orgId } = context;
     const [tutor] = await db.$queryRaw<
@@ -190,6 +362,9 @@ export class LessonChangesService {
           : DEFAULT_NEW_CLASS_NOTICE_DAYS,
       timezone: tutor.timezone,
       availability,
+      ...(original.makeUpBy
+        ? { makeUp: { by: original.makeUpBy, timezone: context.timezone } }
+        : {}),
     });
     const conflicts = new Set(
       await findOccupancyConflicts(db, {
@@ -249,7 +424,7 @@ export class LessonChangesService {
         select: { id: true },
       });
       if (moved) throw new ConflictException('This lesson already has a make-up');
-      const original = await findClassroomOccurrence(context, key, this.listOccurrences);
+      const original = await this.familyLesson(tx, context, key);
       if (!original) throw new NotFoundException('Scheduled lesson not found');
       const options = await this.familyRescheduleOptions(tx, context, original);
       const replacement = options.find(
@@ -273,6 +448,25 @@ export class LessonChangesService {
         do update set patch = excluded.patch, suppress_notifications = false
       `;
       if (updated !== 1) throw new ConflictException('The recurring schedule changed');
+      let reservedAgainMinor = 0;
+      if (original.makeUpBy) {
+        // The lesson was off the calendar: put it back at its new time, on the same credit.
+        await tx.$executeRaw`
+          delete from public.class_schedule_recurrence_exceptions exception
+          using public.class_schedule_recurrence recurrence
+          where exception.recurrence_id = recurrence.id
+            and exception.org_id = ${orgId}::uuid
+            and recurrence.org_id = exception.org_id
+            and recurrence.schedule_id = ${original.scheduleId}::uuid
+            and exception.occurrence_key = ${key}
+        `;
+        reservedAgainMinor = await this.restoreReservation(tx, context, {
+          occurrenceKey: key,
+          billingDate: localDateOf(requestedStart, context.timezone),
+          actor: { kind: 'guardian', id: actor },
+          operationKey: input.operationKey,
+        });
+      }
       const row = await tx.tutoringLessonChange.create({
         data: {
           orgId,
@@ -285,6 +479,7 @@ export class LessonChangesService {
           scheduledEndAt: original.endAt,
           replacementStartAt: requestedStart,
           replacementEndAt: new Date(replacement.endAt),
+          reservedAgainMinor: BigInt(reservedAgainMinor),
           reason,
           actorAccountId: actor,
           operationKey: input.operationKey,
@@ -295,7 +490,7 @@ export class LessonChangesService {
         occurrenceKey: key.toISOString(),
         replacementStartAt: replacement.startAt,
         replacementEndAt: replacement.endAt,
-        reservedAgainMinor: 0,
+        reservedAgainMinor,
       });
       await this.markForBilling(tx, orgId, enrollmentId, original.scheduleId, key);
       return { row, context };
@@ -333,16 +528,26 @@ export class LessonChangesService {
           occurrenceKey: key,
         })
       : null;
-    const preview = previewFamilySkip({
-      lessonStartAt: lesson.startAt,
-      now: this.now(),
-      policy: cancellationPolicyOf(context.policySnapshot),
-      reservedMinor: reservation ? reservation.paidMinor + reservation.promoMinor : 0,
-    });
-    if (!preview) throw new ConflictException('This lesson has already started');
+    const now = this.now();
+    if (lesson.startAt.getTime() <= now.getTime())
+      throw new ConflictException('This lesson has already started');
+    const { decision, allowance } = await this.judgeFamilyCancellation(
+      this.prisma,
+      context,
+      lesson,
+      now,
+      false,
+    );
+    const reservedMinor = reservation
+      ? reservation.paidMinor + reservation.promoMinor
+      : 0;
     return {
-      ...preview,
-      cutoffAt: preview.cutoffAt.toISOString(),
+      cancellation: decision.cancellation,
+      billable: decision.billable,
+      coveredByAllowance: decision.covered,
+      makeUpBy: allowance?.makeUpBy ?? null,
+      estimatedCreditReturnMinor: decision.billable ? 0 : reservedMinor,
+      cutoffAt: decision.cutoffAt.toISOString(),
       currency: context.currency,
     };
   }
@@ -384,14 +589,10 @@ export class LessonChangesService {
       const lesson = await findClassroomOccurrence(context, key, this.listOccurrences);
       if (!lesson) throw new NotFoundException('Scheduled lesson not found');
       const now = this.now();
-      const policy = cancellationPolicyOf(context.policySnapshot);
-      const decision = previewFamilySkip({
-        lessonStartAt: lesson.startAt,
-        now,
-        policy,
-        reservedMinor: 0,
-      });
-      if (!decision) throw new ConflictException('This lesson has already started');
+      if (lesson.startAt.getTime() <= now.getTime())
+        throw new ConflictException('This lesson has already started');
+      const judged = await this.judgeFamilyCancellation(tx, context, lesson, now, true);
+      const { policy, decision } = judged;
       if (decision.billable !== input.expectedBillable) {
         throw new ConflictException('The cancellation terms changed. Review them again.');
       }
@@ -437,6 +638,7 @@ export class LessonChangesService {
           reason,
           actorAccountId: actor,
           operationKey: input.operationKey,
+          ...(await this.allowanceRecord(tx, context, lesson, now, judged)),
         },
       });
       await this.audit(tx, orgId, actor, 'lesson_cancelled', row.id, reason, {
@@ -444,6 +646,7 @@ export class LessonChangesService {
         occurrenceKey: key.toISOString(),
         cancellation: decision.cancellation,
         billable: decision.billable,
+        ...allowanceAudit(row),
         cutoffAt: decision.cutoffAt.toISOString(),
       });
       await this.markForBilling(tx, orgId, enrollmentId, lesson.scheduleId, key);
@@ -515,17 +718,25 @@ export class LessonChangesService {
       throw new NotFoundException(
         'That lesson is not on the calendar or is already cancelled.',
       );
-    const policy = cancellationPolicyOf(context.policySnapshot);
     const now = this.now();
-    const decision = classifyCancellation({
-      cancelledBy: input.cancelledBy,
-      lessonStartAt: occurrence.startAt,
-      now,
-      policy,
-    });
     const change = await this.prisma.$transaction(
       async (tx) => {
         await lockLesson(tx, orgId, enrollmentId, occurrenceKey);
+        const policy = cancellationPolicyOf(context.policySnapshot);
+        const judged =
+          input.cancelledBy === 'family'
+            ? await this.judgeFamilyCancellation(tx, context, occurrence, now, true)
+            : {
+                policy,
+                decision: classifyCancellation({
+                  cancelledBy: 'tutor',
+                  lessonStartAt: occurrence.startAt,
+                  now,
+                  policy,
+                }),
+                allowance: null,
+              };
+        const { decision } = judged;
         const row = await tx.tutoringLessonChange.create({
           data: {
             orgId,
@@ -545,6 +756,7 @@ export class LessonChangesService {
             reason: input.reason.trim(),
             actorAccountId: staffId,
             operationKey: input.operationKey,
+            ...(await this.allowanceRecord(tx, context, occurrence, now, judged)),
           },
         });
         await this.audit(tx, orgId, staffId, 'lesson_cancelled', row.id, input.reason, {
@@ -552,6 +764,7 @@ export class LessonChangesService {
           occurrenceKey: occurrenceKey.toISOString(),
           cancellation: decision.cancellation,
           billable: decision.billable,
+          ...allowanceAudit(row),
           cutoffAt: decision.cutoffAt.toISOString(),
         });
         await this.markForBilling(
@@ -685,7 +898,7 @@ export class LessonChangesService {
         const reservedAgainMinor = await this.restoreReservation(tx, context, {
           occurrenceKey,
           billingDate: localDateOf(startAt, context.timezone),
-          staffId,
+          actor: { kind: 'staff', id: staffId },
           operationKey: input.operationKey,
         });
         const row = await tx.tutoringLessonChange.create({
@@ -794,7 +1007,7 @@ export class LessonChangesService {
     input: {
       occurrenceKey: Date;
       billingDate: string;
-      staffId: string;
+      actor: LedgerActor;
       operationKey: string;
     },
   ) {
@@ -846,7 +1059,7 @@ export class LessonChangesService {
           learnerProfileId: context.learnerProfileId,
           classroomId: context.classroomId,
         },
-        actor: { kind: 'staff', id: input.staffId },
+        actor: input.actor,
         reason: 'Make-up lesson scheduled; its credit is reserved again',
         requestSource: REQUEST_SOURCE,
       });
@@ -929,6 +1142,7 @@ export class LessonChangesService {
       policySnapshot: Prisma.JsonValue;
       replacementStartAt: Date | null;
       reservedAgainMinor: bigint;
+      allowanceMonth: Date | null;
     },
     context: ClassroomContext,
   ): Promise<LessonChangeResultVM> {
@@ -943,7 +1157,9 @@ export class LessonChangesService {
       billable:
         row.kind === 'makeup'
           ? null
-          : row.cancellation === 'family_late' && policy.lateCancellationBillable,
+          : row.cancellation === 'family_late' &&
+            policy.lateCancellationBillable &&
+            !row.allowanceMonth,
       cutoffAt: typeof snapshot.cutoffAt === 'string' ? snapshot.cutoffAt : null,
       replacementStartAt: row.replacementStartAt?.toISOString() ?? null,
       reservedAgainMinor: Number(row.reservedAgainMinor),
@@ -986,6 +1202,21 @@ export class LessonChangesService {
       },
     });
   }
+}
+
+/** What a forgiven late cancellation records for audit (#370). */
+function allowanceAudit(row: {
+  allowanceNumber: number | null;
+  makeUpBy: Date | null;
+  tutorShareMinor: bigint | null;
+}) {
+  return row.allowanceNumber
+    ? {
+        allowanceNumber: row.allowanceNumber,
+        makeUpBy: row.makeUpBy?.toISOString().slice(0, 10) ?? null,
+        tutorShareMinor: Number(row.tutorShareMinor ?? 0),
+      }
+    : {};
 }
 
 /** One change at a time per lesson. */

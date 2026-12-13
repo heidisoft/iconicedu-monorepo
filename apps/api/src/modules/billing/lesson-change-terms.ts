@@ -9,6 +9,11 @@ export interface LessonChangeRecord {
   scheduledStartAt: Date;
   scheduledEndAt: Date;
   createdAt: Date;
+  /** #370: the month's allowance forgave this late cancellation. */
+  covered?: boolean;
+  /** The tutor's share for it, already earned. */
+  tutorShareProfileId?: string | null;
+  tutorShareMinor?: number;
 }
 
 /**
@@ -20,6 +25,7 @@ export function standingCancellation(changes: readonly LessonChangeRecord[]): {
   cancellation: LessonCancellation;
   startAt: Date;
   endAt: Date;
+  covered: boolean;
 } | null {
   const latest = [...changes].sort(
     (a, b) => b.createdAt.getTime() - a.createdAt.getTime(),
@@ -29,6 +35,7 @@ export function standingCancellation(changes: readonly LessonChangeRecord[]): {
     cancellation: latest.cancellation as LessonCancellation,
     startAt: latest.scheduledStartAt,
     endAt: latest.scheduledEndAt,
+    covered: latest.covered ?? false,
   };
 }
 
@@ -131,7 +138,10 @@ export async function readLessonChanges(
 ): Promise<LessonChangeRecord[]> {
   return prisma.$queryRaw<LessonChangeRecord[]>`
     select kind, cancellation, scheduled_start_at as "scheduledStartAt",
-           scheduled_end_at as "scheduledEndAt", created_at as "createdAt"
+           scheduled_end_at as "scheduledEndAt", created_at as "createdAt",
+           allowance_month is not null as covered,
+           tutor_share_profile_id as "tutorShareProfileId",
+           coalesce(tutor_share_minor, 0)::float8 as "tutorShareMinor"
       from public.tutoring_lesson_changes
      where org_id = ${scope.orgId}::uuid and enrollment_id = ${scope.enrollmentId}::uuid
        and occurrence_key = ${scope.occurrenceKey}::timestamptz

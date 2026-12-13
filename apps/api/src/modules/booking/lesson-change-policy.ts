@@ -10,6 +10,10 @@ export interface CancellationPolicy {
   cancellationCutoffHours: number;
   lateCancellationBillable: boolean;
   noShowBillable: boolean;
+  /** #370: late family cancellations forgiven per class and billing month. */
+  lateCancelAllowancePerMonth: number;
+  lateCancelMakeUpDays: number;
+  lateCancelTutorShareBps: number;
 }
 
 /** The booking's snapshotted policy, with the platform defaults for older bookings. */
@@ -17,11 +21,16 @@ export function cancellationPolicyOf(
   snapshot: Record<string, unknown>,
 ): CancellationPolicy {
   const hours = snapshot.cancellationCutoffHours;
+  const count = (value: unknown, fallback: number) =>
+    typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : fallback;
   return {
-    cancellationCutoffHours:
-      typeof hours === 'number' && Number.isInteger(hours) && hours >= 0 ? hours : 24,
+    cancellationCutoffHours: count(hours, 24),
     lateCancellationBillable: snapshot.lateCancellationBillable === true,
     noShowBillable: snapshot.noShowBillable === true,
+    // Classes booked before the allowance existed have none.
+    lateCancelAllowancePerMonth: count(snapshot.lateCancelAllowancePerMonth, 0),
+    lateCancelMakeUpDays: count(snapshot.lateCancelMakeUpDays, 14),
+    lateCancelTutorShareBps: count(snapshot.lateCancelTutorShareBps, 5000),
   };
 }
 
@@ -29,39 +38,38 @@ export function cancellationPolicyOf(
  * Classifies a cancellation (TASK-014, plan §1.2). A tutor cancellation is
  * never billable. A family cancellation is on time strictly before the cutoff
  * (the lesson start minus the snapshotted cutoff hours); at or after the cutoff
- * it is late, and charged only when the booking's policy says so.
+ * it is late, and charged only when the booking's policy says so and the
+ * month's allowance does not cover it (#370).
  */
 export function classifyCancellation(input: {
   cancelledBy: LessonCancelledBy;
   lessonStartAt: Date;
   now: Date;
   policy: CancellationPolicy;
-}): { cancellation: LessonCancellationKind; cutoffAt: Date; billable: boolean } {
+  /** Late cancellations already forgiven for the class in the lesson's billing month. */
+  allowanceUsed?: number;
+}): {
+  cancellation: LessonCancellationKind;
+  cutoffAt: Date;
+  billable: boolean;
+  covered: boolean;
+} {
   const cutoffAt = new Date(
     input.lessonStartAt.getTime() - input.policy.cancellationCutoffHours * HOUR_MS,
   );
   if (input.cancelledBy === 'tutor')
-    return { cancellation: 'tutor', cutoffAt, billable: false };
+    return { cancellation: 'tutor', cutoffAt, billable: false, covered: false };
   const late = input.now.getTime() >= cutoffAt.getTime();
+  // The allowance is for calling ahead; after the start it is a missed lesson.
+  const covered =
+    late &&
+    input.now.getTime() < input.lessonStartAt.getTime() &&
+    (input.allowanceUsed ?? 0) < input.policy.lateCancelAllowancePerMonth;
   return {
     cancellation: late ? 'family_late' : 'family_on_time',
     cutoffAt,
-    billable: late && input.policy.lateCancellationBillable,
-  };
-}
-
-/** Preview a guardian's skip using the same policy as cancellation writes. */
-export function previewFamilySkip(input: {
-  lessonStartAt: Date;
-  now: Date;
-  policy: CancellationPolicy;
-  reservedMinor: number;
-}) {
-  if (input.lessonStartAt.getTime() <= input.now.getTime()) return null;
-  const decision = classifyCancellation({ ...input, cancelledBy: 'family' });
-  return {
-    ...decision,
-    estimatedCreditReturnMinor: decision.billable ? 0 : input.reservedMinor,
+    billable: late && !covered && input.policy.lateCancellationBillable,
+    covered,
   };
 }
 

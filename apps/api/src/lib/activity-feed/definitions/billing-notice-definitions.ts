@@ -29,6 +29,8 @@ type BillingNoticeSpec = {
 
 export type BillingNoticeCopyInput = {
   amount: string | null;
+  /** Classroom price changes (#369): the price until the change. */
+  previousAmount: string | null;
   /** Nothing left to pay: credit covered it. */
   paidInFull: boolean;
   documentNumber: string | null;
@@ -183,6 +185,16 @@ export const BILLING_NOTICE_SPECS: Record<BillingNoticeVerbVM, BillingNoticeSpec
       `From ${n.effectiveFrom ?? 'the date shown'}, ${CLASSROOM_CHANGE_COPY[n.changeKind ?? ''] ?? 'the class changes as staff described.'} Lessons before then are unchanged.`,
     action: 'View billing',
   },
+  'billing.classroom.price_changed': {
+    mandatory: true,
+    tone: 'info',
+    importance: 'important',
+    headline: (n) =>
+      `The lesson price for ${n.classroomTitle ?? 'your class'} is changing`,
+    summary: (n) =>
+      `From ${n.effectiveFrom ?? 'the date shown'}, each lesson goes from ${n.previousAmount ?? 'the current price'} to ${amountOr(n, 'the new price')}. Lessons before then, and lessons priced when you booked, keep their price.`,
+    action: 'View billing',
+  },
   'billing.payment_option.changed': {
     mandatory: true,
     tone: 'info',
@@ -310,6 +322,7 @@ export function billingNoticeCopy(
 ): BillingNoticeCopyInput {
   return {
     amount: formatBillingAmount(payload.amountMinor, payload.currency),
+    previousAmount: formatBillingAmount(payload.previousAmountMinor, payload.currency),
     paidInFull: payload.amountMinor === 0,
     documentNumber: asText(payload.documentNumber),
     dueDate: asText(payload.dueDate),

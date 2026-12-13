@@ -25,6 +25,7 @@ it('approves a pending tutor rate with a reason and reloads the list', async () 
   const api = {
     listPending: vi.fn().mockResolvedValueOnce([rate]).mockResolvedValueOnce([]),
     approve: vi.fn().mockResolvedValue({ status: 'approved' }),
+    preview: vi.fn(),
   };
   render(<TutorRatesPanel orgId="org-1" api={api} />);
 
@@ -38,7 +39,7 @@ it('approves a pending tutor rate with a reason and reloads the list', async () 
   expect(await screen.findByText('No tutor rates are waiting.')).toBeInTheDocument();
 });
 
-it('names the classroom on a classroom rate', async () => {
+it('previews what a classroom rate does to the family and says when its start moved', async () => {
   const api = {
     listPending: vi.fn().mockResolvedValue([
       {
@@ -55,10 +56,38 @@ it('names the classroom on a classroom rate', async () => {
         createdAt: '2026-12-06T10:00:00.000Z',
       },
     ]),
-    approve: vi.fn(),
+    approve: vi.fn().mockResolvedValue({
+      status: 'approved',
+      effectiveFrom: '2027-01-12',
+      noticeDays: 30,
+    }),
+    preview: vi.fn().mockResolvedValue({
+      currency: 'USD',
+      requestedFrom: '2027-01-01',
+      change: {
+        effectiveFrom: '2027-01-12',
+        noticeDays: 30,
+        before: { familyMinor: 5000, tutorPayMinor: 4500, marginMinor: 500 },
+        after: { familyMinor: 6000, tutorPayMinor: 5500, marginMinor: 500 },
+        firstLessonAt: '2027-01-13T17:00:00.000Z',
+        billingTimezone: 'UTC',
+        blockedBy: null,
+      },
+    }),
   };
   render(<TutorRatesPanel orgId="org-1" api={api} />);
   expect(
     await screen.findByText('Sam Tutor: Maya — Algebra (classroom rate)'),
+  ).toBeInTheDocument();
+  expect(await screen.findByText('$50.00 → $60.00')).toBeInTheDocument();
+  expect(screen.getByText('$45.00 → $55.00')).toBeInTheDocument();
+  expect(screen.getByText('$5.00 (no change)')).toBeInTheDocument();
+  expect(
+    screen.getByText(/Starts 2027-01-12, not 2027-01-01.*30 days' notice.*Jan 13, 2027/),
+  ).toBeInTheDocument();
+  await userEvent.type(screen.getByLabelText('Reason'), 'Agreed');
+  await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
+  expect(
+    await screen.findByText(/applies to lessons from 2027-01-12, after 30 days' notice/),
   ).toBeInTheDocument();
 });

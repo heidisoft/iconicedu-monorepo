@@ -127,6 +127,8 @@ export interface PayAfterTermsVM {
   documentVersion: string;
   cancellationCutoffHours: number;
   lateCancellationBillable: boolean;
+  /** Late cancellations a month that are not charged; absent when there are none. */
+  lateCancelAllowancePerMonth?: number;
   noShowBillable: boolean;
   completionCutoffDays: number;
   dueWindowDays: number;
@@ -140,6 +142,8 @@ export interface LessonCreditTermsVM {
   version: string;
   documentVersion: string;
   cancellationCutoffHours: number;
+  /** Late cancellations a month that are not charged; absent when there are none. */
+  lateCancelAllowancePerMonth?: number;
   paidCreditRefundableWhenUnused: true;
   promotionalCreditRefundable: false;
   creditExpires: false;

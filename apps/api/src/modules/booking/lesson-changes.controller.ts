@@ -119,6 +119,17 @@ export class IntroductoryGuaranteeController {
 export class FamilyLessonChangesController {
   constructor(private readonly lessons: LessonChangesService) {}
 
+  @Get('make-ups')
+  @Header('Cache-Control', 'no-store')
+  makeUps(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('familyId', ParseUUIDPipe) familyId: string,
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
+  ) {
+    return this.lessons.listFamilyMakeUps(req.user.id, orgId, familyId, enrollmentId);
+  }
+
   @Get('upcoming')
   @Header('Cache-Control', 'no-store')
   upcoming(

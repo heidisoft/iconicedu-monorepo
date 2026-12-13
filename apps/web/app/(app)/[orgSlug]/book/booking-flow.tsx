@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import {
   classRequestSubjectFields,
+  LATE_CANCEL_ALLOWANCE_COPY,
   LESSON_CREDIT_SAFETY_COPY,
 } from '@iconicedu/shared-types';
 import type {
@@ -1960,6 +1961,13 @@ function HoldStep({
                     hold.lessonCreditTerms.cancellationCutoffHours,
                   )}
                 </li>
+                {hold.lessonCreditTerms.lateCancelAllowancePerMonth ? (
+                  <li>
+                    {LATE_CANCEL_ALLOWANCE_COPY.terms(
+                      hold.lessonCreditTerms.lateCancelAllowancePerMonth,
+                    )}
+                  </li>
+                ) : null}
                 <li>{LESSON_CREDIT_SAFETY_COPY.refund}</li>
                 <li>{LESSON_CREDIT_SAFETY_COPY.promotion}</li>
               </ul>
@@ -2053,6 +2061,13 @@ function HoldStep({
                 ? '; later cancellations are billed.'
                 : '.'}
             </li>
+            {hold.payAfterTerms.lateCancelAllowancePerMonth ? (
+              <li>
+                {LATE_CANCEL_ALLOWANCE_COPY.terms(
+                  hold.payAfterTerms.lateCancelAllowancePerMonth,
+                )}
+              </li>
+            ) : null}
             {hold.payAfterTerms.noShowBillable ? (
               <li>Missed lessons are billed.</li>
             ) : null}

@@ -19,6 +19,8 @@ export interface BillingSettingsSubmission {
   refundTargetBusinessDays?: number;
   paymentAllowanceWeeks?: number;
   newClassNoticeDays?: number;
+  /** Days of notice before a classroom rate change raises an enrolled family's price. */
+  rateChangeNoticeDays?: number;
   monthEndReview?: 'auto_send' | 'staff_review';
   /** TASK-030 */
   tutorPayTiming?: 'on_delivery' | 'on_collection';
@@ -44,6 +46,10 @@ export interface ClassOfferingSubmission {
   newClassNoticeDays?: number;
   cancellationCutoffHours?: number;
   lateCancellationBillable?: boolean;
+  /** #370: late cancellations forgiven per class and month, the make-up window and the tutor's share. */
+  lateCancelAllowancePerMonth?: number;
+  lateCancelMakeUpDays?: number;
+  lateCancelTutorShareBps?: number;
   noShowBillable?: boolean;
   defaultPaymentOption: 'lesson_credit' | 'pay_after';
   allowedFirstPurchases: Array<
@@ -113,6 +119,7 @@ export class BillingSettingsService {
       refundTargetBusinessDays: input.refundTargetBusinessDays,
       paymentAllowanceWeeks: input.paymentAllowanceWeeks,
       newClassNoticeDays: input.newClassNoticeDays,
+      rateChangeNoticeDays: input.rateChangeNoticeDays,
       monthEndReview: input.monthEndReview,
       tutorPayTiming: input.tutorPayTiming,
       shortLessonPolicy: input.shortLessonPolicy,
@@ -207,6 +214,9 @@ export class BillingSettingsService {
       newClassNoticeDays: input.newClassNoticeDays ?? null,
       cancellationCutoffHours: input.cancellationCutoffHours,
       lateCancellationBillable: input.lateCancellationBillable,
+      lateCancelAllowancePerMonth: input.lateCancelAllowancePerMonth,
+      lateCancelMakeUpDays: input.lateCancelMakeUpDays,
+      lateCancelTutorShareBps: input.lateCancelTutorShareBps,
       noShowBillable: input.noShowBillable,
       defaultPaymentOption: input.defaultPaymentOption,
       defaultFirstPurchase: input.defaultFirstPurchase,

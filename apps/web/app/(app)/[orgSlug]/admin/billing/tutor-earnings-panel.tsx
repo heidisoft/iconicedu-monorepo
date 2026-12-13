@@ -251,8 +251,11 @@ export function TutorEarningsPanel({
             <li key={`${row.groupId}-${row.currency}`}>
               {row.groupName ?? 'Unassigned'}: {row.lessonCount} lessons, margin{' '}
               {formatMinor(row.marginMinor, row.currency)}, discounts{' '}
-              {formatMinor(row.discountMinor, row.currency)}, net{' '}
-              {formatMinor(row.netMarginMinor, row.currency)}
+              {formatMinor(row.discountMinor, row.currency)},{' '}
+              {row.lateCancelCostMinor > 0
+                ? `late-cancellation pay ${formatMinor(row.lateCancelCostMinor, row.currency)}, `
+                : ''}
+              net {formatMinor(row.netMarginMinor, row.currency)}
               {row.lossLessonCount > 0 && (
                 <Badge variant="destructive" className="ml-2">
                   {row.lossLessonCount} at a loss

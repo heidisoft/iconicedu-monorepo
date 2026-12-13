@@ -22,6 +22,9 @@ import { LessonChargesService } from './lesson-charges.service';
 import { LessonChangesService } from '../booking/lesson-changes.service';
 import { EnrollmentChangesService } from '../booking/enrollment-changes.service';
 import { CreditRefundsService } from './credit-refunds.service';
+import { approveTutorRateWithAudit } from './tutor-rate-approval';
+import { priceEnrolledLesson } from './lesson-charge.reader';
+import { readEarningFacts } from './tutor-earnings.reader';
 import * as supabaseService from '@iconicedu/api/lib/supabase/service';
 
 const databaseUrl = process.env.LEDGER_TEST_DATABASE_URL;
@@ -171,6 +174,353 @@ describeDb('lesson changes through billing (database)', () => {
       },
     });
   }
+
+  it('holds an approved classroom rate increase for the notice period and tells the family once (#369)', () =>
+    inRollback(async (service, tx, ids, scoped) => {
+      const now = new Date('2026-12-20T12:00:00.000Z');
+      await familyChanges(tx, ids, scoped, service, now);
+      await tx.$executeRaw`insert into public.org_billing_settings
+          (org_id, effective_from, currency, billing_timezone, rate_change_notice_days, created_by_account_id)
+        values (${ids.org}::uuid, '2026-12-01', 'USD', 'UTC', 30, ${ids.staff}::uuid)`;
+      const submit = (amount: number, effectiveFrom: string) =>
+        tx.tutoringPricingSetting.create({
+          data: {
+            orgId: ids.org,
+            kind: 'tutor_classroom_rate',
+            classroomId: ids.classroom,
+            tutorProfileId: ids.tutor,
+            currency: 'USD',
+            amount,
+            effectiveFrom: new Date(`${effectiveFrom}T00:00:00.000Z`),
+            createdAt: now,
+          },
+        });
+      const approve = (settingId: string) =>
+        approveTutorRateWithAudit(scoped, {
+          orgId: ids.org,
+          settingId,
+          staffActorId: ids.staff,
+          reason: 'Spec approval',
+          requestSource: 'spec',
+          approvedAt: now,
+        });
+      const priceOn = async (billingDate: string) => {
+        const { snapshot } = await priceEnrolledLesson(tx.tutoringPricingSetting, {
+          orgId: ids.org,
+          currency: 'USD',
+          subjectId: ids.subject,
+          tutorProfileId: ids.tutor,
+          classroomId: ids.classroom,
+          pricedAt: new Date(Date.now() + 60_000),
+          baseMinutes: 60,
+          startAt: new Date(`${billingDate}T17:00:00.000Z`),
+          billingDate,
+          scheduledMinutes: 60,
+          now,
+        });
+        return snapshot.familySubtotalMinor;
+      };
+
+      const raise = await submit(5000, '2027-01-01');
+      await expect(approve(raise.id)).resolves.toEqual({
+        status: 'approved',
+        effectiveFrom: '2027-01-19',
+        noticeDays: 30,
+      });
+      await expect(approve(raise.id)).resolves.toEqual({ status: 'unchanged' });
+      expect(await priceOn('2027-01-12')).toBe(4500);
+      expect(await priceOn('2027-01-19')).toBe(5500);
+
+      const cut = await submit(4800, '2027-01-26');
+      await expect(approve(cut.id)).resolves.toEqual({ status: 'approved' });
+      expect(await priceOn('2027-01-26')).toBe(5300);
+
+      const notices = await tx.$queryRaw<Array<{ payload: Record<string, unknown> }>>`
+        select payload from public.event_outbox
+         where org_id = ${ids.org}::uuid
+           and payload ->> 'verb' = 'billing.classroom.price_changed'
+         order by payload ->> 'effectiveFrom'`;
+      expect(notices.map((row) => row.payload)).toEqual([
+        expect.objectContaining({
+          previousAmountMinor: 4500,
+          amountMinor: 5500,
+          effectiveFrom: '2027-01-19',
+        }),
+        expect.objectContaining({
+          previousAmountMinor: 5500,
+          amountMinor: 5300,
+          effectiveFrom: '2027-01-26',
+        }),
+      ]);
+    }));
+
+  const ALLOWANCE = {
+    // Both January lessons are inside the cutoff.
+    cancellationCutoffHours: 336,
+    lateCancelAllowancePerMonth: 1,
+    lateCancelMakeUpDays: 14,
+    lateCancelTutorShareBps: 5000,
+    newClassNoticeDays: 0,
+  };
+  const lessonsAt =
+    (schedule: string, gone: ReadonlySet<number> = new Set()) =>
+    async () =>
+      [FIRST, SECOND]
+        .filter((key) => !gone.has(key.getTime()))
+        .map((key) => ({
+          scheduleId: schedule,
+          occurrenceKey: key,
+          startAt: key,
+          endAt: minutesAfter(key, 60),
+        }));
+
+  it('forgives one late cancellation a month, pays the tutor a share, and pays the rest for the make-up (#370)', () =>
+    inRollback(async (service, tx, ids, scoped) => {
+      const account = await fundLesson(tx, ids, FIRST);
+      await fundLesson(tx, ids, SECOND);
+      const now = minutesAfter(FIRST, -120);
+      const { authId, changes } = await familyChanges(tx, ids, scoped, service, now);
+      changes.listOccurrences = lessonsAt(ids.schedule, cancelledKeys);
+      await tx.$executeRaw`update public.tutoring_enrollments
+        set policy_snapshot = policy_snapshot || ${JSON.stringify(ALLOWANCE)}::jsonb
+        where id = ${ids.enrollment}::uuid`;
+      const scope = [authId, ids.org, ids.family, ids.enrollment] as const;
+
+      await expect(
+        changes.previewSkip(...scope, FIRST.toISOString()),
+      ).resolves.toMatchObject({
+        cancellation: 'family_late',
+        billable: false,
+        coveredByAllowance: true,
+        makeUpBy: '2027-01-19',
+        estimatedCreditReturnMinor: 4500,
+      });
+      const skipped = await changes.confirmSkip(...scope, {
+        occurrenceKey: FIRST.toISOString(),
+        operationKey: 'allowance-skip-1',
+        expectedBillable: false,
+      });
+      expect(skipped).toMatchObject({ billable: false, creditReturnedMinor: 4500 });
+      cancelledKeys.add(FIRST.getTime());
+
+      // The month's allowance is used: the next late cancellation is charged.
+      await expect(
+        changes.confirmSkip(...scope, {
+          occurrenceKey: SECOND.toISOString(),
+          operationKey: 'allowance-skip-2',
+          expectedBillable: false,
+        }),
+      ).rejects.toThrow('The cancellation terms changed');
+      await expect(
+        changes.previewSkip(...scope, SECOND.toISOString()),
+      ).resolves.toMatchObject({ billable: true, coveredByAllowance: false });
+
+      const earnings = () =>
+        readEarningFacts(
+          tx,
+          {
+            orgId: ids.org,
+            fromMonth: '2027-01',
+            toMonth: '2027-01',
+            tutorProfileId: ids.tutor,
+            timezone: 'UTC',
+            now,
+          },
+          async () => [],
+        );
+      expect((await earnings()).lateCancels).toEqual([
+        expect.objectContaining({
+          tutorProfileId: ids.tutor,
+          payMinor: 2000,
+          earnedOn: '2027-01-05',
+        }),
+      ]);
+
+      // The family rebooks it inside the window, on the same credit.
+      await expect(changes.listFamilyMakeUps(...scope)).resolves.toEqual([
+        expect.objectContaining({
+          occurrenceKey: FIRST.toISOString(),
+          makeUpBy: '2027-01-19',
+        }),
+      ]);
+      await tx.$executeRaw`update public.profiles set timezone = 'UTC' where id = ${ids.tutor}::uuid`;
+      await tx.$executeRaw`update public.accounts set status = 'active' where id = ${ids.tutorAccount}::uuid`;
+      await tx.$executeRaw`insert into public.educator_availabilities (org_id, profile_id, class_types, availability)
+        values (${ids.org}::uuid, ${ids.tutor}::uuid, array['one-one'], '{"Wed":[17]}'::jsonb)`;
+      jest
+        .spyOn(supabaseService, 'createSupabaseServiceClient')
+        .mockReturnValue({} as never);
+      const options = await changes.listFamilyRescheduleOptions(
+        ...scope,
+        FIRST.toISOString(),
+      );
+      expect(options.map((option) => option.startAt)).toEqual([
+        '2027-01-06T17:00:00.000Z',
+        '2027-01-13T17:00:00.000Z',
+      ]);
+      const makeUpAt = new Date('2027-01-06T17:00:00.000Z');
+      await expect(
+        changes.confirmFamilyReschedule(...scope, {
+          occurrenceKey: FIRST.toISOString(),
+          startAt: makeUpAt.toISOString(),
+          operationKey: 'allowance-make-up',
+        }),
+      ).resolves.toMatchObject({ kind: 'makeup', reservedAgainMinor: 4500 });
+      const exceptions = await tx.$queryRaw<unknown[]>`
+        select 1 from public.class_schedule_recurrence_exceptions where org_id = ${ids.org}::uuid`;
+      expect(exceptions).toEqual([]);
+      await expect(changes.listFamilyMakeUps(...scope)).resolves.toEqual([]);
+
+      // Taught: the family pays the usual price and the tutor gets the other half.
+      service.useOccurrenceLookup(async () => ({
+        startAt: makeUpAt,
+        endAt: minutesAfter(makeUpAt, 60),
+      }));
+      await tx.classSessionCompletion.create({
+        data: {
+          orgId: ids.org,
+          scheduleId: ids.schedule,
+          occurrenceKey: FIRST,
+          profileId: ids.tutor,
+          role: 'educator',
+          sessionEndAt: minutesAfter(makeUpAt, 60),
+          status: 'confirmed',
+          resolvedAt: minutesAfter(makeUpAt, 60),
+          verifiedMinutes: 60,
+          expiresAt: minutesAfter(makeUpAt, 24 * 60),
+        },
+      });
+      await service.evaluate(
+        {
+          orgId: ids.org,
+          enrollmentId: ids.enrollment,
+          scheduleId: ids.schedule,
+          occurrenceKey: FIRST,
+        },
+        minutesAfter(makeUpAt, 90),
+      );
+      const charge = await tx.lessonCharge.findFirstOrThrow({
+        where: { orgId: ids.org, occurrenceKey: FIRST },
+        orderBy: { version: 'desc' },
+      });
+      expect(charge).toMatchObject({
+        outcome: 'billable',
+        familyPriceMinor: 4500n,
+        tutorPayMinor: 2000n,
+        marginMinor: 2500n,
+      });
+      expect(await readBalances(tx, account.id)).toMatchObject({ recognized: 4500 });
+    }));
+
+  it('lets a forgiven lesson lapse with no charge when the make-up is not taken (#370)', () =>
+    inRollback(async (service, tx, ids, scoped) => {
+      await fundLesson(tx, ids, FIRST);
+      const now = minutesAfter(FIRST, -120);
+      const { authId, changes } = await familyChanges(tx, ids, scoped, service, now);
+      changes.listOccurrences = lessonsAt(ids.schedule, cancelledKeys);
+      await tx.$executeRaw`update public.tutoring_enrollments
+        set policy_snapshot = policy_snapshot || ${JSON.stringify(ALLOWANCE)}::jsonb
+        where id = ${ids.enrollment}::uuid`;
+      const scope = [authId, ids.org, ids.family, ids.enrollment] as const;
+      await changes.confirmSkip(...scope, {
+        occurrenceKey: FIRST.toISOString(),
+        operationKey: 'allowance-lapse',
+        expectedBillable: false,
+      });
+      cancelledKeys.add(FIRST.getTime());
+      const later = new Date('2027-01-25T12:00:00.000Z');
+      changes.now = () => later;
+      await expect(changes.listFamilyMakeUps(...scope)).resolves.toEqual([]);
+      await service.sweep(later);
+      const charges = await tx.lessonCharge.findMany({ where: { orgId: ids.org } });
+      expect(charges.map((row) => row.outcome)).toEqual(['not_billable']);
+    }));
+
+  it('gives the last allowance to only one of two cancellations made at the same time (#370)', async () => {
+    const now = minutesAfter(FIRST, -120);
+    const charges = new LessonChargesService(prisma as unknown as PrismaService);
+    charges.useOccurrenceLookup(async () => null);
+    // Committed, so the two requests run on separate connections.
+    const { ids, authId, changes } = await prisma.$transaction(async (tx) => {
+      const seeded = await seed(tx);
+      await tx.$executeRaw`update public.tutoring_enrollments
+        set policy_snapshot = policy_snapshot || ${JSON.stringify(ALLOWANCE)}::jsonb
+        where id = ${seeded.enrollment}::uuid`;
+      const family = await familyChanges(
+        tx,
+        seeded,
+        prisma as unknown as PrismaService,
+        charges,
+        now,
+      );
+      return { ids: seeded, ...family };
+    });
+    try {
+      changes.listOccurrences = lessonsAt(ids.schedule);
+      // Billing sweeps cover every organization, so these committed lessons are
+      // kept from ever being due to specs running at the same time.
+      jest.spyOn(charges, 'evaluate').mockResolvedValue(null);
+      jest
+        .spyOn(
+          changes as unknown as {
+            markForBilling: (
+              tx: Prisma.TransactionClient,
+              orgId: string,
+              enrollmentId: string,
+              scheduleId: string,
+              occurrenceKey: Date,
+            ) => Promise<void>;
+          },
+          'markForBilling',
+        )
+        .mockImplementation(async (tx, orgId, enrollmentId, scheduleId, key) => {
+          await tx.$executeRaw`insert into public.lesson_billing_states
+            (org_id, enrollment_id, occurrence_key, schedule_id, status, next_check_at)
+            values (${orgId}::uuid, ${enrollmentId}::uuid, ${key}::timestamptz,
+                    ${scheduleId}::uuid, 'waiting', '2100-01-01')`;
+        });
+      const results = await Promise.allSettled(
+        [FIRST, SECOND].map((key, index) =>
+          changes.confirmSkip(authId, ids.org, ids.family, ids.enrollment, {
+            occurrenceKey: key.toISOString(),
+            operationKey: `allowance-race-${index}`,
+            expectedBillable: false,
+          }),
+        ),
+      );
+      expect(results.map((result) => result.status).sort()).toEqual([
+        'fulfilled',
+        'rejected',
+      ]);
+      const refused = results.find((result) => result.status === 'rejected');
+      expect(String((refused as PromiseRejectedResult).reason)).toContain(
+        'The cancellation terms changed',
+      );
+      expect(
+        await prisma.tutoringLessonChange.count({
+          where: { orgId: ids.org, allowanceMonth: { not: null } },
+        }),
+      ).toBe(1);
+    } finally {
+      // Billing history is append-only, so this fixture's rows go with triggers off.
+      await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`set local session_replication_role = replica`;
+        const tables = await tx.$queryRaw<Array<{ name: string }>>`
+          select quote_ident(columns.table_name) as name
+            from information_schema.columns columns
+            join information_schema.tables tables using (table_schema, table_name)
+           where columns.table_schema = 'public' and columns.column_name = 'org_id'
+             and tables.table_type = 'BASE TABLE'`;
+        for (const { name } of tables)
+          await tx.$executeRawUnsafe(
+            `delete from public.${name} where org_id = $1::uuid`,
+            ids.org,
+          );
+        await tx.$executeRaw`delete from public.orgs where id = ${ids.org}::uuid`;
+        await tx.$executeRaw`delete from auth.users where id = ${authId}::uuid`;
+      });
+    }
+  }, 30_000);
 
   it('releases the credit of a tutor-cancelled lesson without any refund, and charges a late family cancellation from its reservation', () =>
     inRollback(async (service, tx, ids, scoped) => {

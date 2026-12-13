@@ -169,6 +169,16 @@ export class BillingPricingController {
     return this.pricing.listPending(req.user.id, orgId);
   }
 
+  @Get('tutor-rates/:settingId/preview')
+  @Header('Cache-Control', 'no-store')
+  previewApproval(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('settingId', ParseUUIDPipe) settingId: string,
+  ) {
+    return this.pricing.previewApproval(req.user.id, orgId, settingId);
+  }
+
   @Post('tutor-rates/:settingId/approve')
   @Header('Cache-Control', 'no-store')
   approve(

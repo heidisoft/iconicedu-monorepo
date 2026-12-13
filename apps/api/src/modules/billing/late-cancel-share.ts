@@ -1,0 +1,76 @@
+import type { Prisma } from '@prisma/client';
+import type { LessonPriceSnapshot } from './lesson-charge-plan';
+import { enrollmentTermsOn, readEnrollmentChanges } from './lesson-change-terms';
+import { priceEnrolledLesson } from './lesson-charge.reader';
+
+/**
+ * The tutor of one lesson and what they would be paid for it, for the share a
+ * forgiven late cancellation earns (#370). Pay is zero when the lesson has no
+ * price on file, so a family can always cancel.
+ */
+export async function readLessonTutorPay(
+  db: Pick<Prisma.TransactionClient, '$queryRaw' | 'tutoringPricingSetting'>,
+  input: {
+    orgId: string;
+    enrollmentId: string;
+    lesson: { occurrenceKey: Date; startAt: Date; endAt: Date };
+    /** The lesson's date in the billing timezone. */
+    billingDate: string;
+    now: Date;
+  },
+): Promise<{ tutorProfileId: string; currency: string; tutorPayMinor: number }> {
+  const [row] = await db.$queryRaw<
+    Array<{
+      classroomId: string | null;
+      tutorProfileId: string;
+      subjectId: string;
+      billingFamilyId: string;
+      currency: string;
+      pricedAt: Date;
+      baseMinutes: number | null;
+      quote: { pricing?: Array<{ startAt: string; snapshot: LessonPriceSnapshot }> };
+    }>
+  >`
+    select enrollment.classroom_id as "classroomId",
+           enrollment.tutor_profile_id as "tutorProfileId",
+           enrollment.subject_id as "subjectId",
+           enrollment.billing_family_id as "billingFamilyId", hold.currency,
+           date_trunc('milliseconds', hold.created_at) + interval '1 millisecond' as "pricedAt",
+           (enrollment.policy_snapshot ->> 'baseMinutes')::int as "baseMinutes", enrollment.quote
+      from public.tutoring_enrollments enrollment
+      join public.booking_holds hold
+        on hold.org_id = enrollment.org_id and hold.id = enrollment.hold_id
+     where enrollment.org_id = ${input.orgId}::uuid and enrollment.id = ${input.enrollmentId}::uuid
+  `;
+  if (!row) throw new Error('Classroom booking not found');
+  const changes = await readEnrollmentChanges(db, input.orgId, [input.enrollmentId]);
+  const terms = enrollmentTermsOn(
+    row,
+    changes.get(input.enrollmentId) ?? [],
+    input.billingDate,
+  );
+  let tutorPayMinor = 0;
+  try {
+    const { snapshot } = await priceEnrolledLesson(db.tutoringPricingSetting, {
+      orgId: input.orgId,
+      currency: row.currency,
+      subjectId: terms.pricingSubjectId,
+      tutorProfileId: terms.pricingTutorProfileId,
+      classroomId: row.classroomId,
+      pricedAt: terms.repricedAt ?? row.pricedAt,
+      baseMinutes: row.baseMinutes ?? undefined,
+      quotePricing: terms.repricedAt ? undefined : row.quote?.pricing,
+      startAt: input.lesson.occurrenceKey,
+      billingDate: input.billingDate,
+      scheduledMinutes: Math.round(
+        (input.lesson.endAt.getTime() - input.lesson.startAt.getTime()) / 60_000,
+      ),
+      now: input.now,
+      billingFamilyId: terms.billingFamilyId,
+    });
+    tutorPayMinor = snapshot.tutorPayMinor;
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+  }
+  return { tutorProfileId: terms.tutorProfileId, currency: row.currency, tutorPayMinor };
+}

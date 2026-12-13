@@ -20,6 +20,8 @@ export interface BillingNoticeEventV1 {
   familyName: string | null;
   recipientProfileIds: string[];
   amountMinor: number | null;
+  /** Classroom price changes (#369): the lesson price until `effectiveFrom`. */
+  previousAmountMinor?: number | null;
   currency: string | null;
   documentId?: string | null;
   documentNumber?: string | null;
@@ -186,6 +188,7 @@ export async function publishBillingNoticeActivity(
         familyId: event.familyId,
         familyName: event.familyName,
         amountMinor: event.amountMinor,
+        previousAmountMinor: event.previousAmountMinor ?? null,
         currency: event.currency,
         documentId: event.documentId ?? null,
         documentNumber: event.documentNumber ?? null,

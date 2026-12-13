@@ -40,6 +40,7 @@ const facts = (overrides: Partial<EarningFacts>): EarningFacts => ({
   coverUps: [],
   locks: [],
   occurrences: [],
+  lateCancels: [],
   ...overrides,
 });
 
@@ -358,5 +359,37 @@ describe('tutor earnings plan (TEST-023)', () => {
       .reduce((sum, line) => sum + Number(line.split(',').at(-2)), 0);
     expect(total).toBe(periods[0]!.totals.payableMinor);
     expect(lines[1]!.endsWith(',4000,40.00')).toBe(true);
+  });
+});
+
+describe('late-cancel share (#370)', () => {
+  it('is payable in the month of the cancellation and reaches the payroll CSV', () => {
+    const [period] = build({
+      lateCancels: [
+        {
+          changeId: 'change-1',
+          enrollmentId: 'enrollment-1',
+          occurrenceKey: '2027-01-02T15:00:00.000Z',
+          tutorProfileId: TUTOR,
+          currency: 'USD',
+          payMinor: 2000,
+          earnedOn: '2026-12-31',
+          learnerName: 'Maya',
+          subjectName: 'Math',
+          classroomTitle: 'Algebra',
+        },
+      ],
+    });
+    expect(period!.totals).toMatchObject({ earnedMinor: 2000, payableMinor: 2000 });
+    expect(period!.payable).toEqual([
+      expect.objectContaining({
+        kind: 'late_cancel',
+        payMinor: 2000,
+        date: '2026-12-31',
+      }),
+    ]);
+    expect(
+      payrollCsv([{ tutorProfileId: TUTOR, tutorName: 'Sam', periods: [period!] }]),
+    ).toContain('late_cancel,2026-12-31,Maya,Math,0,2000,20.00');
   });
 });

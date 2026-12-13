@@ -14,6 +14,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { ChevronLeft } from 'lucide-react-native';
 import {
   classRequestSubjectFields,
+  LATE_CANCEL_ALLOWANCE_COPY,
   LESSON_CREDIT_SAFETY_COPY,
   optionsForCountry,
   type BookingHoldVM,
@@ -500,6 +501,13 @@ export default function BookScreen() {
                           hold.lessonCreditTerms.cancellationCutoffHours,
                         )}
                       </Text>
+                      {hold.lessonCreditTerms.lateCancelAllowancePerMonth ? (
+                        <Text style={s.muted}>
+                          {LATE_CANCEL_ALLOWANCE_COPY.terms(
+                            hold.lessonCreditTerms.lateCancelAllowancePerMonth,
+                          )}
+                        </Text>
+                      ) : null}
                       <Text style={s.muted}>{LESSON_CREDIT_SAFETY_COPY.refund}</Text>
                       <Text style={s.muted}>{LESSON_CREDIT_SAFETY_COPY.promotion}</Text>
                     </View>
@@ -552,6 +560,13 @@ export default function BookScreen() {
                     {hold.payAfterTerms.cancellationCutoffHours} hours ahead to avoid a
                     charge.
                   </Text>
+                  {hold.payAfterTerms.lateCancelAllowancePerMonth ? (
+                    <Text style={s.muted}>
+                      {LATE_CANCEL_ALLOWANCE_COPY.terms(
+                        hold.payAfterTerms.lateCancelAllowancePerMonth,
+                      )}
+                    </Text>
+                  ) : null}
                   <TouchableOpacity
                     accessibilityRole="checkbox"
                     accessibilityState={{ checked: termsAccepted }}

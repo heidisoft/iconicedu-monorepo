@@ -97,7 +97,20 @@ export interface EarningOccurrenceFact extends LessonNames {
   payTiming: TutorPayTiming;
 }
 
+/** The tutor's share of a late cancellation the family was not charged for (#370). */
+export interface EarningLateCancelFact extends LessonNames {
+  enrollmentId: string;
+  occurrenceKey: string;
+  changeId: string;
+  tutorProfileId: string;
+  currency: string;
+  payMinor: number;
+  /** Billing date of the cancellation. */
+  earnedOn: string;
+}
+
 export interface EarningFacts {
+  lateCancels: readonly EarningLateCancelFact[];
   charges: readonly EarningChargeFact[];
   coverUps: readonly EarningCoverUpFact[];
   locks: readonly EarningLockFact[];
@@ -313,6 +326,31 @@ export function buildTutorEarningsPeriods(input: BuildInput): TutorEarningsPerio
         payMinor: 0,
       });
     }
+  }
+
+  for (const share of facts.lateCancels) {
+    if (share.tutorProfileId !== tutorProfileId || monthOf(share.earnedOn) !== month)
+      continue;
+    row({
+      key: `${lessonKey(share.enrollmentId, share.occurrenceKey)}|late_cancel|${share.changeId}`,
+      kind: 'late_cancel',
+      startAt: new Date(share.occurrenceKey).toISOString(),
+      date: share.earnedOn,
+      learnerName: share.learnerName,
+      subjectName: share.subjectName,
+      classroomTitle: share.classroomTitle,
+      minutes: 0,
+      status: 'earned',
+      statusReason:
+        'Late cancellation: part of your pay now, the rest if the make-up is taught',
+      payMinor: share.payMinor,
+      // The academy funds it, so it never waits for a family payment.
+      payTiming: 'on_delivery',
+      currency: share.currency,
+      familyPaid: true,
+      familyPriceMinor: null,
+      locked: false,
+    });
   }
 
   for (const occurrence of facts.occurrences) {

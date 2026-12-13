@@ -10,11 +10,20 @@ import type {
   PendingTutorRateVM,
   TutorClassroomRateVM,
   TutorPricingWithBoundsVM,
+  TutorRateApprovalPreviewVM,
   TutorSubjectRateVM,
 } from '@iconicedu/shared-types';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { requireBillingStaff, type BillingPermission } from './require-billing-staff';
 import { approveTutorRateWithAudit } from './tutor-rate-approval';
+import {
+  assertRateChangeCanMove,
+  movedStart,
+  notifyClassroomRateChange,
+  readClassroomRateChange,
+} from './classroom-rate-change';
+import { listScheduledOccurrences, type OccurrenceLister } from './lesson-charge.reader';
+import { getLocalDate } from '@iconicedu/utils';
 import { assertTutorRateWithinBounds } from './tutor-rate-bounds';
 import { parsePricingDate } from './tutoring-pricing-reader';
 import { subjectKeySql } from '@iconicedu/api/lib/subjects/subject-key-sql';
@@ -131,6 +140,9 @@ function rethrowPricingConflict(error: unknown): never {
 
 @Injectable()
 export class BillingPricingService {
+  /** Test seam for the schedule builder. */
+  listOccurrences: OccurrenceLister = listScheduledOccurrences;
+
   constructor(private readonly prisma: PrismaService) {}
 
   private requireBillingStaff(
@@ -205,15 +217,95 @@ export class BillingPricingService {
       orgId,
       'billing.close',
     );
-    const status = await approveTutorRateWithAudit(this.prisma, {
-      orgId,
-      settingId,
-      staffActorId,
-      reason,
-      requestSource: 'billing-api',
-      approvedAt: new Date(),
+    try {
+      return await approveTutorRateWithAudit(this.prisma, {
+        orgId,
+        settingId,
+        staffActorId,
+        reason,
+        requestSource: 'billing-api',
+        approvedAt: new Date(),
+      });
+    } catch (error) {
+      rethrowPricingConflict(error);
+    }
+  }
+
+  /**
+   * What approving a tutor's classroom rate would do (#369): the enrolled
+   * family's price, the tutor's pay and the margin before and after, when it
+   * would start, and the first lesson at the new price.
+   */
+  async previewApproval(
+    authUserId: string,
+    orgId: string,
+    settingId: string,
+  ): Promise<TutorRateApprovalPreviewVM> {
+    await this.requireBillingStaff(authUserId, orgId, 'billing.view');
+    const pending = await this.prisma.tutoringPricingSetting.findFirst({
+      where: {
+        id: settingId,
+        orgId,
+        kind: { in: ['tutor_rate', 'tutor_classroom_rate'] },
+        approvedAt: null,
+      },
     });
-    return { status };
+    if (!pending) throw new NotFoundException('No rate is waiting for approval');
+    const requestedFrom = pending.effectiveFrom.toISOString().slice(0, 10);
+    const base = { currency: pending.currency, requestedFrom };
+    // A subject rate only prices new bookings, so no enrolled family is affected.
+    if (pending.kind !== 'tutor_classroom_rate' || !pending.classroomId)
+      return { ...base, change: null };
+    const now = new Date();
+    const change = await readClassroomRateChange(
+      this.prisma,
+      {
+        id: pending.id,
+        orgId,
+        kind: pending.kind,
+        classroomId: pending.classroomId,
+        tutorProfileId: pending.tutorProfileId,
+        currency: pending.currency,
+        amount: pending.amount,
+        effectiveFrom: requestedFrom,
+      },
+      now,
+    );
+    if (!change) return { ...base, change: null };
+    const startsOn =
+      change.effectiveFrom > change.billingStartDate
+        ? change.effectiveFrom
+        : change.billingStartDate;
+    // A day early covers timezones ahead of UTC; the local date decides below.
+    const from = new Date(
+      Math.max(parsePricingDate(startsOn).getTime() - 86_400_000, now.getTime()),
+    );
+    const lessons = await this.listOccurrences(
+      orgId,
+      change.scheduleIds,
+      from,
+      new Date(from.getTime() + 60 * 86_400_000),
+    );
+    const first = lessons
+      .filter(
+        (lesson) =>
+          !change.lockedStarts.has(lesson.occurrenceKey.getTime()) &&
+          (getLocalDate(lesson.startAt.toISOString(), change.billingTimezone) ?? '') >=
+            startsOn,
+      )
+      .sort((a, b) => a.startAt.getTime() - b.startAt.getTime())[0];
+    return {
+      ...base,
+      change: {
+        effectiveFrom: change.effectiveFrom,
+        noticeDays: change.noticeDays,
+        before: change.before,
+        after: change.after,
+        firstLessonAt: first?.startAt.toISOString() ?? null,
+        billingTimezone: change.billingTimezone,
+        blockedBy: change.blockedBy,
+      },
+    };
   }
 
   async submit(authUserId: string, orgId: string, input: TutorRateSubmission) {
@@ -574,13 +666,33 @@ export class BillingPricingService {
         }
         const createdAt = new Date();
         const approvedAt = bounds.requireStaffApproval === false ? createdAt : null;
+        // Without staff approval the rate counts at once, so its notice is settled here.
+        const change = approvedAt
+          ? await readClassroomRateChange(
+              tx,
+              {
+                orgId,
+                kind: 'tutor_classroom_rate',
+                classroomId,
+                tutorProfileId: tutor.id,
+                currency: input.currency,
+                amount: input.amount,
+                effectiveFrom: input.effectiveFrom,
+              },
+              createdAt,
+            )
+          : null;
+        assertRateChangeCanMove(change);
+        const moved = movedStart(change);
         const rate = await tx.tutoringPricingSetting.create({
           data: {
             orgId,
             kind: 'tutor_classroom_rate',
             classroomId,
             tutorProfileId: tutor.id,
-            effectiveFrom,
+            effectiveFrom: moved.effectiveFrom
+              ? parsePricingDate(moved.effectiveFrom)
+              : effectiveFrom,
             currency: input.currency,
             amount: input.amount,
             createdAt,
@@ -601,14 +713,23 @@ export class BillingPricingService {
             afterValues: {
               classroomId,
               tutorProfileId: tutor.id,
-              effectiveFrom: input.effectiveFrom,
+              effectiveFrom: moved.effectiveFrom ?? input.effectiveFrom,
+              ...(moved.effectiveFrom ? { requestedFrom: input.effectiveFrom } : {}),
               currency: input.currency,
               amount: input.amount,
               approvedAt: approvedAt?.toISOString() ?? null,
             },
           },
         });
-        return { id: rate.id, approved: approvedAt !== null };
+        await notifyClassroomRateChange(
+          tx,
+          orgId,
+          rate.id,
+          classroomId,
+          input.currency,
+          change,
+        );
+        return { id: rate.id, approved: approvedAt !== null, ...moved };
       });
     } catch (error) {
       rethrowPricingConflict(error);
@@ -806,8 +927,33 @@ export class BillingPricingService {
         `;
         if (!classroom)
           throw new BadRequestException('Active one-to-one classroom required');
+        const change = await readClassroomRateChange(
+          tx,
+          {
+            orgId,
+            kind,
+            classroomId,
+            marginUnit,
+            currency,
+            amount,
+            effectiveFrom: input.effectiveFrom,
+          },
+          new Date(),
+        );
+        assertRateChangeCanMove(change);
+        const moved = movedStart(change);
         const setting = await tx.tutoringPricingSetting.create({
-          data: { orgId, kind, classroomId, marginUnit, currency, amount, effectiveFrom },
+          data: {
+            orgId,
+            kind,
+            classroomId,
+            marginUnit,
+            currency,
+            amount,
+            effectiveFrom: moved.effectiveFrom
+              ? parsePricingDate(moved.effectiveFrom)
+              : effectiveFrom,
+          },
           select: { id: true },
         });
         await tx.billingAuditEvent.create({
@@ -826,12 +972,21 @@ export class BillingPricingService {
               marginUnit: marginUnit ?? null,
               currency,
               amount,
-              effectiveFrom: input.effectiveFrom,
+              effectiveFrom: moved.effectiveFrom ?? input.effectiveFrom,
+              ...(moved.effectiveFrom ? { requestedFrom: input.effectiveFrom } : {}),
               tutorAgreement: tutorAgreement ?? null,
             },
           },
         });
-        return setting;
+        await notifyClassroomRateChange(
+          tx,
+          orgId,
+          setting.id,
+          classroomId,
+          currency,
+          change,
+        );
+        return { ...setting, ...moved };
       });
     } catch (error) {
       rethrowPricingConflict(error);

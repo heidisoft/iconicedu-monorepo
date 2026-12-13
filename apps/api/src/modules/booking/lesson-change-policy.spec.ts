@@ -1,7 +1,6 @@
 import {
   cancellationPolicyOf,
   classifyCancellation,
-  previewFamilySkip,
   conflictsOf,
   reservationToRestore,
   resolutionOfCorrection,
@@ -16,18 +15,37 @@ const policy = cancellationPolicyOf({
 const at = (offsetMs: number) =>
   new Date(Date.parse('2027-01-09T15:00:00.000Z') + offsetMs);
 
-describe('previewFamilySkip', () => {
-  it('uses the snapshot at the exact cutoff and excludes lessons that started', () => {
-    const input = { lessonStartAt, policy, reservedMinor: 4500 };
-    expect(previewFamilySkip({ ...input, now: at(-1) })).toMatchObject({
-      billable: false,
-      estimatedCreditReturnMinor: 4500,
+describe('late-cancel allowance (#370)', () => {
+  const generous = cancellationPolicyOf({
+    cancellationCutoffHours: 24,
+    lateCancellationBillable: true,
+    lateCancelAllowancePerMonth: 2,
+  });
+  const cancel = (allowanceUsed: number, now = at(0), policyUsed = generous) =>
+    classifyCancellation({
+      cancelledBy: 'family',
+      lessonStartAt,
+      now,
+      policy: policyUsed,
+      allowanceUsed,
     });
-    expect(previewFamilySkip({ ...input, now: at(0) })).toMatchObject({
-      billable: true,
-      estimatedCreditReturnMinor: 0,
+
+  it('forgives late cancellations until the month is used up, then follows the policy', () => {
+    expect(cancel(0)).toMatchObject({ covered: true, billable: false });
+    expect(cancel(1)).toMatchObject({ covered: true, billable: false });
+    expect(cancel(2)).toMatchObject({ covered: false, billable: true });
+  });
+
+  it('is not used by an on-time cancellation or once the lesson has started', () => {
+    expect(cancel(0, at(-1))).toMatchObject({
+      cancellation: 'family_on_time',
+      covered: false,
     });
-    expect(previewFamilySkip({ ...input, now: lessonStartAt })).toBeNull();
+    expect(cancel(0, lessonStartAt)).toMatchObject({ covered: false, billable: true });
+  });
+
+  it('does nothing for classes booked without one', () => {
+    expect(cancel(0, at(0), policy)).toMatchObject({ covered: false, billable: true });
   });
 });
 
@@ -39,6 +57,7 @@ describe('classifyCancellation (TEST-004)', () => {
       cancellation: 'family_on_time',
       cutoffAt: new Date('2027-01-09T15:00:00.000Z'),
       billable: false,
+      covered: false,
     });
     expect(
       classifyCancellation({ cancelledBy: 'family', lessonStartAt, now: at(0), policy }),
@@ -70,6 +89,9 @@ describe('classifyCancellation (TEST-004)', () => {
       cancellationCutoffHours: 12,
       lateCancellationBillable: false,
       noShowBillable: false,
+      lateCancelAllowancePerMonth: 0,
+      lateCancelMakeUpDays: 14,
+      lateCancelTutorShareBps: 5000,
     });
     expect(
       classifyCancellation({

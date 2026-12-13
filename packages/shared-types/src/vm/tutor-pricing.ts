@@ -81,3 +81,36 @@ export interface PendingTutorRateVM {
   amountMinor: number;
   createdAt: string;
 }
+
+/** One lesson's price in a classroom, in minor units. */
+export interface ClassroomRatePriceVM {
+  /** What the family pays, after discounts and tax. */
+  familyMinor: number;
+  tutorPayMinor: number;
+  marginMinor: number;
+}
+
+/** Staff only: what approving a tutor's classroom rate does to the enrolled family (#369). */
+export interface TutorRateApprovalPreviewVM {
+  currency: string;
+  requestedFrom: string;
+  /** Null when no enrolled family's price changes. */
+  change: {
+    /** Later than `requestedFrom` when an increase waits for the family's notice. */
+    effectiveFrom: string;
+    noticeDays: number;
+    before: ClassroomRatePriceVM;
+    after: ClassroomRatePriceVM;
+    /** The first scheduled lesson at the new price (ISO), or null when none is scheduled soon. */
+    firstLessonAt: string | null;
+    billingTimezone: string;
+    /** An existing classroom rate that stops the start date from moving; approval is refused. */
+    blockedBy: string | null;
+  } | null;
+}
+
+/** Present on a rate change whose start moved so the family gets its notice. */
+export interface RateChangeMovedVM {
+  effectiveFrom?: string;
+  noticeDays?: number;
+}

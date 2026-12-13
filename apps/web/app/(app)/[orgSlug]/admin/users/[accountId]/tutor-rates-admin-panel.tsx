@@ -19,6 +19,7 @@ import {
   parseMajorToMinor,
 } from '@iconicedu/web/lib/billing/family-billing.api';
 import {
+  rateStartMessage,
   tutorRatesAdminApi,
   type TutorRatesAdminApi,
 } from '@iconicedu/web/lib/booking/tutor-booking.api';
@@ -318,7 +319,7 @@ export function TutorRatesAdminPanel({
   const save = async (send: () => Promise<unknown>, effectiveFrom: string) => {
     const saved = await run(send, {
       fallback: 'Could not save the rate.',
-      done: `Saved. It applies to lessons from ${effectiveFrom}.`,
+      done: (result) => `Saved. ${rateStartMessage(effectiveFrom, result)}`,
     });
     if (saved) {
       setEditing(null);

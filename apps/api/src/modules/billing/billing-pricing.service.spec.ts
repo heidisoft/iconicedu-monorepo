@@ -408,7 +408,7 @@ describe('BillingPricingService', () => {
       data: { account_id: 'staff-account' },
       error: null,
     });
-    jest.mocked(approveTutorRateWithAudit).mockResolvedValue('approved');
+    jest.mocked(approveTutorRateWithAudit).mockResolvedValue({ status: 'approved' });
     await expect(
       service.approve('auth-user', 'org-a', 'rate', 'Reviewed'),
     ).resolves.toEqual({ status: 'approved' });
