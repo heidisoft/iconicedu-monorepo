@@ -27,12 +27,36 @@ function versionFor(quotes: Parameters<typeof priceLessons>[2]) {
     priced,
     version: slotQuoteVersion({
       tutorProfileId: 'tutor-a',
+      recurrenceWeekday: 'TU',
+      recurrenceLocalTime: '12:00',
+      recurrenceTimezone: 'UTC',
       currency: 'USD',
       paymentOption: 'pay_after',
       durationMinutes: 60,
       ...priced,
     }),
   };
+}
+
+function versionWithRecurrence(
+  recurrence: Partial<{
+    recurrenceWeekday: string;
+    recurrenceLocalTime: string;
+    recurrenceTimezone: string;
+  }> = {},
+) {
+  const priced = priceLessons(lessons, 'UTC', quotesWith('v1', 4000, 500))!;
+  return slotQuoteVersion({
+    tutorProfileId: 'tutor-a',
+    recurrenceWeekday: 'TU',
+    recurrenceLocalTime: '12:00',
+    recurrenceTimezone: 'UTC',
+    currency: 'USD',
+    paymentOption: 'pay_after',
+    durationMinutes: 60,
+    ...priced,
+    ...recurrence,
+  });
 }
 
 describe('weekly slot pricing provenance', () => {
@@ -55,6 +79,18 @@ describe('weekly slot pricing provenance', () => {
       before.priced.lessons[0]!.priceMinor,
     );
     expect(after.version).not.toBe(before.version);
+  });
+
+  it.each([
+    ['weekday', { recurrenceWeekday: 'WE' }],
+    ['wall-clock time', { recurrenceLocalTime: '13:00' }],
+    ['timezone', { recurrenceTimezone: 'America/New_York' }],
+  ])('binds the selected family recurrence %s into the quote', (_label, change) => {
+    expect(versionWithRecurrence(change)).not.toBe(versionWithRecurrence());
+  });
+
+  it('keeps the quote stable for the same family recurrence', () => {
+    expect(versionWithRecurrence()).toBe(versionWithRecurrence());
   });
 
   it('refuses to price a slot when any lesson has no quote', () => {

@@ -47,6 +47,9 @@ export function bookingApi(api: ApiClient, orgId: string) {
       tutorProfileId: string;
       firstLessonAt: string;
       quoteVersion: string;
+      recurrenceWeekday: WeekdayVM;
+      recurrenceLocalTime: string;
+      recurrenceTimezone: string;
       firstPurchase?: FirstCreditPurchaseOption;
       kind?: 'recurring' | 'trial';
     }) => api.post<BookingHoldVM>(`${base(orgId)}/holds`, input),

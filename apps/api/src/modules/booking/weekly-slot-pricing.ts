@@ -72,6 +72,9 @@ export function priceLessons(
  */
 export function slotQuoteVersion(input: {
   tutorProfileId: string;
+  recurrenceWeekday: string;
+  recurrenceLocalTime: string;
+  recurrenceTimezone: string;
   currency: string;
   paymentOption: TutoringPaymentOption;
   durationMinutes: number;
@@ -80,6 +83,9 @@ export function slotQuoteVersion(input: {
 }) {
   return quoteVersionOf({
     tutorProfileId: input.tutorProfileId,
+    recurrenceWeekday: input.recurrenceWeekday,
+    recurrenceLocalTime: input.recurrenceLocalTime,
+    recurrenceTimezone: input.recurrenceTimezone,
     currency: input.currency,
     paymentOption: input.paymentOption,
     durationMinutes: input.durationMinutes,

@@ -13,7 +13,7 @@ import type {
   TutoringPaymentOption,
   WeekdayVM,
 } from '@iconicedu/shared-types';
-import { getLocalTime } from '@iconicedu/utils';
+import { getLocalDate, getLocalTime, isValidTimezone } from '@iconicedu/utils';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import {
   ensureBillingAccount,
@@ -70,7 +70,11 @@ import { utcDay } from './booking-slots.service';
 import { readTutorAvailability } from './tutor-availability-reader';
 import { fitsWeeklyCommitment } from './tutor-workload';
 import { checkWeeklySlotCoverage } from './weekly-slot-coverage';
-import { buildWeeklyCandidate, findWeeklySlotCandidates } from './weekly-slot-candidates';
+import {
+  buildWeeklyCandidate,
+  findWeeklySlotCandidates,
+  lessonsFitTutorAvailability,
+} from './weekly-slot-candidates';
 import {
   billingDatesOf,
   priceLessons,
@@ -87,6 +91,9 @@ export interface CreateHoldInput {
   tutorProfileId: string;
   firstLessonAt: string;
   quoteVersion: string;
+  recurrenceWeekday: WeekdayVM;
+  recurrenceLocalTime: string;
+  recurrenceTimezone: string;
   billingFamilyId?: string;
   firstPurchase?: FirstCreditPurchaseOption;
   /** TASK-033: a trial books only the first lesson of the chosen weekly time. */
@@ -350,6 +357,23 @@ export class BookingHoldsService {
       });
     }
     const firstLessonAt = new Date(firstLessonMs).toISOString();
+    const recurrenceDate = getLocalDate(firstLessonAt, input.recurrenceTimezone);
+    const recurrenceLocalTime = getLocalTime(firstLessonAt, input.recurrenceTimezone);
+    const recurrenceWeekday = recurrenceDate
+      ? (['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'][
+          new Date(`${recurrenceDate}T00:00:00Z`).getUTCDay()
+        ] as WeekdayVM)
+      : null;
+    if (
+      !isValidTimezone(input.recurrenceTimezone) ||
+      recurrenceWeekday !== input.recurrenceWeekday ||
+      recurrenceLocalTime !== input.recurrenceLocalTime
+    ) {
+      throw new BadRequestException({
+        code: 'recurrence_mismatch',
+        message: 'The selected weekly time does not match the first lesson.',
+      });
+    }
 
     // The tutor must still be eligible and available at this weekly time.
     const { tutors } = await readTutorAvailability(this.prisma, {
@@ -370,6 +394,7 @@ export class BookingHoldsService {
         orgId,
         tutorProfileId: tutor.tutorProfileId,
         tutorTimezone: tutor.timezone,
+        recurrenceTimezone: input.recurrenceTimezone,
         availability: tutor.availability,
         searchStart: new Date(firstLessonMs),
         searchEnd: new Date(firstLessonMs + 1),
@@ -382,6 +407,8 @@ export class BookingHoldsService {
     if (
       !tutor ||
       !offered ||
+      offered.recurrenceWeekday !== input.recurrenceWeekday ||
+      offered.recurrenceLocalTime !== input.recurrenceLocalTime ||
       // TASK-040: the tutor's notice, in calendar days in their timezone.
       !meetsNewClassNotice(
         firstLessonAt,
@@ -426,7 +453,8 @@ export class BookingHoldsService {
             orgId,
             tutorProfileId: tutor.tutorProfileId,
             tutorTimezone: tutor.timezone,
-            weekday: offered.weekday,
+            recurrenceTimezone: input.recurrenceTimezone,
+            weekday: input.recurrenceWeekday,
             startAt: firstLessonAt,
             durationMinutes: offering.durationMinutes,
           });
@@ -439,6 +467,12 @@ export class BookingHoldsService {
           if (
             !coverage ||
             coverage.lessons[0]!.startAt !== firstLessonAt ||
+            !lessonsFitTutorAvailability(
+              coverage.lessons,
+              tutor.timezone,
+              tutor.availability,
+              offering.durationMinutes,
+            ) ||
             !fitsWeeklyCommitment({
               lessons: coverage.lessons,
               tutorTimezone: tutor.timezone,
@@ -476,6 +510,9 @@ export class BookingHoldsService {
           const { lessons, pricing } = priced;
           const currentSlotVersion = slotQuoteVersion({
             tutorProfileId: tutor.tutorProfileId,
+            recurrenceWeekday: input.recurrenceWeekday,
+            recurrenceLocalTime: input.recurrenceLocalTime,
+            recurrenceTimezone: input.recurrenceTimezone,
             currency: settings.currency,
             paymentOption,
             durationMinutes: offering.durationMinutes,
@@ -531,6 +568,9 @@ export class BookingHoldsService {
               weekday: trial ? null : (offered.weekday satisfies WeekdayVM),
               tutorLocalTime: getLocalTime(firstLessonAt, tutor.timezone)!,
               tutorTimezone: tutor.timezone,
+              recurrenceWeekday: trial ? null : input.recurrenceWeekday,
+              recurrenceLocalTime: trial ? null : input.recurrenceLocalTime,
+              recurrenceTimezone: trial ? null : input.recurrenceTimezone,
               currency: settings.currency,
               quoteVersion: quoteVersionOf(quote),
               quote: quote as unknown as Prisma.InputJsonValue,

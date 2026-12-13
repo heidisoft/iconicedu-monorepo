@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
 import { enableTutoringBooking } from '@iconicedu/web/flags';
+import { DashboardHeader } from '@iconicedu/ui-web';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 import { FamilyBillingScreen } from './family-billing-screen';
@@ -27,16 +28,13 @@ export default async function FamilyBillingPage({
   if (!enabled) notFound();
 
   return (
-    <main className="mx-auto flex w-full max-w-4xl flex-col gap-6 p-4 md:p-8">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Billing</h1>
-        <p className="text-sm text-muted-foreground">
-          What is due, your credit, and how you pay.
-        </p>
-      </div>
-      <Suspense>
-        <FamilyBillingScreen orgId={org.id} orgSlug={org.slug ?? orgSlug} />
-      </Suspense>
-    </main>
+    <div className="flex flex-1 flex-col">
+      <DashboardHeader title="Billing" />
+      <main className="flex flex-1 flex-col gap-6 p-4 lg:p-6">
+        <Suspense>
+          <FamilyBillingScreen orgId={org.id} orgSlug={org.slug ?? orgSlug} />
+        </Suspense>
+      </main>
+    </div>
   );
 }
