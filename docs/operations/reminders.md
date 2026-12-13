@@ -338,7 +338,7 @@ Verify all five per-minute cron jobs exist, call their endpoints, and inspect
 `event_pipeline_logs`. A scheduled `schedule-reconciliation-dispatch` run also
 returns a `reconciliationRepair.requeued` counter. Check three consecutive class
 occurrences produce three teacher completion events and no completion-check push
-delivery jobs. Run the SQL regressions with `supabase test db` on a disposable
+delivery jobs. Run the SQL regressions with `pnpm test:db` on a disposable
 local database after migrations. The test fixtures roll back.
 
 `flag-exempt: maintenance of existing completion-check and notification delivery`

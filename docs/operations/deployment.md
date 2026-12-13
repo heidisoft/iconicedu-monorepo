@@ -518,7 +518,7 @@ credential failures must not block database schema delivery. The production
 GitHub Environment approval still applies. A Railway `Not Authorized` failure
 requires correcting the account/workspace token's project access separately.
 
-Run `pnpm test:db:session-confirmation` against the local Supabase database to
+Run `pnpm test:db supabase/tests/session_completion_confirmation_schema.test.sql` against the local Supabase database to
 reproduce the missing-column failure and verify the forward repair, tutor/staff
 writes, audit attribution, report preservation, and constraints. All fixtures and
 schema changes roll back; this command does not reset the local database.

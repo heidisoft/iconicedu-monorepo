@@ -598,9 +598,9 @@ Family events are attributed to the signed-in user, which lets the pilot compare
 pnpm --filter api exec jest src/modules/billing src/modules/booking
 
 # Database invariants (pgTAP), against the local Supabase stack
-npx supabase test db supabase/tests/tutoring_billing_ledger.test.sql --local
-npx supabase test db supabase/tests/classroom_provisioning_worker.test.sql --local
-npx supabase test db supabase/tests/enrollment_member_sync.test.sql --local
+pnpm test:db supabase/tests/tutoring_billing_ledger.test.sql \
+  supabase/tests/classroom_provisioning_worker.test.sql \
+  supabase/tests/enrollment_member_sync.test.sql
 
 # Every database-backed API spec, against a disposable local database
 LEDGER_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres \
