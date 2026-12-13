@@ -1,3 +1,5 @@
+import type { TutoringIntroductoryOffer } from './tutoring-booking';
+
 export interface TutorRateVersionVM {
   amountMinor: number;
   effectiveFrom: string;
@@ -10,6 +12,19 @@ export interface TutorSubjectRateVM {
   currentRate: TutorRateVersionVM | null;
   upcomingRate: TutorRateVersionVM | null;
   pendingRate: TutorRateVersionVM | null;
+  bookingTerms: TutorBookingTermsVM | null;
+  /** The subject's tutor-rate policy in force on the requested date. */
+  rateBounds?: TutorRateBoundsVM | null;
+}
+
+export interface TutorBookingTermsVM {
+  paymentOption: 'lesson_credit' | 'pay_after';
+  trialEnabled: boolean;
+  trialPriceMinor: number | null;
+  introductoryOffer: TutoringIntroductoryOffer;
+  effectiveFrom: string;
+  /** True when the organization/subject offering supplies the current value. */
+  inherited: boolean;
 }
 
 /**

@@ -144,6 +144,20 @@ export function quoteVersionOf(value: unknown) {
  */
 export const PAY_AFTER_TERMS_DOCUMENT_VERSION = 'pay-after-terms-2026-12';
 
+/** Independent version for the protections shown to lesson-credit families. */
+export const LESSON_CREDIT_TERMS_DOCUMENT_VERSION = 'lesson-credit-terms-2026-12-v2';
+
+export function lessonCreditTermsOf(policy: { cancellationCutoffHours: number }) {
+  const terms = {
+    documentVersion: LESSON_CREDIT_TERMS_DOCUMENT_VERSION,
+    cancellationCutoffHours: policy.cancellationCutoffHours,
+    paidCreditRefundableWhenUnused: true as const,
+    promotionalCreditRefundable: false as const,
+    creditExpires: false as const,
+  };
+  return { version: quoteVersionOf(terms), ...terms };
+}
+
 /** The terms shown with a pay-after hold, versioned over everything the family reads. */
 export function payAfterTermsOf(
   policy: {

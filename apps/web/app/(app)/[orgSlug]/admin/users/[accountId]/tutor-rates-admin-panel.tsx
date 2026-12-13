@@ -4,9 +4,15 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import type {
   TutorClassroomRateVM,
   TutorPricingWithBoundsVM,
+  TutorRateBoundsVM,
+  TutorSubjectRateVM,
 } from '@iconicedu/shared-types';
-import { Input } from '@iconicedu/ui-web';
-import { AdminField } from '@iconicedu/web/components/admin/admin-form';
+import { Badge, Button, Checkbox, Input } from '@iconicedu/ui-web';
+import {
+  AdminField,
+  AdminNativeSelect,
+  AdminToggleField,
+} from '@iconicedu/web/components/admin/admin-form';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import {
   formatMinor,
@@ -21,7 +27,7 @@ import {
   ActionStatus,
   useStaffAction,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/use-staff-action';
-import { BookOpen, School } from 'lucide-react';
+import { BookOpen, Pencil, School } from 'lucide-react';
 import {
   RateNotice,
   RateRow,
@@ -43,6 +49,193 @@ function classroomCurrent(classroom: TutorClassroomRateVM) {
   if (academyRate) return { rate: academyRate, label: 'Classroom agreement' };
   if (currentRate) return { rate: currentRate, label: "Tutor's classroom rate" };
   return { rate: null, label: undefined };
+}
+
+function BookingTermsRow({
+  subject,
+  currency,
+  canEdit,
+  busy,
+  editing,
+  onToggle,
+  onSubmit,
+}: {
+  subject: TutorSubjectRateVM;
+  currency: string;
+  canEdit: boolean;
+  busy: boolean;
+  editing: boolean;
+  onToggle: () => void;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+}) {
+  const configuredTerms = subject.bookingTerms;
+  const terms = configuredTerms ?? {
+    paymentOption: 'lesson_credit' as const,
+    trialEnabled: false,
+    trialPriceMinor: null,
+    introductoryOffer: 'none' as const,
+    effectiveFrom: today(),
+    inherited: true,
+  };
+  const [trialEnabled, setTrialEnabled] = useState(terms.trialEnabled);
+  const formId = `booking-terms-form-${subject.subjectId}`;
+  const source = !configuredTerms
+    ? 'No academy terms'
+    : terms.inherited
+      ? 'Academy default'
+      : "Tutor's terms";
+  const payment =
+    terms.paymentOption === 'pay_after' ? 'Postpaid monthly' : 'Prepaid credit';
+  const trial = !terms.trialEnabled
+    ? 'No trial'
+    : terms.trialPriceMinor === null || terms.trialPriceMinor === 0
+      ? 'Free trial'
+      : `${formatMinor(terms.trialPriceMinor, currency)} trial`;
+  const introductory =
+    terms.introductoryOffer === 'first_recurring_lesson_free'
+      ? 'First recurring lesson free'
+      : 'No introductory offer';
+
+  return (
+    <li className={editing ? 'bg-muted/30 px-4 py-4 sm:px-5' : 'px-4 py-4 sm:px-5'}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="font-medium">{subject.subject}</p>
+            <Badge
+              variant={configuredTerms && !terms.inherited ? 'secondary' : 'outline'}
+              className="font-normal text-muted-foreground"
+            >
+              {source}
+            </Badge>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            {payment} · {trial} · {introductory} · effective {terms.effectiveFrom}
+          </p>
+        </div>
+        {canEdit ? (
+          <Button
+            type="button"
+            size="sm"
+            variant={editing ? 'secondary' : 'outline'}
+            aria-expanded={editing}
+            aria-controls={formId}
+            onClick={onToggle}
+          >
+            <Pencil aria-hidden />
+            Change terms
+          </Button>
+        ) : null}
+      </div>
+
+      {editing ? (
+        <form
+          id={formId}
+          className="mt-4 space-y-4 rounded-lg border border-border/60 bg-background p-4 animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none"
+          onSubmit={onSubmit}
+        >
+          <div className="grid gap-4 sm:grid-cols-2">
+            <AdminField
+              id={`payment-option-${subject.subjectId}`}
+              label="Family payment"
+              required
+            >
+              <AdminNativeSelect
+                id={`payment-option-${subject.subjectId}`}
+                name="paymentOption"
+                defaultValue={terms.paymentOption}
+              >
+                <option value="lesson_credit">Prepaid lesson credit</option>
+                <option value="pay_after">Postpaid monthly billing</option>
+              </AdminNativeSelect>
+            </AdminField>
+            <AdminField
+              id={`terms-date-${subject.subjectId}`}
+              label="Effective from"
+              required
+            >
+              <Input
+                id={`terms-date-${subject.subjectId}`}
+                name="effectiveFrom"
+                type="date"
+                defaultValue={today()}
+                required
+              />
+            </AdminField>
+            <AdminToggleField
+              id={`trial-enabled-${subject.subjectId}`}
+              label="Offer one trial lesson"
+              description="Families can use this once before regular lessons."
+              className="self-center"
+            >
+              <Checkbox
+                id={`trial-enabled-${subject.subjectId}`}
+                name="trialEnabled"
+                checked={trialEnabled}
+                onCheckedChange={(checked) => setTrialEnabled(checked === true)}
+              />
+            </AdminToggleField>
+            <AdminField
+              id={`introductory-offer-${subject.subjectId}`}
+              label="Introductory offer"
+              description="Available once per learner and subject on prepaid recurring bookings."
+            >
+              <AdminNativeSelect
+                id={`introductory-offer-${subject.subjectId}`}
+                name="introductoryOffer"
+                defaultValue={terms.introductoryOffer}
+              >
+                <option value="none">No introductory offer</option>
+                <option value="first_recurring_lesson_free">
+                  First recurring lesson free
+                </option>
+              </AdminNativeSelect>
+            </AdminField>
+            <AdminField
+              id={`trial-price-${subject.subjectId}`}
+              label={`Trial price (${currency})`}
+              description={trialEnabled ? 'Leave empty for a free trial.' : undefined}
+            >
+              <Input
+                id={`trial-price-${subject.subjectId}`}
+                name="trialPrice"
+                inputMode="decimal"
+                placeholder="Free"
+                defaultValue={
+                  terms.trialPriceMinor === null
+                    ? ''
+                    : (terms.trialPriceMinor / 100).toFixed(2)
+                }
+                disabled={!trialEnabled}
+              />
+            </AdminField>
+            <AdminField
+              id={`terms-reason-${subject.subjectId}`}
+              label="Reason"
+              required
+              className="sm:col-span-2"
+            >
+              <Input
+                id={`terms-reason-${subject.subjectId}`}
+                name="reason"
+                placeholder="For example, agreed with tutor"
+                required
+                maxLength={500}
+              />
+            </AdminField>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={onToggle}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy}>
+              Save terms
+            </Button>
+          </div>
+        </form>
+      ) : null}
+    </li>
+  );
 }
 
 /**
@@ -84,14 +277,16 @@ export function TutorRatesAdminPanel({
     void load();
   }, [load]);
 
-  const bounds = pricing?.bounds ?? null;
   const money = (amount: number) =>
     pricing ? formatMinor(amount, pricing.currency) : '';
   const subjectRates = new Map(
     pricing?.subjects.map((subject) => [subject.subjectId, subject]) ?? [],
   );
 
-  const readForm = (event: FormEvent<HTMLFormElement>, checkBounds: boolean) => {
+  const readForm = (
+    event: FormEvent<HTMLFormElement>,
+    bounds: TutorRateBoundsVM | null,
+  ) => {
     event.preventDefault();
     if (!pricing) return null;
     const data = new FormData(event.currentTarget);
@@ -103,11 +298,7 @@ export function TutorRatesAdminPanel({
       setFormError('Enter the rate as an amount, like 45.00.');
       return null;
     }
-    if (
-      checkBounds &&
-      bounds &&
-      (amount < bounds.minimumMinor || amount > bounds.maximumMinor)
-    ) {
+    if (bounds && (amount < bounds.minimumMinor || amount > bounds.maximumMinor)) {
       setFormError(
         `Choose a rate from ${money(bounds.minimumMinor)} to ${money(bounds.maximumMinor)}.`,
       );
@@ -134,6 +325,46 @@ export function TutorRatesAdminPanel({
     }
   };
 
+  const saveBookingTerms = (
+    event: FormEvent<HTMLFormElement>,
+    subject: TutorSubjectRateVM,
+  ) => {
+    event.preventDefault();
+    if (!pricing) return;
+    const data = new FormData(event.currentTarget);
+    const effectiveFrom = String(data.get('effectiveFrom') ?? '');
+    const reason = String(data.get('reason') ?? '').trim();
+    const trialEnabled = data.get('trialEnabled') === 'on';
+    const rawTrialPrice = String(data.get('trialPrice') ?? '').trim();
+    const trialPriceMinor = rawTrialPrice
+      ? parseMajorToMinor(rawTrialPrice, pricing.currency)
+      : undefined;
+    if (rawTrialPrice && trialPriceMinor === null) {
+      setFormError('Enter the trial price as an amount, like 20.00.');
+      return;
+    }
+    setFormError('');
+    void save(
+      () =>
+        client.setBookingTerms(tutorProfileId, {
+          subjectId: subject.subjectId,
+          effectiveFrom,
+          paymentOption: String(data.get('paymentOption')) as
+            | 'lesson_credit'
+            | 'pay_after',
+          trialEnabled,
+          introductoryOffer: String(data.get('introductoryOffer')) as
+            | 'none'
+            | 'first_recurring_lesson_free',
+          ...(trialEnabled && typeof trialPriceMinor === 'number'
+            ? { trialPriceMinor }
+            : {}),
+          reason,
+        }),
+      effectiveFrom,
+    );
+  };
+
   const rowProps = (key: string) => ({
     money,
     currency: pricing?.currency ?? '',
@@ -156,16 +387,6 @@ export function TutorRatesAdminPanel({
         {canEdit
           ? 'Changes you make here apply from their date without approval.'
           : 'Your role can see these rates but not change them.'}
-        {bounds ? (
-          <>
-            {' '}
-            Subject rates must be between{' '}
-            <span className="font-medium text-foreground">
-              {money(bounds.minimumMinor)} and {money(bounds.maximumMinor)}
-            </span>
-            .
-          </>
-        ) : null}
       </RateNotice>
       <ActionStatus error={error || formError} notice={notice} />
       <RateSection
@@ -190,10 +411,15 @@ export function TutorRatesAdminPanel({
             fallback={subject.defaultRate}
             fallbackLabel="Academy default"
             currentLabel="Tutor's rate"
+            detail={
+              subject.rateBounds
+                ? `Allowed tutor rate: ${money(subject.rateBounds.minimumMinor)}–${money(subject.rateBounds.maximumMinor)}`
+                : 'No tutor rate range configured for this subject'
+            }
             extraFields={reasonField(`subject-${subject.subjectId}`)}
             {...rowProps(`subject:${subject.subjectId}`)}
             onSubmit={(event) => {
-              const input = readForm(event, true);
+              const input = readForm(event, subject.rateBounds ?? null);
               if (!input) return;
               void save(
                 () =>
@@ -208,6 +434,32 @@ export function TutorRatesAdminPanel({
                 input.effectiveFrom,
               );
             }}
+          />
+        ))}
+      </RateSection>
+
+      <RateSection
+        icon={BookOpen}
+        title="Booking terms"
+        description="Choose how families pay and whether this tutor offers a trial for each subject. Academy class-offering terms apply until you save a tutor-specific version."
+        count={pricing?.subjects.length}
+      >
+        {pricing?.subjects.map((subject) => (
+          <BookingTermsRow
+            key={`terms-${subject.subjectId}-${subject.bookingTerms?.effectiveFrom ?? 'none'}`}
+            subject={subject}
+            currency={pricing.currency}
+            canEdit={canEdit}
+            busy={busy}
+            editing={editing === `terms:${subject.subjectId}`}
+            onToggle={() =>
+              setEditing(
+                editing === `terms:${subject.subjectId}`
+                  ? null
+                  : `terms:${subject.subjectId}`,
+              )
+            }
+            onSubmit={(event) => saveBookingTerms(event, subject)}
           />
         ))}
       </RateSection>
@@ -271,7 +523,7 @@ export function TutorRatesAdminPanel({
               }
               {...rowProps(`classroom:${classroom.classroomId}`)}
               onSubmit={(event) => {
-                const input = readForm(event, false);
+                const input = readForm(event, null);
                 if (!input) return;
                 void save(
                   () => client.setClassroomRate(classroom.classroomId, input),

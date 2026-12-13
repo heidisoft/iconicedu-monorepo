@@ -33,7 +33,13 @@ export async function approveTutorRateWithAudit(
         kind: { in: ['tutor_rate', 'tutor_classroom_rate'] },
         approvedAt: null,
       },
-      select: { orgId: true, currency: true, effectiveFrom: true, amount: true },
+      select: {
+        orgId: true,
+        subjectId: true,
+        currency: true,
+        effectiveFrom: true,
+        amount: true,
+      },
     });
     if (!pending) return 'unchanged';
     await assertTutorRateWithinBounds(tx.tutoringRateBound, pending);

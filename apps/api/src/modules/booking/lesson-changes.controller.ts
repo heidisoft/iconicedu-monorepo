@@ -31,6 +31,8 @@ import {
   type ApplyEnrollmentChangePayload,
   type AttendanceCorrection,
   type CancelLessonPayload,
+  type ConfirmFamilySkipPayload,
+  type ConfirmFamilyReschedulePayload,
   type CorrectAttendancePayload,
   type EnforcePastDueDecisionPayload,
   type EnrollmentChangeInput,
@@ -50,6 +52,109 @@ import { PastDueEnforcementService } from './past-due-enforcement.service';
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const INSTANT = /T.*(?:Z|[+-]\d{2}:\d{2})$/;
 const OPERATION_KEY = /^[\w:.-]+$/;
+
+class FamilySkipQuery {
+  @IsISO8601({ strict: true }) @Matches(INSTANT) occurrenceKey!: string;
+}
+
+class ConfirmFamilySkipDto extends FamilySkipQuery implements ConfirmFamilySkipPayload {
+  @IsString() @Length(8, 200) @Matches(OPERATION_KEY) operationKey!: string;
+  @IsBoolean() expectedBillable!: boolean;
+}
+
+class ConfirmFamilyRescheduleDto
+  extends FamilySkipQuery
+  implements ConfirmFamilyReschedulePayload
+{
+  @IsString() @Length(8, 200) @Matches(OPERATION_KEY) operationKey!: string;
+  @IsISO8601({ strict: true }) @Matches(INSTANT) startAt!: string;
+}
+
+@Controller('booking/:orgId/families/:familyId/enrollments/:enrollmentId/lessons')
+@UseGuards(AuthGuard)
+export class FamilyLessonChangesController {
+  constructor(private readonly lessons: LessonChangesService) {}
+
+  @Get('upcoming')
+  @Header('Cache-Control', 'no-store')
+  upcoming(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('familyId', ParseUUIDPipe) familyId: string,
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
+  ) {
+    return this.lessons.listFamilyUpcomingLessons(
+      req.user.id,
+      orgId,
+      familyId,
+      enrollmentId,
+    );
+  }
+
+  @Get('reschedule-options')
+  @Header('Cache-Control', 'no-store')
+  rescheduleOptions(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('familyId', ParseUUIDPipe) familyId: string,
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
+    @Query() query: FamilySkipQuery,
+  ) {
+    return this.lessons.listFamilyRescheduleOptions(
+      req.user.id,
+      orgId,
+      familyId,
+      enrollmentId,
+      query.occurrenceKey,
+    );
+  }
+
+  @Post('skip')
+  skip(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('familyId', ParseUUIDPipe) familyId: string,
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
+    @Body() body: ConfirmFamilySkipDto,
+  ) {
+    return this.lessons.confirmSkip(req.user.id, orgId, familyId, enrollmentId, body);
+  }
+
+  @Post('reschedule')
+  reschedule(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('familyId', ParseUUIDPipe) familyId: string,
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
+    @Body() body: ConfirmFamilyRescheduleDto,
+  ) {
+    return this.lessons.confirmFamilyReschedule(
+      req.user.id,
+      orgId,
+      familyId,
+      enrollmentId,
+      body,
+    );
+  }
+
+  @Get('skip-preview')
+  @Header('Cache-Control', 'no-store')
+  previewSkip(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('familyId', ParseUUIDPipe) familyId: string,
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
+    @Query() query: FamilySkipQuery,
+  ) {
+    return this.lessons.previewSkip(
+      req.user.id,
+      orgId,
+      familyId,
+      enrollmentId,
+      query.occurrenceKey,
+    );
+  }
+}
 
 class EnforcePastDueDto implements EnforcePastDueDecisionPayload {
   @IsIn(['pause', 'release']) decision!: 'pause' | 'release';

@@ -14,10 +14,12 @@ import * as WebBrowser from 'expo-web-browser';
 import { ChevronLeft } from 'lucide-react-native';
 import {
   LESSON_CREDIT_EXPLAINER,
+  LESSON_CREDIT_SAFETY_COPY,
   type FamilyBillingAccountVM,
   type SetAutoReloadPayload,
 } from '@iconicedu/shared-types';
 import { FamilyCreditPanel } from '@/components/billing/family-credit-panel';
+import { FamilyLessonSkip } from '@/components/billing/family-lesson-skip';
 import { useBillingFamilies } from '@/hooks/use-billing-families';
 import {
   fetchFamilyBillingSummary,
@@ -35,6 +37,8 @@ import { formatMinor, webAppUrl, webReturnPath } from '@/lib/billing/billing-for
 import { makeBillingStyles } from '@/lib/billing/billing-screen-styles';
 import { useFamilyView } from '@/providers/family-view-provider';
 import { useTheme } from '@/providers/theme-provider';
+import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
+import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 
 const DOCUMENT_LABELS = {
   credit_top_up: 'Top-up',
@@ -48,12 +52,18 @@ function AccountCard({
   canPay,
   busy,
   onPay,
+  onRequestRefund,
+  showCreditSafetyCopy,
+  averageLessonMinor,
   s,
 }: {
   account: FamilyBillingAccountVM;
   canPay: boolean;
   busy: boolean;
   onPay: () => void;
+  onRequestRefund?: () => void;
+  showCreditSafetyCopy: boolean;
+  averageLessonMinor: number;
   s: ReturnType<typeof makeBillingStyles>;
 }) {
   return (
@@ -61,11 +71,51 @@ function AccountCard({
       <Text style={s.muted}>Owed now</Text>
       <Text style={s.amount}>{formatMinor(account.totalDueMinor, account.currency)}</Text>
       <Text style={s.muted}>
-        Credit available {formatMinor(account.availableCreditMinor, account.currency)}
+        Credit available{' '}
+        {formatMinor(
+          account.availableCreditMinor + account.promoCreditMinor,
+          account.currency,
+        )}
         {account.reservedCreditMinor > 0
           ? ` · ${formatMinor(account.reservedCreditMinor, account.currency)} set aside for booked lessons`
           : ''}
       </Text>
+      {showCreditSafetyCopy && (
+        <>
+          {averageLessonMinor > 0 && (
+            <Text style={s.muted}>
+              ≈{' '}
+              {Math.floor(
+                (account.availableCreditMinor + account.promoCreditMinor) /
+                  averageLessonMinor,
+              )}{' '}
+              lessons at your current average scheduled rate. Actual lesson prices may
+              differ.
+            </Text>
+          )}
+          <Text style={s.muted}>
+            Paid credit {formatMinor(account.availableCreditMinor, account.currency)} ·
+            refundable while unused and available
+          </Text>
+          {account.promoCreditMinor > 0 && (
+            <Text style={s.muted}>
+              Promotional credit {formatMinor(account.promoCreditMinor, account.currency)}{' '}
+              · not refundable
+            </Text>
+          )}
+          <Text style={s.muted}>{LESSON_CREDIT_SAFETY_COPY.available}</Text>
+          <Text style={s.muted}>{LESSON_CREDIT_SAFETY_COPY.neverExpires}</Text>
+          {account.availableCreditMinor > 0 && onRequestRefund && (
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={onRequestRefund}
+              style={s.secondaryButton}
+            >
+              <Text style={s.secondaryButtonText}>Request refund on web</Text>
+            </TouchableOpacity>
+          )}
+        </>
+      )}
       {account.savedCard?.autopay && (
         <Text style={s.muted}>
           Autopay is on
@@ -106,6 +156,9 @@ function AccountCard({
  */
 export default function BillingScreen() {
   const router = useRouter();
+  const showCreditSafetyCopy = useMobileFeatureFlag(
+    mobileFeatureFlagKeys.enableCreditSafetyCopy,
+  );
   // TASK-025 and TASK-022: a billing notice or a classroom opens Billing on a
   // family, with the notice's items preselected or the classroom highlighted.
   const params = useLocalSearchParams<{
@@ -318,6 +371,24 @@ export default function BillingScreen() {
             )}
             busy={busy}
             onPay={() => void pay(acct.currency)}
+            onRequestRefund={
+              orgSlug && selectedFamily?.canManageBilling ? openWebBilling : undefined
+            }
+            showCreditSafetyCopy={showCreditSafetyCopy}
+            averageLessonMinor={(() => {
+              const prices = data.classrooms
+                .filter(
+                  (classroom) =>
+                    classroom.currency === acct.currency &&
+                    classroom.status === 'active' &&
+                    classroom.paymentOption === 'lesson_credit' &&
+                    (classroom.lessonPriceMinor ?? 0) > 0,
+                )
+                .map((classroom) => classroom.lessonPriceMinor!);
+              return prices.length
+                ? prices.reduce((total, price) => total + price, 0) / prices.length
+                : 0;
+            })()}
             s={s}
           />
         ))}
@@ -394,6 +465,16 @@ export default function BillingScreen() {
                 {classroomCostLine(classroom)}
                 {classroom.status === 'paused' ? ' · Paused' : ''}
               </Text>
+              {familyId && selectedFamily?.canManageBilling && classroom.enrollmentId ? (
+                <FamilyLessonSkip
+                  key={familyId}
+                  orgId={orgId}
+                  familyId={familyId}
+                  enrollmentId={classroom.enrollmentId}
+                  refreshBilling={summary.refetch}
+                  s={s}
+                />
+              ) : null}
               {openIds.length > 0 &&
                 data.onlinePayments &&
                 orgSlug &&

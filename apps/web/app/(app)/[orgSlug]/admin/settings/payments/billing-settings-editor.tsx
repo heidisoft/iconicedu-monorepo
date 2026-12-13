@@ -9,7 +9,6 @@ import type {
   DiscountScopeVM,
   EffectiveRowVM,
   PricingDefaultRowVM,
-  RateBoundsRowVM,
   ReceiptIdentityRowVM,
   StripeTaxSyncPayload,
   StripeTaxSyncResultVM,
@@ -71,7 +70,7 @@ import {
 
 /**
  * Staff billing settings (TASK-027): tenant billing rules, class offerings,
- * subject rates and margins, tutor rate bounds, discounts, tax and receipt
+ * subject rates and margins, discounts, tax and receipt
  * identity. Every change is a new effective-dated version with a reason; the
  * API checks the billing permission and records an audit entry.
  *
@@ -905,6 +904,13 @@ export function BillingSettingsEditor({
                   : muted('None'),
             },
             {
+              header: 'Introductory offer',
+              cell: (row) =>
+                row.introductoryOffer === 'first_recurring_lesson_free'
+                  ? 'First recurring lesson free'
+                  : muted('None'),
+            },
+            {
               header: 'Meetings',
               cell: (row) =>
                 row.meetingProvider
@@ -934,6 +940,7 @@ export function BillingSettingsEditor({
                 text(fields, 'trialEnabled') === 'true' && trialPrice
                   ? toMinor(trialPrice)
                   : undefined,
+              introductoryOffer: text(fields, 'introductoryOffer') || 'none',
             });
           }}
         >
@@ -1035,6 +1042,24 @@ export function BillingSettingsEditor({
                     }
                   />
                 </Group>
+                <Group legend="Introductory offer">
+                  <Select
+                    label="Prepaid recurring offer"
+                    name="introductoryOffer"
+                    defaultValue={seed?.introductoryOffer ?? 'none'}
+                    options={[
+                      { value: 'none', label: 'No introductory offer' },
+                      {
+                        value: 'first_recurring_lesson_free',
+                        label: 'First recurring lesson free',
+                      },
+                    ]}
+                  />
+                  <p className="text-sm text-muted-foreground">
+                    Available once per learner and subject. The academy funds the tutor’s
+                    normal pay.
+                  </p>
+                </Group>
               </>
             );
           }}
@@ -1116,81 +1141,6 @@ export function BillingSettingsEditor({
                 defaultValue={
                   seed ? amountInput(seed.marginUnit, seed.amount) : undefined
                 }
-              />
-            </>
-          )}
-        </Section>
-      )}
-
-      {section === 'rates' && (
-        <Section<RateBoundsRowVM>
-          title="Tutor rate bounds"
-          description="The lowest and highest rate tutors may set, and whether staff approve them."
-          addLabel="New rate bounds"
-          changeTitle="Change rate bounds"
-          submitLabel="Publish rate bounds"
-          today={data.today}
-          rows={data.rateBounds}
-          rowName={(row) => `rate bounds from ${row.effectiveFrom}`}
-          empty="No rate bounds yet."
-          columns={[
-            {
-              header: 'Range',
-              cell: (row) => (
-                <span className="font-medium">
-                  {row.currency} {fromMinor(row.minimum)}–{fromMinor(row.maximum)}
-                </span>
-              ),
-            },
-            {
-              header: 'Tutors set rates',
-              cell: (row) => (row.allowTutorSubmission ? 'Yes' : muted('No')),
-            },
-            {
-              header: 'Staff approve',
-              cell: (row) => (row.requireStaffApproval ? 'Yes' : muted('No')),
-            },
-          ]}
-          onSubmit={(fields) =>
-            publish('/pricing/rate-bounds', {
-              ...dated(fields),
-              currency,
-              minimum: toMinor(text(fields, 'minimum')),
-              maximum: toMinor(text(fields, 'maximum')),
-              allowTutorSubmission: text(fields, 'allowTutorSubmission') === 'true',
-              requireStaffApproval: text(fields, 'requireStaffApproval') === 'true',
-            })
-          }
-        >
-          {(seed) => (
-            <>
-              <Field
-                label="Minimum rate"
-                name="minimum"
-                type="number"
-                step="0.01"
-                required
-                suffix={currency}
-                defaultValue={seed ? fromMinor(seed.minimum) : undefined}
-              />
-              <Field
-                label="Maximum rate"
-                name="maximum"
-                type="number"
-                step="0.01"
-                required
-                suffix={currency}
-                defaultValue={seed ? fromMinor(seed.maximum) : undefined}
-              />
-              <Check
-                label="Tutors may set their own rate"
-                name="allowTutorSubmission"
-                defaultChecked={seed?.allowTutorSubmission ?? false}
-              />
-              <Check
-                label="Staff approve tutor rates"
-                name="requireStaffApproval"
-                defaultChecked={seed?.requireStaffApproval ?? true}
               />
             </>
           )}

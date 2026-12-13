@@ -4,6 +4,11 @@ import type {
   BookingHoldVM,
   BookingOptionsVM,
   FamilyBillingSummaryVM,
+  ConfirmFamilySkipPayload,
+  ConfirmFamilyReschedulePayload,
+  FamilySkipPreviewVM,
+  FamilyUpcomingLessonVM,
+  LessonChangeResultVM,
   FamilyCreditHistoryVM,
   FamilyPaymentQuoteVM,
   FirstCreditPurchaseOption,
@@ -16,6 +21,59 @@ import { apiGet, apiPost, apiPut } from './http-client';
 
 const billing = (orgId: string) => `/billing/${encodeURIComponent(orgId)}`;
 const booking = (orgId: string) => `/booking/${encodeURIComponent(orgId)}`;
+const familyLessons = (orgId: string, familyId: string, enrollmentId: string) =>
+  `${booking(orgId)}/families/${encodeURIComponent(familyId)}/enrollments/${encodeURIComponent(enrollmentId)}/lessons`;
+
+export const fetchFamilyUpcomingLessons = (
+  orgId: string,
+  familyId: string,
+  enrollmentId: string,
+) =>
+  apiGet<FamilyUpcomingLessonVM[]>(
+    `${familyLessons(orgId, familyId, enrollmentId)}/upcoming`,
+  );
+
+export const previewFamilyLessonSkip = (
+  orgId: string,
+  familyId: string,
+  enrollmentId: string,
+  occurrenceKey: string,
+) =>
+  apiGet<FamilySkipPreviewVM>(
+    `${familyLessons(orgId, familyId, enrollmentId)}/skip-preview?occurrenceKey=${encodeURIComponent(occurrenceKey)}`,
+  );
+
+export const confirmFamilyLessonSkip = (
+  orgId: string,
+  familyId: string,
+  enrollmentId: string,
+  input: ConfirmFamilySkipPayload,
+) =>
+  apiPost<LessonChangeResultVM>(
+    `${familyLessons(orgId, familyId, enrollmentId)}/skip`,
+    input,
+  );
+export const fetchFamilyRescheduleOptions = (
+  orgId: string,
+  familyId: string,
+  enrollmentId: string,
+  occurrenceKey: string,
+) =>
+  apiGet<Array<{ startAt: string; endAt: string }>>(
+    `${familyLessons(orgId, familyId, enrollmentId)}/reschedule-options?occurrenceKey=${encodeURIComponent(occurrenceKey)}`,
+  );
+
+export const confirmFamilyReschedule = (
+  orgId: string,
+  familyId: string,
+  enrollmentId: string,
+  input: ConfirmFamilyReschedulePayload,
+) =>
+  apiPost<LessonChangeResultVM>(
+    `${familyLessons(orgId, familyId, enrollmentId)}/reschedule`,
+    input,
+  );
+
 const family = (orgId: string, familyId: string) =>
   `${billing(orgId)}/families/${encodeURIComponent(familyId)}/billing`;
 

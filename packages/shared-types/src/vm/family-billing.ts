@@ -471,3 +471,16 @@ export const LESSON_CREDIT_EXPLAINER = {
     'Credit you do not use stays on your account and pays for future lessons first.',
   ],
 } as const;
+
+/** Shared, deliberately qualified wording for paid and promotional lesson credit. */
+export const LESSON_CREDIT_SAFETY_COPY = {
+  title: 'Your lesson credit is protected',
+  available: 'Money for lessons you have not used remains as credit.',
+  neverExpires: 'Never expires.',
+  cancellation: (cutoffHours: number) =>
+    cutoffHours === 0
+      ? 'Cancel before the lesson starts to return its reserved credit to your available balance.'
+      : `Cancel more than ${cutoffHours} ${cutoffHours === 1 ? 'hour' : 'hours'} before a lesson to return its reserved credit to your available balance.`,
+  refund: 'You can request a refund of unused available paid credit.',
+  promotion: 'Promotional credit is not refundable.',
+} as const;

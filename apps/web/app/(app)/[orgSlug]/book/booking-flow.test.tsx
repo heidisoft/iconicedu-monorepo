@@ -44,6 +44,7 @@ const slot: WeeklySlotVM = {
   durationMinutes: 60,
   currency: 'USD',
   paymentOption: 'lesson_credit',
+  trialPriceMinor: 0,
   firstLessonPriceMinor: 4500,
   lessons: [
     {
@@ -168,7 +169,11 @@ async function selectSubject(name: string) {
   await userEvent.click(await screen.findByRole('button', { name }));
 }
 
-async function chooseTime(api: Api, navigate = vi.fn()) {
+async function chooseTime(
+  api: Api,
+  navigate = vi.fn(),
+  options: { showCreditSafetyCopy?: boolean } = {},
+) {
   render(
     <BookingFlow
       orgId="org-1"
@@ -177,6 +182,7 @@ async function chooseTime(api: Api, navigate = vi.fn()) {
       navigate={navigate}
       timezone="UTC"
       pollMs={5}
+      showCreditSafetyCopy={options.showCreditSafetyCopy}
     />,
   );
   await selectSubject('Algebra');
@@ -190,6 +196,33 @@ describe('BookingFlow', () => {
   beforeEach(() => {
     replaceMock.mockReset();
     searchParams.value = new URLSearchParams();
+  });
+
+  it('shows the versioned lesson-credit protections with the actual cutoff when enabled', async () => {
+    const api = fakeApi({
+      createHold: vi.fn().mockResolvedValue(
+        creditHold({
+          lessonCreditTerms: {
+            version: 'credit-terms-v1',
+            documentVersion: 'lesson-credit-terms-2026-12',
+            cancellationCutoffHours: 12,
+            paidCreditRefundableWhenUnused: true,
+            promotionalCreditRefundable: false,
+            creditExpires: false,
+          },
+        }),
+      ),
+    });
+
+    await chooseTime(api, vi.fn(), { showCreditSafetyCopy: true });
+
+    expect(await screen.findByText('Your lesson credit is protected')).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Cancel more than 12 hours before a lesson to return its reserved credit to your available balance.',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText('Promotional credit is not refundable.')).toBeTruthy();
   });
 
   it('pools qualified tutors without listing or naming them', async () => {

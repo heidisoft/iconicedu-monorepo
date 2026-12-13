@@ -2,6 +2,11 @@ import type {
   AddFamilyCreditPayload,
   BillingDocumentDetailVM,
   FamilyBillingSummaryVM,
+  ConfirmFamilySkipPayload,
+  ConfirmFamilyReschedulePayload,
+  FamilySkipPreviewVM,
+  FamilyUpcomingLessonVM,
+  LessonChangeResultVM,
   FamilyCreditHistoryVM,
   FamilyPaymentQuoteVM,
   FamilyPaymentSelection,
@@ -29,7 +34,33 @@ function selectionBody(selection: FamilyPaymentSelection) {
 export function familyBillingApi(api: ApiClient, orgId: string) {
   const family = (familyId: string) =>
     `${org(orgId)}/families/${encodeURIComponent(familyId)}`;
+  const lessons = (familyId: string, enrollmentId: string) =>
+    `/booking/${encodeURIComponent(orgId)}/families/${encodeURIComponent(familyId)}/enrollments/${encodeURIComponent(enrollmentId)}/lessons`;
   return {
+    rescheduleOptions: (familyId: string, enrollmentId: string, occurrenceKey: string) =>
+      api.get<Array<{ startAt: string; endAt: string }>>(
+        `${lessons(familyId, enrollmentId)}/reschedule-options?occurrenceKey=${encodeURIComponent(occurrenceKey)}`,
+      ),
+    confirmReschedule: (
+      familyId: string,
+      enrollmentId: string,
+      input: ConfirmFamilyReschedulePayload,
+    ) =>
+      api.post<LessonChangeResultVM>(
+        `${lessons(familyId, enrollmentId)}/reschedule`,
+        input,
+      ),
+    upcomingLessons: (familyId: string, enrollmentId: string) =>
+      api.get<FamilyUpcomingLessonVM[]>(`${lessons(familyId, enrollmentId)}/upcoming`),
+    previewSkip: (familyId: string, enrollmentId: string, occurrenceKey: string) =>
+      api.get<FamilySkipPreviewVM>(
+        `${lessons(familyId, enrollmentId)}/skip-preview?occurrenceKey=${encodeURIComponent(occurrenceKey)}`,
+      ),
+    confirmSkip: (
+      familyId: string,
+      enrollmentId: string,
+      input: ConfirmFamilySkipPayload,
+    ) => api.post<LessonChangeResultVM>(`${lessons(familyId, enrollmentId)}/skip`, input),
     myFamilies: () => api.get<MyBillingFamiliesVM>(`${org(orgId)}/my-families`),
     summary: (familyId: string) =>
       api.get<FamilyBillingSummaryVM>(`${family(familyId)}/billing`),

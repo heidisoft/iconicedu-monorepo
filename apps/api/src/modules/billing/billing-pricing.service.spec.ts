@@ -17,18 +17,30 @@ describe('BillingPricingService', () => {
     maybeSingle: jest.fn(),
   };
   const findMany = jest.fn();
+  const findTutorTerms = jest.fn();
+  const findOfferings = jest.fn();
+  const findRateBounds = jest.fn();
   const tx = {
     $queryRaw: jest.fn(),
     tutoringPricingSetting: { create: jest.fn() },
-    tutoringRateBound: { findFirst: jest.fn().mockResolvedValue(null) },
+    tutoringRateBound: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      findMany: findRateBounds,
+    },
     billingAuditEvent: { create: jest.fn() },
+    tutorBookingTerm: { create: jest.fn() },
   };
   const queryTutor = jest.fn();
   const prisma = {
     $queryRaw: queryTutor,
     tutoringPricingSetting: { findMany },
-    tutoringRateBound: { findFirst: jest.fn().mockResolvedValue(null) },
+    tutoringRateBound: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      findMany: findRateBounds,
+    },
     orgBillingSetting: { findFirst: jest.fn().mockResolvedValue(null) },
+    tutorBookingTerm: { findMany: findTutorTerms },
+    tutoringClassOffering: { findMany: findOfferings },
     $transaction: jest.fn((callback) => callback(tx)),
   } as unknown as PrismaService;
   const service = new BillingPricingService(prisma);
@@ -36,6 +48,18 @@ describe('BillingPricingService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     findMany.mockResolvedValue([]);
+    findTutorTerms.mockResolvedValue([]);
+    findRateBounds.mockResolvedValue([]);
+    findOfferings.mockResolvedValue([
+      {
+        subjectId: null,
+        defaultPaymentOption: 'lesson_credit',
+        trialEnabled: false,
+        trialPriceMinor: null,
+        introductoryOffer: 'none',
+        effectiveFrom: new Date('2026-01-01'),
+      },
+    ]);
     tx.tutoringRateBound.findFirst.mockResolvedValue(null);
     jest
       .mocked(requireOrgPermission)
@@ -54,17 +78,28 @@ describe('BillingPricingService', () => {
         currentRate: null,
         upcomingRate: null,
         pendingRate: { amountMinor: 4500, effectiveFrom: '2027-01-01' },
+        bookingTerms: {
+          paymentOption: 'lesson_credit',
+          trialEnabled: false,
+          trialPriceMinor: null,
+          introductoryOffer: 'none',
+          effectiveFrom: '2026-01-01',
+          inherited: true,
+        },
+        rateBounds: null,
       },
     ];
     queryTutor
       .mockResolvedValueOnce([{ id: 'signed-in-tutor', account_id: 'tutor-account' }])
-      .mockResolvedValueOnce(subjects);
+      .mockResolvedValueOnce(subjects)
+      .mockResolvedValueOnce([]);
     await expect(
       service.listOwnRates('auth-tutor', 'org-a', 'USD', '2026-12-06'),
     ).resolves.toEqual({
       currency: 'USD',
       asOf: '2026-12-06',
       subjects,
+      classrooms: [],
       bounds: null,
     });
     expect(queryTutor.mock.calls[1].slice(1)).toEqual(
@@ -78,6 +113,66 @@ describe('BillingPricingService', () => {
       service.listOwnRates('auth-tutor', 'org-a', 'USD', '2026-12-06'),
     ).rejects.toThrow('Active tutor account required');
     expect(queryTutor).toHaveBeenCalledTimes(1);
+  });
+
+  it('publishes tutor-specific booking terms with an audit event', async () => {
+    queryTutor.mockResolvedValueOnce([{ qualified: true }]);
+    tx.tutorBookingTerm.create.mockResolvedValue({ id: 'terms-a' });
+    await expect(
+      service.publishTutorBookingTerms('auth-user', 'org-a', 'tutor-a', {
+        subjectId: 'math',
+        effectiveFrom: '2027-01-01',
+        paymentOption: 'lesson_credit',
+        trialEnabled: true,
+        trialPriceMinor: 1500,
+        introductoryOffer: 'first_recurring_lesson_free',
+        reason: 'Tutor agreement',
+      }),
+    ).resolves.toEqual({ id: 'terms-a' });
+    expect(tx.tutorBookingTerm.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        tutorProfileId: 'tutor-a',
+        subjectId: 'math',
+        paymentOption: 'lesson_credit',
+        trialEnabled: true,
+        trialPriceMinor: 1500n,
+        introductoryOffer: 'first_recurring_lesson_free',
+      }),
+      select: { id: true },
+    });
+    expect(tx.billingAuditEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: 'tutor_booking_terms_published',
+        reason: 'Tutor agreement',
+      }),
+    });
+  });
+
+  it('rejects a tutor trial price when trials are disabled', async () => {
+    await expect(
+      service.publishTutorBookingTerms('auth-user', 'org-a', 'tutor-a', {
+        subjectId: 'math',
+        effectiveFrom: '2027-01-01',
+        paymentOption: 'lesson_credit',
+        trialEnabled: false,
+        trialPriceMinor: 1500,
+        introductoryOffer: 'none',
+        reason: 'No trial',
+      }),
+    ).rejects.toThrow('A trial price needs trials turned on');
+  });
+
+  it('rejects first recurring lesson free for postpaid terms', async () => {
+    await expect(
+      service.publishTutorBookingTerms('auth-user', 'org-a', 'tutor-a', {
+        subjectId: 'math',
+        effectiveFrom: '2027-01-01',
+        paymentOption: 'pay_after',
+        trialEnabled: false,
+        introductoryOffer: 'first_recurring_lesson_free',
+        reason: 'Invalid combination',
+      }),
+    ).rejects.toThrow('First lesson free requires prepaid lesson credit');
   });
 
   it.each([false, true])(
@@ -331,14 +426,29 @@ describe('BillingPricingService', () => {
     queryTutor
       .mockResolvedValueOnce([{ id: 'signed-in-tutor', account_id: 'tutor-account' }])
       .mockResolvedValueOnce([]);
-    const bounds = prisma.tutoringRateBound.findFirst as jest.Mock;
-    bounds.mockResolvedValueOnce({
-      effectiveFrom: new Date('2026-11-01T00:00:00Z'),
-      minimum: 3000,
-      maximum: 6000,
-      allowTutorSubmission: true,
-      requireStaffApproval: true,
-    });
+    findRateBounds.mockResolvedValueOnce([
+      {
+        subjectId: 'math',
+        effectiveFrom: new Date('2026-11-01T00:00:00Z'),
+        minimum: 3000,
+        maximum: 6000,
+        allowTutorSubmission: true,
+        requireStaffApproval: true,
+      },
+    ]);
+    queryTutor.mockReset();
+    queryTutor
+      .mockResolvedValueOnce([{ id: 'signed-in-tutor', account_id: 'tutor-account' }])
+      .mockResolvedValueOnce([
+        {
+          subjectId: 'math',
+          subject: 'Math',
+          defaultRate: null,
+          currentRate: null,
+          upcomingRate: null,
+          pendingRate: null,
+        },
+      ]);
     const result = await service.listOwnRates('auth-tutor', 'org-a', 'USD', '2026-12-06');
     expect(result.bounds).toEqual({
       effectiveFrom: '2026-11-01',
@@ -347,7 +457,7 @@ describe('BillingPricingService', () => {
       allowTutorSubmission: true,
       requireStaffApproval: true,
     });
-    expect(bounds).toHaveBeenCalledWith(
+    expect(findRateBounds).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ orgId: 'org-a', currency: 'USD' }),
       }),

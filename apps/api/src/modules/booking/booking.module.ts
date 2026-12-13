@@ -6,7 +6,10 @@ import { SchedulesModule } from '@iconicedu/api/modules/schedules/schedules.modu
 import { RemindersModule } from '@iconicedu/api/modules/reminders/reminders.module';
 import { EnrollmentChangesService } from './enrollment-changes.service';
 import { PastDueEnforcementService } from './past-due-enforcement.service';
-import { LessonChangesController } from './lesson-changes.controller';
+import {
+  FamilyLessonChangesController,
+  LessonChangesController,
+} from './lesson-changes.controller';
 import { LessonChangesService } from './lesson-changes.service';
 import { BookingCheckoutService } from './booking-checkout.service';
 import { BookingAdminService } from './booking-admin.service';
@@ -37,6 +40,7 @@ import { TutorBookingService } from './tutor-booking.service';
     ClassroomProvisioningDispatchController,
     TutorBookingController,
     LessonChangesController,
+    FamilyLessonChangesController,
   ],
   providers: [
     BookingFunnel,

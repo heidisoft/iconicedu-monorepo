@@ -40,7 +40,35 @@ export interface ScheduleMakeUpPayload {
   operationKey: string;
 }
 
+export interface FamilySkipPreviewVM {
+  cutoffAt: string;
+  cancellation: LessonCancellationKind;
+  billable: boolean;
+  estimatedCreditReturnMinor: number;
+  currency: string;
+}
+
+export interface ConfirmFamilySkipPayload {
+  occurrenceKey: string;
+  operationKey: string;
+  expectedBillable: boolean;
+}
+
+export interface FamilyUpcomingLessonVM {
+  occurrenceKey: string;
+  startAt: string;
+  endAt: string;
+}
+
+export interface ConfirmFamilyReschedulePayload {
+  occurrenceKey: string;
+  startAt: string;
+  operationKey: string;
+}
+
 export interface LessonChangeResultVM {
+  /** Credit returned by the settled skip, when available. */
+  creditReturnedMinor?: number;
   changeId: string;
   enrollmentId: string;
   occurrenceKey: string;

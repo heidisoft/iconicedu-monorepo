@@ -43,6 +43,10 @@ import {
   readBookingConfiguration,
   type BookingConfiguration,
 } from './booking-configuration';
+import {
+  readTutorBookingTerms,
+  type ResolvedTutorBookingTerms,
+} from './tutor-booking-terms';
 import { bookingLockKeys, takeBookingLocks } from './booking-conflict-guard';
 import { BOOKING_FUNNEL_EVENTS, BookingFunnel, rejectionCodeOf } from './booking-funnel';
 import {
@@ -59,6 +63,7 @@ import {
   bookingHorizonEnd,
   estimatePayAfter,
   payAfterTermsOf,
+  lessonCreditTermsOf,
   quoteFirstPurchaseOptions,
   quoteVersionOf,
 } from './booking-quote';
@@ -68,6 +73,11 @@ import {
 } from './classroom-provisioning.service';
 import { utcDay } from './booking-slots.service';
 import { readTutorAvailability } from './tutor-availability-reader';
+import {
+  applyFirstRecurringLessonFree,
+  mayUseFirstRecurringLessonFree,
+  redeemIntroductoryOffer,
+} from './introductory-offer';
 import { fitsWeeklyCommitment } from './tutor-workload';
 import { checkWeeklySlotCoverage } from './weekly-slot-coverage';
 import {
@@ -104,10 +114,13 @@ type HoldRow = Prisma.BookingHoldGetPayload<object>;
 
 interface HoldQuote {
   lessons: BookingHoldVM['lessons'];
+  introductoryOffer: BookingHoldVM['introductoryOffer'];
   firstPurchaseOptions: BookingHoldVM['firstPurchaseOptions'];
   payAfterEstimate: BookingHoldVM['payAfterEstimate'];
   /** Absent on holds created before terms were versioned; those must be held again. */
   payAfterTerms?: BookingHoldVM['payAfterTerms'];
+  /** Absent on holds created before lesson-credit terms were versioned. */
+  lessonCreditTerms?: BookingHoldVM['lessonCreditTerms'];
   skippedForClosure: Array<{ startAt: string; endAt: string }>;
   slotQuoteVersion: string;
   policy: ReturnType<typeof policySnapshotOf>;
@@ -170,6 +183,16 @@ function isUniqueViolation(error: unknown) {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 }
 
+function isIntroductoryOfferUniqueViolation(error: unknown) {
+  if (!isUniqueViolation(error)) return false;
+  const target = (
+    error as Prisma.PrismaClientKnownRequestError & {
+      meta?: { target?: unknown };
+    }
+  ).meta?.target;
+  return JSON.stringify(target).includes('offer_type');
+}
+
 export function toHoldVM(
   hold: HoldRow,
   enrollmentId: string | null = null,
@@ -184,11 +207,13 @@ export function toHoldVM(
     currency: hold.currency,
     quoteVersion: hold.quoteVersion,
     lessons: quote.lessons,
+    introductoryOffer: quote.introductoryOffer ?? null,
     firstPurchaseOptions: quote.firstPurchaseOptions,
     selectedFirstPurchase:
       (hold.firstPurchase as FirstCreditPurchaseOption | null) ?? null,
     payAfterEstimate: quote.payAfterEstimate,
     payAfterTerms: quote.payAfterTerms ?? null,
+    lessonCreditTerms: quote.lessonCreditTerms ?? null,
     enrollmentId,
     classroom: enrollmentId
       ? (classroom ?? { status: 'setting_up', classroomId: null })
@@ -323,10 +348,17 @@ export class BookingHoldsService {
     });
     if (!config) throw new NotFoundException('This subject is not open for booking.');
     const { settings, offering } = config;
-    // The slot was quoted under the offering's payment option.
-    const paymentOption = offering.defaultPaymentOption as TutoringPaymentOption;
+    const tutorTerms = await readTutorBookingTerms(this.prisma, {
+      orgId,
+      tutorProfileId: input.tutorProfileId,
+      subjectId: input.subjectId,
+      onDate: now,
+      offering,
+    });
+    // The slot was quoted under this tutor's effective commercial terms.
+    const paymentOption = tutorTerms.paymentOption;
     const trial =
-      input.kind === 'trial' ? await this.trialTerms(orgId, input, config) : null;
+      input.kind === 'trial' ? await this.trialTerms(orgId, input, tutorTerms) : null;
     // A free trial has nothing to pay; a priced one is paid like the offering's lessons.
     const holdPaymentOption: TutoringPaymentOption =
       trial && trial.priceMinor === 0 ? 'pay_after' : paymentOption;
@@ -336,7 +368,12 @@ export class BookingHoldsService {
         : trial
           ? ('first_lesson' as const)
           : (input.firstPurchase ??
-            (offering.defaultFirstPurchase as FirstCreditPurchaseOption));
+            (tutorTerms.introductoryOffer === 'first_recurring_lesson_free' &&
+            offering.defaultFirstPurchase === 'first_lesson'
+              ? ((offering.allowedFirstPurchases.find(
+                  (option) => option !== 'first_lesson',
+                ) ?? offering.defaultFirstPurchase) as FirstCreditPurchaseOption)
+              : (offering.defaultFirstPurchase as FirstCreditPurchaseOption)));
     if (
       !trial &&
       firstPurchase &&
@@ -506,7 +543,22 @@ export class BookingHoldsService {
           const priced = priceLessons(coverage.lessons, settings.billingTimezone, quotes);
           if (!priced)
             throw new NotFoundException('This subject is not open for booking.');
-          const { lessons, pricing } = priced;
+          let { lessons, pricing } = priced;
+          const introductory =
+            !trial &&
+            paymentOption === 'lesson_credit' &&
+            tutorTerms.introductoryOffer === 'first_recurring_lesson_free' &&
+            (await mayUseFirstRecurringLessonFree(tx, {
+              orgId,
+              learnerProfileId: input.learnerProfileId,
+              subjectId: input.subjectId,
+            }))
+              ? applyFirstRecurringLessonFree(lessons, pricing)
+              : null;
+          if (introductory) {
+            lessons = introductory.lessons;
+            pricing = introductory.pricing;
+          }
           const currentSlotVersion = slotQuoteVersion({
             tutorProfileId: tutor.tutorProfileId,
             recurrenceWeekday: input.recurrenceWeekday,
@@ -514,6 +566,10 @@ export class BookingHoldsService {
             recurrenceTimezone: input.recurrenceTimezone,
             currency: settings.currency,
             paymentOption,
+            trialPriceMinor: tutorTerms.trialEnabled
+              ? (tutorTerms.trialPriceMinor ?? 0)
+              : null,
+            introductoryOffer: introductory?.offer.type ?? 'none',
             durationMinutes: offering.durationMinutes,
             lessons,
             pricing,
@@ -538,6 +594,7 @@ export class BookingHoldsService {
             trial: Boolean(trial),
             lessons: booked.lessons,
             pricing: booked.pricing,
+            introductoryOffer: introductory?.offer ?? null,
             skippedForClosure: coverage.skippedForClosure,
             slotQuoteVersion: currentSlotVersion,
           });
@@ -723,6 +780,11 @@ export class BookingHoldsService {
         },
       );
     } catch (caught) {
+      if (isIntroductoryOfferUniqueViolation(caught))
+        throw new ConflictException({
+          code: 'introductory_offer_used',
+          message: 'This learner has already used this introductory offer.',
+        });
       if (isUniqueViolation(caught))
         throw new ConflictException({
           code: 'trial_used',
@@ -778,6 +840,13 @@ export class BookingHoldsService {
         `;
         if (!locked) throw new NotFoundException('Booking not found');
         const hold = await tx.bookingHold.findUniqueOrThrow({ where: { id: holdId } });
+        await takeBookingLocks(
+          tx,
+          bookingLockKeys(orgId, {
+            tutorProfileIds: [hold.tutorProfileId],
+            learnerProfileIds: [hold.learnerProfileId],
+          }),
+        );
         const guardianAccountId = staff
           ? await requireBillingGuardian(
               tx,
@@ -870,10 +939,19 @@ export class BookingHoldsService {
           },
           select: { id: true },
         });
+        await redeemIntroductoryOffer(tx, {
+          orgId,
+          learnerProfileId: hold.learnerProfileId,
+          subjectId: hold.subjectId,
+          tutorProfileId: hold.tutorProfileId,
+          enrollmentId: enrollment.id,
+          offer: quote.introductoryOffer ?? null,
+        });
         const actor = staff
           ? { kind: 'staff' as const, id: staff.staffAccountId }
           : { kind: 'guardian' as const, id: guardianAccountId };
         for (const lesson of covered) {
+          if (lesson.priceMinor === 0) continue;
           await postLedgerOperation(tx, {
             orgId,
             billingAccountId: account.id,
@@ -1409,6 +1487,7 @@ export class BookingHoldsService {
       trial: boolean;
       lessons: BookingHoldVM['lessons'];
       pricing: LessonPricingProvenance[];
+      introductoryOffer: BookingHoldVM['introductoryOffer'];
       skippedForClosure: HoldQuote['skippedForClosure'];
       slotQuoteVersion: string;
     },
@@ -1436,18 +1515,33 @@ export class BookingHoldsService {
           allowedFirstPurchases: ['first_lesson'],
           defaultFirstPurchase: 'first_lesson',
         }
-      : offering;
+      : input.introductoryOffer
+        ? {
+            ...offering,
+            allowedFirstPurchases: offering.allowedFirstPurchases.filter(
+              (option) => option !== 'first_lesson',
+            ),
+            defaultFirstPurchase:
+              offering.defaultFirstPurchase === 'first_lesson'
+                ? (offering.allowedFirstPurchases.find(
+                    (option) => option !== 'first_lesson',
+                  ) ?? offering.defaultFirstPurchase)
+                : offering.defaultFirstPurchase,
+          }
+        : offering;
     const policy = policySnapshotOf(input.config);
     const payAfterEstimate = lessonCredit
       ? null
       : estimatePayAfter(input.lessons, settings);
     return {
       lessons: input.lessons,
+      introductoryOffer: input.introductoryOffer,
       firstPurchaseOptions: lessonCredit
         ? quoteFirstPurchaseOptions(input.lessons, purchaseRules, availableCreditMinor)
         : [],
       payAfterEstimate,
       payAfterTerms: payAfterEstimate ? payAfterTermsOf(policy, payAfterEstimate) : null,
+      lessonCreditTerms: lessonCredit ? lessonCreditTermsOf(policy) : null,
       skippedForClosure: input.skippedForClosure,
       slotQuoteVersion: input.slotQuoteVersion,
       policy,
@@ -1463,9 +1557,9 @@ export class BookingHoldsService {
   private async trialTerms(
     orgId: string,
     input: CreateHoldInput,
-    config: BookingConfiguration,
+    terms: ResolvedTutorBookingTerms,
   ) {
-    if (!config.offering.trialEnabled)
+    if (!terms.trialEnabled)
       throw new BadRequestException({
         code: 'trial_not_offered',
         message: 'Trial lessons are not offered for this subject.',
@@ -1506,7 +1600,7 @@ export class BookingHoldsService {
         message:
           'A trial for this learner and subject is already being booked. Finish or cancel it first.',
       });
-    return { priceMinor: Number(config.offering.trialPriceMinor ?? 0n) };
+    return { priceMinor: terms.trialPriceMinor ?? 0 };
   }
 
   /** CON-009: one active trial per learner and subject, checked again at confirmation. */

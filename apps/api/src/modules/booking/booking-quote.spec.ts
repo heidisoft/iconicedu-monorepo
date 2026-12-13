@@ -3,6 +3,8 @@ import {
   bookingHorizonEnd,
   estimatePayAfter,
   firstOfMonth,
+  LESSON_CREDIT_TERMS_DOCUMENT_VERSION,
+  lessonCreditTermsOf,
   PAY_AFTER_TERMS_DOCUMENT_VERSION,
   payAfterTermsOf,
   quoteFirstPurchaseOptions,
@@ -39,6 +41,27 @@ describe('firstOfMonth', () => {
     expect(firstOfMonth('2026-12-22')).toBe('2026-12-01');
     expect(firstOfMonth('2026-12-22', 1)).toBe('2027-01-01');
     expect(firstOfMonth('2026-11-30', 2)).toBe('2027-01-01');
+  });
+});
+
+describe('lessonCreditTermsOf', () => {
+  it('versions the actual cancellation cutoff with the credit protections', () => {
+    const terms = lessonCreditTermsOf({ cancellationCutoffHours: 24 });
+
+    expect(terms).toMatchObject({
+      documentVersion: LESSON_CREDIT_TERMS_DOCUMENT_VERSION,
+      cancellationCutoffHours: 24,
+      paidCreditRefundableWhenUnused: true,
+      promotionalCreditRefundable: false,
+      creditExpires: false,
+    });
+    expect(terms.version).toMatch(/^[0-9a-f]{64}$/);
+    expect(lessonCreditTermsOf({ cancellationCutoffHours: 24 }).version).toBe(
+      terms.version,
+    );
+    expect(lessonCreditTermsOf({ cancellationCutoffHours: 12 }).version).not.toBe(
+      terms.version,
+    );
   });
 });
 

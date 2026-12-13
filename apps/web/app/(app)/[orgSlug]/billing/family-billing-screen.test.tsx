@@ -105,17 +105,135 @@ function fakeApi(overrides: Partial<Api> = {}): Api {
   } as Api;
 }
 
-function renderScreen(api: Api, navigate = vi.fn()) {
+function renderScreen(api: Api, navigate = vi.fn(), showCreditSafetyCopy = false) {
   render(
-    <FamilyBillingScreen orgId="org-1" orgSlug="iconic" api={api} navigate={navigate} />,
+    <FamilyBillingScreen
+      orgId="org-1"
+      orgSlug="iconic"
+      api={api}
+      navigate={navigate}
+      showCreditSafetyCopy={showCreditSafetyCopy}
+    />,
   );
   return navigate;
 }
 
 describe('FamilyBillingScreen', () => {
+  it('moves a lesson only after the guardian confirms the replacement time', async () => {
+    const occurrenceKey = '2027-01-10T15:00:00.000Z';
+    const startAt = '2027-01-11T16:00:00.000Z';
+    const api = fakeApi({
+      upcomingLessons: vi
+        .fn()
+        .mockResolvedValue([{ occurrenceKey, startAt: occurrenceKey }]),
+      rescheduleOptions: vi
+        .fn()
+        .mockResolvedValue([{ startAt, endAt: '2027-01-11T17:00:00.000Z' }]),
+      confirmReschedule: vi.fn().mockResolvedValue({}),
+    });
+    renderScreen(api);
+    await userEvent.click(
+      await screen.findByRole('button', {
+        name: 'View upcoming lessons for Algebra with Sam',
+      }),
+    );
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Find replacement times' }),
+    );
+    await userEvent.click(
+      await screen.findByRole('button', { name: new Date(startAt).toLocaleString() }),
+    );
+    expect(api.confirmReschedule).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm reschedule' }));
+    expect(await screen.findByText('Lesson rescheduled.')).toBeTruthy();
+    expect(api.confirmReschedule).toHaveBeenCalledWith(
+      'family-1',
+      'enrollment-1',
+      expect.objectContaining({ occurrenceKey, startAt }),
+    );
+  });
+
+  it.each([true, false])(
+    'shows the skip consequence and posted credit (billable: %s)',
+    async (billable) => {
+      const occurrenceKey = '2027-01-10T15:00:00.000Z';
+      const api = fakeApi({
+        upcomingLessons: vi
+          .fn()
+          .mockResolvedValue([{ occurrenceKey, startAt: occurrenceKey }]),
+        previewSkip: vi.fn().mockResolvedValue({
+          billable,
+          estimatedCreditReturnMinor: 4000,
+          currency: 'USD',
+        }),
+        confirmSkip: vi.fn().mockResolvedValue({
+          billingStatus: 'settled',
+          creditReturnedMinor: billable ? 0 : 4500,
+        }),
+      });
+      renderScreen(api);
+      await userEvent.click(
+        await screen.findByRole('button', {
+          name: 'View upcoming lessons for Algebra with Sam',
+        }),
+      );
+      await userEvent.click(await screen.findByRole('button', { name: 'Review skip' }));
+      expect(
+        await screen.findByText(
+          billable
+            ? 'This lesson will still be charged.'
+            : 'Estimated credit returned: $40.00.',
+        ),
+      ).toBeTruthy();
+      expect(api.confirmSkip).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole('button', { name: 'Confirm skip' }));
+      expect(
+        await screen.findByText(
+          billable ? 'Lesson skipped.' : '$45.00 returned to your credit.',
+        ),
+      ).toBeTruthy();
+      expect(api.confirmSkip).toHaveBeenCalledWith(
+        'family-1',
+        'enrollment-1',
+        expect.objectContaining({
+          occurrenceKey,
+          expectedBillable: billable,
+        }),
+      );
+    },
+  );
+
   beforeEach(() => {
     replaceMock.mockReset();
     searchParams.value = new URLSearchParams();
+  });
+
+  it('labels paid and promotional credit only when credit-safety copy is enabled', async () => {
+    const api = fakeApi({
+      summary: vi.fn().mockResolvedValue(
+        summary({
+          accounts: [account({ availableCreditMinor: 5_000, promoCreditMinor: 4_000 })],
+          classrooms: [
+            {
+              ...summary().classrooms[0]!,
+              lessonPriceMinor: 4_500,
+            },
+          ],
+        }),
+      ),
+    });
+
+    renderScreen(api, vi.fn(), true);
+
+    expect(
+      await screen.findByText(
+        'About 2 lessons at your current average scheduled rate. Actual lesson prices may differ.',
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText('Paid credit: $50.00 · refundable while unused and available'),
+    ).toBeTruthy();
+    expect(screen.getByText('Promotional credit: $40.00 · not refundable')).toBeTruthy();
   });
 
   it('shows what is due, credit and the next payment date, and pays all due through Stripe', async () => {

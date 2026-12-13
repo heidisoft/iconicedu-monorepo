@@ -9,7 +9,6 @@ import {
 import type {
   BookableTutorsVM,
   TutorCodeLookupVM,
-  TutoringPaymentOption,
   WeekdayVM,
   WeeklySlotSearchVM,
   WeeklySlotVM,
@@ -39,6 +38,11 @@ import { fitsWeeklyCommitment } from './tutor-workload';
 import { findWeeklySlotCandidates, WEEKDAYS } from './weekly-slot-candidates';
 import { billingDatesOf, priceLessons, slotQuoteVersion } from './weekly-slot-pricing';
 import { subjectKeySql } from '@iconicedu/api/lib/subjects/subject-key-sql';
+import { readTutorBookingTermsForTutors } from './tutor-booking-terms';
+import {
+  applyFirstRecurringLessonFree,
+  mayUseFirstRecurringLessonFree,
+} from './introductory-offer';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -421,6 +425,19 @@ export class BookingSlotsService {
     });
     if (!tutors.length) return { ...empty, nextTutorCursor: nextTutorProfileId };
 
+    const tutorTerms = await readTutorBookingTermsForTutors(this.prisma, {
+      orgId,
+      tutorProfileIds: tutors.map((tutor) => tutor.tutorProfileId),
+      subjectId: query.subjectId,
+      onDate: now,
+      offering,
+    });
+    const introductoryOfferAvailable = await mayUseFirstRecurringLessonFree(this.prisma, {
+      orgId,
+      learnerProfileId: query.learnerProfileId,
+      subjectId: query.subjectId,
+    });
+
     const horizonEnd = bookingHorizonEnd(
       searchEnd.toISOString(),
       offering.bookingHorizonWeeks,
@@ -442,10 +459,11 @@ export class BookingSlotsService {
         to: occupancyTo,
       },
     );
-    const paymentOption = offering.defaultPaymentOption as TutoringPaymentOption;
-
     const slots: WeeklySlotVM[] = [];
     for (const tutor of tutors) {
+      const terms = tutorTerms.get(tutor.tutorProfileId)!;
+      const paymentOption = terms.paymentOption;
+      const trialPriceMinor = terms.trialEnabled ? (terms.trialPriceMinor ?? 0) : null;
       const tutorSearchStart = new Date(
         Math.max(
           searchStart.getTime(),
@@ -511,7 +529,17 @@ export class BookingSlotsService {
       for (const candidate of trimmed) {
         const priced = priceLessons(candidate.lessons, settings.billingTimezone, quotes);
         if (!priced?.lessons.length) continue;
-        const { lessons, pricing } = priced;
+        let { lessons, pricing } = priced;
+        const introductoryOffer =
+          paymentOption === 'lesson_credit' &&
+          terms.introductoryOffer === 'first_recurring_lesson_free' &&
+          introductoryOfferAvailable
+            ? applyFirstRecurringLessonFree(lessons, pricing)
+            : null;
+        if (introductoryOffer) {
+          lessons = introductoryOffer.lessons;
+          pricing = introductoryOffer.pricing;
+        }
         if (
           !fitsWeeklyCommitment({
             lessons,
@@ -539,6 +567,8 @@ export class BookingSlotsService {
           durationMinutes: offering.durationMinutes,
           currency: settings.currency,
           paymentOption,
+          trialPriceMinor,
+          introductoryOffer: introductoryOffer?.offer.type ?? 'none',
           firstLessonPriceMinor: lessons[0]!.priceMinor,
           lessons,
           skippedForClosure: candidate.skippedForClosure,
@@ -549,6 +579,8 @@ export class BookingSlotsService {
             recurrenceTimezone: candidate.recurrenceTimezone,
             currency: settings.currency,
             paymentOption,
+            trialPriceMinor,
+            introductoryOffer: introductoryOffer?.offer.type ?? 'none',
             durationMinutes: offering.durationMinutes,
             lessons,
             pricing,

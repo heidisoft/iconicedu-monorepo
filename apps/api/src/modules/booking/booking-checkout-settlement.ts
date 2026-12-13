@@ -7,6 +7,11 @@ import {
 } from '@iconicedu/api/modules/billing/credit-ledger.repository';
 import { DEFAULT_NEW_CLASS_NOTICE_DAYS, meetsNewClassNotice } from './booking-notice';
 import { toHoldVM } from './booking-holds.service';
+import { bookingLockKeys, takeBookingLocks } from './booking-conflict-guard';
+import {
+  mayUseFirstRecurringLessonFree,
+  redeemIntroductoryOffer,
+} from './introductory-offer';
 
 export type CheckoutSettlement =
   | {
@@ -47,7 +52,14 @@ export function confirmationBlocker(input: {
   now: Date;
   /** A trial hold whose learner had another trial confirmed meanwhile (CON-009). */
   trialTaken?: boolean;
-}): 'hold_not_held' | 'quote_changed' | 'notice_too_short' | 'trial_used' | null {
+  introductoryOfferTaken?: boolean;
+}):
+  | 'hold_not_held'
+  | 'quote_changed'
+  | 'notice_too_short'
+  | 'trial_used'
+  | 'introductory_offer_used'
+  | null {
   if (
     input.holdStatus !== 'held' ||
     input.holdExpiresAt <= input.now ||
@@ -56,6 +68,7 @@ export function confirmationBlocker(input: {
     return 'hold_not_held';
   if (input.holdQuoteVersion !== input.attemptQuoteVersion) return 'quote_changed';
   if (input.trialTaken) return 'trial_used';
+  if (input.introductoryOfferTaken) return 'introductory_offer_used';
   if (
     !input.firstLessonAt ||
     !meetsNewClassNotice(
@@ -127,6 +140,13 @@ export async function settleVerifiedCheckout(
       const hold = await tx.bookingHold.findUniqueOrThrow({
         where: { id: attempt.holdId },
       });
+      await takeBookingLocks(
+        tx,
+        bookingLockKeys(orgId, {
+          tutorProfileIds: [hold.tutorProfileId],
+          learnerProfileIds: [hold.learnerProfileId],
+        }),
+      );
       const account = await ensureBillingAccount(tx, {
         orgId,
         familyId: hold.billingFamilyId,
@@ -171,6 +191,13 @@ export async function settleVerifiedCheckout(
               select: { id: true },
             }),
           ),
+        introductoryOfferTaken:
+          Boolean(vm.introductoryOffer) &&
+          !(await mayUseFirstRecurringLessonFree(tx, {
+            orgId,
+            learnerProfileId: hold.learnerProfileId,
+            subjectId: hold.subjectId,
+          })),
       });
 
       let enrollmentId: string | null = null;
@@ -206,6 +233,14 @@ export async function settleVerifiedCheckout(
           select: { id: true },
         });
         enrollmentId = enrollment.id;
+        await redeemIntroductoryOffer(tx, {
+          orgId,
+          learnerProfileId: hold.learnerProfileId,
+          subjectId: hold.subjectId,
+          tutorProfileId: hold.tutorProfileId,
+          enrollmentId,
+          offer: vm.introductoryOffer ?? null,
+        });
         await tx.bookingHold.update({
           where: { id: hold.id },
           data: { status: 'confirmed', resolvedAt: now },
@@ -215,6 +250,7 @@ export async function settleVerifiedCheckout(
         );
         const covered = new Set(option?.coveredLessonStarts ?? []);
         for (const lesson of vm.lessons.filter((item) => covered.has(item.startAt))) {
+          if (lesson.priceMinor === 0) continue;
           const balances = await readBalances(tx, account.id);
           if (balances.paid_available + balances.promo_available < lesson.priceMinor) {
             unreservedLessonCount += 1;

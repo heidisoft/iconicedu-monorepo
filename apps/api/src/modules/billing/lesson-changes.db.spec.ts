@@ -16,8 +16,11 @@ import {
   ensureBillingAccount,
   postLedgerOperation,
   readBalances,
+  readLessonReservation,
 } from './credit-ledger.repository';
 import { LessonChargesService } from './lesson-charges.service';
+import { LessonChangesService } from '../booking/lesson-changes.service';
+import * as supabaseService from '@iconicedu/api/lib/supabase/service';
 
 const databaseUrl = process.env.LEDGER_TEST_DATABASE_URL;
 const describeDb = databaseUrl ? describe : describe.skip;
@@ -44,10 +47,11 @@ describeDb('lesson changes through billing (database)', () => {
       service: LessonChargesService,
       tx: Prisma.TransactionClient,
       ids: Fixture,
+      scoped: PrismaService,
     ) => Promise<void>,
   ) {
-    await expect(
-      prisma.$transaction(
+    try {
+      await prisma.$transaction(
         async (tx) => {
           const ids = await seed(tx);
           const scoped = new Proxy(tx, {
@@ -63,17 +67,52 @@ describeDb('lesson changes through billing (database)', () => {
               ? null
               : { endAt: minutesAfter(start, 60) },
           );
-          await run(service, tx, ids);
+          await run(service, tx, ids, scoped as unknown as PrismaService);
           await tx.$executeRaw`set constraints all immediate`;
           throw new Rollback();
         },
         { timeout: 30_000 },
-      ),
-    ).rejects.toBeInstanceOf(Rollback);
+      );
+    } catch (error) {
+      if (error instanceof Rollback) return;
+      throw error;
+    }
+    throw new Error('Expected fixture transaction to roll back');
   }
 
   const cancelledKeys = new Set<number>();
   beforeEach(() => cancelledKeys.clear());
+  afterEach(() => jest.restoreAllMocks());
+
+  async function familyChanges(
+    tx: Prisma.TransactionClient,
+    ids: Fixture,
+    scoped: PrismaService,
+    billing: LessonChargesService,
+    now: Date,
+  ) {
+    const authId = randomUUID();
+    const recurrence = randomUUID();
+    await tx.$executeRaw`insert into auth.users (id) values (${authId}::uuid)`;
+    await tx.$executeRaw`update public.accounts set auth_user_id = ${authId}::uuid, status = 'active' where id = ${ids.staff}::uuid`;
+    await tx.$executeRaw`insert into public.profiles (org_id, account_id, kind)
+      values (${ids.org}::uuid, ${ids.staff}::uuid, 'guardian')`;
+    await tx.$executeRaw`insert into public.family_links (org_id, family_id, guardian_account_id, child_account_id, relation)
+      values (${ids.org}::uuid, ${ids.family}::uuid, ${ids.staff}::uuid, ${ids.learnerAccount}::uuid, 'guardian')`;
+    await tx.$executeRaw`insert into public.class_schedule_recurrence (id, org_id, schedule_id, frequency)
+      values (${recurrence}::uuid, ${ids.org}::uuid, ${ids.schedule}::uuid, 'weekly')`;
+    const changes = new LessonChangesService(scoped, {} as never, billing);
+    changes.now = () => now;
+    changes.listOccurrences = async () => [
+      {
+        scheduleId: ids.schedule,
+        occurrenceKey: FIRST,
+        startAt: FIRST,
+        endAt: minutesAfter(FIRST, 60),
+      },
+    ];
+    return { authId, recurrence, changes };
+  }
 
   async function fundLesson(tx: Prisma.TransactionClient, ids: Fixture, key: Date) {
     const account = await ensureBillingAccount(tx, {
@@ -157,6 +196,230 @@ describeDb('lesson changes through billing (database)', () => {
       ]);
       // No refund was asked of Stripe: the credit is simply available again.
       expect(await tx.creditRefundRequest.count({ where: { orgId: ids.org } })).toBe(0);
+    }));
+
+  it('returns an on-time family skip reservation to available credit exactly once', () =>
+    inRollback(async (service, tx, ids, scoped) => {
+      const account = await fundLesson(tx, ids, FIRST);
+      const skippedAt = minutesAfter(FIRST, -60 * 48);
+      const { authId, recurrence, changes } = await familyChanges(
+        tx,
+        ids,
+        scoped,
+        service,
+        skippedAt,
+      );
+      const input = {
+        occurrenceKey: FIRST.toISOString(),
+        operationKey: 'guardian-skip-test',
+        expectedBillable: false,
+      };
+      const result = await changes.confirmSkip(
+        authId,
+        ids.org,
+        ids.family,
+        ids.enrollment,
+        input,
+      );
+      expect(result.cancellation).toBe('family_on_time');
+      expect(result.creditReturnedMinor).toBe(4500);
+      expect(
+        await changes.confirmSkip(authId, ids.org, ids.family, ids.enrollment, input),
+      ).toMatchObject({ changeId: result.changeId });
+      const exceptions = await tx.$queryRaw<Array<{ occurrence_key: Date }>>`
+        select occurrence_key from public.class_schedule_recurrence_exceptions
+        where recurrence_id = ${recurrence}::uuid
+      `;
+      expect(exceptions).toEqual([{ occurrence_key: FIRST }]);
+      expect(await readBalances(tx, account.id)).toMatchObject({
+        paid_available: 4500,
+        paid_reserved: 0,
+        recognized: 0,
+      });
+      expect(await tx.creditRefundRequest.count({ where: { orgId: ids.org } })).toBe(0);
+    }));
+
+  it('retains a moved lesson reservation and consumes it exactly once after teaching', () =>
+    inRollback(async (service, tx, ids, scoped) => {
+      const account = await fundLesson(tx, ids, FIRST);
+      const movedAt = minutesAfter(FIRST, -60 * 48);
+      const replacement = minutesAfter(FIRST, 60 * 24);
+      const { authId, recurrence, changes } = await familyChanges(
+        tx,
+        ids,
+        scoped,
+        service,
+        movedAt,
+      );
+      await tx.$executeRaw`update public.tutoring_enrollments
+        set policy_snapshot = policy_snapshot || '{"newClassNoticeDays":0}'::jsonb
+        where id = ${ids.enrollment}::uuid`;
+      await tx.$executeRaw`update public.profiles set timezone = 'UTC' where id = ${ids.tutor}::uuid`;
+      await tx.$executeRaw`update public.accounts set status = 'active' where id = ${ids.tutorAccount}::uuid`;
+      await tx.$executeRaw`insert into public.educator_availabilities (org_id, profile_id, class_types, availability)
+        values (${ids.org}::uuid, ${ids.tutor}::uuid, array['one-one'], '{"Wed":[17]}'::jsonb)`;
+      // This fixture has no participant-linked schedules, so PostgREST is not needed.
+      // Closures and active booking claims are still read through the real transaction.
+      jest
+        .spyOn(supabaseService, 'createSupabaseServiceClient')
+        .mockReturnValue({} as never);
+      const closure = await tx.orgClosure.create({
+        data: {
+          orgId: ids.org,
+          startsAt: replacement,
+          endsAt: minutesAfter(replacement, 60),
+          reason: 'Test closure',
+          createdByAccountId: ids.staff,
+        },
+      });
+      const input = {
+        occurrenceKey: FIRST.toISOString(),
+        startAt: replacement.toISOString(),
+        operationKey: 'family-move:first',
+      };
+      await expect(
+        changes.confirmFamilyReschedule(
+          authId,
+          ids.org,
+          ids.family,
+          ids.enrollment,
+          input,
+        ),
+      ).rejects.toThrow('This replacement time is no longer available');
+      await tx.orgClosure.update({
+        where: { id: closure.id },
+        data: { cancelledAt: movedAt },
+      });
+      await tx.$executeRaw`
+        insert into public.booking_occurrence_claims
+          (org_id, hold_id, tutor_profile_id, learner_profile_id, slot)
+        values (${ids.org}::uuid, ${ids.hold}::uuid, ${ids.tutor}::uuid, ${ids.learner}::uuid,
+                tstzrange(${replacement}, ${minutesAfter(replacement, 60)}, '[)'))
+      `;
+      await expect(
+        changes.confirmFamilyReschedule(
+          authId,
+          ids.org,
+          ids.family,
+          ids.enrollment,
+          input,
+        ),
+      ).rejects.toThrow('This replacement time is no longer available');
+      await tx.$executeRaw`update public.booking_occurrence_claims set active = false where hold_id = ${ids.hold}::uuid`;
+      const busySchedule = randomUUID();
+      await tx.$executeRaw`
+        insert into public.class_schedules (id, org_id, title, start_at, end_at, visibility, source_kind)
+        values (${busySchedule}::uuid, ${ids.org}::uuid, 'Busy', ${replacement},
+                ${minutesAfter(replacement, 60)}, 'private', 'class_session')
+      `;
+      const [busyRow] = await tx.$queryRaw<Array<Record<string, unknown>>>`
+        select * from public.class_schedules where id = ${busySchedule}::uuid
+      `;
+      // Supply the row through the PostgREST boundary because the test transaction
+      // intentionally keeps its fixtures invisible to other connections.
+      const transport = {
+        from: jest.fn((table: string) => {
+          const query = {
+            select: jest.fn().mockReturnThis(),
+            eq: jest.fn().mockReturnThis(),
+            in: jest.fn().mockReturnThis(),
+            is: jest.fn().mockReturnThis(),
+            order: jest.fn().mockReturnThis(),
+            returns: jest.fn().mockResolvedValue({
+              data:
+                table === 'class_schedules'
+                  ? [
+                      {
+                        ...busyRow,
+                        start_at: replacement.toISOString(),
+                        end_at: minutesAfter(replacement, 60).toISOString(),
+                      },
+                    ]
+                  : [],
+            }),
+          };
+          return query;
+        }),
+      };
+      jest
+        .mocked(supabaseService.createSupabaseServiceClient)
+        .mockReturnValue(transport as never);
+      for (const [profile, role] of [
+        [ids.tutor, 'educator'],
+        [ids.learner, 'child'],
+      ]) {
+        const participant = randomUUID();
+        await tx.$executeRaw`
+          insert into public.class_schedule_participants (id, org_id, schedule_id, profile_id, role)
+          values (${participant}::uuid, ${ids.org}::uuid, ${busySchedule}::uuid,
+                  ${profile}::uuid, ${role}::public.class_schedule_participant_role)
+        `;
+        await expect(
+          changes.confirmFamilyReschedule(
+            authId,
+            ids.org,
+            ids.family,
+            ids.enrollment,
+            input,
+          ),
+        ).rejects.toThrow('This replacement time is no longer available');
+        await tx.$executeRaw`update public.class_schedule_participants set deleted_at = now() where id = ${participant}::uuid`;
+      }
+      expect(transport.from).toHaveBeenCalledWith('class_schedules');
+      expect(await tx.tutoringLessonChange.count({ where: { orgId: ids.org } })).toBe(0);
+      const result = await changes.confirmFamilyReschedule(
+        authId,
+        ids.org,
+        ids.family,
+        ids.enrollment,
+        input,
+      );
+      expect(
+        await changes.confirmFamilyReschedule(
+          authId,
+          ids.org,
+          ids.family,
+          ids.enrollment,
+          input,
+        ),
+      ).toMatchObject({ changeId: result.changeId });
+      const overrides = await tx.$queryRaw<
+        Array<{ occurrence_key: Date; patch: unknown }>
+      >`
+        select occurrence_key, patch from public.class_schedule_recurrence_overrides
+        where recurrence_id = ${recurrence}::uuid
+      `;
+      expect(overrides).toEqual([
+        {
+          occurrence_key: FIRST,
+          patch: expect.objectContaining({ startAt: replacement.toISOString() }),
+        },
+      ]);
+      const scope = {
+        orgId: ids.org,
+        enrollmentId: ids.enrollment,
+        scheduleId: ids.schedule,
+        occurrenceKey: FIRST,
+      };
+      await service.evaluate(scope, movedAt);
+      expect(
+        await readLessonReservation(tx, { ...scope, billingAccountId: account.id }),
+      ).toEqual({ paidMinor: 4500, promoMinor: 0 });
+      const completedAt = minutesAfter(replacement, 120);
+      await completion(tx, ids, ids.tutor, 'educator', FIRST, 'confirmed', completedAt);
+      const settledAt = minutesAfter(completedAt, 60);
+      await service.evaluate(scope, settledAt);
+      await service.evaluate(scope, settledAt);
+      expect(await readBalances(tx, account.id)).toMatchObject({
+        paid_available: 0,
+        paid_reserved: 0,
+        recognized: 4500,
+      });
+      expect(
+        await tx.lessonCharge.count({
+          where: { orgId: ids.org, occurrenceKey: FIRST, outcome: 'billable' },
+        }),
+      ).toBe(1);
     }));
 
   it('bills a make-up once in place of its cancelled lesson', () =>

@@ -31,6 +31,16 @@ interface TutorRateSubmission extends PricingAmountSubmission {
   tutorProfileId: string;
 }
 
+export interface TutorBookingTermsSubmission {
+  subjectId: string;
+  effectiveFrom: string;
+  paymentOption: 'lesson_credit' | 'pay_after';
+  trialEnabled: boolean;
+  trialPriceMinor?: number;
+  introductoryOffer: 'none' | 'first_recurring_lesson_free';
+  reason: string;
+}
+
 export type TutorClassroomRateSubmission = PricingAmountSubmission;
 
 /** The classroom's tutor today: the latest tutor change in effect, else the enrolled tutor. */
@@ -252,6 +262,87 @@ export class BillingPricingService {
     return this.readTutorPricing(orgId, tutorProfileId, requestedCurrency, asOf);
   }
 
+  async publishTutorBookingTerms(
+    authUserId: string,
+    orgId: string,
+    tutorProfileId: string,
+    input: TutorBookingTermsSubmission,
+  ) {
+    const actorId = await this.requireBillingStaff(authUserId, orgId, 'billing.settings');
+    const effectiveFrom = requirePricingDate(input.effectiveFrom);
+    if (!input.trialEnabled && input.trialPriceMinor !== undefined) {
+      throw new BadRequestException('A trial price needs trials turned on');
+    }
+    if (
+      input.introductoryOffer === 'first_recurring_lesson_free' &&
+      input.paymentOption !== 'lesson_credit'
+    ) {
+      throw new BadRequestException('First lesson free requires prepaid lesson credit');
+    }
+    const [qualified] = await this.prisma.$queryRaw<Array<{ qualified: boolean }>>`
+      select exists (
+        select 1 from public.org_subject_catalog subject
+        join public.educator_profile_subjects qualification
+          on qualification.org_id = subject.org_id
+         and qualification.profile_id = ${tutorProfileId}::uuid
+         and qualification.deleted_at is null
+         and ${subjectKeySql('qualification.subject')} = subject.subject_key
+        join public.educator_profiles tutor
+          on tutor.org_id = qualification.org_id
+         and tutor.profile_id = qualification.profile_id
+         and tutor.deleted_at is null
+        where subject.org_id = ${orgId}::uuid and subject.id = ${input.subjectId}::uuid
+          and subject.is_active and subject.deleted_at is null
+      ) as qualified
+    `;
+    if (!qualified?.qualified)
+      throw new BadRequestException('Tutor is not qualified for this subject');
+
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const terms = await tx.tutorBookingTerm.create({
+          data: {
+            orgId,
+            tutorProfileId,
+            subjectId: input.subjectId,
+            effectiveFrom,
+            paymentOption: input.paymentOption,
+            trialEnabled: input.trialEnabled,
+            trialPriceMinor:
+              input.trialPriceMinor === undefined ? null : BigInt(input.trialPriceMinor),
+            introductoryOffer: input.introductoryOffer,
+            createdByAccountId: actorId,
+          },
+          select: { id: true },
+        });
+        await tx.billingAuditEvent.create({
+          data: {
+            orgId,
+            actorKind: 'staff',
+            actorId,
+            action: 'tutor_booking_terms_published',
+            targetId: terms.id,
+            reason: input.reason.trim(),
+            requestSource: 'billing-api',
+            beforeValues: {},
+            afterValues: {
+              tutorProfileId,
+              subjectId: input.subjectId,
+              effectiveFrom: input.effectiveFrom,
+              paymentOption: input.paymentOption,
+              trialEnabled: input.trialEnabled,
+              trialPriceMinor: input.trialPriceMinor ?? null,
+              introductoryOffer: input.introductoryOffer,
+            },
+          },
+        });
+        return { id: terms.id };
+      });
+    } catch (error) {
+      rethrowPricingConflict(error);
+    }
+  }
+
   private async readTutorPricing(
     orgId: string,
     tutorProfileId: string,
@@ -272,18 +363,9 @@ export class BillingPricingService {
     if (!currency) {
       throw new BadRequestException('Billing is not set up for this organization yet');
     }
-    const bounds = await this.prisma.tutoringRateBound.findFirst({
-      where: { orgId, currency, effectiveFrom: { lte: date } },
-      orderBy: { effectiveFrom: 'desc' },
-      select: {
-        effectiveFrom: true,
-        minimum: true,
-        maximum: true,
-        allowTutorSubmission: true,
-        requireStaffApproval: true,
-      },
-    });
-    const subjects = await this.prisma.$queryRaw<TutorSubjectRateVM[]>`
+    const subjectRates = await this.prisma.$queryRaw<
+      Array<Omit<TutorSubjectRateVM, 'bookingTerms' | 'rateBounds'>>
+    >`
       select subject.id as "subjectId", subject.subject,
              defaults.rate as "defaultRate", current_rate.rate as "currentRate",
              upcoming.rate as "upcomingRate", pending.rate as "pendingRate"
@@ -327,13 +409,49 @@ export class BillingPricingService {
         )
       order by subject.sort_order, subject.subject, subject.id
     `;
-    const classrooms = await this.readOwnClassroomRates(orgId, tutor.id, currency, date);
-    return {
-      currency,
-      asOf,
-      subjects,
-      classrooms,
-      bounds: bounds
+    const [terms, offerings, rateBounds] = await Promise.all([
+      this.prisma.tutorBookingTerm.findMany({
+        where: {
+          orgId,
+          tutorProfileId: tutor.id,
+          subjectId: { in: subjectRates.map((subject) => subject.subjectId) },
+          effectiveFrom: { lte: date },
+        },
+        orderBy: { effectiveFrom: 'desc' },
+      }),
+      this.prisma.tutoringClassOffering.findMany({
+        where: {
+          orgId,
+          effectiveFrom: { lte: date },
+          OR: [
+            { subjectId: null },
+            { subjectId: { in: subjectRates.map((subject) => subject.subjectId) } },
+          ],
+        },
+        orderBy: { effectiveFrom: 'desc' },
+      }),
+      this.prisma.tutoringRateBound.findMany({
+        where: {
+          orgId,
+          currency,
+          effectiveFrom: { lte: date },
+          OR: [
+            { subjectId: null },
+            { subjectId: { in: subjectRates.map((subject) => subject.subjectId) } },
+          ],
+        },
+        orderBy: { effectiveFrom: 'desc' },
+      }),
+    ]);
+    const subjects: TutorSubjectRateVM[] = subjectRates.map((subject) => {
+      const own = terms.find((term) => term.subjectId === subject.subjectId);
+      const fallback =
+        offerings.find((offering) => offering.subjectId === subject.subjectId) ??
+        offerings.find((offering) => offering.subjectId === null);
+      const bounds =
+        rateBounds.find((row) => row.subjectId === subject.subjectId) ??
+        rateBounds.find((row) => row.subjectId === null);
+      const mappedBounds = bounds
         ? {
             effectiveFrom: bounds.effectiveFrom.toISOString().slice(0, 10),
             minimumMinor: bounds.minimum,
@@ -341,7 +459,37 @@ export class BillingPricingService {
             allowTutorSubmission: bounds.allowTutorSubmission,
             requireStaffApproval: bounds.requireStaffApproval,
           }
-        : null,
+        : null;
+      if (!own && !fallback) {
+        return { ...subject, bookingTerms: null, rateBounds: mappedBounds };
+      }
+      const source = own ?? fallback!;
+      return {
+        ...subject,
+        bookingTerms: {
+          paymentOption: (own?.paymentOption ?? fallback!.defaultPaymentOption) as
+            | 'lesson_credit'
+            | 'pay_after',
+          trialEnabled: source.trialEnabled,
+          trialPriceMinor:
+            source.trialPriceMinor === null ? null : Number(source.trialPriceMinor),
+          introductoryOffer: source.introductoryOffer as
+            | 'none'
+            | 'first_recurring_lesson_free',
+          effectiveFrom: source.effectiveFrom.toISOString().slice(0, 10),
+          inherited: !own,
+        },
+        rateBounds: mappedBounds,
+      };
+    });
+    const classrooms = await this.readOwnClassroomRates(orgId, tutor.id, currency, date);
+    return {
+      currency,
+      asOf,
+      subjects,
+      classrooms,
+      // Kept temporarily for older clients. New clients read each subject's policy.
+      bounds: subjects[0]?.rateBounds ?? null,
     };
   }
 
@@ -515,6 +663,7 @@ export class BillingPricingService {
         }
         const bounds = await assertTutorRateWithinBounds(tx.tutoringRateBound, {
           orgId,
+          subjectId: input.subjectId,
           currency: input.currency,
           effectiveFrom,
           amount: input.amount,
@@ -693,6 +842,7 @@ export class BillingPricingService {
     authUserId: string,
     orgId: string,
     input: Pick<PricingAmountSubmission, 'currency' | 'effectiveFrom' | 'reason'> & {
+      subjectId: string;
       minimum: number;
       maximum: number;
       allowTutorSubmission?: boolean;
@@ -701,16 +851,23 @@ export class BillingPricingService {
   ) {
     const actorId = await this.requireBillingStaff(authUserId, orgId, 'billing.settings');
     const effectiveFrom = requirePricingDate(input.effectiveFrom);
-    const { currency, minimum, maximum } = input;
+    const { currency, minimum, maximum, subjectId } = input;
     const allowTutorSubmission = input.allowTutorSubmission ?? false;
     const requireStaffApproval = input.requireStaffApproval ?? true;
     if (minimum > maximum)
       throw new BadRequestException('Minimum rate exceeds maximum rate');
     try {
       return await this.prisma.$transaction(async (tx) => {
+        const [subject] = await tx.$queryRaw<Array<{ id: string }>>`
+          select id from public.org_subject_catalog
+           where org_id = ${orgId}::uuid and id = ${subjectId}::uuid
+             and is_active and deleted_at is null
+        `;
+        if (!subject) throw new BadRequestException('Active subject required');
         const bounds = await tx.tutoringRateBound.create({
           data: {
             orgId,
+            subjectId,
             currency,
             effectiveFrom,
             minimum,
@@ -731,6 +888,7 @@ export class BillingPricingService {
             requestSource: 'billing-api',
             beforeValues: {},
             afterValues: {
+              subjectId,
               currency,
               effectiveFrom: input.effectiveFrom,
               minimum,
