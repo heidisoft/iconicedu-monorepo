@@ -561,29 +561,32 @@ model TutorBookingCodeAttempt {
 }
 
 model BookingHold {
-  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  orgId              String    @map("org_id") @db.Uuid
-  operationKey       String    @map("operation_key")
-  kind               String
-  billingFamilyId    String    @map("billing_family_id") @db.Uuid
-  learnerProfileId   String    @map("learner_profile_id") @db.Uuid
-  tutorProfileId     String    @map("tutor_profile_id") @db.Uuid
-  subjectId          String    @map("subject_id") @db.Uuid
-  offeringId         String    @map("offering_id") @db.Uuid
-  paymentOption      String    @map("payment_option")
-  firstPurchase      String?   @map("first_purchase")
-  weekday            String?
-  tutorLocalTime     String    @map("tutor_local_time")
-  tutorTimezone      String    @map("tutor_timezone")
-  currency           String
-  quoteVersion       String    @map("quote_version")
-  quote              Json
-  status             String    @default("held")
-  expiresAt          DateTime  @map("expires_at") @db.Timestamptz(6)
-  createdByKind      String    @map("created_by_kind")
-  createdByAccountId String    @map("created_by_account_id") @db.Uuid
-  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  resolvedAt         DateTime? @map("resolved_at") @db.Timestamptz(6)
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId               String    @map("org_id") @db.Uuid
+  operationKey        String    @map("operation_key")
+  kind                String
+  billingFamilyId     String    @map("billing_family_id") @db.Uuid
+  learnerProfileId    String    @map("learner_profile_id") @db.Uuid
+  tutorProfileId      String    @map("tutor_profile_id") @db.Uuid
+  subjectId           String    @map("subject_id") @db.Uuid
+  offeringId          String    @map("offering_id") @db.Uuid
+  paymentOption       String    @map("payment_option")
+  firstPurchase       String?   @map("first_purchase")
+  weekday             String?
+  tutorLocalTime      String    @map("tutor_local_time")
+  tutorTimezone       String    @map("tutor_timezone")
+  recurrenceWeekday   String?   @map("recurrence_weekday")
+  recurrenceLocalTime String?   @map("recurrence_local_time")
+  recurrenceTimezone  String?   @map("recurrence_timezone")
+  currency            String
+  quoteVersion        String    @map("quote_version")
+  quote               Json
+  status              String    @default("held")
+  expiresAt           DateTime  @map("expires_at") @db.Timestamptz(6)
+  createdByKind       String    @map("created_by_kind")
+  createdByAccountId  String    @map("created_by_account_id") @db.Uuid
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  resolvedAt          DateTime? @map("resolved_at") @db.Timestamptz(6)
 
   @@unique([orgId, operationKey])
   @@unique([orgId, id])

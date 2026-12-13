@@ -122,6 +122,9 @@ describeDb('booking holds (database)', () => {
       subjectId: ids.subject,
       tutorProfileId: slot.tutor.profileId,
       firstLessonAt: slot.lessons[0]!.startAt,
+      recurrenceWeekday: slot.recurrenceWeekday,
+      recurrenceLocalTime: slot.recurrenceLocalTime,
+      recurrenceTimezone: slot.recurrenceTimezone,
       quoteVersion: slot.quoteVersion,
     };
   }

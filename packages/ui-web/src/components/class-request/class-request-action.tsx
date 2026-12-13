@@ -167,6 +167,12 @@ export function ClassRequestAction({
   const [requestForm, setRequestForm] =
     useState<ClassRequestFormState>(createInitialFormState);
 
+  useEffect(() => {
+    const open = () => setIsRequestDialogOpen(true);
+    window.addEventListener('iconicedu:open-class-request', open);
+    return () => window.removeEventListener('iconicedu:open-class-request', open);
+  }, []);
+
   const booking = useContext(ClassRequestBookingContext);
   // Only guardians book and pay; learners keep sending requests.
   const bookableSubjects = useMemo(

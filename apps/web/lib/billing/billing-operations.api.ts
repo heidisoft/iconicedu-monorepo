@@ -15,6 +15,7 @@ import type {
   BillingDocumentsVM,
   BookingCheckoutExceptionsVM,
   BookingHoldVM,
+  WeeklySlotVM,
   ClassroomActivationDryRunVM,
   ClassroomActivationResultVM,
   FamilyPaymentExceptionsVM,
@@ -59,6 +60,9 @@ export interface StaffHoldInput {
   tutorProfileId: string;
   firstLessonAt: string;
   quoteVersion: string;
+  recurrenceWeekday: WeeklySlotVM['recurrenceWeekday'];
+  recurrenceLocalTime: string;
+  recurrenceTimezone: string;
 }
 
 /**

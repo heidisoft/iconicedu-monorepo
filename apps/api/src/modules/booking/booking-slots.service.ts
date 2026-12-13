@@ -445,6 +445,7 @@ export class BookingSlotsService {
         orgId,
         tutorProfileId: tutor.tutorProfileId,
         tutorTimezone: tutor.timezone,
+        recurrenceTimezone: query.displayTimezone,
         availability: tutor.availability,
         searchStart: tutorSearchStart,
         searchEnd,
@@ -516,6 +517,9 @@ export class BookingSlotsService {
           tutorTimezone: candidate.tutorTimezone,
           displayWeekday: displayWeekday(lessons[0]!.startAt, query.displayTimezone),
           displayLocalTime: firstLocal,
+          recurrenceWeekday: candidate.recurrenceWeekday,
+          recurrenceLocalTime: candidate.recurrenceLocalTime,
+          recurrenceTimezone: candidate.recurrenceTimezone,
           displayTimeVaries: lessons.some(
             (lesson) =>
               getLocalTime(lesson.startAt, query.displayTimezone) !== firstLocal,
@@ -528,6 +532,9 @@ export class BookingSlotsService {
           skippedForClosure: candidate.skippedForClosure,
           quoteVersion: slotQuoteVersion({
             tutorProfileId: tutor.tutorProfileId,
+            recurrenceWeekday: candidate.recurrenceWeekday,
+            recurrenceLocalTime: candidate.recurrenceLocalTime,
+            recurrenceTimezone: candidate.recurrenceTimezone,
             currency: settings.currency,
             paymentOption,
             durationMinutes: offering.durationMinutes,

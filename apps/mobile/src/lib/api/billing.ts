@@ -10,6 +10,7 @@ import type {
   MyBillingFamiliesVM,
   SetAutoReloadPayload,
   WeeklySlotSearchVM,
+  WeeklySlotVM,
 } from '@iconicedu/shared-types';
 import { apiGet, apiPost, apiPut } from './http-client';
 
@@ -131,6 +132,9 @@ export const createBookingHold = (
     tutorProfileId: string;
     firstLessonAt: string;
     quoteVersion: string;
+    recurrenceWeekday: WeeklySlotVM['recurrenceWeekday'];
+    recurrenceLocalTime: string;
+    recurrenceTimezone: string;
     firstPurchase?: FirstCreditPurchaseOption;
   },
 ) => apiPost<BookingHoldVM>(`${booking(orgId)}/holds`, input);

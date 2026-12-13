@@ -33,6 +33,10 @@ export interface WeeklySlotVM {
   /** Weekday and time in the family's display timezone for the first lesson. */
   displayWeekday: WeekdayVM;
   displayLocalTime: string;
+  /** Family-owned weekly recurrence selected in the display timezone. */
+  recurrenceWeekday: WeekdayVM;
+  recurrenceLocalTime: string;
+  recurrenceTimezone: string;
   /** True when a daylight-saving change moves later lessons to a different local time. */
   displayTimeVaries: boolean;
   durationMinutes: number;

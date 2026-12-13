@@ -294,12 +294,20 @@ export function NavUser({
 
   React.useEffect(() => {
     const handleOpenSettingsEvent = (event: Event) => {
-      const customEvent = event as CustomEvent<{ tab?: UserSettingsTab }>;
+      const customEvent = event as CustomEvent<{
+        tab?: UserSettingsTab;
+        action?: 'add-child';
+      }>;
       const tab = customEvent.detail?.tab;
       if (!tab) {
         return;
       }
       openSettings(tab);
+      if (tab === 'family' && customEvent.detail?.action === 'add-child') {
+        requestAnimationFrame(() => {
+          window.dispatchEvent(new CustomEvent('iconicedu:open-add-child-profile'));
+        });
+      }
     };
 
     window.addEventListener(
@@ -314,6 +322,13 @@ export function NavUser({
       );
     };
   }, [openSettings]);
+
+  React.useEffect(() => {
+    const returnToBooking = () => setSettingsOpen(false);
+    window.addEventListener('iconicedu:add-child-profile-finished', returnToBooking);
+    return () =>
+      window.removeEventListener('iconicedu:add-child-profile-finished', returnToBooking);
+  }, []);
 
   React.useEffect(() => {
     if (!statusDialogOpen) {

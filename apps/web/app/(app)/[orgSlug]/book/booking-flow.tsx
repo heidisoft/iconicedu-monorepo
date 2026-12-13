@@ -3,11 +3,11 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { ArrowRight, Check, Clock3, Moon, Sun, Sunset, UserPlus } from 'lucide-react';
 import type {
   BookingHoldVM,
   BookingOptionsVM,
   FirstCreditPurchaseOption,
-  BookableTutorVM,
   TutorCodeLookupVM,
   WeeklySlotSearchVM,
   WeeklySlotVM,
@@ -28,6 +28,7 @@ import {
   RadioGroupItem,
   toast,
 } from '@iconicedu/ui-web';
+import { cn } from '@iconicedu/ui-web/lib/utils';
 import { ApiHttpError, createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { formatMinor } from '@iconicedu/web/lib/billing/family-billing.api';
 import {
@@ -103,11 +104,6 @@ export function BookingFlow({
   );
   const homePath = `/${orgSlug}`;
   const bookPath = `${homePath}/book${fromSignup ? '?from=signup' : ''}`;
-  const signupExit = fromSignup ? (
-    <Button asChild variant="link" className="self-start px-0">
-      <Link href={homePath}>Skip for now</Link>
-    </Button>
-  ) : null;
 
   const [options, setOptions] = React.useState<BookingOptionsVM | null>(null);
   const [unavailable, setUnavailable] = React.useState(false);
@@ -119,10 +115,20 @@ export function BookingFlow({
   const [codeOpen, setCodeOpen] = React.useState(false);
   const [code, setCode] = React.useState('');
   const [tutor, setTutor] = React.useState<TutorCodeLookupVM | null>(null);
-  const [tutorChoices, setTutorChoices] = React.useState<BookableTutorVM[]>([]);
-  const [chosenTutorId, setChosenTutorId] = React.useState('');
   const [search, setSearch] = React.useState<WeeklySlotSearchVM | null>(null);
   const [slots, setSlots] = React.useState<WeeklySlotVM[]>([]);
+  const [availabilityUpdatedAt, setAvailabilityUpdatedAt] = React.useState<Date | null>(
+    null,
+  );
+  const [nextAvailability, setNextAvailability] = React.useState<{
+    weekStart: string;
+    startAt: string;
+  } | null>(null);
+  const [nextAvailabilityLoading, setNextAvailabilityLoading] = React.useState(false);
+  const nextAvailabilityRequest = React.useRef(0);
+  const automaticSearchKey = React.useRef<string | null>(null);
+  const availabilitySectionRef = React.useRef<HTMLDivElement | null>(null);
+  const lastNavigatedAvailability = React.useRef<string | null>(null);
   const [hold, setHold] = React.useState<BookingHoldVM | null>(null);
   const [heldSlot, setHeldSlot] = React.useState<WeeklySlotVM | null>(null);
   const [previousSlot, setPreviousSlot] = React.useState<WeeklySlotVM | null>(null);
@@ -162,6 +168,38 @@ export function BookingFlow({
     // The subject is read once, when the options first load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, optionsRetry]);
+
+  React.useEffect(() => {
+    const handleChildProfileFinished = (event: Event) => {
+      const learnerProfileId = (
+        event as CustomEvent<{ learnerProfileId?: string | null }>
+      ).detail?.learnerProfileId;
+      if (!learnerProfileId) return;
+      void api
+        .options()
+        .then((value) => {
+          setOptions(value);
+          if (value.learners.some((row) => row.learnerProfileId === learnerProfileId)) {
+            setLearnerId(learnerProfileId);
+            setPreviousSlot(null);
+            setSearch(null);
+            setSlots([]);
+          }
+        })
+        .catch(() =>
+          toast.error('Student added, but booking options could not refresh.'),
+        );
+    };
+    window.addEventListener(
+      'iconicedu:add-child-profile-finished',
+      handleChildProfileFinished,
+    );
+    return () =>
+      window.removeEventListener(
+        'iconicedu:add-child-profile-finished',
+        handleChildProfileFinished,
+      );
+  }, [api]);
 
   // Back from Stripe, or reopening a booking whose payment is being confirmed.
   React.useEffect(() => {
@@ -225,33 +263,6 @@ export function BookingFlow({
     router.push(`${homePath}/s/${encodeURIComponent(readyChannelId)}`);
   }, [readyChannelId, homePath, router]);
 
-  // Browse by teacher: list who teaches the chosen subject at the learner's grade.
-  const tutorScope =
-    learnerId &&
-    subjectId &&
-    options?.learners.some(
-      (row) => row.learnerProfileId === learnerId && !row.gradeRequired,
-    )
-      ? `${learnerId}:${subjectId}`
-      : null;
-  React.useEffect(() => {
-    setChosenTutorId('');
-    setTutorChoices([]);
-    if (!tutorScope) return;
-    let active = true;
-    void api
-      .listTutors({ learnerProfileId: learnerId, subjectId })
-      .then((result) => {
-        if (active) setTutorChoices(result.status === 'ready' ? result.tutors : []);
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-    // learnerId and subjectId are folded into tutorScope.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, tutorScope]);
-
   const run = async (
     action: string,
     work: () => Promise<unknown>,
@@ -277,22 +288,24 @@ export function BookingFlow({
       week?: string;
       after?: string;
       tutorCode?: string;
-      tutorProfileId?: string;
     } = {},
   ) =>
     run('search', async () => {
       const tutorCode = opts.tutorCode ?? (tutor ? code.trim() : undefined);
-      const tutorProfileId = opts.tutorProfileId ?? chosenTutorId;
       const result = await api.searchSlots({
         learnerProfileId: opts.learnerProfileId ?? learnerId,
         subjectId: opts.subjectId ?? subjectId,
         weekStart: opts.week ?? weekStart,
         displayTimezone: timezone,
         tutorCode,
-        tutorProfileId: tutorCode ? undefined : tutorProfileId || undefined,
+        tutorProfileId: undefined,
         afterTutorProfileId: opts.after,
       });
       setSearch(result);
+      setAvailabilityUpdatedAt(new Date());
+      const requestId = ++nextAvailabilityRequest.current;
+      setNextAvailability(null);
+      setNextAvailabilityLoading(false);
       if (opts.week) setWeekStart(opts.week);
       setSlots((current) =>
         result.status !== 'ready'
@@ -301,7 +314,72 @@ export function BookingFlow({
             ? [...current, ...result.slots]
             : result.slots,
       );
+      if (result.status === 'ready' && !result.slots.length && !opts.after) {
+        setNextAvailabilityLoading(true);
+        void (async () => {
+          try {
+            for (let offset = 1; offset <= 16; offset += 1) {
+              const candidateWeek = addWeeks(opts.week ?? weekStart, offset);
+              let afterTutorProfileId: string | undefined;
+              for (let page = 0; page < 20; page += 1) {
+                const future = await api.searchSlots({
+                  learnerProfileId: opts.learnerProfileId ?? learnerId,
+                  subjectId: opts.subjectId ?? subjectId,
+                  weekStart: candidateWeek,
+                  displayTimezone: timezone,
+                  tutorCode,
+                  tutorProfileId: undefined,
+                  afterTutorProfileId,
+                });
+                if (requestId !== nextAvailabilityRequest.current) return;
+                if (future.status !== 'ready') return;
+                if (future.slots.length) {
+                  const first = [...future.slots].sort((left, right) =>
+                    left.lessons[0]!.startAt.localeCompare(right.lessons[0]!.startAt),
+                  )[0]!;
+                  setNextAvailability({
+                    weekStart: candidateWeek,
+                    startAt: first.lessons[0]!.startAt,
+                  });
+                  return;
+                }
+                if (!future.nextTutorCursor) break;
+                afterTutorProfileId = future.nextTutorCursor;
+              }
+            }
+          } finally {
+            if (requestId === nextAvailabilityRequest.current)
+              setNextAvailabilityLoading(false);
+          }
+        })();
+      }
     });
+
+  React.useEffect(() => {
+    const learner = options?.learners.find((row) => row.learnerProfileId === learnerId);
+    if (!learnerId || !subjectId || !learner || learner.gradeRequired) return;
+    const key = `${learnerId}:${subjectId}:${tutor?.tutorProfileId ?? 'any'}`;
+    if (automaticSearchKey.current === key) return;
+    automaticSearchKey.current = key;
+    void find();
+    // The current inputs are represented by key; this effect intentionally owns search.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [learnerId, options, subjectId, tutor?.tutorProfileId]);
+
+  React.useEffect(() => {
+    if (search?.status !== 'ready' || !slots.length) return;
+    const firstStart = slots[0]?.lessons[0]?.startAt;
+    const key = `${search.weekStart}:${firstStart ?? ''}`;
+    if (lastNavigatedAvailability.current === key) return;
+    lastNavigatedAvailability.current = key;
+    requestAnimationFrame(() => {
+      availabilitySectionRef.current?.scrollIntoView?.({
+        behavior: 'smooth',
+        block: 'start',
+      });
+      availabilitySectionRef.current?.focus({ preventScroll: true });
+    });
+  }, [search, slots]);
 
   const applyCode = () =>
     run('code', async () => {
@@ -309,6 +387,7 @@ export function BookingFlow({
         learnerProfileId: learnerId,
         code: code.trim(),
       });
+      automaticSearchKey.current = `${learnerId}:${subjectId}:${found.tutorProfileId}`;
       setTutor(found);
       await find({ tutorCode: code.trim() });
     });
@@ -326,6 +405,9 @@ export function BookingFlow({
           tutorProfileId: slot.tutor.profileId,
           firstLessonAt: slot.lessons[0]!.startAt,
           quoteVersion: slot.quoteVersion,
+          recurrenceWeekday: slot.recurrenceWeekday,
+          recurrenceLocalTime: slot.recurrenceLocalTime,
+          recurrenceTimezone: slot.recurrenceTimezone,
           firstPurchase,
           kind: trial ? 'trial' : undefined,
         });
@@ -382,7 +464,6 @@ export function BookingFlow({
             Booking is not available. You can request a class from Explore Classes in the
             sidebar.
           </p>
-          {signupExit}
         </CardContent>
       </Card>
     );
@@ -451,7 +532,6 @@ export function BookingFlow({
           >
             Try again
           </Button>
-          {signupExit}
         </CardContent>
       </Card>
     );
@@ -464,7 +544,6 @@ export function BookingFlow({
             <Loader2 className="size-4 animate-spin" />
             Loading...
           </p>
-          {signupExit}
         </CardContent>
       </Card>
     );
@@ -477,7 +556,6 @@ export function BookingFlow({
             Add a learner to your family before booking. Only a guardian who manages
             billing can book.
           </p>
-          {signupExit}
         </CardContent>
       </Card>
     );
@@ -491,40 +569,53 @@ export function BookingFlow({
         ? 'free'
         : formatMinor(subject.trialPriceMinor, options.currency ?? 'USD');
   const ready = Boolean(learner && !learner.gradeRequired && subjectId);
+  const chooseSubject = (value: string) => {
+    setSubjectId(value);
+    setPreviousSlot(null);
+    setTrial(false);
+    setSearch(null);
+    setSlots([]);
+  };
 
   return (
     <div className="flex flex-col gap-6">
-      {signupExit}
-      <Card>
-        <CardHeader>
-          <CardTitle>What would you like to book?</CardTitle>
+      <Card className="overflow-hidden">
+        <CardHeader className="border-b bg-muted/20 px-4 py-3">
+          <CardTitle className="text-sm">Set up your lesson</CardTitle>
         </CardHeader>
-        <CardContent className="flex flex-col gap-4">
+        <CardContent className="grid gap-4 p-4 lg:grid-cols-2">
           {options.subjects.length ? (
-            <div className="flex flex-col gap-2">
-              <Label>Subject</Label>
+            <div className="flex flex-col gap-3">
+              <Label id="booking-subject-label">What would you like to learn?</Label>
               <div className="flex flex-wrap gap-2" role="group" aria-label="Subject">
-                {options.subjects.map((subject) => (
-                  <Button
-                    key={subject.subjectId}
-                    size="sm"
-                    variant={subject.subjectId === subjectId ? 'default' : 'outline'}
-                    aria-pressed={subject.subjectId === subjectId}
-                    onClick={() => {
-                      setSubjectId(subject.subjectId);
-                      setPreviousSlot(null);
-                      setTrial(false);
-                      setSearch(null);
-                      setSlots([]);
-                    }}
-                  >
-                    {subject.name}
-                  </Button>
-                ))}
+                {options.subjects.map((item) => {
+                  const selected = item.subjectId === subjectId;
+                  return (
+                    <Button
+                      key={item.subjectId}
+                      type="button"
+                      variant={selected ? 'default' : 'outline'}
+                      aria-pressed={selected}
+                      className="rounded-full px-5"
+                      onClick={() => chooseSubject(item.subjectId)}
+                    >
+                      {item.name}
+                      {selected ? <Check className="size-4" /> : null}
+                    </Button>
+                  );
+                })}
               </div>
-              <p className="text-sm text-muted-foreground">
-                Need a different subject? Request it from Explore Classes in the sidebar.
-              </p>
+              <Button
+                type="button"
+                variant="link"
+                className="h-auto self-start p-0"
+                onClick={() =>
+                  window.dispatchEvent(new CustomEvent('iconicedu:open-class-request'))
+                }
+              >
+                Explore all classes
+                <ArrowRight className="size-4" />
+              </Button>
             </div>
           ) : (
             <p className="text-sm text-muted-foreground">
@@ -532,8 +623,8 @@ export function BookingFlow({
               request one, and our team will find a tutor.
             </p>
           )}
-          <div className="flex flex-col gap-2">
-            <Label id="booking-learner-label">Who is the class for?</Label>
+          <div className="flex flex-col gap-3">
+            <Label id="booking-learner-label">Who is this lesson for?</Label>
             <RadioGroup
               value={learnerId}
               onValueChange={(value) => {
@@ -545,16 +636,48 @@ export function BookingFlow({
               aria-labelledby="booking-learner-label"
             >
               {options.learners.map((row) => (
-                <div key={row.learnerProfileId} className="flex items-center gap-2">
+                <Label
+                  key={row.learnerProfileId}
+                  htmlFor={`learner-${row.learnerProfileId}`}
+                  className={cn(
+                    'flex min-h-12 cursor-pointer items-center gap-2 rounded-xl border p-2 transition-colors',
+                    learnerId === row.learnerProfileId && 'border-primary bg-primary/5',
+                  )}
+                >
+                  <span className="flex size-8 items-center justify-center rounded-lg bg-muted text-sm font-semibold text-primary">
+                    {(row.displayName ?? 'L').slice(0, 1).toUpperCase()}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">
+                    {row.displayName ?? 'Learner'}
+                  </span>
                   <RadioGroupItem
                     value={row.learnerProfileId}
                     id={`learner-${row.learnerProfileId}`}
                   />
-                  <Label htmlFor={`learner-${row.learnerProfileId}`}>
-                    {row.displayName ?? 'Learner'}
-                  </Label>
-                </div>
+                </Label>
               ))}
+              <Button
+                type="button"
+                variant="ghost"
+                className="h-auto min-h-10 justify-start gap-2 rounded-xl px-2"
+                onClick={() =>
+                  window.dispatchEvent(
+                    new CustomEvent('iconicedu:open-user-settings', {
+                      detail: { tab: 'family', action: 'add-child' },
+                    }),
+                  )
+                }
+              >
+                <span className="flex size-8 items-center justify-center rounded-lg bg-muted">
+                  <UserPlus className="size-5" />
+                </span>
+                <span className="text-left">
+                  <span className="block font-medium">Add a student</span>
+                  <span className="block text-xs font-normal text-muted-foreground">
+                    Create another child profile
+                  </span>
+                </span>
+              </Button>
             </RadioGroup>
           </div>
           {learner?.gradeRequired ? (
@@ -587,52 +710,21 @@ export function BookingFlow({
               </Label>
             </div>
           ) : null}
-          {tutorChoices.length > 1 && !tutor ? (
-            <div className="flex flex-col gap-2">
-              <Label>Teacher</Label>
-              <div className="flex flex-wrap gap-2" role="group" aria-label="Teacher">
-                {[
-                  { tutorProfileId: '', displayName: 'Any teacher' },
-                  ...tutorChoices,
-                ].map((choice) => (
-                  <Button
-                    key={choice.tutorProfileId || 'any'}
-                    size="sm"
-                    variant={
-                      choice.tutorProfileId === chosenTutorId ? 'default' : 'outline'
-                    }
-                    aria-pressed={choice.tutorProfileId === chosenTutorId}
-                    onClick={() => {
-                      setChosenTutorId(choice.tutorProfileId);
-                      setPreviousSlot(null);
-                      setSearch(null);
-                      setSlots([]);
-                    }}
-                  >
-                    {choice.displayName}
-                  </Button>
-                ))}
-              </div>
-            </div>
-          ) : null}
-          <div className="flex flex-wrap items-center gap-2">
-            <Button disabled={!ready || busy !== null} onClick={() => void find()}>
-              {busy === 'search' ? <Loader2 className="size-4 animate-spin" /> : null}
-              Find a weekly time
-            </Button>
+          <div className="flex flex-wrap items-center gap-2 border-t pt-4 lg:col-span-2">
             <Button
               variant="link"
               disabled={!ready}
               aria-expanded={codeOpen}
               onClick={() => setCodeOpen((open) => !open)}
             >
-              Have a tutor code?
+              Book with a specific tutor
+              <ArrowRight className="size-4" />
             </Button>
           </div>
           {codeOpen ? (
-            <div className="flex flex-wrap items-end gap-2">
+            <div className="flex flex-wrap items-end gap-2 lg:col-span-2">
               <div className="flex flex-col gap-1">
-                <Label htmlFor="tutor-code">Tutor code</Label>
+                <Label htmlFor="tutor-code">Tutor invitation code</Label>
                 <Input
                   id="tutor-code"
                   value={code}
@@ -648,13 +740,23 @@ export function BookingFlow({
                 disabled={!ready || code.trim().length < 4 || busy !== null}
                 onClick={() => void applyCode()}
               >
-                Use code
+                Find tutor
               </Button>
               {tutor ? <Badge variant="secondary">{tutor.displayName}</Badge> : null}
             </div>
           ) : null}
         </CardContent>
       </Card>
+
+      {busy === 'search' && !search ? (
+        <p
+          role="status"
+          className="flex items-center gap-2 px-1 text-sm text-muted-foreground"
+        >
+          <Loader2 className="size-4 animate-spin" />
+          Checking live availability…
+        </p>
+      ) : null}
 
       {previousSlot && search?.status === 'ready' && !replacement && (
         <Card role="status">
@@ -701,26 +803,41 @@ export function BookingFlow({
       )}
 
       {search ? (
-        <SlotResults
-          search={search}
-          slots={slots}
-          timezone={timezone}
-          busy={busy}
-          tutorCodeUsed={Boolean(tutor || chosenTutorId)}
-          onHold={(slot) => void holdSlot(slot)}
-          onWeek={(offset) => {
-            setPreviousSlot(null);
-            void find({ week: addWeeks(weekStart, offset) });
-          }}
-          onMore={(after) => void find({ after })}
-          onClearTutor={() => {
-            setTutor(null);
-            setCode('');
-            setChosenTutorId('');
-            setPreviousSlot(null);
-            void find({ tutorCode: '', tutorProfileId: '' });
-          }}
-        />
+        <div
+          id="available-weekly-times"
+          ref={availabilitySectionRef}
+          tabIndex={-1}
+          className="scroll-mt-4 outline-none"
+        >
+          <SlotResults
+            search={search}
+            slots={slots}
+            timezone={timezone}
+            busy={busy}
+            tutorCodeUsed={Boolean(tutor)}
+            selectedTutorName={tutor?.displayName ?? null}
+            availabilityUpdatedAt={availabilityUpdatedAt}
+            nextAvailability={nextAvailability}
+            nextAvailabilityLoading={nextAvailabilityLoading}
+            onHold={(slot) => void holdSlot(slot)}
+            onWeek={(offset) => {
+              setPreviousSlot(null);
+              void find({ week: addWeeks(weekStart, offset) });
+            }}
+            onNextAvailability={(nextWeek) => {
+              setPreviousSlot(null);
+              void find({ week: nextWeek });
+            }}
+            onMore={(after) => void find({ after })}
+            onClearTutor={() => {
+              automaticSearchKey.current = `${learnerId}:${subjectId}:any`;
+              setTutor(null);
+              setCode('');
+              setPreviousSlot(null);
+              void find({ tutorCode: '' });
+            }}
+          />
+        </div>
       ) : null}
     </div>
   );
@@ -732,8 +849,13 @@ function SlotResults({
   timezone,
   busy,
   tutorCodeUsed,
+  selectedTutorName,
+  availabilityUpdatedAt,
+  nextAvailability,
+  nextAvailabilityLoading,
   onHold,
   onWeek,
+  onNextAvailability,
   onMore,
   onClearTutor,
 }: {
@@ -742,8 +864,13 @@ function SlotResults({
   timezone: string;
   busy: string | null;
   tutorCodeUsed: boolean;
+  selectedTutorName: string | null;
+  availabilityUpdatedAt: Date | null;
+  nextAvailability: { weekStart: string; startAt: string } | null;
+  nextAvailabilityLoading: boolean;
   onHold: (slot: WeeklySlotVM) => void;
   onWeek: (offset: number) => void;
+  onNextAvailability: (weekStart: string) => void;
   onMore: (afterTutorProfileId: string) => void;
   onClearTutor: () => void;
 }) {
@@ -768,17 +895,40 @@ function SlotResults({
   const slotsByDayAndTime = new Map<string, WeeklySlotVM[]>();
   for (const slot of slots) {
     const key = `${slot.displayWeekday}:${slot.displayLocalTime}`;
-    slotsByDayAndTime.set(key, [...(slotsByDayAndTime.get(key) ?? []), slot]);
+    slotsByDayAndTime.set(
+      key,
+      [...(slotsByDayAndTime.get(key) ?? []), slot].sort(
+        (left, right) => left.firstLessonPriceMinor - right.firstLessonPriceMinor,
+      ),
+    );
   }
   const displayedTimes = Array.from(
     new Set(slots.map((slot) => slot.displayLocalTime)),
   ).sort((left, right) => left.localeCompare(right));
+  const timeGroups = BOOKING_TIME_GROUPS.map((group) => {
+    const times = displayedTimes.filter((time) => group.includes(time));
+    const availableCellCount = times.reduce(
+      (count, time) =>
+        count +
+        BOOKING_WEEKDAYS.filter((day) => slotsByDayAndTime.has(`${day.key}:${time}`))
+          .length,
+      0,
+    );
+    return { ...group, times, availableCellCount };
+  }).filter((group) => group.times.length > 0);
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-4">
         <div>
-          <CardTitle>Weekly times</CardTitle>
-          <CardDescription>Times shown in {search.displayTimezone}.</CardDescription>
+          <CardTitle>
+            {selectedTutorName
+              ? `Times with ${selectedTutorName}`
+              : 'Available weekly times'}
+          </CardTitle>
+          <CardDescription>
+            Times shown in your timezone ({search.displayTimezone}). Times are confirmed
+            when you finish booking.
+          </CardDescription>
         </div>
         <div className="flex gap-2">
           <Button
@@ -800,13 +950,46 @@ function SlotResults({
         </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
+        {slots.length ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+              <span className="size-2 rounded-full bg-success" aria-hidden="true" />
+              Live availability
+            </span>
+            <span>
+              {availabilityUpdatedAt
+                ? `Updated ${availabilityUpdatedAt.toLocaleTimeString('en-US', {
+                    hour: 'numeric',
+                    minute: '2-digit',
+                  })}`
+                : 'Updated now'}
+            </span>
+          </div>
+        ) : null}
         {!slots.length ? (
           <div className="flex flex-col gap-2 text-sm text-muted-foreground">
             <p>
               {tutorCodeUsed
                 ? 'This tutor has no open times this week.'
-                : 'No open times this week. Try a later week, or request a class from Explore Classes in the sidebar.'}
+                : 'No open times this week.'}
             </p>
+            {nextAvailabilityLoading ? (
+              <p role="status" className="flex items-center gap-2 text-xs">
+                <Loader2 className="size-3.5 animate-spin" />
+                Finding the next opening…
+              </p>
+            ) : null}
+            {nextAvailability ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="self-start"
+                onClick={() => onNextAvailability(nextAvailability.weekStart)}
+              >
+                Next opening: {lessonDateLabel(nextAvailability.startAt, timezone)}
+                <ArrowRight className="size-4" />
+              </Button>
+            ) : null}
             {tutorCodeUsed ? (
               <Button
                 variant="outline"
@@ -824,23 +1007,14 @@ function SlotResults({
             <div
               role="grid"
               aria-label={`Available weekly times in ${search.displayTimezone}`}
-              className="min-w-[58rem]"
+              className="min-w-[52.5rem]"
             >
-              <div
-                role="row"
-                className="grid grid-cols-[5.5rem_repeat(7,minmax(7.5rem,1fr))] border-b bg-muted/40"
-              >
-                <div
-                  role="columnheader"
-                  className="flex items-center px-3 py-3 text-xs font-medium text-muted-foreground"
-                >
-                  Time
-                </div>
+              <div role="row" className="grid grid-cols-7 border-b bg-muted/40">
                 {BOOKING_WEEKDAYS.map((day, index) => (
                   <div
                     key={day.key}
                     role="columnheader"
-                    className="border-l px-2 py-2.5 text-center"
+                    className={cn('px-2 py-2.5 text-center', index > 0 && 'border-l')}
                   >
                     <span className="block text-sm font-semibold">{day.short}</span>
                     <span className="block text-xs font-normal text-muted-foreground">
@@ -849,50 +1023,70 @@ function SlotResults({
                   </div>
                 ))}
               </div>
-              {displayedTimes.map((time) => (
-                <div
-                  key={time}
-                  role="row"
-                  className="grid grid-cols-[5.5rem_repeat(7,minmax(7.5rem,1fr))] border-b last:border-b-0"
-                >
-                  <div
-                    role="rowheader"
-                    className="px-3 py-3 text-sm font-medium text-muted-foreground"
-                  >
-                    {displayTimeLabel(time)}
+              {timeGroups.map((group) => (
+                <React.Fragment key={group.label}>
+                  <div role="row" className="border-b bg-muted/20">
+                    <div
+                      role="rowheader"
+                      aria-colspan={7}
+                      className="flex items-center gap-2 px-3 py-2.5 text-sm font-semibold text-foreground"
+                    >
+                      <group.Icon
+                        className="size-4 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                      {group.label}
+                      <span className="text-xs font-normal text-muted-foreground">
+                        ({group.availableCellCount}{' '}
+                        {group.availableCellCount === 1 ? 'time' : 'times'})
+                      </span>
+                    </div>
                   </div>
-                  {BOOKING_WEEKDAYS.map((day) => {
-                    const cellSlots = slotsByDayAndTime.get(`${day.key}:${time}`) ?? [];
-                    return (
-                      <div
-                        key={day.key}
-                        role="gridcell"
-                        className="min-h-24 border-l p-1.5"
-                      >
-                        {cellSlots.length ? (
-                          <div className="flex flex-col gap-1.5">
-                            {cellSlots.map((slot) => (
-                              <WeeklySlotButton
-                                key={`${slot.tutor.profileId}:${slot.lessons[0]?.startAt}`}
-                                slot={slot}
-                                timezone={timezone}
-                                disabled={busy !== null}
-                                onChoose={onHold}
-                              />
-                            ))}
-                          </div>
-                        ) : (
-                          <span
-                            className="flex min-h-20 items-center justify-center text-muted-foreground/40"
-                            aria-hidden="true"
+                  {group.times.map((time) => (
+                    <div
+                      key={time}
+                      role="row"
+                      className="grid grid-cols-7 border-b last:border-b-0"
+                    >
+                      {BOOKING_WEEKDAYS.map((day, index) => {
+                        const cellSlots =
+                          slotsByDayAndTime.get(`${day.key}:${time}`) ?? [];
+                        return (
+                          <div
+                            key={day.key}
+                            role="gridcell"
+                            className={cn('min-h-14 p-1.5', index > 0 && 'border-l')}
                           >
-                            —
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
+                            {cellSlots.length ? (
+                              <div className="flex flex-col gap-1.5">
+                                <WeeklySlotButton
+                                  slot={cellSlots[0]!}
+                                  openingCount={cellSlots.length}
+                                  pricesVary={cellSlots.some(
+                                    (slot) =>
+                                      slot.firstLessonPriceMinor !==
+                                      cellSlots[0]!.firstLessonPriceMinor,
+                                  )}
+                                  selectedTutorName={selectedTutorName}
+                                  timezone={timezone}
+                                  disabled={busy !== null}
+                                  onChoose={onHold}
+                                />
+                              </div>
+                            ) : (
+                              <span
+                                className="flex min-h-10 items-center justify-center text-muted-foreground/40"
+                                aria-hidden="true"
+                              >
+                                —
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </React.Fragment>
               ))}
             </div>
           </div>
@@ -923,6 +1117,41 @@ const BOOKING_WEEKDAYS = [
   { key: 'SU', short: 'Sun' },
 ] as const;
 
+const BOOKING_TIME_GROUPS = [
+  {
+    label: 'Morning',
+    Icon: Sun,
+    includes: (time: string) => {
+      const hour = Number(time.slice(0, 2));
+      return hour >= 6 && hour < 12;
+    },
+  },
+  {
+    label: 'Afternoon',
+    Icon: Sunset,
+    includes: (time: string) => {
+      const hour = Number(time.slice(0, 2));
+      return hour >= 12 && hour < 17;
+    },
+  },
+  {
+    label: 'Evening',
+    Icon: Moon,
+    includes: (time: string) => {
+      const hour = Number(time.slice(0, 2));
+      return hour >= 17 && hour < 22;
+    },
+  },
+  {
+    label: 'Other times',
+    Icon: Clock3,
+    includes: (time: string) => {
+      const hour = Number(time.slice(0, 2));
+      return hour < 6 || hour >= 22;
+    },
+  },
+] as const;
+
 function weekDateLabel(weekStart: string, dayOffset: number) {
   const date = new Date(`${weekStart}T12:00:00Z`);
   date.setUTCDate(date.getUTCDate() + dayOffset);
@@ -944,52 +1173,48 @@ function displayTimeLabel(localTime: string) {
 
 function WeeklySlotButton({
   slot,
+  openingCount,
+  pricesVary,
+  selectedTutorName,
   timezone,
   disabled,
   onChoose,
 }: {
   slot: WeeklySlotVM;
+  openingCount: number;
+  pricesVary: boolean;
+  selectedTutorName: string | null;
   timezone: string;
   disabled: boolean;
   onChoose: (slot: WeeklySlotVM) => void;
 }) {
   const first = slot.lessons[0];
+  const price = `${pricesVary ? 'from ' : ''}${formatMinor(
+    slot.firstLessonPriceMinor,
+    slot.currency,
+  )}`;
+  const accessibleLabel = [
+    `Choose ${weeklyLabel(slot.displayWeekday, slot.displayLocalTime).replace('Every ', '')}`,
+    selectedTutorName ? `with ${selectedTutorName}` : null,
+    selectedTutorName
+      ? null
+      : `${openingCount} weekly opening${openingCount === 1 ? '' : 's'}`,
+    `${slot.durationMinutes} minutes`,
+    price,
+    first ? `first lesson ${lessonDateLabel(first.startAt, timezone)}` : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
   return (
     <button
       type="button"
       disabled={disabled}
-      aria-label="Choose this time"
-      title={`${weeklyLabel(slot.displayWeekday, slot.displayLocalTime)} with ${slot.tutor.displayName}`}
+      aria-label={accessibleLabel}
+      title={weeklyLabel(slot.displayWeekday, slot.displayLocalTime)}
       onClick={() => onChoose(slot)}
-      className="group flex w-full flex-col rounded-md border border-primary/25 bg-primary-subtle px-2 py-2 text-left text-primary shadow-sm outline-none transition-colors hover:border-primary/50 hover:bg-primary-subtle/70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50"
+      className="flex min-h-10 w-full items-center justify-center whitespace-nowrap rounded-full border border-primary/25 bg-primary-subtle px-2 py-1.5 text-center text-sm font-semibold leading-none text-primary shadow-sm outline-none transition-colors hover:border-primary/50 hover:bg-primary-subtle/70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 sm:text-base"
     >
-      <span className="sr-only">
-        <span>{weeklyLabel(slot.displayWeekday, slot.displayLocalTime)}</span> with{' '}
-        {slot.tutor.displayName}.
-      </span>
-      <span className="font-semibold">{displayTimeLabel(slot.displayLocalTime)}</span>
-      <span className="truncate text-xs font-medium">{slot.tutor.displayName}</span>
-      <span className="text-[11px] text-primary/80">
-        {slot.durationMinutes} min ·{' '}
-        {formatMinor(slot.firstLessonPriceMinor, slot.currency)}
-        <MoneyEstimate
-          amountMinor={slot.firstLessonPriceMinor}
-          currency={slot.currency}
-        />
-      </span>
-      {first ? (
-        <span className="sr-only">
-          First lesson {lessonDateLabel(first.startAt, timezone)}.{' '}
-          {slot.displayTimeVaries
-            ? 'The time shifts by an hour for some lessons when clocks change.'
-            : ''}
-          {slot.skippedForClosure.length
-            ? ` Closed on ${slot.skippedForClosure
-                .map((lesson) => lessonDateLabel(lesson.startAt, timezone))
-                .join(', ')}.`
-            : ''}
-        </span>
-      ) : null}
+      {displayTimeLabel(slot.displayLocalTime)}
     </button>
   );
 }
@@ -1109,10 +1334,12 @@ function HoldStep({
               : 'Your weekly time'}
         </CardTitle>
         <CardDescription>
-          {slot ? `with ${slot.tutor.displayName} · ` : ''}Held for you until {heldUntil}.
+          {slot ? `Matched with ${slot.tutor.displayName}. ` : ''}Complete the booking to
+          keep this weekly time.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4 text-sm">
+        <ReservationStatus expiresAt={hold.expiresAt} heldUntil={heldUntil} />
         <LessonList hold={hold} timezone={timezone} />
         <CurrencyEstimateNote currency={hold.currency} />
 
@@ -1244,6 +1471,46 @@ function HoldStep({
       </CardContent>
     </Card>
   );
+}
+
+function ReservationStatus({
+  expiresAt,
+  heldUntil,
+}: {
+  expiresAt: string;
+  heldUntil: string;
+}) {
+  const remaining = useRemainingTime(expiresAt);
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/20 bg-primary-subtle px-3 py-2 text-primary"
+    >
+      <span className="font-medium">Reserved for you</span>
+      <span className="tabular-nums">
+        {remaining} remaining · until {heldUntil}
+      </span>
+    </div>
+  );
+}
+
+function useRemainingTime(expiresAt: string) {
+  const remaining = React.useCallback(
+    () => Math.max(0, Date.parse(expiresAt) - Date.now()),
+    [expiresAt],
+  );
+  const [milliseconds, setMilliseconds] = React.useState(remaining);
+
+  React.useEffect(() => {
+    setMilliseconds(remaining());
+    const timer = window.setInterval(() => setMilliseconds(remaining()), 1_000);
+    return () => window.clearInterval(timer);
+  }, [remaining]);
+
+  const totalSeconds = Math.ceil(milliseconds / 1_000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes}:${seconds.toString().padStart(2, '0')}`;
 }
 
 function LessonList({ hold, timezone }: { hold: BookingHoldVM; timezone: string }) {

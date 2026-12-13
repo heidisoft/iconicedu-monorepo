@@ -72,6 +72,10 @@ class CreateHoldDto implements CreateHoldInput {
   @IsUUID() tutorProfileId!: string;
   @IsISO8601({ strict: true }) firstLessonAt!: string;
   @Matches(/^[0-9a-f]{64}$/) quoteVersion!: string;
+  @IsIn(['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'])
+  recurrenceWeekday!: CreateHoldInput['recurrenceWeekday'];
+  @Matches(/^([01][0-9]|2[0-3]):[0-5][0-9]$/) recurrenceLocalTime!: string;
+  @IsString() @Length(1, 64) recurrenceTimezone!: string;
   @IsOptional() @IsUUID() billingFamilyId?: string;
   @IsOptional()
   @IsIn(['first_lesson', 'rest_of_month', 'this_and_next_month', 'lesson_count'])

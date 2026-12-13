@@ -57,7 +57,7 @@ describe('classroomScheduleOf', () => {
     tutorTimezone: 'America/New_York',
   };
 
-  it('schedules a weekly series at the tutor-local time, skipping closed days', () => {
+  it('preserves the legacy tutor-local recurrence when family fields are absent', () => {
     expect(classroomScheduleOf(booking, null)).toMatchObject({
       id: null,
       startAt: booking.firstLesson.startAt,
@@ -73,6 +73,60 @@ describe('classroomScheduleOf', () => {
         exceptions: [
           { occurrenceKey: '2027-01-19T22:30:00.000Z', reason: 'Academy closed' },
         ],
+      },
+    });
+  });
+
+  it('creates new classrooms from the family-owned recurrence', () => {
+    expect(
+      classroomScheduleOf(
+        {
+          ...booking,
+          tutorLocalTime: '22:30',
+          tutorTimezone: 'Europe/London',
+          recurrenceWeekday: 'TU',
+          recurrenceLocalTime: '17:30',
+          recurrenceTimezone: 'America/New_York',
+        },
+        null,
+      ),
+    ).toMatchObject({
+      timezone: 'America/New_York',
+      recurrence: {
+        timezone: 'America/New_York',
+        rawRrule: 'FREQ=WEEKLY;BYMINUTE=30;BYHOUR=17;BYDAY=TU;WKST=MO',
+        byday: ['TU'],
+        byhour: [17],
+        byminute: [30],
+      },
+    });
+  });
+
+  it('uses the family weekday when the tutor and family see different calendar days', () => {
+    expect(
+      classroomScheduleOf(
+        {
+          ...booking,
+          firstLesson: {
+            startAt: '2027-01-05T07:30:00.000Z',
+            endAt: '2027-01-05T08:30:00.000Z',
+          },
+          weekday: 'MO',
+          tutorLocalTime: '23:30',
+          tutorTimezone: 'America/Los_Angeles',
+          recurrenceWeekday: 'TU',
+          recurrenceLocalTime: '02:30',
+          recurrenceTimezone: 'America/New_York',
+        },
+        null,
+      ),
+    ).toMatchObject({
+      timezone: 'America/New_York',
+      recurrence: {
+        rawRrule: 'FREQ=WEEKLY;BYMINUTE=30;BYHOUR=2;BYDAY=TU;WKST=MO',
+        byday: ['TU'],
+        byhour: [2],
+        byminute: [30],
       },
     });
   });

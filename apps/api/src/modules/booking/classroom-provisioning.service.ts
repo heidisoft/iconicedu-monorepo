@@ -83,6 +83,9 @@ interface ProvisioningContext {
   weekday: string;
   tutorLocalTime: string;
   tutorTimezone: string;
+  recurrenceWeekday?: string | null;
+  recurrenceLocalTime?: string | null;
+  recurrenceTimezone?: string | null;
 }
 
 /** The weekly schedule a recurring booking becomes, or the single lesson of a trial. */
@@ -95,20 +98,23 @@ export function classroomScheduleOf(
     | 'weekday'
     | 'tutorLocalTime'
     | 'tutorTimezone'
+    | 'recurrenceWeekday'
+    | 'recurrenceLocalTime'
+    | 'recurrenceTimezone'
   >,
   existingScheduleId: string | null,
 ): ScheduleRowInput {
+  const recurrenceTimezone = context.recurrenceTimezone ?? context.tutorTimezone;
+  const recurrenceLocalTime = context.recurrenceLocalTime ?? context.tutorLocalTime;
+  const recurrenceWeekday = context.recurrenceWeekday ?? context.weekday;
   const base = {
     id: existingScheduleId,
     startAt: context.firstLesson.startAt,
     endAt: context.firstLesson.endAt,
-    timezone: context.tutorTimezone,
+    timezone: recurrenceTimezone,
   };
   if (context.kind === 'trial') return { ...base, recurrence: null };
-  const [hour, minute] = context.tutorLocalTime.split(':').map(Number) as [
-    number,
-    number,
-  ];
+  const [hour, minute] = recurrenceLocalTime.split(':').map(Number) as [number, number];
   return {
     ...base,
     recurrence: {
@@ -116,12 +122,12 @@ export function classroomScheduleOf(
       interval: 1,
       count: null,
       until: null,
-      timezone: context.tutorTimezone,
-      rawRrule: `FREQ=WEEKLY;BYMINUTE=${minute};BYHOUR=${hour};BYDAY=${context.weekday};WKST=MO`,
+      timezone: recurrenceTimezone,
+      rawRrule: `FREQ=WEEKLY;BYMINUTE=${minute};BYHOUR=${hour};BYDAY=${recurrenceWeekday};WKST=MO`,
       bysecond: null,
       byminute: [minute],
       byhour: [hour],
-      byday: [context.weekday],
+      byday: [recurrenceWeekday],
       bymonthday: null,
       byyearday: null,
       byweekno: null,
@@ -626,6 +632,9 @@ export class ClassroomProvisioningService {
       weekday: hold.weekday ?? 'MO',
       tutorLocalTime: hold.tutorLocalTime ?? '00:00',
       tutorTimezone: hold.tutorTimezone ?? 'UTC',
+      recurrenceWeekday: hold.recurrenceWeekday,
+      recurrenceLocalTime: hold.recurrenceLocalTime,
+      recurrenceTimezone: hold.recurrenceTimezone,
     };
   }
 }

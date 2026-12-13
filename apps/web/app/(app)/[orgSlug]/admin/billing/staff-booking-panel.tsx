@@ -153,6 +153,9 @@ export function StaffBookingPanel({ ops }: { ops: BillingOperationsApi }) {
           tutorProfileId: slot.tutor.profileId,
           firstLessonAt: slot.lessons[0]!.startAt,
           quoteVersion: slot.quoteVersion,
+          recurrenceWeekday: slot.recurrenceWeekday,
+          recurrenceLocalTime: slot.recurrenceLocalTime,
+          recurrenceTimezone: slot.recurrenceTimezone,
         }),
       {
         fallback: 'Could not hold this time. It may have just been taken.',

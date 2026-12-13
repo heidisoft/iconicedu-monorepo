@@ -223,6 +223,9 @@ export default function BookScreen() {
             tutorProfileId: slot.tutor.profileId,
             firstLessonAt: slot.lessons[0].startAt,
             quoteVersion: slot.quoteVersion,
+            recurrenceWeekday: slot.recurrenceWeekday,
+            recurrenceLocalTime: slot.recurrenceLocalTime,
+            recurrenceTimezone: slot.recurrenceTimezone,
           }),
         );
         setHeldSlot(slot);
