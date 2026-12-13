@@ -16,6 +16,8 @@ export const BOOKING_FUNNEL_EVENTS = {
   confirmationRejected: 'booking confirmation rejected',
   classroomProvisioned: 'booking classroom provisioned',
   classroomProvisioningFailed: 'booking classroom provisioning failed',
+  lessonCancelled: 'booking lesson cancelled',
+  lessonMoved: 'booking lesson moved',
 } as const;
 
 type FunnelEvent = (typeof BOOKING_FUNNEL_EVENTS)[keyof typeof BOOKING_FUNNEL_EVENTS];

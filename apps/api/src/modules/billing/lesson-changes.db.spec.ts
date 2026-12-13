@@ -18,13 +18,16 @@ import {
   readBalances,
   readLessonReservation,
 } from './credit-ledger.repository';
+import { BillingPricingService } from './billing-pricing.service';
 import { LessonChargesService } from './lesson-charges.service';
+import { BookingFunnel } from '../booking/booking-funnel';
 import { LessonChangesService } from '../booking/lesson-changes.service';
 import { EnrollmentChangesService } from '../booking/enrollment-changes.service';
 import { CreditRefundsService } from './credit-refunds.service';
 import { approveTutorRateWithAudit } from './tutor-rate-approval';
 import { priceEnrolledLesson } from './lesson-charge.reader';
 import { readEarningFacts } from './tutor-earnings.reader';
+import { TutorEarningsService } from './tutor-earnings.service';
 import * as billingStaff from './require-billing-staff';
 import { readApprovedCancellationTerms } from './tutor-cancellation-terms';
 import { TutorCancellationTermsService } from './tutor-cancellation-terms.service';
@@ -90,7 +93,10 @@ describeDb('lesson changes through billing (database)', () => {
 
   const cancelledKeys = new Set<number>();
   beforeEach(() => cancelledKeys.clear());
-  afterEach(() => jest.restoreAllMocks());
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
 
   async function familyChanges(
     tx: Prisma.TransactionClient,
@@ -109,7 +115,13 @@ describeDb('lesson changes through billing (database)', () => {
       values (${ids.org}::uuid, ${ids.family}::uuid, ${ids.staff}::uuid, ${ids.learnerAccount}::uuid, 'guardian')`;
     await tx.$executeRaw`insert into public.class_schedule_recurrence (id, org_id, schedule_id, frequency)
       values (${recurrence}::uuid, ${ids.org}::uuid, ${ids.schedule}::uuid, 'weekly')`;
-    const changes = new LessonChangesService(scoped, {} as never, billing);
+    const analytics = { captureForUser: jest.fn() };
+    const changes = new LessonChangesService(
+      scoped,
+      {} as never,
+      billing,
+      new BookingFunnel(analytics as never),
+    );
     changes.now = () => now;
     changes.listOccurrences = async () => [
       {
@@ -119,7 +131,7 @@ describeDb('lesson changes through billing (database)', () => {
         endAt: minutesAfter(FIRST, 60),
       },
     ];
-    return { authId, recurrence, changes };
+    return { authId, recurrence, changes, analytics };
   }
 
   async function fundLesson(tx: Prisma.TransactionClient, ids: Fixture, key: Date) {
@@ -256,6 +268,150 @@ describeDb('lesson changes through billing (database)', () => {
       ]);
     }));
 
+  it('previews a tutor’s rate for staff, and gives a paused family notice of a staff override (#369)', () =>
+    inRollback(async (service, tx, ids, scoped) => {
+      const now = new Date('2026-12-20T12:00:00.000Z');
+      jest.useFakeTimers({
+        now,
+        doNotFake: [
+          'setTimeout',
+          'clearTimeout',
+          'setInterval',
+          'clearInterval',
+          'setImmediate',
+          'clearImmediate',
+          'nextTick',
+          'queueMicrotask',
+          'performance',
+          'hrtime',
+        ],
+      });
+      await familyChanges(tx, ids, scoped, service, now);
+      await tx.$executeRaw`insert into public.org_billing_settings
+          (org_id, effective_from, currency, billing_timezone, rate_change_notice_days, created_by_account_id)
+        values (${ids.org}::uuid, '2026-12-01', 'USD', 'UTC', 30, ${ids.staff}::uuid)`;
+      jest.spyOn(billingStaff, 'requireBillingStaff').mockResolvedValue(ids.staff);
+      const pricing = new BillingPricingService(scoped);
+      const weekly = [0, 7, 14, 21].map((days) => minutesAfter(FIRST, days * 24 * 60));
+      pricing.listOccurrences = async (_org, _schedules, from, to) =>
+        weekly
+          .filter((key) => key >= from && key < to)
+          .map((key) => ({
+            scheduleId: ids.schedule,
+            occurrenceKey: key,
+            startAt: key,
+            endAt: minutesAfter(key, 60),
+          }));
+
+      const asked = await tx.tutoringPricingSetting.create({
+        data: {
+          orgId: ids.org,
+          kind: 'tutor_classroom_rate',
+          classroomId: ids.classroom,
+          tutorProfileId: ids.tutor,
+          currency: 'USD',
+          amount: 5000,
+          effectiveFrom: new Date('2027-01-01T00:00:00.000Z'),
+          createdAt: now,
+        },
+      });
+      await expect(pricing.previewApproval('staff', ids.org, asked.id)).resolves.toEqual({
+        currency: 'USD',
+        requestedFrom: '2027-01-01',
+        change: {
+          effectiveFrom: '2027-01-19',
+          noticeDays: 30,
+          before: { familyMinor: 4500, tutorPayMinor: 4000, marginMinor: 500 },
+          after: { familyMinor: 5500, tutorPayMinor: 5000, marginMinor: 500 },
+          firstLessonAt: '2027-01-19T17:00:00.000Z',
+          billingTimezone: 'UTC',
+          blockedBy: null,
+        },
+      });
+      // Looking changes nothing.
+      expect(
+        await tx.tutoringPricingSetting.findUniqueOrThrow({ where: { id: asked.id } }),
+      ).toMatchObject({ approvedAt: null });
+
+      // A paused family comes back to the new price, so they get notice as well.
+      await tx.$executeRaw`update public.tutoring_enrollments set status = 'paused'
+        where id = ${ids.enrollment}::uuid`;
+      await expect(
+        pricing.publishClassroomOverride('staff', ids.org, ids.classroom, {
+          kind: 'classroom_rate',
+          currency: 'USD',
+          amount: 6000,
+          effectiveFrom: '2026-12-28',
+          reason: 'New agreement',
+          tutorAgreement: 'Agreed by phone',
+        }),
+      ).resolves.toMatchObject({ effectiveFrom: '2027-01-19', noticeDays: 30 });
+      const notices = await tx.$queryRaw<Array<{ payload: Record<string, unknown> }>>`
+        select payload from public.event_outbox
+         where org_id = ${ids.org}::uuid
+           and payload ->> 'verb' = 'billing.classroom.price_changed'`;
+      expect(notices.map((row) => row.payload)).toEqual([
+        expect.objectContaining({
+          familyId: ids.family,
+          previousAmountMinor: 4500,
+          amountMinor: 6500,
+          effectiveFrom: '2027-01-19',
+        }),
+      ]);
+    }));
+
+  it('charges a pay-after family nothing for the introductory lesson and pays the tutor in full (#368)', () =>
+    inRollback(async (service, tx, ids) => {
+      await tx.$executeRaw`update public.tutoring_enrollments
+        set quote = jsonb_set(quote, '{pricing,0,snapshot}', (quote #> '{pricing,0,snapshot}')
+              || '{"discountMinor":4500,"familySubtotalMinor":0,"taxMinor":0}'::jsonb)
+        where id = ${ids.enrollment}::uuid`;
+      await tx.tutoringPaymentOptionChange.create({
+        data: {
+          orgId: ids.org,
+          enrollmentId: ids.enrollment,
+          fromOption: 'lesson_credit',
+          toOption: 'pay_after',
+          effectiveFrom: new Date('2027-01-01T00:00:00Z'),
+          reason: 'Spec',
+          actorAccountId: ids.staff,
+          operationKey: 'switch-pay-after',
+          payingGuardianAccountId: ids.staff,
+          acceptedTermsVersion: 'terms-1',
+        },
+      });
+      for (const key of [FIRST, SECOND])
+        await completion(
+          tx,
+          ids,
+          ids.tutor,
+          'educator',
+          key,
+          'auto_confirmed',
+          minutesAfter(key, 65),
+        );
+      await service.sweep(minutesAfter(SECOND, 120));
+      const charges = await tx.lessonCharge.findMany({
+        where: { orgId: ids.org },
+        orderBy: { occurrenceKey: 'asc' },
+      });
+      expect(charges).toEqual([
+        expect.objectContaining({
+          paymentOption: 'pay_after',
+          familyPriceMinor: 0n,
+          tutorPayMinor: 4000n,
+          discountMinor: 4500n,
+          owedMinor: 0n,
+        }),
+        expect.objectContaining({
+          paymentOption: 'pay_after',
+          familyPriceMinor: 4500n,
+          tutorPayMinor: 4000n,
+          discountMinor: 0n,
+        }),
+      ]);
+    }));
+
   const ALLOWANCE = {
     // Both January lessons are inside the cutoff.
     cancellationCutoffHours: 336,
@@ -361,6 +517,14 @@ describeDb('lesson changes through billing (database)', () => {
         '2027-01-13T17:00:00.000Z',
       ]);
       const makeUpAt = new Date('2027-01-06T17:00:00.000Z');
+      // Taken after the original lesson time: the calendar trigger says nothing
+      // then (here triggers are off), so the service itself tells the members.
+      const bookedAt = minutesAfter(FIRST, 120);
+      changes.now = () => bookedAt;
+      await tx.$executeRaw`update public.tutoring_enrollments
+        set policy_snapshot = policy_snapshot || '{"familyMoveNoticeHours":1}'::jsonb
+        where id = ${ids.enrollment}::uuid`;
+      await tx.$executeRaw`set local session_replication_role = replica`;
       await expect(
         changes.confirmFamilyReschedule(...scope, {
           occurrenceKey: FIRST.toISOString(),
@@ -368,6 +532,10 @@ describeDb('lesson changes through billing (database)', () => {
           operationKey: 'allowance-make-up',
         }),
       ).resolves.toMatchObject({ kind: 'makeup', reservedAgainMinor: 4500 });
+      await tx.$executeRaw`set local session_replication_role = origin`;
+      expect(await calendarNotices(tx, ids, 'session_reschedule')).toEqual([
+        expect.objectContaining({ startAt: makeUpAt.toISOString() }),
+      ]);
       const exceptions = await tx.$queryRaw<unknown[]>`
         select 1 from public.class_schedule_recurrence_exceptions where org_id = ${ids.org}::uuid`;
       expect(exceptions).toEqual([]);
@@ -412,6 +580,44 @@ describeDb('lesson changes through billing (database)', () => {
         marginMinor: 2500n,
       });
       expect(await readBalances(tx, account.id)).toMatchObject({ recognized: 4500 });
+
+      // The margin report shows the share as the academy's cost.
+      jest.spyOn(billingStaff, 'requireBillingStaff').mockResolvedValue(ids.staff);
+      const report = await new TutorEarningsService(scoped).marginReport(
+        'staff',
+        ids.org,
+        '2027-01',
+        'tutor',
+      );
+      expect(report.rows).toEqual([
+        expect.objectContaining({
+          groupId: ids.tutor,
+          marginMinor: 2500,
+          lateCancelCostMinor: 2000,
+          netMarginMinor: 500,
+        }),
+      ]);
+    }));
+
+  it('asks again before a skip uses the allowance the family was not told about (#370)', () =>
+    inRollback(async (service, tx, ids, scoped) => {
+      const now = minutesAfter(FIRST, -120);
+      const { authId, changes } = await familyChanges(tx, ids, scoped, service, now);
+      await tx.$executeRaw`update public.tutoring_enrollments
+        set policy_snapshot = policy_snapshot || ${JSON.stringify(ALLOWANCE)}::jsonb
+        where id = ${ids.enrollment}::uuid`;
+      const skip = (expectedUsesAllowance: boolean) =>
+        changes.confirmSkip(authId, ids.org, ids.family, ids.enrollment, {
+          occurrenceKey: FIRST.toISOString(),
+          operationKey: 'allowance-unseen',
+          expectedBillable: false,
+          expectedUsesAllowance,
+        });
+      // Reviewed before the cutoff, confirmed after it: free both times, but
+      // now it would spend the month's one free late cancellation.
+      await expect(skip(false)).rejects.toThrow('The cancellation terms changed');
+      expect(await tx.tutoringLessonChange.count({ where: { orgId: ids.org } })).toBe(0);
+      await expect(skip(true)).resolves.toMatchObject({ billable: false });
     }));
 
   it('lets a forgiven lesson lapse with no charge when the make-up is not taken (#370)', () =>
@@ -514,6 +720,10 @@ describeDb('lesson changes through billing (database)', () => {
       expect(await shares()).toEqual([
         { kind: 'makeup', tutorShareMinor: 2800n, makeUpBy: null },
         { kind: 'cancellation', tutorShareMinor: 1200n, makeUpBy: null },
+      ]);
+      // The members hear about the time it had been moved to, not the old one.
+      expect(await calendarNotices(tx, ids, 'session_cancel')).toEqual([
+        expect.objectContaining({ startAt: movedStart.toISOString() }),
       ]);
 
       // Both are used, so the next late move is refused and changes nothing.
@@ -714,7 +924,7 @@ describeDb('lesson changes through billing (database)', () => {
     inRollback(async (service, tx, ids, scoped) => {
       const account = await fundLesson(tx, ids, FIRST);
       const skippedAt = minutesAfter(FIRST, -60 * 48);
-      const { authId, recurrence, changes } = await familyChanges(
+      const { authId, recurrence, changes, analytics } = await familyChanges(
         tx,
         ids,
         scoped,
@@ -743,6 +953,21 @@ describeDb('lesson changes through billing (database)', () => {
         where recurrence_id = ${recurrence}::uuid
       `;
       expect(exceptions).toEqual([{ occurrence_key: FIRST }]);
+      expect(
+        await tx.billingAuditEvent.findMany({
+          where: { orgId: ids.org, action: 'lesson_cancelled' },
+          select: { actorKind: true, actorId: true },
+        }),
+      ).toEqual([{ actorKind: 'guardian', actorId: ids.staff }]);
+      expect(await calendarNotices(tx, ids, 'session_cancel')).toHaveLength(1);
+      // The retry is not counted again.
+      expect(analytics.captureForUser.mock.calls).toEqual([
+        [
+          authId,
+          'booking lesson cancelled',
+          expect.objectContaining({ by: 'family', cancellation: 'family_on_time' }),
+        ],
+      ]);
       const notices = await tx.$queryRaw<Array<{ payload: unknown }>>`
         select payload from public.event_outbox
         where org_id = ${ids.org}::uuid and payload ->> 'verb' = 'billing.lesson.credit_returned'
@@ -945,6 +1170,108 @@ describeDb('lesson changes through billing (database)', () => {
           where: { orgId: ids.org, occurrenceKey: FIRST, outcome: 'billable' },
         }),
       ).toBe(1);
+    }));
+
+  it('lets staff cancel a lesson and make it up once, on the same credit', () =>
+    inRollback(async (service, tx, ids, scoped) => {
+      const account = await fundLesson(tx, ids, FIRST);
+      const now = minutesAfter(FIRST, -60 * 48);
+      await familyChanges(tx, ids, scoped, service, now);
+      jest.spyOn(billingStaff, 'requireBillingStaff').mockResolvedValue(ids.staff);
+      jest
+        .spyOn(supabaseService, 'createSupabaseServiceClient')
+        .mockReturnValue({} as never);
+      const schedules = {
+        cancelScheduleSession: jest.fn(async () => void cancelledKeys.add(+FIRST)),
+        rescheduleScheduleSession: jest.fn(async () => void cancelledKeys.clear()),
+      };
+      const analytics = { captureForUser: jest.fn() };
+      const changes = new LessonChangesService(
+        scoped,
+        schedules as never,
+        service,
+        new BookingFunnel(analytics as never),
+      );
+      changes.now = () => now;
+      changes.listOccurrences = async (...args) =>
+        (await lessonsAt(ids.schedule, cancelledKeys)()).filter(
+          (lesson) => lesson.occurrenceKey >= args[2] && lesson.occurrenceKey < args[3],
+        );
+      const cancelInput = {
+        occurrenceKey: FIRST.toISOString(),
+        cancelledBy: 'tutor' as const,
+        reason: 'Tutor is ill',
+        operationKey: 'staff-cancel-1',
+      };
+      const staffCancel = () =>
+        changes.cancel('staff', 'token', ids.org, ids.enrollment, cancelInput);
+      const cancelled = await staffCancel();
+      expect(cancelled).toMatchObject({ cancellation: 'tutor', billable: false });
+      await expect(staffCancel()).resolves.toMatchObject({
+        changeId: cancelled.changeId,
+      });
+      expect(await readBalances(tx, account.id)).toMatchObject({
+        paid_available: 4500,
+        paid_reserved: 0,
+      });
+
+      const makeUpAt = minutesAfter(FIRST, 24 * 60);
+      const makeUp = (operationKey: string) =>
+        changes.scheduleMakeUp('staff', 'token', ids.org, ids.enrollment, {
+          occurrenceKey: FIRST.toISOString(),
+          startAt: makeUpAt.toISOString(),
+          endAt: minutesAfter(makeUpAt, 60).toISOString(),
+          reason: 'Agreed with the family',
+          operationKey,
+        });
+      await expect(makeUp('staff-makeup-1')).resolves.toMatchObject({
+        kind: 'makeup',
+        reservedAgainMinor: 4500,
+      });
+      await expect(makeUp('staff-makeup-2')).rejects.toThrow('already has a make-up');
+      expect(schedules.rescheduleScheduleSession).toHaveBeenCalledTimes(1);
+      expect(await readBalances(tx, account.id)).toMatchObject({
+        paid_available: 0,
+        paid_reserved: 4500,
+      });
+      expect(
+        await tx.billingAuditEvent.findMany({
+          where: { orgId: ids.org, action: { startsWith: 'lesson_' } },
+          select: { action: true, actorKind: true },
+          orderBy: { action: 'asc' },
+        }),
+      ).toEqual(
+        expect.arrayContaining([
+          { action: 'lesson_cancelled', actorKind: 'staff' },
+          { action: 'lesson_makeup_scheduled', actorKind: 'staff' },
+        ]),
+      );
+      // Counted once each, so the share of lessons made up can be followed.
+      expect(analytics.captureForUser.mock.calls).toEqual([
+        [
+          'staff',
+          'booking lesson cancelled',
+          {
+            orgId: ids.org,
+            enrollmentId: ids.enrollment,
+            by: 'staff',
+            cancellation: 'tutor',
+            charged: false,
+            usedAllowance: false,
+          },
+        ],
+        [
+          'staff',
+          'booking lesson moved',
+          {
+            orgId: ids.org,
+            enrollmentId: ids.enrollment,
+            by: 'staff',
+            makeUp: true,
+            usedAllowance: false,
+          },
+        ],
+      ]);
     }));
 
   it('bills a make-up once in place of its cancelled lesson', () =>
@@ -1355,6 +1682,18 @@ describeDb('lesson changes through billing (database)', () => {
 });
 
 type Fixture = Awaited<ReturnType<typeof seed>>;
+
+/** What the calendar change told the classroom's members. */
+async function calendarNotices(
+  tx: Prisma.TransactionClient,
+  ids: Fixture,
+  kind: 'session_cancel' | 'session_reschedule',
+) {
+  const rows = await tx.$queryRaw<Array<{ payload: Record<string, unknown> }>>`
+    select payload from public.event_outbox
+     where org_id = ${ids.org}::uuid and event_kind = ${kind}`;
+  return rows.map((row) => row.payload);
+}
 
 async function completion(
   tx: Prisma.TransactionClient,

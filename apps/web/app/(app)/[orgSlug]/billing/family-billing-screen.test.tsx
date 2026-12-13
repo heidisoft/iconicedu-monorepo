@@ -235,6 +235,38 @@ describe('FamilyBillingScreen', () => {
     },
   );
 
+  it('shows the new balance after a skip returns credit (#366)', async () => {
+    const occurrenceKey = '2027-01-10T15:00:00.000Z';
+    const balance = (availableCreditMinor: number) =>
+      summary({ accounts: [account({ availableCreditMinor, promoCreditMinor: 0 })] });
+    const api = fakeApi({
+      summary: vi
+        .fn()
+        .mockResolvedValueOnce(balance(1_000))
+        .mockResolvedValue(balance(5_500)),
+      upcomingLessons: vi
+        .fn()
+        .mockResolvedValue([{ occurrenceKey, startAt: occurrenceKey }]),
+      previewSkip: vi.fn().mockResolvedValue({
+        billable: false,
+        coveredByAllowance: false,
+        makeUpBy: null,
+        estimatedCreditReturnMinor: 4500,
+        currency: 'USD',
+      }),
+      confirmSkip: vi
+        .fn()
+        .mockResolvedValue({ billingStatus: 'not_billable', creditReturnedMinor: 4500 }),
+    });
+    renderScreen(api);
+    expect(await screen.findByText('$10.00')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /View upcoming lessons/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Review skip' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm skip' }));
+    expect(await screen.findByText('$55.00')).toBeInTheDocument();
+    expect(screen.getByText('$45.00 returned to your credit.')).toBeInTheDocument();
+  });
+
   it('says a forgiven late skip is free and lets the family rebook it (#370)', async () => {
     const occurrenceKey = '2027-01-10T15:00:00.000Z';
     const startAt = '2027-01-18T16:00:00.000Z';
@@ -272,6 +304,11 @@ describe('FamilyBillingScreen', () => {
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Confirm skip' }));
     expect(await screen.findByText(/If you don’t, nothing is charged/)).toBeTruthy();
+    expect(api.confirmSkip).toHaveBeenCalledWith(
+      'family-1',
+      'enrollment-1',
+      expect.objectContaining({ expectedUsesAllowance: true }),
+    );
     await userEvent.click(screen.getByRole('button', { name: 'Choose a make-up time' }));
     await userEvent.click(
       await screen.findByRole('button', { name: new Date(startAt).toLocaleString() }),
@@ -365,6 +402,12 @@ describe('FamilyBillingScreen', () => {
       screen.getByText('Paid credit: $50.00 · refundable while unused and available'),
     ).toBeTruthy();
     expect(screen.getByText('Promotional credit: $40.00 · not refundable')).toBeTruthy();
+    expect(screen.getByText('Never expires.')).toBeInTheDocument();
+    // The link leads to the refund form on the same page.
+    const link = screen.getByRole('link', { name: 'Request a refund' });
+    expect(document.querySelector(link.getAttribute('href')!)).toBe(
+      screen.getByLabelText('Amount'),
+    );
   });
 
   it('shows what is due, credit and the next payment date, and pays all due through Stripe', async () => {
@@ -422,6 +465,10 @@ describe('FamilyBillingScreen', () => {
     expect(
       await screen.findByText('Billing is managed by another guardian in your family.'),
     ).toBeTruthy();
+    // Skipping and moving lessons changes billing, so it is theirs too (#366).
+    expect(
+      screen.queryByRole('button', { name: /View upcoming lessons/ }),
+    ).not.toBeInTheDocument();
   });
 
   it('turns on autopay only after the guardian accepts the consent', async () => {

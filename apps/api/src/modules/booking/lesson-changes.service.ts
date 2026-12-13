@@ -5,7 +5,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { LATE_CANCEL_ALLOWANCE_COPY } from '@iconicedu/shared-types';
 import type {
   CancelLessonPayload,
@@ -60,6 +60,7 @@ import {
   readClassroomContext,
   type ClassroomContext,
 } from './lesson-change-context';
+import { BOOKING_FUNNEL_EVENTS, BookingFunnel } from './booking-funnel';
 import {
   cancellationPolicyOf,
   classifyCancellation,
@@ -68,6 +69,7 @@ import {
 } from './lesson-change-policy';
 
 type Tx = Prisma.TransactionClient;
+type ChangeActor = { kind: 'guardian' | 'staff'; id: string };
 
 const REQUEST_SOURCE = 'booking-api';
 const MAX_MAKEUP_MINUTES = 6 * 60;
@@ -95,6 +97,7 @@ export class LessonChangesService {
     private readonly prisma: PrismaService,
     private readonly schedules: SchedulesService,
     private readonly charges: LessonChargesService,
+    private readonly funnel: BookingFunnel,
   ) {}
 
   async listFamilyUpcomingLessons(
@@ -461,7 +464,7 @@ export class LessonChangesService {
     const key = parseInstant(input.occurrenceKey, 'occurrenceKey');
     const requestedStart = parseInstant(input.startAt, 'startAt');
     const reason = 'Lesson rescheduled by the family';
-    const { row, context } = await this.prisma.$transaction(async (tx) => {
+    const { row, context, recorded } = await this.prisma.$transaction(async (tx) => {
       await lockLesson(tx, orgId, enrollmentId, key);
       const actor = await requireGuardianForFamily(tx, { authUserId, orgId, familyId });
       const context = await readClassroomContext(tx, orgId, enrollmentId, familyId);
@@ -479,7 +482,7 @@ export class LessonChangesService {
         ) {
           throw new ConflictException('That operation key belongs to another change');
         }
-        return { row: replay, context };
+        return { row: replay, context, recorded: null };
       }
       if (context.kind !== 'recurring' || context.status !== 'active') {
         throw new NotFoundException('Recurring classroom booking not found');
@@ -527,6 +530,11 @@ export class LessonChangesService {
         do update set patch = excluded.patch, suppress_notifications = false
       `;
       if (updated !== 1) throw new ConflictException('The recurring schedule changed');
+      if (key.getTime() <= now.getTime())
+        await this.announceOnCalendar(tx, 'session_reschedule', context, {
+          ...original,
+          startAt: requestedStart,
+        });
       let reservedAgainMinor = 0;
       if (original.makeUpBy) {
         // The lesson was off the calendar: put it back at its new time, on the same credit.
@@ -567,17 +575,33 @@ export class LessonChangesService {
             : {}),
         },
       });
-      await this.audit(tx, orgId, actor, 'lesson_makeup_scheduled', row.id, reason, {
-        enrollmentId,
-        occurrenceKey: key.toISOString(),
-        ...allowanceAudit(row),
-        replacementStartAt: replacement.startAt,
-        replacementEndAt: replacement.endAt,
-        reservedAgainMinor,
-      });
+      await this.audit(
+        tx,
+        orgId,
+        { kind: 'guardian', id: actor },
+        'lesson_makeup_scheduled',
+        row.id,
+        reason,
+        {
+          enrollmentId,
+          occurrenceKey: key.toISOString(),
+          ...allowanceAudit(row),
+          replacementStartAt: replacement.startAt,
+          replacementEndAt: replacement.endAt,
+          reservedAgainMinor,
+        },
+      );
       await this.markForBilling(tx, orgId, enrollmentId, original.scheduleId, key);
-      return { row, context };
+      return { row, context, recorded: { makeUp: !!original.makeUpBy } };
     });
+    if (recorded)
+      this.funnel.forUser(authUserId, BOOKING_FUNNEL_EVENTS.lessonMoved, {
+        orgId,
+        enrollmentId,
+        by: 'family',
+        makeUp: recorded.makeUp,
+        usedAllowance: !!row.allowanceNumber,
+      });
     const billingStatus = await this.evaluate(orgId, enrollmentId, row.scheduleId, key);
     return { ...(await this.result(row, context)), billingStatus };
   }
@@ -643,7 +667,7 @@ export class LessonChangesService {
   ): Promise<LessonChangeResultVM> {
     const key = parseInstant(input.occurrenceKey, 'occurrenceKey');
     const reason = 'Lesson skipped by the family';
-    const { row, context } = await this.prisma.$transaction(async (tx) => {
+    const { row, context, recorded } = await this.prisma.$transaction(async (tx) => {
       await lockLesson(tx, orgId, enrollmentId, key);
       const actor = await requireGuardianForFamily(tx, { authUserId, orgId, familyId });
       const context = await readClassroomContext(tx, orgId, enrollmentId, familyId);
@@ -659,7 +683,7 @@ export class LessonChangesService {
           replay.occurrenceKey.getTime() !== key.getTime()
         )
           throw new ConflictException('That operation key belongs to another change');
-        return { row: replay, context };
+        return { row: replay, context, recorded: null };
       }
       if (
         context.kind !== 'recurring' ||
@@ -677,6 +701,12 @@ export class LessonChangesService {
       if (decision.billable !== input.expectedBillable) {
         throw new ConflictException('The cancellation terms changed. Review them again.');
       }
+      // Not charged either way, but the family did not agree to use the allowance.
+      if (
+        input.expectedUsesAllowance !== undefined &&
+        input.expectedUsesAllowance !== decision.covered
+      )
+        throw new ConflictException('The cancellation terms changed. Review them again.');
       const inserted = await tx.$executeRaw`
         insert into public.class_schedule_recurrence_exceptions
           (org_id, recurrence_id, occurrence_key, reason, suppress_notifications)
@@ -700,6 +730,7 @@ export class LessonChangesService {
           and recurrence.deleted_at is null
           and override.occurrence_key = ${key}
       `;
+      await this.announceCancellation(tx, context, lesson);
       const row = await tx.tutoringLessonChange.create({
         data: {
           orgId,
@@ -722,17 +753,32 @@ export class LessonChangesService {
           ...(await this.allowanceRecord(tx, context, lesson, now, judged)),
         },
       });
-      await this.audit(tx, orgId, actor, 'lesson_cancelled', row.id, reason, {
-        enrollmentId,
-        occurrenceKey: key.toISOString(),
-        cancellation: decision.cancellation,
-        billable: decision.billable,
-        ...allowanceAudit(row),
-        cutoffAt: decision.cutoffAt.toISOString(),
-      });
+      await this.audit(
+        tx,
+        orgId,
+        { kind: 'guardian', id: actor },
+        'lesson_cancelled',
+        row.id,
+        reason,
+        {
+          enrollmentId,
+          occurrenceKey: key.toISOString(),
+          cancellation: decision.cancellation,
+          billable: decision.billable,
+          ...allowanceAudit(row),
+          cutoffAt: decision.cutoffAt.toISOString(),
+        },
+      );
       await this.markForBilling(tx, orgId, enrollmentId, lesson.scheduleId, key);
-      return { row, context };
+      return { row, context, recorded: decision };
     });
+    if (recorded)
+      this.funnel.forUser(authUserId, BOOKING_FUNNEL_EVENTS.lessonCancelled, {
+        orgId,
+        enrollmentId,
+        by: 'family',
+        ...cancellationMetrics(recorded),
+      });
     const billingStatus = await this.evaluate(orgId, enrollmentId, row.scheduleId, key);
     const result = await this.result(row, context);
     const charge =
@@ -800,7 +846,7 @@ export class LessonChangesService {
         'That lesson is not on the calendar or is already cancelled.',
       );
     const now = this.now();
-    const change = await this.prisma.$transaction(
+    const { change, decision } = await this.prisma.$transaction(
       async (tx) => {
         await lockLesson(tx, orgId, enrollmentId, occurrenceKey);
         const policy = cancellationPolicyOf(context.policySnapshot);
@@ -840,14 +886,22 @@ export class LessonChangesService {
             ...(await this.allowanceRecord(tx, context, occurrence, now, judged)),
           },
         });
-        await this.audit(tx, orgId, staffId, 'lesson_cancelled', row.id, input.reason, {
-          enrollmentId,
-          occurrenceKey: occurrenceKey.toISOString(),
-          cancellation: decision.cancellation,
-          billable: decision.billable,
-          ...allowanceAudit(row),
-          cutoffAt: decision.cutoffAt.toISOString(),
-        });
+        await this.audit(
+          tx,
+          orgId,
+          { kind: 'staff', id: staffId },
+          'lesson_cancelled',
+          row.id,
+          input.reason,
+          {
+            enrollmentId,
+            occurrenceKey: occurrenceKey.toISOString(),
+            cancellation: decision.cancellation,
+            billable: decision.billable,
+            ...allowanceAudit(row),
+            cutoffAt: decision.cutoffAt.toISOString(),
+          },
+        );
         await this.markForBilling(
           tx,
           orgId,
@@ -863,10 +917,17 @@ export class LessonChangesService {
           occurrenceKey,
           input.reason,
         );
-        return row;
+        await this.announceCancellation(tx, context, occurrence);
+        return { change: row, decision };
       },
       { timeout: 60_000, maxWait: 10_000 },
     );
+    this.funnel.forUser(authUserId, BOOKING_FUNNEL_EVENTS.lessonCancelled, {
+      orgId,
+      enrollmentId,
+      by: 'staff',
+      ...cancellationMetrics(decision),
+    });
     const billingStatus = await this.evaluate(
       orgId,
       enrollmentId,
@@ -1005,7 +1066,7 @@ export class LessonChangesService {
         await this.audit(
           tx,
           orgId,
-          staffId,
+          { kind: 'staff', id: staffId },
           'lesson_makeup_scheduled',
           row.id,
           input.reason,
@@ -1043,6 +1104,13 @@ export class LessonChangesService {
       },
       { timeout: 60_000, maxWait: 10_000 },
     );
+    this.funnel.forUser(authUserId, BOOKING_FUNNEL_EVENTS.lessonMoved, {
+      orgId,
+      enrollmentId,
+      by: 'staff',
+      makeUp: original.cancelled,
+      usedAllowance: false,
+    });
     const billingStatus = await this.evaluate(
       orgId,
       enrollmentId,
@@ -1058,7 +1126,7 @@ export class LessonChangesService {
       occurrenceKey,
       this.listOccurrences,
     );
-    if (scheduled) return scheduled;
+    if (scheduled) return { ...scheduled, cancelled: false };
     const cancelled = await this.prisma.tutoringLessonChange.findFirst({
       where: {
         orgId: context.orgId,
@@ -1074,6 +1142,7 @@ export class LessonChangesService {
       occurrenceKey,
       startAt: cancelled.scheduledStartAt,
       endAt: cancelled.scheduledEndAt,
+      cancelled: true,
     };
   }
 
@@ -1161,6 +1230,51 @@ export class LessonChangesService {
       reason: reason.trim(),
       suppressNotifications: false,
     });
+  }
+
+  /**
+   * The calendar triggers announce a cancellation only while the lesson's
+   * original time is ahead, and name that time. A moved lesson is announced
+   * here with the time it was really due, or the tutor could still turn up.
+   */
+  private async announceCancellation(
+    tx: Tx,
+    context: ClassroomContext,
+    lesson: ScheduledOccurrence,
+  ) {
+    if (
+      lesson.startAt.getTime() !== lesson.occurrenceKey.getTime() &&
+      lesson.startAt.getTime() > this.now().getTime()
+    )
+      await this.announceOnCalendar(tx, 'session_cancel', context, lesson);
+  }
+
+  /** Queues the members' calendar notice; the triggers use the same key, so one is sent. */
+  private async announceOnCalendar(
+    tx: Tx,
+    kind: 'session_cancel' | 'session_reschedule',
+    context: ClassroomContext,
+    lesson: { scheduleId: string; occurrenceKey: Date; startAt: Date },
+  ) {
+    const [table, idKey] =
+      kind === 'session_cancel'
+        ? (['class_schedule_recurrence_exceptions', 'exceptionId'] as const)
+        : (['class_schedule_recurrence_overrides', 'overrideId'] as const);
+    await tx.$queryRaw`
+      select public.enqueue_event_outbox(
+               change.org_id, ${kind}, ${`${kind}:`} || change.id::text,
+               jsonb_build_object(${idKey}::text, change.id,
+                                  'startAt', ${lesson.startAt.toISOString()}::text),
+               ${table}, change.id, ${kind}, null, now(),
+               change.created_by, change.updated_by)::text as id
+        from public.${Prisma.raw(table)} change
+        join public.class_schedule_recurrence recurrence
+          on recurrence.org_id = change.org_id and recurrence.id = change.recurrence_id
+       where change.org_id = ${context.orgId}::uuid and change.deleted_at is null
+         and change.occurrence_key = ${lesson.occurrenceKey}::timestamptz
+         and recurrence.schedule_id = ${lesson.scheduleId}::uuid
+         and recurrence.deleted_at is null
+    `;
   }
 
   /** Lets the billing sweep find the lesson even if the immediate evaluation fails. */
@@ -1263,7 +1377,7 @@ export class LessonChangesService {
   private async audit(
     tx: Tx,
     orgId: string,
-    staffId: string,
+    actor: ChangeActor,
     action: string,
     targetId: string,
     reason: string,
@@ -1272,8 +1386,8 @@ export class LessonChangesService {
     await tx.billingAuditEvent.create({
       data: {
         orgId,
-        actorKind: 'staff',
-        actorId: staffId,
+        actorKind: actor.kind,
+        actorId: actor.id,
         action,
         targetId,
         reason: reason.trim(),
@@ -1283,6 +1397,15 @@ export class LessonChangesService {
       },
     });
   }
+}
+
+/** A cancellation as the pilot metrics count it: options only, no amounts. */
+function cancellationMetrics(decision: ReturnType<typeof classifyCancellation>) {
+  return {
+    cancellation: decision.cancellation,
+    charged: decision.billable,
+    usedAllowance: decision.covered,
+  };
 }
 
 /** What a forgiven late cancellation records for audit (#370). */

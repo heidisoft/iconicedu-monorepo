@@ -1579,9 +1579,54 @@ describeDb('booking holds (database)', () => {
     }
   });
 
+  it('still confirms a trial held before trials were retired (ADR-017)', async () => {
+    await prisma.$executeRaw`
+      update public.tutoring_class_offerings set trial_enabled = true where org_id = ${ids.org}::uuid
+    `;
+    // Trials are for learners without this subject, so set earlier bookings aside.
+    const earlier = {
+      orgId: ids.org,
+      learnerProfileId: ids.learners[1]!,
+      kind: 'recurring',
+    };
+    await prisma.tutoringEnrollment.updateMany({
+      where: { ...earlier, status: 'active' },
+      data: { status: 'withdrawn' },
+    });
+    try {
+      const [slot] = await slotFor(1);
+      const trial = await holds.create(ids.guardianUsers[1]!, ids.org, {
+        ...holdInput(1, slot!),
+        kind: 'trial',
+      });
+      holds.trialsRetired = async () => true;
+      const confirmed = await holds.acceptPayAfter(
+        ids.guardianUsers[1]!,
+        ids.org,
+        trial.holdId,
+        { termsVersion: trial.payAfterTerms!.version },
+      );
+      expect(
+        await prisma.tutoringEnrollment.findUniqueOrThrow({
+          where: { id: confirmed.enrollmentId! },
+        }),
+      ).toMatchObject({ kind: 'trial', status: 'active' });
+    } finally {
+      holds.trialsRetired = async () => false;
+      await prisma.tutoringEnrollment.updateMany({
+        where: earlier,
+        data: { status: 'active' },
+      });
+      await prisma.$executeRaw`
+        update public.tutoring_class_offerings set trial_enabled = false where org_id = ${ids.org}::uuid
+      `;
+    }
+  });
+
   it('gives a pay-after learner one introductory offer per subject (ADR-017)', async () => {
     await prisma.$executeRaw`
-      update public.tutoring_class_offerings set introductory_offer = 'first_week_free'
+      update public.tutoring_class_offerings
+         set introductory_offer = 'first_week_free', late_cancel_allowance_per_month = 1
        where org_id = ${ids.org}::uuid
     `;
     const [slot] = await slotFor(1);
@@ -1597,6 +1642,18 @@ describeDb('booking holds (database)', () => {
       hold.holdId,
       { termsVersion: hold.payAfterTerms!.version },
     );
+    // #370: a later change to the offering leaves this booking's terms alone.
+    await prisma.$executeRaw`
+      update public.tutoring_class_offerings set late_cancel_allowance_per_month = 5
+       where org_id = ${ids.org}::uuid
+    `;
+    expect(
+      await prisma.tutoringEnrollment.findUniqueOrThrow({
+        where: { id: confirmed.enrollmentId! },
+      }),
+    ).toMatchObject({
+      policySnapshot: expect.objectContaining({ lateCancelAllowancePerMonth: 1 }),
+    });
     expect(
       await prisma.tutoringIntroductoryOfferRedemption.findMany({
         where: { orgId: ids.org },

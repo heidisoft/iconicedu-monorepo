@@ -190,19 +190,25 @@ export class ActivityWorkerService {
       deleted_by: job.deleted_by,
     } satisfies ActivitySourceJobRow;
 
-    await this.processSourceJobPayload(sourceJob, supabase);
+    const source = payload.payload as { startAt?: unknown } | null | undefined;
+    await this.processSourceJobPayload(
+      sourceJob,
+      supabase,
+      typeof source?.startAt === 'string' ? source.startAt : null,
+    );
   }
 
   private async processSourceJobPayload(
     job: ActivitySourceJobRow,
     supabase: SupabaseServiceClient,
+    movedStartAt: string | null,
   ) {
     if (job.job_kind === 'message') {
       await this.processMessageJob(job, supabase);
     } else if (job.job_kind === 'reaction') {
       await this.processReactionJob(job, supabase);
     } else if (job.job_kind === 'session_cancel') {
-      await this.processSessionCancelJob(job, supabase);
+      await this.processSessionCancelJob(job, supabase, movedStartAt);
     } else if (job.job_kind === 'session_reschedule') {
       await this.processSessionRescheduleJob(job, supabase);
     } else {
@@ -385,6 +391,8 @@ export class ActivityWorkerService {
   private async processSessionCancelJob(
     job: ActivitySourceJobRow,
     supabase: SupabaseServiceClient,
+    /** When the lesson was due, if it had been moved from its original time. */
+    movedStartAt: string | null,
   ) {
     if (!job.exception_id) {
       throw new Error('Missing exception_id for session cancel job');
@@ -415,6 +423,7 @@ export class ActivityWorkerService {
     if (!exception) {
       throw new Error(`Schedule exception not found for activity job ${job.id}`);
     }
+    const startAt = movedStartAt ?? exception.occurrence_key;
 
     const context = await this.resolveLearningSpaceContextFromRecurrence({
       supabase,
@@ -449,9 +458,9 @@ export class ActivityWorkerService {
         title: context.title,
         learningSpaceTitle: context.title,
         channelRouteKind: 'space',
-        startAt: exception.occurrence_key,
+        startAt,
         occurrenceStart: exception.occurrence_key,
-        canceledStartAt: exception.occurrence_key,
+        canceledStartAt: startAt,
         canceledReason: exception.reason ?? null,
         reason: exception.reason ?? null,
         timezone: context.timezone,

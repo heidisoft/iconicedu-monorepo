@@ -53,16 +53,20 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const INSTANT = /T.*(?:Z|[+-]\d{2}:\d{2})$/;
 const OPERATION_KEY = /^[\w:.-]+$/;
 
-class FamilySkipQuery {
+export class FamilySkipQuery {
   @IsISO8601({ strict: true }) @Matches(INSTANT) occurrenceKey!: string;
 }
 
-class ConfirmFamilySkipDto extends FamilySkipQuery implements ConfirmFamilySkipPayload {
+export class ConfirmFamilySkipDto
+  extends FamilySkipQuery
+  implements ConfirmFamilySkipPayload
+{
   @IsString() @Length(8, 200) @Matches(OPERATION_KEY) operationKey!: string;
   @IsBoolean() expectedBillable!: boolean;
+  @IsOptional() @IsBoolean() expectedUsesAllowance?: boolean;
 }
 
-class ConfirmFamilyRescheduleDto
+export class ConfirmFamilyRescheduleDto
   extends FamilySkipQuery
   implements ConfirmFamilyReschedulePayload
 {
