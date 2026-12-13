@@ -77,13 +77,18 @@ const billingNotificationConfig: NotificationConfig = {
     const earningsMonth = query.get('earningsMonth');
     if (earningsMonth)
       return `/(app)/earnings?month=${encodeURIComponent(earningsMonth)}`;
-    // A decided tutor rate opens the tutor's rates. Staff review requests on the
-    // web, so theirs opens the notice itself.
+    // A decision opens the tutor's rates or cancellation terms. Staff review
+    // requests on the web, so theirs opens the notice itself.
     const tutorRate = query.get('tutorRate');
     if (tutorRate)
       return tutorRate === 'submitted'
         ? '/(app)/(tabs)/inbox'
         : '/(app)/teaching?tab=rates';
+    const cancellationTerms = query.get('cancellationTerms');
+    if (cancellationTerms)
+      return cancellationTerms === 'submitted'
+        ? '/(app)/(tabs)/inbox'
+        : '/(app)/teaching?tab=cancellations';
     return billingQuery && billingQuery.startsWith('?')
       ? `/(app)/billing${billingQuery}`
       : '/(app)/billing';

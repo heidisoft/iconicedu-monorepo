@@ -54,6 +54,9 @@ export type BillingNoticeVerbVM =
   | 'billing.tutor_rate.submitted'
   | 'billing.tutor_rate.approved'
   | 'billing.tutor_rate.declined'
+  | 'billing.cancellation_terms.submitted'
+  | 'billing.cancellation_terms.approved'
+  | 'billing.cancellation_terms.declined'
   | 'billing.coming_up'
   | 'billing.card.expiring';
 

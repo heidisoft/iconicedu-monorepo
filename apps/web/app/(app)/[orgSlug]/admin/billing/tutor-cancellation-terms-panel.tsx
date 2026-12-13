@@ -111,6 +111,7 @@ export function TutorCancellationTermsPanel({
               <AdminField
                 id={`terms-reason-${terms.id}`}
                 label="Reason"
+                description="The tutor sees it if you decline."
                 required
                 className="min-w-48 flex-1"
               >

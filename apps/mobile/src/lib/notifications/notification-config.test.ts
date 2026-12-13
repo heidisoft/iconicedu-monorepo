@@ -144,6 +144,16 @@ describe('NOTIFICATION_REGISTRY', () => {
     expect(route('submitted')).toBe('/(app)/(tabs)/inbox');
   });
 
+  it('opens the tutor’s cancellation terms for a decision, and the inbox for a request', () => {
+    const route = (step: string) =>
+      NOTIFICATION_REGISTRY.billing.getRoute({
+        billingQuery: `?cancellationTerms=${step}`,
+      });
+    expect(route('approved')).toBe('/(app)/teaching?tab=cancellations');
+    expect(route('declined')).toBe('/(app)/teaching?tab=cancellations');
+    expect(route('submitted')).toBe('/(app)/(tabs)/inbox');
+  });
+
   it('falls back to DEFAULT_NOTIFICATION_ROUTE for unknown prefKeys', () => {
     expect(DEFAULT_NOTIFICATION_ROUTE).toBe('/(app)/(tabs)/inbox');
   });
