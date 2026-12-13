@@ -170,7 +170,8 @@ describeDb('lesson changes through billing (database)', () => {
   }
 
   it('releases the credit of a tutor-cancelled lesson without any refund, and charges a late family cancellation from its reservation', () =>
-    inRollback(async (service, tx, ids) => {
+    inRollback(async (service, tx, ids, scoped) => {
+      await familyChanges(tx, ids, scoped, service, minutesAfter(FIRST, -2880));
       const account = await fundLesson(tx, ids, FIRST);
       await fundLesson(tx, ids, SECOND);
       await cancel(tx, ids, FIRST, 'tutor', minutesAfter(FIRST, -60 * 48));
@@ -193,6 +194,15 @@ describeDb('lesson changes through billing (database)', () => {
       expect(charges.map((row) => [row.outcome, Number(row.creditUsedMinor)])).toEqual([
         ['not_billable', 0],
         ['billable', 4500],
+      ]);
+      const notices = await tx.$queryRaw<Array<{ payload: unknown }>>`
+        select payload from public.event_outbox
+        where org_id = ${ids.org}::uuid and payload ->> 'verb' = 'billing.lesson.credit_returned'
+      `;
+      expect(notices).toEqual([
+        {
+          payload: expect.objectContaining({ familyId: ids.family, amountMinor: 4500 }),
+        },
       ]);
       // No refund was asked of Stripe: the credit is simply available again.
       expect(await tx.creditRefundRequest.count({ where: { orgId: ids.org } })).toBe(0);
@@ -231,6 +241,19 @@ describeDb('lesson changes through billing (database)', () => {
         where recurrence_id = ${recurrence}::uuid
       `;
       expect(exceptions).toEqual([{ occurrence_key: FIRST }]);
+      const notices = await tx.$queryRaw<Array<{ payload: unknown }>>`
+        select payload from public.event_outbox
+        where org_id = ${ids.org}::uuid and payload ->> 'verb' = 'billing.lesson.credit_returned'
+      `;
+      expect(notices).toEqual([
+        {
+          payload: expect.objectContaining({
+            familyId: ids.family,
+            amountMinor: 4500,
+            currency: 'USD',
+          }),
+        },
+      ]);
       expect(await readBalances(tx, account.id)).toMatchObject({
         paid_available: 4500,
         paid_reserved: 0,

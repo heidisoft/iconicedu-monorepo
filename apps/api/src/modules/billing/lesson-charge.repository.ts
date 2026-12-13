@@ -7,6 +7,7 @@ import {
   type LedgerActor,
 } from './credit-ledger.repository';
 import type { LedgerOperation } from './credit-ledger';
+import { enqueueBillingNotice } from './billing-notice-event';
 import {
   chargeFingerprint,
   chargeTargetOf,
@@ -104,7 +105,7 @@ async function settleWithCredit(
 
   if (target.outcome === 'not_billable') {
     if (reservedMinor > 0) await post('release', { type: 'release' });
-    return { creditUsedMinor: 0, owedMinor: 0 };
+    return { creditUsedMinor: 0, owedMinor: 0, creditReturnedMinor: reservedMinor };
   }
   const balances = await readBalances(tx, billingAccountId);
   const plan = planCreditSettlement({
@@ -116,7 +117,11 @@ async function settleWithCredit(
   if (plan.reserveMinor > 0)
     await post('reserve', { type: 'reservation', amountMinor: plan.reserveMinor });
   if (plan.use) await post('use', { type: 'use' });
-  return { creditUsedMinor: plan.creditUsedMinor, owedMinor: plan.owedMinor };
+  return {
+    creditUsedMinor: plan.creditUsedMinor,
+    owedMinor: plan.owedMinor,
+    creditReturnedMinor: 0,
+  };
 }
 
 /**
@@ -234,7 +239,19 @@ export async function applyLessonEvaluation(
               target,
               lesson,
             })
-          : { creditUsedMinor: 0, owedMinor: 0 };
+          : { creditUsedMinor: 0, owedMinor: 0, creditReturnedMinor: 0 };
+      if (evaluation.cancelled && settlement.creditReturnedMinor > 0) {
+        await enqueueBillingNotice(tx, {
+          orgId: scope.orgId,
+          familyId: enrollment.billingFamilyId,
+          verb: 'billing.lesson.credit_returned',
+          dedupeKey: `billing_notice:${lessonChargeKey(scope.enrollmentId, scope.occurrenceKey, version, 'release')}`,
+          amountMinor: settlement.creditReturnedMinor,
+          currency: enrollment.currency,
+          effectiveFrom: evaluation.billingDate,
+          classroomId: enrollment.classroomId,
+        });
+      }
 
       const billable = target?.outcome === 'billable' ? target : null;
       // TASK-030: the pay timing in force is recorded on the charge.

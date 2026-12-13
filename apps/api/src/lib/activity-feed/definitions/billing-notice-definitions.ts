@@ -165,6 +165,15 @@ export const BILLING_NOTICE_SPECS: Record<BillingNoticeVerbVM, BillingNoticeSpec
     summary: () => 'Unused credit will be refunded to your payment method soon.',
     action: 'View billing',
   },
+  'billing.lesson.credit_returned': {
+    mandatory: false,
+    tone: 'info',
+    importance: 'normal',
+    headline: (n) => `${amountOr(n, 'Lesson credit')} returned to your credit`,
+    summary: (n) =>
+      `The lesson on ${n.effectiveFrom ?? 'your calendar'} was cancelled. You can use this credit for future lessons.`,
+    action: 'View billing',
+  },
   'billing.classroom.changed': {
     mandatory: true,
     tone: 'info',

@@ -42,6 +42,7 @@ export type BillingNoticeVerbVM =
   | 'billing.payment.failed'
   | 'billing.autopay.upcoming'
   | 'billing.refund.upcoming'
+  | 'billing.lesson.credit_returned'
   | 'billing.refund.sent'
   | 'billing.payment_option.changed'
   | 'billing.classroom.changed'
