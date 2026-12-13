@@ -55,19 +55,19 @@ const test = base.extend<{ guardian: Page }>({
 
 async function openBooking(page: Page, query = '') {
   await page.goto(`/${ORG_SLUG}/book${query}`);
-  await expect(page.getByText('What would you like to book?')).toBeVisible({
+  await expect(page.getByRole('list', { name: 'Booking steps' })).toBeVisible({
     timeout: 60_000,
   });
 }
 
+/** Steps 1–3: the student, then the subject, then the times that search opens. */
 async function findWeeklyTimes(page: Page, subject: string) {
+  await page.getByRole('radio', { name: LEARNER, exact: true }).click();
   const subjects = page.getByRole('group', { name: 'Subject' });
   await subjects.getByRole('button', { name: subject, exact: true }).click();
-  await page.getByLabel(LEARNER, { exact: true }).check();
-  await page.getByRole('button', { name: 'Find a weekly time' }).click();
-  await expect(page.getByText('Weekly times')).toBeVisible({ timeout: 30_000 });
-  const choose = page.getByRole('button', { name: 'Choose this time' });
-  await expect(choose.first()).toBeVisible({ timeout: 30_000 });
+  // An empty first week opens the next week with times on its own.
+  const choose = page.getByRole('button', { name: /^Choose / });
+  await expect(choose.first()).toBeVisible({ timeout: 60_000 });
   return choose;
 }
 
@@ -104,26 +104,26 @@ test.describe('tutoring booking on the local seed', () => {
     expect(href).toMatch(new RegExp(`^/${ORG_SLUG}/book\\?subject=`));
     await math.click();
     await page.waitForURL(`**/${ORG_SLUG}/book?subject=*`);
-    await expect(
-      page
-        .getByRole('group', { name: 'Subject' })
-        .getByRole('button', { name: 'Math', exact: true }),
-    ).toHaveAttribute('aria-pressed', 'true', { timeout: 60_000 });
+    // The subject from the link is already chosen; only the student is left.
+    await expect(page.locator('#booking-step-subject')).toContainText('Math', {
+      timeout: 60_000,
+    });
+    await page.getByRole('radio', { name: LEARNER, exact: true }).click();
+    await expect(page.getByRole('button', { name: /^Choose / }).first()).toBeVisible({
+      timeout: 60_000,
+    });
   });
 
   test('ignores a subject link for a subject nobody teaches', async ({
     guardian: page,
   }) => {
     await openBooking(page, '?subject=00000000-0000-0000-0000-000000000000');
+    await page.getByRole('radio', { name: LEARNER, exact: true }).click();
     const subjects = page.getByRole('group', { name: 'Subject' });
-    for (const subject of TUTOR_SUBJECTS)
-      await expect(
-        subjects.getByRole('button', { name: subject, exact: true }),
-      ).toHaveAttribute('aria-pressed', 'false');
-    await expect(
-      page.getByText('Need a different subject? Request it from Explore Classes'),
-    ).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Find a weekly time' })).toBeDisabled();
+    await expect(subjects).toBeVisible();
+    for (const button of await subjects.getByRole('button').all())
+      await expect(button).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByRole('button', { name: /^Choose / })).toHaveCount(0);
   });
 
   test('holds a prepaid Math time with credit options, then releases it', async ({
@@ -131,10 +131,10 @@ test.describe('tutoring booking on the local seed', () => {
   }) => {
     await openBooking(page);
     const choose = await findWeeklyTimes(page, 'Math');
-    await expect(page.getByText(/\$45\.00 a lesson/).first()).toBeVisible();
+    await expect(choose.first()).toHaveAccessibleName(/\$45\.00/);
     await choose.first().click();
 
-    await expect(page.getByText(/Held for you until/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('Reserved for you')).toBeVisible({ timeout: 30_000 });
     const credit = page.getByRole('radiogroup', { name: 'Starting credit' });
     await expect(credit.getByRole('radio').first()).toBeVisible();
     await expect(
@@ -142,8 +142,10 @@ test.describe('tutoring booking on the local seed', () => {
     ).toBeVisible();
 
     // Leaving releases the hold, so the time is free for the next run.
-    await page.getByRole('button', { name: 'Choose a different time' }).click();
-    await expect(page.getByText('Weekly times')).toBeVisible();
+    await page.getByRole('button', { name: 'Change time' }).click();
+    await expect(page.getByRole('button', { name: /^Choose / }).first()).toBeVisible({
+      timeout: 60_000,
+    });
   });
 
   test('books a pay-after English Language Arts class', async ({ guardian: page }) => {

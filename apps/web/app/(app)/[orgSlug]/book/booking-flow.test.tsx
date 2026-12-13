@@ -220,7 +220,9 @@ describe('BookingFlow', () => {
     expect(api.searchSlots).toHaveBeenCalledWith(
       expect.objectContaining({ subjectId: 'algebra', tutorProfileId: undefined }),
     );
-    expect(await screen.findByText('Available weekly times')).toBeTruthy();
+    expect(
+      await screen.findByRole('grid', { name: 'Available weekly times in UTC' }),
+    ).toBeTruthy();
   });
 
   it('pools tutors into one dated weekly opening without exposing their names', async () => {
@@ -278,7 +280,7 @@ describe('BookingFlow', () => {
     );
   });
 
-  it('finds the next available date and opens its week when this week is empty', async () => {
+  it('opens the first week with times when this week is empty, and says so', async () => {
     const searchSlots = vi
       .fn()
       .mockImplementationOnce(async (query: { weekStart: string }) => ({
@@ -305,21 +307,109 @@ describe('BookingFlow', () => {
     );
 
     await selectSubject('Algebra');
-    expect(await screen.findByText('No open times this week.')).toBeTruthy();
-    const next = await screen.findByRole('button', {
-      name: /Next opening: Tue, Jan 5/,
-    });
-    const nextWeek = searchSlots.mock.calls[1]![0].weekStart;
 
-    await userEvent.click(next);
-
-    await waitFor(() =>
-      expect(searchSlots).toHaveBeenLastCalledWith(
-        expect.objectContaining({ weekStart: nextWeek }),
-      ),
-    );
     expect(
       await screen.findByRole('grid', { name: 'Available weekly times in UTC' }),
+    ).toBeTruthy();
+    const thisWeek = searchSlots.mock.calls[0]![0].weekStart;
+    const nextWeek = searchSlots.mock.calls[1]![0].weekStart;
+    expect(nextWeek).toBe(addWeeks(thisWeek, 1));
+    expect(searchSlots).toHaveBeenLastCalledWith(
+      expect.objectContaining({ weekStart: nextWeek }),
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(
+      /Nothing was open the week of .*, so here is the first week with times/,
+    );
+    expect(screen.queryByText('No open times this week.')).toBeNull();
+  });
+
+  it('offers the next opening when the family moves to an empty week', async () => {
+    const searchSlots = vi.fn(async (query: { weekStart: string }) => ({
+      status: 'ready',
+      weekStart: query.weekStart,
+      displayTimezone: 'UTC',
+      // Only the first week searched has times.
+      slots: searchSlots.mock.calls.length === 1 ? [slot] : [],
+      nextTutorCursor: null,
+    }));
+    render(
+      <BookingFlow
+        orgId="org-1"
+        orgSlug="iconic"
+        api={fakeApi({ searchSlots } as unknown as Partial<Api>)}
+        timezone="UTC"
+      />,
+    );
+    await selectSubject('Algebra');
+    // Earlier weeks are in the past, so the week starts at this one.
+    expect(await screen.findByRole('button', { name: 'Previous week' })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Next week' }));
+
+    expect(await screen.findByText('No open times this week.')).toBeTruthy();
+    expect(await screen.findByText(/No openings in the next few months/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Previous week' })).toBeEnabled();
+  });
+
+  it('lists times day by day on a phone instead of the week grid', async () => {
+    const width = window.innerWidth;
+    window.innerWidth = 390;
+    try {
+      render(
+        <BookingFlow orgId="org-1" orgSlug="iconic" api={fakeApi()} timezone="UTC" />,
+      );
+      await selectSubject('Algebra');
+      const days = await screen.findByRole('list', {
+        name: 'Available weekly times in UTC',
+      });
+      expect(screen.queryByRole('grid')).toBeNull();
+      expect(within(days).getByText('Tue')).toBeTruthy();
+      expect(
+        within(days).getByRole('button', { name: /^Choose Tuesday at 5:00 PM/ }),
+      ).toHaveTextContent('5:00 PM');
+    } finally {
+      window.innerWidth = width;
+    }
+  });
+
+  it('keeps late-night times one click away when daytime times exist', async () => {
+    const lateSlot: WeeklySlotVM = {
+      ...slot,
+      displayWeekday: 'WE',
+      displayLocalTime: '02:30',
+      quoteVersion: 'l'.repeat(64),
+    };
+    render(
+      <BookingFlow
+        orgId="org-1"
+        orgSlug="iconic"
+        api={fakeApi({
+          searchSlots: vi.fn().mockResolvedValue({
+            status: 'ready',
+            weekStart: '2027-01-04',
+            displayTimezone: 'UTC',
+            slots: [slot, lateSlot],
+            nextTutorCursor: null,
+          }),
+        })}
+        timezone="UTC"
+      />,
+    );
+    await selectSubject('Algebra');
+    const grid = await screen.findByRole('grid', {
+      name: 'Available weekly times in UTC',
+    });
+    expect(within(grid).queryByRole('button', { name: /^Choose Wednesday/ })).toBeNull();
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Show late-night times (1)' }),
+    );
+
+    expect(
+      within(grid).getByRole('rowheader', { name: 'Late night (1 time)' }),
+    ).toBeTruthy();
+    expect(
+      within(grid).getByRole('button', { name: /^Choose Wednesday at 2:30 AM/ }),
     ).toBeTruthy();
   });
 
@@ -367,7 +457,7 @@ describe('BookingFlow', () => {
       expect.objectContaining({ displayTimezone: 'America/New_York' }),
     );
     expect(
-      screen.getByText('Times shown in your timezone (America/New_York).', {
+      await screen.findByText('Times are in your timezone (America/New_York)', {
         exact: false,
       }),
     ).toBeTruthy();
@@ -385,7 +475,19 @@ describe('BookingFlow', () => {
     searchParams.value = new URLSearchParams('subject=algebra');
     const api = fakeApi();
     render(<BookingFlow orgId="org-1" orgSlug="iconic" api={api} timezone="UTC" />);
-    expect(await screen.findByRole('button', { name: /Algebra/ })).toHaveAttribute(
+    // With one student and the subject from the link, the family lands on times.
+    await waitFor(() =>
+      expect(api.searchSlots).toHaveBeenCalledWith(
+        expect.objectContaining({ learnerProfileId: 'maya', subjectId: 'algebra' }),
+      ),
+    );
+    expect(document.getElementById('available-weekly-times')).toHaveAttribute(
+      'aria-current',
+      'step',
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Change subject' }));
+    expect(screen.getByRole('button', { name: /Algebra/ })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
@@ -408,11 +510,16 @@ describe('BookingFlow', () => {
     window.addEventListener('iconicedu:open-class-request', openClasses);
     render(<BookingFlow orgId="org-1" orgSlug="iconic" api={fakeApi()} timezone="UTC" />);
 
-    await userEvent.click(await screen.findByRole('button', { name: /Add a student/ }));
+    // The only student is chosen for the family; Change reopens the step.
+    await userEvent.click(await screen.findByRole('button', { name: 'Change student' }));
+    await userEvent.click(screen.getByRole('button', { name: /Add a student/ }));
     expect(openFamily).toHaveBeenCalledWith(
       expect.objectContaining({ detail: { tab: 'family', action: 'add-child' } }),
     );
 
+    // Picking the same student again confirms it and moves on to the subject.
+    await userEvent.click(screen.getByRole('radio', { name: 'Maya' }));
+    expect(screen.queryByRole('radiogroup')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: /Explore all classes/ }));
     expect(openClasses).toHaveBeenCalledOnce();
     window.removeEventListener('iconicedu:open-user-settings', openFamily);
@@ -449,8 +556,9 @@ describe('BookingFlow', () => {
       }),
     );
 
+    // The new child becomes the student for this booking.
     await screen.findByText('Noah');
-    expect(document.getElementById('learner-noah')).toBeChecked();
+    expect(screen.queryByText('Maya')).toBeNull();
     expect(api.options).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('link', { name: 'Skip for now' })).toBeNull();
   });
@@ -467,7 +575,7 @@ describe('BookingFlow', () => {
     );
 
     expect(api.options).toHaveBeenCalledOnce();
-    expect(document.getElementById('learner-maya')).toBeChecked();
+    expect(screen.getByText('Maya')).toBeTruthy();
   });
 
   it('shows every bookable subject as a pill, including Math, ELA, and Science', async () => {
@@ -506,8 +614,14 @@ describe('BookingFlow', () => {
     ).toBeTruthy();
 
     await userEvent.click(within(subjectsGroup).getByRole('button', { name: 'Science' }));
+    // The choice folds into the step summary and the family moves on to times.
+    expect(screen.queryByRole('group', { name: 'Subject' })).toBeNull();
+    expect(screen.getByText('Science')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Change subject' }));
     expect(
-      within(subjectsGroup).getByRole('button', { name: /Science/ }),
+      within(screen.getByRole('group', { name: 'Subject' })).getByRole('button', {
+        name: /Science/,
+      }),
     ).toHaveAttribute('aria-pressed', 'true');
   });
 
@@ -582,9 +696,9 @@ describe('BookingFlow', () => {
         timezone="UTC"
       />,
     );
-    await selectSubject('Algebra');
-    expect(api.searchSlots).not.toHaveBeenCalled();
-    const save = screen.getByRole('button', { name: 'Save grade' });
+    // The grade comes first: subjects wait until the student is ready.
+    expect(screen.queryByRole('group', { name: 'Subject' })).toBeNull();
+    const save = await screen.findByRole('button', { name: 'Save grade' });
     expect((save as HTMLButtonElement).disabled).toBe(true);
     await userEvent.selectOptions(
       screen.getByLabelText('What grade is Maya in?'),
@@ -594,6 +708,8 @@ describe('BookingFlow', () => {
     await waitFor(() =>
       expect(api.setLearnerGrade).toHaveBeenCalledWith('maya', 'grade_6'),
     );
+    expect(api.searchSlots).not.toHaveBeenCalled();
+    await selectSubject('Algebra');
     await waitFor(() => expect(api.searchSlots).toHaveBeenCalledOnce());
     expect(screen.queryByText('What grade is Maya in?')).toBeNull();
   });
