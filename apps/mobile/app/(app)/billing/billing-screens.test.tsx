@@ -9,6 +9,11 @@ jest.mock('expo-web-browser', () => ({
   openBrowserAsync: (url: string) => mockOpenBrowser(url),
 }));
 const mockReplace = jest.fn();
+const mockPush = jest.fn();
+const mockSubmitClassRequest = jest.fn();
+jest.mock('@/lib/api/queries', () => ({
+  submitClassRequest: (...args: unknown[]) => mockSubmitClassRequest(...args),
+}));
 let mockParams: {
   from?: string;
   subject?: string;
@@ -18,7 +23,7 @@ let mockParams: {
 };
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockParams,
-  useRouter: () => ({ back: jest.fn(), push: jest.fn(), replace: mockReplace }),
+  useRouter: () => ({ back: jest.fn(), push: mockPush, replace: mockReplace }),
 }));
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -566,11 +571,7 @@ it('starts on the subject chosen in Explore Classes', async () => {
   });
 
   renderWithQuery(<BookScreen />);
-  expect(
-    await screen.findByText(
-      'Need a different subject? Request it from Explore Classes on Home.',
-    ),
-  ).toBeTruthy();
+  expect(await screen.findByText('Need another subject?')).toBeTruthy();
   fireEvent.press(screen.getByText('Find times'));
   await waitFor(() =>
     expect(mockApi.searchBookingSlots).toHaveBeenCalledWith(
@@ -675,4 +676,100 @@ it('says booking is unavailable when the organization does not have it', async (
     await screen.findByText('Booking is not available for your organization yet.'),
   ).toBeTruthy();
   expect(mockApi.fetchBookingOptions).not.toHaveBeenCalled();
+});
+
+it('requests a subject no tutor teaches, from booking', async () => {
+  mockApi.fetchBookingOptions.mockResolvedValue({
+    currency: 'USD',
+    learners: [
+      { learnerProfileId: 'learner-1', displayName: 'Ana', gradeRequired: false },
+    ],
+    subjects: [{ subjectId: 'subject-1', name: 'Maths', paymentOption: 'pay_after' }],
+    requestableSubjects: [{ subjectId: 'subject-2', name: 'Science' }],
+  });
+  mockSubmitClassRequest.mockResolvedValue({ success: true, channelId: 'chan-1' });
+
+  renderWithQuery(<BookScreen />);
+  fireEvent.press(await screen.findByText('Science'));
+  expect(screen.getByTestId('booking-class-request')).toBeTruthy();
+  // A request replaces the time search.
+  expect(screen.queryByText('Find times')).toBeNull();
+  fireEvent.changeText(
+    screen.getByLabelText('What would you like help with? (optional)'),
+    'Science fair',
+  );
+  fireEvent.press(screen.getByText('Send request'));
+
+  await waitFor(() =>
+    expect(mockSubmitClassRequest).toHaveBeenCalledWith({
+      requestIntent: 'ongoing-tutoring',
+      studentProfileIds: ['learner-1'],
+      subjects: ['Science'],
+      otherSubject: null,
+      learningGoals: 'Science fair',
+      specialRequirements: null,
+    }),
+  );
+  expect(await screen.findByText('Request sent')).toBeTruthy();
+  fireEvent.press(screen.getByText('Open the conversation'));
+  expect(mockPush).toHaveBeenCalledWith({
+    pathname: '/(app)/channel/[channelId]',
+    params: { channelId: 'chan-1' },
+  });
+});
+
+it('asks which subject before requesting "Something else"', async () => {
+  mockApi.fetchBookingOptions.mockResolvedValue({
+    currency: 'USD',
+    learners: [
+      { learnerProfileId: 'learner-1', displayName: 'Ana', gradeRequired: false },
+    ],
+    subjects: [],
+    requestableSubjects: [],
+  });
+  mockSubmitClassRequest.mockResolvedValue({ success: true, channelId: 'chan-2' });
+
+  renderWithQuery(<BookScreen />);
+  fireEvent.press(await screen.findByText('Something else'));
+  fireEvent.press(screen.getByText('Send request'));
+  expect(mockSubmitClassRequest).not.toHaveBeenCalled();
+  fireEvent.changeText(screen.getByLabelText('Which subject?'), 'Chess');
+  fireEvent.press(screen.getByText('Send request'));
+  await waitFor(() =>
+    expect(mockSubmitClassRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ subjects: ['Other'], otherSubject: 'Chess' }),
+    ),
+  );
+});
+
+it('offers a request when a subject has no free times', async () => {
+  mockApi.fetchBookingOptions.mockResolvedValue({
+    currency: 'USD',
+    learners: [
+      { learnerProfileId: 'learner-1', displayName: 'Ana', gradeRequired: false },
+    ],
+    subjects: [{ subjectId: 'subject-1', name: 'Math', paymentOption: 'pay_after' }],
+    requestableSubjects: [],
+  });
+  mockApi.fetchBookableTutors.mockResolvedValue({ status: 'ready', tutors: [] });
+  mockApi.searchBookingSlots.mockResolvedValue({
+    status: 'ready',
+    weekStart: '2026-12-14',
+    displayTimezone: 'UTC',
+    nextTutorCursor: null,
+    slots: [],
+  });
+  mockSubmitClassRequest.mockResolvedValue({ success: true, channelId: 'chan-3' });
+
+  renderWithQuery(<BookScreen />);
+  fireEvent.press(await screen.findByText('Math'));
+  fireEvent.press(screen.getByText('Find times'));
+  fireEvent.press(await screen.findByText('Request this class'));
+  expect(screen.getByText(/No Math tutor has an opening/)).toBeTruthy();
+  fireEvent.press(screen.getByText('Send request'));
+  await waitFor(() =>
+    expect(mockSubmitClassRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ subjects: ['Math'], otherSubject: null }),
+    ),
+  );
 });

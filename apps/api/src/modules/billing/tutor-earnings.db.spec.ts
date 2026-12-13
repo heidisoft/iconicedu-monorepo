@@ -19,10 +19,6 @@ import { lockTutorPayAndNotify, resolvePayTiming } from './tutor-pay.repository'
 jest.mock('./require-billing-staff', () => ({
   requireBillingStaff: jest.fn(),
 }));
-jest.mock('@iconicedu/api/modules/booking/booking-access', () => ({
-  ...jest.requireActual('@iconicedu/api/modules/booking/booking-access'),
-  assertTutoringBookingEnabled: jest.fn().mockResolvedValue(undefined),
-}));
 const { requireBillingStaff } = jest.requireMock('./require-billing-staff') as {
   requireBillingStaff: jest.Mock;
 };

@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
-import { enableTutoringBooking } from '@iconicedu/web/flags';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 import { TeachingScreen } from './teaching-screen';
@@ -20,10 +19,6 @@ export default async function TeachingPage({
   const supabase = await createSupabaseServerClient();
   const org = await buildOrgBySlug(supabase, orgSlug);
   if (!org) notFound();
-
-  // The API enforces the same flag and resolves the signed-in tutor on every call.
-  const enabled = await enableTutoringBooking.run({ identify: { orgId: org.id } });
-  if (!enabled) notFound();
 
   return (
     <main className="mx-auto flex w-full max-w-4xl flex-col gap-6 p-4 md:p-8">

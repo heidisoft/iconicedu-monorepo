@@ -20,7 +20,6 @@ import {
 import { getLocalDate, getLocalTime, isValidTimezone } from '@iconicedu/utils';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
-import { assertTutoringBookingEnabled } from './booking-access';
 import { BookingConflictGuard, proposedSchedule } from './booking-conflict-guard';
 import { readBookingOccupancy } from './booking-occupancy-reader';
 import { parseAvailability } from './tutor-availability-reader';
@@ -118,7 +117,6 @@ export class TutorBookingService {
     weekStart: string | undefined,
     now = new Date(),
   ): Promise<TutorCalendarVM> {
-    await assertTutoringBookingEnabled(orgId);
     const tutor = await this.requireTutor(authUserId, orgId);
     const week = weekStart ?? currentWeekStart(now, tutor.timezone);
     const { from, to } = tutorWeekRange(week, tutor.timezone);
@@ -169,7 +167,6 @@ export class TutorBookingService {
   }
 
   async saveAvailability(authUserId: string, orgId: string, value: unknown) {
-    await assertTutoringBookingEnabled(orgId);
     const tutor = await this.requireTutor(authUserId, orgId);
     const availability = normalizeAvailabilityInput(value);
     const updated = await this.prisma.$executeRaw`
@@ -192,7 +189,6 @@ export class TutorBookingService {
     orgId: string,
     now = new Date(),
   ): Promise<TutorAwayPeriodsVM> {
-    await assertTutoringBookingEnabled(orgId);
     const tutor = await this.requireTutor(authUserId, orgId);
     const rows = await this.prisma.$queryRaw<AwayRow[]>`
       select id, schedule_id as "scheduleId", all_day as "allDay", timezone,
@@ -211,14 +207,12 @@ export class TutorBookingService {
     orgId: string,
     input: TutorAwayPeriodInput,
   ): Promise<TutorAwayPreviewVM> {
-    await assertTutoringBookingEnabled(orgId);
     const tutor = await this.requireTutor(authUserId, orgId);
     const interval = resolveAwayInterval(input, tutor.timezone);
     return this.preview(orgId, tutor, interval);
   }
 
   async createAway(authUserId: string, orgId: string, input: TutorAwayPeriodInput) {
-    await assertTutoringBookingEnabled(orgId);
     const tutor = await this.requireTutor(authUserId, orgId);
     const interval = resolveAwayInterval(input, tutor.timezone);
     const reason = normalizeReason(input.reason);
@@ -259,7 +253,6 @@ export class TutorBookingService {
     awayPeriodId: string,
     input: TutorAwayPeriodInput,
   ) {
-    await assertTutoringBookingEnabled(orgId);
     const tutor = await this.requireTutor(authUserId, orgId);
     const existing = await this.readOwnAwayRow(orgId, tutor.profileId, awayPeriodId);
     const interval = resolveAwayInterval(input, tutor.timezone);
@@ -285,7 +278,6 @@ export class TutorBookingService {
 
   /** Removing an away period only frees time, so it needs no conflict check. */
   async removeAway(authUserId: string, orgId: string, awayPeriodId: string) {
-    await assertTutoringBookingEnabled(orgId);
     const tutor = await this.requireTutor(authUserId, orgId);
     const existing = await this.readOwnAwayRow(orgId, tutor.profileId, awayPeriodId);
     await this.prisma.$transaction([

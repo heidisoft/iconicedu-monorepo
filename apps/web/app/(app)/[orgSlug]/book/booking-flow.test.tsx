@@ -491,7 +491,7 @@ describe('BookingFlow', () => {
       'aria-pressed',
       'true',
     );
-    expect(screen.getByRole('button', { name: /Explore all classes/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Explore all classes/ })).toBeNull();
   });
 
   it('ignores a subject in the link that is not bookable', async () => {
@@ -503,11 +503,9 @@ describe('BookingFlow', () => {
     );
   });
 
-  it('opens family settings to add a student and the full class explorer', async () => {
+  it('opens family settings to add a student', async () => {
     const openFamily = vi.fn();
-    const openClasses = vi.fn();
     window.addEventListener('iconicedu:open-user-settings', openFamily);
-    window.addEventListener('iconicedu:open-class-request', openClasses);
     render(<BookingFlow orgId="org-1" orgSlug="iconic" api={fakeApi()} timezone="UTC" />);
 
     // The only student is chosen for the family; Change reopens the step.
@@ -516,14 +514,11 @@ describe('BookingFlow', () => {
     expect(openFamily).toHaveBeenCalledWith(
       expect.objectContaining({ detail: { tab: 'family', action: 'add-child' } }),
     );
-
     // Picking the same student again confirms it and moves on to the subject.
     await userEvent.click(screen.getByRole('radio', { name: 'Maya' }));
     expect(screen.queryByRole('radiogroup')).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: /Explore all classes/ }));
-    expect(openClasses).toHaveBeenCalledOnce();
+    expect(screen.getByRole('group', { name: 'Subject' })).toBeTruthy();
     window.removeEventListener('iconicedu:open-user-settings', openFamily);
-    window.removeEventListener('iconicedu:open-class-request', openClasses);
   });
 
   it('refreshes students and selects the newly created child on return', async () => {
@@ -982,17 +977,115 @@ describe('BookingFlow', () => {
     expect(await screen.findByText('Booking confirmed')).toBeTruthy();
   });
 
-  it('routes a subject that is not offered to Request a Class', async () => {
+  it('turns a subject that is not offered into a class request', async () => {
     const api = fakeApi({
       searchSlots: vi.fn().mockResolvedValue({ status: 'not_offered' }),
+      requestClass: vi.fn().mockResolvedValue({ success: true, channelId: 'chan-1' }),
     });
     render(<BookingFlow orgId="org-1" orgSlug="iconic" api={api} timezone="UTC" />);
     await selectSubject('Algebra');
-    expect(
-      await screen.findByText(
-        /not open for booking yet\. Request it from Explore Classes/,
-      ),
-    ).toBeTruthy();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Request this class' }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Send request' }));
+    // Algebra is not a standard subject name, so it goes as Other with its name.
+    expect(api.requestClass).toHaveBeenCalledWith({
+      requestIntent: 'ongoing-tutoring',
+      studentProfileIds: ['maya'],
+      subjects: ['Other'],
+      otherSubject: 'Algebra',
+      learningGoals: '',
+      specialRequirements: null,
+    });
+    expect(await screen.findByText('Request sent')).toBeTruthy();
+  });
+
+  it('requests a subject no tutor teaches from the subject step', async () => {
+    const api = fakeApi({
+      options: vi.fn().mockResolvedValue({
+        learners: [
+          { learnerProfileId: 'maya', displayName: 'Maya', gradeRequired: false },
+        ],
+        currency: 'USD',
+        subjects: [
+          { subjectId: 'algebra', name: 'Algebra', paymentOption: 'lesson_credit' },
+        ],
+        requestableSubjects: [{ subjectId: 'sci', name: 'Science' }],
+      }),
+      requestClass: vi.fn().mockResolvedValue({ success: true, channelId: 'chan-9' }),
+    });
+    render(<BookingFlow orgId="org-1" orgSlug="iconic" api={api} timezone="UTC" />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Science' }));
+    // No slot search: the third step becomes the request.
+    expect(api.searchSlots).not.toHaveBeenCalled();
+    expect(screen.getByText('Science · class request')).toBeTruthy();
+    expect(screen.queryByText('Review and book')).toBeNull();
+    // Focus moves to the request step first, as it does for every step.
+    await waitFor(() => expect(document.activeElement?.id).toBe('booking-step-request'));
+    const form = screen.getByRole('form', { name: 'Class request' });
+    await userEvent.type(
+      within(form).getByLabelText(/What would you like help with/),
+      'Prepare for the science fair',
+    );
+    await userEvent.click(within(form).getByRole('button', { name: 'Send request' }));
+
+    expect(api.requestClass).toHaveBeenCalledWith(
+      expect.objectContaining({
+        studentProfileIds: ['maya'],
+        subjects: ['Science'],
+        otherSubject: null,
+        learningGoals: 'Prepare for the science fair',
+      }),
+    );
+    expect(await screen.findByText('Request sent')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open the conversation' })).toHaveAttribute(
+      'href',
+      '/iconic/c/chan-9',
+    );
+  });
+
+  it('asks which subject for "Something else" before sending', async () => {
+    const api = fakeApi({
+      requestClass: vi.fn().mockResolvedValue({ success: true, channelId: 'chan-2' }),
+    });
+    render(<BookingFlow orgId="org-1" orgSlug="iconic" api={api} timezone="UTC" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Something else' }));
+    // Focus moves to the request step first, as it does for every step.
+    await waitFor(() => expect(document.activeElement?.id).toBe('booking-step-request'));
+    const send = screen.getByRole('button', { name: 'Send request' });
+    expect(send).toBeDisabled();
+    await userEvent.type(screen.getByLabelText('Which subject?'), 'Chess');
+    await userEvent.click(send);
+    expect(api.requestClass).toHaveBeenCalledWith(
+      expect.objectContaining({ subjects: ['Other'], otherSubject: 'Chess' }),
+    );
+  });
+
+  it('offers a request when no tutor has an opening for months', async () => {
+    const searchSlots = vi.fn(async (query: { weekStart: string }) => ({
+      status: 'ready',
+      weekStart: query.weekStart,
+      displayTimezone: 'UTC',
+      slots: [],
+      nextTutorCursor: null,
+    }));
+    render(
+      <BookingFlow
+        orgId="org-1"
+        orgSlug="iconic"
+        api={fakeApi({ searchSlots } as unknown as Partial<Api>)}
+        timezone="UTC"
+      />,
+    );
+    await selectSubject('Algebra');
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Request this class' }),
+    );
+    expect(screen.getByText(/No Algebra tutor has an opening/)).toBeTruthy();
+    // Going back keeps the subject and its times.
+    await userEvent.click(screen.getByRole('button', { name: 'Back to times' }));
+    expect(screen.getByText('No open times this week.')).toBeTruthy();
   });
 });
 

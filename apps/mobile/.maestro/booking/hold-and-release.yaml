@@ -5,7 +5,7 @@ tags:
 ---
 - runFlow: sign-in-guardian.yaml
 - runFlow: open-explore-classes.yaml
-- tapOn: Book Math
+- tapOn: Math
 - extendedWaitUntil:
     visible: Book a class
     timeout: 30000

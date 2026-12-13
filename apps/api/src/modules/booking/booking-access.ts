@@ -1,21 +1,5 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ForbiddenException } from '@nestjs/common';
 import type { PrismaClient } from '@prisma/client';
-import { platformFeatureFlagKeys } from '@iconicedu/shared-types';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
-
-/**
- * Booking and billing take real money, so the API refuses them unless the flag
- * is on for this organization. Target the flag by the `org_id` property in
- * PostHog to build the server-side allowlist (§2.1).
- */
-export async function assertTutoringBookingEnabled(orgId: string) {
-  const enabled = await evaluateApiBooleanFlag({
-    flagKey: platformFeatureFlagKeys.enableTutoringBooking,
-    distinctId: `org:${orgId}`,
-    personProperties: { org_id: orgId },
-  });
-  if (!enabled) throw new NotFoundException('Tutoring booking is not available yet.');
-}
 
 /**
  * Resolves the caller as a guardian holding billing permission in one family

@@ -1,9 +1,10 @@
 appId: ${APP_ID}
-name: Open Explore Classes from Home
+name: Open booking from Explore Classes on Home
 ---
-# Guardians reach Explore Classes from the family suggestion "Request a class"
-# (or the family actions sheet once suggestions are dismissed), and from
-# "Explore More Classes" when they have no sessions next week.
+# With booking on, the family suggestion "Request a class" (or the family
+# actions sheet once suggestions are dismissed), and "Explore More Classes" when
+# there are no sessions next week, open Book a class: classes are booked there,
+# and subjects nobody teaches yet are requested there.
 - tapOn: Home.*
 - runFlow:
     when:
@@ -14,7 +15,7 @@ name: Open Explore Classes from Home
           id: home-explore-classes
 - runFlow:
     when:
-      notVisible: Book a class now
+      notVisible: Need another subject?
     commands:
       - runFlow:
           when:
@@ -30,16 +31,7 @@ name: Open Explore Classes from Home
           commands:
             - tapOn: Next family suggestion
       - tapOn: Request a class
-      - runFlow:
-          when:
-            notVisible: Continue to class request
-          commands:
-            - tapOn:
-                text: Request a class
-                index: 1
-      - tapOn: Continue to class request
 - extendedWaitUntil:
-    visible: Book a class now
+    visible: Need another subject?
     timeout: 30000
-# Let the sheet settle; taps during its animation are dropped.
 - waitForAnimationToEnd

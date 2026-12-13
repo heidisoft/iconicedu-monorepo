@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   ScrollView,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -12,6 +13,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as WebBrowser from 'expo-web-browser';
 import { ChevronLeft } from 'lucide-react-native';
 import {
+  classRequestSubjectFields,
   optionsForCountry,
   type BookingHoldVM,
   type BookingOptionsVM,
@@ -32,6 +34,7 @@ import {
   startBookingCheckout,
 } from '@/lib/api/billing';
 import { ApiError } from '@/lib/api/http-client';
+import { submitClassRequest } from '@/lib/api/queries';
 import {
   addWeeks,
   formatMinor,
@@ -99,6 +102,18 @@ export default function BookScreen() {
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
+  // A class nobody can book yet: the family asks the team for it from here.
+  const [request, setRequest] = useState<{
+    subject: string;
+    reason: 'no_tutor' | 'no_openings' | 'other';
+  }>();
+  const [otherSubject, setOtherSubject] = useState('');
+  const [requestGoals, setRequestGoals] = useState('');
+  const [requestNotes, setRequestNotes] = useState('');
+  const [sentRequest, setSentRequest] = useState<{
+    channelId: string;
+    subject: string;
+  }>();
 
   const learnerId =
     selectedLearnerId ??
@@ -186,6 +201,34 @@ export default function BookScreen() {
     setPreviousSlot(undefined);
     return act(() => search(week), 'Could not find times. Try again.');
   };
+
+  const startRequest = (
+    subject: string,
+    reason: 'no_tutor' | 'no_openings' | 'other',
+  ) => {
+    if (reason !== 'no_openings') {
+      setSubjectId(undefined);
+      setSlots(undefined);
+    }
+    setOtherSubject('');
+    setRequestGoals('');
+    setRequestNotes('');
+    setRequest({ subject, reason });
+  };
+  const sendRequest = () =>
+    act(async () => {
+      if (!request || !learnerId) return;
+      const subject = request.reason === 'other' ? otherSubject.trim() : request.subject;
+      const sent = await submitClassRequest({
+        requestIntent: 'ongoing-tutoring',
+        studentProfileIds: [learnerId],
+        ...classRequestSubjectFields(subject),
+        learningGoals: requestGoals.trim(),
+        specialRequirements: requestNotes.trim() || null,
+      });
+      setRequest(undefined);
+      setSentRequest({ channelId: sent.channelId, subject });
+    }, 'Could not send the request. Try again.');
 
   /** Drops a hold that no longer stands and shows fresh times; choices stay. */
   const recover = async (lost: WeeklySlotVM | undefined) => {
@@ -351,7 +394,35 @@ export default function BookScreen() {
           </Text>
         ) : null}
 
-        {hold ? (
+        {sentRequest ? (
+          <View style={s.card} testID="booking-request-sent">
+            <Text style={s.title}>Request sent</Text>
+            <Text style={s.body}>
+              Our team will look for a {sentRequest.subject} tutor for{' '}
+              {learner?.displayName ?? 'your learner'} and reply in your Class Requests
+              conversation. Nothing is booked or charged yet.
+            </Text>
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={() =>
+                router.push({
+                  pathname: '/(app)/channel/[channelId]',
+                  params: { channelId: sentRequest.channelId },
+                })
+              }
+              style={s.button}
+            >
+              <Text style={s.buttonText}>Open the conversation</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={() => setSentRequest(undefined)}
+              style={s.secondaryButton}
+            >
+              <Text style={s.secondaryButtonText}>Book or request another class</Text>
+            </TouchableOpacity>
+          </View>
+        ) : hold ? (
           <View style={s.card}>
             <Text style={s.title}>
               {hold.status === 'confirmed'
@@ -516,6 +587,7 @@ export default function BookScreen() {
                       setSubjectId(subject.subjectId);
                       setChosenTutorId(undefined);
                       setSlots(undefined);
+                      setRequest(undefined);
                     }}
                     style={[s.chip, subject.subjectId === subjectId && s.chipSelected]}
                   >
@@ -523,11 +595,46 @@ export default function BookScreen() {
                   </TouchableOpacity>
                 ))}
               </View>
-              <Text style={s.body}>
-                {options.data.subjects.length
-                  ? 'Need a different subject? Request it from Explore Classes on Home.'
-                  : 'No subjects have tutors to book yet. Request one from Explore Classes on Home and our team will find a tutor.'}
+              {!options.data.subjects.length && (
+                <Text style={s.body}>
+                  No subjects have tutors to book yet. Request one below and our team will
+                  find a tutor.
+                </Text>
+              )}
+              <Text style={s.sectionLabel}>Need another subject?</Text>
+              <Text style={s.muted}>
+                No tutor teaches these yet. Request one and our team will find a tutor.
               </Text>
+              <View style={s.chips}>
+                {[
+                  ...(options.data.requestableSubjects ?? []).map((item) => ({
+                    key: item.subjectId,
+                    name: item.name,
+                    reason: 'no_tutor' as const,
+                  })),
+                  { key: 'other', name: 'Something else', reason: 'other' as const },
+                ].map((item) => {
+                  const selected =
+                    request?.reason === item.reason &&
+                    (item.reason === 'other' || request.subject === item.name);
+                  return (
+                    <TouchableOpacity
+                      key={item.key}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      onPress={() =>
+                        startRequest(
+                          item.reason === 'other' ? '' : item.name,
+                          item.reason,
+                        )
+                      }
+                      style={[s.chip, selected && s.chipSelected]}
+                    >
+                      <Text style={s.chipText}>{item.name}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
               <Text style={s.sectionLabel}>Learner</Text>
               <View style={s.chips}>
                 {options.data.learners.map((item) => (
@@ -598,34 +705,124 @@ export default function BookScreen() {
                   </View>
                 </>
               )}
-              <TouchableOpacity
-                accessibilityRole="button"
-                accessibilityState={{
-                  disabled:
-                    busy || !learnerId || !subjectId || Boolean(learner?.gradeRequired),
-                }}
-                disabled={
-                  busy || !learnerId || !subjectId || Boolean(learner?.gradeRequired)
-                }
-                onPress={() => void find(weekStart)}
-                style={[
-                  s.button,
-                  (busy || !learnerId || !subjectId || learner?.gradeRequired) &&
-                    s.disabled,
-                ]}
-              >
-                <Text style={s.buttonText}>Find times</Text>
-              </TouchableOpacity>
+              {request && (
+                <View style={s.card} testID="booking-class-request">
+                  <Text style={s.title}>
+                    {request.subject ? `Request ${request.subject}` : 'Request a class'}
+                  </Text>
+                  <Text style={s.body}>
+                    {request.reason === 'no_openings'
+                      ? `No ${request.subject} tutor has an opening in the next few months. `
+                      : ''}
+                    Tell us what {learner?.displayName ?? 'your learner'} needs and our
+                    team will find a tutor. You will get a reply in a Class Requests
+                    conversation; nothing is booked or charged.
+                  </Text>
+                  {!learnerId && (
+                    <Text style={s.muted}>Choose the learner above first.</Text>
+                  )}
+                  {request.reason === 'other' && (
+                    <TextInput
+                      accessibilityLabel="Which subject?"
+                      placeholder="Which subject?"
+                      value={otherSubject}
+                      maxLength={80}
+                      onChangeText={setOtherSubject}
+                      style={s.input}
+                    />
+                  )}
+                  <TextInput
+                    accessibilityLabel="What would you like help with? (optional)"
+                    placeholder="What would you like help with? (optional)"
+                    value={requestGoals}
+                    maxLength={2000}
+                    multiline
+                    onChangeText={setRequestGoals}
+                    style={s.input}
+                  />
+                  <TextInput
+                    accessibilityLabel="Anything else we should know? (optional)"
+                    placeholder="Anything else we should know? (optional)"
+                    value={requestNotes}
+                    maxLength={2000}
+                    multiline
+                    onChangeText={setRequestNotes}
+                    style={s.input}
+                  />
+                  {(() => {
+                    const blocked =
+                      busy ||
+                      !learnerId ||
+                      (request.reason === 'other' && !otherSubject.trim());
+                    return (
+                      <TouchableOpacity
+                        accessibilityRole="button"
+                        accessibilityState={{ disabled: blocked }}
+                        disabled={blocked}
+                        onPress={() => void sendRequest()}
+                        style={[s.button, blocked && s.disabled]}
+                      >
+                        <Text style={s.buttonText}>Send request</Text>
+                      </TouchableOpacity>
+                    );
+                  })()}
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    disabled={busy}
+                    onPress={() => setRequest(undefined)}
+                    style={s.secondaryButton}
+                  >
+                    <Text style={s.secondaryButtonText}>Cancel request</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+              {!request && (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityState={{
+                    disabled:
+                      busy || !learnerId || !subjectId || Boolean(learner?.gradeRequired),
+                  }}
+                  disabled={
+                    busy || !learnerId || !subjectId || Boolean(learner?.gradeRequired)
+                  }
+                  onPress={() => void find(weekStart)}
+                  style={[
+                    s.button,
+                    (busy || !learnerId || !subjectId || learner?.gradeRequired) &&
+                      s.disabled,
+                  ]}
+                >
+                  <Text style={s.buttonText}>Find times</Text>
+                </TouchableOpacity>
+              )}
 
-              {slots?.status === 'not_offered' && (
-                <Text style={s.body}>
-                  This subject is not open for booking right now.
-                </Text>
+              {!request && slots?.status === 'not_offered' && (
+                <>
+                  <Text style={s.body}>
+                    This subject is not open for booking right now. Request it and our
+                    team will find a tutor.
+                  </Text>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    onPress={() =>
+                      startRequest(
+                        options.data?.subjects.find(
+                          (item) => item.subjectId === subjectId,
+                        )?.name ?? '',
+                        'no_openings',
+                      )
+                    }
+                    style={s.secondaryButton}
+                  >
+                    <Text style={s.secondaryButtonText}>Request this class</Text>
+                  </TouchableOpacity>
+                </>
               )}
               {slots?.status === 'grade_required' && (
                 <Text style={s.body}>Add the learner&apos;s grade first.</Text>
               )}
-              {slots?.status === 'ready' && (
+              {!request && slots?.status === 'ready' && (
                 <>
                   {previousSlot && (
                     <View style={s.card} testID="booking-time-changed">
@@ -690,9 +887,26 @@ export default function BookScreen() {
                     </TouchableOpacity>
                   </View>
                   {slots.slots.length === 0 && (
-                    <Text style={s.body}>
-                      No times are free this week. Try another week.
-                    </Text>
+                    <>
+                      <Text style={s.body}>
+                        No times are free this week. Try another week, or request this
+                        class and our team will find a tutor.
+                      </Text>
+                      <TouchableOpacity
+                        accessibilityRole="button"
+                        onPress={() =>
+                          startRequest(
+                            options.data?.subjects.find(
+                              (item) => item.subjectId === subjectId,
+                            )?.name ?? '',
+                            'no_openings',
+                          )
+                        }
+                        style={s.secondaryButton}
+                      >
+                        <Text style={s.secondaryButtonText}>Request this class</Text>
+                      </TouchableOpacity>
+                    </>
                   )}
                   {slots.slots.map((slot, index) => (
                     <TouchableOpacity

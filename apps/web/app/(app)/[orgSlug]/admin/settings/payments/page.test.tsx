@@ -1,13 +1,11 @@
 /* @vitest-environment jsdom */
 import { render, screen, within } from '@testing-library/react';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
 import { AdminMenuProvider } from '@iconicedu/web/components/admin/admin-area-menu';
 import Page from './page';
 import TaxPage from './tax/page';
 import AuditPage from './audit/page';
-
-const { bookingEnabled } = vi.hoisted(() => ({ bookingEnabled: vi.fn() }));
 
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/navigation')>()),
@@ -16,7 +14,6 @@ vi.mock('next/navigation', async (importOriginal) => ({
 
 vi.mock('@iconicedu/web/flags', () => ({
   enablePaymentProviders: { run: async () => true },
-  enableTutoringBooking: { run: bookingEnabled },
   enableStripeTax: { run: async () => false },
 }));
 vi.mock('@iconicedu/web/lib/supabase/server', () => ({
@@ -55,7 +52,7 @@ vi.mock('./billing-audit', () => ({
   BillingAudit: () => <div>Audit content</div>,
 }));
 
-async function renderPage(route = Page) {
+async function renderPage(route = Page, billingOperations = true) {
   const page = await route({
     params: Promise.resolve({ orgSlug: 'i' }),
   });
@@ -65,17 +62,13 @@ async function renderPage(route = Page) {
       value={{
         basePath: '/i',
         payments: true,
-        billingOperations: await bookingEnabled(),
+        billingOperations,
       }}
     >
       {page}
     </AdminMenuProvider>,
   );
 }
-
-beforeEach(() => {
-  bookingEnabled.mockResolvedValue(true);
-});
 
 it('opens the Tax route and marks its link as current', async () => {
   await renderPage(TaxPage);
@@ -111,17 +104,9 @@ it('opens payment methods at the Payments root', async () => {
   expect(screen.getByText('Provider settings content')).toBeInTheDocument();
 });
 
-it('hides booking settings when booking is off and keeps the audit log available', async () => {
-  bookingEnabled.mockResolvedValue(false);
-  await renderPage(AuditPage);
+it('hides billing settings without billing operations and keeps the audit log', async () => {
+  await renderPage(AuditPage, false);
   expect(screen.queryByRole('link', { name: 'Tax' })).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Audit log', current: 'page' })).toBeVisible();
   expect(screen.getByText('Audit content')).toBeInTheDocument();
-});
-
-it('rejects direct booking-settings routes when booking is off', async () => {
-  bookingEnabled.mockResolvedValue(false);
-  await expect(TaxPage({ params: Promise.resolve({ orgSlug: 'i' }) })).rejects.toThrow(
-    'NEXT_HTTP_ERROR_FALLBACK;404',
-  );
 });

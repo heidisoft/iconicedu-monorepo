@@ -35,7 +35,7 @@ for (const url of [apiUrl, webUrl, flagsUrl]) {
 }
 
 // Only the booking flags are on; every other flag keeps its default.
-const flags = { 'enable-tutoring-booking': true, 'enable-payment-providers': true };
+const flags = { 'enable-payment-providers': true };
 const flagServer = createServer((_request, response) => {
   response.setHeader('Content-Type', 'application/json');
   response.end(JSON.stringify({ featureFlags: flags, featureFlagPayloads: {} }));
