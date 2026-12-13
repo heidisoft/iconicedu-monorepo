@@ -43,7 +43,7 @@ const LANDING_ORDER = [
   'settings/payments',
 ] as const;
 
-/** Settings pages behind `enableMemberPolicies`. */
+/** Settings pages for member policies. */
 export const MEMBER_POLICY_PATHS: ReadonlySet<string> = new Set([
   'settings/signup',
   'settings/audit',

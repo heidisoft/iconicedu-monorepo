@@ -66,7 +66,7 @@ export type AdminMenuOptions = {
   payments: boolean;
   /** Tutoring billing settings (payments and booking on). */
   billingOperations: boolean;
-  /** Sign-up rules and the organization audit log (`enableMemberPolicies`). */
+  /** Sign-up rules and the organization audit log. */
   memberPolicies?: boolean;
   /** The caller's admin permissions; null or omitted shows every page (the API decides). */
   permissions?: readonly OrgPermissionKey[] | null;

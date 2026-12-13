@@ -587,7 +587,7 @@ export function BillingSettingsEditor({
 }: {
   orgId: string;
   section: BillingSection;
-  /** ADR-009: offer taking the tax rate from Stripe Tax (the `enable-stripe-tax` flag). */
+  /** ADR-009: offer taking the tax rate from Stripe Tax. */
   stripeTax?: boolean;
 }) {
   const [load, setLoad] = React.useState<Load>({ kind: 'loading' });

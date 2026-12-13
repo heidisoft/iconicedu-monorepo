@@ -12,10 +12,6 @@ vi.mock('next/navigation', async (importOriginal) => ({
   usePathname: () => '/',
 }));
 
-vi.mock('@iconicedu/web/flags', () => ({
-  enablePaymentProviders: { run: async () => true },
-  enableStripeTax: { run: async () => false },
-}));
 vi.mock('@iconicedu/web/lib/supabase/server', () => ({
   createSupabaseServerClient: async () => ({}),
 }));

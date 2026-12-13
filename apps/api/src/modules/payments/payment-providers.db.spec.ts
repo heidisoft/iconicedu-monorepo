@@ -17,7 +17,6 @@ import {
 } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
 import type { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { ManualPaymentProvider } from './manual-payment-provider';
 import { PaymentProvidersService } from './payment-providers.service';
@@ -28,9 +27,6 @@ import type {
 } from './stripe/stripe-connect.gateway';
 import { StripePaymentProvider } from './stripe/stripe-payment-provider';
 
-jest.mock('@iconicedu/api/lib/flags/posthog-openfeature', () => ({
-  evaluateApiBooleanFlag: jest.fn().mockResolvedValue(true),
-}));
 const mockStaffAccountId = randomUUID();
 jest.mock('@iconicedu/api/modules/billing/require-billing-staff', () => ({
   requireBillingStaff: jest.fn(() => Promise.resolve(mockStaffAccountId)),
@@ -516,10 +512,5 @@ describeDb('payment providers (database)', () => {
       (p) => p.provider === 'stripe',
     );
     expect(stripeVM).toMatchObject({ available: true, connectAvailable: false });
-  });
-
-  it('hides payment settings while the flag is off', async () => {
-    jest.mocked(evaluateApiBooleanFlag).mockResolvedValueOnce(false);
-    await expect(service.list(user, orgs[0]!)).rejects.toBeInstanceOf(NotFoundException);
   });
 });

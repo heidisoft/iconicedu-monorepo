@@ -24,11 +24,7 @@ import {
   listActiveOrgSubjectCatalog,
   mapOrgSubjectRowsToOptions,
 } from '@iconicedu/web/lib/subjects/queries/org-subject-catalog.query';
-import {
-  enableAssessments,
-  enablePaymentProviders,
-  enableMemberPolicies,
-} from '@iconicedu/web/flags';
+import { enableAssessments } from '@iconicedu/web/flags';
 
 export const metadata: Metadata = {
   title: {
@@ -104,9 +100,7 @@ export default async function Layout({
   const assessmentsEnabled = await enableAssessments.run({
     identify: { profileId: familyViewResolution.effectiveProfile.id },
   });
-  const paymentsEnabled = await enablePaymentProviders.run({
-    identify: { orgId: account.org_id },
-  });
+  const paymentsEnabled = true;
   // Guardians see booking and Billing; the API checks billing permission per family.
   const billingEnabled =
     Boolean(familyViewResolution.guardianProfile) &&
@@ -156,8 +150,7 @@ export default async function Layout({
   const adminPermissions = isStaff
     ? ((await getOrgAccess(account.org_id))?.permissions ?? null)
     : null;
-  const memberPoliciesEnabled =
-    isStaff && (await enableMemberPolicies.run({ identify: { orgId: account.org_id } }));
+  const memberPoliciesEnabled = isStaff;
 
   return (
     <SidebarProvider>

@@ -31,23 +31,6 @@ function isChannelCommunicationsForcedOn() {
   );
 }
 
-/**
- * Flags the API also gates by organization (booking and billing) are evaluated
- * with the API's identity, `org:<orgId>` and the `org_id` person property, so
- * the web and the API agree for every member of the organization.
- */
-async function evaluateOrgBooleanFlag(input: { flagKey: string; orgId?: string | null }) {
-  const orgId = input.orgId?.trim();
-  if (!orgId) return false;
-  const { evaluatePosthogBooleanFlag } =
-    await import('@iconicedu/web/lib/flags/posthog-flags');
-  return evaluatePosthogBooleanFlag({
-    flagKey: input.flagKey,
-    distinctId: `org:${orgId}`,
-    personProperties: { org_id: orgId },
-  });
-}
-
 async function evaluateWebBooleanFlag(input: {
   flagKey: string;
   profileId?: string | null;
@@ -396,62 +379,8 @@ export const enableAdminJobStorage = flag<boolean>({
   decide: () => isEnvFlagEnabled(process.env.ENABLE_ADMIN_JOB_STORAGE),
 });
 
-export const enablePaymentProviders = flag<boolean, { orgId?: string | null }>({
-  key: platformFeatureFlagKeys.enablePaymentProviders,
-  description:
-    'Billing staff connect Stripe and set up manual payments for their organization (ADR-008).',
-  options: [
-    { label: 'Off', value: false },
-    { label: 'On', value: true },
-  ],
-  defaultValue: false,
-  async decide({ entities }) {
-    return evaluateOrgBooleanFlag({
-      flagKey: platformFeatureFlagKeys.enablePaymentProviders,
-      orgId: entities?.orgId,
-    });
-  },
-});
-
-export const enableStripeTax = flag<boolean, { orgId?: string | null }>({
-  key: platformFeatureFlagKeys.enableStripeTax,
-  description:
-    'Billing staff take the tax rate from Stripe Tax on their connected account instead of entering it (ADR-009).',
-  options: [
-    { label: 'Off', value: false },
-    { label: 'On', value: true },
-  ],
-  defaultValue: false,
-  async decide({ entities }) {
-    return evaluateOrgBooleanFlag({
-      flagKey: platformFeatureFlagKeys.enableStripeTax,
-      orgId: entities?.orgId,
-    });
-  },
-});
-
-export const enableMemberPolicies = flag<boolean, { orgId?: string | null }>({
-  key: platformFeatureFlagKeys.enableMemberPolicies,
-  description:
-    'Admins set who may sign up and who may message whom, and see the organization audit log.',
-  options: [
-    { label: 'Off', value: false },
-    { label: 'On', value: true },
-  ],
-  defaultValue: false,
-  async decide({ entities }) {
-    return evaluateOrgBooleanFlag({
-      flagKey: platformFeatureFlagKeys.enableMemberPolicies,
-      orgId: entities?.orgId,
-    });
-  },
-});
-
 export const webFlags = {
   enableAdminJobStorage,
-  enablePaymentProviders,
-  enableMemberPolicies,
-  enableStripeTax,
   enableClassroomWhiteboard,
   enableClassroomMeetingSettings,
   enableAiRefine,

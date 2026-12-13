@@ -11,14 +11,12 @@ import {
 import { Prisma } from '@prisma/client';
 import {
   STRIPE_API_KEY_WEBHOOK_EVENTS,
-  platformFeatureFlagKeys,
   stripeAccountWebhookPath,
   type ConnectStripeApiKeyPayload,
   type PaymentProviderKind,
   type PaymentProvidersVM,
   type StripeConnectRedirectVM,
 } from '@iconicedu/shared-types';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
 import {
   requireBillingStaff,
   type BillingPermission,
@@ -113,7 +111,7 @@ export class PaymentProvidersService {
       new ServiceUnavailableException(
         'Online checkout is unavailable for this organization.',
       );
-    if (!(await this.paymentProvidersEnabled(orgId)) || !this.stripe.gateway) {
+    if (!this.stripe.gateway) {
       throw unavailable();
     }
     const provider = await this.prisma.orgPaymentProvider.findUnique({
@@ -902,18 +900,7 @@ export class PaymentProvidersService {
     permission: BillingPermission,
   ) {
     const actorId = await requireBillingStaff(authUserId, orgId, permission);
-    if (!(await this.paymentProvidersEnabled(orgId))) {
-      throw new NotFoundException('Payment settings are not available yet.');
-    }
     return actorId;
-  }
-
-  private paymentProvidersEnabled(orgId: string) {
-    return evaluateApiBooleanFlag({
-      flagKey: platformFeatureFlagKeys.enablePaymentProviders,
-      distinctId: `org:${orgId}`,
-      personProperties: { org_id: orgId },
-    });
   }
 
   private requireStripe(): StripeConnectGateway {

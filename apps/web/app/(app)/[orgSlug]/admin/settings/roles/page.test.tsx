@@ -4,10 +4,6 @@ import Page from '@iconicedu/web/app/(app)/[orgSlug]/admin/settings/roles/page';
 
 const createSupabaseServerClientMock = vi.fn();
 const buildOrgBySlugMock = vi.fn();
-const paymentFlag = vi.fn();
-vi.mock('@iconicedu/web/flags', () => ({
-  enablePaymentProviders: { run: (...args: unknown[]) => paymentFlag(...args) },
-}));
 const notFoundMock = vi.fn(() => {
   throw new Error('not-found');
 });
@@ -29,7 +25,6 @@ describe('admin settings roles page', () => {
   it('renders the roles dashboard with org id', async () => {
     createSupabaseServerClientMock.mockResolvedValue({});
     buildOrgBySlugMock.mockResolvedValue({ id: 'org-1', slug: 'iconic-academy' });
-    paymentFlag.mockResolvedValue(true);
 
     const element = await Page({
       params: Promise.resolve({ orgSlug: 'iconic-academy' }),
