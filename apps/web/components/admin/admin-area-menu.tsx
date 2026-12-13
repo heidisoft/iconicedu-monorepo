@@ -42,7 +42,6 @@ import {
   CHANNEL_VIEWS,
   type ChannelViewId,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/channels/channel-views';
-import { listViewHref } from './admin-list-views';
 import {
   PEOPLE_VIEW_IDS,
   STATUS_VIEW_IDS,
@@ -102,18 +101,6 @@ const AREA_LABELS: Record<AdminArea, string> = {
   classrooms: 'Classrooms',
   channels: 'Channels',
 };
-
-/** Links to one path's `?section=` values; the first is the path itself. */
-function sectionItems(
-  path: string,
-  sections: readonly Omit<AdminSideMenuItem, 'href'>[],
-  { firstIsDefault = true } = {},
-): AdminSideMenuItem[] {
-  return sections.map((section, index) => ({
-    ...section,
-    href: index === 0 && firstIsDefault ? path : `${path}?section=${section.id}`,
-  }));
-}
 
 /** Each admin area's menu; pages outside an area's menu show a back link instead. */
 export function buildAdminAreaGroups(
@@ -228,12 +215,15 @@ export function buildAdminAreaGroups(
     }
     case 'billing':
       return billingOperationGroups(adminPermissionCheck(options.permissions)).map(
-        ({ label, sections }, groupIndex) => ({
+        ({ label, sections }) => ({
           label,
-          // The overview (first of the first group) always stays: it needs only view.
-          items: sectionItems(`${admin}/billing`, sections, {
-            firstIsDefault: groupIndex === 0,
-          }),
+          items: sections.map((section) => ({
+            ...section,
+            href:
+              section.id === 'overview'
+                ? `${admin}/billing`
+                : `${admin}/billing/${section.id}`,
+          })),
         }),
       );
     case 'assessments':
@@ -321,7 +311,7 @@ export function buildAdminAreaGroups(
       const view = (id: UserViewId): AdminSideMenuItem => ({
         id,
         label: USER_VIEWS[id].label,
-        href: id === 'all' ? `${admin}/users` : `${admin}/users?view=${id}`,
+        href: id === 'all' ? `${admin}/users` : `${admin}/users/${id}`,
         icon: USER_VIEWS[id].icon,
       });
       return [
@@ -344,7 +334,7 @@ export function buildAdminAreaGroups(
       const view = (id: ClassroomViewId): AdminSideMenuItem => ({
         id,
         label: CLASSROOM_VIEWS[id].label,
-        href: listViewHref(`${admin}/classrooms`, id),
+        href: id === 'all' ? `${admin}/classrooms` : `${admin}/classrooms/${id}`,
         icon: CLASSROOM_VIEWS[id].icon,
       });
       return [
@@ -367,7 +357,7 @@ export function buildAdminAreaGroups(
       const view = (id: ChannelViewId): AdminSideMenuItem => ({
         id,
         label: CHANNEL_VIEWS[id].label,
-        href: listViewHref(`${admin}/channels`, id),
+        href: id === 'all' ? `${admin}/channels` : `${admin}/channels/${id}`,
         icon: CHANNEL_VIEWS[id].icon,
       });
       return [

@@ -140,7 +140,7 @@ const ALL_SECTIONS: ReadonlyArray<{
 );
 
 /**
- * The section a `?section=` value opens. Anything unknown, or a section the caller
+ * The section a legacy `?section=` value opens. Anything unknown, or a section the caller
  * may not use, opens the overview (which needs only `billing.view`, as the page does).
  */
 export function resolveBillingSection(
@@ -149,6 +149,14 @@ export function resolveBillingSection(
 ): BillingOperationSection {
   const match = ALL_SECTIONS.find(({ id }) => id === section);
   return match && can(match.permission) ? match.id : 'overview';
+}
+
+export function billingSectionHref(
+  orgSlug: string,
+  section: BillingOperationSection,
+): string {
+  const base = `/${orgSlug}/admin/billing`;
+  return section === 'overview' ? base : `${base}/${section}`;
 }
 
 /** The menu groups, keeping only the sections the caller may use. */

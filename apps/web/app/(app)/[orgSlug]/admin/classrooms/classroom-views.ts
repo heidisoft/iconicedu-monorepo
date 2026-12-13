@@ -2,12 +2,11 @@ import { Archive, CirclePause, CirclePlay, School } from 'lucide-react';
 
 import {
   editorHref,
-  listViewHref,
   resolveListView,
 } from '@iconicedu/web/components/admin/admin-list-views';
 
 /**
- * Preset views of the Classrooms list, opened from the side menu with `?view=`.
+ * Preset views of the Classrooms list, opened from dedicated Status pages.
  * A view fixes the status filter; search and the participant filter stay available.
  */
 export const CLASSROOM_VIEWS = {
@@ -54,7 +53,8 @@ export function resolveClassroomView(
 }
 
 export function classroomListHref(orgSlug: string, view: ClassroomViewId): string {
-  return listViewHref(`/${orgSlug}/admin/classrooms`, view);
+  const base = `/${orgSlug}/admin/classrooms`;
+  return view === 'all' ? base : `${base}/${view}`;
 }
 
 /** The classroom editor (or `new`), remembering the list it was opened from. */
