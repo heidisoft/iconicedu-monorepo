@@ -10,15 +10,12 @@ jest.mock('expo-web-browser', () => ({
 }));
 const mockReplace = jest.fn();
 let mockCreditSafety = false;
-let mockLessonSelfService = true;
 let mockIntroductoryOffers = false;
 jest.mock('@/hooks/use-mobile-feature-flag', () => ({
   useMobileFeatureFlag: (key: string) =>
-    key === 'enable-family-lesson-self-service'
-      ? mockLessonSelfService
-      : key === 'enable-tutoring-introductory-offers'
-        ? mockIntroductoryOffers
-        : mockCreditSafety,
+    key === 'enable-tutoring-introductory-offers'
+      ? mockIntroductoryOffers
+      : mockCreditSafety,
 }));
 const mockPush = jest.fn();
 const mockSubmitClassRequest = jest.fn();
@@ -141,7 +138,6 @@ const families = {
 beforeEach(() => {
   jest.clearAllMocks();
   mockCreditSafety = false;
-  mockLessonSelfService = true;
   mockIntroductoryOffers = false;
   mockParams = {};
   mockApi.fetchMyBillingFamilies.mockResolvedValue(families);
@@ -226,20 +222,6 @@ it('ends a class after its free lesson only once the guardian confirms', async (
   expect(mockApi.confirmIntroductoryGuarantee).not.toHaveBeenCalled();
   fireEvent.press(screen.getByRole('button', { name: 'Yes, end this class' }));
   expect(await screen.findByText(/refund request was sent/)).toBeTruthy();
-});
-
-it('hides lesson skip and reschedule while self-service is off', async () => {
-  mockLessonSelfService = false;
-  mockApi.fetchFamilyBillingSummary.mockResolvedValue({
-    classrooms: [
-      { enrollmentId: 'enrollment-1', currency: 'USD', paymentOption: 'lesson_credit' },
-    ],
-    accounts: [],
-  });
-  renderWithQuery(<BillingScreen />);
-  await waitFor(() => expect(mockApi.fetchFamilyBillingSummary).toHaveBeenCalled());
-  expect(screen.queryByRole('button', { name: 'View upcoming lessons' })).toBeNull();
-  expect(mockApi.fetchFamilyUpcomingLessons).not.toHaveBeenCalled();
 });
 
 it('says when a late move is no longer possible (ADR-020)', async () => {

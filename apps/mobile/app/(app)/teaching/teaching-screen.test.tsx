@@ -30,10 +30,6 @@ const mockApi = {
   fetchOwnCancellationTerms: jest.fn(),
   submitOwnCancellationTerms: jest.fn(),
 };
-let mockCancellationTerms = false;
-jest.mock('@/hooks/use-mobile-feature-flag', () => ({
-  useMobileFeatureFlag: () => mockCancellationTerms,
-}));
 jest.mock('@/lib/api/tutor-booking', () =>
   Object.fromEntries(
     [
@@ -76,7 +72,6 @@ const EMPTY = { Mon: [], Tue: [], Wed: [], Thu: [], Fri: [], Sat: [], Sun: [] };
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockCancellationTerms = false;
   mockApi.fetchTutorCalendar.mockResolvedValue({
     timezone: 'UTC',
     weekStart: '2026-12-07',
@@ -198,14 +193,7 @@ it('parses rates typed in major units', () => {
   expect(parseRateToMinor('abc')).toBeNull();
 });
 
-it('hides cancellation terms while they are off', async () => {
-  renderScreen();
-  expect(await screen.findByText('Weekly availability')).toBeTruthy();
-  expect(screen.queryByLabelText('Cancellations')).toBeNull();
-});
-
 it('sends the tutor’s cancellation terms to the academy (ADR-020)', async () => {
-  mockCancellationTerms = true;
   mockApi.fetchOwnCancellationTerms.mockResolvedValue({
     approved: null,
     pending: null,
