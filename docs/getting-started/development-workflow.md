@@ -257,7 +257,7 @@ Branch protection requires:
 
 It also requires one approving review and resolved conversations; pushing new changes dismisses a stale approval. The quality job validates the PR title and formats only changed files. `Bundle Size` provides additional change visibility.
 
-`Database Tests` runs the API's `*.db.spec.ts` specs and the billing SQL tests against a disposable local Supabase when the API, a shared package or `supabase/` changes; it is skipped, and counts as passed, otherwise. The `Test` job skips those specs because it has no database.
+`Database Tests` runs the API's `*.db.spec.ts` specs and every SQL test in `supabase/tests` (`pnpm test:db`) against a disposable local Supabase when the API, a shared package or `supabase/` changes; it is skipped, and counts as passed, otherwise. The `Test` job skips those specs because it has no database.
 
 CI classifies changed paths before starting expensive work. Documentation-only PRs keep the required `Build` check green as a fast no-op and skip bundle analysis and preview provisioning. For code changes, application builds and preview provisioning start in parallel after quality and tests pass. A small summary job joins their results and updates the single preview comment. Mobile binaries are created separately through the `Create EAS Build` workflow when needed.
 

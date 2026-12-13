@@ -67,7 +67,7 @@ jobs:
             case "$file" in
               docs/*|*.md)
                 ;;
-              supabase/*|apps/api/*|packages/*|pnpm-lock.yaml|package.json|.github/workflows/ci.yml)
+              supabase/*|apps/api/*|packages/*|pnpm-lock.yaml|package.json|scripts/test-db.mjs|.github/workflows/ci.yml)
                 database=true
                 ;;
             esac
@@ -226,7 +226,7 @@ jobs:
 
   # ──────────────────────────────────────────────────────────────
   # Job 2b: Database tests — the booking, billing and permission specs that
-  # need a real Postgres (*.db.spec.ts), and the billing pgTAP invariants.
+  # need a real Postgres (*.db.spec.ts), and every pgTAP test in supabase/tests.
   # Runs against a disposable local Supabase; no shared database or secret.
   # ──────────────────────────────────────────────────────────────
   database-tests:
@@ -296,14 +296,8 @@ jobs:
         env:
           CI: true
 
-      - name: Test billing database invariants
-        run: |
-          supabase test db --local \
-            supabase/tests/tutoring_billing_ledger.test.sql \
-            supabase/tests/family_auto_reload.test.sql \
-            supabase/tests/org_payment_providers.test.sql \
-            supabase/tests/classroom_provisioning_worker.test.sql \
-            supabase/tests/enrollment_member_sync.test.sql
+      - name: Test database rules and functions
+        run: pnpm test:db
 
       - name: Stop local services
         if: always()

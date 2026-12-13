@@ -64,7 +64,7 @@ This command starts owned API/web processes on loopback ports 3101/3100. It refu
 
 ```bash
 supabase migration up --local --include-all
-supabase test db
+pnpm test:db
 ```
 
 Runtime unit tests also verify that presence updates and participant reordering do not repeatedly unsubscribe/rejoin live channels; membership, identity, and channel changes still clean up and reconnect.
