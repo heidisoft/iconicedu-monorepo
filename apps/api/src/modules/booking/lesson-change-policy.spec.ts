@@ -92,6 +92,7 @@ describe('classifyCancellation (TEST-004)', () => {
       lateCancelAllowancePerMonth: 0,
       lateCancelMakeUpDays: 14,
       lateCancelTutorShareBps: 5000,
+      lateMovesCount: false,
     });
     expect(
       classifyCancellation({

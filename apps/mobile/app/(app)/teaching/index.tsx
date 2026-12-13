@@ -16,6 +16,8 @@ import {
   DAY_KEYS,
   type DayAvailability,
   type DayKey,
+  TUTOR_CANCELLATION_TERMS_COPY,
+  type TutorCancellationTermsVM,
   type TutorAwayPeriodInput,
   type TutorAwayPeriodVM,
   type TutorAwayPreviewVM,
@@ -25,22 +27,26 @@ import {
 import { ApiError } from '@/lib/api/http-client';
 import {
   createTutorAway,
+  fetchOwnCancellationTerms,
   fetchOwnTutorRates,
   fetchTutorAwayPeriods,
   fetchTutorCalendar,
   previewTutorAway,
   removeTutorAway,
   saveTutorAvailability,
+  submitOwnCancellationTerms,
   submitOwnTutorRate,
   updateTutorAway,
 } from '@/lib/api/tutor-booking';
 import { addWeeks, formatMinor } from '@/lib/billing/billing-format';
 import { makeBillingStyles } from '@/lib/billing/billing-screen-styles';
+import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
+import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import { useFamilyView } from '@/providers/family-view-provider';
 import { useTheme } from '@/providers/theme-provider';
 
 type Styles = ReturnType<typeof makeBillingStyles>;
-type Tab = 'availability' | 'away' | 'rates';
+type Tab = 'availability' | 'away' | 'rates' | 'cancellations';
 
 const BUSY_LABELS: Record<TutorBusyKind, string> = {
   lesson: 'Class',
@@ -621,10 +627,127 @@ export function RatesSection({ orgId, s }: { orgId: string; s: Styles }) {
   );
 }
 
+/** ADR-020: the tutor proposes their cancellation terms; the academy approves them. */
+export function CancellationTermsSection({ orgId, s }: { orgId: string; s: Styles }) {
+  const terms = useQuery({
+    queryKey: ['tutor-cancellation-terms', orgId],
+    queryFn: () => fetchOwnCancellationTerms(orgId),
+  });
+  if (terms.error) {
+    return (
+      <Text style={s.error}>
+        {message(terms.error, 'Could not load your cancellation terms.')}
+      </Text>
+    );
+  }
+  if (!terms.data) return <ActivityIndicator />;
+  return <CancellationTermsForm orgId={orgId} initial={terms.data} s={s} />;
+}
+
+function CancellationTermsForm({
+  orgId,
+  initial,
+  s,
+}: {
+  orgId: string;
+  initial: TutorCancellationTermsVM;
+  s: Styles;
+}) {
+  const copy = TUTOR_CANCELLATION_TERMS_COPY;
+  const queryClient = useQueryClient();
+  const [terms, setTerms] = useState(initial);
+  const start = terms.pending ?? terms.approved;
+  const [allowance, setAllowance] = useState(
+    String(start?.lateCancelAllowancePerMonth ?? 0),
+  );
+  const [lateMoves, setLateMoves] = useState(start?.lateMovesCount ?? false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [problem, setProblem] = useState('');
+
+  const submit = async () => {
+    const perMonth = /^\d{1,2}$/.test(allowance.trim()) ? Number(allowance) : NaN;
+    setNotice('');
+    if (!(perMonth >= 0 && perMonth <= 10)) {
+      setProblem('Enter a whole number from 0 to 10.');
+      return;
+    }
+    setProblem('');
+    setBusy(true);
+    try {
+      const saved = await submitOwnCancellationTerms(orgId, {
+        lateCancelAllowancePerMonth: perMonth,
+        lateMovesCount: lateMoves,
+      });
+      setTerms(saved);
+      queryClient.setQueryData(['tutor-cancellation-terms', orgId], saved);
+      setNotice('Sent to the academy for approval.');
+    } catch (error) {
+      setProblem(message(error, 'Could not send your cancellation terms.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <View style={s.card}>
+      <Text style={s.title}>{copy.title}</Text>
+      <Text style={s.muted}>{copy.intro}</Text>
+      <Text style={s.body}>
+        {terms.approved
+          ? `In force for new classes: ${copy.describe(terms.approved)}`
+          : copy.academyDefault}
+      </Text>
+      {terms.pending ? (
+        <Text style={s.body}>
+          Waiting for the academy: {copy.describe(terms.pending)}
+        </Text>
+      ) : null}
+      {terms.declined ? (
+        <Text style={s.body}>
+          Not approved: {copy.describe(terms.declined)} Reason: {terms.declined.reason}
+        </Text>
+      ) : null}
+      <Text style={s.body}>{copy.allowance}</Text>
+      <TextInput
+        accessibilityLabel={copy.allowance}
+        keyboardType="number-pad"
+        maxLength={2}
+        value={allowance}
+        onChangeText={setAllowance}
+        style={s.input}
+      />
+      <Text style={s.muted}>{copy.allowanceHelp}</Text>
+      <View style={s.row}>
+        <Text style={[s.body, { flex: 1 }]}>{copy.lateMoves}</Text>
+        <Switch
+          accessibilityLabel={copy.lateMoves}
+          value={lateMoves}
+          onValueChange={setLateMoves}
+        />
+      </View>
+      <Text style={s.muted}>{copy.lateMovesHelp}</Text>
+      {problem ? <Text style={s.error}>{problem}</Text> : null}
+      {notice ? (
+        <Text accessibilityLiveRegion="polite" style={s.body}>
+          {notice}
+        </Text>
+      ) : null}
+      <Button
+        label="Send for approval"
+        disabled={busy}
+        onPress={() => void submit()}
+        s={s}
+      />
+    </View>
+  );
+}
+
 const TABS: Array<{ value: Tab; label: string }> = [
   { value: 'availability', label: 'Availability' },
   { value: 'away', label: 'Away times' },
   { value: 'rates', label: 'Rates' },
+  { value: 'cancellations', label: 'Cancellations' },
 ];
 
 /** Teaching (TASK-029, TASK-037, TASK-038 on mobile): availability, away times and rates. */
@@ -635,6 +758,9 @@ export default function TeachingScreen() {
   const { account } = useFamilyView();
   const orgId = (account?.org_id as string | undefined) ?? '';
   const [tab, setTab] = useState<Tab>('availability');
+  const showCancellationTerms = useMobileFeatureFlag(
+    mobileFeatureFlagKeys.enableTutorCancellationTerms,
+  );
 
   return (
     <SafeAreaView style={s.safe}>
@@ -651,7 +777,9 @@ export default function TeachingScreen() {
       </View>
       <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
         <View style={s.chips}>
-          {TABS.map((item) => (
+          {TABS.filter(
+            (item) => item.value !== 'cancellations' || showCancellationTerms,
+          ).map((item) => (
             <TouchableOpacity
               key={item.value}
               accessibilityRole="tab"
@@ -669,6 +797,9 @@ export default function TeachingScreen() {
         ) : null}
         {orgId && tab === 'away' ? <AwaySection orgId={orgId} s={s} /> : null}
         {orgId && tab === 'rates' ? <RatesSection orgId={orgId} s={s} /> : null}
+        {orgId && tab === 'cancellations' && showCancellationTerms ? (
+          <CancellationTermsSection orgId={orgId} s={s} />
+        ) : null}
       </ScrollView>
     </SafeAreaView>
   );

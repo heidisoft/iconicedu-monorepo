@@ -48,7 +48,7 @@ describe('guardian skip preview', () => {
       }),
     ).rejects.toThrow('This lesson already has a make-up');
     expect(occurrences).not.toHaveBeenCalled();
-    expect(execute).toHaveBeenCalledTimes(3); // Lesson, tutor and learner locks.
+    expect(execute).toHaveBeenCalledTimes(1); // Only the lesson lock.
   });
 
   it('lists only future lessons in the 30-day window and preserves their occurrence keys', async () => {

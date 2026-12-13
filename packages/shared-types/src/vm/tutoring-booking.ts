@@ -129,6 +129,8 @@ export interface PayAfterTermsVM {
   lateCancellationBillable: boolean;
   /** Late cancellations a month that are not charged; absent when there are none. */
   lateCancelAllowancePerMonth?: number;
+  /** True when moving a lesson late is treated like cancelling it late; absent otherwise. */
+  lateMovesCount?: true;
   noShowBillable: boolean;
   completionCutoffDays: number;
   dueWindowDays: number;
@@ -144,6 +146,8 @@ export interface LessonCreditTermsVM {
   cancellationCutoffHours: number;
   /** Late cancellations a month that are not charged; absent when there are none. */
   lateCancelAllowancePerMonth?: number;
+  /** True when moving a lesson late is treated like cancelling it late; absent otherwise. */
+  lateMovesCount?: true;
   paidCreditRefundableWhenUnused: true;
   promotionalCreditRefundable: false;
   creditExpires: false;

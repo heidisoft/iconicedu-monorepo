@@ -182,6 +182,9 @@ describe('FamilyBillingScreen', () => {
       rescheduleOptions: vi
         .fn()
         .mockResolvedValue([{ startAt, endAt: '2027-01-11T17:00:00.000Z' }]),
+      previewMove: vi
+        .fn()
+        .mockResolvedValue({ allowed: true, usesAllowance: false, cutoffAt: '' }),
       confirmReschedule: vi.fn().mockResolvedValue({}),
     });
     renderScreen(api);
@@ -206,6 +209,49 @@ describe('FamilyBillingScreen', () => {
     );
   });
 
+  it.each([
+    [{ allowed: true, usesAllowance: true }, /uses one of this month’s free/, true],
+    [{ allowed: false, usesAllowance: false }, /too late to move this lesson/, false],
+  ])(
+    'explains a late move before any time is picked (ADR-020)',
+    async (preview, text, offered) => {
+      const occurrenceKey = '2027-01-10T15:00:00.000Z';
+      const startAt = '2027-01-11T16:00:00.000Z';
+      const api = fakeApi({
+        upcomingLessons: vi
+          .fn()
+          .mockResolvedValue([{ occurrenceKey, startAt: occurrenceKey }]),
+        rescheduleOptions: vi
+          .fn()
+          .mockResolvedValue([{ startAt, endAt: '2027-01-11T17:00:00.000Z' }]),
+        previewMove: vi.fn().mockResolvedValue({ ...preview, cutoffAt: occurrenceKey }),
+        confirmReschedule: vi.fn().mockResolvedValue({}),
+      });
+      renderScreen(api);
+      await userEvent.click(
+        await screen.findByRole('button', { name: /View upcoming lessons/ }),
+      );
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Find replacement times' }),
+      );
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      const time = screen.queryByRole('button', {
+        name: new Date(startAt).toLocaleString(),
+      });
+      if (!offered) {
+        expect(time).not.toBeInTheDocument();
+        return;
+      }
+      await userEvent.click(time!);
+      await userEvent.click(screen.getByRole('button', { name: 'Confirm reschedule' }));
+      expect(api.confirmReschedule).toHaveBeenCalledWith(
+        'family-1',
+        'enrollment-1',
+        expect.objectContaining({ startAt, expectedUsesAllowance: true }),
+      );
+    },
+  );
+
   it('says a forgiven late skip is free and lets the family rebook it (#370)', async () => {
     const occurrenceKey = '2027-01-10T15:00:00.000Z';
     const startAt = '2027-01-18T16:00:00.000Z';
@@ -226,6 +272,9 @@ describe('FamilyBillingScreen', () => {
       rescheduleOptions: vi
         .fn()
         .mockResolvedValue([{ startAt, endAt: '2027-01-18T17:00:00.000Z' }]),
+      previewMove: vi
+        .fn()
+        .mockResolvedValue({ allowed: true, usesAllowance: false, cutoffAt: '' }),
       confirmReschedule: vi.fn().mockResolvedValue({}),
     });
     renderScreen(api);

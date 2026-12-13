@@ -516,6 +516,8 @@ model TutoringClassOffering {
   lateCancelAllowancePerMonth Int      @default(0) @map("late_cancel_allowance_per_month")
   lateCancelMakeUpDays        Int      @default(14) @map("late_cancel_make_up_days")
   lateCancelTutorShareBps     Int      @default(5000) @map("late_cancel_tutor_share_bps")
+  /// Earliest a family can move a lesson to, in hours from now.
+  familyMoveNoticeHours       Int      @default(24) @map("family_move_notice_hours")
   noShowBillable              Boolean  @default(true) @map("no_show_billable")
   defaultPaymentOption        String   @map("default_payment_option")
   allowedFirstPurchases       String[] @map("allowed_first_purchases")
@@ -549,6 +551,24 @@ model TutorBookingTerm {
   @@unique([orgId, tutorProfileId, subjectId, effectiveFrom])
   @@index([orgId, tutorProfileId, subjectId, effectiveFrom(sort: Desc)])
   @@map("tutor_booking_terms")
+}
+
+/// #370, ADR-020: the late-cancel allowance a tutor proposes and staff approve.
+model TutorCancellationTerm {
+  id                          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                       String    @map("org_id") @db.Uuid
+  tutorProfileId              String    @map("tutor_profile_id") @db.Uuid
+  lateCancelAllowancePerMonth Int       @map("late_cancel_allowance_per_month")
+  lateMovesCount              Boolean   @map("late_moves_count")
+  status                      String    @default("pending")
+  submittedByAccountId        String    @map("submitted_by_account_id") @db.Uuid
+  submittedAt                 DateTime  @default(now()) @map("submitted_at") @db.Timestamptz(6)
+  decidedByAccountId          String?   @map("decided_by_account_id") @db.Uuid
+  decidedAt                   DateTime? @map("decided_at") @db.Timestamptz(6)
+  decisionReason              String?   @map("decision_reason")
+
+  @@index([orgId, tutorProfileId, decidedAt(sort: Desc)], map: "tutor_cancellation_terms_approved_idx")
+  @@map("tutor_cancellation_terms")
 }
 
 model TutoringIntroductoryOfferRedemption {

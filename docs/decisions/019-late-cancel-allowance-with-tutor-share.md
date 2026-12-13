@@ -45,5 +45,5 @@ number backs it up, so two cancellations at the same moment can't both take the 
   it as its own figure.
 - Earnings, payroll and margin reports read cancellations as well as charges.
 - Classes booked before the setting is turned on have no allowance.
-- Family moves use the same notice as new classes, so a long notice shortens the time left to make
-  up a lesson.
+- A family can still move a lesson late for free. [ADR-020](020-tutor-set-cancellation-terms.md) lets
+  a tutor count late moves, and gives moves and make-ups their own notice.

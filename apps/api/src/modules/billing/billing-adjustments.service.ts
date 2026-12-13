@@ -396,6 +396,7 @@ export class BillingAdjustmentsService {
           lateCancelAllowancePerMonth: row.lateCancelAllowancePerMonth,
           lateCancelMakeUpDays: row.lateCancelMakeUpDays,
           lateCancelTutorShareBps: row.lateCancelTutorShareBps,
+          familyMoveNoticeHours: row.familyMoveNoticeHours,
           noShowBillable: row.noShowBillable,
           defaultPaymentOption: row.defaultPaymentOption as 'lesson_credit' | 'pay_after',
           allowedFirstPurchases: row.allowedFirstPurchases,

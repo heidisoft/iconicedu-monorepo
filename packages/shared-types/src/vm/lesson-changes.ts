@@ -118,6 +118,12 @@ export const LATE_CANCEL_ALLOWANCE_COPY = {
     `Make-up for ${lesson}: choose a time until ${by}. If you don’t, nothing is charged.`,
   terms: (perMonth: number) =>
     `Life happens: ${perMonth === 1 ? 'one late cancellation' : `${perMonth} late cancellations`} per class each month ${perMonth === 1 ? 'is' : 'are'} not charged.`,
+  /** Booking terms when the tutor's late moves count. */
+  moveTerms: 'Moving a lesson after the cutoff counts as a late cancellation.',
+  moveUses:
+    'It’s a late change, so this move uses one of this month’s free late cancellations. You won’t be charged extra.',
+  moveRefused:
+    'It’s too late to move this lesson, and this month’s free late cancellations are used. You can keep it or skip it.',
 } as const;
 
 /** A calendar date (YYYY-MM-DD) as families read it, without timezone shifts. */
@@ -133,6 +139,17 @@ export interface ConfirmFamilyReschedulePayload {
   occurrenceKey: string;
   startAt: string;
   operationKey: string;
+  /** What the family was told; the move is refused when it no longer holds. Absent means false. */
+  expectedUsesAllowance?: boolean;
+}
+
+/** What moving one lesson means for the family, before they pick a time (ADR-020). */
+export interface FamilyMovePreviewVM {
+  /** False when the move is late, counts, and the month's allowance is used. */
+  allowed: boolean;
+  /** True when the move uses one of the month's free late cancellations. */
+  usesAllowance: boolean;
+  cutoffAt: string;
 }
 
 export interface LessonChangeResultVM {

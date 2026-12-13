@@ -52,6 +52,12 @@ const mockApi = {
   confirmIntroductoryGuarantee: jest.fn(),
   fetchFamilyRescheduleOptions: jest.fn(),
   confirmFamilyReschedule: jest.fn(),
+  previewFamilyMove: jest.fn(
+    async (..._args: unknown[]): Promise<unknown> => ({
+      allowed: true,
+      usesAllowance: false,
+    }),
+  ),
   fetchFamilyUpcomingLessons: jest.fn(),
   fetchFamilyMakeUps: jest.fn(async (..._args: unknown[]): Promise<unknown> => []),
   previewFamilyLessonSkip: jest.fn(),
@@ -81,6 +87,7 @@ jest.mock('@/lib/api/billing', () => ({
     mockApi.confirmIntroductoryGuarantee(...args),
   fetchFamilyRescheduleOptions: (...args: unknown[]) =>
     mockApi.fetchFamilyRescheduleOptions(...args),
+  previewFamilyMove: (...args: unknown[]) => mockApi.previewFamilyMove(...args),
   confirmFamilyReschedule: (...args: unknown[]) =>
     mockApi.confirmFamilyReschedule(...args),
   fetchFamilyUpcomingLessons: (...args: unknown[]) =>
@@ -233,6 +240,34 @@ it('hides lesson skip and reschedule while self-service is off', async () => {
   await waitFor(() => expect(mockApi.fetchFamilyBillingSummary).toHaveBeenCalled());
   expect(screen.queryByRole('button', { name: 'View upcoming lessons' })).toBeNull();
   expect(mockApi.fetchFamilyUpcomingLessons).not.toHaveBeenCalled();
+});
+
+it('says when a late move is no longer possible (ADR-020)', async () => {
+  const occurrenceKey = '2027-01-10T15:00:00.000Z';
+  mockApi.fetchFamilyBillingSummary.mockResolvedValue({
+    classrooms: [
+      { enrollmentId: 'enrollment-1', currency: 'USD', paymentOption: 'lesson_credit' },
+    ],
+    accounts: [],
+  });
+  mockApi.fetchFamilyUpcomingLessons.mockResolvedValue([
+    { occurrenceKey, startAt: occurrenceKey },
+  ]);
+  const startAt = '2027-01-11T16:00:00.000Z';
+  mockApi.fetchFamilyRescheduleOptions.mockResolvedValue([
+    { startAt, endAt: '2027-01-11T17:00:00.000Z' },
+  ]);
+  mockApi.previewFamilyMove.mockResolvedValueOnce({
+    allowed: false,
+    usesAllowance: false,
+  });
+  renderWithQuery(<BillingScreen />);
+  fireEvent.press(await screen.findByRole('button', { name: 'View upcoming lessons' }));
+  fireEvent.press(await screen.findByRole('button', { name: 'Find replacement times' }));
+  expect(await screen.findByText(/too late to move this lesson/)).toBeTruthy();
+  expect(
+    screen.queryByRole('button', { name: new Date(startAt).toLocaleString() }),
+  ).toBeNull();
 });
 
 it('requires confirmation before moving a lesson in Billing', async () => {

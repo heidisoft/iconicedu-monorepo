@@ -5,6 +5,8 @@ import type {
   TutorAwayPeriodsVM,
   TutorAwayPreviewVM,
   TutorCalendarVM,
+  TutorCancellationTermsValues,
+  TutorCancellationTermsVM,
   TutorPricingWithBoundsVM,
 } from '@iconicedu/shared-types';
 import { apiDelete, apiGet, apiPost, apiPut } from './http-client';
@@ -44,6 +46,17 @@ export const removeTutorAway = (orgId: string, id: string) =>
   apiDelete<{ id: string; removed: boolean }>(
     `${tutor(orgId)}/away-periods/${encodeURIComponent(id)}`,
   );
+
+const cancellationTerms = (orgId: string) =>
+  `/billing/${encodeURIComponent(orgId)}/tutor-cancellation-terms/self`;
+
+export const fetchOwnCancellationTerms = (orgId: string) =>
+  apiGet<TutorCancellationTermsVM>(cancellationTerms(orgId));
+
+export const submitOwnCancellationTerms = (
+  orgId: string,
+  input: TutorCancellationTermsValues,
+) => apiPost<TutorCancellationTermsVM>(cancellationTerms(orgId), input);
 
 export const fetchOwnTutorRates = (orgId: string, asOf: string) =>
   apiGet<TutorPricingWithBoundsVM>(`${pricing(orgId)}/tutor-rates/self`, { asOf });

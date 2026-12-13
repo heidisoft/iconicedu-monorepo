@@ -66,6 +66,48 @@ export interface TutorPricingWithBoundsVM extends TutorPricingVM {
   bounds: TutorRateBoundsVM | null;
 }
 
+/** The cancellation terms a tutor proposes and the academy approves (ADR-020). */
+export interface TutorCancellationTermsValues {
+  /** Late family cancellations forgiven per class and month (0 to 10). */
+  lateCancelAllowancePerMonth: number;
+  /** Moving a lesson after the cutoff counts as a late cancellation. */
+  lateMovesCount: boolean;
+}
+
+export interface TutorCancellationTermsVM {
+  /** In force for new bookings; null while the academy's own settings apply. */
+  approved: (TutorCancellationTermsValues & { since: string }) | null;
+  pending: (TutorCancellationTermsValues & { submittedAt: string }) | null;
+  /** The latest request when the academy declined it. */
+  declined: (TutorCancellationTermsValues & { reason: string; decidedAt: string }) | null;
+}
+
+/** A tutor's cancellation terms waiting for staff. */
+export interface PendingTutorCancellationTermsVM extends TutorCancellationTermsValues {
+  id: string;
+  tutorProfileId: string;
+  tutorDisplayName: string | null;
+  submittedAt: string;
+  /** In force now; null while the academy's own settings apply. */
+  current: TutorCancellationTermsValues | null;
+}
+
+/** Tutor wording of the terms, shared by web, mobile and the staff review. */
+export const TUTOR_CANCELLATION_TERMS_COPY = {
+  title: 'Cancellation terms',
+  intro:
+    'Choose how flexible you are with late changes. The academy approves your terms, and they apply to classes booked after that. Classes already booked keep their terms.',
+  allowance: 'Late cancellations forgiven each month, per class',
+  allowanceHelp:
+    'The family isn’t charged and can take a make-up. The academy pays you a share for the time you kept free, and the rest if the make-up is taught.',
+  lateMoves: 'Count late moves as late cancellations',
+  lateMovesHelp:
+    'On: moving a lesson after the cutoff uses the family’s monthly allowance, and you earn your share. Once it’s used, they can’t move late if late cancellations are charged. Off: families can move a lesson late for free.',
+  academyDefault: 'The academy’s own settings apply to your classes.',
+  describe: (terms: TutorCancellationTermsValues) =>
+    `${terms.lateCancelAllowancePerMonth === 0 ? 'No late cancellations' : terms.lateCancelAllowancePerMonth === 1 ? 'One late cancellation' : `${terms.lateCancelAllowancePerMonth} late cancellations`} forgiven a month. Late moves ${terms.lateMovesCount ? 'count' : 'don’t count'}.`,
+} as const;
+
 /** A tutor rate awaiting staff approval, with the names staff need to decide. */
 export interface PendingTutorRateVM {
   id: string;

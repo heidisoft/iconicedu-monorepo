@@ -102,6 +102,7 @@ class PublishClassOfferingDto
   @IsOptional() @IsInt() @Min(0) @Max(10) lateCancelAllowancePerMonth?: number;
   @IsOptional() @IsInt() @Min(1) @Max(60) lateCancelMakeUpDays?: number;
   @IsOptional() @IsInt() @Min(0) @Max(10_000) lateCancelTutorShareBps?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(336) familyMoveNoticeHours?: number;
   @IsOptional() @IsBoolean() noShowBillable?: boolean;
   @IsIn(['lesson_credit', 'pay_after']) defaultPaymentOption!:
     | 'lesson_credit'

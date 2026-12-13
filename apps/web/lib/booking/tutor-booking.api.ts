@@ -1,5 +1,6 @@
 import type {
   DayAvailability,
+  PendingTutorCancellationTermsVM,
   PendingTutorRateVM,
   RateChangeMovedVM,
   TutorAwayPeriodInput,
@@ -7,6 +8,8 @@ import type {
   TutorAwayPeriodsVM,
   TutorAwayPreviewVM,
   TutorCalendarVM,
+  TutorCancellationTermsValues,
+  TutorCancellationTermsVM,
   TutorPricingWithBoundsVM,
   TutorRateApprovalPreviewVM,
 } from '@iconicedu/shared-types';
@@ -20,6 +23,9 @@ type ApiClient = {
 
 const tutorBase = (orgId: string) => `/booking/${encodeURIComponent(orgId)}/tutor`;
 const pricingBase = (orgId: string) => `/billing/${encodeURIComponent(orgId)}/pricing`;
+
+const cancellationTermsBase = (orgId: string) =>
+  `/billing/${encodeURIComponent(orgId)}/tutor-cancellation-terms`;
 
 /** Typed calls for the signed-in tutor's calendar, away times and rates (TASK-029/037/038). */
 export function tutorBookingApi(api: ApiClient, orgId: string) {
@@ -44,6 +50,10 @@ export function tutorBookingApi(api: ApiClient, orgId: string) {
       api.delete<{ id: string; removed: boolean }>(
         `${tutorBase(orgId)}/away-periods/${encodeURIComponent(id)}`,
       ),
+    cancellationTerms: () =>
+      api.get<TutorCancellationTermsVM>(`${cancellationTermsBase(orgId)}/self`),
+    submitCancellationTerms: (input: TutorCancellationTermsValues) =>
+      api.post<TutorCancellationTermsVM>(`${cancellationTermsBase(orgId)}/self`, input),
     rates: (asOf: string) =>
       api.get<TutorPricingWithBoundsVM>(`${pricingBase(orgId)}/tutor-rates/self`, {
         asOf,
@@ -122,6 +132,25 @@ export function rateStartMessage(requestedFrom: string, saved: unknown) {
     ? `It raises the family's price, so it applies to lessons from ${moved.effectiveFrom}, after ${moved.noticeDays} days' notice.`
     : `It applies to lessons from ${requestedFrom}.`;
 }
+
+/** Staff review of the cancellation terms tutors propose (ADR-020). */
+export function tutorCancellationTermsApprovalsApi(api: ApiClient, orgId: string) {
+  return {
+    listPending: () =>
+      api.get<PendingTutorCancellationTermsVM[]>(
+        `${cancellationTermsBase(orgId)}/pending`,
+      ),
+    decide: (id: string, input: { decision: 'approved' | 'declined'; reason: string }) =>
+      api.post<{ status: 'approved' | 'declined' }>(
+        `${cancellationTermsBase(orgId)}/${encodeURIComponent(id)}/decision`,
+        input,
+      ),
+  };
+}
+
+export type TutorCancellationTermsApprovalsApi = ReturnType<
+  typeof tutorCancellationTermsApprovalsApi
+>;
 
 /** Staff review of tutor rates awaiting approval. */
 export function tutorRateApprovalsApi(api: ApiClient, orgId: string) {

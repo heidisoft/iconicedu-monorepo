@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { notFound, permanentRedirect } from 'next/navigation';
 
 import { BillingOperations } from './billing-operations';
@@ -24,6 +25,8 @@ export async function renderBillingSectionPage(
   orgSlug: string,
   requested: BillingOperationSection,
   redirectLegacyUrl = false,
+  /** More for this section, below its panel. */
+  extra?: (orgId: string) => ReactNode,
 ) {
   const supabase = await createSupabaseServerClient();
   const org = await buildOrgBySlug(supabase, orgSlug);
@@ -53,6 +56,7 @@ export async function renderBillingSectionPage(
         section={active}
         actions={adminActionPermissions(can).billing}
       />
+      {extra?.(org.id)}
     </AdminPageShell>
   );
 }

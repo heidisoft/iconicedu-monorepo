@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
+import { enableTutorCancellationTerms } from '@iconicedu/web/flags';
 import { TeachingScreen } from './teaching-screen';
 
 export const metadata: Metadata = {
@@ -19,6 +20,7 @@ export default async function TeachingPage({
   const supabase = await createSupabaseServerClient();
   const org = await buildOrgBySlug(supabase, orgSlug);
   if (!org) notFound();
+  const showCancellationTerms = await enableTutorCancellationTerms();
 
   return (
     <main className="mx-auto flex w-full max-w-4xl flex-col gap-6 p-4 md:p-8">
@@ -28,7 +30,7 @@ export default async function TeachingPage({
           When families can book you, when you are away, and what you charge.
         </p>
       </div>
-      <TeachingScreen orgId={org.id} />
+      <TeachingScreen orgId={org.id} showCancellationTerms={showCancellationTerms} />
     </main>
   );
 }

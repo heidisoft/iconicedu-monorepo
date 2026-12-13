@@ -6,13 +6,17 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import { platformFeatureFlagKeys } from '@iconicedu/shared-types';
+import {
+  LATE_CANCEL_ALLOWANCE_COPY,
+  platformFeatureFlagKeys,
+} from '@iconicedu/shared-types';
 import type {
   CancelLessonPayload,
   ConfirmFamilyReschedulePayload,
   ConfirmFamilySkipPayload,
   CorrectAttendancePayload,
   FamilyMakeUpVM,
+  FamilyMovePreviewVM,
   FamilySkipPreviewVM,
   FamilyUpcomingLessonVM,
   LessonChangeResultVM,
@@ -45,9 +49,11 @@ import {
 import { requireBillingStaff } from '@iconicedu/api/modules/billing/require-billing-staff';
 import { SchedulesService } from '@iconicedu/api/modules/schedules/schedules.service';
 import { requireGuardianForFamily } from './booking-access';
-import { DEFAULT_NEW_CLASS_NOTICE_DAYS } from './booking-notice';
 import { bookingLockKeys, takeBookingLocks } from './booking-conflict-guard';
-import { familyRescheduleCandidates } from './family-reschedule-options';
+import {
+  DEFAULT_FAMILY_MOVE_NOTICE_HOURS,
+  familyRescheduleCandidates,
+} from './family-reschedule-options';
 import { guardianFeatureEnabled } from './guardian-feature-flag';
 import { parseAvailability } from './tutor-availability-reader';
 import { isValidTimezone } from '@iconicedu/utils';
@@ -298,6 +304,76 @@ export class LessonChangesService {
     };
   }
 
+  /**
+   * How a family's move is judged (ADR-020). With the tutor's `lateMovesCount`,
+   * a late move is treated like a late cancellation: it uses the month's
+   * allowance, and is refused once that is used and a late cancellation would be
+   * charged. Taking a make-up is never judged; its cancellation already was.
+   */
+  private async judgeFamilyMove(
+    db: Tx | PrismaService,
+    context: ClassroomContext,
+    lesson: { occurrenceKey: Date; startAt: Date; makeUpBy?: string },
+    now: Date,
+    lock: boolean,
+  ) {
+    const policy = cancellationPolicyOf(context.policySnapshot);
+    if (!policy.lateMovesCount || lesson.makeUpBy) {
+      const { cutoffAt } = classifyCancellation({
+        cancelledBy: 'family',
+        lessonStartAt: lesson.startAt,
+        now,
+        policy,
+      });
+      return { allowed: true, judged: null, cutoffAt };
+    }
+    const judged = await this.judgeFamilyCancellation(db, context, lesson, now, lock);
+    const { decision, allowance } = judged;
+    return {
+      allowed: !decision.billable,
+      // The move is the make-up, so it earns no other.
+      judged: allowance
+        ? { ...judged, allowance: { ...allowance, makeUpBy: null } }
+        : null,
+      cutoffAt: decision.cutoffAt,
+    };
+  }
+
+  /** What moving a lesson means for the family, before they pick a time (ADR-020). */
+  async previewFamilyMove(
+    authUserId: string,
+    orgId: string,
+    familyId: string,
+    enrollmentId: string,
+    occurrence: string,
+  ): Promise<FamilyMovePreviewVM> {
+    await this.requireFamilySelfService(authUserId, orgId);
+    await requireGuardianForFamily(this.prisma, { authUserId, orgId, familyId });
+    const key = parseInstant(occurrence, 'occurrenceKey');
+    const context = await readClassroomContext(
+      this.prisma,
+      orgId,
+      enrollmentId,
+      familyId,
+    );
+    if (context.kind !== 'recurring' || context.status !== 'active')
+      throw new NotFoundException('Recurring classroom booking not found');
+    const lesson = await this.familyLesson(this.prisma, context, key);
+    if (!lesson) throw new NotFoundException('Scheduled lesson not found');
+    const move = await this.judgeFamilyMove(
+      this.prisma,
+      context,
+      lesson,
+      this.now(),
+      false,
+    );
+    return {
+      allowed: move.allowed,
+      usesAllowance: !!move.judged,
+      cutoffAt: move.cutoffAt.toISOString(),
+    };
+  }
+
   /** The allowance fields of a forgiven cancellation, with the tutor's share. */
   private async allowanceRecord(
     tx: Tx,
@@ -315,6 +391,21 @@ export class LessonChangesService {
       billingDate: allowance.lessonDate,
       now,
     });
+    // A lesson can be forgiven more than once (moved late, then cancelled late):
+    // the shares together never exceed the lesson's pay.
+    const earlier = await tx.tutoringLessonChange.aggregate({
+      where: {
+        orgId: context.orgId,
+        enrollmentId: context.enrollmentId,
+        occurrenceKey: lesson.occurrenceKey,
+        tutorShareProfileId: pay.tutorProfileId,
+      },
+      _sum: { tutorShareMinor: true },
+    });
+    const unpaid = Math.max(
+      0,
+      pay.tutorPayMinor - Number(earlier._sum.tutorShareMinor ?? 0),
+    );
     return {
       allowanceMonth: allowance.month,
       allowanceNumber: allowance.number,
@@ -323,7 +414,10 @@ export class LessonChangesService {
         : null,
       tutorShareProfileId: pay.tutorProfileId,
       tutorShareMinor: BigInt(
-        lateCancelShare(pay.tutorPayMinor, policy.lateCancelTutorShareBps),
+        Math.min(
+          unpaid,
+          lateCancelShare(pay.tutorPayMinor, policy.lateCancelTutorShareBps),
+        ),
       ),
       tutorShareCurrency: pay.currency,
       tutorShareOn: new Date(`${localDateOf(now, context.timezone)}T00:00:00.000Z`),
@@ -352,14 +446,14 @@ export class LessonChangesService {
     `;
     const availability = parseAvailability(tutor?.availability);
     if (!tutor || !availability || !isValidTimezone(tutor.timezone)) return [];
-    const notice = context.policySnapshot.newClassNoticeDays;
+    const notice = context.policySnapshot.familyMoveNoticeHours;
     const candidates = familyRescheduleCandidates({
       original,
       now: this.now(),
-      noticeDays:
+      noticeHours:
         typeof notice === 'number' && Number.isFinite(notice)
           ? notice
-          : DEFAULT_NEW_CLASS_NOTICE_DAYS,
+          : DEFAULT_FAMILY_MOVE_NOTICE_HOURS,
       timezone: tutor.timezone,
       availability,
       ...(original.makeUpBy
@@ -412,6 +506,20 @@ export class LessonChangesService {
       if (context.kind !== 'recurring' || context.status !== 'active') {
         throw new NotFoundException('Recurring classroom booking not found');
       }
+      const moved = await tx.tutoringLessonChange.findFirst({
+        where: { orgId, enrollmentId, occurrenceKey: key, kind: 'makeup' },
+        select: { id: true },
+      });
+      if (moved) throw new ConflictException('This lesson already has a make-up');
+      // Judged before the booking locks, so the class is locked first as everywhere else.
+      const now = this.now();
+      const original = await this.familyLesson(tx, context, key);
+      if (!original) throw new NotFoundException('Scheduled lesson not found');
+      const move = await this.judgeFamilyMove(tx, context, original, now, true);
+      if (!move.allowed)
+        throw new ConflictException(LATE_CANCEL_ALLOWANCE_COPY.moveRefused);
+      if (!!move.judged !== (input.expectedUsesAllowance ?? false))
+        throw new ConflictException('The terms for moving changed. Review them again.');
       await takeBookingLocks(
         tx,
         bookingLockKeys(orgId, {
@@ -419,13 +527,6 @@ export class LessonChangesService {
           learnerProfileIds: [context.learnerProfileId],
         }),
       );
-      const moved = await tx.tutoringLessonChange.findFirst({
-        where: { orgId, enrollmentId, occurrenceKey: key, kind: 'makeup' },
-        select: { id: true },
-      });
-      if (moved) throw new ConflictException('This lesson already has a make-up');
-      const original = await this.familyLesson(tx, context, key);
-      if (!original) throw new NotFoundException('Scheduled lesson not found');
       const options = await this.familyRescheduleOptions(tx, context, original);
       const replacement = options.find(
         (option) => Date.parse(option.startAt) === requestedStart.getTime(),
@@ -483,11 +584,15 @@ export class LessonChangesService {
           reason,
           actorAccountId: actor,
           operationKey: input.operationKey,
+          ...(move.judged
+            ? await this.allowanceRecord(tx, context, original, now, move.judged)
+            : {}),
         },
       });
       await this.audit(tx, orgId, actor, 'lesson_makeup_scheduled', row.id, reason, {
         enrollmentId,
         occurrenceKey: key.toISOString(),
+        ...allowanceAudit(row),
         replacementStartAt: replacement.startAt,
         replacementEndAt: replacement.endAt,
         reservedAgainMinor,
