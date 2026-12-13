@@ -56,6 +56,8 @@ export interface ConfirmFamilySkipPayload {
   occurrenceKey: string;
   operationKey: string;
   expectedBillable: boolean;
+  /** Whether the family was told this uses a free late cancellation; refused when it no longer holds. */
+  expectedUsesAllowance?: boolean;
 }
 
 /** The introductory offer's "not a fit" guarantee for one classroom (ADR-017). */

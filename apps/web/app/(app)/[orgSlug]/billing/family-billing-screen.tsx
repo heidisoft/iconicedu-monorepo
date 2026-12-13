@@ -513,6 +513,17 @@ function AccountSection({
               ) : null}
               <p>{LESSON_CREDIT_SAFETY_COPY.available}</p>
               <p>{LESSON_CREDIT_SAFETY_COPY.neverExpires}</p>
+              {account.availableCreditMinor > 0 ? (
+                <p>
+                  {/* Moves focus to the refund form further down this page. */}
+                  <a
+                    href={`#refund-${account.currency}`}
+                    className="font-medium text-primary underline underline-offset-4"
+                  >
+                    Request a refund
+                  </a>
+                </p>
+              ) : null}
             </CardContent>
           ) : null}
         </Card>

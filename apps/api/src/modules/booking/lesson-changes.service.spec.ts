@@ -1,4 +1,5 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BookingFunnel } from './booking-funnel';
 import { LessonChangesService } from './lesson-changes.service';
 
 describe('guardian skip preview', () => {
@@ -7,22 +8,37 @@ describe('guardian skip preview', () => {
   function setup() {
     const query = jest.fn();
     const execute = jest.fn();
+    const audit = jest.fn();
+    const captureForUser = jest.fn();
     const tx = {
       $queryRaw: query,
       $executeRaw: execute,
       tutoringLessonChange: {
         findUnique: jest.fn().mockResolvedValue(null),
         findFirst: jest.fn().mockResolvedValue(null),
+        count: jest.fn(),
+        create: jest.fn(),
       },
+      billingAuditEvent: { create: audit },
+      lessonBillingState: { findUnique: jest.fn().mockResolvedValue(null) },
     };
     const service = new LessonChangesService(
       { ...tx, $transaction: jest.fn((run) => run(tx)) } as never,
       {} as never,
-      {} as never,
+      { evaluate: jest.fn().mockResolvedValue(null) } as never,
+      new BookingFunnel({ captureForUser } as never),
     );
     const occurrences = jest.fn();
     service.listOccurrences = occurrences;
-    return { service, query, occurrences, execute, changes: tx.tutoringLessonChange };
+    return {
+      service,
+      query,
+      occurrences,
+      execute,
+      changes: tx.tutoringLessonChange,
+      audit,
+      captureForUser,
+    };
   }
 
   it('rejects a second move before writing to the calendar', async () => {
@@ -101,6 +117,94 @@ describe('guardian skip preview', () => {
       }),
     ).rejects.toThrow('The cancellation terms changed');
     expect(execute).toHaveBeenCalledTimes(1); // Only the advisory lock.
+  });
+
+  it('asks again before a skip uses an allowance the family was not told about (#370)', async () => {
+    const { service, query, occurrences, execute, changes } = setup();
+    service.now = () => new Date('2027-01-09T15:00:00.000Z');
+    query
+      .mockResolvedValueOnce([{ accountId: 'guardian' }])
+      .mockResolvedValueOnce([
+        {
+          kind: 'recurring',
+          status: 'active',
+          timezone: 'UTC',
+          policySnapshot: {
+            cancellationCutoffHours: 24,
+            lateCancellationBillable: true,
+            lateCancelAllowancePerMonth: 1,
+          },
+        },
+      ])
+      .mockResolvedValueOnce([{ id: 'schedule' }]);
+    changes.count.mockResolvedValue(0);
+    occurrences.mockResolvedValueOnce([
+      { occurrenceKey: new Date(key), startAt: new Date(key) },
+    ]);
+    await expect(
+      service.confirmSkip('user', 'org', 'family', 'lesson', {
+        occurrenceKey: key,
+        operationKey: 'skip-test-2',
+        expectedBillable: false,
+        expectedUsesAllowance: false,
+      }),
+    ).rejects.toThrow('The cancellation terms changed');
+    expect(execute).toHaveBeenCalledTimes(1); // Only the advisory lock.
+  });
+
+  it('announces, audits and counts a family skip of a lesson moved past its old time', async () => {
+    const { service, query, occurrences, execute, changes, audit, captureForUser } =
+      setup();
+    const movedTo = new Date('2027-01-14T15:00:00.000Z');
+    // The original time has passed, so the calendar trigger stays quiet.
+    service.now = () => new Date('2027-01-11T15:00:00.000Z');
+    query
+      .mockResolvedValueOnce([{ accountId: 'guardian' }])
+      .mockResolvedValueOnce([
+        {
+          orgId: 'org',
+          enrollmentId: 'lesson',
+          kind: 'recurring',
+          status: 'active',
+          timezone: 'UTC',
+          policySnapshot: { cancellationCutoffHours: 24 },
+        },
+      ])
+      .mockResolvedValueOnce([{ id: 'schedule' }])
+      .mockResolvedValue([]);
+    execute.mockResolvedValue(1);
+    occurrences.mockResolvedValueOnce([
+      {
+        scheduleId: 'schedule',
+        occurrenceKey: new Date(key),
+        startAt: movedTo,
+        endAt: new Date('2027-01-14T16:00:00.000Z'),
+      },
+    ]);
+    changes.create.mockImplementation(async ({ data }) => ({ ...data, id: 'change' }));
+    await service.confirmSkip('user', 'org', 'family', 'lesson', {
+      occurrenceKey: key,
+      operationKey: 'skip-test-3',
+      expectedBillable: false,
+      expectedUsesAllowance: false,
+    });
+    const announced = query.mock.calls.find(([sql]) =>
+      sql.join('').includes('enqueue_event_outbox'),
+    );
+    expect(announced).toEqual(
+      expect.arrayContaining(['session_cancel', movedTo.toISOString()]),
+    );
+    expect(audit).toHaveBeenCalledWith({
+      data: expect.objectContaining({ actorKind: 'guardian', actorId: 'guardian' }),
+    });
+    expect(captureForUser).toHaveBeenCalledWith('user', 'booking lesson cancelled', {
+      orgId: 'org',
+      enrollmentId: 'lesson',
+      by: 'family',
+      cancellation: 'family_on_time',
+      charged: false,
+      usedAllowance: false,
+    });
   });
 
   it.each([

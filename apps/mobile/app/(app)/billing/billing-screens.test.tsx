@@ -252,6 +252,27 @@ it('says when a late move is no longer possible (ADR-020)', async () => {
   ).toBeNull();
 });
 
+it('lets only a guardian who manages billing change lessons (#366)', async () => {
+  mockApi.fetchMyBillingFamilies.mockResolvedValue({
+    ...families,
+    families: [{ ...families.families[0], canManageBilling: false }],
+  });
+  mockApi.fetchFamilyBillingSummary.mockResolvedValue({
+    classrooms: [
+      {
+        enrollmentId: 'enrollment-1',
+        classroomTitle: 'Algebra',
+        currency: 'USD',
+        paymentOption: 'lesson_credit',
+      },
+    ],
+    accounts: [],
+  });
+  renderWithQuery(<BillingScreen />);
+  expect(await screen.findByText(/Algebra/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'View upcoming lessons' })).toBeNull();
+});
+
 it('requires confirmation before moving a lesson in Billing', async () => {
   const occurrenceKey = '2027-01-10T15:00:00.000Z';
   const startAt = '2027-01-11T16:00:00.000Z';
@@ -300,6 +321,7 @@ it.each([true, false])(
     ]);
     mockApi.previewFamilyLessonSkip.mockResolvedValue({
       billable,
+      coveredByAllowance: false,
       estimatedCreditReturnMinor: 4000,
       currency: 'USD',
     });
@@ -328,7 +350,11 @@ it.each([true, false])(
       'org-1',
       'family-1',
       'enrollment-1',
-      expect.objectContaining({ occurrenceKey, expectedBillable: billable }),
+      expect.objectContaining({
+        occurrenceKey,
+        expectedBillable: billable,
+        expectedUsesAllowance: false,
+      }),
     );
   },
 );

@@ -87,7 +87,8 @@ export function noticeEffectiveFrom(input: {
 /**
  * What a classroom rate or margin does to the price of the family already
  * enrolled there (#369). Null when no family is enrolled or their price stays
- * the same: then nobody needs notice and the row applies as dated.
+ * the same: then nobody needs notice and the row applies as dated. A paused
+ * family counts: they come back to the new price.
  */
 export async function readClassroomRateChange(
   db: Db,
@@ -120,7 +121,7 @@ export async function readClassroomRateChange(
       join public.learning_spaces space
         on space.org_id = enrollment.org_id and space.id = enrollment.classroom_id
      where enrollment.org_id = ${orgId}::uuid and enrollment.classroom_id = ${classroomId}::uuid
-       and enrollment.status = 'active'
+       and enrollment.status in ('active', 'paused')
      limit 1
   `;
   if (!enrollment || enrollment.currency !== candidate.currency) return null;

@@ -247,6 +247,7 @@ export function FamilyLessonSkip({
                   occurrenceKey: review.lesson.occurrenceKey,
                   operationKey: review.operationKey,
                   expectedBillable: review.preview.billable,
+                  expectedUsesAllowance: review.preview.coveredByAllowance,
                 });
                 setLessons((current) =>
                   current?.filter(
