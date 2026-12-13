@@ -169,5 +169,9 @@ export interface BookingOptionsVM {
     paymentOption: TutoringPaymentOption;
     /** TASK-033: the trial lesson's price (0 = free), or null when trials are not offered. */
     trialPriceMinor: number | null;
-  }>;
+  }>; /**
+   * The organization's other active subjects: no tutor teaches them yet, so a
+   * family asks for one with a class request from booking instead.
+   */
+  requestableSubjects: Array<{ subjectId: string; name: string }>;
 }

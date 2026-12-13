@@ -17,7 +17,6 @@ const {
   buildAdminMenuSectionsMock,
   enableAssessmentsRunMock,
   enablePaymentProvidersRunMock,
-  enableTutoringBookingRunMock,
   enableMemberPoliciesRunMock,
   getOrgAccessMock,
   shouldRedirectToAuthResumeMock,
@@ -40,7 +39,6 @@ const {
   buildAdminMenuSectionsMock: vi.fn(),
   enableAssessmentsRunMock: vi.fn(),
   enablePaymentProvidersRunMock: vi.fn(),
-  enableTutoringBookingRunMock: vi.fn(),
   enableMemberPoliciesRunMock: vi.fn(),
   getOrgAccessMock: vi.fn(),
   shouldRedirectToAuthResumeMock: vi.fn(),
@@ -113,9 +111,6 @@ vi.mock('@iconicedu/web/flags', () => ({
   enablePaymentProviders: {
     run: (...args: unknown[]) => enablePaymentProvidersRunMock(...args),
   },
-  enableTutoringBooking: {
-    run: (...args: unknown[]) => enableTutoringBookingRunMock(...args),
-  },
   enableMemberPolicies: {
     run: (...args: unknown[]) => enableMemberPoliciesRunMock(...args),
   },
@@ -163,7 +158,6 @@ describe('org layout persona flags', () => {
     buildAdminMenuSectionsMock.mockReset();
     enableAssessmentsRunMock.mockReset();
     enablePaymentProvidersRunMock.mockReset();
-    enableTutoringBookingRunMock.mockReset();
     shouldRedirectToAuthResumeMock.mockReset();
     resolveOrgDashboardPathMock.mockReset();
     redirectMock.mockReset();
@@ -216,7 +210,6 @@ describe('org layout persona flags', () => {
     buildAdminMenuSectionsMock.mockReturnValue([]);
     enableAssessmentsRunMock.mockResolvedValue(false);
     enablePaymentProvidersRunMock.mockResolvedValue(false);
-    enableTutoringBookingRunMock.mockResolvedValue(false);
     enableMemberPoliciesRunMock.mockReset();
     enableMemberPoliciesRunMock.mockResolvedValue(false);
     getOrgAccessMock.mockReset();
@@ -264,8 +257,7 @@ describe('org layout persona flags', () => {
     ).toMatchObject({ basePath: '/iconic-academy', payments: true });
   });
 
-  it('adds booking and Billing for guardians when tutoring booking is on for the organization', async () => {
-    enableTutoringBookingRunMock.mockResolvedValue(true);
+  it('adds booking and Billing for guardians', async () => {
     resolveEffectiveProfileForAccountInOrgMock.mockResolvedValue({
       effectiveProfile: { id: 'profile-1', account_id: 'account-1', org_id: 'org-1' },
       guardianProfile: { id: 'profile-1' },
@@ -286,17 +278,22 @@ describe('org layout persona flags', () => {
       children: null,
       params: Promise.resolve({ orgSlug: 'iconic-academy' }),
     });
-    expect(enableTutoringBookingRunMock).toHaveBeenCalledWith({
-      identify: { orgId: 'org-1' },
-    });
     const shell = (
       element as {
         props?: {
-          children?: { props?: { data?: unknown; bookingEnabledForGuardian?: boolean } };
+          children?: {
+            props?: {
+              data?: unknown;
+              bookingEnabledForGuardian?: boolean;
+              classRequestsInBooking?: boolean;
+            };
+          };
         };
       }
     ).props?.children;
     expect(shell?.props?.bookingEnabledForGuardian).toBe(true);
+    // Class requests now start from booking instead of Explore Classes.
+    expect(shell?.props?.classRequestsInBooking).toBe(true);
     expect(shell?.props?.data).toMatchObject({
       navigation: {
         navMain: [
@@ -308,9 +305,8 @@ describe('org layout persona flags', () => {
     });
   });
 
-  it('shows billing operations to staff when payments and booking are on', async () => {
+  it('shows billing operations to staff when payments are on', async () => {
     enablePaymentProvidersRunMock.mockResolvedValue(true);
-    enableTutoringBookingRunMock.mockResolvedValue(true);
     await Layout({
       children: null,
       params: Promise.resolve({ orgSlug: 'iconic-academy' }),
@@ -364,12 +360,58 @@ describe('org layout persona flags', () => {
     expect(getOrgAccessMock).not.toHaveBeenCalled();
   });
 
-  it('does not ask for the booking flag for someone who is not a guardian', async () => {
-    await Layout({
+  it('moves a student’s class requests to booking', async () => {
+    resolveEffectiveProfileForAccountInOrgMock.mockResolvedValue({
+      effectiveProfile: {
+        id: 'child-1',
+        account_id: 'account-1',
+        org_id: 'org-1',
+        kind: 'child',
+      },
+      guardianProfile: null,
+      familySwitchOptions: [],
+      isViewingAsChild: false,
+      viewingAsProfileId: null,
+    });
+    const element = await Layout({
       children: null,
       params: Promise.resolve({ orgSlug: 'iconic-academy' }),
     });
-    expect(enableTutoringBookingRunMock).not.toHaveBeenCalled();
+    const shell = (
+      element as {
+        props?: {
+          children?: {
+            props?: {
+              bookingEnabledForGuardian?: boolean;
+              classRequestsInBooking?: boolean;
+            };
+          };
+        };
+      }
+    ).props?.children;
+    expect(shell?.props?.bookingEnabledForGuardian).toBe(false);
+    expect(shell?.props?.classRequestsInBooking).toBe(true);
+  });
+
+  it('gives booking and class requests only to families', async () => {
+    const element = await Layout({
+      children: null,
+      params: Promise.resolve({ orgSlug: 'iconic-academy' }),
+    });
+    const shell = (
+      element as {
+        props?: {
+          children?: {
+            props?: {
+              bookingEnabledForGuardian?: boolean;
+              classRequestsInBooking?: boolean;
+            };
+          };
+        };
+      }
+    ).props?.children;
+    expect(shell?.props?.bookingEnabledForGuardian).toBe(false);
+    expect(shell?.props?.classRequestsInBooking).toBe(false);
   });
 
   it('does not emit layout debug logs', async () => {

@@ -23,7 +23,6 @@ import {
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { readEffectiveLessonQuotes } from '@iconicedu/api/modules/billing/tutoring-pricing-reader';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
-import { assertTutoringBookingEnabled } from './booking-access';
 import { readBookingConfiguration } from './booking-configuration';
 import { BOOKING_FUNNEL_EVENTS, BookingFunnel } from './booking-funnel';
 import { requireBillingStaff } from '@iconicedu/api/modules/billing/require-billing-staff';
@@ -67,6 +66,18 @@ export function displayWeekday(startAt: string, timezone: string): WeekdayVM {
   return WEEKDAYS[(new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7]!;
 }
 
+/**
+ * Active catalog subjects a family cannot book yet (no qualified tutor or no
+ * offering), in catalog order: booking offers these as class requests.
+ */
+export function requestableSubjectsOf(
+  catalog: BookingOptionsVM['requestableSubjects'],
+  bookable: Array<{ subjectId: string }>,
+): BookingOptionsVM['requestableSubjects'] {
+  const bookableIds = new Set(bookable.map((subject) => subject.subjectId));
+  return catalog.filter((subject) => !bookableIds.has(subject.subjectId));
+}
+
 @Injectable()
 export class BookingSlotsService {
   constructor(
@@ -94,7 +105,6 @@ export class BookingSlotsService {
     learnerProfileId: string,
     gradeLevel: string,
   ): Promise<BookingOptionsVM> {
-    await assertTutoringBookingEnabled(orgId);
     const grade = parseGradeLevel(gradeLevel);
     if (!grade) throw new BadRequestException('Choose a grade from the list.');
     const learner = await readBookingLearnerContext(this.prisma, {
@@ -128,7 +138,6 @@ export class BookingSlotsService {
   }
 
   async options(authUserId: string, orgId: string): Promise<BookingOptionsVM> {
-    await assertTutoringBookingEnabled(orgId);
     const learners = await this.prisma.$queryRaw<BookingOptionsVM['learners']>`
       select distinct on (profile.id) profile.id as "learnerProfileId",
              coalesce(nullif(profile.display_name, ''), profile.first_name) as "displayName",
@@ -196,6 +205,12 @@ export class BookingSlotsService {
          )
        order by subject.sort_order nulls last, subject.subject
     `;
+    const catalog = await this.prisma.$queryRaw<BookingOptionsVM['requestableSubjects']>`
+      select subject.id as "subjectId", subject.subject as name
+        from public.org_subject_catalog subject
+       where subject.org_id = ${orgId}::uuid and subject.is_active and subject.deleted_at is null
+       order by subject.sort_order nulls last, subject.subject
+    `;
     const settings = await this.prisma.orgBillingSetting.findFirst({
       where: { orgId, effectiveFrom: { lte: new Date() } },
       orderBy: { effectiveFrom: 'desc' },
@@ -207,6 +222,7 @@ export class BookingSlotsService {
         (a.displayName ?? '').localeCompare(b.displayName ?? ''),
       ),
       subjects,
+      requestableSubjects: requestableSubjectsOf(catalog, subjects),
     };
   }
 
@@ -215,7 +231,6 @@ export class BookingSlotsService {
     orgId: string,
     input: { learnerProfileId: string; code: string },
   ): Promise<TutorCodeLookupVM> {
-    await assertTutoringBookingEnabled(orgId);
     const learner = await readBookingLearnerContext(this.prisma, {
       authUserId,
       orgId,
@@ -260,7 +275,6 @@ export class BookingSlotsService {
     orgId: string,
     query: { learnerProfileId: string; subjectId: string },
   ): Promise<BookableTutorsVM> {
-    await assertTutoringBookingEnabled(orgId);
     const learner = await readBookingLearnerContext(this.prisma, {
       authUserId,
       orgId,
@@ -276,7 +290,6 @@ export class BookingSlotsService {
     query: { learnerProfileId: string; subjectId: string },
   ): Promise<BookableTutorsVM> {
     await requireBillingStaff(authUserId, orgId, 'billing.view');
-    await assertTutoringBookingEnabled(orgId);
     const learner = await readStaffBookingLearnerContext(this.prisma, {
       orgId,
       learnerProfileId: query.learnerProfileId,
@@ -336,7 +349,6 @@ export class BookingSlotsService {
   ): Promise<WeeklySlotSearchVM> {
     if (!isValidTimezone(query.displayTimezone))
       throw new BadRequestException('Invalid display timezone');
-    await assertTutoringBookingEnabled(orgId);
     const learner = staffAccountId
       ? {
           ...(await readStaffBookingLearnerContext(this.prisma, {

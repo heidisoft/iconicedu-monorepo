@@ -2,7 +2,6 @@ import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 
-import { enableTutoringBooking } from '@iconicedu/web/flags';
 import { DashboardHeader } from '@iconicedu/ui-web';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
@@ -22,10 +21,6 @@ export default async function FamilyBillingPage({
   const supabase = await createSupabaseServerClient();
   const org = await buildOrgBySlug(supabase, orgSlug);
   if (!org) notFound();
-
-  // The API enforces the same flag and each family's billing permission on every call.
-  const enabled = await enableTutoringBooking.run({ identify: { orgId: org.id } });
-  if (!enabled) notFound();
 
   return (
     <div className="flex flex-1 flex-col">

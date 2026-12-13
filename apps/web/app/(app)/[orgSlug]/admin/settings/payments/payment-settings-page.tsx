@@ -6,11 +6,7 @@ import {
   AdminPageHeading,
   AdminPageShell,
 } from '@iconicedu/web/components/admin/admin-page-layout';
-import {
-  enablePaymentProviders,
-  enableStripeTax,
-  enableTutoringBooking,
-} from '@iconicedu/web/flags';
+import { enablePaymentProviders, enableStripeTax } from '@iconicedu/web/flags';
 import { requireAdminOrgContext } from '@iconicedu/web/lib/admin/require-admin-org-context';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
@@ -42,14 +38,7 @@ export async function PaymentSettingsPage({
   // The API enforces the same flag and billing permission on every call.
   const enabled = await enablePaymentProviders.run({ identify: { orgId: org.id } });
   if (!enabled) notFound();
-  // TASK-027: tutoring billing settings only matter once booking is on.
   const selectedBillingSection = BILLING_SECTIONS.find(({ id }) => id === section);
-  if (
-    selectedBillingSection &&
-    !(await enableTutoringBooking.run({ identify: { orgId: org.id } }))
-  ) {
-    notFound();
-  }
 
   // ADR-009: taking the tax rate from Stripe Tax; the API checks the same flag.
   const stripeTax =

@@ -56,11 +56,6 @@ import {
   splitHomeSessionsByTimeline,
 } from '@/lib/home-metrics';
 import { fetchOrgSessions, queryKeys } from '@/lib/api/queries';
-import { fetchBookingOptions } from '@/lib/api/billing';
-import {
-  ClassRequestSheet,
-  type RequestableStudent,
-} from '@/components/home/class-request-sheet';
 import type { AppColors } from '@/lib/theme';
 import { profileAvatarColors } from '@/lib/profile-avatar-colors';
 
@@ -640,8 +635,7 @@ export default function HomeScreen() {
   React.useEffect(() => {
     setFamilyIntro(null);
   }, [orgId, guardianAccountId, isViewingAsChild, profileData?.kind]);
-  const [classRequestOpen, setClassRequestOpen] = useState(false);
-  const requestableStudents = React.useMemo<RequestableStudent[]>(() => {
+  const requestableStudents = React.useMemo(() => {
     const children = familySwitchOptions
       .filter((option) => option.kind === 'child')
       .map((option) => ({
@@ -662,40 +656,17 @@ export default function HomeScreen() {
 
     return children;
   }, [familySwitchOptions, fullName, profileData?.id, profileData?.kind]);
-  const defaultRequestStudentIds = React.useMemo(() => {
-    if (isViewingAsChild && profileData?.id) return [profileData.id];
-    return requestableStudents[0]?.profileId ? [requestableStudents[0].profileId] : [];
-  }, [isViewingAsChild, profileData?.id, requestableStudents]);
   const canRequestClasses =
     ['guardian', 'child'].includes(profileData?.kind ?? '') &&
     requestableStudents.length > 0;
-  // Guardians book subjects that have tutors; the API refuses when booking is
-  // off, which leaves Explore Classes as a request only.
+  // Classes are booked, or requested, from booking, and only parents book.
   const canBookClasses =
     canRequestClasses && profileData?.kind === 'guardian' && !isViewingAsChild;
-  const bookingOptions = useQuery({
-    queryKey: ['booking-options', orgId],
-    enabled: Boolean(orgId) && canBookClasses,
-    queryFn: () => fetchBookingOptions(orgId!),
-    retry: false,
-  });
-  const bookableSubjects = React.useMemo(
-    () =>
-      canBookClasses
-        ? (bookingOptions.data?.subjects ?? []).map(({ subjectId, name }) => ({
-            subjectId,
-            name,
-          }))
-        : [],
-    [bookingOptions.data, canBookClasses],
-  );
-  const handleBookSubject = useCallback(
-    (subjectId: string) =>
-      router.push({ pathname: '/(app)/billing/book', params: { subject: subjectId } }),
-    [router],
-  );
+  const openRequestFlow = useCallback(() => {
+    router.push('/(app)/billing/book');
+  }, [router]);
   const shouldShowClassRequestCta =
-    canRequestClasses &&
+    canBookClasses &&
     !sessionsLoading &&
     !refreshing &&
     topMetrics.thirdMetricTitle === 'Active Subjects' &&
@@ -837,16 +808,6 @@ export default function HomeScreen() {
       refetchSupportChannel,
       switchFamilyView,
     ],
-  );
-  const handleClassRequestCreated = useCallback(
-    (channelId: string) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.channels(orgId ?? '') });
-      router.push({
-        pathname: '/(app)/channel/[channelId]',
-        params: { channelId },
-      });
-    },
-    [orgId, queryClient, router],
   );
 
   // ── Home tour (enable-mobile-app-tour) ──
@@ -1167,9 +1128,7 @@ export default function HomeScreen() {
                       orgId={orgId}
                       accountId={guardianAccountId}
                       onAddChild={() => setFamilyIntro('child')}
-                      onRequestClass={
-                        canRequestClasses ? () => setFamilyIntro('class') : undefined
-                      }
+                      onRequestClass={canRequestClasses ? openRequestFlow : undefined}
                       onRefer={
                         enableParentReferrals
                           ? () => setReferralExplainerOpen(true)
@@ -1210,9 +1169,7 @@ export default function HomeScreen() {
                       highlight={familyActionsHighlight}
                       referralsEnabled={enableParentReferrals}
                       onAddChild={() => setFamilyIntro('child')}
-                      onRequestClass={
-                        canRequestClasses ? () => setFamilyIntro('class') : undefined
-                      }
+                      onRequestClass={canRequestClasses ? openRequestFlow : undefined}
                       onRefer={
                         enableParentReferrals
                           ? () => setReferralExplainerOpen(true)
@@ -1366,7 +1323,7 @@ export default function HomeScreen() {
               <TouchableOpacity
                 testID="home-explore-classes"
                 style={s.boostButton}
-                onPress={() => setClassRequestOpen(true)}
+                onPress={openRequestFlow}
                 activeOpacity={0.85}
               >
                 <Sparkles size={16} color={colors.actionForeground} />
@@ -1490,7 +1447,6 @@ export default function HomeScreen() {
           onContinue={() => {
             setFamilyIntro(null);
             if (familyIntro === 'child') router.push('/(app)/settings/child');
-            else if (canRequestClasses) setClassRequestOpen(true);
           }}
           onInvite={() => {
             setFamilyIntro(null);
@@ -1498,15 +1454,6 @@ export default function HomeScreen() {
           }}
         />
       )}
-      <ClassRequestSheet
-        visible={classRequestOpen}
-        onClose={() => setClassRequestOpen(false)}
-        students={requestableStudents}
-        defaultStudentIds={defaultRequestStudentIds}
-        onCreated={handleClassRequestCreated}
-        bookableSubjects={bookableSubjects}
-        onBook={handleBookSubject}
-      />
     </SafeAreaView>
   );
 }

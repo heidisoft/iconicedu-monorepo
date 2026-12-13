@@ -21,10 +21,7 @@ import {
 } from '@iconicedu/shared-types';
 import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
-import {
-  assertTutoringBookingEnabled,
-  requireGuardianForFamily,
-} from '@iconicedu/api/modules/booking/booking-access';
+import { requireGuardianForFamily } from '@iconicedu/api/modules/booking/booking-access';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { familyStatementFileName, renderFamilyStatementPdf } from './billing-pdf';
 import { readFamilyStatement } from './family-statement';
@@ -89,7 +86,6 @@ export class FamilyStatementController {
     @Param('familyId', ParseUUIDPipe) familyId: string,
     @Query() query: StatementQuery,
   ) {
-    await assertTutoringBookingEnabled(orgId);
     await requireGuardianForFamily(this.prisma, {
       authUserId: req.user.id,
       orgId,

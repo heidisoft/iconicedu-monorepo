@@ -10,9 +10,6 @@ import {
 } from './booking-checkout.service';
 import type { ClassroomProvisioningService } from './classroom-provisioning.service';
 
-jest.mock('./booking-access', () => ({
-  assertTutoringBookingEnabled: jest.fn().mockResolvedValue(undefined),
-}));
 jest.mock('@iconicedu/api/modules/billing/require-billing-staff', () => ({
   requireBillingStaff: jest.fn().mockResolvedValue('staff-1'),
 }));

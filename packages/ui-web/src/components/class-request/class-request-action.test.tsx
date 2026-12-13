@@ -10,36 +10,30 @@ import {
   type ClassRequestRole,
 } from './class-request-action';
 
-const booking: ClassRequestBooking = {
-  subjects: [{ subjectId: 'subject-math', name: 'Math' }],
-  bookHref: (subjectId) => (subjectId ? `/acme/book?subject=${subjectId}` : '/acme/book'),
-};
+const booking: ClassRequestBooking = { bookPath: '/acme/book' };
 
 function renderAction(role: ClassRequestRole, value: ClassRequestBooking | null) {
   render(
     <ClassRequestBookingProvider value={value}>
       <ClassRequestAction
         orgSlug="acme"
-        fallbackHref="/acme"
+        fallbackHref="/acme/s"
         canRequestClasses
         requestRole={role}
         requestableStudents={[{ profileId: 'kid-1', displayName: 'Ana' }]}
         subjectOptions={['Math', 'Science']}
-        renderTrigger={({ openDialog }) => (
-          <button type="button" onClick={openDialog}>
-            Explore Classes
-          </button>
-        )}
+        renderTrigger={({ canRequestClasses, fallbackHref, openDialog }) =>
+          canRequestClasses ? (
+            <button type="button" onClick={openDialog}>
+              Explore Classes
+            </button>
+          ) : (
+            <a href={fallbackHref}>Explore Classes</a>
+          )
+        }
       />
     </ClassRequestBookingProvider>,
   );
-}
-
-async function openSubjects() {
-  await userEvent.click(screen.getByRole('button', { name: 'Explore Classes' }));
-  // The second picker is the subject one (the first chooses students).
-  await userEvent.click(screen.getAllByRole('combobox')[1]!);
-  return screen.getByRole('listbox');
 }
 
 describe('ClassRequestAction', () => {
@@ -48,32 +42,33 @@ describe('ClassRequestAction', () => {
     Element.prototype.scrollIntoView = vi.fn();
   });
 
-  it('sends guardians to booking for subjects with tutors and requests the rest', async () => {
+  it('sends parents to booking, where classes are booked or requested', () => {
     renderAction('parents', booking);
-    const subjects = await openSubjects();
 
-    const bookLink = screen.getByRole('link', { name: 'Math' });
-    expect(bookLink).toHaveAttribute('href', '/acme/book?subject=subject-math');
-    expect(screen.getByText('Request another subject')).toBeTruthy();
-    // A bookable subject is not offered as a request.
-    expect(within(subjects).queryByText('Math')).toBeNull();
-    expect(within(subjects).getByText('Science')).toBeTruthy();
-    expect(within(subjects).getByText('Other')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Explore Classes' })).toHaveAttribute(
+      'href',
+      '/acme/book',
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('stays a request when nothing can be booked', async () => {
-    renderAction('parents', null);
-    const subjects = await openSubjects();
-
-    expect(screen.queryByText('Book a class now')).toBeNull();
-    expect(within(subjects).getByText('Math')).toBeTruthy();
-  });
-
-  it('keeps learners on the request, since only guardians book and pay', async () => {
+  it('gives other roles their fallback link, without the request dialog', () => {
     renderAction('students', booking);
-    const subjects = await openSubjects();
 
-    expect(screen.queryByRole('link', { name: 'Math' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Explore Classes' })).toHaveAttribute(
+      'href',
+      '/acme/s',
+    );
+  });
+
+  it('keeps the request dialog when the organization has no booking', async () => {
+    renderAction('parents', null);
+    await userEvent.click(screen.getByRole('button', { name: 'Explore Classes' }));
+    // The second picker is the subject one (the first chooses students).
+    await userEvent.click(screen.getAllByRole('combobox')[1]!);
+    const subjects = screen.getByRole('listbox');
+
     expect(within(subjects).getByText('Math')).toBeTruthy();
+    expect(within(subjects).getByText('Other')).toBeTruthy();
   });
 });

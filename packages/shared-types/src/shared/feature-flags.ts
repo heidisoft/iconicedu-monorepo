@@ -1,6 +1,5 @@
 export const platformFeatureFlagKeys = {
   enableParentReferrals: 'enable-parent-referrals',
-  enableTutoringBooking: 'enable-tutoring-booking',
   enableMemberPolicies: 'enable-member-policies',
   enablePaymentProviders: 'enable-payment-providers',
   enableStripeTax: 'enable-stripe-tax',

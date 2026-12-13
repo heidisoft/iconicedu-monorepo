@@ -14,10 +14,7 @@ import type {
 import { RefundUpdateObservers } from '@iconicedu/api/modules/payments/paid-checkout-observers';
 import type { ProviderRefundUpdate } from '@iconicedu/api/modules/payments/stripe/stripe-connect.gateway';
 import { StripePaymentProvider } from '@iconicedu/api/modules/payments/stripe/stripe-payment-provider';
-import {
-  assertTutoringBookingEnabled,
-  requireGuardianForFamily,
-} from '@iconicedu/api/modules/booking/booking-access';
+import { requireGuardianForFamily } from '@iconicedu/api/modules/booking/booking-access';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { enqueueBillingNotice } from './billing-notice-event';
 import {
@@ -95,7 +92,6 @@ export class CreditRefundsService implements OnModuleInit {
     familyId: string,
     input: { currency: string; amountMinor: number; reason?: string },
   ) {
-    await assertTutoringBookingEnabled(orgId);
     const guardianId = await requireGuardianForFamily(this.prisma, {
       authUserId,
       orgId,

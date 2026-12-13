@@ -2,6 +2,7 @@ import type {
   BookableTutorsVM,
   BookingHoldVM,
   BookingOptionsVM,
+  ClassRequestPayload,
   FirstCreditPurchaseOption,
   TutorCodeLookupVM,
   WeekdayVM,
@@ -20,6 +21,15 @@ const base = (orgId: string) => `/booking/${encodeURIComponent(orgId)}`;
 export function bookingApi(api: ApiClient, orgId: string) {
   return {
     options: () => api.get<BookingOptionsVM>(`${base(orgId)}/options`),
+    /**
+     * Asks the team for a class nobody can book yet (apps/api
+     * `onboarding/class-request`); returns the request conversation.
+     */
+    requestClass: (input: ClassRequestPayload) =>
+      api.post<{ success: boolean; channelId: string }>(
+        '/onboarding/class-request',
+        input,
+      ),
     /** REQ-001: sets a learner's missing grade; returns the refreshed options. */
     setLearnerGrade: (learnerProfileId: string, gradeLevel: string) =>
       api.put<BookingOptionsVM>(

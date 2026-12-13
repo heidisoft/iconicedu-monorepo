@@ -171,6 +171,7 @@ export function SidebarShell({
   data,
   initialOnboardingStatus,
   bookingEnabledForGuardian = false,
+  classRequestsInBooking = false,
   isPersonaSwitchEnabled,
   isPersonaAddEnabled,
   adminSections,
@@ -182,6 +183,8 @@ export function SidebarShell({
   data: SidebarLeftDataVM;
   initialOnboardingStatus?: UserOnboardingStatusVM | null;
   bookingEnabledForGuardian?: boolean;
+  /** Booking is on for the org, so classes are requested from booking, not Explore Classes. */
+  classRequestsInBooking?: boolean;
   isPersonaSwitchEnabled?: boolean;
   isPersonaAddEnabled?: boolean;
   adminSections?: AdminMenuSectionVM[] | null;
@@ -2672,8 +2675,7 @@ export function SidebarShell({
 
   return (
     <ClassRequestBookingBoundary
-      enabled={bookingEnabledForGuardian}
-      orgId={sidebarData.user.profile.ids.orgId}
+      enabled={classRequestsInBooking}
       bookPath={`${dashboardBasePath.replace(/\/$/, '')}/book`}
     >
       {/* Wraps the sidebar too: the settings dialog's Rates tab shows estimates. */}

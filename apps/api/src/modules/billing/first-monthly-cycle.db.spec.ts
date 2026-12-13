@@ -45,10 +45,6 @@ import { LessonChargesService } from './lesson-charges.service';
 jest.mock('@iconicedu/api/modules/billing/require-billing-staff', () => ({
   requireBillingStaff: jest.fn(),
 }));
-jest.mock('@iconicedu/api/modules/booking/booking-access', () => ({
-  ...jest.requireActual('@iconicedu/api/modules/booking/booking-access'),
-  assertTutoringBookingEnabled: jest.fn().mockResolvedValue(undefined),
-}));
 const { requireBillingStaff } = jest.requireMock(
   '@iconicedu/api/modules/billing/require-billing-staff',
 ) as { requireBillingStaff: jest.Mock };

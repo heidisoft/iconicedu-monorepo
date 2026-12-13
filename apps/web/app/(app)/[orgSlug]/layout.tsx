@@ -27,7 +27,6 @@ import {
 import {
   enableAssessments,
   enablePaymentProviders,
-  enableTutoringBooking,
   enableMemberPolicies,
 } from '@iconicedu/web/flags';
 
@@ -108,23 +107,18 @@ export default async function Layout({
   const paymentsEnabled = await enablePaymentProviders.run({
     identify: { orgId: account.org_id },
   });
-  // Asked at most once, and only for someone it applies to.
-  let tutoringBooking: Promise<boolean> | undefined;
-  const tutoringBookingEnabled = () =>
-    (tutoringBooking ??= enableTutoringBooking.run({
-      identify: { orgId: account.org_id },
-    }));
   // Guardians see booking and Billing; the API checks billing permission per family.
   const billingEnabled =
     Boolean(familyViewResolution.guardianProfile) &&
-    !familyViewResolution.isViewingAsChild &&
-    (await tutoringBookingEnabled());
-  // Staff billing operations and tutoring billing settings need payments and booking.
-  const billingOperationsEnabled = paymentsEnabled && (await tutoringBookingEnabled());
-  // Tutors manage availability, away times and rates once booking is on (TASK-029/037/038).
-  const teachingEnabled =
-    familyViewResolution.effectiveProfile.kind === 'educator' &&
-    (await tutoringBookingEnabled());
+    !familyViewResolution.isViewingAsChild;
+  // Staff billing operations and tutoring billing settings need payment providers.
+  const billingOperationsEnabled = paymentsEnabled;
+  // Tutors manage availability, away times and rates (TASK-029/037/038).
+  const teachingEnabled = familyViewResolution.effectiveProfile.kind === 'educator';
+  // Only parents and students request classes, and they do it from booking.
+  const classRequestsInBooking =
+    Boolean(familyViewResolution.guardianProfile) ||
+    familyViewResolution.effectiveProfile.kind === 'child';
   // "≈" estimates in a preferred currency sit beside billing and teaching amounts, so they follow those flags.
   const currencyEstimatesEnabled = billingEnabled || teachingEnabled;
   const extraNav = [
@@ -171,6 +165,7 @@ export default async function Layout({
         data={navData}
         initialOnboardingStatus={onboardingStatus}
         bookingEnabledForGuardian={billingEnabled}
+        classRequestsInBooking={classRequestsInBooking}
         isPersonaSwitchEnabled
         isPersonaAddEnabled
         adminSections={buildAdminMenuSections(`/${orgSlug}`, {

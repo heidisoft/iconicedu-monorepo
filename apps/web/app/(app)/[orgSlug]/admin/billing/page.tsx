@@ -5,7 +5,7 @@ import {
   AdminPageHeading,
   AdminPageShell,
 } from '@iconicedu/web/components/admin/admin-page-layout';
-import { enablePaymentProviders, enableTutoringBooking } from '@iconicedu/web/flags';
+import { enablePaymentProviders } from '@iconicedu/web/flags';
 import { requireAdminOrgContext } from '@iconicedu/web/lib/admin/require-admin-org-context';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
@@ -39,9 +39,7 @@ export default async function AdminBillingOperationsPage({
   if (!adminContext.ok) notFound();
 
   // The API checks billing permission on every call; this only hides the page.
-  const enabled =
-    (await enablePaymentProviders.run({ identify: { orgId: org.id } })) &&
-    (await enableTutoringBooking.run({ identify: { orgId: org.id } }));
+  const enabled = await enablePaymentProviders.run({ identify: { orgId: org.id } });
   if (!enabled) notFound();
 
   const { section } = await searchParams;

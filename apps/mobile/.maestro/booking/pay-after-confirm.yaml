@@ -7,7 +7,7 @@ tags:
 # with --confirm.
 - runFlow: sign-in-guardian.yaml
 - runFlow: open-explore-classes.yaml
-- tapOn: Book English Language Arts
+- tapOn: English Language Arts
 - extendedWaitUntil:
     visible: Book a class
     timeout: 30000

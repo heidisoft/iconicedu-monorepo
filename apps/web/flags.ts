@@ -423,23 +423,6 @@ export const enableStripeTax = flag<boolean, { orgId?: string | null }>({
   },
 });
 
-export const enableTutoringBooking = flag<boolean, { orgId?: string | null }>({
-  key: platformFeatureFlagKeys.enableTutoringBooking,
-  description:
-    'Families book tutoring, pay for lessons and manage billing (top-ups, bills, saved card and autopay).',
-  options: [
-    { label: 'Off', value: false },
-    { label: 'On', value: true },
-  ],
-  defaultValue: false,
-  async decide({ entities }) {
-    return evaluateOrgBooleanFlag({
-      flagKey: platformFeatureFlagKeys.enableTutoringBooking,
-      orgId: entities?.orgId,
-    });
-  },
-});
-
 export const enableMemberPolicies = flag<boolean, { orgId?: string | null }>({
   key: platformFeatureFlagKeys.enableMemberPolicies,
   description:
@@ -461,7 +444,6 @@ export const webFlags = {
   enablePaymentProviders,
   enableMemberPolicies,
   enableStripeTax,
-  enableTutoringBooking,
   enableClassroomWhiteboard,
   enableClassroomMeetingSettings,
   enableAiRefine,

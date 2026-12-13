@@ -16,7 +16,6 @@ import {
   AdminBackLink,
   AdminPageShell,
 } from '@iconicedu/web/components/admin/admin-page-layout';
-import { enableTutoringBooking } from '@iconicedu/web/flags';
 import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 import {
   USER_VIEWS,
@@ -87,12 +86,9 @@ export default async function EditUserPage({
   const profileId = profile?.ids.id ?? null;
   const orgId = account.ids.orgId;
   const kind = profile?.kind ?? null;
-  // Staff with billing view see a tutor's rates once tutoring booking is on; the API
-  // checks the permission each change needs.
-  const tutorRatesEnabled =
-    kind === 'educator' &&
-    actions.billing.view &&
-    (await enableTutoringBooking.run({ identify: { orgId } }));
+  // Staff with billing view see a tutor's rates; the API checks the permission each
+  // change needs.
+  const tutorRatesEnabled = kind === 'educator' && actions.billing.view;
 
   const { data: rawAccount } = await supabase
     .from('accounts')

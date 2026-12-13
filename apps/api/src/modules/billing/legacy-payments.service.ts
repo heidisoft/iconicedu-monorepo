@@ -19,10 +19,7 @@ import type {
   LessonCreditSourceKind,
   RecordLegacyPaymentPayload,
 } from '@iconicedu/shared-types';
-import {
-  assertTutoringBookingEnabled,
-  requireGuardianForFamily,
-} from '@iconicedu/api/modules/booking/booking-access';
+import { requireGuardianForFamily } from '@iconicedu/api/modules/booking/booking-access';
 import type { LegacyStripePayment } from '@iconicedu/api/modules/payments/stripe/stripe-connect.gateway';
 import { StripePaymentProvider } from '@iconicedu/api/modules/payments/stripe/stripe-payment-provider';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
@@ -309,7 +306,6 @@ export class LegacyPaymentsService {
     familyId: string,
     currency?: string,
   ) {
-    await assertTutoringBookingEnabled(orgId);
     await requireGuardianForFamily(this.prisma, { authUserId, orgId, familyId });
     return this.creditHistory(orgId, familyId, currency);
   }

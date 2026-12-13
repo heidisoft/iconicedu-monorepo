@@ -26,7 +26,6 @@ import type {
   VoidTutorPayoutPayload,
 } from '@iconicedu/shared-types';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
-import { assertTutoringBookingEnabled } from '@iconicedu/api/modules/booking/booking-access';
 import { postLedgerOperation } from './credit-ledger.repository';
 import { listScheduledOccurrences, type OccurrenceLister } from './lesson-charge.reader';
 import { requireBillingStaff } from './require-billing-staff';
@@ -170,7 +169,6 @@ export class TutorEarningsService {
     month?: string,
     now = new Date(),
   ): Promise<TutorEarningsVM> {
-    await assertTutoringBookingEnabled(orgId);
     const tutorProfileId = await this.requireTutor(authUserId, orgId);
     const { today: localToday } = await this.today(orgId, now);
     const current = localToday.slice(0, 7);

@@ -63,7 +63,7 @@ async function openBooking(page: Page, query = '') {
 /** Steps 1–3: the student, then the subject, then the times that search opens. */
 async function findWeeklyTimes(page: Page, subject: string) {
   await page.getByRole('radio', { name: LEARNER, exact: true }).click();
-  const subjects = page.getByRole('group', { name: 'Subject' });
+  const subjects = page.getByRole('group', { name: 'Subject', exact: true });
   await subjects.getByRole('button', { name: subject, exact: true }).click();
   // An empty first week opens the next week with times on its own.
   const choose = page.getByRole('button', { name: /^Choose / });
@@ -78,40 +78,41 @@ test.describe('tutoring booking on the local seed', () => {
     'Run with `pnpm --filter web test:e2e:booking` against the local seed',
   );
 
-  test('Explore Classes books tutor subjects and keeps requests for the rest', async ({
+  test('Explore Classes opens booking, which books tutor subjects and requests the rest', async ({
     guardian: page,
   }) => {
     await page.goto(`/${ORG_SLUG}`);
-    await page.getByRole('button', { name: 'Explore Classes' }).first().click();
-    const dialog = page.getByRole('dialog', { name: 'Explore Classes' });
-    const bookNow = dialog.getByRole('region', { name: 'Book a class now' });
+    // With booking on, Explore Classes leads to booking instead of a request dialog.
+    await page
+      .getByRole('link', { name: /Explore (More )?Classes/ })
+      .first()
+      .click();
+    await page.waitForURL(`**/${ORG_SLUG}/book`);
+    await expect(page.getByRole('dialog', { name: 'Explore Classes' })).toHaveCount(0);
+
+    await page.getByRole('radio', { name: LEARNER, exact: true }).click();
+    const bookable = page.getByRole('group', { name: 'Subject', exact: true });
     for (const subject of TUTOR_SUBJECTS)
       await expect(
-        bookNow.getByRole('link', { name: subject, exact: true }),
+        bookable.getByRole('button', { name: subject, exact: true }),
       ).toBeVisible();
-    await expect(dialog.getByText('Request another subject')).toBeVisible();
-
-    // The request form only offers subjects without a bookable tutor.
-    await dialog.getByRole('combobox').nth(1).click();
-    const options = page.getByRole('listbox');
-    await expect(options.getByText('Social Studies', { exact: true })).toBeVisible();
+    // Subjects without a tutor are offered as requests, never as bookings.
+    const requestable = page.getByRole('group', { name: 'Need another subject?' });
+    await expect(
+      requestable.getByRole('button', { name: 'Social Studies', exact: true }),
+    ).toBeVisible();
     for (const subject of TUTOR_SUBJECTS)
-      await expect(options.getByText(subject, { exact: true })).toHaveCount(0);
-    await page.keyboard.press('Escape');
+      await expect(
+        requestable.getByRole('button', { name: subject, exact: true }),
+      ).toHaveCount(0);
 
-    const math = bookNow.getByRole('link', { name: 'Math', exact: true });
-    const href = await math.getAttribute('href');
-    expect(href).toMatch(new RegExp(`^/${ORG_SLUG}/book\\?subject=`));
-    await math.click();
-    await page.waitForURL(`**/${ORG_SLUG}/book?subject=*`);
-    // The subject from the link is already chosen; only the student is left.
-    await expect(page.locator('#booking-step-subject')).toContainText('Math', {
-      timeout: 60_000,
-    });
-    await page.getByRole('radio', { name: LEARNER, exact: true }).click();
-    await expect(page.getByRole('button', { name: /^Choose / }).first()).toBeVisible({
-      timeout: 60_000,
-    });
+    await requestable
+      .getByRole('button', { name: 'Social Studies', exact: true })
+      .click();
+    await expect(page.getByRole('form', { name: 'Class request' })).toBeVisible();
+    // Leave without sending, so the seed gets no request conversation.
+    await page.getByRole('button', { name: 'Choose another subject' }).click();
+    await expect(page.getByRole('group', { name: 'Subject', exact: true })).toBeVisible();
   });
 
   test('ignores a subject link for a subject nobody teaches', async ({
@@ -119,7 +120,7 @@ test.describe('tutoring booking on the local seed', () => {
   }) => {
     await openBooking(page, '?subject=00000000-0000-0000-0000-000000000000');
     await page.getByRole('radio', { name: LEARNER, exact: true }).click();
-    const subjects = page.getByRole('group', { name: 'Subject' });
+    const subjects = page.getByRole('group', { name: 'Subject', exact: true });
     await expect(subjects).toBeVisible();
     for (const button of await subjects.getByRole('button').all())
       await expect(button).toHaveAttribute('aria-pressed', 'false');

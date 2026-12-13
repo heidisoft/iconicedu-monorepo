@@ -24,10 +24,7 @@ import type {
   SavedCardVM,
 } from '@iconicedu/shared-types';
 import { autoReloadConsentText } from '@iconicedu/shared-types';
-import {
-  assertTutoringBookingEnabled,
-  requireGuardianForFamily,
-} from '@iconicedu/api/modules/booking/booking-access';
+import { requireGuardianForFamily } from '@iconicedu/api/modules/booking/booking-access';
 import { FamilyPaymentObservers } from '@iconicedu/api/modules/payments/paid-checkout-observers';
 import { applicationFeeFor } from '@iconicedu/api/modules/payments/payment-provider';
 import { PaymentProvidersService } from '@iconicedu/api/modules/payments/payment-providers.service';
@@ -211,7 +208,6 @@ export class FamilyBillingService implements OnModuleInit {
   // ---------------------------------------------------------------- family
 
   async summary(authUserId: string, orgId: string, familyId: string) {
-    await assertTutoringBookingEnabled(orgId);
     await requireGuardianForFamily(this.prisma, { authUserId, orgId, familyId });
     return this.summaryOf(orgId, familyId);
   }
@@ -222,7 +218,6 @@ export class FamilyBillingService implements OnModuleInit {
     familyId: string,
     documentId: string,
   ) {
-    await assertTutoringBookingEnabled(orgId);
     await requireGuardianForFamily(this.prisma, { authUserId, orgId, familyId });
     return readDocumentDetail(this.prisma, orgId, documentId, familyId);
   }
@@ -233,7 +228,6 @@ export class FamilyBillingService implements OnModuleInit {
     familyId: string,
     input: { currency: string; selection: FamilyPaymentSelection },
   ): Promise<FamilyPaymentQuoteVM> {
-    await assertTutoringBookingEnabled(orgId);
     await requireGuardianForFamily(this.prisma, { authUserId, orgId, familyId });
     const account = await this.account(orgId, familyId, input.currency);
     return this.quoteFor(this.prisma, account, input.selection);
@@ -251,7 +245,6 @@ export class FamilyBillingService implements OnModuleInit {
       returnPath: string;
     },
   ): Promise<{ url: string }> {
-    await assertTutoringBookingEnabled(orgId);
     const guardianId = await requireGuardianForFamily(this.prisma, {
       authUserId,
       orgId,
@@ -340,7 +333,6 @@ export class FamilyBillingService implements OnModuleInit {
     familyId: string,
     input: { currency: string; amountMinor: number; returnPath: string },
   ): Promise<{ url: string }> {
-    await assertTutoringBookingEnabled(orgId);
     const guardianId = await requireGuardianForFamily(this.prisma, {
       authUserId,
       orgId,
@@ -471,7 +463,6 @@ export class FamilyBillingService implements OnModuleInit {
     familyId: string,
     input: { currency: string; returnPath: string },
   ) {
-    await assertTutoringBookingEnabled(orgId);
     await requireGuardianForFamily(this.prisma, { authUserId, orgId, familyId });
     const stripeAccountId = await this.payments.requireStripeCheckoutAccount(orgId);
     const gateway = this.stripe.gateway;
@@ -526,7 +517,6 @@ export class FamilyBillingService implements OnModuleInit {
     familyId: string,
     input: { currency: string; enabled: boolean; consentText?: string },
   ) {
-    await assertTutoringBookingEnabled(orgId);
     const guardianId = await requireGuardianForFamily(this.prisma, {
       authUserId,
       orgId,
@@ -592,7 +582,6 @@ export class FamilyBillingService implements OnModuleInit {
       consentText?: string;
     },
   ) {
-    await assertTutoringBookingEnabled(orgId);
     const guardianId = await requireGuardianForFamily(this.prisma, {
       authUserId,
       orgId,
@@ -699,7 +688,6 @@ export class FamilyBillingService implements OnModuleInit {
     familyId: string,
     methodId: string,
   ) {
-    await assertTutoringBookingEnabled(orgId);
     const guardianId = await requireGuardianForFamily(this.prisma, {
       authUserId,
       orgId,
@@ -775,7 +763,6 @@ export class FamilyBillingService implements OnModuleInit {
    * another guardian manages it instead of seeing amounts.
    */
   async myFamilies(authUserId: string, orgId: string): Promise<MyBillingFamiliesVM> {
-    await assertTutoringBookingEnabled(orgId);
     const rows = await this.prisma.$queryRaw<
       Array<{ familyId: string; displayName: string | null; canManageBilling: boolean }>
     >`

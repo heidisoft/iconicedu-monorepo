@@ -37,7 +37,7 @@ import {
   PAST_DUE_APPROVAL_CODE,
 } from '@iconicedu/shared-types';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
-import { assertTutoringBookingEnabled, requireGuardianForFamily } from './booking-access';
+import { requireGuardianForFamily } from './booking-access';
 import {
   policySnapshotOf,
   readBookingConfiguration,
@@ -271,7 +271,6 @@ export class BookingHoldsService {
     input: CreateHoldInput,
     staffAccountId?: string,
   ): Promise<BookingHoldVM> {
-    await assertTutoringBookingEnabled(orgId);
     // TASK-033: staff book on a family's behalf; the hold is theirs and lasts
     // the staff hold time so the family can pay from the request link.
     const learner = staffAccountId
@@ -638,7 +637,6 @@ export class BookingHoldsService {
    * audited and notifies every guardian who manages the family's billing.
    */
   async sendPaymentRequest(authUserId: string, orgId: string, holdId: string) {
-    await assertTutoringBookingEnabled(orgId);
     const staffAccountId = await requireBillingStaff(
       authUserId,
       orgId,
@@ -769,7 +767,6 @@ export class BookingHoldsService {
     holdId: string,
     staff?: { staffAccountId: string; payingGuardianAccountId: string },
   ): Promise<BookingHoldVM> {
-    await assertTutoringBookingEnabled(orgId);
     let confirmed:
       | { hold: HoldRow; enrollmentId: string }
       | { blocked: 'notice_too_short' | 'trial_used' };
@@ -961,7 +958,6 @@ export class BookingHoldsService {
   }
 
   async get(authUserId: string, orgId: string, holdId: string): Promise<BookingHoldVM> {
-    await assertTutoringBookingEnabled(orgId);
     const hold = await this.findAuthorized(authUserId, orgId, holdId);
     return this.withClassroom(hold);
   }
@@ -971,7 +967,6 @@ export class BookingHoldsService {
     orgId: string,
     holdId: string,
   ): Promise<BookingHoldVM> {
-    await assertTutoringBookingEnabled(orgId);
     const hold = await this.findAuthorized(authUserId, orgId, holdId);
     if (hold.status !== 'held') return this.withClassroom(hold);
     const released = await this.prisma.bookingHold.updateMany({
@@ -996,7 +991,6 @@ export class BookingHoldsService {
     holdId: string,
     input: { note: string },
   ): Promise<{ holdId: string; confirmed: boolean; hold: BookingHoldVM | null }> {
-    await assertTutoringBookingEnabled(orgId);
     const staffAccountId = await requireBillingStaff(
       authUserId,
       orgId,
@@ -1091,7 +1085,6 @@ export class BookingHoldsService {
     holdId: string,
     input: { note: string },
   ): Promise<{ holdId: string; declined: true }> {
-    await assertTutoringBookingEnabled(orgId);
     const staffAccountId = await requireBillingStaff(
       authUserId,
       orgId,
@@ -1223,7 +1216,6 @@ export class BookingHoldsService {
     input: { termsVersion: string },
     staff?: StaffConsent,
   ): Promise<BookingHoldVM> {
-    await assertTutoringBookingEnabled(orgId);
     const termsVersion = input.termsVersion.trim();
     if (!termsVersion) throw new BadRequestException('Terms version required');
 

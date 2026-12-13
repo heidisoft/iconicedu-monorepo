@@ -16,7 +16,6 @@ import { StripePaymentProvider } from '@iconicedu/api/modules/payments/stripe/st
 import { webOrigin, webReturnUrl } from '@iconicedu/api/modules/payments/web-return-url';
 import { requireBillingStaff } from '@iconicedu/api/modules/billing/require-billing-staff';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
-import { assertTutoringBookingEnabled } from './booking-access';
 import {
   attachBookingCheckoutSession,
   prepareBookingCheckout,
@@ -133,7 +132,6 @@ export class BookingCheckoutService implements OnModuleInit {
     holdId: string,
     input: { quoteVersion: string; returnPath: string },
   ) {
-    await assertTutoringBookingEnabled(orgId);
     const stripeAccountId = await this.payments.requireStripeCheckoutAccount(orgId);
     const gateway = this.stripe.gateway;
     const origin = webOrigin();
