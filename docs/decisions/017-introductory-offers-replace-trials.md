@@ -1,7 +1,7 @@
 # ADR-017 — Introductory offers replace trial lessons
 
 **Date:** 2026-12-13
-**Status:** Proposed
+**Status:** Accepted
 
 ---
 

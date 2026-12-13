@@ -1,7 +1,7 @@
 # ADR-018 — Families get notice before the price of their class goes up
 
 **Date:** 2026-12-13
-**Status:** Proposed
+**Status:** Accepted
 
 ---
 

@@ -1,7 +1,7 @@
 # ADR-019 — Families get a late-cancel allowance, and the tutor is still paid a share
 
 **Date:** 2026-12-13
-**Status:** Proposed
+**Status:** Accepted
 
 ---
 

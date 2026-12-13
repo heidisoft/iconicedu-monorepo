@@ -41,10 +41,10 @@ ADRs are written when a decision is made and are **never deleted** — if a deci
 | [014](014-granular-billing-permissions.md)                    | Granular billing permissions, granted by owners through roles                                    | Proposed |
 | [015](015-messaging-access-follows-roles.md)                  | Messaging access follows roles, checked in the database too                                      | Proposed |
 | [016](016-review-support-and-hosting-follow-roles.md)         | Reviewing private messages, answering support and hosting follow roles                           | Proposed |
-| [017](017-introductory-offers-replace-trials.md)              | Introductory offers replace trial lessons, with a "not a fit" guarantee                          | Proposed |
-| [018](018-notice-before-class-price-increases.md)             | Families get notice before the price of their class goes up                                      | Proposed |
-| [019](019-late-cancel-allowance-with-tutor-share.md)          | Families get a late-cancel allowance, and the tutor is still paid a share                        | Proposed |
-| [020](020-tutor-set-cancellation-terms.md)                    | Tutors set their cancellation terms, and the academy approves them                               | Proposed |
+| [017](017-introductory-offers-replace-trials.md)              | Introductory offers replace trial lessons, with a "not a fit" guarantee                          | Accepted |
+| [018](018-notice-before-class-price-increases.md)             | Families get notice before the price of their class goes up                                      | Accepted |
+| [019](019-late-cancel-allowance-with-tutor-share.md)          | Families get a late-cancel allowance, and the tutor is still paid a share                        | Accepted |
+| [020](020-tutor-set-cancellation-terms.md)                    | Tutors set their cancellation terms, and the academy approves them                               | Accepted |
 
 ## Creating a new ADR
 
