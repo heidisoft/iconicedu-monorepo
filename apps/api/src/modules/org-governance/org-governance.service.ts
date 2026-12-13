@@ -3,13 +3,11 @@ import {
   ForbiddenException,
   Injectable,
   InternalServerErrorException,
-  NotFoundException,
 } from '@nestjs/common';
 import {
   ORG_PERMISSION_DETAILS,
   ORG_ROLE_DETAILS,
   normalizeOrgMemberPolicies,
-  platformFeatureFlagKeys,
   type OrgAuditEventVM,
   type OrgAuditEventsResponse,
   type OrgMemberPolicies,
@@ -19,7 +17,6 @@ import {
   type RoleKey,
 } from '@iconicedu/shared-types';
 import { loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
 import { recordOrgAuditEvent } from '@iconicedu/api/lib/org/audit-log';
 import { loadOrgMemberPolicies } from '@iconicedu/api/lib/org/member-policies';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
@@ -120,24 +117,10 @@ export function parseAuditCursor(value: string): { createdAt: string; id: string
   return { createdAt: new Date(createdAt).toISOString(), id: id.toLowerCase() };
 }
 
-/**
- * Member rules and the audit log are opened per organization. Rules already
- * stored keep applying when the flag is off; they just can't be seen or changed.
- */
-async function assertMemberPoliciesEnabled(orgId: string) {
-  const enabled = await evaluateApiBooleanFlag({
-    flagKey: platformFeatureFlagKeys.enableMemberPolicies,
-    distinctId: `org:${orgId}`,
-    personProperties: { org_id: orgId },
-  });
-  if (!enabled) throw new NotFoundException('Member rules are not available yet.');
-}
-
 @Injectable()
 export class OrgGovernanceService {
   /** The member rules, for anyone who may change at least one section of them. */
   async getPolicies(authUserId: string, orgId: string): Promise<OrgMemberPoliciesVM> {
-    await assertMemberPoliciesEnabled(orgId);
     const access = await loadOrgAccess(authUserId, orgId);
     const canEdit = {
       signup: access.permissions.includes(MEMBER_POLICY_SECTION_PERMISSIONS.signup),
@@ -162,7 +145,6 @@ export class OrgGovernanceService {
     section: OrgMemberPolicySection,
     value: unknown,
   ): Promise<OrgMemberPoliciesVM> {
-    await assertMemberPoliciesEnabled(orgId);
     const permission = MEMBER_POLICY_SECTION_PERMISSIONS[section];
     if (
       !Object.prototype.hasOwnProperty.call(MEMBER_POLICY_SECTION_PERMISSIONS, section) ||
@@ -224,7 +206,6 @@ export class OrgGovernanceService {
     orgId: string,
     before?: string | null,
   ): Promise<OrgAuditEventsResponse> {
-    await assertMemberPoliciesEnabled(orgId);
     const access = await loadOrgAccess(authUserId, orgId);
     if (!access.permissions.includes('audit.view')) {
       throw new ForbiddenException(

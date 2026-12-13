@@ -16,8 +16,6 @@ const {
   mapOrgSubjectRowsToOptionsMock,
   buildAdminMenuSectionsMock,
   enableAssessmentsRunMock,
-  enablePaymentProvidersRunMock,
-  enableMemberPoliciesRunMock,
   getOrgAccessMock,
   shouldRedirectToAuthResumeMock,
   resolveOrgDashboardPathMock,
@@ -38,8 +36,6 @@ const {
   mapOrgSubjectRowsToOptionsMock: vi.fn(),
   buildAdminMenuSectionsMock: vi.fn(),
   enableAssessmentsRunMock: vi.fn(),
-  enablePaymentProvidersRunMock: vi.fn(),
-  enableMemberPoliciesRunMock: vi.fn(),
   getOrgAccessMock: vi.fn(),
   shouldRedirectToAuthResumeMock: vi.fn(),
   resolveOrgDashboardPathMock: vi.fn(),
@@ -108,12 +104,6 @@ vi.mock('@iconicedu/web/flags', () => ({
   enableAssessments: {
     run: (...args: unknown[]) => enableAssessmentsRunMock(...args),
   },
-  enablePaymentProviders: {
-    run: (...args: unknown[]) => enablePaymentProvidersRunMock(...args),
-  },
-  enableMemberPolicies: {
-    run: (...args: unknown[]) => enableMemberPoliciesRunMock(...args),
-  },
 }));
 
 vi.mock('@iconicedu/web/lib/admin/org-access.server', () => ({
@@ -157,7 +147,6 @@ describe('org layout persona flags', () => {
     mapOrgSubjectRowsToOptionsMock.mockReset();
     buildAdminMenuSectionsMock.mockReset();
     enableAssessmentsRunMock.mockReset();
-    enablePaymentProvidersRunMock.mockReset();
     shouldRedirectToAuthResumeMock.mockReset();
     resolveOrgDashboardPathMock.mockReset();
     redirectMock.mockReset();
@@ -209,9 +198,6 @@ describe('org layout persona flags', () => {
     mapOrgSubjectRowsToOptionsMock.mockReturnValue([]);
     buildAdminMenuSectionsMock.mockReturnValue([]);
     enableAssessmentsRunMock.mockResolvedValue(false);
-    enablePaymentProvidersRunMock.mockResolvedValue(false);
-    enableMemberPoliciesRunMock.mockReset();
-    enableMemberPoliciesRunMock.mockResolvedValue(false);
     getOrgAccessMock.mockReset();
     getOrgAccessMock.mockResolvedValue({ permissions: ['settings.signup'] });
     resolveOrgDashboardPathMock.mockResolvedValue('/iconic-academy');
@@ -232,20 +218,16 @@ describe('org layout persona flags', () => {
       expect.objectContaining({
         includeReports: false,
         includeAssessments: false,
-        includeBillingOperations: false,
-        includePaymentSettings: false,
+        includeBillingOperations: true,
+        includePaymentSettings: true,
       }),
     );
   });
 
-  it('shows payment settings when the flag is on for the organization', async () => {
-    enablePaymentProvidersRunMock.mockResolvedValue(true);
+  it('shows payment settings for eligible users', async () => {
     const layout = await Layout({
       children: null,
       params: Promise.resolve({ orgSlug: 'iconic-academy' }),
-    });
-    expect(enablePaymentProvidersRunMock).toHaveBeenCalledWith({
-      identify: { orgId: 'org-1' },
     });
     // Payment settings are listed in the Settings area's side menu.
     const shell = (layout as React.ReactElement<{ children: React.ReactElement }>).props
@@ -305,8 +287,7 @@ describe('org layout persona flags', () => {
     });
   });
 
-  it('shows billing operations to staff when payments are on', async () => {
-    enablePaymentProvidersRunMock.mockResolvedValue(true);
+  it('shows billing operations to staff for eligible users', async () => {
     await Layout({
       children: null,
       params: Promise.resolve({ orgSlug: 'iconic-academy' }),
@@ -317,8 +298,7 @@ describe('org layout persona flags', () => {
     );
   });
 
-  it('opens member rules in the admin menus for staff when the flag is on', async () => {
-    enableMemberPoliciesRunMock.mockResolvedValue(true);
+  it('opens member rules in the admin menus for staff for eligible users', async () => {
     resolveEffectiveProfileForAccountInOrgMock.mockResolvedValue({
       effectiveProfile: {
         id: 'profile-1',
@@ -334,9 +314,6 @@ describe('org layout persona flags', () => {
       children: null,
       params: Promise.resolve({ orgSlug: 'iconic-academy' }),
     });
-    expect(enableMemberPoliciesRunMock).toHaveBeenCalledWith({
-      identify: { orgId: 'org-1' },
-    });
     expect(buildAdminMenuSectionsMock).toHaveBeenCalledWith(
       '/iconic-academy',
       expect.objectContaining({ includeMemberPolicies: true }),
@@ -351,12 +328,11 @@ describe('org layout persona flags', () => {
     ).toMatchObject({ memberPolicies: true, permissions: ['settings.signup'] });
   });
 
-  it('does not ask for the member rules flag for someone who is not staff', async () => {
+  it('does not load admin permissions for someone who is not staff', async () => {
     await Layout({
       children: null,
       params: Promise.resolve({ orgSlug: 'iconic-academy' }),
     });
-    expect(enableMemberPoliciesRunMock).not.toHaveBeenCalled();
     expect(getOrgAccessMock).not.toHaveBeenCalled();
   });
 

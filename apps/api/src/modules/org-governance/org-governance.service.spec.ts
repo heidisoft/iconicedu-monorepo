@@ -17,10 +17,6 @@ import {
 jest.mock('@iconicedu/api/lib/supabase/service', () => ({
   createSupabaseServiceClient: jest.fn(),
 }));
-const mockFlag = jest.fn();
-jest.mock('@iconicedu/api/lib/flags/posthog-openfeature', () => ({
-  evaluateApiBooleanFlag: (...args: unknown[]) => mockFlag(...args),
-}));
 const mockLoadAccess = jest.fn();
 jest.mock('@iconicedu/api/lib/auth/org-access', () => ({
   loadOrgAccess: (...args: unknown[]) => mockLoadAccess(...args),
@@ -67,31 +63,10 @@ describe('OrgGovernanceService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockFlag.mockResolvedValue(true);
     mockLoadPolicies.mockResolvedValue({
       ...DEFAULT_ORG_MEMBER_POLICIES,
       updatedAt: null,
     });
-  });
-
-  it('is hidden while the flag is off for the organization', async () => {
-    mockFlag.mockResolvedValue(false);
-    grant('settings.signup', 'audit.view');
-    await expect(service.getPolicies('auth', 'org')).rejects.toBeInstanceOf(
-      NotFoundException,
-    );
-    await expect(
-      service.updateSection('auth', 'org', 'signup', {}),
-    ).rejects.toBeInstanceOf(NotFoundException);
-    await expect(service.listAuditEvents('auth', 'org')).rejects.toBeInstanceOf(
-      NotFoundException,
-    );
-    expect(mockFlag).toHaveBeenCalledWith(
-      expect.objectContaining({
-        distinctId: 'org:org',
-        personProperties: { org_id: 'org' },
-      }),
-    );
   });
 
   describe('getPolicies', () => {

@@ -20,7 +20,7 @@ export function buildAdminMenuSections(
     includeBillingOperations?: boolean;
     /** Payment settings live under Settings when payments are on. */
     includePaymentSettings?: boolean;
-    /** Sign-up rules and the organization audit log (`enableMemberPolicies`). */
+    /** Sign-up rules and the organization audit log. */
     includeMemberPolicies?: boolean;
     /** The caller's permissions; areas they lack are left out. Omit to show every area. */
     can?: AdminPermissionCheck;

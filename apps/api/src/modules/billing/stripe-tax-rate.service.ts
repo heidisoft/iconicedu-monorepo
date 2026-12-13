@@ -2,13 +2,10 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
-  NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { StripeTaxSyncResultVM } from '@iconicedu/shared-types';
-import { platformFeatureFlagKeys } from '@iconicedu/shared-types';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
 import { PaymentProvidersService } from '@iconicedu/api/modules/payments/payment-providers.service';
 import { StripePaymentProvider } from '@iconicedu/api/modules/payments/stripe/stripe-payment-provider';
 import { stripeTaxRate } from '@iconicedu/api/modules/payments/stripe/stripe-tax-rate';
@@ -22,14 +19,6 @@ export interface StripeTaxSyncSubmission {
   /** Whether lesson prices already include the tax. */
   inclusive: boolean;
   reason: string;
-}
-
-export function stripeTaxEnabled(orgId: string) {
-  return evaluateApiBooleanFlag({
-    flagKey: platformFeatureFlagKeys.enableStripeTax,
-    distinctId: `org:${orgId}`,
-    personProperties: { org_id: orgId },
-  });
 }
 
 /**
@@ -53,8 +42,6 @@ export class StripeTaxRateService {
     input: StripeTaxSyncSubmission,
   ): Promise<StripeTaxSyncResultVM> {
     const actorId = await requireBillingStaff(authUserId, orgId, 'billing.settings');
-    if (!(await stripeTaxEnabled(orgId)))
-      throw new NotFoundException('Stripe Tax is not available yet.');
     let effectiveFrom: Date;
     try {
       effectiveFrom = parsePricingDate(input.effectiveFrom);

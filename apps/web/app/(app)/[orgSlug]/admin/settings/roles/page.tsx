@@ -8,7 +8,6 @@ import {
 } from '@iconicedu/web/components/admin/admin-page-layout';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
-import { enablePaymentProviders } from '@iconicedu/web/flags';
 import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 
 export const metadata: Metadata = {
@@ -35,12 +34,7 @@ export default async function AdminRolesSettingsPage({
         title="Roles & Permissions"
         description="Who runs the organization, what each role can do, and custom roles for staff."
       />
-      <RolesManagementDashboard
-        orgId={org.id}
-        showOrganizationGrants={await enablePaymentProviders.run({
-          identify: { orgId: org.id },
-        })}
-      />
+      <RolesManagementDashboard orgId={org.id} showOrganizationGrants />
     </AdminPageShell>
   );
 }

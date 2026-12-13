@@ -31,7 +31,7 @@ Still not built: tutor away times and the tutor calendar overlay, and phone (MOT
 
 ## Payment Providers
 
-Each organization chooses how it accepts money (ADR-008). Billing staff manage this under `billing/:orgId/payment-providers`, behind the `enable-payment-providers` flag (targeted by `org_id`):
+Each organization chooses how it accepts money (ADR-008). Billing staff manage this under `billing/:orgId/payment-providers`:
 
 | Route                                                     | What it does                                                                                                                                                                                                                   |
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -46,7 +46,7 @@ Stripe status also follows the platform's Connect webhook at `POST /webhooks/str
 
 **Platform setup** (once, by engineering): create the IconicEdu platform Stripe account with Connect enabled, separate from any organization's account. Then set `STRIPE_SECRET_KEY`, add a _Connected accounts_ webhook and set `STRIPE_CONNECT_WEBHOOK_SECRET`, and optionally enable Connect OAuth with redirect URI `<WEB_URL>/stripe-connect/callback` and set `STRIPE_CONNECT_CLIENT_ID` (see [Deployment](deployment.md)). Without the secret key, Stripe shows as unavailable and only manual payments can be set up.
 
-Billing staff use **Admin → Settings → Payments** on the web (shown when `enable-payment-providers` is on for the organization). Linking an existing account returns to `/stripe-connect/callback`, which finishes the link for the organization that started it in the same browser.
+Billing staff use **Admin → Settings → Payments** on the web. Linking an existing account returns to `/stripe-connect/callback`, which finishes the link for the organization that started it in the same browser.
 
 ### Own Stripe API key (ADR-011)
 
@@ -62,7 +62,7 @@ The key and signing secret are stored in Supabase Vault; `org_payment_providers`
 
 ## Enabling An Organization
 
-1. With `enable-payment-providers` enabled for the organization, sign in as its owner. Open **Admin → Settings → Roles & Permissions**, select the user, and turn on **Billing → Full billing access**, which gives every billing permission. To give only part of billing, such as booking without refunds, an owner adds billing permissions to a custom role instead (ADR-014). Owners can grant access to their own account, and turning the switch off revokes it. Each change is recorded in the billing audit log; the switch sends no reason, so the log shows “Changed in Roles & permissions”. The API is `PUT /billing/:orgId/staff/:accountId` (`{ granted, reason? }`).
+1. Sign in as the organization owner. Open **Admin → Settings → Roles & Permissions**, select the user, and turn on **Billing → Full billing access**, which gives every billing permission. To give only part of billing, such as booking without refunds, an owner adds billing permissions to a custom role instead (ADR-014). Owners can grant access to their own account, and turning the switch off revokes it. Each change is recorded in the billing audit log; the switch sends no reason, so the log shows “Changed in Roles & permissions”. The API is `PUT /billing/:orgId/staff/:accountId` (`{ granted, reason? }`).
 2. Publish billing settings: `POST /billing/:orgId/settings` with `currency`, `billingTimezone` and an `effectiveFrom` date. Rules you omit use the platform defaults in the migration (20-minute self-service holds, 7 days of new-class notice for tutors, 3-day completion cutoff, 10-day due window, and so on).
 3. Publish a class offering: `POST /billing/:orgId/settings/offerings`, either organization-wide or for one `subjectId`, with the lesson duration, the rate's base minutes, the default payment option, the allowed first credit purchases, and the `meetingProvider` (`daily` or `zoom`, with optional `meetingMode` `video` or `audio`) that booked classrooms use. Offerings published before the provider column existed have none and are treated as not offered until a new one is published. An offering may set `newClassNoticeDays` to override the organization's notice.
 4. Publish prices: `POST /billing/:orgId/pricing/defaults` for each subject rate and the organization margin.
@@ -266,7 +266,7 @@ Guardians ask for a refund of unused paid credit at `billing/:orgId/families/:fa
 
 ## Lesson-Credit Checkout
 
-A lesson-credit hold is paid through Stripe Checkout on the organization's own connected account (TASK-006, ADR-008). It needs `enable-payment-providers` for the organization, and an `active` Stripe provider with charges enabled; otherwise checkout returns `503`.
+A lesson-credit hold is paid through Stripe Checkout on the organization's own connected account (TASK-006, ADR-008). It needs an `active` Stripe provider with charges enabled; otherwise checkout returns `503`.
 
 | Step                  | Route                                                                       | Notes                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | --------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -401,7 +401,7 @@ Routes (billing staff only):
 
 Quotes carry `taxMinor` and `familyTotalMinor` in the price snapshot, and lesson `priceMinor` is what the family pays (tax included) with `taxMinor` alongside. Lesson charges store `family_price_minor` excluding tax and `tax_minor`; credit used and bill lines are their sum. Top-up lines record each funded lesson's tax in `lessons[].taxMinor`. Snapshots and charges with no tax have no tax fields, so their versions and fingerprints are unchanged. Staff either enter the rate or take it from Stripe Tax (below).
 
-**Stripe Tax (ADR-009).** With the `enable-stripe-tax` flag on and an active Stripe provider, the Tax screen also shows **Use Stripe Tax**. `POST /billing/:orgId/pricing/tax/stripe-sync` (`currency`, `effectiveFrom`, `inclusive`, `reason`) does the following:
+**Stripe Tax (ADR-009).** With an active Stripe provider, the Tax screen also shows **Use Stripe Tax**. `POST /billing/:orgId/pricing/tax/stripe-sync` (`currency`, `effectiveFrom`, `inclusive`, `reason`) does the following:
 
 1. Reads the organization's Stripe Tax settings on its connected account. It returns `409 stripe_tax_inactive` until Stripe Tax is active and has a head office address.
 2. Runs one Stripe Tax calculation of a reference amount sold at the head office, using the registrations and default product tax code in the organization's Stripe Dashboard.
@@ -609,7 +609,7 @@ pnpm --filter web test:e2e:booking
 BOOKING_E2E_CONFIRM=1 pnpm --filter web test:e2e:booking   # also confirm a booking
 ```
 
-The runner starts its own API (port 3101), web (3100) and a stand-in PostHog flag server (3102) that turns on `enable-payment-providers`, so servers already running on 3000 and 3001 are left alone. It signs in as guardian1 with the seed password and refuses any non-local service.
+The runner starts its own API (port 3101), web (3100) and a stand-in PostHog flag server (3102), so servers already running on 3000 and 3001 are left alone. It signs in as guardian1 with the seed password and refuses any non-local service.
 
 **Mobile.** Boot an iOS simulator with the development client installed, and keep the local API (3001) and Metro (8081) running against the seeded stack. Then:
 

@@ -1,4 +1,4 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { ConflictException } from '@nestjs/common';
 import type { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import type { PaymentProvidersService } from '@iconicedu/api/modules/payments/payment-providers.service';
 import type { StripePaymentProvider } from '@iconicedu/api/modules/payments/stripe/stripe-payment-provider';
@@ -7,12 +7,6 @@ import { StripeTaxRateService } from './stripe-tax-rate.service';
 jest.mock('./require-billing-staff', () => ({
   requireBillingStaff: jest.fn().mockResolvedValue('staff-1'),
 }));
-jest.mock('@iconicedu/api/lib/flags/posthog-openfeature', () => ({
-  evaluateApiBooleanFlag: jest.fn().mockResolvedValue(true),
-}));
-const { evaluateApiBooleanFlag } = jest.requireMock(
-  '@iconicedu/api/lib/flags/posthog-openfeature',
-) as { evaluateApiBooleanFlag: jest.Mock };
 
 const HEAD_OFFICE = {
   country: 'AU',
@@ -63,8 +57,6 @@ const input = {
 };
 
 describe('StripeTaxRateService.sync (ADR-009)', () => {
-  beforeEach(() => evaluateApiBooleanFlag.mockResolvedValue(true));
-
   it('publishes the rate Stripe calculates at the head office as a Stripe tax rate', async () => {
     const { service, tx, gateway } = setup({
       amount: 0,
@@ -131,15 +123,5 @@ describe('StripeTaxRateService.sync (ADR-009)', () => {
       ConflictException,
     );
     expect(gateway.calculateReferenceTax).not.toHaveBeenCalled();
-  });
-
-  it('is hidden while the flag is off', async () => {
-    evaluateApiBooleanFlag.mockResolvedValue(false);
-    const { service, gateway } = setup();
-
-    await expect(service.sync('user-1', 'org-1', input)).rejects.toThrow(
-      NotFoundException,
-    );
-    expect(gateway.readTaxSettings).not.toHaveBeenCalled();
   });
 });

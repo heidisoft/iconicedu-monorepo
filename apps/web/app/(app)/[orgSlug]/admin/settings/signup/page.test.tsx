@@ -4,11 +4,10 @@ import Page from './page';
 import { requireAdminOrgContext } from '@iconicedu/web/lib/admin/require-admin-org-context';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 
-const { notFoundMock, flag } = vi.hoisted(() => ({
+const { notFoundMock } = vi.hoisted(() => ({
   notFoundMock: vi.fn(() => {
     throw new Error('NEXT_NOT_FOUND');
   }),
-  flag: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => ({ notFound: () => notFoundMock() }));
@@ -20,9 +19,6 @@ vi.mock('@iconicedu/web/lib/org/builders/org.builder', () => ({
 }));
 vi.mock('@iconicedu/web/lib/admin/require-admin-org-context', () => ({
   requireAdminOrgContext: vi.fn(),
-}));
-vi.mock('@iconicedu/web/flags', () => ({
-  enableMemberPolicies: { run: (...args: unknown[]) => flag(...args) },
 }));
 vi.mock('@iconicedu/web/components/admin/member-rules', () => ({
   SignupRulesSection: ({ orgId }: { orgId: string }) => (
@@ -52,16 +48,17 @@ describe('sign-up settings page', () => {
     } as AdminContext);
   });
 
-  it('shows the sign-up rules when member rules are on', async () => {
-    flag.mockResolvedValue(true);
+  it('shows sign-up rules for authorized staff', async () => {
     render(await Page({ params }));
     expect(screen.getByTestId('signup-rules')).toHaveTextContent('org-1');
-    expect(flag).toHaveBeenCalledWith({ identify: { orgId: 'org-1' } });
   });
 
-  it('is not found while the flag is off', async () => {
-    flag.mockResolvedValue(false);
+  it('rejects staff without sign-up permissions', async () => {
+    vi.mocked(requireAdminOrgContext).mockResolvedValue({
+      ok: false,
+      status: 403,
+      message: 'Forbidden',
+    } as AdminContext);
     await expect(Page({ params })).rejects.toThrow('NEXT_NOT_FOUND');
-    expect(requireAdminOrgContext).not.toHaveBeenCalled();
   });
 });

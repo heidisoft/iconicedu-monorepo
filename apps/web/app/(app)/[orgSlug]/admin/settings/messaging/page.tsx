@@ -11,7 +11,6 @@ import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 import { MessagingRulesSection } from '@iconicedu/web/components/admin/member-rules';
-import { enableMemberPolicies } from '@iconicedu/web/flags';
 
 export const metadata: Metadata = {
   title: 'Admin · Messaging',
@@ -30,7 +29,6 @@ export default async function AdminMessagingSettingsPage({
 
   const adminContext = await requireAdminOrgContext(org.id);
   if (!adminContext.ok) notFound();
-  const memberPolicies = await enableMemberPolicies.run({ identify: { orgId: org.id } });
 
   return (
     <AdminPageShell title="Messaging" menu={<AdminAreaMenu area="settings" />}>
@@ -38,7 +36,7 @@ export default async function AdminMessagingSettingsPage({
         title="Messaging"
         description="How messages work in this organization."
       />
-      {memberPolicies ? <MessagingRulesSection orgId={org.id} /> : null}
+      <MessagingRulesSection orgId={org.id} />
       <AiSettingsSection orgId={org.id} />
     </AdminPageShell>
   );
