@@ -10,12 +10,18 @@ import type {
   PendingTutorRateVM,
   TutorClassroomRateVM,
   TutorPricingWithBoundsVM,
+  TutorRateBoundsVM,
   TutorRateApprovalPreviewVM,
   TutorSubjectRateVM,
 } from '@iconicedu/shared-types';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { requireBillingStaff, type BillingPermission } from './require-billing-staff';
-import { approveTutorRateWithAudit } from './tutor-rate-approval';
+import {
+  approveTutorRateWithAudit,
+  declineTutorRateWithAudit,
+  PENDING_TUTOR_RATE,
+} from './tutor-rate-approval';
+import { notifyTutorRateSubmitted } from './tutor-rate-notices';
 import {
   assertRateChangeCanMove,
   movedStart,
@@ -24,7 +30,11 @@ import {
 } from './classroom-rate-change';
 import { listScheduledOccurrences, type OccurrenceLister } from './lesson-charge.reader';
 import { getLocalDate } from '@iconicedu/utils';
-import { assertTutorRateWithinBounds } from './tutor-rate-bounds';
+import {
+  assertTutorRateWithinBounds,
+  readClassroomSubjectId,
+  TAUGHT_SUBJECT_SQL,
+} from './tutor-rate-bounds';
 import { parsePricingDate } from './tutoring-pricing-reader';
 import { subjectKeySql } from '@iconicedu/api/lib/subjects/subject-key-sql';
 
@@ -72,7 +82,8 @@ const CURRENT_TUTOR_SQL = Prisma.sql`coalesce((
 function taughtClassroomsSql(orgId: string, tutorProfileId: string) {
   return Prisma.sql`
     select space.id as classroom_id, space.org_id, space.title,
-           learner.display_name as learner_name, enrollment.subject_id, true as in_billing
+           learner.display_name as learner_name, enrollment.subject_id,
+           ${TAUGHT_SUBJECT_SQL} as taught_subject_id, true as in_billing
       from public.tutoring_enrollments enrollment
       join public.learning_spaces space
         on space.org_id = enrollment.org_id and space.id = enrollment.classroom_id
@@ -91,7 +102,7 @@ function taughtClassroomsSql(orgId: string, tutorProfileId: string) {
                and child.kind = 'child' and child.deleted_at is null
              where member.org_id = space.org_id and member.learning_space_id = space.id
                and member.deleted_at is null),
-           catalog.id, false
+           catalog.id, catalog.id, false
       from public.learning_spaces space
       join public.learning_space_participants me
         on me.org_id = space.org_id and me.learning_space_id = space.id
@@ -107,6 +118,18 @@ function taughtClassroomsSql(orgId: string, tutorProfileId: string) {
           where enrollment.org_id = space.org_id and enrollment.classroom_id = space.id
        )
   `;
+}
+
+/** The tutor's latest rate in one scope, when staff declined it. */
+function declinedRateSql(scope: Prisma.Sql) {
+  return Prisma.sql`
+    select jsonb_build_object('amountMinor', latest.amount, 'reason', latest.decline_reason,
+             'effectiveFrom', to_char(latest.effective_from, 'YYYY-MM-DD')) as rate
+      from (select amount, decline_reason, declined_at, effective_from
+              from public.tutoring_pricing_settings
+             where ${scope}
+             order by created_at desc, id limit 1) latest
+     where latest.declined_at is not null`;
 }
 
 export interface PricingDefaultSubmission extends PricingAmountSubmission {
@@ -158,8 +181,7 @@ export class BillingPricingService {
     const rows = await this.prisma.tutoringPricingSetting.findMany({
       where: {
         orgId,
-        kind: { in: ['tutor_rate', 'tutor_classroom_rate'] },
-        approvedAt: null,
+        ...PENDING_TUTOR_RATE,
       },
       select: {
         id: true,
@@ -231,6 +253,23 @@ export class BillingPricingService {
     }
   }
 
+  /** Refuses a tutor's rate; nothing changes for lessons, and the tutor sees the reason. */
+  async decline(authUserId: string, orgId: string, settingId: string, reason: string) {
+    const staffActorId = await this.requireBillingStaff(
+      authUserId,
+      orgId,
+      'billing.close',
+    );
+    return declineTutorRateWithAudit(this.prisma, {
+      orgId,
+      settingId,
+      staffActorId,
+      reason,
+      requestSource: 'billing-api',
+      declinedAt: new Date(),
+    });
+  }
+
   /**
    * What approving a tutor's classroom rate would do (#369): the enrolled
    * family's price, the tutor's pay and the margin before and after, when it
@@ -246,8 +285,7 @@ export class BillingPricingService {
       where: {
         id: settingId,
         orgId,
-        kind: { in: ['tutor_rate', 'tutor_classroom_rate'] },
-        approvedAt: null,
+        ...PENDING_TUTOR_RATE,
       },
     });
     if (!pending) throw new NotFoundException('No rate is waiting for approval');
@@ -459,7 +497,8 @@ export class BillingPricingService {
     >`
       select subject.id as "subjectId", subject.subject,
              defaults.rate as "defaultRate", current_rate.rate as "currentRate",
-             upcoming.rate as "upcomingRate", pending.rate as "pendingRate"
+             upcoming.rate as "upcomingRate", pending.rate as "pendingRate",
+             declined.rate as "declinedRate"
       from public.org_subject_catalog subject
       left join lateral (
         select jsonb_build_object('amountMinor', amount, 'effectiveFrom', to_char(effective_from, 'YYYY-MM-DD')) as rate
@@ -488,9 +527,16 @@ export class BillingPricingService {
         select jsonb_build_object('amountMinor', amount, 'effectiveFrom', to_char(effective_from, 'YYYY-MM-DD')) as rate
         from public.tutoring_pricing_settings
         where org_id = subject.org_id and subject_id = subject.id and currency = ${currency}
-          and kind = 'tutor_rate' and tutor_profile_id = ${tutor.id}::uuid and approved_at is null
+          and kind = 'tutor_rate' and tutor_profile_id = ${tutor.id}::uuid
+          and approved_at is null and declined_at is null
         order by effective_from asc limit 1
       ) pending on true
+      left join lateral (
+        ${declinedRateSql(
+          Prisma.sql`org_id = subject.org_id and subject_id = subject.id and currency = ${currency}
+          and kind = 'tutor_rate' and tutor_profile_id = ${tutor.id}::uuid`,
+        )}
+      ) declined on true
       where subject.org_id = ${orgId}::uuid and subject.is_active and subject.deleted_at is null
         and exists (
           select 1 from public.educator_profile_subjects qualification
@@ -500,6 +546,12 @@ export class BillingPricingService {
         )
       order by subject.sort_order, subject.subject, subject.id
     `;
+    const classroomRates = await this.readOwnClassroomRates(
+      orgId,
+      tutor.id,
+      currency,
+      date,
+    );
     const [terms, offerings, rateBounds] = await Promise.all([
       this.prisma.tutorBookingTerm.findMany({
         where: {
@@ -528,21 +580,26 @@ export class BillingPricingService {
           effectiveFrom: { lte: date },
           OR: [
             { subjectId: null },
-            { subjectId: { in: subjectRates.map((subject) => subject.subjectId) } },
+            {
+              subjectId: {
+                in: [
+                  ...subjectRates.map((subject) => subject.subjectId),
+                  ...classroomRates.flatMap((classroom) =>
+                    classroom.taughtSubjectId ? [classroom.taughtSubjectId] : [],
+                  ),
+                ],
+              },
+            },
           ],
         },
         orderBy: { effectiveFrom: 'desc' },
       }),
     ]);
-    const subjects: TutorSubjectRateVM[] = subjectRates.map((subject) => {
-      const own = terms.find((term) => term.subjectId === subject.subjectId);
-      const fallback =
-        offerings.find((offering) => offering.subjectId === subject.subjectId) ??
-        offerings.find((offering) => offering.subjectId === null);
+    const boundsFor = (subjectId: string | null): TutorRateBoundsVM | null => {
       const bounds =
-        rateBounds.find((row) => row.subjectId === subject.subjectId) ??
+        rateBounds.find((row) => row.subjectId === subjectId) ??
         rateBounds.find((row) => row.subjectId === null);
-      const mappedBounds = bounds
+      return bounds
         ? {
             effectiveFrom: bounds.effectiveFrom.toISOString().slice(0, 10),
             minimumMinor: bounds.minimum,
@@ -551,6 +608,13 @@ export class BillingPricingService {
             requireStaffApproval: bounds.requireStaffApproval,
           }
         : null;
+    };
+    const subjects: TutorSubjectRateVM[] = subjectRates.map((subject) => {
+      const own = terms.find((term) => term.subjectId === subject.subjectId);
+      const fallback =
+        offerings.find((offering) => offering.subjectId === subject.subjectId) ??
+        offerings.find((offering) => offering.subjectId === null);
+      const mappedBounds = boundsFor(subject.subjectId);
       if (!own && !fallback) {
         return { ...subject, bookingTerms: null, rateBounds: mappedBounds };
       }
@@ -574,7 +638,12 @@ export class BillingPricingService {
         rateBounds: mappedBounds,
       };
     });
-    const classrooms = await this.readOwnClassroomRates(orgId, tutor.id, currency, date);
+    const classrooms: TutorClassroomRateVM[] = classroomRates.map(
+      ({ taughtSubjectId, ...classroom }) => ({
+        ...classroom,
+        rateBounds: boundsFor(taughtSubjectId),
+      }),
+    );
     return {
       currency,
       asOf,
@@ -600,10 +669,13 @@ export class BillingPricingService {
        order by ${order} limit 1
     )`;
     const own = Prisma.sql`kind = 'tutor_classroom_rate' and tutor_profile_id = ${tutorProfileId}::uuid`;
-    return this.prisma.$queryRaw<TutorClassroomRateVM[]>`
+    return this.prisma.$queryRaw<
+      Array<Omit<TutorClassroomRateVM, 'rateBounds'> & { taughtSubjectId: string | null }>
+    >`
       select space.classroom_id as "classroomId", space.title as classroom,
              space.learner_name as "learnerDisplayName", subject.subject,
-             space.subject_id as "subjectId", space.in_billing as "inBilling",
+             space.subject_id as "subjectId", space.taught_subject_id as "taughtSubjectId",
+             space.in_billing as "inBilling",
              ${rate(
                Prisma.sql`kind = 'classroom_rate' and effective_from <= ${date}::date`,
                Prisma.sql`effective_from desc`,
@@ -616,10 +688,14 @@ export class BillingPricingService {
                Prisma.sql`${own} and approved_at <= now() and effective_from > ${date}::date`,
                Prisma.sql`effective_from asc`,
              )} as "upcomingRate",
-             ${rate(Prisma.sql`${own} and approved_at is null`, Prisma.sql`effective_from asc`)} as "pendingRate"
+             ${rate(Prisma.sql`${own} and approved_at is null and declined_at is null`, Prisma.sql`effective_from asc`)} as "pendingRate",
+             (${declinedRateSql(
+               Prisma.sql`org_id = space.org_id and classroom_id = space.classroom_id
+                 and currency = ${currency} and ${own}`,
+             )}) as "declinedRate"
         from (${taughtClassroomsSql(orgId, tutorProfileId)}) space
         left join public.org_subject_catalog subject
-          on subject.org_id = space.org_id and subject.id = space.subject_id
+          on subject.org_id = space.org_id and subject.id = space.taught_subject_id
        order by space.title, space.learner_name, space.classroom_id
     `;
   }
@@ -657,6 +733,7 @@ export class BillingPricingService {
         }
         const bounds = await assertTutorRateWithinBounds(tx.tutoringRateBound, {
           orgId,
+          subjectId: await readClassroomSubjectId(tx, orgId, classroomId),
           currency: input.currency,
           effectiveFrom,
           amount: input.amount,
@@ -729,6 +806,8 @@ export class BillingPricingService {
           input.currency,
           change,
         );
+        if (!approvedAt)
+          await notifyTutorRateSubmitted(tx, orgId, rate.id, tutor.account_id);
         return { id: rate.id, approved: approvedAt !== null, ...moved };
       });
     } catch (error) {
@@ -832,6 +911,7 @@ export class BillingPricingService {
             },
           },
         });
+        if (!approvedAt) await notifyTutorRateSubmitted(tx, orgId, rate.id, actor.id);
         return { id: rate.id };
       });
     } catch (error) {

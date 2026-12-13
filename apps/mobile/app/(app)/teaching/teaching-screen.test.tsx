@@ -3,7 +3,9 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import TeachingScreen, { parseRateToMinor } from './index';
 
+let mockParams: { tab?: string } = {};
 jest.mock('expo-router', () => ({
+  useLocalSearchParams: () => mockParams,
   useRouter: () => ({ back: jest.fn(), push: jest.fn(), replace: jest.fn() }),
 }));
 jest.mock('react-native-safe-area-context', () => ({
@@ -142,13 +144,7 @@ it('shows a pending rate and sends a new one within the bounds for approval', as
   mockApi.fetchOwnTutorRates.mockResolvedValue({
     currency: 'USD',
     asOf: '2026-12-07',
-    bounds: {
-      effectiveFrom: '2026-01-01',
-      minimumMinor: 3000,
-      maximumMinor: 6000,
-      allowTutorSubmission: true,
-      requireStaffApproval: true,
-    },
+    bounds: null,
     subjects: [
       {
         subjectId: 'math',
@@ -157,6 +153,13 @@ it('shows a pending rate and sends a new one within the bounds for approval', as
         currentRate: null,
         upcomingRate: null,
         pendingRate: { amountMinor: 4500, effectiveFrom: '2027-01-01' },
+        rateBounds: {
+          effectiveFrom: '2026-01-01',
+          minimumMinor: 3000,
+          maximumMinor: 6000,
+          allowTutorSubmission: true,
+          requireStaffApproval: true,
+        },
       },
     ],
   });
@@ -184,6 +187,48 @@ it('shows a pending rate and sends a new one within the bounds for approval', as
     }),
   );
   expect(await screen.findByText(/Sent for approval/)).toBeTruthy();
+});
+
+it('opens on Rates from a notice, with each subject’s own rules and the decline reason', async () => {
+  mockParams = { tab: 'rates' };
+  const rates = { defaultRate: null, currentRate: null, upcomingRate: null };
+  const rateBounds = {
+    effectiveFrom: '2026-01-01',
+    minimumMinor: 3000,
+    maximumMinor: 6000,
+    requireStaffApproval: true,
+  };
+  mockApi.fetchOwnTutorRates.mockResolvedValue({
+    currency: 'USD',
+    asOf: '2026-12-07',
+    bounds: null,
+    subjects: [
+      {
+        subjectId: 'math',
+        subject: 'Math',
+        ...rates,
+        pendingRate: null,
+        rateBounds: { ...rateBounds, allowTutorSubmission: false },
+      },
+      {
+        subjectId: 'art',
+        subject: 'Art',
+        ...rates,
+        pendingRate: null,
+        declinedRate: {
+          amountMinor: 8000,
+          effectiveFrom: '2027-01-01',
+          reason: 'Above our range',
+        },
+        rateBounds: { ...rateBounds, allowTutorSubmission: true },
+      },
+    ],
+  });
+  renderScreen();
+  expect(await screen.findByLabelText('Change Art rate')).toBeTruthy();
+  expect(screen.queryByLabelText('Change Math rate')).toBeNull();
+  expect(screen.getByText(/Declined: .*Above our range/)).toBeTruthy();
+  mockParams = {};
 });
 
 it('parses rates typed in major units', () => {

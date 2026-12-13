@@ -4,11 +4,20 @@ import { requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import type { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { BillingPricingService } from './billing-pricing.service';
-import { approveTutorRateWithAudit } from './tutor-rate-approval';
+import {
+  approveTutorRateWithAudit,
+  declineTutorRateWithAudit,
+} from './tutor-rate-approval';
+import { notifyTutorRateSubmitted } from './tutor-rate-notices';
 
 jest.mock('@iconicedu/api/lib/auth/org-access');
 jest.mock('@iconicedu/api/lib/supabase/service');
-jest.mock('./tutor-rate-approval');
+jest.mock('./tutor-rate-approval', () => ({
+  ...jest.requireActual('./tutor-rate-approval'),
+  approveTutorRateWithAudit: jest.fn(),
+  declineTutorRateWithAudit: jest.fn(),
+}));
+jest.mock('./tutor-rate-notices');
 
 describe('BillingPricingService', () => {
   const query = {
@@ -232,6 +241,10 @@ describe('BillingPricingService', () => {
       expect(tx.billingAuditEvent.create).toHaveBeenCalledWith({
         data: expect.objectContaining({ actorKind: 'tutor', actorId: 'tutor-account' }),
       });
+      // Staff are told only when the rate waits for them.
+      expect(jest.mocked(notifyTutorRateSubmitted).mock.calls).toEqual(
+        requireStaffApproval ? [[tx, 'org-a', 'rate-a', 'tutor-account']] : [],
+      );
     },
   );
 
@@ -439,6 +452,7 @@ describe('BillingPricingService', () => {
           orgId: 'org-a',
           kind: { in: ['tutor_rate', 'tutor_classroom_rate'] },
           approvedAt: null,
+          declinedAt: null,
         },
       }),
     );
@@ -470,7 +484,8 @@ describe('BillingPricingService', () => {
           upcomingRate: null,
           pendingRate: null,
         },
-      ]);
+      ])
+      .mockResolvedValueOnce([]);
     const result = await service.listOwnRates('auth-tutor', 'org-a', 'USD', '2026-12-06');
     expect(result.bounds).toEqual({
       effectiveFrom: '2026-11-01',
@@ -482,6 +497,58 @@ describe('BillingPricingService', () => {
     expect(findRateBounds).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ orgId: 'org-a', currency: 'USD' }),
+      }),
+    );
+  });
+
+  it('gives each subject its own policy', async () => {
+    const rates = { defaultRate: null, currentRate: null, upcomingRate: null };
+    queryTutor
+      .mockResolvedValueOnce([{ id: 'signed-in-tutor', account_id: 'tutor-account' }])
+      .mockResolvedValueOnce([
+        { subjectId: 'math', subject: 'Math', ...rates },
+        { subjectId: 'art', subject: 'Art', ...rates },
+      ])
+      .mockResolvedValueOnce([]);
+    const range = {
+      effectiveFrom: new Date('2026-11-01T00:00:00Z'),
+      minimum: 3000,
+      maximum: 6000,
+      requireStaffApproval: true,
+    };
+    findRateBounds.mockResolvedValueOnce([
+      { ...range, subjectId: 'math', allowTutorSubmission: false },
+      { ...range, subjectId: 'art', allowTutorSubmission: true },
+    ]);
+    const { subjects } = await service.listOwnRates(
+      'auth-tutor',
+      'org-a',
+      'USD',
+      '2026-12-06',
+    );
+    expect(subjects.map((row) => row.rateBounds?.allowTutorSubmission)).toEqual([
+      false,
+      true,
+    ]);
+  });
+
+  it('declines a rate as the authorized staff member', async () => {
+    jest.mocked(declineTutorRateWithAudit).mockResolvedValue({ status: 'declined' });
+    await expect(
+      service.decline('auth-user', 'org-a', 'rate-1', 'Too high'),
+    ).resolves.toEqual({ status: 'declined' });
+    expect(requireOrgPermission).toHaveBeenCalledWith(
+      'auth-user',
+      'org-a',
+      'billing.close',
+    );
+    expect(declineTutorRateWithAudit).toHaveBeenCalledWith(
+      prisma,
+      expect.objectContaining({
+        orgId: 'org-a',
+        settingId: 'rate-1',
+        staffActorId: 'staff-account',
+        reason: 'Too high',
       }),
     );
   });
@@ -529,6 +596,7 @@ describe('BillingPricingService', () => {
   it('uses the organization billing currency when the tutor screen does not name one', async () => {
     queryTutor
       .mockResolvedValueOnce([{ id: 'signed-in-tutor', account_id: 'tutor-account' }])
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([]);
     (prisma.orgBillingSetting.findFirst as jest.Mock).mockResolvedValueOnce({
       currency: 'LKR',
@@ -593,7 +661,9 @@ describe('BillingPricingService', () => {
 
     it('follows the tenant opt-in for tutor submissions', async () => {
       signInTutor();
-      tx.$queryRaw.mockResolvedValueOnce([{ id: 'class-a' }]);
+      tx.$queryRaw
+        .mockResolvedValueOnce([{ id: 'class-a' }])
+        .mockResolvedValueOnce([{ subjectId: 'math' }]);
       await expect(
         service.submitClassroomRateAsTutor('auth-tutor', 'org-a', 'class-a', submission),
       ).rejects.toThrow('Tutor rate submission is disabled');
@@ -604,7 +674,9 @@ describe('BillingPricingService', () => {
       async (requireStaffApproval) => {
         signInTutor();
         bounds(requireStaffApproval);
-        tx.$queryRaw.mockResolvedValueOnce([{ id: 'class-a' }]);
+        tx.$queryRaw
+          .mockResolvedValueOnce([{ id: 'class-a' }])
+          .mockResolvedValueOnce([{ subjectId: 'math' }]);
         await expect(
           service.submitClassroomRateAsTutor(
             'auth-tutor',
@@ -631,6 +703,14 @@ describe('BillingPricingService', () => {
             action: 'tutor_classroom_rate_submitted',
           }),
         });
+        // The policy is the subject's, not only the old organization-wide one.
+        expect(tx.tutoringRateBound.findFirst.mock.calls[0][0].where).toMatchObject({
+          orgId: 'org-a',
+          subjectId: 'math',
+        });
+        expect(jest.mocked(notifyTutorRateSubmitted).mock.calls).toEqual(
+          requireStaffApproval ? [[tx, 'org-a', 'class-rate', 'tutor-account']] : [],
+        );
       },
     );
 
@@ -652,14 +732,36 @@ describe('BillingPricingService', () => {
       queryTutor
         .mockResolvedValueOnce([{ id: 'signed-in-tutor', account_id: 'tutor-account' }])
         .mockResolvedValueOnce([])
-        .mockResolvedValueOnce(classrooms);
+        .mockResolvedValueOnce([{ ...classrooms[0], taughtSubjectId: 'physics' }]);
+      const range = {
+        effectiveFrom: new Date('2026-11-01T00:00:00Z'),
+        maximum: 6000,
+        allowTutorSubmission: true,
+        requireStaffApproval: false,
+      };
+      findRateBounds.mockResolvedValueOnce([
+        { ...range, subjectId: 'math', minimum: 1000 },
+        { ...range, subjectId: 'physics', minimum: 3000 },
+      ]);
       const result = await service.listOwnRates(
         'auth-tutor',
         'org-a',
         'USD',
         '2026-12-06',
       );
-      expect(result.classrooms).toEqual(classrooms);
+      // The class moved to physics: its policy applies, over the booked subject's.
+      expect(result.classrooms).toEqual([
+        {
+          ...classrooms[0],
+          rateBounds: {
+            effectiveFrom: '2026-11-01',
+            minimumMinor: 3000,
+            maximumMinor: 6000,
+            allowTutorSubmission: true,
+            requireStaffApproval: false,
+          },
+        },
+      ]);
       const [strings, ...values] = queryTutor.mock.calls[2];
       expect(Prisma.sql(strings, ...values).values).toEqual(
         expect.arrayContaining(['org-a', 'signed-in-tutor', 'USD']),

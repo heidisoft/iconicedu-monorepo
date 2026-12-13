@@ -2,8 +2,8 @@
 
 import type { FormEvent, HTMLAttributes, ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { CalendarClock, Hourglass, Info, Pencil } from 'lucide-react';
-import type { TutorRateVersionVM } from '@iconicedu/shared-types';
+import { CalendarClock, CircleX, Hourglass, Info, Pencil } from 'lucide-react';
+import type { TutorDeclinedRateVM, TutorRateVersionVM } from '@iconicedu/shared-types';
 import { Badge, Button, Input, Label } from '@iconicedu/ui-web';
 import { cn } from '@iconicedu/ui-web/lib/utils';
 import { MoneyEstimate } from '@iconicedu/web/components/billing/currency-estimate';
@@ -24,6 +24,7 @@ export interface RateVersions {
   currentRate: TutorRateVersionVM | null;
   upcomingRate: TutorRateVersionVM | null;
   pendingRate: TutorRateVersionVM | null;
+  declinedRate?: TutorDeclinedRateVM | null;
 }
 
 /** A short line of context above a rate list, such as the allowed range. */
@@ -90,6 +91,7 @@ export function RateRow({
   id,
   title,
   detail,
+  policy,
   rates,
   fallback,
   fallbackLabel,
@@ -108,6 +110,8 @@ export function RateRow({
   id: string;
   title: string;
   detail?: string | null;
+  /** The academy's rule for changing this rate, shown to the tutor. */
+  policy?: string | null;
   rates: RateVersions;
   /** The rate that applies while there is no rate of this kind. */
   fallback: TutorRateVersionVM | null;
@@ -150,7 +154,8 @@ export function RateRow({
             ) : null}
           </div>
           {detail ? <p className="text-sm text-muted-foreground">{detail}</p> : null}
-          {rates.upcomingRate || rates.pendingRate ? (
+          {policy ? <p className="text-sm text-muted-foreground">{policy}</p> : null}
+          {rates.upcomingRate || rates.pendingRate || rates.declinedRate ? (
             <div className="flex flex-col gap-1 pt-1 text-xs text-muted-foreground">
               {rates.upcomingRate ? (
                 <span className="inline-flex items-center gap-1.5">
@@ -164,6 +169,16 @@ export function RateRow({
                   <Hourglass className="size-3.5" aria-hidden />
                   {money(rates.pendingRate.amountMinor)} from{' '}
                   {rates.pendingRate.effectiveFrom}, waiting for staff approval
+                </span>
+              ) : null}
+              {rates.declinedRate ? (
+                <span className="inline-flex items-start gap-1.5">
+                  <CircleX className="mt-px size-3.5 shrink-0" aria-hidden />
+                  <span>
+                    {money(rates.declinedRate.amountMinor)} from{' '}
+                    {rates.declinedRate.effectiveFrom} was declined:{' '}
+                    {rates.declinedRate.reason}
+                  </span>
                 </span>
               ) : null}
             </div>

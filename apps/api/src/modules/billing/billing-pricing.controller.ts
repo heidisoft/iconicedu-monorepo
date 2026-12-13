@@ -190,6 +190,17 @@ export class BillingPricingController {
     return this.pricing.approve(req.user.id, orgId, settingId, body.reason);
   }
 
+  @Post('tutor-rates/:settingId/decline')
+  @Header('Cache-Control', 'no-store')
+  decline(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('settingId', ParseUUIDPipe) settingId: string,
+    @Body() body: ApproveTutorRateDto,
+  ) {
+    return this.pricing.decline(req.user.id, orgId, settingId, body.reason);
+  }
+
   @Post('tutor-rates')
   @Header('Cache-Control', 'no-store')
   submit(

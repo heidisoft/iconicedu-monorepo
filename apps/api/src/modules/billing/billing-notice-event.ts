@@ -50,6 +50,10 @@ export interface BillingNoticeEventV1 {
   cardExpiry?: string | null;
   /** The classroom Billing highlights. */
   classroomId?: string | null;
+  /** Tutor rate requests: who asked, for which subject or classroom, and why staff declined. */
+  tutorName?: string | null;
+  rateFor?: string | null;
+  declineReason?: string | null;
 }
 
 export type BillingNoticeInput = Omit<
@@ -118,6 +122,45 @@ export async function enqueueBillingNotice(
       ${JSON.stringify(event)}::jsonb,
       'families',
       ${input.familyId}::uuid,
+      ${BILLING_NOTICE_EVENT_KIND}
+    )
+  `;
+  return true;
+}
+
+/**
+ * A billing notice for named people rather than a family's guardians: a tutor,
+ * or staff. Written once per key, like `enqueueBillingNotice`.
+ */
+export async function enqueueProfileBillingNotice(
+  db: Pick<Prisma.TransactionClient, '$queryRaw'>,
+  input: {
+    orgId: string;
+    dedupeKey: string;
+    source: { table: string; id: string };
+    notice: Omit<BillingNoticeEventV1, 'version' | 'familyId' | 'familyName'>;
+  },
+): Promise<boolean> {
+  if (!input.notice.recipientProfileIds.length) return false;
+  const [existing] = await db.$queryRaw<Array<{ id: string }>>`
+    select id from public.event_outbox
+     where org_id = ${input.orgId}::uuid and dedupe_key = ${input.dedupeKey} limit 1
+  `;
+  if (existing) return false;
+  const event: BillingNoticeEventV1 = {
+    version: 1,
+    familyId: '',
+    familyName: null,
+    ...input.notice,
+  };
+  await db.$queryRaw`
+    select public.enqueue_event_outbox(
+      ${input.orgId}::uuid,
+      ${BILLING_NOTICE_EVENT_KIND},
+      ${input.dedupeKey},
+      ${JSON.stringify(event)}::jsonb,
+      ${input.source.table},
+      ${input.source.id}::uuid,
       ${BILLING_NOTICE_EVENT_KIND}
     )
   `;
@@ -207,6 +250,13 @@ export async function publishBillingNoticeActivity(
         cardLast4: event.cardLast4 ?? null,
         cardExpiry: event.cardExpiry ?? null,
         classroomId: event.classroomId ?? null,
+        // 'submitted', 'approved' or 'declined': where the notice opens.
+        tutorRate: event.verb.startsWith('billing.tutor_rate.')
+          ? event.verb.slice('billing.tutor_rate.'.length)
+          : null,
+        tutorName: event.tutorName ?? null,
+        rateFor: event.rateFor ?? null,
+        declineReason: event.declineReason ?? null,
       },
       dedupeKey: `${outboxDedupeKey}:${profileId}`,
       throwOnError: true,

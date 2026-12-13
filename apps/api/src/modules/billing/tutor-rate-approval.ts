@@ -1,3 +1,4 @@
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import type { PrismaClient } from '@prisma/client';
 import type { RateChangeMovedVM } from '@iconicedu/shared-types';
 import {
@@ -6,10 +7,18 @@ import {
   notifyClassroomRateChange,
   readClassroomRateChange,
 } from './classroom-rate-change';
-import { assertTutorRateWithinBounds } from './tutor-rate-bounds';
+import { assertTutorRateWithinBounds, readClassroomSubjectId } from './tutor-rate-bounds';
+import { notifyTutorRateDecided } from './tutor-rate-notices';
 import { parsePricingDate } from './tutoring-pricing-reader';
 
 type PricingWriter = Pick<PrismaClient['tutoringPricingSetting'], 'updateMany'>;
+
+/** A rate a tutor asked for that staff have neither approved nor declined. */
+export const PENDING_TUTOR_RATE = {
+  kind: { in: ['tutor_rate', 'tutor_classroom_rate'] },
+  approvedAt: null,
+  declinedAt: null,
+};
 
 interface ApprovalInput {
   orgId: string;
@@ -44,8 +53,7 @@ export async function approveTutorRateWithAudit(
       where: {
         id: input.settingId,
         orgId: input.orgId,
-        kind: { in: ['tutor_rate', 'tutor_classroom_rate'] },
-        approvedAt: null,
+        ...PENDING_TUTOR_RATE,
       },
       select: {
         orgId: true,
@@ -82,7 +90,13 @@ export async function approveTutorRateWithAudit(
     const effectiveFrom = moved.effectiveFrom
       ? parsePricingDate(moved.effectiveFrom)
       : pending.effectiveFrom;
-    await assertTutorRateWithinBounds(tx.tutoringRateBound, { ...rate, effectiveFrom });
+    await assertTutorRateWithinBounds(tx.tutoringRateBound, {
+      ...rate,
+      subjectId: classroomId
+        ? await readClassroomSubjectId(tx, input.orgId, classroomId)
+        : rate.subjectId,
+      effectiveFrom,
+    });
     const outcome = await approvePendingTutorRate(tx.tutoringPricingSetting, {
       orgId: input.orgId,
       settingId: input.settingId,
@@ -118,9 +132,59 @@ export async function approveTutorRateWithAudit(
           change,
         );
       }
+      await notifyTutorRateDecided(tx, input.orgId, input.settingId, 'approved');
       return { status: outcome, ...moved };
     }
     return { status: outcome };
+  });
+}
+
+/** Declines a waiting rate and tells the tutor why. The caller authorizes billing staff. */
+export async function declineTutorRateWithAudit(
+  prisma: Pick<PrismaClient, '$transaction'>,
+  input: {
+    orgId: string;
+    settingId: string;
+    staffActorId: string;
+    reason: string;
+    requestSource: string;
+    declinedAt: Date;
+  },
+): Promise<{ status: 'declined' }> {
+  const { orgId, settingId, declinedAt } = input;
+  const reason = input.reason.trim();
+  if (!reason) throw new RangeError('Decline reason is required');
+  return prisma.$transaction(async (tx) => {
+    // Only a waiting rate can be declined, so one already in force is never undone.
+    const { count } = await tx.tutoringPricingSetting.updateMany({
+      where: { orgId, id: settingId, ...PENDING_TUTOR_RATE },
+      data: { declinedAt, declineReason: reason },
+    });
+    if (!count) {
+      const rate = await tx.tutoringPricingSetting.findFirst({
+        where: { orgId, id: settingId, kind: PENDING_TUTOR_RATE.kind },
+        select: { id: true },
+      });
+      if (!rate) throw new NotFoundException('This rate was not found');
+      throw new ConflictException(
+        'This rate was already approved or declined. Reload the list.',
+      );
+    }
+    await tx.billingAuditEvent.create({
+      data: {
+        orgId,
+        actorKind: 'staff',
+        actorId: input.staffActorId,
+        action: 'tutor_rate_declined',
+        targetId: settingId,
+        reason,
+        requestSource: input.requestSource,
+        beforeValues: { declinedAt: null },
+        afterValues: { declinedAt: declinedAt.toISOString() },
+      },
+    });
+    await notifyTutorRateDecided(tx, orgId, settingId, 'declined');
+    return { status: 'declined' };
   });
 }
 
@@ -139,8 +203,7 @@ export async function approvePendingTutorRate(
     where: {
       orgId,
       id: settingId,
-      kind: { in: ['tutor_rate', 'tutor_classroom_rate'] },
-      approvedAt: null,
+      ...PENDING_TUTOR_RATE,
       createdAt: { lte: approvedAt },
     },
     data: { approvedAt, ...(effectiveFrom ? { effectiveFrom } : {}) },

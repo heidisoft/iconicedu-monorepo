@@ -12,10 +12,12 @@ export const metadata: Metadata = {
 
 export default async function TeachingPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ orgSlug: string }>;
+  searchParams: Promise<{ tab?: string }>;
 }) {
-  const { orgSlug } = await params;
+  const [{ orgSlug }, { tab }] = await Promise.all([params, searchParams]);
   const supabase = await createSupabaseServerClient();
   const org = await buildOrgBySlug(supabase, orgSlug);
   if (!org) notFound();
@@ -28,7 +30,7 @@ export default async function TeachingPage({
           When families can book you, when you are away, and what you charge.
         </p>
       </div>
-      <TeachingScreen orgId={org.id} />
+      <TeachingScreen orgId={org.id} initialTab={tab} />
     </main>
   );
 }

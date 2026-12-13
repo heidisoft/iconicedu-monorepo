@@ -1,9 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import type { TutorPayTiming } from '@iconicedu/shared-types';
-import {
-  BILLING_NOTICE_EVENT_KIND,
-  type BillingNoticeEventV1,
-} from './billing-notice-event';
+import { enqueueProfileBillingNotice } from './billing-notice-event';
 import { coverUpAmounts } from './tutor-earnings-plan';
 
 type Db = Pick<Prisma.TransactionClient, '$queryRaw' | '$executeRaw'>;
@@ -222,35 +219,18 @@ export async function enqueueTutorEarningsNotice(
   db: Pick<Prisma.TransactionClient, '$queryRaw'>,
   input: { orgId: string; tutorProfileId: string; month: string },
 ) {
-  const dedupeKey = `tutor_earnings:${input.tutorProfileId}:${input.month}`;
-  const [existing] = await db.$queryRaw<Array<{ id: string }>>`
-    select id from public.event_outbox
-     where org_id = ${input.orgId}::uuid and dedupe_key = ${dedupeKey} limit 1
-  `;
-  if (existing) return false;
-  const event: BillingNoticeEventV1 = {
-    version: 1,
-    verb: 'billing.tutor_earnings.ready',
-    // Not a family notice: the tutor is the only recipient.
-    familyId: '',
-    familyName: null,
-    recipientProfileIds: [input.tutorProfileId],
-    amountMinor: null,
-    currency: null,
-    earningsMonth: input.month,
-  };
-  await db.$queryRaw`
-    select public.enqueue_event_outbox(
-      ${input.orgId}::uuid,
-      ${BILLING_NOTICE_EVENT_KIND},
-      ${dedupeKey},
-      ${JSON.stringify(event)}::jsonb,
-      'profiles',
-      ${input.tutorProfileId}::uuid,
-      ${BILLING_NOTICE_EVENT_KIND}
-    )
-  `;
-  return true;
+  return enqueueProfileBillingNotice(db, {
+    orgId: input.orgId,
+    dedupeKey: `tutor_earnings:${input.tutorProfileId}:${input.month}`,
+    source: { table: 'profiles', id: input.tutorProfileId },
+    notice: {
+      verb: 'billing.tutor_earnings.ready',
+      recipientProfileIds: [input.tutorProfileId],
+      amountMinor: null,
+      currency: null,
+      earningsMonth: input.month,
+    },
+  });
 }
 
 /** Locks tutor pay for an approved statement and tells each tutor once a month. */

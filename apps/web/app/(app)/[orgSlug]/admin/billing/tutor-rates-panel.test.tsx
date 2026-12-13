@@ -25,13 +25,14 @@ it('approves a pending tutor rate with a reason and reloads the list', async () 
   const api = {
     listPending: vi.fn().mockResolvedValueOnce([rate]).mockResolvedValueOnce([]),
     approve: vi.fn().mockResolvedValue({ status: 'approved' }),
+    decline: vi.fn(),
     preview: vi.fn(),
   };
   render(<TutorRatesPanel orgId="org-1" api={api} />);
 
   expect(await screen.findByText('Sam Tutor: Math')).toBeInTheDocument();
   expect(screen.getByText(/\$45\.00 per lesson from 2027-01-01/)).toBeInTheDocument();
-  await userEvent.type(screen.getByLabelText('Reason'), 'Within band');
+  await userEvent.type(screen.getByLabelText(/^Reason/), 'Within band');
   await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
 
   await waitFor(() => expect(api.approve).toHaveBeenCalledWith('rate-1', 'Within band'));
@@ -61,6 +62,7 @@ it('previews what a classroom rate does to the family and says when its start mo
       effectiveFrom: '2027-01-12',
       noticeDays: 30,
     }),
+    decline: vi.fn(),
     preview: vi.fn().mockResolvedValue({
       currency: 'USD',
       requestedFrom: '2027-01-01',
@@ -85,9 +87,43 @@ it('previews what a classroom rate does to the family and says when its start mo
   expect(
     screen.getByText(/Starts 2027-01-12, not 2027-01-01.*30 days' notice.*Jan 13, 2027/),
   ).toBeInTheDocument();
-  await userEvent.type(screen.getByLabelText('Reason'), 'Agreed');
+  await userEvent.type(screen.getByLabelText(/^Reason/), 'Agreed');
   await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
   expect(
     await screen.findByText(/applies to lessons from 2027-01-12, after 30 days' notice/),
   ).toBeInTheDocument();
+});
+
+it('declines a rate with a reason instead of approving it', async () => {
+  const api = {
+    listPending: vi
+      .fn()
+      .mockResolvedValueOnce([
+        {
+          id: 'rate-1',
+          subjectId: 'math',
+          subject: 'Math',
+          tutorProfileId: 'tutor-1',
+          tutorDisplayName: 'Sam Tutor',
+          classroomId: null,
+          classroom: null,
+          currency: 'USD',
+          effectiveFrom: '2027-01-01',
+          amountMinor: 4500,
+          createdAt: '2026-12-06T10:00:00.000Z',
+        },
+      ])
+      .mockResolvedValueOnce([]),
+    approve: vi.fn(),
+    decline: vi.fn().mockResolvedValue({ status: 'declined' }),
+    preview: vi.fn(),
+  };
+  render(<TutorRatesPanel orgId="org-1" api={api} />);
+  await userEvent.type(await screen.findByLabelText(/^Reason/), 'Above our range');
+  await userEvent.click(screen.getByRole('button', { name: 'Decline' }));
+  await waitFor(() =>
+    expect(api.decline).toHaveBeenCalledWith('rate-1', 'Above our range'),
+  );
+  expect(api.approve).not.toHaveBeenCalled();
+  expect(await screen.findByText(/Declined Sam Tutor's rate/)).toBeInTheDocument();
 });
