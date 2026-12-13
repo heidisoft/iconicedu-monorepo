@@ -111,7 +111,6 @@ describeDb('lesson changes through billing (database)', () => {
       values (${recurrence}::uuid, ${ids.org}::uuid, ${ids.schedule}::uuid, 'weekly')`;
     const changes = new LessonChangesService(scoped, {} as never, billing);
     changes.now = () => now;
-    changes.familySelfServiceEnabled = async () => true;
     changes.listOccurrences = async () => [
       {
         scheduleId: ids.schedule,
@@ -540,12 +539,7 @@ describeDb('lesson changes through billing (database)', () => {
         .spyOn(billingStaff, 'requireBillingStaff')
         .mockResolvedValue(ids.staff);
       const terms = new TutorCancellationTermsService(scoped);
-      terms.enabled = async () => false;
       const ask = { lateCancelAllowancePerMonth: 1, lateMovesCount: true };
-      await expect(terms.submit(tutorUser, ids.org, ask)).rejects.toThrow(
-        'not available yet',
-      );
-      terms.enabled = async () => true;
       const inForce = () =>
         readApprovedCancellationTerms(tx, { orgId: ids.org, tutorProfileId: ids.tutor });
 

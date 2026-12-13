@@ -40,8 +40,6 @@ import {
 } from '@/lib/api/tutor-booking';
 import { addWeeks, formatMinor } from '@/lib/billing/billing-format';
 import { makeBillingStyles } from '@/lib/billing/billing-screen-styles';
-import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
-import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import { useFamilyView } from '@/providers/family-view-provider';
 import { useTheme } from '@/providers/theme-provider';
 
@@ -758,9 +756,6 @@ export default function TeachingScreen() {
   const { account } = useFamilyView();
   const orgId = (account?.org_id as string | undefined) ?? '';
   const [tab, setTab] = useState<Tab>('availability');
-  const showCancellationTerms = useMobileFeatureFlag(
-    mobileFeatureFlagKeys.enableTutorCancellationTerms,
-  );
 
   return (
     <SafeAreaView style={s.safe}>
@@ -777,9 +772,7 @@ export default function TeachingScreen() {
       </View>
       <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
         <View style={s.chips}>
-          {TABS.filter(
-            (item) => item.value !== 'cancellations' || showCancellationTerms,
-          ).map((item) => (
+          {TABS.map((item) => (
             <TouchableOpacity
               key={item.value}
               accessibilityRole="tab"
@@ -797,7 +790,7 @@ export default function TeachingScreen() {
         ) : null}
         {orgId && tab === 'away' ? <AwaySection orgId={orgId} s={s} /> : null}
         {orgId && tab === 'rates' ? <RatesSection orgId={orgId} s={s} /> : null}
-        {orgId && tab === 'cancellations' && showCancellationTerms ? (
+        {orgId && tab === 'cancellations' ? (
           <CancellationTermsSection orgId={orgId} s={s} />
         ) : null}
       </ScrollView>

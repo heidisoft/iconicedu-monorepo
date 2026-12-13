@@ -106,12 +106,7 @@ function fakeApi(overrides: Partial<Api> = {}): Api {
   } as Api;
 }
 
-function renderScreen(
-  api: Api,
-  navigate = vi.fn(),
-  showCreditSafetyCopy = false,
-  showLessonSelfService = true,
-) {
+function renderScreen(api: Api, navigate = vi.fn(), showCreditSafetyCopy = false) {
   render(
     <FamilyBillingScreen
       orgId="org-1"
@@ -119,7 +114,6 @@ function renderScreen(
       api={api}
       navigate={navigate}
       showCreditSafetyCopy={showCreditSafetyCopy}
-      showLessonSelfService={showLessonSelfService}
     />,
   );
   return navigate;
@@ -159,17 +153,6 @@ describe('FamilyBillingScreen', () => {
       'enrollment-1',
       expect.any(String),
     );
-  });
-
-  it('hides lesson skip and reschedule while self-service is off', async () => {
-    const upcomingLessons = vi.fn().mockResolvedValue([]);
-    const api = fakeApi({ upcomingLessons });
-    renderScreen(api, vi.fn(), false, false);
-    expect((await screen.findAllByText(/Algebra/)).length).toBeGreaterThan(0);
-    expect(
-      screen.queryByRole('button', { name: /View upcoming lessons/ }),
-    ).not.toBeInTheDocument();
-    expect(upcomingLessons).not.toHaveBeenCalled();
   });
 
   it('moves a lesson only after the guardian confirms the replacement time', async () => {

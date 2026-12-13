@@ -163,9 +163,6 @@ export default function BillingScreen() {
   const showIntroductoryOffers = useMobileFeatureFlag(
     mobileFeatureFlagKeys.enableTutoringIntroductoryOffers,
   );
-  const showLessonSelfService = useMobileFeatureFlag(
-    mobileFeatureFlagKeys.enableFamilyLessonSelfService,
-  );
   // TASK-025 and TASK-022: a billing notice or a classroom opens Billing on a
   // family, with the notice's items preselected or the classroom highlighted.
   const params = useLocalSearchParams<{
@@ -485,10 +482,7 @@ export default function BillingScreen() {
                   s={s}
                 />
               ) : null}
-              {showLessonSelfService &&
-              familyId &&
-              selectedFamily?.canManageBilling &&
-              classroom.enrollmentId ? (
+              {familyId && selectedFamily?.canManageBilling && classroom.enrollmentId ? (
                 <FamilyLessonSkip
                   key={familyId}
                   orgId={orgId}

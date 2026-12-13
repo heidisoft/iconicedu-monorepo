@@ -65,8 +65,6 @@ type FamilyBillingScreenProps = {
   /** Leaves the app for Stripe. Replaceable in tests. */
   navigate?: (url: string) => void;
   showCreditSafetyCopy?: boolean;
-  /** `enable-family-lesson-self-service`: guardians skip and reschedule lessons. */
-  showLessonSelfService?: boolean;
   /** `enable-tutoring-introductory-offers`: leave after the free lessons. */
   showIntroductoryOffers?: boolean;
 };
@@ -107,7 +105,6 @@ function formatDate(date: string) {
 export function FamilyBillingScreen({
   orgId,
   showCreditSafetyCopy = false,
-  showLessonSelfService = false,
   showIntroductoryOffers = false,
   orgSlug,
   api: injectedApi,
@@ -281,10 +278,9 @@ export function FamilyBillingScreen({
             refreshBilling={() => load(familyId)}
           />
         ))}
-      {showLessonSelfService &&
-        families.some(
-          (family) => family.familyId === familyId && family.canManageBilling,
-        ) &&
+      {families.some(
+        (family) => family.familyId === familyId && family.canManageBilling,
+      ) &&
         summary.classrooms.map((classroom) => (
           <FamilyLessonSkip
             key={`${familyId}:${classroom.enrollmentId}`}

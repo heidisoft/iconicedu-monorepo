@@ -8,7 +8,6 @@ import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 import { FamilyBillingScreen } from './family-billing-screen';
 import {
   enableCreditSafetyCopy,
-  enableFamilyLessonSelfService,
   enableTutoringIntroductoryOffers,
 } from '@iconicedu/web/flags';
 
@@ -26,12 +25,10 @@ export default async function FamilyBillingPage({
   const supabase = await createSupabaseServerClient();
   const org = await buildOrgBySlug(supabase, orgSlug);
   if (!org) notFound();
-  const [showCreditSafetyCopy, showLessonSelfService, showIntroductoryOffers] =
-    await Promise.all([
-      enableCreditSafetyCopy(),
-      enableFamilyLessonSelfService(),
-      enableTutoringIntroductoryOffers(),
-    ]);
+  const [showCreditSafetyCopy, showIntroductoryOffers] = await Promise.all([
+    enableCreditSafetyCopy(),
+    enableTutoringIntroductoryOffers(),
+  ]);
 
   return (
     <div className="flex flex-1 flex-col">
@@ -42,7 +39,6 @@ export default async function FamilyBillingPage({
             orgId={org.id}
             orgSlug={org.slug ?? orgSlug}
             showCreditSafetyCopy={showCreditSafetyCopy}
-            showLessonSelfService={showLessonSelfService}
             showIntroductoryOffers={showIntroductoryOffers}
           />
         </Suspense>

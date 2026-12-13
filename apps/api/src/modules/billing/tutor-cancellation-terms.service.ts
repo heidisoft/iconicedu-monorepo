@@ -5,13 +5,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import {
-  platformFeatureFlagKeys,
-  type PendingTutorCancellationTermsVM,
-  type TutorCancellationTermsValues,
-  type TutorCancellationTermsVM,
+import type {
+  PendingTutorCancellationTermsVM,
+  TutorCancellationTermsValues,
+  TutorCancellationTermsVM,
 } from '@iconicedu/shared-types';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { requireBillingStaff } from './require-billing-staff';
 import { cancellationTermsValues } from './tutor-cancellation-terms';
@@ -22,13 +20,6 @@ const REQUEST_SOURCE = 'billing-api';
 @Injectable()
 export class TutorCancellationTermsService {
   constructor(private readonly prisma: PrismaService) {}
-
-  /** `enable-tutor-cancellation-terms` for the tutor; a test seam. */
-  enabled = (profileId: string) =>
-    evaluateApiBooleanFlag({
-      flagKey: platformFeatureFlagKeys.enableTutorCancellationTerms,
-      distinctId: profileId,
-    });
 
   async own(authUserId: string, orgId: string): Promise<TutorCancellationTermsVM> {
     const tutor = await this.requireTutor(authUserId, orgId);
@@ -218,10 +209,6 @@ export class TutorCancellationTermsService {
     const [tutor] = tutors;
     if (!tutor || tutors.length !== 1)
       throw new ForbiddenException('Active tutor account required');
-    if (!(await this.enabled(tutor.profileId)))
-      throw new NotFoundException(
-        'Setting your own cancellation terms is not available yet.',
-      );
     return tutor;
   }
 }

@@ -340,7 +340,7 @@ Billing reads the latest change for each lesson (`lesson-change-terms.ts`). A ca
 - **Pay-after, bill still a draft:** the draft's line is replaced by the new charge version, or removed. Totals are recalculated (`draft-bill-refresh.ts`). A draft left empty is voided, and one whose adjustments outweigh its lessons becomes a credit note.
 - **Pay-after, bill issued:** the issued bill is never changed. The family's next lessons bill carries an adjustment line linked to the billed line.
 
-Guardians who manage billing can review a skip or choose a replacement time from upcoming lessons in web and mobile **Billing**, behind the default-off `enable-family-lesson-self-service` flag. The API checks the same flag for the guardian's profile before any lesson lock is taken and answers `404` on every family lesson route while it is off. The API checks the enrollment against the guardian's billing family. A skip uses the enrollment's cancellation policy and asks for a fresh review if the charge consequence changes before confirmation. A move keeps the original occurrence key and reservation, checks the replacement against availability, notice, closures, and occupancy, and permits one make-up per lesson.
+Guardians who manage billing can review a skip or choose a replacement time from upcoming lessons in web and mobile **Billing**. The API checks the enrollment against the guardian's billing family. A skip uses the enrollment's cancellation policy and asks for a fresh review if the charge consequence changes before confirmation. A move keeps the original occurrence key and reservation, checks the replacement against availability, notice, closures, and occupancy, and permits one make-up per lesson.
 
 **Late-cancel allowance (#370, [ADR-019](../decisions/019-late-cancel-allowance-with-tutor-share.md)).** A class offering can forgive some late family cancellations. Set it in **Admin → Settings → Payments → Class offerings**, under **Cancellations**:
 
@@ -354,18 +354,18 @@ Guardians who manage billing can review a skip or choose a replacement time from
 - The settings are copied into the enrollment's policy snapshot at booking, so a change affects new bookings only. Booking terms mention the allowance only when it is above 0.
 - Staff cancellations recorded for the family use the same allowance. A lesson that has already started is never covered.
 - The cancellation row records the month, its number in that month, the make-up deadline and the tutor's share. The count is taken under a lock on the enrollment.
-- `GET /booking/:orgId/families/:familyId/enrollments/:enrollmentId/lessons/make-ups` lists lessons the family can still rebook. Web and mobile **Billing** show them with **Choose a make-up time**, behind `enable-family-lesson-self-service`. Make-up times follow the usual availability rules and `family_move_notice_hours`. Bookings made before that setting existed use 24 hours.
+- `GET /booking/:orgId/families/:familyId/enrollments/:enrollmentId/lessons/make-ups` lists lessons the family can still rebook. Web and mobile **Billing** show them with **Choose a make-up time**. Make-up times follow the usual availability rules and `family_move_notice_hours`. Bookings made before that setting existed use 24 hours.
 - Rebooking returns the lesson to the calendar and reserves its credit again when the family has enough. An unused make-up lapses with no charge.
 
-**Tutor cancellation terms ([ADR-020](../decisions/020-tutor-set-cancellation-terms.md)).** Behind the default-off `enable-tutor-cancellation-terms` flag, a tutor proposes their own monthly allowance and whether late moves count. The tutor uses **Teaching → Cancellations** on web or mobile. Staff approve or decline, with a reason, in **Admin → Billing → Rate approvals**.
+**Tutor cancellation terms ([ADR-020](../decisions/020-tutor-set-cancellation-terms.md)).** A tutor proposes their own monthly allowance and whether late moves count. The tutor uses **Teaching → Cancellations** on web or mobile. Staff approve or decline, with a reason, in **Admin → Billing → Rate approvals**.
 
-| Route                                                        | Who                                    | Purpose                                                            |
-| ------------------------------------------------------------ | -------------------------------------- | ------------------------------------------------------------------ |
-| `GET\|POST /billing/:orgId/tutor-cancellation-terms/self`    | The tutor; `404` while the flag is off | Read their terms, or send new ones. A waiting request is replaced. |
-| `GET /billing/:orgId/tutor-cancellation-terms/pending`       | `billing.view`                         | Requests waiting, with the terms in force now                      |
-| `POST /billing/:orgId/tutor-cancellation-terms/:id/decision` | `billing.close`                        | `decision` (`approved` or `declined`) and `reason`. Audited.       |
+| Route                                                        | Who             | Purpose                                                            |
+| ------------------------------------------------------------ | --------------- | ------------------------------------------------------------------ |
+| `GET\|POST /billing/:orgId/tutor-cancellation-terms/self`    | The tutor       | Read their terms, or send new ones. A waiting request is replaced. |
+| `GET /billing/:orgId/tutor-cancellation-terms/pending`       | `billing.view`  | Requests waiting, with the terms in force now                      |
+| `POST /billing/:orgId/tutor-cancellation-terms/:id/decision` | `billing.close` | `decision` (`approved` or `declined`) and `reason`. Audited.       |
 
-- The latest approved terms are copied into each new booking's policy snapshot and shown in its terms. Classes already booked keep theirs. Turning the flag off stops new requests but leaves approved terms in force.
+- The latest approved terms are copied into each new booking's policy snapshot and shown in its terms. Classes already booked keep theirs.
 - With `lateMovesCount`, a family move after the cutoff uses the month's allowance and pays the tutor their share. When the allowance is used and late cancellations are billable, the move is refused. Taking a make-up is never counted, and neither is a make-up staff schedule.
 - `GET …/lessons/reschedule-preview?occurrenceKey=` tells the family what a move means before they pick a time. `POST …/lessons/reschedule` takes `expectedUsesAllowance` and returns `409` when it no longer matches.
 - The tutor's shares for one lesson never add up to more than its pay.
