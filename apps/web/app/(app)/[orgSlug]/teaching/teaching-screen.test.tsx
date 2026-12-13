@@ -8,6 +8,7 @@ import {
   AvailabilityPanel,
   AwayTimesPanel,
   RatesPanel,
+  TeachingScreen,
 } from '@iconicedu/web/app/(app)/[orgSlug]/teaching/teaching-screen';
 import { ApiHttpError } from '@iconicedu/web/lib/api/http-client';
 import type { TutorBookingApi } from '@iconicedu/web/lib/booking/tutor-booking.api';
@@ -165,16 +166,17 @@ describe('AwayTimesPanel', () => {
 });
 
 describe('RatesPanel', () => {
+  const rateBounds = {
+    effectiveFrom: '2026-01-01',
+    minimumMinor: 3000,
+    maximumMinor: 6000,
+    allowTutorSubmission: true,
+    requireStaffApproval: true,
+  };
   const pricing = {
     currency: 'USD',
     asOf: '2026-12-07',
-    bounds: {
-      effectiveFrom: '2026-01-01',
-      minimumMinor: 3000,
-      maximumMinor: 6000,
-      allowTutorSubmission: true,
-      requireStaffApproval: true,
-    },
+    bounds: null,
     subjects: [
       {
         subjectId: 'math',
@@ -183,6 +185,7 @@ describe('RatesPanel', () => {
         currentRate: null,
         upcomingRate: null,
         pendingRate: { amountMinor: 4500, effectiveFrom: '2027-01-01' },
+        rateBounds,
       },
     ],
   };
@@ -221,12 +224,67 @@ describe('RatesPanel', () => {
     const api = fakeApi({
       rates: vi.fn().mockResolvedValue({
         ...pricing,
-        bounds: { ...pricing.bounds, allowTutorSubmission: false },
+        subjects: [
+          {
+            ...pricing.subjects[0],
+            rateBounds: { ...rateBounds, allowTutorSubmission: false },
+          },
+        ],
       }),
     });
     render(<RatesPanel api={api} />);
-    expect(await screen.findByText(/Rates are set by the academy/)).toBeInTheDocument();
+    expect(await screen.findByText(/Set by the academy/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Change rate' })).not.toBeInTheDocument();
+  });
+
+  it('applies each subject’s own rules, and shows why a rate was declined', async () => {
+    const api = fakeApi({
+      rates: vi.fn().mockResolvedValue({
+        ...pricing,
+        subjects: [
+          {
+            ...pricing.subjects[0],
+            pendingRate: null,
+            rateBounds: { ...rateBounds, allowTutorSubmission: false },
+          },
+          {
+            ...pricing.subjects[0],
+            subjectId: 'art',
+            subject: 'Art',
+            pendingRate: null,
+            declinedRate: {
+              amountMinor: 8000,
+              effectiveFrom: '2027-01-01',
+              reason: 'Above our range',
+            },
+            rateBounds: {
+              ...rateBounds,
+              maximumMinor: 9000,
+              requireStaffApproval: false,
+            },
+          },
+        ],
+      }),
+      submitRate: vi.fn().mockResolvedValue({ id: 'rate-3' }),
+    });
+    render(<RatesPanel api={api} />);
+
+    expect(await screen.findByText(/Set by the academy/)).toBeInTheDocument();
+    expect(screen.getByText(/was declined: Above our range/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Change rate' }));
+    await userEvent.type(screen.getByLabelText('New rate (USD)'), '75');
+    await userEvent.click(screen.getByRole('button', { name: 'Save rate' }));
+    await waitFor(() =>
+      expect(api.submitRate).toHaveBeenCalledWith(
+        expect.objectContaining({ subjectId: 'art', amount: 7500 }),
+      ),
+    );
+  });
+
+  it('opens on Rates from a rate notice', async () => {
+    const api = fakeApi({ rates: vi.fn().mockResolvedValue(pricing) });
+    render(<TeachingScreen orgId="org-1" api={api} initialTab="rates" />);
+    expect(await screen.findByText('Your rates')).toBeInTheDocument();
   });
 
   it('reports an API refusal', async () => {
@@ -261,6 +319,7 @@ describe('RatesPanel', () => {
           currentRate: null,
           upcomingRate: null,
           pendingRate: null,
+          rateBounds,
         },
       ],
     };

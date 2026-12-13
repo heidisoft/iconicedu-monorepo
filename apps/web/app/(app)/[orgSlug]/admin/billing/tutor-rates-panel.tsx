@@ -7,7 +7,7 @@ import type {
   PendingTutorRateVM,
   TutorRateApprovalPreviewVM,
 } from '@iconicedu/shared-types';
-import { Input } from '@iconicedu/ui-web';
+import { Button, Input } from '@iconicedu/ui-web';
 import {
   AdminField,
   AdminSubmitButton,
@@ -105,7 +105,7 @@ function ApprovalPreview({
   );
 }
 
-/** TASK-029: staff approve the rates tutors submit, each with a recorded reason. */
+/** TASK-029: staff approve or decline the rates tutors submit, each with a recorded reason. */
 export function TutorRatesPanel({
   orgId,
   api,
@@ -134,15 +134,25 @@ export function TutorRatesPanel({
     void load();
   }, [load]);
 
-  const approve = async (event: FormEvent<HTMLFormElement>, rate: PendingTutorRateVM) => {
+  const decide = async (event: FormEvent<HTMLFormElement>, rate: PendingTutorRateVM) => {
     event.preventDefault();
+    const { submitter } = event.nativeEvent as SubmitEvent;
     const reason = String(new FormData(event.currentTarget).get('reason') ?? '').trim();
+    const tutor = rate.tutorDisplayName ?? 'the tutor';
+    if ((submitter as HTMLButtonElement | null)?.value === 'declined') {
+      const declined = await run(() => client.decline(rate.id, reason), {
+        fallback: 'Could not decline this rate.',
+        done: `Declined ${tutor}'s rate. Their current rate stays the same.`,
+      });
+      if (declined) await load();
+      return;
+    }
     const approved = await run(() => client.approve(rate.id, reason), {
       fallback: 'Could not approve this rate.',
       done: (result) =>
         result.status === 'approved'
-          ? `Approved ${rate.tutorDisplayName ?? 'the tutor'}'s rate. ${rateStartMessage(rate.effectiveFrom, result)}`
-          : 'This rate was already approved.',
+          ? `Approved ${tutor}'s rate. ${rateStartMessage(rate.effectiveFrom, result)}`
+          : 'This rate was already approved or declined.',
     });
     if (approved) await load();
   };
@@ -173,11 +183,12 @@ export function TutorRatesPanel({
             {rate.classroomId ? <ApprovalPreview rate={rate} client={client} /> : null}
             <form
               className={adminFieldRowClass}
-              onSubmit={(event) => void approve(event, rate)}
+              onSubmit={(event) => void decide(event, rate)}
             >
               <AdminField
                 id={`approve-reason-${rate.id}`}
                 label="Reason"
+                description="The tutor sees it if you decline."
                 required
                 className="min-w-48 flex-1"
               >
@@ -189,6 +200,9 @@ export function TutorRatesPanel({
                 />
               </AdminField>
               <AdminSubmitButton pending={busy}>Approve</AdminSubmitButton>
+              <Button type="submit" variant="outline" value="declined" disabled={busy}>
+                Decline
+              </Button>
             </form>
           </li>
         ))}

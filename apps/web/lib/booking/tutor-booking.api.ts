@@ -167,6 +167,11 @@ export function tutorRateApprovalsApi(api: ApiClient, orgId: string) {
         `${pricingBase(orgId)}/tutor-rates/${encodeURIComponent(settingId)}/approve`,
         { reason },
       ),
+    decline: (settingId: string, reason: string) =>
+      api.post<{ status: 'declined' }>(
+        `${pricingBase(orgId)}/tutor-rates/${encodeURIComponent(settingId)}/decline`,
+        { reason },
+      ),
   };
 }
 

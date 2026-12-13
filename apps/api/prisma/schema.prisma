@@ -912,6 +912,10 @@ model TutoringPricingSetting {
   taxSource              String?   @map("tax_source")
   /// ADR-009: the Stripe Tax calculation a Stripe-sourced rate was read from.
   stripeTaxCalculationId String?   @map("stripe_tax_calculation_id")
+  /// Staff declined this tutor rate; it never prices a lesson.
+  declinedAt             DateTime? @map("declined_at") @db.Timestamptz(6)
+  /// Shown to the tutor.
+  declineReason          String?   @map("decline_reason")
 
   @@map("tutoring_pricing_settings")
 }

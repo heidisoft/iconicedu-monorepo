@@ -268,6 +268,84 @@ describeDb('lesson changes through billing (database)', () => {
       ]);
     }));
 
+  it('holds a classroom rate to its subject’s policy, and lets staff decline it and the tutor ask again', () =>
+    inRollback(async (_service, tx, ids, scoped) => {
+      const tutorAuth = randomUUID();
+      const approver = randomUUID();
+      await tx.$executeRaw`insert into auth.users (id) values (${tutorAuth}::uuid)`;
+      await tx.$executeRaw`update public.accounts set auth_user_id = ${tutorAuth}::uuid, status = 'active'
+         where id = (select account_id from public.profiles where id = ${ids.tutor}::uuid)`;
+      await tx.$executeRaw`update public.accounts set status = 'active' where id = ${ids.staff}::uuid`;
+      await tx.$executeRaw`insert into public.profiles (id, org_id, account_id, kind)
+        values (${approver}::uuid, ${ids.org}::uuid, ${ids.staff}::uuid, 'staff')`;
+      await tx.$executeRaw`insert into public.user_roles (org_id, account_id, role_key)
+        values (${ids.org}::uuid, ${ids.staff}::uuid, 'owner')`;
+      jest.spyOn(billingStaff, 'requireBillingStaff').mockResolvedValue(ids.staff);
+      const pricing = new BillingPricingService(scoped);
+      const ask = (amount: number) =>
+        pricing.submitClassroomRateAsTutor(tutorAuth, ids.org, ids.classroom, {
+          currency: 'USD',
+          amount,
+          effectiveFrom: '2099-01-01',
+          reason: 'Spec',
+        });
+      const own = async () =>
+        (await pricing.listOwnRates(tutorAuth, ids.org, 'USD', '2098-12-01'))
+          .classrooms[0]!;
+
+      await expect(ask(5000)).rejects.toThrow('Tutor rate submission is disabled');
+      await tx.tutoringRateBound.create({
+        data: {
+          orgId: ids.org,
+          subjectId: ids.subject,
+          currency: 'USD',
+          effectiveFrom: new Date('2026-01-01T00:00:00.000Z'),
+          minimum: 3000,
+          maximum: 6000,
+          allowTutorSubmission: true,
+          requireStaffApproval: true,
+        },
+      });
+      await expect(ask(7000)).rejects.toThrow('outside the configured bounds');
+      const asked = (await ask(5000))!;
+      expect(asked.approved).toBe(false);
+      expect(await own()).toMatchObject({
+        rateBounds: { minimumMinor: 3000, maximumMinor: 6000 },
+        pendingRate: { amountMinor: 5000 },
+        declinedRate: null,
+      });
+
+      await pricing.decline('staff', ids.org, asked.id, 'Too high for now');
+      expect(await pricing.listPending('staff', ids.org)).toEqual([]);
+      await expect(
+        pricing.approve('staff', ids.org, asked.id, 'Changed my mind'),
+      ).resolves.toEqual({ status: 'unchanged' });
+      expect(await own()).toMatchObject({
+        pendingRate: null,
+        declinedRate: { amountMinor: 5000, reason: 'Too high for now' },
+      });
+
+      // The same start date is free again, and the new request replaces the refusal.
+      const again = (await ask(4800))!;
+      expect(await own()).toMatchObject({
+        pendingRate: { amountMinor: 4800 },
+        declinedRate: null,
+      });
+      await pricing.approve('staff', ids.org, again.id, 'Agreed');
+
+      const notices = await tx.$queryRaw<Array<{ verb: string; to: string[] }>>`
+        select payload ->> 'verb' as verb, payload -> 'recipientProfileIds' as "to"
+          from public.event_outbox
+         where org_id = ${ids.org}::uuid and payload ->> 'verb' like 'billing.tutor_rate.%'
+         order by 1`;
+      expect(notices).toEqual([
+        { verb: 'billing.tutor_rate.approved', to: [ids.tutor] },
+        { verb: 'billing.tutor_rate.declined', to: [ids.tutor] },
+        { verb: 'billing.tutor_rate.submitted', to: [approver] },
+        { verb: 'billing.tutor_rate.submitted', to: [approver] },
+      ]);
+    }));
+
   it('previews a tutor’s rate for staff, and gives a paused family notice of a staff override (#369)', () =>
     inRollback(async (service, tx, ids, scoped) => {
       const now = new Date('2026-12-20T12:00:00.000Z');

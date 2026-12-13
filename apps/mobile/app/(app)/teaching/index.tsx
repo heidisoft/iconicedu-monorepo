@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft } from 'lucide-react-native';
 import {
@@ -542,6 +542,17 @@ function RateRow({
           {subject.pendingRate.effectiveFrom}
         </Text>
       ) : null}
+      {subject.declinedRate ? (
+        <Text style={s.body}>
+          Declined: {formatMinor(subject.declinedRate.amountMinor, currency)} from{' '}
+          {subject.declinedRate.effectiveFrom}. {subject.declinedRate.reason}
+        </Text>
+      ) : null}
+      <Text style={s.muted}>
+        {bounds && canSubmit
+          ? `The academy allows ${formatMinor(bounds.minimumMinor, currency)} to ${formatMinor(bounds.maximumMinor, currency)}.${requiresApproval ? ' Staff approve each change before it applies.' : ''}`
+          : 'Set by the academy; contact staff to change it.'}
+      </Text>
       {notice ? <Text style={s.muted}>{notice}</Text> : null}
       {canSubmit && !open ? (
         <Button
@@ -594,17 +605,11 @@ export function RatesSection({ orgId, s }: { orgId: string; s: Styles }) {
     );
   }
   if (!rates.data) return <ActivityIndicator />;
-  const { bounds, currency, subjects } = rates.data;
+  const { currency, subjects } = rates.data;
   return (
     <View style={{ gap: 12 }}>
       <Text style={s.muted}>
         What you are paid per lesson for each subject you teach.
-        {bounds
-          ? ` The academy allows ${formatMinor(bounds.minimumMinor, currency)} to ${formatMinor(bounds.maximumMinor, currency)}.`
-          : ''}
-        {bounds && !bounds.allowTutorSubmission
-          ? ' Rates are set by the academy; contact staff to change yours.'
-          : ''}
       </Text>
       {subjects.length ? null : (
         <Text style={s.muted}>You have no subjects set up for booking yet.</Text>
@@ -615,9 +620,9 @@ export function RatesSection({ orgId, s }: { orgId: string; s: Styles }) {
           orgId={orgId}
           subject={subject}
           currency={currency}
-          canSubmit={!!bounds?.allowTutorSubmission}
-          requiresApproval={bounds?.requireStaffApproval ?? true}
-          bounds={bounds}
+          canSubmit={!!subject.rateBounds?.allowTutorSubmission}
+          requiresApproval={subject.rateBounds?.requireStaffApproval ?? true}
+          bounds={subject.rateBounds ?? null}
           s={s}
         />
       ))}
@@ -755,7 +760,11 @@ export default function TeachingScreen() {
   const s = useMemo(() => makeBillingStyles(colors), [colors]);
   const { account } = useFamilyView();
   const orgId = (account?.org_id as string | undefined) ?? '';
-  const [tab, setTab] = useState<Tab>('availability');
+  // A rate notice opens `?tab=rates`.
+  const { tab: requested } = useLocalSearchParams<{ tab?: string }>();
+  const [tab, setTab] = useState<Tab>(
+    TABS.find((item) => item.value === requested)?.value ?? 'availability',
+  );
 
   return (
     <SafeAreaView style={s.safe}>

@@ -8,6 +8,7 @@ import type {
   TutorAwayPreviewVM,
   TutorCalendarVM,
   TutorPricingWithBoundsVM,
+  TutorRateBoundsVM,
 } from '@iconicedu/shared-types';
 import {
   Badge,
@@ -22,11 +23,7 @@ import {
   Textarea,
 } from '@iconicedu/ui-web';
 import { BookOpen, School } from 'lucide-react';
-import {
-  RateNotice,
-  RateRow,
-  RateSection,
-} from '@iconicedu/web/components/rates/rate-list';
+import { RateRow, RateSection } from '@iconicedu/web/components/rates/rate-list';
 import { CurrencyEstimateNote } from '@iconicedu/web/components/billing/currency-estimate';
 import { AvailabilityScheduler } from '@iconicedu/ui-web/components/shared/availability-scheduler';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
@@ -483,15 +480,21 @@ export function RatesPanel({ api }: { api: TutorBookingApi }) {
     void load();
   }, [load]);
 
-  const bounds = pricing?.bounds ?? null;
-  const canSubmit = !!bounds?.allowTutorSubmission;
-  const requireStaffApproval = !!bounds?.requireStaffApproval;
   const money = (amount: number) =>
     pricing ? formatMinor(amount, pricing.currency) : '';
   const subjectRates = new Map(
     pricing?.subjects.map((subject) => [subject.subjectId, subject]) ?? [],
   );
   const classrooms = pricing?.classrooms ?? null;
+  // Each subject has its own policy, and a classroom follows the subject taught there.
+  const policy = (bounds: TutorRateBoundsVM | null | undefined) =>
+    bounds?.allowTutorSubmission
+      ? `The academy allows ${money(bounds.minimumMinor)} to ${money(bounds.maximumMinor)}.${
+          bounds.requireStaffApproval
+            ? ' Staff approve each change before it applies.'
+            : ''
+        }`
+      : 'Set by the academy; contact staff to change it.';
 
   const submit = async (
     event: FormEvent<HTMLFormElement>,
@@ -502,6 +505,7 @@ export function RatesPanel({ api }: { api: TutorBookingApi }) {
       reason: string;
     }) => Promise<unknown>,
     reason: string,
+    bounds: TutorRateBoundsVM | null | undefined,
   ) => {
     event.preventDefault();
     if (!pricing) return;
@@ -519,7 +523,7 @@ export function RatesPanel({ api }: { api: TutorBookingApi }) {
       () => send({ currency: pricing.currency, amount, effectiveFrom, reason }),
       {
         fallback: 'Could not submit your rate.',
-        done: requireStaffApproval
+        done: bounds?.requireStaffApproval
           ? `Sent for approval. It applies from ${effectiveFrom} once staff approve it.`
           : (result) => `Saved. ${rateStartMessage(effectiveFrom, result)}`,
       },
@@ -530,11 +534,12 @@ export function RatesPanel({ api }: { api: TutorBookingApi }) {
     }
   };
 
-  const rowProps = (key: string) => ({
+  const rowProps = (key: string, bounds: TutorRateBoundsVM | null | undefined) => ({
     money,
     currency: pricing?.currency ?? '',
-    canSubmit,
-    requireStaffApproval,
+    policy: policy(bounds),
+    canSubmit: !!bounds?.allowTutorSubmission,
+    requireStaffApproval: !!bounds?.requireStaffApproval,
     busy,
     editing: editing === key,
     onToggle: () => setEditing(editing === key ? null : key),
@@ -548,24 +553,6 @@ export function RatesPanel({ api }: { api: TutorBookingApi }) {
           What you are paid per lesson for each subject and classroom you teach.
         </p>
       </div>
-      {bounds ? (
-        <RateNotice>
-          {bounds.allowTutorSubmission ? (
-            <>
-              The academy allows{' '}
-              <span className="font-medium text-foreground">
-                {money(bounds.minimumMinor)} to {money(bounds.maximumMinor)}
-              </span>
-              .
-              {requireStaffApproval
-                ? ' Staff approve each change before it applies.'
-                : ''}
-            </>
-          ) : (
-            'Rates are set by the academy; contact staff to change yours.'
-          )}
-        </RateNotice>
-      ) : null}
       <ActionStatus error={error || formError} notice={notice} />
       <CurrencyEstimateNote currency={pricing?.currency} />
       <RateSection
@@ -590,12 +577,13 @@ export function RatesPanel({ api }: { api: TutorBookingApi }) {
             fallback={subject.defaultRate}
             fallbackLabel="Academy default"
             currentLabel="Your rate"
-            {...rowProps(`subject:${subject.subjectId}`)}
+            {...rowProps(`subject:${subject.subjectId}`, subject.rateBounds)}
             onSubmit={(event) =>
               void submit(
                 event,
                 (input) => api.submitRate({ ...input, subjectId: subject.subjectId }),
                 'Tutor rate update',
+                subject.rateBounds,
               )
             }
           />
@@ -647,12 +635,13 @@ export function RatesPanel({ api }: { api: TutorBookingApi }) {
                   classroom.academyRate ? 'Agreed with the academy' : 'Your subject rate'
                 }
                 currentLabel="Your classroom rate"
-                {...rowProps(`classroom:${classroom.classroomId}`)}
+                {...rowProps(`classroom:${classroom.classroomId}`, classroom.rateBounds)}
                 onSubmit={(event) =>
                   void submit(
                     event,
                     (input) => api.submitClassroomRate(classroom.classroomId, input),
                     'Tutor classroom rate update',
+                    classroom.rateBounds,
                   )
                 }
               />
@@ -664,14 +653,30 @@ export function RatesPanel({ api }: { api: TutorBookingApi }) {
   );
 }
 
+const TEACHING_TABS = ['availability', 'away', 'rates', 'cancellations'];
+
 /** The tutor's booking readiness: availability with busy time, away times and rates. */
-export function TeachingScreen({ orgId, api }: { orgId: string; api?: TutorBookingApi }) {
+export function TeachingScreen({
+  orgId,
+  api,
+  initialTab,
+}: {
+  orgId: string;
+  api?: TutorBookingApi;
+  /** From `?tab=`, so a rate notice opens Rates. */
+  initialTab?: string;
+}) {
   const client = useMemo(
     () => api ?? tutorBookingApi(createApiClient(createSupabaseBrowserClient()), orgId),
     [api, orgId],
   );
   return (
-    <Tabs defaultValue="availability" className="space-y-4">
+    <Tabs
+      defaultValue={
+        initialTab && TEACHING_TABS.includes(initialTab) ? initialTab : 'availability'
+      }
+      className="space-y-4"
+    >
       <TabsList>
         <TabsTrigger value="availability">Availability</TabsTrigger>
         <TabsTrigger value="away">Away times</TabsTrigger>

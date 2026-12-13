@@ -71,11 +71,19 @@ const billingNotificationConfig: NotificationConfig = {
   label: 'Billing',
   getRoute: ({ billingQuery }) => {
     // TASK-031: a tutor's earnings statement opens Earnings on its month.
-    const earningsMonth = billingQuery?.startsWith('?')
-      ? new URLSearchParams(billingQuery.slice(1)).get('earningsMonth')
-      : null;
+    const query = new URLSearchParams(
+      billingQuery?.startsWith('?') ? billingQuery.slice(1) : '',
+    );
+    const earningsMonth = query.get('earningsMonth');
     if (earningsMonth)
       return `/(app)/earnings?month=${encodeURIComponent(earningsMonth)}`;
+    // A decided tutor rate opens the tutor's rates. Staff review requests on the
+    // web, so theirs opens the notice itself.
+    const tutorRate = query.get('tutorRate');
+    if (tutorRate)
+      return tutorRate === 'submitted'
+        ? '/(app)/(tabs)/inbox'
+        : '/(app)/teaching?tab=rates';
     return billingQuery && billingQuery.startsWith('?')
       ? `/(app)/billing${billingQuery}`
       : '/(app)/billing';

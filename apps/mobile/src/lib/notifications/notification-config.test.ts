@@ -136,6 +136,14 @@ describe('NOTIFICATION_REGISTRY', () => {
     );
   });
 
+  it('opens the tutor’s rates for a decision, and the inbox for a request staff review on the web', () => {
+    const route = (tutorRate: string) =>
+      NOTIFICATION_REGISTRY.billing.getRoute({ billingQuery: `?tutorRate=${tutorRate}` });
+    expect(route('approved')).toBe('/(app)/teaching?tab=rates');
+    expect(route('declined')).toBe('/(app)/teaching?tab=rates');
+    expect(route('submitted')).toBe('/(app)/(tabs)/inbox');
+  });
+
   it('falls back to DEFAULT_NOTIFICATION_ROUTE for unknown prefKeys', () => {
     expect(DEFAULT_NOTIFICATION_ROUTE).toBe('/(app)/(tabs)/inbox');
   });

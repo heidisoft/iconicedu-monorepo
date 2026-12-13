@@ -1,7 +1,13 @@
 import {
   approvePendingTutorRate,
   approveTutorRateWithAudit,
+  declineTutorRateWithAudit,
 } from './tutor-rate-approval';
+import { notifyTutorRateDecided } from './tutor-rate-notices';
+
+jest.mock('./tutor-rate-notices');
+
+beforeEach(() => jest.clearAllMocks());
 
 const input = {
   orgId: 'org-a',
@@ -22,6 +28,7 @@ describe('approvePendingTutorRate', () => {
         id: input.settingId,
         kind: { in: ['tutor_rate', 'tutor_classroom_rate'] },
         approvedAt: null,
+        declinedAt: null,
         createdAt: { lte: input.approvedAt },
       },
       data: { approvedAt: input.approvedAt },
@@ -79,6 +86,9 @@ describe('approveTutorRateWithAudit', () => {
         },
       );
       expect(create).toHaveBeenCalledTimes(count);
+      expect(jest.mocked(notifyTutorRateDecided).mock.calls).toEqual(
+        count ? [[tx, input.orgId, input.settingId, 'approved']] : [],
+      );
       if (count === 1) {
         expect(create).toHaveBeenCalledWith({
           data: {
@@ -96,4 +106,61 @@ describe('approveTutorRateWithAudit', () => {
       }
     },
   );
+});
+
+describe('declineTutorRateWithAudit', () => {
+  const decline = { ...input, staffActorId: 'staff-a', requestSource: 'staff-web' };
+  const setup = (count: number, found: { id: string } | null = null) => {
+    const tx = {
+      tutoringPricingSetting: {
+        updateMany: jest.fn().mockResolvedValue({ count }),
+        findFirst: jest.fn().mockResolvedValue(found),
+      },
+      billingAuditEvent: { create: jest.fn() },
+    };
+    const run = () =>
+      declineTutorRateWithAudit(
+        { $transaction: (fn: (client: typeof tx) => unknown) => fn(tx) } as never,
+        { ...decline, reason: ' Too high ', declinedAt: input.approvedAt },
+      );
+    return { tx, run };
+  };
+
+  it('declines only a waiting rate, records why and tells the tutor', async () => {
+    const { tx, run } = setup(1);
+    await expect(run()).resolves.toEqual({ status: 'declined' });
+    expect(tx.tutoringPricingSetting.updateMany).toHaveBeenCalledWith({
+      where: {
+        orgId: input.orgId,
+        id: input.settingId,
+        kind: { in: ['tutor_rate', 'tutor_classroom_rate'] },
+        approvedAt: null,
+        declinedAt: null,
+      },
+      data: { declinedAt: input.approvedAt, declineReason: 'Too high' },
+    });
+    expect(tx.billingAuditEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: 'tutor_rate_declined',
+        actorId: 'staff-a',
+        reason: 'Too high',
+      }),
+    });
+    expect(notifyTutorRateDecided).toHaveBeenCalledWith(
+      tx,
+      input.orgId,
+      input.settingId,
+      'declined',
+    );
+  });
+
+  it.each([
+    [{ id: input.settingId }, 'already approved or declined'],
+    [null, 'was not found'],
+  ])('refuses a rate that is not waiting (%p)', async (found, message) => {
+    const { tx, run } = setup(0, found);
+    await expect(run()).rejects.toThrow(message);
+    expect(tx.billingAuditEvent.create).not.toHaveBeenCalled();
+    expect(notifyTutorRateDecided).not.toHaveBeenCalled();
+  });
 });

@@ -5,6 +5,11 @@ export interface TutorRateVersionVM {
   effectiveFrom: string;
 }
 
+/** The tutor's latest request for a rate, when staff declined it. */
+export interface TutorDeclinedRateVM extends TutorRateVersionVM {
+  reason: string;
+}
+
 export interface TutorSubjectRateVM {
   subjectId: string;
   subject: string;
@@ -12,6 +17,8 @@ export interface TutorSubjectRateVM {
   currentRate: TutorRateVersionVM | null;
   upcomingRate: TutorRateVersionVM | null;
   pendingRate: TutorRateVersionVM | null;
+  /** Absent once the tutor has a newer rate or request there. */
+  declinedRate?: TutorDeclinedRateVM | null;
   bookingTerms: TutorBookingTermsVM | null;
   /** The subject's tutor-rate policy in force on the requested date. */
   rateBounds?: TutorRateBoundsVM | null;
@@ -36,14 +43,20 @@ export interface TutorClassroomRateVM {
   classroomId: string;
   classroom: string;
   learnerDisplayName: string | null;
+  /** The subject whose rate applies without a classroom rate. */
   subjectId: string | null;
+  /** The subject taught now; its rate policy covers this classroom. */
   subject: string | null;
+  /** The taught subject's tutor-rate policy in force on the requested date. */
+  rateBounds?: TutorRateBoundsVM | null;
   /** False while the classroom awaits activation; its rate applies once it is in billing. */
   inBilling: boolean;
   academyRate: TutorRateVersionVM | null;
   currentRate: TutorRateVersionVM | null;
   upcomingRate: TutorRateVersionVM | null;
   pendingRate: TutorRateVersionVM | null;
+  /** Absent once the tutor has a newer rate or request there. */
+  declinedRate?: TutorDeclinedRateVM | null;
 }
 
 export interface TutorPricingVM {
@@ -63,6 +76,7 @@ export interface TutorRateBoundsVM {
 }
 
 export interface TutorPricingWithBoundsVM extends TutorPricingVM {
+  /** @deprecated The first subject's policy, for older apps. Read `rateBounds` on each subject and classroom. */
   bounds: TutorRateBoundsVM | null;
 }
 

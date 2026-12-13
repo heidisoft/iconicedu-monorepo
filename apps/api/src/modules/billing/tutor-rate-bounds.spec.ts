@@ -3,6 +3,7 @@ import { assertTutorRateWithinBounds } from './tutor-rate-bounds';
 describe('assertTutorRateWithinBounds', () => {
   const rate = {
     orgId: 'org-a',
+    subjectId: null,
     currency: 'USD',
     effectiveFrom: new Date('2027-01-01'),
     amount: 4000,

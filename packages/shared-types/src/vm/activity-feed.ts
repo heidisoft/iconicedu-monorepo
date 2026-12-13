@@ -51,6 +51,9 @@ export type BillingNoticeVerbVM =
   | 'billing.booking.past_due_approved'
   | 'billing.booking.past_due_declined'
   | 'billing.tutor_earnings.ready'
+  | 'billing.tutor_rate.submitted'
+  | 'billing.tutor_rate.approved'
+  | 'billing.tutor_rate.declined'
   | 'billing.coming_up'
   | 'billing.card.expiring';
 

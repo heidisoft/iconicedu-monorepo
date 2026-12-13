@@ -53,6 +53,10 @@ export type BillingNoticeCopyInput = {
   estimate: string | null;
   /** Tutor earnings statement (TASK-031): YYYY-MM. */
   earningsMonth: string | null;
+  /** Tutor rate requests. */
+  tutorName: string | null;
+  rateFor: string | null;
+  declineReason: string | null;
 };
 
 const due = (notice: BillingNoticeCopyInput) =>
@@ -278,6 +282,33 @@ export const BILLING_NOTICE_SPECS: Record<BillingNoticeVerbVM, BillingNoticeSpec
       'Family statements went out. See what is payable, what waits for family payment, and any late adjustments.',
     action: 'View earnings',
   },
+  'billing.tutor_rate.submitted': {
+    mandatory: false,
+    tone: 'info',
+    importance: 'important',
+    headline: (n) => `${n.tutorName ?? 'A tutor'} asked for a new rate`,
+    summary: (n) =>
+      `${amountOr(n, 'A new rate')} per lesson for ${n.rateFor ?? 'their lessons'} from ${n.effectiveFrom ?? 'the date shown'}. It doesn’t apply until it’s approved.`,
+    action: 'Review rate',
+  },
+  'billing.tutor_rate.approved': {
+    mandatory: false,
+    tone: 'success',
+    importance: 'important',
+    headline: (n) => `Your rate for ${n.rateFor ?? 'your lessons'} was approved`,
+    summary: (n) =>
+      `You earn ${amountOr(n, 'the new rate')} per lesson from ${n.effectiveFrom ?? 'the date shown'}. Lessons priced when they were booked keep their rate.`,
+    action: 'View rates',
+  },
+  'billing.tutor_rate.declined': {
+    mandatory: false,
+    tone: 'warning',
+    importance: 'important',
+    headline: (n) => `Your rate for ${n.rateFor ?? 'your lessons'} wasn’t approved`,
+    summary: (n) =>
+      `You asked for ${amountOr(n, 'a new rate')} per lesson. ${n.declineReason ? `Reason: ${n.declineReason} ` : ''}Your current rate stays the same, and you can ask again.`,
+    action: 'View rates',
+  },
   'billing.refund.sent': {
     mandatory: true,
     tone: 'success',
@@ -337,11 +368,23 @@ export function billingNoticeCopy(
     cardExpiry: asText(payload.cardExpiry),
     estimate: formatBillingAmount(payload.estimateMinor, payload.currency),
     earningsMonth: asText(payload.earningsMonth),
+    tutorName: asText(payload.tutorName),
+    rateFor: asText(payload.rateFor),
+    declineReason: asText(payload.declineReason),
   };
 }
 
+/** Tutor rate notices: staff review the request; the tutor sees their rates. */
+const TUTOR_RATE_PATHS: Record<string, string> = {
+  submitted: 'admin/billing/tutor-rates',
+  approved: 'teaching?tab=rates',
+  declined: 'teaching?tab=rates',
+};
+
 function billingHref(payload: Record<string, unknown>) {
   const orgSlug = asText(payload.orgSlug);
+  const ratePath = TUTOR_RATE_PATHS[asText(payload.tutorRate) ?? ''];
+  if (ratePath) return `${orgSlug ? `/${orgSlug}` : '..'}/${ratePath}`;
   // A staff-made booking opens in the booking flow, on its hold (TASK-033).
   const holdId = asText(payload.holdId);
   // A tutor's earnings statement opens the Earnings screen on its month (TASK-031).
@@ -361,6 +404,9 @@ function billingHref(payload: Record<string, unknown>) {
  */
 export function billingQuery(payload: Record<string, unknown>) {
   const params = new URLSearchParams();
+  // A tutor rate notice has no family or bill; mobile opens the tutor's rates.
+  const tutorRate = asText(payload.tutorRate);
+  if (tutorRate) params.set('tutorRate', tutorRate);
   const familyId = asText(payload.familyId);
   if (familyId) params.set('family', familyId);
   const ids = Array.isArray(payload.documentIds)
