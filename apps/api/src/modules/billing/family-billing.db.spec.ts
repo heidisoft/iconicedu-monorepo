@@ -889,7 +889,11 @@ describeDb('family billing (database)', () => {
       });
       await tx.familyPayment.update({
         where: { id: checkout.id },
-        data: { status: 'paid', paidAt: new Date(), stripePaymentIntentId: 'pi_credit' },
+        data: {
+          status: 'paid',
+          paidAt: new Date('2027-01-31T12:00:00Z'),
+          stripePaymentIntentId: 'pi_credit',
+        },
       });
       await billing.settle(checkout.id);
       await expect(readBalances(tx, account.id)).resolves.toMatchObject({
@@ -999,6 +1003,10 @@ describeDb('family billing (database)', () => {
         ['paid', true],
         ['paid', true],
       ]);
+
+      // Failures count from the last success, so keep it on this test's calendar.
+      await tx.$executeRaw`update public.family_payments set paid_at = created_at
+        where billing_account_id = ${account.id}::uuid and origin = 'auto_reload'`;
 
       // A week after the first reload there is room again; three failures pause it.
       gateway.chargeSavedMethod.mockImplementation(async () => ({
@@ -1214,10 +1222,11 @@ async function seed(
   await tx.$executeRaw`insert into public.tutoring_class_offerings (id, org_id, subject_id, effective_from, duration_minutes, base_minutes,
       default_payment_option, allowed_first_purchases, default_first_purchase, created_by_account_id)
     values (${ids.offering}::uuid, ${ids.org}::uuid, ${ids.subject}::uuid, '2026-12-01', 60, 60, 'lesson_credit', array['first_lesson'], 'first_lesson', ${ids.staff}::uuid)`;
-  await tx.$executeRaw`insert into public.tutoring_pricing_settings (org_id, subject_id, kind, currency, effective_from, amount)
-    values (${ids.org}::uuid, ${ids.subject}::uuid, 'subject_rate', 'USD', '2026-12-01', 4000)`;
-  await tx.$executeRaw`insert into public.tutoring_pricing_settings (org_id, kind, currency, effective_from, amount, margin_unit)
-    values (${ids.org}::uuid, 'organization_margin', 'USD', '2026-12-01', 500, 'fixed')`;
+  // Written before the booking was quoted, so they price it whatever today's date is.
+  await tx.$executeRaw`insert into public.tutoring_pricing_settings (org_id, subject_id, kind, currency, effective_from, amount, created_at)
+    values (${ids.org}::uuid, ${ids.subject}::uuid, 'subject_rate', 'USD', '2026-12-01', 4000, '2026-12-01')`;
+  await tx.$executeRaw`insert into public.tutoring_pricing_settings (org_id, kind, currency, effective_from, amount, margin_unit, created_at)
+    values (${ids.org}::uuid, 'organization_margin', 'USD', '2026-12-01', 500, 'fixed', '2026-12-01')`;
   await tx.$executeRaw`insert into public.org_billing_settings (org_id, effective_from, currency, billing_timezone, created_by_account_id)
     values (${ids.org}::uuid, '2026-01-01', 'USD', 'UTC', ${ids.staff}::uuid)`;
   await tx.$executeRaw`insert into public.learning_spaces (id, org_id, kind, title)

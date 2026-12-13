@@ -34,9 +34,12 @@ class Rollback extends Error {}
 
 /** Next January, so the proposed start date is always in the future. */
 const YEAR = new Date().getUTCFullYear() + 1;
-const JANUARY = [5, 12, 19, 26].map(
-  (day) => new Date(`${YEAR}-01-${String(day).padStart(2, '0')}T17:00:00.000Z`),
-);
+/** Four Tuesdays, from the first one after New Year's Day. */
+const JANUARY = [0, 7, 14, 21].map((days) => {
+  const newYear = new Date(`${YEAR}-01-01T17:00:00.000Z`);
+  const untilTuesday = (2 - newYear.getUTCDay() + 7) % 7 || 7;
+  return new Date(newYear.getTime() + (untilTuesday + days) * 86_400_000);
+});
 const minutesAfter = (date: Date, minutes: number) =>
   new Date(date.getTime() + minutes * 60_000);
 

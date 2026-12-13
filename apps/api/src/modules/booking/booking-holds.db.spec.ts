@@ -67,6 +67,9 @@ const withSupabase =
   process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY ? it : it.skip;
 const ALL_HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 
+// Some tests create a real classroom, which can take several seconds.
+jest.setTimeout(30_000);
+
 describeDb('booking holds (database)', () => {
   let prisma: PrismaClient;
   let slots: BookingSlotsService;
@@ -1078,6 +1081,12 @@ describeDb('booking holds (database)', () => {
         newGuardianProfile,
       ].sort();
       expect(members).toEqual({ space: expected, channel: expected, schedule: expected });
+
+      // Later tests expect the family's original guardians.
+      await prisma.$executeRaw`update public.family_links set deleted_at = now()
+        where org_id = ${ids.org}::uuid and guardian_account_id = ${newGuardian}::uuid`;
+      await prisma.$executeRaw`update public.family_links set deleted_at = null
+        where org_id = ${ids.org}::uuid and guardian_account_id = ${ids.coGuardian}::uuid`;
     },
   );
 
@@ -1140,6 +1149,7 @@ describeDb('booking holds (database)', () => {
       expect(again.classroom).toEqual({
         status: 'ready',
         classroomId: retried.classroomId,
+        channelId: expect.any(String),
       });
     } else {
       // Supabase is stubbed, so the retry fails too and backs off further.
