@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { platformFeatureFlagKeys } from '@iconicedu/shared-types';
 import type {
   CancelLessonPayload,
   ConfirmFamilyReschedulePayload,
@@ -39,6 +40,7 @@ import { requireGuardianForFamily } from './booking-access';
 import { DEFAULT_NEW_CLASS_NOTICE_DAYS } from './booking-notice';
 import { bookingLockKeys, takeBookingLocks } from './booking-conflict-guard';
 import { familyRescheduleCandidates } from './family-reschedule-options';
+import { guardianFeatureEnabled } from './guardian-feature-flag';
 import { parseAvailability } from './tutor-availability-reader';
 import { isValidTimezone } from '@iconicedu/utils';
 import {
@@ -79,6 +81,14 @@ export class LessonChangesService {
   /** Test seams. */
   now: () => Date = () => new Date();
   listOccurrences: OccurrenceLister = listScheduledOccurrences;
+  /** `enable-family-lesson-self-service`, checked before any transaction. */
+  familySelfServiceEnabled = (authUserId: string, orgId: string) =>
+    guardianFeatureEnabled(
+      this.prisma,
+      platformFeatureFlagKeys.enableFamilyLessonSelfService,
+      authUserId,
+      orgId,
+    );
 
   constructor(
     private readonly prisma: PrismaService,
@@ -86,12 +96,18 @@ export class LessonChangesService {
     private readonly charges: LessonChargesService,
   ) {}
 
+  private async requireFamilySelfService(authUserId: string, orgId: string) {
+    if (!(await this.familySelfServiceEnabled(authUserId, orgId)))
+      throw new NotFoundException('Changing lessons yourself is not available yet.');
+  }
+
   async listFamilyUpcomingLessons(
     authUserId: string,
     orgId: string,
     familyId: string,
     enrollmentId: string,
   ): Promise<FamilyUpcomingLessonVM[]> {
+    await this.requireFamilySelfService(authUserId, orgId);
     await requireGuardianForFamily(this.prisma, { authUserId, orgId, familyId });
     const context = await readClassroomContext(
       this.prisma,
@@ -122,6 +138,7 @@ export class LessonChangesService {
     enrollmentId: string,
     occurrence: string,
   ) {
+    await this.requireFamilySelfService(authUserId, orgId);
     await requireGuardianForFamily(this.prisma, { authUserId, orgId, familyId });
     const key = parseInstant(occurrence, 'occurrenceKey');
     const context = await readClassroomContext(
@@ -196,6 +213,7 @@ export class LessonChangesService {
     const key = parseInstant(input.occurrenceKey, 'occurrenceKey');
     const requestedStart = parseInstant(input.startAt, 'startAt');
     const reason = 'Lesson rescheduled by the family';
+    await this.requireFamilySelfService(authUserId, orgId);
     const { row, context } = await this.prisma.$transaction(async (tx) => {
       await lockLesson(tx, orgId, enrollmentId, key);
       const actor = await requireGuardianForFamily(tx, { authUserId, orgId, familyId });
@@ -293,6 +311,7 @@ export class LessonChangesService {
     enrollmentId: string,
     occurrence: string,
   ): Promise<FamilySkipPreviewVM> {
+    await this.requireFamilySelfService(authUserId, orgId);
     await requireGuardianForFamily(this.prisma, { authUserId, orgId, familyId });
     const key = parseInstant(occurrence, 'occurrenceKey');
     const context = await readClassroomContext(
@@ -337,6 +356,7 @@ export class LessonChangesService {
   ): Promise<LessonChangeResultVM> {
     const key = parseInstant(input.occurrenceKey, 'occurrenceKey');
     const reason = 'Lesson skipped by the family';
+    await this.requireFamilySelfService(authUserId, orgId);
     const { row, context } = await this.prisma.$transaction(async (tx) => {
       await lockLesson(tx, orgId, enrollmentId, key);
       const actor = await requireGuardianForFamily(tx, { authUserId, orgId, familyId });

@@ -8,10 +8,7 @@ import {
 import { DEFAULT_NEW_CLASS_NOTICE_DAYS, meetsNewClassNotice } from './booking-notice';
 import { toHoldVM } from './booking-holds.service';
 import { bookingLockKeys, takeBookingLocks } from './booking-conflict-guard';
-import {
-  mayUseFirstRecurringLessonFree,
-  redeemIntroductoryOffer,
-} from './introductory-offer';
+import { mayUseIntroductoryOffer, redeemIntroductoryOffer } from './introductory-offer';
 
 export type CheckoutSettlement =
   | {
@@ -193,7 +190,7 @@ export async function settleVerifiedCheckout(
           ),
         introductoryOfferTaken:
           Boolean(vm.introductoryOffer) &&
-          !(await mayUseFirstRecurringLessonFree(tx, {
+          !(await mayUseIntroductoryOffer(tx, {
             orgId,
             learnerProfileId: hold.learnerProfileId,
             subjectId: hold.subjectId,

@@ -125,7 +125,7 @@ describe('BillingPricingService', () => {
         paymentOption: 'lesson_credit',
         trialEnabled: true,
         trialPriceMinor: 1500,
-        introductoryOffer: 'first_recurring_lesson_free',
+        introductoryOffer: 'none',
         reason: 'Tutor agreement',
       }),
     ).resolves.toEqual({ id: 'terms-a' });
@@ -136,7 +136,7 @@ describe('BillingPricingService', () => {
         paymentOption: 'lesson_credit',
         trialEnabled: true,
         trialPriceMinor: 1500n,
-        introductoryOffer: 'first_recurring_lesson_free',
+        introductoryOffer: 'none',
       }),
       select: { id: true },
     });
@@ -162,17 +162,39 @@ describe('BillingPricingService', () => {
     ).rejects.toThrow('A trial price needs trials turned on');
   });
 
-  it('rejects first recurring lesson free for postpaid terms', async () => {
+  it('publishes a first-week-free offer on pay-after terms', async () => {
+    queryTutor.mockResolvedValueOnce([{ qualified: true }]);
+    tx.tutorBookingTerm.create.mockResolvedValue({ id: 'terms-b' });
     await expect(
       service.publishTutorBookingTerms('auth-user', 'org-a', 'tutor-a', {
         subjectId: 'math',
         effectiveFrom: '2027-01-01',
         paymentOption: 'pay_after',
         trialEnabled: false,
+        introductoryOffer: 'first_week_free',
+        reason: 'Start free',
+      }),
+    ).resolves.toEqual({ id: 'terms-b' });
+    expect(tx.tutorBookingTerm.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        paymentOption: 'pay_after',
+        introductoryOffer: 'first_week_free',
+      }),
+      select: { id: true },
+    });
+  });
+
+  it('rejects an introductory offer while trials are still on', async () => {
+    await expect(
+      service.publishTutorBookingTerms('auth-user', 'org-a', 'tutor-a', {
+        subjectId: 'math',
+        effectiveFrom: '2027-01-01',
+        paymentOption: 'lesson_credit',
+        trialEnabled: true,
         introductoryOffer: 'first_recurring_lesson_free',
         reason: 'Invalid combination',
       }),
-    ).rejects.toThrow('First lesson free requires prepaid lesson credit');
+    ).rejects.toThrow('An introductory offer replaces trials');
   });
 
   it.each([false, true])(

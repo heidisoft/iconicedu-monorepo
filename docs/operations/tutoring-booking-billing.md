@@ -134,6 +134,8 @@ When a guardian is linked to or unlinked from the learner in the billing family,
 
 ### Trial lessons
 
+Trials are being replaced by introductory offers ([ADR-017](../decisions/017-introductory-offers-replace-trials.md)). With `enable-tutoring-introductory-offers` on, guardians are not shown trials and a new guardian trial hold returns `409 trials_retired`. Existing trials run as described here.
+
 A tutor's effective subject terms can allow a trial (`trialEnabled`, with an optional `trialPriceMinor`; no price means free); the class offering is the fallback when no tutor version exists. The family sends `kind: 'trial'` when creating a hold. The hold claims only the first lesson of the chosen weekly time, and the enrollment's kind is `trial`. The trial price is stored as a discount on that lesson's price snapshot, so the tutor's pay is unchanged and a shortened lesson keeps the same price ratio. A free trial is confirmed like pay-after and its zero charge never appears on a bill. A priced trial on a lesson-credit offering is bought as `first_lesson`. A learner can have one active trial per subject (database unique index). A second one returns `409 trial_used`, a learner already enrolled in the subject gets `409 already_enrolled`, and a trial hold while another trial for the same learner and subject is still held returns `409 trial_pending`. If two trials are confirmed anyway, the first wins: the other pay-after confirmation returns `409 trial_used`, and a paid one is kept as credit like any lapsed hold.
 
 ## Existing Classrooms Into Billing (TASK-041)
@@ -269,20 +271,18 @@ Guardians ask for a refund of unused paid credit at `billing/:orgId/families/:fa
 
 ## Lesson-Credit Checkout
 
-### First recurring lesson free
+### Introductory offers
 
-An effective class offering, or a tutor-and-subject override, can set
-`introductoryOffer = first_recurring_lesson_free`. It is valid only with lesson
-credit. An eligible learner's first actual occurrence is quoted at zero while
-the pricing snapshot retains the normal tutor rate; the academy funds the
-discount and the tutor's earning basis is unchanged. The initial checkout pays
-only for the remaining selected prepaid lessons.
+An effective class offering, or a tutor-and-subject override, can set `introductoryOffer` ([ADR-017](../decisions/017-introductory-offers-replace-trials.md)), on lesson credit or pay-after:
 
-This is not a trial enrollment. Redemption is recorded atomically with the
-recurring enrollment and is unique per organization, learner, subject and offer
-type, so changing tutors or booking concurrently cannot grant it twice. The
-offer is included in the slot and hold quote versions. The web presentation is
-catalogued under the default-off `enable-tutoring-introductory-offers` flag.
+- `first_recurring_lesson_free`: the first actual occurrence is free.
+- `first_week_free`: lessons starting within 7 days of the first are free, at most 2. A once-a-week class gets one.
+
+Free lessons are quoted at zero while the pricing snapshot keeps the normal tutor rate, so the academy funds the discount and the tutor's earning basis is unchanged. On lesson credit, the first checkout pays only for the remaining prepaid lessons, so the offering needs a purchase option beyond `first_lesson`. On pay-after, a free lesson is charged at zero and never billed.
+
+This is not a trial enrollment, and the same terms cannot turn on both. Redemption is recorded atomically with the recurring enrollment and is unique per organization, learner and subject across both types, so changing tutors or booking concurrently cannot grant it twice (`409 introductory_offer_used`). The offer is included in the slot and hold quote versions. The web presentation is behind the default-off `enable-tutoring-introductory-offers` flag.
+
+**"Not a fit" guarantee.** `GET|POST booking/:orgId/families/:familyId/enrollments/:enrollmentId/guarantee`, behind the same flag, lets a guardian with billing permission leave from the end of the first lesson until the first paid lesson starts (web and mobile **Billing**). It ends the weekly series, marks the enrollment `withdrawn`, releases its credit and files a family refund request for the paid credit that class released. Staff approve it under **Refunds**. On the day of a lesson the class ends from the next day, so the taught lesson keeps its tutor pay. If an upcoming lesson would be left behind (one moved later, or a second lesson the same day), the guarantee is closed and staff handle it.
 
 A lesson-credit hold is paid through Stripe Checkout on the organization's own connected account (TASK-006, ADR-008). It needs an `active` Stripe provider with charges enabled; otherwise checkout returns `503`.
 
@@ -340,7 +340,7 @@ Billing reads the latest change for each lesson (`lesson-change-terms.ts`). A ca
 - **Pay-after, bill still a draft:** the draft's line is replaced by the new charge version, or removed. Totals are recalculated (`draft-bill-refresh.ts`). A draft left empty is voided, and one whose adjustments outweigh its lessons becomes a credit note.
 - **Pay-after, bill issued:** the issued bill is never changed. The family's next lessons bill carries an adjustment line linked to the billed line.
 
-Guardians who manage billing can review a skip or choose a replacement time from upcoming lessons in web and mobile **Billing**. The API checks the enrollment against the guardian's billing family. A skip uses the enrollment's cancellation policy and asks for a fresh review if the charge consequence changes before confirmation. A move keeps the original occurrence key and reservation, checks the replacement against availability, notice, closures, and occupancy, and permits one make-up per lesson.
+Guardians who manage billing can review a skip or choose a replacement time from upcoming lessons in web and mobile **Billing**, behind the default-off `enable-family-lesson-self-service` flag. The API checks the same flag for the guardian's profile before any lesson lock is taken and answers `404` on every family lesson route while it is off. The API checks the enrollment against the guardian's billing family. A skip uses the enrollment's cancellation policy and asks for a fresh review if the charge consequence changes before confirmation. A move keeps the original occurrence key and reservation, checks the replacement against availability, notice, closures, and occupancy, and permits one make-up per lesson.
 
 `GET /billing/:orgId/lesson-outcomes/adjustments` lists issued-bill corrections still waiting for the next bill, and lessons that failed to post (retried every 15 minutes). The **Show pending and failed adjustments** button shows the same list.
 

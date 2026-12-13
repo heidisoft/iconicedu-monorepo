@@ -6,6 +6,8 @@ import type {
   ConfirmFamilyReschedulePayload,
   FamilySkipPreviewVM,
   FamilyUpcomingLessonVM,
+  IntroductoryGuaranteeResultVM,
+  IntroductoryGuaranteeVM,
   LessonChangeResultVM,
   FamilyCreditHistoryVM,
   FamilyPaymentQuoteVM,
@@ -34,9 +36,22 @@ function selectionBody(selection: FamilyPaymentSelection) {
 export function familyBillingApi(api: ApiClient, orgId: string) {
   const family = (familyId: string) =>
     `${org(orgId)}/families/${encodeURIComponent(familyId)}`;
+  const enrollment = (familyId: string, enrollmentId: string) =>
+    `/booking/${encodeURIComponent(orgId)}/families/${encodeURIComponent(familyId)}/enrollments/${encodeURIComponent(enrollmentId)}`;
   const lessons = (familyId: string, enrollmentId: string) =>
-    `/booking/${encodeURIComponent(orgId)}/families/${encodeURIComponent(familyId)}/enrollments/${encodeURIComponent(enrollmentId)}/lessons`;
+    `${enrollment(familyId, enrollmentId)}/lessons`;
   return {
+    introductoryGuarantee: (familyId: string, enrollmentId: string) =>
+      api.get<IntroductoryGuaranteeVM>(`${enrollment(familyId, enrollmentId)}/guarantee`),
+    useIntroductoryGuarantee: (
+      familyId: string,
+      enrollmentId: string,
+      operationKey: string,
+    ) =>
+      api.post<IntroductoryGuaranteeResultVM>(
+        `${enrollment(familyId, enrollmentId)}/guarantee`,
+        { operationKey },
+      ),
     rescheduleOptions: (familyId: string, enrollmentId: string, occurrenceKey: string) =>
       api.get<Array<{ startAt: string; endAt: string }>>(
         `${lessons(familyId, enrollmentId)}/reschedule-options?occurrenceKey=${encodeURIComponent(occurrenceKey)}`,

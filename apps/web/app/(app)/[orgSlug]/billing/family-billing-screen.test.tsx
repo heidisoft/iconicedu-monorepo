@@ -105,7 +105,12 @@ function fakeApi(overrides: Partial<Api> = {}): Api {
   } as Api;
 }
 
-function renderScreen(api: Api, navigate = vi.fn(), showCreditSafetyCopy = false) {
+function renderScreen(
+  api: Api,
+  navigate = vi.fn(),
+  showCreditSafetyCopy = false,
+  showLessonSelfService = true,
+) {
   render(
     <FamilyBillingScreen
       orgId="org-1"
@@ -113,12 +118,59 @@ function renderScreen(api: Api, navigate = vi.fn(), showCreditSafetyCopy = false
       api={api}
       navigate={navigate}
       showCreditSafetyCopy={showCreditSafetyCopy}
+      showLessonSelfService={showLessonSelfService}
     />,
   );
   return navigate;
 }
 
 describe('FamilyBillingScreen', () => {
+  it('ends a class after its free lesson only once the guardian confirms', async () => {
+    const useIntroductoryGuarantee = vi
+      .fn()
+      .mockResolvedValue({ refundMinor: 4500, currency: 'USD', refundRequested: true });
+    const api = fakeApi({
+      introductoryGuarantee: vi.fn().mockResolvedValue({
+        available: true,
+        availableUntil: '2027-01-12T17:00:00.000Z',
+        refundMinor: 4500,
+        currency: 'USD',
+      }),
+      useIntroductoryGuarantee,
+    });
+    render(
+      <FamilyBillingScreen
+        orgId="org-1"
+        orgSlug="iconic"
+        api={api}
+        showIntroductoryOffers
+      />,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'End this class' }));
+    expect(screen.getByText(/asks the academy to refund \$45\.00/)).toBeInTheDocument();
+    expect(useIntroductoryGuarantee).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, end this class' }));
+    expect(
+      await screen.findByText(/Your \$45\.00 refund request was sent/),
+    ).toBeInTheDocument();
+    expect(useIntroductoryGuarantee).toHaveBeenCalledWith(
+      'family-1',
+      'enrollment-1',
+      expect.any(String),
+    );
+  });
+
+  it('hides lesson skip and reschedule while self-service is off', async () => {
+    const upcomingLessons = vi.fn().mockResolvedValue([]);
+    const api = fakeApi({ upcomingLessons });
+    renderScreen(api, vi.fn(), false, false);
+    expect((await screen.findAllByText(/Algebra/)).length).toBeGreaterThan(0);
+    expect(
+      screen.queryByRole('button', { name: /View upcoming lessons/ }),
+    ).not.toBeInTheDocument();
+    expect(upcomingLessons).not.toHaveBeenCalled();
+  });
+
   it('moves a lesson only after the guardian confirms the replacement time', async () => {
     const occurrenceKey = '2027-01-10T15:00:00.000Z';
     const startAt = '2027-01-11T16:00:00.000Z';

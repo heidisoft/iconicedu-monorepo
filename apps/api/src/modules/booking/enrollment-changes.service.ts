@@ -3,12 +3,19 @@ import {
   ConflictException,
   Injectable,
   Logger,
+  NotFoundException,
 } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { expandRecurringEvents } from '@iconicedu/live-sessions-core';
 import { toUtcFromLocal } from '@iconicedu/utils';
+import {
+  platformFeatureFlagKeys,
+  type IntroductoryGuaranteeResultVM,
+  type IntroductoryGuaranteeVM,
+} from '@iconicedu/shared-types';
 import type {
   ApplyEnrollmentChangePayload,
+  BookingLessonVM,
   EnrollmentChangeHistoryVM,
   EnrollmentChangeInput,
   EnrollmentChangeKind,
@@ -20,6 +27,7 @@ import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { enqueueBillingNotice } from '@iconicedu/api/modules/billing/billing-notice-event';
 import {
   ensureBillingAccount,
+  type LedgerActor,
   postLedgerOperation,
   readBalances,
 } from '@iconicedu/api/modules/billing/credit-ledger.repository';
@@ -38,6 +46,7 @@ import {
 import { requireBillingStaff } from '@iconicedu/api/modules/billing/require-billing-staff';
 import { ReminderReconcileService } from '@iconicedu/api/modules/reminders/reminder-reconcile.service';
 import { SchedulesService } from '@iconicedu/api/modules/schedules/schedules.service';
+import { requireGuardianForFamily } from './booking-access';
 import { proposedSchedule } from './booking-conflict-guard';
 import { readStaffBookingLearnerContext } from './booking-learner-context';
 import {
@@ -45,6 +54,8 @@ import {
   planReservationMoves,
   weekdayOf,
 } from './enrollment-change-plan';
+import { guardianFeatureEnabled } from './guardian-feature-flag';
+import { introductoryGuarantee, introductoryLessonKeys } from './introductory-guarantee';
 import {
   findOccupancyConflicts,
   localDateOf,
@@ -57,6 +68,7 @@ type Tx = Prisma.TransactionClient;
 
 const REQUEST_SOURCE = 'booking-api';
 const DAY_MS = 24 * 60 * 60_000;
+const GUARANTEE_REASON = 'Not a fit after the introductory lesson';
 /** How far ahead a preview lists lessons for open-ended changes. */
 const PREVIEW_WEEKS = 8;
 
@@ -65,6 +77,9 @@ interface PricingBasis {
   baseMinutes?: number;
   quote: { pricing?: Array<{ startAt: string; snapshot: LessonPriceSnapshot }> };
 }
+
+type GuaranteePreview = EnrollmentChangePreviewVM & { guaranteeRefundMinor: number };
+type ChangeActor = LedgerActor & { kind: 'staff' | 'guardian'; id: string };
 
 interface PlannedChange {
   context: ClassroomContext;
@@ -142,117 +157,11 @@ export class EnrollmentChangesService {
     }
 
     const result = await this.prisma.$transaction(
-      async (tx) => {
-        // One change at a time per classroom; refusals read what is current.
-        await tx.$queryRaw`
-          select id from public.tutoring_enrollments
-           where org_id = ${orgId}::uuid and id = ${enrollmentId}::uuid for update
-        `;
-        const planned = await this.plan(tx, orgId, enrollmentId, input);
-        const { preview, context } = planned;
-        if (preview.refusal)
-          throw new ConflictException({
-            code: preview.refusal,
-            message: REFUSALS[preview.refusal],
-            conflicts: preview.conflicts,
-          });
-        await this.applySchedule(tx, accessToken, planned, input);
-        const moved = await this.applyCredit(tx, planned, input, staffId);
-        const change = await tx.tutoringEnrollmentChange.create({
-          data: {
-            orgId,
-            enrollmentId,
-            kind: input.kind,
-            effectiveFrom: new Date(`${input.effectiveFrom}T00:00:00.000Z`),
-            tutorProfileId: input.kind === 'tutor' ? input.tutorProfileId : null,
-            subjectId: input.kind === 'subject' ? input.subjectId : null,
-            billingFamilyId:
-              input.kind === 'billing_family' ? input.billingFamilyId : null,
-            applyNewRate:
-              (input.kind === 'tutor' || input.kind === 'subject') &&
-              !!input.applyNewRate,
-            newStartAt: input.kind === 'time' ? new Date(input.newStartAt!) : null,
-            newEndAt: input.kind === 'time' ? new Date(input.newEndAt!) : null,
-            resumeOn:
-              input.kind === 'pause' ? new Date(`${input.resumeOn}T00:00:00.000Z`) : null,
-            creditChoice: input.kind === 'withdrawal' ? input.creditChoice : null,
-            releasedCreditMinor: BigInt(preview.releasedCreditMinor),
-            releasedLessonCount: planned.released.length,
-            slotReleasedOn: preview.slotReleasedOn
-              ? new Date(`${preview.slotReleasedOn}T00:00:00.000Z`)
-              : null,
-            preview: {
-              ...preview,
-              history: [],
-              pauseKeys: planned.pauseKeys,
-              movedCredit: moved,
-            } as unknown as Prisma.InputJsonValue,
-            reason: input.reason.trim(),
-            actorAccountId: staffId,
-            operationKey: input.operationKey,
-          },
-        });
-        if (input.kind === 'withdrawal')
-          await this.withdrawIfDue(tx, context, input.effectiveFrom);
-        // TASK-015: lessons already evaluated from the effective date are
-        // re-evaluated now, so their charge (and any draft bill line) moves to
-        // the new family. A day early covers timezones; unchanged lessons
-        // write nothing.
-        if (input.kind === 'billing_family')
-          await tx.$executeRaw`
-            update public.lesson_billing_states
-               set next_check_at = now()
-             where org_id = ${orgId}::uuid and enrollment_id = ${enrollmentId}::uuid
-               and occurrence_key >= ${input.effectiveFrom}::date - interval '1 day'
-          `;
-        await tx.billingAuditEvent.create({
-          data: {
-            orgId,
-            actorKind: 'staff',
-            actorId: staffId,
-            action: 'enrollment_changed',
-            targetId: enrollmentId,
-            reason: input.reason.trim(),
-            requestSource: REQUEST_SOURCE,
-            beforeValues: {
-              tutorProfileId: context.tutorProfileId,
-              subjectId: context.subjectId,
-              billingFamilyId: context.familyId,
-            },
-            afterValues: {
-              changeId: change.id,
-              kind: input.kind,
-              effectiveFrom: input.effectiveFrom,
-              tutorProfileId: change.tutorProfileId,
-              subjectId: change.subjectId,
-              billingFamilyId: change.billingFamilyId,
-              applyNewRate: change.applyNewRate,
-              releasedCreditMinor: preview.releasedCreditMinor,
-              movedCredit: moved,
-              slotReleasedOn: preview.slotReleasedOn,
-              creditChoice: change.creditChoice,
-              affectedDates: preview.lessons.map((lesson) => lesson.startAt),
-            },
-          },
-        });
-        const families =
-          input.kind === 'billing_family'
-            ? [context.familyId, input.billingFamilyId!]
-            : [context.familyId];
-        for (const familyId of families)
-          await enqueueBillingNotice(tx, {
-            orgId,
-            familyId,
-            verb: 'billing.classroom.changed',
-            dedupeKey: `billing_notice:classroom_change:${change.id}:${familyId}`,
-            amountMinor: null,
-            currency: context.currency,
-            effectiveFrom: input.effectiveFrom,
-            classroomTitle: context.classroomTitle,
-            changeKind: input.kind,
-          });
-        return { changeId: change.id, preview };
-      },
+      (tx) =>
+        this.commit(tx, orgId, enrollmentId, input, accessToken, {
+          kind: 'staff',
+          id: staffId,
+        }),
       { timeout: 120_000, maxWait: 10_000 },
     );
     await this.reconcileReminders(orgId, result.preview, input.kind);
@@ -264,6 +173,347 @@ export class EnrollmentChangesService {
       },
       refundRequestId: await this.refundAfter(authUserId, orgId, result.changeId),
     };
+  }
+
+  /** Plans, applies and records one change inside the caller's transaction. */
+  private async commit(
+    tx: Tx,
+    orgId: string,
+    enrollmentId: string,
+    input: ApplyEnrollmentChangePayload,
+    accessToken: string,
+    actor: ChangeActor,
+    /** Extra facts to keep with the change; its row is append-only. */
+    facts: Record<string, unknown> = {},
+  ) {
+    // One change at a time per classroom; refusals read what is current.
+    await tx.$queryRaw`
+      select id from public.tutoring_enrollments
+       where org_id = ${orgId}::uuid and id = ${enrollmentId}::uuid for update
+    `;
+    const planned = await this.plan(tx, orgId, enrollmentId, input);
+    const { preview, context } = planned;
+    if (preview.refusal)
+      throw new ConflictException({
+        code: preview.refusal,
+        message: REFUSALS[preview.refusal],
+        conflicts: preview.conflicts,
+      });
+    await this.applySchedule(tx, accessToken, planned, input);
+    const moved = await this.applyCredit(tx, planned, input, actor);
+    const change = await tx.tutoringEnrollmentChange.create({
+      data: {
+        orgId,
+        enrollmentId,
+        kind: input.kind,
+        effectiveFrom: new Date(`${input.effectiveFrom}T00:00:00.000Z`),
+        tutorProfileId: input.kind === 'tutor' ? input.tutorProfileId : null,
+        subjectId: input.kind === 'subject' ? input.subjectId : null,
+        billingFamilyId: input.kind === 'billing_family' ? input.billingFamilyId : null,
+        applyNewRate:
+          (input.kind === 'tutor' || input.kind === 'subject') && !!input.applyNewRate,
+        newStartAt: input.kind === 'time' ? new Date(input.newStartAt!) : null,
+        newEndAt: input.kind === 'time' ? new Date(input.newEndAt!) : null,
+        resumeOn:
+          input.kind === 'pause' ? new Date(`${input.resumeOn}T00:00:00.000Z`) : null,
+        creditChoice: input.kind === 'withdrawal' ? input.creditChoice : null,
+        releasedCreditMinor: BigInt(preview.releasedCreditMinor),
+        releasedLessonCount: planned.released.length,
+        slotReleasedOn: preview.slotReleasedOn
+          ? new Date(`${preview.slotReleasedOn}T00:00:00.000Z`)
+          : null,
+        preview: {
+          ...preview,
+          ...facts,
+          history: [],
+          pauseKeys: planned.pauseKeys,
+          movedCredit: moved,
+        } as unknown as Prisma.InputJsonValue,
+        reason: input.reason.trim(),
+        actorAccountId: actor.id,
+        operationKey: input.operationKey,
+      },
+    });
+    if (input.kind === 'withdrawal')
+      await this.withdrawIfDue(tx, context, input.effectiveFrom);
+    // TASK-015: lessons already evaluated from the effective date are
+    // re-evaluated now, so their charge (and any draft bill line) moves to
+    // the new family. A day early covers timezones; unchanged lessons
+    // write nothing.
+    if (input.kind === 'billing_family')
+      await tx.$executeRaw`
+        update public.lesson_billing_states
+           set next_check_at = now()
+         where org_id = ${orgId}::uuid and enrollment_id = ${enrollmentId}::uuid
+           and occurrence_key >= ${input.effectiveFrom}::date - interval '1 day'
+      `;
+    await tx.billingAuditEvent.create({
+      data: {
+        orgId,
+        actorKind: actor.kind,
+        actorId: actor.id,
+        action: 'enrollment_changed',
+        targetId: enrollmentId,
+        reason: input.reason.trim(),
+        requestSource: REQUEST_SOURCE,
+        beforeValues: {
+          tutorProfileId: context.tutorProfileId,
+          subjectId: context.subjectId,
+          billingFamilyId: context.familyId,
+        },
+        afterValues: {
+          changeId: change.id,
+          kind: input.kind,
+          effectiveFrom: input.effectiveFrom,
+          tutorProfileId: change.tutorProfileId,
+          subjectId: change.subjectId,
+          billingFamilyId: change.billingFamilyId,
+          applyNewRate: change.applyNewRate,
+          releasedCreditMinor: preview.releasedCreditMinor,
+          movedCredit: moved,
+          slotReleasedOn: preview.slotReleasedOn,
+          creditChoice: change.creditChoice,
+          affectedDates: preview.lessons.map((lesson) => lesson.startAt),
+        },
+      },
+    });
+    const families =
+      input.kind === 'billing_family'
+        ? [context.familyId, input.billingFamilyId!]
+        : [context.familyId];
+    for (const familyId of families)
+      await enqueueBillingNotice(tx, {
+        orgId,
+        familyId,
+        verb: 'billing.classroom.changed',
+        dedupeKey: `billing_notice:classroom_change:${change.id}:${familyId}`,
+        amountMinor: null,
+        currency: context.currency,
+        effectiveFrom: input.effectiveFrom,
+        classroomTitle: context.classroomTitle,
+        changeKind: input.kind,
+      });
+    return { changeId: change.id, preview };
+  }
+
+  /** `enable-tutoring-introductory-offers`, checked before any transaction. */
+  introductoryOffersEnabled = (authUserId: string, orgId: string) =>
+    guardianFeatureEnabled(
+      this.prisma,
+      platformFeatureFlagKeys.enableTutoringIntroductoryOffers,
+      authUserId,
+      orgId,
+    );
+
+  /** Whether a guardian can still leave after the free lessons (ADR-017). */
+  async previewIntroductoryGuarantee(
+    authUserId: string,
+    orgId: string,
+    familyId: string,
+    enrollmentId: string,
+  ): Promise<IntroductoryGuaranteeVM> {
+    const enabled = await this.introductoryOffersEnabled(authUserId, orgId);
+    await requireGuardianForFamily(this.prisma, { authUserId, orgId, familyId });
+    const { context, guarantee } = await this.readGuarantee(
+      this.prisma,
+      orgId,
+      familyId,
+      enrollmentId,
+    );
+    const open = enabled ? guarantee : null;
+    return {
+      available: Boolean(open),
+      availableUntil: open?.paidFrom?.toISOString() ?? null,
+      refundMinor: open
+        ? await this.releasedPaidFrom(
+            this.prisma,
+            context,
+            localStart(open.effectiveFrom, context.timezone),
+          )
+        : 0,
+      currency: context.currency,
+    };
+  }
+
+  /**
+   * "Not a fit": ends the weekly class and asks for this class's unused paid
+   * credit back. Only credit the class releases is requested, never credit held
+   * for the family's other classes, and staff approve it like any family refund.
+   */
+  async useIntroductoryGuarantee(
+    authUserId: string,
+    orgId: string,
+    familyId: string,
+    enrollmentId: string,
+    operationKey: string,
+  ): Promise<IntroductoryGuaranteeResultVM> {
+    if (!(await this.introductoryOffersEnabled(authUserId, orgId)))
+      throw new NotFoundException('This offer is not available yet.');
+    const { change, context, preview } = await this.prisma.$transaction(
+      async (tx) => {
+        const guardianId = await requireGuardianForFamily(tx, {
+          authUserId,
+          orgId,
+          familyId,
+        });
+        await tx.$queryRaw`
+          select id from public.tutoring_enrollments
+           where org_id = ${orgId}::uuid and id = ${enrollmentId}::uuid for update
+        `;
+        const replay = await tx.tutoringEnrollmentChange.findUnique({
+          where: { orgId_operationKey: { orgId, operationKey } },
+        });
+        if (replay) {
+          if (
+            replay.enrollmentId !== enrollmentId ||
+            replay.actorAccountId !== guardianId ||
+            replay.kind !== 'withdrawal'
+          )
+            throw new ConflictException('That operation key belongs to another change.');
+          return {
+            change: { id: replay.id, actorId: guardianId },
+            context: await readClassroomContext(tx, orgId, enrollmentId, familyId),
+            preview: replay.preview as unknown as GuaranteePreview,
+          };
+        }
+        const { context, guarantee } = await this.readGuarantee(
+          tx,
+          orgId,
+          familyId,
+          enrollmentId,
+        );
+        if (!guarantee)
+          throw new ConflictException({
+            code: 'guarantee_closed',
+            message:
+              'This can be used after the free lesson and before the first paid lesson. Contact the academy for help.',
+          });
+        // Read before the release moves this credit back to the shared balance.
+        const guaranteeRefundMinor = await this.releasedPaidFrom(
+          tx,
+          context,
+          localStart(guarantee.effectiveFrom, context.timezone),
+        );
+        const { changeId, preview } = await this.commit(
+          tx,
+          orgId,
+          enrollmentId,
+          {
+            kind: 'withdrawal',
+            effectiveFrom: guarantee.effectiveFrom,
+            creditChoice: 'refund',
+            reason: GUARANTEE_REASON,
+            operationKey,
+          },
+          '',
+          { kind: 'guardian', id: guardianId },
+          { guaranteeRefundMinor },
+        );
+        // Nothing is left to teach, so the learner can book another tutor now
+        // even when the class ends from tomorrow.
+        await tx.$executeRaw`
+          update public.tutoring_enrollments set status = 'withdrawn'
+           where org_id = ${orgId}::uuid and id = ${enrollmentId}::uuid
+        `;
+        return {
+          change: { id: changeId, actorId: guardianId },
+          context,
+          preview: { ...preview, guaranteeRefundMinor },
+        };
+      },
+      { timeout: 120_000, maxWait: 10_000 },
+    );
+    await this.reconcileReminders(orgId, preview, 'withdrawal');
+    const refundMinor = preview.guaranteeRefundMinor;
+    return {
+      refundMinor,
+      currency: context.currency,
+      refundRequested: await this.requestGuaranteeRefund(authUserId, orgId, familyId, {
+        ...change,
+        currency: context.currency,
+        refundMinor,
+      }),
+    };
+  }
+
+  private async readGuarantee(
+    db: Tx | PrismaService,
+    orgId: string,
+    familyId: string,
+    enrollmentId: string,
+  ) {
+    const context = await readClassroomContext(db, orgId, enrollmentId, familyId);
+    const closed = { context, guarantee: null };
+    if (context.kind !== 'recurring' || context.status !== 'active') return closed;
+    const [row] = await db.$queryRaw<Array<{ lessons: BookingLessonVM[] | null }>>`
+      select quote -> 'lessons' as lessons from public.tutoring_enrollments
+       where org_id = ${orgId}::uuid and id = ${enrollmentId}::uuid
+    `;
+    const freeKeys = introductoryLessonKeys(row?.lessons ?? []);
+    if (!freeKeys.length) return closed;
+    const now = this.now();
+    const lessons = await this.listOccurrences(
+      orgId,
+      context.scheduleIds,
+      // A lesson can have been moved up to two weeks earlier.
+      new Date(Math.min(...freeKeys) - 15 * DAY_MS),
+      new Date(now.getTime() + PREVIEW_WEEKS * 7 * DAY_MS),
+    );
+    return {
+      context,
+      guarantee: introductoryGuarantee({
+        freeKeys,
+        lessons,
+        now,
+        timezone: context.timezone,
+      }),
+    };
+  }
+
+  /** Asks once per change; a retry after a failed request finishes it. */
+  private async requestGuaranteeRefund(
+    authUserId: string,
+    orgId: string,
+    familyId: string,
+    input: { id: string; actorId: string; currency: string; refundMinor: number },
+  ) {
+    if (input.refundMinor <= 0) return false;
+    const action = 'introductory_guarantee_refund_requested';
+    const done = await this.prisma.billingAuditEvent.findFirst({
+      where: { orgId, action, targetId: input.id },
+      select: { id: true },
+    });
+    if (done) return true;
+    try {
+      const refund = await this.refunds.requestByGuardian(authUserId, orgId, familyId, {
+        currency: input.currency,
+        amountMinor: input.refundMinor,
+        reason: GUARANTEE_REASON,
+      });
+      await this.prisma.billingAuditEvent.create({
+        data: {
+          orgId,
+          actorKind: 'guardian',
+          actorId: input.actorId,
+          action,
+          targetId: input.id,
+          reason: GUARANTEE_REASON,
+          requestSource: REQUEST_SOURCE,
+          beforeValues: {},
+          afterValues: {
+            refundRequestId: (refund as { id?: string }).id ?? null,
+            amountMinor: input.refundMinor,
+          },
+        },
+      });
+      return true;
+    } catch (error) {
+      // The class has ended and the credit is the family's; Billing can retry.
+      this.logger.error(
+        `Guarantee refund not requested for change ${input.id}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return false;
+    }
   }
 
   /** Today's date in the classroom's timezone, for changes that start now. */
@@ -619,7 +869,7 @@ export class EnrollmentChangesService {
     tx: Tx,
     planned: PlannedChange,
     input: ApplyEnrollmentChangePayload,
-    staffId: string,
+    actor: ChangeActor,
   ) {
     const { context, released } = planned;
     if (!context.billingAccountId || !released.length) return 0;
@@ -640,7 +890,7 @@ export class EnrollmentChangesService {
         operationKey: `${input.operationKey}:release:${row.occurrenceKey.toISOString()}`,
         operation: { type: 'release' },
         lesson: lesson(row.occurrenceKey),
-        actor: { kind: 'staff', id: staffId },
+        actor,
         reason: `Classroom ${input.kind.replace('_', ' ')} change from ${input.effectiveFrom}`,
         requestSource: REQUEST_SOURCE,
       });
@@ -662,7 +912,7 @@ export class EnrollmentChangesService {
         operationKey: `${input.operationKey}:reserve:${move.occurrenceKey.toISOString()}`,
         operation: { type: 'reservation', amountMinor: move.amountMinor },
         lesson: lesson(move.occurrenceKey),
-        actor: { kind: 'staff', id: staffId },
+        actor,
         reason: `Lesson moved to its new time from ${input.effectiveFrom}`,
         requestSource: REQUEST_SOURCE,
       });

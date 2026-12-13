@@ -403,7 +403,8 @@ export class BillingAdjustmentsService {
             row.trialPriceMinor === null ? null : Number(row.trialPriceMinor),
           introductoryOffer: row.introductoryOffer as
             | 'none'
-            | 'first_recurring_lesson_free',
+            | 'first_recurring_lesson_free'
+            | 'first_week_free',
         })),
         (row) => row.subjectId ?? '',
         today,

@@ -20,6 +20,7 @@ import {
 } from '@iconicedu/shared-types';
 import { FamilyCreditPanel } from '@/components/billing/family-credit-panel';
 import { FamilyLessonSkip } from '@/components/billing/family-lesson-skip';
+import { IntroductoryGuarantee } from '@/components/billing/introductory-guarantee';
 import { useBillingFamilies } from '@/hooks/use-billing-families';
 import {
   fetchFamilyBillingSummary,
@@ -158,6 +159,12 @@ export default function BillingScreen() {
   const router = useRouter();
   const showCreditSafetyCopy = useMobileFeatureFlag(
     mobileFeatureFlagKeys.enableCreditSafetyCopy,
+  );
+  const showIntroductoryOffers = useMobileFeatureFlag(
+    mobileFeatureFlagKeys.enableTutoringIntroductoryOffers,
+  );
+  const showLessonSelfService = useMobileFeatureFlag(
+    mobileFeatureFlagKeys.enableFamilyLessonSelfService,
   );
   // TASK-025 and TASK-022: a billing notice or a classroom opens Billing on a
   // family, with the notice's items preselected or the classroom highlighted.
@@ -465,7 +472,23 @@ export default function BillingScreen() {
                 {classroomCostLine(classroom)}
                 {classroom.status === 'paused' ? ' · Paused' : ''}
               </Text>
-              {familyId && selectedFamily?.canManageBilling && classroom.enrollmentId ? (
+              {showIntroductoryOffers &&
+              familyId &&
+              selectedFamily?.canManageBilling &&
+              classroom.enrollmentId ? (
+                <IntroductoryGuarantee
+                  key={`guarantee:${familyId}`}
+                  orgId={orgId}
+                  familyId={familyId}
+                  enrollmentId={classroom.enrollmentId}
+                  refreshBilling={summary.refetch}
+                  s={s}
+                />
+              ) : null}
+              {showLessonSelfService &&
+              familyId &&
+              selectedFamily?.canManageBilling &&
+              classroom.enrollmentId ? (
                 <FamilyLessonSkip
                   key={familyId}
                   orgId={orgId}

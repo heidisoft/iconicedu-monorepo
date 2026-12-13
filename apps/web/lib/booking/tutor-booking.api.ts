@@ -92,7 +92,7 @@ export function tutorRatesAdminApi(api: ApiClient, orgId: string) {
         paymentOption: 'lesson_credit' | 'pay_after';
         trialEnabled: boolean;
         trialPriceMinor?: number;
-        introductoryOffer: 'none' | 'first_recurring_lesson_free';
+        introductoryOffer: 'none' | 'first_recurring_lesson_free' | 'first_week_free';
         reason: string;
       },
     ) =>

@@ -42,6 +42,7 @@ import { CreditHistoryCard } from './credit-history-card';
 import { AddCreditCard, AutoReloadCard } from './family-credit-cards';
 import { FamilyStatementCard } from './family-statement-card';
 import { FamilyLessonSkip } from './family-lesson-skip';
+import { IntroductoryGuarantee } from './introductory-guarantee';
 import {
   DOCUMENT_KIND_LABELS,
   PAYMENT_ORIGIN_LABELS,
@@ -64,6 +65,10 @@ type FamilyBillingScreenProps = {
   /** Leaves the app for Stripe. Replaceable in tests. */
   navigate?: (url: string) => void;
   showCreditSafetyCopy?: boolean;
+  /** `enable-family-lesson-self-service`: guardians skip and reschedule lessons. */
+  showLessonSelfService?: boolean;
+  /** `enable-tutoring-introductory-offers`: leave after the free lessons. */
+  showIntroductoryOffers?: boolean;
 };
 
 type LoadState =
@@ -102,6 +107,8 @@ function formatDate(date: string) {
 export function FamilyBillingScreen({
   orgId,
   showCreditSafetyCopy = false,
+  showLessonSelfService = false,
+  showIntroductoryOffers = false,
   orgSlug,
   api: injectedApi,
   navigate = (url) => window.location.assign(url),
@@ -260,9 +267,24 @@ export function FamilyBillingScreen({
         </Card>
       ) : null}
 
-      {families.some(
-        (family) => family.familyId === familyId && family.canManageBilling,
-      ) &&
+      {showIntroductoryOffers &&
+        families.some(
+          (family) => family.familyId === familyId && family.canManageBilling,
+        ) &&
+        summary.classrooms.map((classroom) => (
+          <IntroductoryGuarantee
+            key={`guarantee:${familyId}:${classroom.enrollmentId}`}
+            api={api}
+            familyId={familyId}
+            enrollmentId={classroom.enrollmentId}
+            title={classroom.classroomTitle ?? 'Classroom'}
+            refreshBilling={() => load(familyId)}
+          />
+        ))}
+      {showLessonSelfService &&
+        families.some(
+          (family) => family.familyId === familyId && family.canManageBilling,
+        ) &&
         summary.classrooms.map((classroom) => (
           <FamilyLessonSkip
             key={`${familyId}:${classroom.enrollmentId}`}

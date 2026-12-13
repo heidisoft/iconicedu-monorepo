@@ -39,10 +39,7 @@ import { findWeeklySlotCandidates, WEEKDAYS } from './weekly-slot-candidates';
 import { billingDatesOf, priceLessons, slotQuoteVersion } from './weekly-slot-pricing';
 import { subjectKeySql } from '@iconicedu/api/lib/subjects/subject-key-sql';
 import { readTutorBookingTermsForTutors } from './tutor-booking-terms';
-import {
-  applyFirstRecurringLessonFree,
-  mayUseFirstRecurringLessonFree,
-} from './introductory-offer';
+import { applyIntroductoryOffer, mayUseIntroductoryOffer } from './introductory-offer';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -432,7 +429,7 @@ export class BookingSlotsService {
       onDate: now,
       offering,
     });
-    const introductoryOfferAvailable = await mayUseFirstRecurringLessonFree(this.prisma, {
+    const introductoryOfferAvailable = await mayUseIntroductoryOffer(this.prisma, {
       orgId,
       learnerProfileId: query.learnerProfileId,
       subjectId: query.subjectId,
@@ -530,11 +527,10 @@ export class BookingSlotsService {
         const priced = priceLessons(candidate.lessons, settings.billingTimezone, quotes);
         if (!priced?.lessons.length) continue;
         let { lessons, pricing } = priced;
+        const offerType = terms.introductoryOffer;
         const introductoryOffer =
-          paymentOption === 'lesson_credit' &&
-          terms.introductoryOffer === 'first_recurring_lesson_free' &&
-          introductoryOfferAvailable
-            ? applyFirstRecurringLessonFree(lessons, pricing)
+          offerType !== 'none' && introductoryOfferAvailable
+            ? applyIntroductoryOffer(offerType, lessons, pricing)
             : null;
         if (introductoryOffer) {
           lessons = introductoryOffer.lessons;
