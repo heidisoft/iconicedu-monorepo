@@ -46,6 +46,7 @@ describe('billing notices', () => {
       'billing.booking.past_due_declined',
       'billing.booking.payment_request',
       'billing.classroom.changed',
+      'billing.classroom.price_changed',
       'billing.payment.due_today',
       'billing.payment.failed',
       'billing.payment.past_due',
@@ -55,6 +56,21 @@ describe('billing notices', () => {
       'billing.statement.ready',
       'billing.top_up.issued',
     ]);
+  });
+
+  it('gives the old price, the new price and the date of a class price change', () => {
+    const item = render('billing.classroom.price_changed', {
+      familyId: 'family-1',
+      classroomTitle: 'Algebra',
+      amountMinor: 5500,
+      previousAmountMinor: 4500,
+      currency: 'USD',
+      effectiveFrom: '2027-01-12',
+    });
+    expect(item.headline.primary).toBe('The lesson price for Algebra is changing');
+    expect(item.summary).toContain(
+      'From 2027-01-12, each lesson goes from $45.00 to $55.00.',
+    );
   });
 
   it('tells an approved family to choose another time after their hold ended', () => {

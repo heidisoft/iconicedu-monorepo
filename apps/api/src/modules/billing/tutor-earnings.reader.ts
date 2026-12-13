@@ -11,6 +11,7 @@ import type {
   EarningChargeFact,
   EarningCoverUpFact,
   EarningFacts,
+  EarningLateCancelFact,
   EarningLockFact,
   EarningOccurrenceFact,
 } from './tutor-earnings-plan';
@@ -288,7 +289,33 @@ export async function readEarningFacts(
     ]),
     listOccurrences,
   );
-  return { charges, coverUps, locks, occurrences };
+  const lateCancelRows = await prisma.$queryRaw<
+    Array<
+      Omit<EarningLateCancelFact, 'occurrenceKey' | 'payMinor'> & {
+        occurrenceKey: Date;
+        payMinor: bigint;
+      }
+    >
+  >`
+    select change.id as "changeId", change.enrollment_id as "enrollmentId",
+           change.occurrence_key as "occurrenceKey",
+           change.tutor_share_profile_id as "tutorProfileId",
+           change.tutor_share_currency as currency, change.tutor_share_minor as "payMinor",
+           to_char(change.tutor_share_on, 'YYYY-MM-DD') as "earnedOn",
+           ${namesSql('enrollment', 'enrollment')}
+      from public.tutoring_lesson_changes change
+      join public.tutoring_enrollments enrollment
+        on enrollment.org_id = change.org_id and enrollment.id = change.enrollment_id
+     where change.org_id = ${scope.orgId}::uuid and change.tutor_share_minor > 0
+       and change.tutor_share_on >= ${from}::date and change.tutor_share_on < ${to}::date
+       and (${tutor}::uuid is null or change.tutor_share_profile_id = ${tutor}::uuid)
+  `;
+  const lateCancels = lateCancelRows.map((row) => ({
+    ...row,
+    occurrenceKey: row.occurrenceKey.toISOString(),
+    payMinor: Number(row.payMinor),
+  }));
+  return { charges, coverUps, locks, occurrences, lateCancels };
 }
 
 interface TutorEnrollment {

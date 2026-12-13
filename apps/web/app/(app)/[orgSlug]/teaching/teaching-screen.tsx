@@ -35,6 +35,7 @@ import {
   parseMajorToMinor,
 } from '@iconicedu/web/lib/billing/family-billing.api';
 import {
+  rateStartMessage,
   tutorBookingApi,
   type TutorBookingApi,
 } from '@iconicedu/web/lib/booking/tutor-booking.api';
@@ -519,7 +520,7 @@ export function RatesPanel({ api }: { api: TutorBookingApi }) {
         fallback: 'Could not submit your rate.',
         done: requireStaffApproval
           ? `Sent for approval. It applies from ${effectiveFrom} once staff approve it.`
-          : `Saved. It applies to lessons from ${effectiveFrom}.`,
+          : (result) => `Saved. ${rateStartMessage(effectiveFrom, result)}`,
       },
     );
     if (saved) {

@@ -1,5 +1,13 @@
 import type { PrismaClient } from '@prisma/client';
+import type { RateChangeMovedVM } from '@iconicedu/shared-types';
+import {
+  assertRateChangeCanMove,
+  movedStart,
+  notifyClassroomRateChange,
+  readClassroomRateChange,
+} from './classroom-rate-change';
 import { assertTutorRateWithinBounds } from './tutor-rate-bounds';
+import { parsePricingDate } from './tutoring-pricing-reader';
 
 type PricingWriter = Pick<PrismaClient['tutoringPricingSetting'], 'updateMany'>;
 
@@ -7,6 +15,8 @@ interface ApprovalInput {
   orgId: string;
   settingId: string;
   approvedAt: Date;
+  /** Set when the start moved so the family gets its price notice (#369). */
+  effectiveFrom?: Date;
 }
 
 interface StaffApprovalInput extends ApprovalInput {
@@ -15,11 +25,15 @@ interface StaffApprovalInput extends ApprovalInput {
   requestSource: string;
 }
 
-/** The caller supplies a staff identity that has already been authorized for billing. */
+/**
+ * The caller supplies a staff identity that has already been authorized for
+ * billing. Approving a classroom rate that raises an enrolled family's price
+ * moves its start to the notice date and tells the family (#369).
+ */
 export async function approveTutorRateWithAudit(
   prisma: Pick<PrismaClient, '$transaction'>,
-  input: StaffApprovalInput,
-) {
+  input: Omit<StaffApprovalInput, 'effectiveFrom'>,
+): Promise<{ status: 'approved' | 'unchanged' } & RateChangeMovedVM> {
   const reason = input.reason.trim();
   const requestSource = input.requestSource.trim();
   if (!reason || !requestSource)
@@ -35,15 +49,46 @@ export async function approveTutorRateWithAudit(
       },
       select: {
         orgId: true,
+        kind: true,
+        classroomId: true,
+        tutorProfileId: true,
         subjectId: true,
         currency: true,
         effectiveFrom: true,
         amount: true,
       },
     });
-    if (!pending) return 'unchanged';
-    await assertTutorRateWithinBounds(tx.tutoringRateBound, pending);
-    const outcome = await approvePendingTutorRate(tx.tutoringPricingSetting, input);
+    if (!pending) return { status: 'unchanged' };
+    const { kind, classroomId, tutorProfileId, ...rate } = pending;
+    const change =
+      kind === 'tutor_classroom_rate' && classroomId
+        ? await readClassroomRateChange(
+            tx,
+            {
+              id: input.settingId,
+              orgId: input.orgId,
+              kind,
+              classroomId,
+              tutorProfileId,
+              currency: pending.currency,
+              amount: pending.amount,
+              effectiveFrom: pending.effectiveFrom.toISOString().slice(0, 10),
+            },
+            input.approvedAt,
+          )
+        : null;
+    assertRateChangeCanMove(change);
+    const moved = movedStart(change);
+    const effectiveFrom = moved.effectiveFrom
+      ? parsePricingDate(moved.effectiveFrom)
+      : pending.effectiveFrom;
+    await assertTutorRateWithinBounds(tx.tutoringRateBound, { ...rate, effectiveFrom });
+    const outcome = await approvePendingTutorRate(tx.tutoringPricingSetting, {
+      orgId: input.orgId,
+      settingId: input.settingId,
+      approvedAt: input.approvedAt,
+      ...(moved.effectiveFrom ? { effectiveFrom } : {}),
+    });
     if (outcome === 'approved') {
       await tx.billingAuditEvent.create({
         data: {
@@ -54,12 +99,28 @@ export async function approveTutorRateWithAudit(
           targetId: input.settingId,
           reason,
           requestSource,
-          beforeValues: { approvedAt: null },
-          afterValues: { approvedAt: input.approvedAt.toISOString() },
+          beforeValues: {
+            approvedAt: null,
+            ...(change && moved.effectiveFrom
+              ? { effectiveFrom: change.requestedFrom }
+              : {}),
+          },
+          afterValues: { approvedAt: input.approvedAt.toISOString(), ...moved },
         },
       });
+      if (classroomId) {
+        await notifyClassroomRateChange(
+          tx,
+          input.orgId,
+          input.settingId,
+          classroomId,
+          pending.currency,
+          change,
+        );
+      }
+      return { status: outcome, ...moved };
     }
-    return outcome;
+    return { status: outcome };
   });
 }
 
@@ -69,7 +130,7 @@ export async function approveTutorRateWithAudit(
  */
 export async function approvePendingTutorRate(
   writer: PricingWriter,
-  { orgId, settingId, approvedAt }: ApprovalInput,
+  { orgId, settingId, approvedAt, effectiveFrom }: ApprovalInput,
 ): Promise<'approved' | 'unchanged'> {
   if (!Number.isFinite(approvedAt.getTime())) {
     throw new RangeError('Invalid tutor rate approval timestamp');
@@ -82,7 +143,7 @@ export async function approvePendingTutorRate(
       approvedAt: null,
       createdAt: { lte: approvedAt },
     },
-    data: { approvedAt },
+    data: { approvedAt, ...(effectiveFrom ? { effectiveFrom } : {}) },
   });
   return result.count === 1 ? 'approved' : 'unchanged';
 }

@@ -1,0 +1,202 @@
+import { ConflictException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import { enqueueBillingNotice } from './billing-notice-event';
+import {
+  assertRateChangeCanMove,
+  movedStart,
+  noticeEffectiveFrom,
+  notifyClassroomRateChange,
+  readClassroomRateChange,
+  type ClassroomRateCandidate,
+} from './classroom-rate-change';
+
+jest.mock('./billing-notice-event');
+
+const NOW = new Date('2026-12-13T15:00:00.000Z');
+const row = (
+  id: string,
+  kind: string,
+  amount: number,
+  effectiveFrom = '2026-12-01',
+  marginUnit: string | null = null,
+) => ({
+  id,
+  kind,
+  amount,
+  marginUnit,
+  effectiveFrom: new Date(`${effectiveFrom}T00:00:00.000Z`),
+  approvedAt: null,
+  subjectId: null,
+  classroomId: null,
+  billingFamilyId: null,
+  label: null,
+  taxInclusive: null,
+});
+
+describe('noticeEffectiveFrom', () => {
+  const at = (
+    requestedFrom: string,
+    increases: boolean,
+    noticeDays = 30,
+    today = '2026-12-13',
+  ) => noticeEffectiveFrom({ requestedFrom, today, noticeDays, increases });
+
+  it('holds an increase until the notice date', () => {
+    expect(at('2026-12-20', true)).toBe('2027-01-12');
+    expect(at('2027-01-11', true)).toBe('2027-01-12');
+  });
+
+  it('keeps a date that already gives enough notice, and every decrease', () => {
+    expect(at('2027-01-12', true)).toBe('2027-01-12');
+    expect(at('2027-03-01', true)).toBe('2027-03-01');
+    expect(at('2026-12-20', false)).toBe('2026-12-20');
+  });
+
+  it('changes nothing while the notice is off, even for a past date', () => {
+    expect(at('2026-12-01', true, 0)).toBe('2026-12-01');
+  });
+});
+
+describe('readClassroomRateChange', () => {
+  const queryRaw = jest.fn();
+  const findMany = jest.fn();
+  const findSettings = jest.fn();
+  const db = {
+    $queryRaw: queryRaw,
+    tutoringPricingSetting: { findMany },
+    orgBillingSetting: { findFirst: findSettings },
+  } as unknown as Prisma.TransactionClient;
+  const enrollment = {
+    id: 'enrollment',
+    classroomTitle: 'Algebra',
+    tutorProfileId: 'tutor',
+    subjectId: 'subject',
+    billingFamilyId: 'family',
+    billingStartDate: '2026-12-01',
+    pricedAt: new Date('2026-12-01T00:00:00.000Z'),
+    currency: 'USD',
+    policySnapshot: { billingTimezone: 'America/New_York', baseMinutes: 60 },
+    quote: { pricing: [{ startAt: '2027-01-05T17:00:00.000Z' }] },
+    scheduleIds: ['schedule'],
+    lessonMinutes: 60,
+  };
+  const candidate: ClassroomRateCandidate = {
+    id: 'pending',
+    orgId: 'org',
+    kind: 'tutor_classroom_rate',
+    classroomId: 'class',
+    tutorProfileId: 'tutor',
+    currency: 'USD',
+    amount: 5000,
+    effectiveFrom: '2026-12-20',
+  };
+  const read = (change: Partial<ClassroomRateCandidate> = {}) =>
+    readClassroomRateChange(db, { ...candidate, ...change }, NOW);
+  let between: Array<{ effectiveFrom: Date }>;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    between = [];
+    queryRaw.mockReset().mockResolvedValueOnce([enrollment]).mockResolvedValue([]);
+    findSettings.mockResolvedValue({ rateChangeNoticeDays: 30 });
+    // The blocking lookup is the only read that asks for one row.
+    findMany.mockImplementation(async (args: { take?: number }) =>
+      args.take === 1
+        ? between
+        : [
+            row('subject-rate', 'subject_rate', 4000),
+            row('margin', 'organization_margin', 500, '2026-12-01', 'fixed'),
+          ],
+    );
+  });
+
+  it('moves an increase to the notice date with the prices before and after', async () => {
+    await expect(read()).resolves.toMatchObject({
+      familyId: 'family',
+      classroomTitle: 'Algebra',
+      requestedFrom: '2026-12-20',
+      effectiveFrom: '2027-01-12',
+      before: { familyMinor: 4500, tutorPayMinor: 4000, marginMinor: 500 },
+      after: { familyMinor: 5500, tutorPayMinor: 5000, marginMinor: 500 },
+      blockedBy: null,
+    });
+  });
+
+  it('moves a higher staff margin too', async () => {
+    await expect(
+      read({
+        id: undefined,
+        kind: 'classroom_margin',
+        tutorProfileId: undefined,
+        amount: 800,
+        marginUnit: 'fixed',
+      }),
+    ).resolves.toMatchObject({
+      effectiveFrom: '2027-01-12',
+      after: { familyMinor: 4800, tutorPayMinor: 4000, marginMinor: 800 },
+    });
+  });
+
+  it('applies a decrease from its own date', async () => {
+    const change = await read({ amount: 3500 });
+    expect(change).toMatchObject({
+      effectiveFrom: '2026-12-20',
+      after: { familyMinor: 4000 },
+    });
+    expect(movedStart(change)).toEqual({});
+  });
+
+  it('keeps the date when the organization gives no notice', async () => {
+    findSettings.mockResolvedValue({ rateChangeNoticeDays: 0 });
+    await expect(read()).resolves.toMatchObject({
+      effectiveFrom: '2026-12-20',
+      noticeDays: 0,
+    });
+  });
+
+  it('counts the notice from today in the billing timezone', async () => {
+    const lateEvening = new Date('2026-12-14T03:00:00.000Z');
+    await expect(
+      readClassroomRateChange(db, candidate, lateEvening),
+    ).resolves.toMatchObject({ effectiveFrom: '2027-01-12' });
+  });
+
+  it('finds nothing to announce without an enrolled family or a price change', async () => {
+    await expect(read({ amount: 4000 })).resolves.toBeNull();
+    queryRaw.mockReset().mockResolvedValueOnce([enrollment]).mockResolvedValue([]);
+    await expect(read({ tutorProfileId: 'former-tutor' })).resolves.toBeNull();
+    queryRaw.mockReset().mockResolvedValue([]);
+    await expect(read()).resolves.toBeNull();
+  });
+
+  it('refuses to move past another classroom rate', async () => {
+    between = [{ effectiveFrom: new Date('2027-01-01T00:00:00.000Z') }];
+    const change = await read();
+    expect(change?.blockedBy).toBe('2027-01-01');
+    expect(() => assertRateChangeCanMove(change)).toThrow(ConflictException);
+    expect(() => assertRateChangeCanMove(null)).not.toThrow();
+  });
+
+  it('announces one notice per pricing row, and none while the notice is off', async () => {
+    const tx = {} as Prisma.TransactionClient;
+    const change = await read();
+    await notifyClassroomRateChange(tx, 'org', 'setting', 'class', 'USD', change);
+    expect(enqueueBillingNotice).toHaveBeenCalledTimes(1);
+    expect(enqueueBillingNotice).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        verb: 'billing.classroom.price_changed',
+        dedupeKey: 'billing_notice:rate_change:setting',
+        previousAmountMinor: 4500,
+        amountMinor: 5500,
+        effectiveFrom: '2027-01-12',
+      }),
+    );
+    await notifyClassroomRateChange(tx, 'org', 'setting', 'class', 'USD', {
+      ...change!,
+      noticeDays: 0,
+    });
+    await notifyClassroomRateChange(tx, 'org', 'setting', 'class', 'USD', null);
+    expect(enqueueBillingNotice).toHaveBeenCalledTimes(1);
+  });
+});

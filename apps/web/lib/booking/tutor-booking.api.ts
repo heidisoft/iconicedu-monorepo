@@ -1,12 +1,14 @@
 import type {
   DayAvailability,
   PendingTutorRateVM,
+  RateChangeMovedVM,
   TutorAwayPeriodInput,
   TutorAwayPeriodVM,
   TutorAwayPeriodsVM,
   TutorAwayPreviewVM,
   TutorCalendarVM,
   TutorPricingWithBoundsVM,
+  TutorRateApprovalPreviewVM,
 } from '@iconicedu/shared-types';
 
 type ApiClient = {
@@ -57,7 +59,7 @@ export function tutorBookingApi(api: ApiClient, orgId: string) {
       classroomId: string,
       input: { currency: string; amount: number; effectiveFrom: string; reason: string },
     ) =>
-      api.post<{ id: string; approved: boolean }>(
+      api.post<{ id: string; approved: boolean } & RateChangeMovedVM>(
         `${pricingBase(orgId)}/tutor-rates/self/classrooms/${encodeURIComponent(classroomId)}`,
         input,
       ),
@@ -104,7 +106,7 @@ export function tutorRatesAdminApi(api: ApiClient, orgId: string) {
       classroomId: string,
       input: RateChangeInput & { tutorAgreement: string },
     ) =>
-      api.post<{ id: string }>(
+      api.post<{ id: string } & RateChangeMovedVM>(
         `${pricingBase(orgId)}/classrooms/${encodeURIComponent(classroomId)}/overrides`,
         { ...input, kind: 'classroom_rate' },
       ),
@@ -113,13 +115,26 @@ export function tutorRatesAdminApi(api: ApiClient, orgId: string) {
 
 export type TutorRatesAdminApi = ReturnType<typeof tutorRatesAdminApi>;
 
+/** The sentence that says when a saved rate starts, and why it is later than asked. */
+export function rateStartMessage(requestedFrom: string, saved: unknown) {
+  const moved = (saved ?? {}) as RateChangeMovedVM;
+  return moved.effectiveFrom
+    ? `It raises the family's price, so it applies to lessons from ${moved.effectiveFrom}, after ${moved.noticeDays} days' notice.`
+    : `It applies to lessons from ${requestedFrom}.`;
+}
+
 /** Staff review of tutor rates awaiting approval. */
 export function tutorRateApprovalsApi(api: ApiClient, orgId: string) {
   return {
     listPending: () =>
       api.get<PendingTutorRateVM[]>(`${pricingBase(orgId)}/tutor-rates/pending`),
+    /** What approving would do to the enrolled family's price (#369). */
+    preview: (settingId: string) =>
+      api.get<TutorRateApprovalPreviewVM>(
+        `${pricingBase(orgId)}/tutor-rates/${encodeURIComponent(settingId)}/preview`,
+      ),
     approve: (settingId: string, reason: string) =>
-      api.post<{ status: string }>(
+      api.post<{ status: string } & RateChangeMovedVM>(
         `${pricingBase(orgId)}/tutor-rates/${encodeURIComponent(settingId)}/approve`,
         { reason },
       ),

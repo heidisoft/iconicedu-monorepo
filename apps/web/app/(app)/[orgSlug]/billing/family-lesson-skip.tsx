@@ -1,9 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import type {
-  FamilySkipPreviewVM,
-  FamilyUpcomingLessonVM,
+import {
+  formatCalendarDate,
+  LATE_CANCEL_ALLOWANCE_COPY,
+  type FamilyMakeUpVM,
+  type FamilySkipPreviewVM,
+  type FamilyUpcomingLessonVM,
 } from '@iconicedu/shared-types';
 import { Button } from '@iconicedu/ui-web';
 import {
@@ -25,6 +28,7 @@ export function FamilyLessonSkip({
   refreshBilling: () => Promise<void>;
 }) {
   const [lessons, setLessons] = useState<FamilyUpcomingLessonVM[]>();
+  const [makeUps, setMakeUps] = useState<FamilyMakeUpVM[]>([]);
   const [review, setReview] = useState<{
     lesson: FamilyUpcomingLessonVM;
     preview: FamilySkipPreviewVM;
@@ -60,7 +64,12 @@ export function FamilyLessonSkip({
         disabled={busy}
         onClick={() =>
           void run(async () => {
-            setLessons(await api.upcomingLessons(familyId, enrollmentId));
+            const [upcoming, open] = await Promise.all([
+              api.upcomingLessons(familyId, enrollmentId),
+              api.makeUps(familyId, enrollmentId),
+            ]);
+            setLessons(upcoming);
+            setMakeUps(open);
           })
         }
       >
@@ -108,6 +117,34 @@ export function FamilyLessonSkip({
           </Button>
         </div>
       ))}
+      {makeUps.map((makeUp) => (
+        <div key={makeUp.occurrenceKey} className="flex flex-wrap items-center gap-2">
+          <span>
+            {LATE_CANCEL_ALLOWANCE_COPY.available(
+              new Date(makeUp.startAt).toLocaleDateString(),
+              formatCalendarDate(makeUp.makeUpBy),
+            )}
+          </span>
+          <Button
+            variant="outline"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                setReview(undefined);
+                setMove(undefined);
+                const options = await api.rescheduleOptions(
+                  familyId,
+                  enrollmentId,
+                  makeUp.occurrenceKey,
+                );
+                setMove({ lesson: makeUp, options });
+              })
+            }
+          >
+            Choose a make-up time
+          </Button>
+        </div>
+      ))}
       {move && (
         <div role="group" aria-label="Replacement times" className="space-y-2">
           <p>Moving the lesson on {new Date(move.lesson.startAt).toLocaleString()}</p>
@@ -144,16 +181,21 @@ export function FamilyLessonSkip({
                       operationKey: selected.key,
                     });
                     setMove(undefined);
+                    const isMoved = (lesson: FamilyUpcomingLessonVM) =>
+                      lesson.occurrenceKey === move.lesson.occurrenceKey;
+                    const wasMakeUp = makeUps.some(isMoved);
+                    setMakeUps((current) => current.filter((item) => !isMoved(item)));
                     setLessons((current) =>
-                      current?.map((lesson) =>
-                        lesson.occurrenceKey === move.lesson.occurrenceKey
-                          ? {
-                              ...lesson,
-                              ...move.options.find(
-                                (option) => option.startAt === selected.startAt,
-                              )!,
-                            }
-                          : lesson,
+                      (wasMakeUp ? [...(current ?? []), move.lesson] : current)?.map(
+                        (lesson) =>
+                          lesson.occurrenceKey === move.lesson.occurrenceKey
+                            ? {
+                                ...lesson,
+                                ...move.options.find(
+                                  (option) => option.startAt === selected.startAt,
+                                )!,
+                              }
+                            : lesson,
                       ),
                     );
                     setMessage('Lesson rescheduled.');
@@ -166,7 +208,9 @@ export function FamilyLessonSkip({
             </div>
           )}
           <Button variant="outline" disabled={busy} onClick={() => setMove(undefined)}>
-            {'Keep original time'}
+            {makeUps.some((item) => item.occurrenceKey === move.lesson.occurrenceKey)
+              ? 'Not now'
+              : 'Keep original time'}
           </Button>
         </div>
       )}
@@ -176,9 +220,14 @@ export function FamilyLessonSkip({
           <p>
             {review.preview.billable
               ? 'This lesson will still be charged.'
-              : review.preview.estimatedCreditReturnMinor > 0
-                ? `Estimated credit returned: ${formatMinor(review.preview.estimatedCreditReturnMinor, review.preview.currency)}.`
-                : 'You will not be charged for this lesson.'}
+              : review.preview.coveredByAllowance
+                ? LATE_CANCEL_ALLOWANCE_COPY.preview(
+                    review.preview.makeUpBy &&
+                      formatCalendarDate(review.preview.makeUpBy),
+                  )
+                : review.preview.estimatedCreditReturnMinor > 0
+                  ? `Estimated credit returned: ${formatMinor(review.preview.estimatedCreditReturnMinor, review.preview.currency)}.`
+                  : 'You will not be charged for this lesson.'}
           </p>
           <Button
             disabled={busy}
@@ -194,6 +243,10 @@ export function FamilyLessonSkip({
                     (lesson) => lesson.occurrenceKey !== review.lesson.occurrenceKey,
                   ),
                 );
+                if (review.preview.makeUpBy) {
+                  const { makeUpBy } = review.preview;
+                  setMakeUps((current) => [...current, { ...review.lesson, makeUpBy }]);
+                }
                 setReview(undefined);
                 setMessage(
                   result.billingStatus === 'failed'

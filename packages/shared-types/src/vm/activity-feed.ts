@@ -46,6 +46,7 @@ export type BillingNoticeVerbVM =
   | 'billing.refund.sent'
   | 'billing.payment_option.changed'
   | 'billing.classroom.changed'
+  | 'billing.classroom.price_changed'
   | 'billing.booking.payment_request'
   | 'billing.booking.past_due_approved'
   | 'billing.booking.past_due_declined'

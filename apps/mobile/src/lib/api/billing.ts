@@ -6,6 +6,7 @@ import type {
   FamilyBillingSummaryVM,
   ConfirmFamilySkipPayload,
   ConfirmFamilyReschedulePayload,
+  FamilyMakeUpVM,
   FamilySkipPreviewVM,
   FamilyUpcomingLessonVM,
   IntroductoryGuaranteeResultVM,
@@ -34,6 +35,13 @@ export const fetchFamilyUpcomingLessons = (
   apiGet<FamilyUpcomingLessonVM[]>(
     `${familyLessons(orgId, familyId, enrollmentId)}/upcoming`,
   );
+
+/** Forgiven late cancellations the family can still rebook (#370). */
+export const fetchFamilyMakeUps = (
+  orgId: string,
+  familyId: string,
+  enrollmentId: string,
+) => apiGet<FamilyMakeUpVM[]>(`${familyLessons(orgId, familyId, enrollmentId)}/make-ups`);
 
 export const previewFamilyLessonSkip = (
   orgId: string,

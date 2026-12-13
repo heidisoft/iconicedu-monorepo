@@ -16,6 +16,7 @@ describe('standingCancellation', () => {
       cancellation: 'tutor',
       startAt: cancellation.scheduledStartAt,
       endAt: cancellation.scheduledEndAt,
+      covered: false,
     });
   });
   it('lets a later make-up replace the cancellation, so the lesson is charged once', () => {

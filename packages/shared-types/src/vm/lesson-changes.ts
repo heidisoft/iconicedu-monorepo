@@ -44,6 +44,10 @@ export interface FamilySkipPreviewVM {
   cutoffAt: string;
   cancellation: LessonCancellationKind;
   billable: boolean;
+  /** True when this month's late-cancel allowance covers it: no charge (#370). */
+  coveredByAllowance: boolean;
+  /** Last date to take the make-up; null when the skip earns none. */
+  makeUpBy: string | null;
   estimatedCreditReturnMinor: number;
   currency: string;
 }
@@ -96,6 +100,33 @@ export interface FamilyUpcomingLessonVM {
   occurrenceKey: string;
   startAt: string;
   endAt: string;
+}
+
+/** A cancelled lesson the family can still rebook at no extra cost (#370). */
+export interface FamilyMakeUpVM extends FamilyUpcomingLessonVM {
+  /** Last date the make-up can be taught (YYYY-MM-DD, billing timezone). */
+  makeUpBy: string;
+}
+
+/** Family wording of the late-cancel allowance, shared by web and mobile. `by` is a formatted date. */
+export const LATE_CANCEL_ALLOWANCE_COPY = {
+  preview: (by: string | null) =>
+    by
+      ? `It’s a late cancellation, but this one is on us. You won’t be charged, and you can pick a make-up time until ${by}.`
+      : 'It’s a late cancellation, but this one is on us. You won’t be charged.',
+  available: (lesson: string, by: string) =>
+    `Make-up for ${lesson}: choose a time until ${by}. If you don’t, nothing is charged.`,
+  terms: (perMonth: number) =>
+    `Life happens: ${perMonth === 1 ? 'one late cancellation' : `${perMonth} late cancellations`} per class each month ${perMonth === 1 ? 'is' : 'are'} not charged.`,
+} as const;
+
+/** A calendar date (YYYY-MM-DD) as families read it, without timezone shifts. */
+export function formatCalendarDate(date: string) {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString('en', {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
 }
 
 export interface ConfirmFamilyReschedulePayload {

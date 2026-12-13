@@ -3,7 +3,10 @@
 import { ADMIN_LIST_CLASS } from '@iconicedu/web/components/admin/admin-table';
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import type { PendingTutorRateVM } from '@iconicedu/shared-types';
+import type {
+  PendingTutorRateVM,
+  TutorRateApprovalPreviewVM,
+} from '@iconicedu/shared-types';
 import { Input } from '@iconicedu/ui-web';
 import {
   AdminField,
@@ -13,11 +16,94 @@ import {
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { formatMinor } from '@iconicedu/web/lib/billing/family-billing.api';
 import {
+  rateStartMessage,
   tutorRateApprovalsApi,
   type TutorRateApprovalsApi,
 } from '@iconicedu/web/lib/booking/tutor-booking.api';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 import { ActionStatus, useStaffAction } from './use-staff-action';
+
+/** #369: what approving does to the enrolled family, the tutor and the margin. */
+function ApprovalPreview({
+  rate,
+  client,
+}: {
+  rate: PendingTutorRateVM;
+  client: TutorRateApprovalsApi;
+}) {
+  const [preview, setPreview] = useState<TutorRateApprovalPreviewVM>();
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let current = true;
+    client.preview(rate.id).then(
+      (result) => current && setPreview(result),
+      () => current && setFailed(true),
+    );
+    return () => {
+      current = false;
+    };
+  }, [client, rate.id]);
+
+  if (failed)
+    return (
+      <p className="text-sm text-muted-foreground">
+        Could not load what this changes for the family. Reload to try again.
+      </p>
+    );
+  if (!preview) return null;
+  const { change, currency } = preview;
+  if (!change)
+    return (
+      <p className="text-sm text-muted-foreground">
+        No enrolled family&apos;s price changes.
+      </p>
+    );
+  const money = (amount: number) => formatMinor(amount, currency);
+  const rows = [
+    ['Family pays', change.before.familyMinor, change.after.familyMinor],
+    ['Tutor earns', change.before.tutorPayMinor, change.after.tutorPayMinor],
+    ['Academy margin', change.before.marginMinor, change.after.marginMinor],
+  ] as const;
+  return (
+    <div className="space-y-1 text-sm">
+      <dl className="flex flex-wrap gap-x-6 gap-y-1">
+        {rows.map(([label, before, after]) => (
+          <div key={label} className="flex gap-1.5">
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd>
+              {before === after
+                ? `${money(after)} (no change)`
+                : `${money(before)} → ${money(after)}`}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {change.blockedBy ? (
+        <p className="text-destructive">
+          This can&apos;t be approved as dated. The family needs {change.noticeDays}{' '}
+          days&apos; notice, until {change.effectiveFrom}, but another rate for this
+          classroom starts on {change.blockedBy}. Ask the tutor for a later date.
+        </p>
+      ) : (
+        <p className="text-muted-foreground">
+          {change.effectiveFrom === preview.requestedFrom
+            ? `Starts ${change.effectiveFrom}.`
+            : `Starts ${change.effectiveFrom}, not ${preview.requestedFrom}: the family gets ${change.noticeDays} days' notice of a higher price.`}{' '}
+          {change.firstLessonAt
+            ? `First lesson at the new price: ${new Intl.DateTimeFormat('en', {
+                dateStyle: 'medium',
+                timeZone: change.billingTimezone,
+              }).format(new Date(change.firstLessonAt))}.`
+            : 'No lesson is scheduled soon after that.'}{' '}
+          {change.noticeDays > 0
+            ? 'The family is emailed when you approve.'
+            : 'The family is not emailed, because rate increase notice is off in billing settings.'}
+        </p>
+      )}
+    </div>
+  );
+}
 
 /** TASK-029: staff approve the rates tutors submit, each with a recorded reason. */
 export function TutorRatesPanel({
@@ -53,7 +139,10 @@ export function TutorRatesPanel({
     const reason = String(new FormData(event.currentTarget).get('reason') ?? '').trim();
     const approved = await run(() => client.approve(rate.id, reason), {
       fallback: 'Could not approve this rate.',
-      done: `Approved ${rate.tutorDisplayName ?? 'the tutor'}'s rate from ${rate.effectiveFrom}.`,
+      done: (result) =>
+        result.status === 'approved'
+          ? `Approved ${rate.tutorDisplayName ?? 'the tutor'}'s rate. ${rateStartMessage(rate.effectiveFrom, result)}`
+          : 'This rate was already approved.',
     });
     if (approved) await load();
   };
@@ -62,7 +151,7 @@ export function TutorRatesPanel({
     <section className="space-y-4" aria-label="Tutor rates waiting for approval">
       <p className="text-sm text-muted-foreground">
         Rates tutors have asked for. An approved rate applies to lessons from its start
-        date.
+        date, or after the family&apos;s notice when it raises their price.
       </p>
       <ActionStatus error={error} notice={notice} />
       {pending && !pending.length ? (
@@ -81,6 +170,7 @@ export function TutorRatesPanel({
               {formatMinor(rate.amountMinor, rate.currency)} per lesson from{' '}
               {rate.effectiveFrom}
             </p>
+            {rate.classroomId ? <ApprovalPreview rate={rate} client={client} /> : null}
             <form
               className={adminFieldRowClass}
               onSubmit={(event) => void approve(event, rate)}

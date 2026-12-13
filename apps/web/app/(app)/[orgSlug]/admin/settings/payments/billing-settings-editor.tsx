@@ -92,6 +92,9 @@ const fromMinor = (minor: number) => (minor / 100).toFixed(2);
 const percentLabel = (basisPoints: number) => `${basisPoints / 100}%`;
 const optionalInt = (value: string | undefined) =>
   value === undefined || value === '' ? undefined : Number(value);
+/** A percentage field as basis points; empty keeps the default. */
+const optionalBps = (value: string | undefined) =>
+  value === undefined || value === '' ? undefined : Math.round(Number(value) * 100);
 const optionalMinor = (value: string | undefined) =>
   value === undefined || value === '' ? undefined : toMinor(value);
 const optionalMajor = (minor: number | undefined) =>
@@ -709,6 +712,7 @@ export function BillingSettingsEditor({
                 text(fields, 'refundTargetBusinessDays'),
               ),
               newClassNoticeDays: optionalInt(text(fields, 'newClassNoticeDays')),
+              rateChangeNoticeDays: optionalInt(text(fields, 'rateChangeNoticeDays')),
               monthEndReview: text(fields, 'monthEndReview'),
               creditTopUpMinMinor: optionalMinor(text(fields, 'creditTopUpMin')),
               creditTopUpMaxMinor: optionalMinor(text(fields, 'creditTopUpMax')),
@@ -741,10 +745,10 @@ export function BillingSettingsEditor({
               </Group>
               <Group
                 legend="Notice and deadlines"
-                description="In days. Leave a field empty to keep the default."
+                description="In days. Leave a field empty to keep the default. Rate increase notice is how long families hear before the price of a class they already take goes up: 30 is a good start, and 0 (the default) turns it off."
               >
                 <Field
-                  label="Price change notice"
+                  label="Top-up notice"
                   name="noticeWindowDays"
                   type="number"
                   min="0"
@@ -758,6 +762,14 @@ export function BillingSettingsEditor({
                   min="0"
                   suffix="days"
                   defaultValue={seed?.newClassNoticeDays}
+                />
+                <Field
+                  label="Rate increase notice"
+                  name="rateChangeNoticeDays"
+                  type="number"
+                  min="0"
+                  suffix="days"
+                  defaultValue={seed?.rateChangeNoticeDays}
                 />
                 <Field
                   label="Completion cutoff"
@@ -943,6 +955,19 @@ export function BillingSettingsEditor({
                   ? toMinor(trialPrice)
                   : undefined,
               introductoryOffer: text(fields, 'introductoryOffer') || 'none',
+              cancellationCutoffHours: optionalInt(
+                text(fields, 'cancellationCutoffHours'),
+              ),
+              lateCancellationBillable:
+                text(fields, 'lateCancellationBillable') === 'true',
+              noShowBillable: text(fields, 'noShowBillable') === 'true',
+              lateCancelAllowancePerMonth: optionalInt(
+                text(fields, 'lateCancelAllowancePerMonth'),
+              ),
+              lateCancelMakeUpDays: optionalInt(text(fields, 'lateCancelMakeUpDays')),
+              lateCancelTutorShareBps: optionalBps(
+                text(fields, 'lateCancelTutorSharePercent'),
+              ),
             });
           }}
         >
@@ -1024,6 +1049,53 @@ export function BillingSettingsEditor({
                     min="1"
                     suffix="lessons"
                     defaultValue={seed?.firstPurchaseLessonCount ?? undefined}
+                  />
+                </Group>
+                <Group
+                  legend="Cancellations"
+                  description="Classes keep the rules they were booked with. The allowance forgives late cancellations: the family is not charged and can take a make-up, and the academy pays the tutor a share for the time kept free. The tutor earns the rest if the make-up is taught."
+                >
+                  <Field
+                    label="Free cancellation until"
+                    name="cancellationCutoffHours"
+                    type="number"
+                    min="0"
+                    suffix="hours before"
+                    defaultValue={seed?.cancellationCutoffHours ?? 24}
+                  />
+                  <Check
+                    label="Charge late cancellations"
+                    name="lateCancellationBillable"
+                    defaultChecked={seed?.lateCancellationBillable ?? true}
+                  />
+                  <Check
+                    label="Charge missed lessons"
+                    name="noShowBillable"
+                    defaultChecked={seed?.noShowBillable ?? true}
+                  />
+                  <Field
+                    label="Late cancellations forgiven each month (0 for none)"
+                    name="lateCancelAllowancePerMonth"
+                    type="number"
+                    min="0"
+                    suffix="per class"
+                    defaultValue={seed?.lateCancelAllowancePerMonth ?? 0}
+                  />
+                  <Field
+                    label="Make-up within"
+                    name="lateCancelMakeUpDays"
+                    type="number"
+                    min="1"
+                    suffix="days"
+                    defaultValue={seed?.lateCancelMakeUpDays ?? 14}
+                  />
+                  <Field
+                    label="Tutor’s share of a forgiven lesson"
+                    name="lateCancelTutorSharePercent"
+                    type="number"
+                    min="0"
+                    suffix="%"
+                    defaultValue={(seed?.lateCancelTutorShareBps ?? 5000) / 100}
                   />
                 </Group>
                 <Group legend="Trial lesson">

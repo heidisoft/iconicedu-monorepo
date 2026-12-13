@@ -95,6 +95,7 @@ export const EARNING_KIND_LABELS: Record<TutorEarningKind, string> = {
   lesson: 'Lesson',
   cover_up: 'Cover-up',
   cover_up_owed: 'Cover-up owed',
+  late_cancel: 'Late cancellation',
 };
 
 export const PAY_TIMING_LABELS: Record<TutorPayTiming, string> = {

@@ -479,6 +479,8 @@ model OrgBillingSetting {
   paymentAllowanceWeeks       Int      @default(1) @map("payment_allowance_weeks")
   monthEndReview              String   @default("staff_review") @map("month_end_review")
   newClassNoticeDays          Int      @default(7) @map("new_class_notice_days")
+  /// #369: days of notice before a classroom rate change raises an enrolled family's price; 0 is off.
+  rateChangeNoticeDays        Int      @default(0) @map("rate_change_notice_days")
   /// TASK-030: tutor pay timing, short-lesson policy, cover-up deadline, family price visibility.
   tutorPayTiming              String   @default("on_delivery") @map("tutor_pay_timing")
   shortLessonPolicy           String   @default("cover_up") @map("short_lesson_policy")
@@ -499,29 +501,33 @@ model OrgBillingSetting {
 }
 
 model TutoringClassOffering {
-  id                       String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  orgId                    String   @map("org_id") @db.Uuid
-  subjectId                String?  @map("subject_id") @db.Uuid
-  effectiveFrom            DateTime @map("effective_from") @db.Date
-  durationMinutes          Int      @map("duration_minutes")
-  baseMinutes              Int      @map("base_minutes")
-  bookingHorizonWeeks      Int      @default(8) @map("booking_horizon_weeks")
-  minNoticeHours           Int      @default(24) @map("min_notice_hours")
-  newClassNoticeDays       Int?     @map("new_class_notice_days")
-  cancellationCutoffHours  Int      @default(24) @map("cancellation_cutoff_hours")
-  lateCancellationBillable Boolean  @default(true) @map("late_cancellation_billable")
-  noShowBillable           Boolean  @default(true) @map("no_show_billable")
-  defaultPaymentOption     String   @map("default_payment_option")
-  allowedFirstPurchases    String[] @map("allowed_first_purchases")
-  defaultFirstPurchase     String   @map("default_first_purchase")
-  firstPurchaseLessonCount Int?     @map("first_purchase_lesson_count")
-  meetingProvider          String?  @map("meeting_provider")
-  meetingMode              String   @default("video") @map("meeting_mode")
-  trialEnabled             Boolean  @default(false) @map("trial_enabled")
-  trialPriceMinor          BigInt?  @map("trial_price_minor")
-  introductoryOffer        String   @default("none") @map("introductory_offer")
-  createdByAccountId       String   @map("created_by_account_id") @db.Uuid
-  createdAt                DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  id                          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                       String   @map("org_id") @db.Uuid
+  subjectId                   String?  @map("subject_id") @db.Uuid
+  effectiveFrom               DateTime @map("effective_from") @db.Date
+  durationMinutes             Int      @map("duration_minutes")
+  baseMinutes                 Int      @map("base_minutes")
+  bookingHorizonWeeks         Int      @default(8) @map("booking_horizon_weeks")
+  minNoticeHours              Int      @default(24) @map("min_notice_hours")
+  newClassNoticeDays          Int?     @map("new_class_notice_days")
+  cancellationCutoffHours     Int      @default(24) @map("cancellation_cutoff_hours")
+  lateCancellationBillable    Boolean  @default(true) @map("late_cancellation_billable")
+  /// #370: late cancellations forgiven per class and month (0 is off), the make-up window and the tutor's share.
+  lateCancelAllowancePerMonth Int      @default(0) @map("late_cancel_allowance_per_month")
+  lateCancelMakeUpDays        Int      @default(14) @map("late_cancel_make_up_days")
+  lateCancelTutorShareBps     Int      @default(5000) @map("late_cancel_tutor_share_bps")
+  noShowBillable              Boolean  @default(true) @map("no_show_billable")
+  defaultPaymentOption        String   @map("default_payment_option")
+  allowedFirstPurchases       String[] @map("allowed_first_purchases")
+  defaultFirstPurchase        String   @map("default_first_purchase")
+  firstPurchaseLessonCount    Int?     @map("first_purchase_lesson_count")
+  meetingProvider             String?  @map("meeting_provider")
+  meetingMode                 String   @default("video") @map("meeting_mode")
+  trialEnabled                Boolean  @default(false) @map("trial_enabled")
+  trialPriceMinor             BigInt?  @map("trial_price_minor")
+  introductoryOffer           String   @default("none") @map("introductory_offer")
+  createdByAccountId          String   @map("created_by_account_id") @db.Uuid
+  createdAt                   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   @@unique([orgId, id])
   @@map("tutoring_class_offerings")
@@ -708,23 +714,31 @@ model TutoringPaymentOptionChange {
 
 /// TASK-014: staff lesson cancellations and make-ups; append-only.
 model TutoringLessonChange {
-  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  orgId              String    @map("org_id") @db.Uuid
-  enrollmentId       String    @map("enrollment_id") @db.Uuid
-  scheduleId         String    @map("schedule_id") @db.Uuid
-  occurrenceKey      DateTime  @map("occurrence_key") @db.Timestamptz(6)
-  kind               String
-  cancellation       String?
-  policySnapshot     Json      @default("{}") @map("policy_snapshot")
-  scheduledStartAt   DateTime  @map("scheduled_start_at") @db.Timestamptz(6)
-  scheduledEndAt     DateTime  @map("scheduled_end_at") @db.Timestamptz(6)
-  replacementStartAt DateTime? @map("replacement_start_at") @db.Timestamptz(6)
-  replacementEndAt   DateTime? @map("replacement_end_at") @db.Timestamptz(6)
-  reservedAgainMinor BigInt    @default(0) @map("reserved_again_minor")
-  reason             String
-  actorAccountId     String    @map("actor_account_id") @db.Uuid
-  operationKey       String    @map("operation_key")
-  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId               String    @map("org_id") @db.Uuid
+  enrollmentId        String    @map("enrollment_id") @db.Uuid
+  scheduleId          String    @map("schedule_id") @db.Uuid
+  occurrenceKey       DateTime  @map("occurrence_key") @db.Timestamptz(6)
+  kind                String
+  cancellation        String?
+  policySnapshot      Json      @default("{}") @map("policy_snapshot")
+  scheduledStartAt    DateTime  @map("scheduled_start_at") @db.Timestamptz(6)
+  scheduledEndAt      DateTime  @map("scheduled_end_at") @db.Timestamptz(6)
+  replacementStartAt  DateTime? @map("replacement_start_at") @db.Timestamptz(6)
+  replacementEndAt    DateTime? @map("replacement_end_at") @db.Timestamptz(6)
+  reservedAgainMinor  BigInt    @default(0) @map("reserved_again_minor")
+  reason              String
+  actorAccountId      String    @map("actor_account_id") @db.Uuid
+  operationKey        String    @map("operation_key")
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// #370: set together when the month's allowance forgave this late cancellation.
+  allowanceMonth      DateTime? @map("allowance_month") @db.Date
+  allowanceNumber     Int?      @map("allowance_number")
+  makeUpBy            DateTime? @map("make_up_by") @db.Date
+  tutorShareProfileId String?   @map("tutor_share_profile_id") @db.Uuid
+  tutorShareMinor     BigInt?   @map("tutor_share_minor")
+  tutorShareCurrency  String?   @map("tutor_share_currency")
+  tutorShareOn        DateTime? @map("tutor_share_on") @db.Date
 
   @@unique([orgId, operationKey])
   @@unique([orgId, id])

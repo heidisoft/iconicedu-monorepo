@@ -101,6 +101,7 @@ function fakeApi(overrides: Partial<Api> = {}): Api {
     removeCard: vi.fn(),
     refunds: vi.fn().mockResolvedValue({ refunds: [] }),
     requestRefund: vi.fn().mockResolvedValue({}),
+    makeUps: vi.fn().mockResolvedValue([]),
     ...overrides,
   } as Api;
 }
@@ -203,6 +204,52 @@ describe('FamilyBillingScreen', () => {
       'enrollment-1',
       expect.objectContaining({ occurrenceKey, startAt }),
     );
+  });
+
+  it('says a forgiven late skip is free and lets the family rebook it (#370)', async () => {
+    const occurrenceKey = '2027-01-10T15:00:00.000Z';
+    const startAt = '2027-01-18T16:00:00.000Z';
+    const api = fakeApi({
+      upcomingLessons: vi
+        .fn()
+        .mockResolvedValue([
+          { occurrenceKey, startAt: occurrenceKey, endAt: '2027-01-10T16:00:00.000Z' },
+        ]),
+      previewSkip: vi.fn().mockResolvedValue({
+        billable: false,
+        coveredByAllowance: true,
+        makeUpBy: '2027-01-24',
+        estimatedCreditReturnMinor: 4000,
+        currency: 'USD',
+      }),
+      confirmSkip: vi.fn().mockResolvedValue({ billingStatus: 'not_billable' }),
+      rescheduleOptions: vi
+        .fn()
+        .mockResolvedValue([{ startAt, endAt: '2027-01-18T17:00:00.000Z' }]),
+      confirmReschedule: vi.fn().mockResolvedValue({}),
+    });
+    renderScreen(api);
+    await userEvent.click(
+      await screen.findByRole('button', {
+        name: 'View upcoming lessons for Algebra with Sam',
+      }),
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Review skip' }));
+    expect(
+      await screen.findByText(/this one is on us.*make-up time until Jan 24/),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm skip' }));
+    expect(await screen.findByText(/If you don’t, nothing is charged/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Choose a make-up time' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: new Date(startAt).toLocaleString() }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm reschedule' }));
+    expect(await screen.findByText('Lesson rescheduled.')).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: 'Choose a make-up time' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(new Date(startAt).toLocaleString())).toBeInTheDocument();
   });
 
   it.each([true, false])(

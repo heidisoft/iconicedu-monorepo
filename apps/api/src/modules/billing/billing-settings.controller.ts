@@ -68,6 +68,7 @@ class PublishBillingSettingsDto
   @IsOptional() @IsInt() @Min(1) @Max(30) refundTargetBusinessDays?: number;
   @IsOptional() @IsInt() @Min(0) @Max(8) paymentAllowanceWeeks?: number;
   @IsOptional() @IsInt() @Min(0) @Max(60) newClassNoticeDays?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(90) rateChangeNoticeDays?: number;
   @IsOptional() @IsIn(['auto_send', 'staff_review']) monthEndReview?:
     | 'auto_send'
     | 'staff_review';
@@ -98,6 +99,9 @@ class PublishClassOfferingDto
   @IsOptional() @IsInt() @Min(0) @Max(60) newClassNoticeDays?: number;
   @IsOptional() @IsInt() @Min(0) @Max(336) cancellationCutoffHours?: number;
   @IsOptional() @IsBoolean() lateCancellationBillable?: boolean;
+  @IsOptional() @IsInt() @Min(0) @Max(10) lateCancelAllowancePerMonth?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(60) lateCancelMakeUpDays?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(10_000) lateCancelTutorShareBps?: number;
   @IsOptional() @IsBoolean() noShowBillable?: boolean;
   @IsIn(['lesson_credit', 'pay_after']) defaultPaymentOption!:
     | 'lesson_credit'

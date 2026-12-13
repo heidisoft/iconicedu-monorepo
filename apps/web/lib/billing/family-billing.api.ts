@@ -4,6 +4,7 @@ import type {
   FamilyBillingSummaryVM,
   ConfirmFamilySkipPayload,
   ConfirmFamilyReschedulePayload,
+  FamilyMakeUpVM,
   FamilySkipPreviewVM,
   FamilyUpcomingLessonVM,
   IntroductoryGuaranteeResultVM,
@@ -67,6 +68,9 @@ export function familyBillingApi(api: ApiClient, orgId: string) {
       ),
     upcomingLessons: (familyId: string, enrollmentId: string) =>
       api.get<FamilyUpcomingLessonVM[]>(`${lessons(familyId, enrollmentId)}/upcoming`),
+    /** Forgiven late cancellations the family can still rebook (#370). */
+    makeUps: (familyId: string, enrollmentId: string) =>
+      api.get<FamilyMakeUpVM[]>(`${lessons(familyId, enrollmentId)}/make-ups`),
     previewSkip: (familyId: string, enrollmentId: string, occurrenceKey: string) =>
       api.get<FamilySkipPreviewVM>(
         `${lessons(familyId, enrollmentId)}/skip-preview?occurrenceKey=${encodeURIComponent(occurrenceKey)}`,

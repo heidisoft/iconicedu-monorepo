@@ -32,6 +32,7 @@ const KIND_LABELS: Record<TutorEarningLessonVM['kind'], string> = {
   lesson: '',
   cover_up: ' · Cover-up',
   cover_up_owed: ' · Cover-up owed',
+  late_cancel: ' · Late cancellation',
 };
 
 export function monthLabel(month: string) {

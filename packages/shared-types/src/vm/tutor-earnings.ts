@@ -11,7 +11,7 @@ export type ShortLessonPolicy = 'cover_up' | 'prorate';
 /** Earned: delivered and billable. Pending: awaiting confirmation, on hold, or a cover-up owed. */
 export type TutorEarningStatus = 'earned' | 'pending' | 'scheduled' | 'not_paid';
 
-export type TutorEarningKind = 'lesson' | 'cover_up' | 'cover_up_owed';
+export type TutorEarningKind = 'lesson' | 'cover_up' | 'cover_up_owed' | 'late_cancel';
 
 export interface TutorEarningLessonVM {
   /** Stable per row: enrollment, occurrence and kind. */
@@ -152,7 +152,9 @@ export interface MarginReportRowVM {
   tutorPayMinor: number;
   marginMinor: number;
   discountMinor: number;
-  /** Margin less discounts; negative when the academy lost money. */
+  /** Tutor shares the academy paid for forgiven late cancellations (#370). */
+  lateCancelCostMinor: number;
+  /** Margin less discounts and late-cancel shares; negative when the academy lost money. */
   netMarginMinor: number;
   lossLessonCount: number;
 }

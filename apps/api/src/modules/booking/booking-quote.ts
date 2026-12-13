@@ -147,10 +147,16 @@ export const PAY_AFTER_TERMS_DOCUMENT_VERSION = 'pay-after-terms-2026-12';
 /** Independent version for the protections shown to lesson-credit families. */
 export const LESSON_CREDIT_TERMS_DOCUMENT_VERSION = 'lesson-credit-terms-2026-12-v2';
 
-export function lessonCreditTermsOf(policy: { cancellationCutoffHours: number }) {
+export function lessonCreditTermsOf(policy: {
+  cancellationCutoffHours: number;
+  lateCancelAllowancePerMonth?: number;
+}) {
   const terms = {
     documentVersion: LESSON_CREDIT_TERMS_DOCUMENT_VERSION,
     cancellationCutoffHours: policy.cancellationCutoffHours,
+    ...(policy.lateCancelAllowancePerMonth
+      ? { lateCancelAllowancePerMonth: policy.lateCancelAllowancePerMonth }
+      : {}),
     paidCreditRefundableWhenUnused: true as const,
     promotionalCreditRefundable: false as const,
     creditExpires: false as const,
@@ -163,6 +169,7 @@ export function payAfterTermsOf(
   policy: {
     cancellationCutoffHours: number;
     lateCancellationBillable: boolean;
+    lateCancelAllowancePerMonth?: number;
     noShowBillable: boolean;
     completionCutoffDays: number;
     dueWindowDays: number;
@@ -174,6 +181,10 @@ export function payAfterTermsOf(
     documentVersion: PAY_AFTER_TERMS_DOCUMENT_VERSION,
     cancellationCutoffHours: policy.cancellationCutoffHours,
     lateCancellationBillable: policy.lateCancellationBillable,
+    // Left out when off, so terms without an allowance keep their version.
+    ...(policy.lateCancelAllowancePerMonth
+      ? { lateCancelAllowancePerMonth: policy.lateCancelAllowancePerMonth }
+      : {}),
     noShowBillable: policy.noShowBillable,
     completionCutoffDays: policy.completionCutoffDays,
     dueWindowDays: policy.dueWindowDays,

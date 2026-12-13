@@ -109,6 +109,30 @@ export function priceLessonCharge(
   );
 }
 
+/** What the tutor earns for a late cancellation the family was not charged for (#370). */
+export function lateCancelShare(tutorPayMinor: number, shareBps: number) {
+  return Math.round((tutorPayMinor * shareBps) / 10_000);
+}
+
+/**
+ * A lesson whose tutor already earned a late-cancel share pays the rest when it
+ * is taught. The difference returns to the margin that funded the share; the
+ * family's price does not change.
+ */
+export function lessTutorShare(
+  price: LessonChargePrice,
+  shareMinor: number,
+): LessonChargePrice {
+  const paid = Math.min(Math.max(shareMinor, 0), price.tutorPayMinor);
+  return paid
+    ? {
+        ...price,
+        tutorPayMinor: price.tutorPayMinor - paid,
+        marginMinor: price.marginMinor + paid,
+      }
+    : price;
+}
+
 /** The charge a final outcome stands for, or null while the lesson is not settled. */
 export type ChargeTarget =
   | { outcome: 'not_billable' }

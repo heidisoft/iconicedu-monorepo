@@ -29,6 +29,8 @@ export interface BillingSettingsRowVM extends EffectiveRowVM {
   refundTargetBusinessDays: number;
   paymentAllowanceWeeks: number;
   newClassNoticeDays: number;
+  /** Days of notice before a classroom rate change raises an enrolled family's price; 0 is off. */
+  rateChangeNoticeDays: number;
   monthEndReview: 'auto_send' | 'staff_review';
   /**
    * Stripe Checkout Adaptive Pricing: families may pay in their local currency.
@@ -50,6 +52,11 @@ export interface ClassOfferingRowVM extends EffectiveRowVM {
   bookingHorizonWeeks: number;
   cancellationCutoffHours: number;
   lateCancellationBillable: boolean;
+  /** Late cancellations per class and month that are not charged; 0 is off. */
+  lateCancelAllowancePerMonth: number;
+  lateCancelMakeUpDays: number;
+  /** The tutor's share of the lesson's pay for a forgiven cancellation, in basis points. */
+  lateCancelTutorShareBps: number;
   noShowBillable: boolean;
   defaultPaymentOption: 'lesson_credit' | 'pay_after';
   allowedFirstPurchases: string[];

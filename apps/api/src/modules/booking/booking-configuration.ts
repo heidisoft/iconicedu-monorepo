@@ -56,6 +56,10 @@ export function policySnapshotOf({ settings, offering }: BookingConfiguration) {
     baseMinutes: offering.baseMinutes,
     cancellationCutoffHours: offering.cancellationCutoffHours,
     lateCancellationBillable: offering.lateCancellationBillable,
+    /** #370: the late-cancel allowance as at booking. */
+    lateCancelAllowancePerMonth: offering.lateCancelAllowancePerMonth,
+    lateCancelMakeUpDays: offering.lateCancelMakeUpDays,
+    lateCancelTutorShareBps: offering.lateCancelTutorShareBps,
     noShowBillable: offering.noShowBillable,
     billingSettingsId: settings.id,
     billingTimezone: settings.billingTimezone,

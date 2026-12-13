@@ -53,6 +53,7 @@ const mockApi = {
   fetchFamilyRescheduleOptions: jest.fn(),
   confirmFamilyReschedule: jest.fn(),
   fetchFamilyUpcomingLessons: jest.fn(),
+  fetchFamilyMakeUps: jest.fn(async (..._args: unknown[]): Promise<unknown> => []),
   previewFamilyLessonSkip: jest.fn(),
   confirmFamilyLessonSkip: jest.fn(),
   fetchMyBillingFamilies: jest.fn(),
@@ -84,6 +85,7 @@ jest.mock('@/lib/api/billing', () => ({
     mockApi.confirmFamilyReschedule(...args),
   fetchFamilyUpcomingLessons: (...args: unknown[]) =>
     mockApi.fetchFamilyUpcomingLessons(...args),
+  fetchFamilyMakeUps: (...args: unknown[]) => mockApi.fetchFamilyMakeUps(...args),
   previewFamilyLessonSkip: (...args: unknown[]) =>
     mockApi.previewFamilyLessonSkip(...args),
   confirmFamilyLessonSkip: (...args: unknown[]) =>
@@ -313,6 +315,38 @@ it.each([true, false])(
     );
   },
 );
+
+it('offers the make-up of a forgiven late cancellation (#370)', async () => {
+  const occurrenceKey = '2027-01-10T15:00:00.000Z';
+  mockApi.fetchFamilyBillingSummary.mockResolvedValue({
+    classrooms: [
+      { enrollmentId: 'enrollment-1', currency: 'USD', paymentOption: 'lesson_credit' },
+    ],
+    accounts: [],
+  });
+  mockApi.fetchFamilyUpcomingLessons.mockResolvedValue([]);
+  mockApi.fetchFamilyMakeUps.mockResolvedValue([
+    {
+      occurrenceKey,
+      startAt: occurrenceKey,
+      endAt: '2027-01-10T16:00:00.000Z',
+      makeUpBy: '2027-01-24',
+    },
+  ]);
+  mockApi.fetchFamilyRescheduleOptions.mockResolvedValue([]);
+  renderWithQuery(<BillingScreen />);
+  fireEvent.press(await screen.findByRole('button', { name: 'View upcoming lessons' }));
+  expect(await screen.findByText(/choose a time until Jan 24/)).toBeTruthy();
+  fireEvent.press(screen.getByRole('button', { name: 'Choose a make-up time' }));
+  expect(await screen.findByText('No replacement times are available.')).toBeTruthy();
+  expect(mockApi.fetchFamilyRescheduleOptions).toHaveBeenCalledWith(
+    'org-1',
+    'family-1',
+    'enrollment-1',
+    occurrenceKey,
+  );
+  mockApi.fetchFamilyMakeUps.mockResolvedValue([]);
+});
 
 it('pays everything owed in the browser and refreshes afterwards', async () => {
   mockApi.fetchFamilyBillingSummary.mockResolvedValue({
