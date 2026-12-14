@@ -11,7 +11,11 @@ tags:
     timeout: 30000
 - tapOn: ${LEARNER}
 - tapOn: Find times
-- runFlow: find-first-free-week.yaml
+# A week with no free times opens the first later week that has some.
+- extendedWaitUntil:
+    visible:
+      id: booking-slot-0
+    timeout: 60000
 - assertVisible: '.*\$45\.00 a lesson.*'
 - tapOn:
     id: booking-slot-0

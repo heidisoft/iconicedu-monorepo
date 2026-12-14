@@ -1,8 +1,9 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import BillingScreen from './index';
 import BookScreen from './book';
+import { addWeeks, weekStartOf } from '@/lib/billing/billing-format';
 
 const mockOpenBrowser = jest.fn(async (_url: string) => ({ type: 'dismiss' }));
 jest.mock('expo-web-browser', () => ({
@@ -1025,6 +1026,121 @@ it('asks which subject before requesting "Something else"', async () => {
       expect.objectContaining({ subjects: ['Other'], otherSubject: 'Chess' }),
     ),
   );
+});
+
+describe('when this week has no free times', () => {
+  const times = {
+    tutor: { profileId: 'tutor-1', displayName: 'Sam' },
+    weekday: 'MO',
+    displayWeekday: 'MO',
+    displayLocalTime: '17:00',
+    tutorLocalTime: '17:00',
+    durationMinutes: 60,
+    currency: 'USD',
+    firstLessonPriceMinor: 4500,
+    quoteVersion: 'a'.repeat(64),
+    recurrenceWeekday: 'MO',
+    recurrenceLocalTime: '17:00',
+    recurrenceTimezone: 'UTC',
+    lessons: [{ startAt: '2027-01-04T17:00:00.000Z', endAt: '2027-01-04T18:00:00.000Z' }],
+  };
+  const week = (
+    weekStart: string,
+    slots: unknown[] = [],
+    cursor: string | null = null,
+  ) => ({
+    status: 'ready',
+    weekStart,
+    displayTimezone: 'UTC',
+    nextTutorCursor: cursor,
+    slots,
+  });
+  const weeksSearched = () =>
+    mockApi.searchBookingSlots.mock.calls.map(
+      (call) => (call[1] as { weekStart: string }).weekStart,
+    );
+
+  beforeEach(() => {
+    mockApi.searchBookingSlots.mockReset();
+    mockApi.fetchBookableTutors.mockResolvedValue({ status: 'ready', tutors: [] });
+    mockApi.fetchBookingOptions.mockResolvedValue({
+      currency: 'USD',
+      learners: [
+        { learnerProfileId: 'learner-1', displayName: 'Ana', gradeRequired: false },
+      ],
+      subjects: [
+        { subjectId: 'subject-1', name: 'Math', paymentOption: 'pay_after' },
+        { subjectId: 'subject-2', name: 'Science', paymentOption: 'pay_after' },
+      ],
+      requestableSubjects: [],
+    });
+  });
+
+  it('opens the first week with times and says which week it skipped', async () => {
+    const thisWeek = weekStartOf(new Date());
+    mockApi.searchBookingSlots.mockImplementation(
+      async (_org: string, query: { weekStart: string; afterTutorProfileId?: string }) =>
+        // Two weeks out, only tutors on the second page have times.
+        query.weekStart !== addWeeks(thisWeek, 2)
+          ? week(query.weekStart)
+          : query.afterTutorProfileId
+            ? week(query.weekStart, [times])
+            : week(query.weekStart, [], 'tutor-50'),
+    );
+    renderWithQuery(<BookScreen />);
+    fireEvent.press(await screen.findByText('Math'));
+    fireEvent.press(screen.getByText('Find times'));
+
+    expect(await screen.findByText('Mondays at 5:00 PM')).toBeTruthy();
+    expect(screen.getByText(`Week of ${addWeeks(thisWeek, 2)}`)).toBeTruthy();
+    expect(
+      screen.getByText(new RegExp(`Nothing was open the week of ${thisWeek}`)),
+    ).toBeTruthy();
+
+    // Another subject starts from this week again, not from the week it skipped to.
+    mockApi.searchBookingSlots.mockClear();
+    fireEvent.press(screen.getByText('Science'));
+    fireEvent.press(screen.getByText('Find times'));
+    expect(await screen.findByText('Mondays at 5:00 PM')).toBeTruthy();
+    expect(weeksSearched()[0]).toBe(thisWeek);
+
+    // Moving to an empty week by hand stays there.
+    mockApi.searchBookingSlots.mockClear();
+    fireEvent.press(screen.getByText('Later'));
+    expect(await screen.findByText(/No times are free this week\. Try/)).toBeTruthy();
+    expect(weeksSearched()).toEqual([addWeeks(thisWeek, 3)]);
+    expect(screen.queryByText(/Nothing was open/)).toBeNull();
+  });
+
+  it('offers a request when no week in the next few months has times', async () => {
+    mockApi.searchBookingSlots.mockImplementation(
+      async (_org: string, query: { weekStart: string }) => week(query.weekStart),
+    );
+    renderWithQuery(<BookScreen />);
+    fireEvent.press(await screen.findByText('Math'));
+    fireEvent.press(screen.getByText('Find times'));
+    expect(
+      await screen.findByText(/No times are free in the next few months/),
+    ).toBeTruthy();
+    expect(screen.getByText('Request this class')).toBeTruthy();
+    expect(screen.getByText(`Week of ${weekStartOf(new Date())}`)).toBeTruthy();
+    expect(mockApi.searchBookingSlots).toHaveBeenCalledTimes(17);
+  });
+
+  it('drops the search when the family chooses another subject', async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    mockApi.searchBookingSlots
+      .mockResolvedValueOnce(week(weekStartOf(new Date())))
+      .mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    renderWithQuery(<BookScreen />);
+    fireEvent.press(await screen.findByText('Math'));
+    fireEvent.press(screen.getByText('Find times'));
+    expect(await screen.findByText(/Looking for the first week with times/)).toBeTruthy();
+    fireEvent.press(screen.getByText('Science'));
+    await act(async () => finish(week(addWeeks(weekStartOf(new Date()), 1), [times])));
+    expect(screen.queryByText('Mondays at 5:00 PM')).toBeNull();
+    expect(mockApi.searchBookingSlots).toHaveBeenCalledTimes(2);
+  });
 });
 
 it('offers a request when a subject has no free times', async () => {
