@@ -5,7 +5,6 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { platformFeatureFlagKeys } from '@iconicedu/shared-types';
 import { Prisma } from '@prisma/client';
 import type {
   BookingClassroomVM,
@@ -23,10 +22,6 @@ import {
   readBalances,
 } from '@iconicedu/api/modules/billing/credit-ledger.repository';
 import { readEffectiveLessonQuotes } from '@iconicedu/api/modules/billing/tutoring-pricing-reader';
-import {
-  familyPayableMinor,
-  retaxSnapshot,
-} from '@iconicedu/api/modules/billing/effective-lesson-quote';
 import { enqueueBillingNotice } from '@iconicedu/api/modules/billing/billing-notice-event';
 import { requireBillingStaff } from '@iconicedu/api/modules/billing/require-billing-staff';
 import { readApprovedCancellationTerms } from '@iconicedu/api/modules/billing/tutor-cancellation-terms';
@@ -46,10 +41,7 @@ import {
   readBookingConfiguration,
   type BookingConfiguration,
 } from './booking-configuration';
-import {
-  readTutorBookingTerms,
-  type ResolvedTutorBookingTerms,
-} from './tutor-booking-terms';
+import { readTutorBookingTerms } from './tutor-booking-terms';
 import { bookingLockKeys, takeBookingLocks } from './booking-conflict-guard';
 import { BOOKING_FUNNEL_EVENTS, BookingFunnel, rejectionCodeOf } from './booking-funnel';
 import {
@@ -76,7 +68,6 @@ import {
 } from './classroom-provisioning.service';
 import { utcDay } from './booking-slots.service';
 import { readTutorAvailability } from './tutor-availability-reader';
-import { guardianFeatureEnabled } from './guardian-feature-flag';
 import {
   applyIntroductoryOffer,
   IntroductoryOfferUsedError,
@@ -111,7 +102,7 @@ export interface CreateHoldInput {
   recurrenceTimezone: string;
   billingFamilyId?: string;
   firstPurchase?: FirstCreditPurchaseOption;
-  /** TASK-033: a trial books only the first lesson of the chosen weekly time. */
+  /** Trials are retired (ADR-017): `trial` is accepted only to be refused clearly. */
   kind?: 'recurring' | 'trial';
 }
 
@@ -223,41 +214,6 @@ export function toHoldVM(
   };
 }
 
-/**
- * A trial keeps only the first lesson of the quoted weekly time, at the
- * trial price. The difference from the regular price is recorded as a
- * discount, so the lesson charge, tutor pay and ledger work unchanged (CON-009).
- */
-export function trialLesson(
-  lessons: BookingHoldVM['lessons'],
-  pricing: LessonPricingProvenance[],
-  trialPriceMinor: number,
-) {
-  const [lesson] = lessons;
-  const provenance = pricing.find((entry) => entry.startAt === lesson?.startAt);
-  if (!lesson || !provenance)
-    throw new NotFoundException('This time is not open for booking.');
-  const regular = provenance.snapshot.familySubtotalMinor;
-  const subtotalMinor = Math.min(trialPriceMinor, regular);
-  // The trial price is before tax; tax is worked out again on it (REQ-017).
-  const snapshot = retaxSnapshot({
-    ...provenance.snapshot,
-    discountMinor: provenance.snapshot.discountMinor + (regular - subtotalMinor),
-    familySubtotalMinor: subtotalMinor,
-  });
-  const { taxMinor: _taxMinor, ...untaxed } = lesson;
-  return {
-    lessons: [
-      {
-        ...untaxed,
-        priceMinor: familyPayableMinor(snapshot),
-        ...(snapshot.taxMinor ? { taxMinor: snapshot.taxMinor } : {}),
-      },
-    ],
-    pricing: [{ ...provenance, snapshot }],
-  };
-}
-
 @Injectable()
 export class BookingHoldsService {
   constructor(
@@ -265,24 +221,6 @@ export class BookingHoldsService {
     private readonly classrooms: ClassroomProvisioningService,
     @Optional() private readonly funnel?: BookingFunnel,
   ) {}
-
-  /**
-   * ADR-017: with `enable-tutoring-introductory-offers` on, guardians start
-   * with an introductory offer and new trials are refused. Trials already held
-   * or enrolled are unaffected.
-   */
-  trialsRetired = (
-    authUserId: string,
-    orgId: string,
-    bookedBy: 'guardian' | 'staff' = 'guardian',
-  ) =>
-    guardianFeatureEnabled(
-      this.prisma,
-      platformFeatureFlagKeys.enableTutoringIntroductoryOffers,
-      authUserId,
-      orgId,
-      bookedBy,
-    );
 
   async create(
     authUserId: string,
@@ -359,10 +297,8 @@ export class BookingHoldsService {
       where: { orgId_operationKey: { orgId, operationKey: input.operationKey } },
     });
     if (replay) return this.replayed(replay, learner.guardianAccountId);
-    if (
-      input.kind === 'trial' &&
-      (await this.trialsRetired(authUserId, orgId, staffAccountId ? 'staff' : 'guardian'))
-    )
+    // ADR-017: trials already held or enrolled still run; new ones are refused.
+    if (input.kind === 'trial')
       throw new ConflictException({
         code: 'trials_retired',
         message: 'Trial lessons are no longer offered. Book the weekly class instead.',
@@ -389,28 +325,17 @@ export class BookingHoldsService {
     });
     // The slot was quoted under this tutor's effective commercial terms.
     const paymentOption = tutorTerms.paymentOption;
-    const trial =
-      input.kind === 'trial' ? await this.trialTerms(orgId, input, tutorTerms) : null;
-    // A free trial has nothing to pay; a priced one is paid like the offering's lessons.
-    const holdPaymentOption: TutoringPaymentOption =
-      trial && trial.priceMinor === 0 ? 'pay_after' : paymentOption;
     const firstPurchase =
-      holdPaymentOption !== 'lesson_credit'
+      paymentOption !== 'lesson_credit'
         ? null
-        : trial
-          ? ('first_lesson' as const)
-          : (input.firstPurchase ??
-            (tutorTerms.introductoryOffer !== 'none' &&
-            offering.defaultFirstPurchase === 'first_lesson'
-              ? ((offering.allowedFirstPurchases.find(
-                  (option) => option !== 'first_lesson',
-                ) ?? offering.defaultFirstPurchase) as FirstCreditPurchaseOption)
-              : (offering.defaultFirstPurchase as FirstCreditPurchaseOption)));
-    if (
-      !trial &&
-      firstPurchase &&
-      !offering.allowedFirstPurchases.includes(firstPurchase)
-    ) {
+        : (input.firstPurchase ??
+          (tutorTerms.introductoryOffer !== 'none' &&
+          offering.defaultFirstPurchase === 'first_lesson'
+            ? ((offering.allowedFirstPurchases.find(
+                (option) => option !== 'first_lesson',
+              ) ?? offering.defaultFirstPurchase) as FirstCreditPurchaseOption)
+            : (offering.defaultFirstPurchase as FirstCreditPurchaseOption)));
+    if (firstPurchase && !offering.allowedFirstPurchases.includes(firstPurchase)) {
       throw new BadRequestException({
         code: 'first_purchase_not_allowed',
         message: 'That starting credit option is not offered.',
@@ -578,7 +503,6 @@ export class BookingHoldsService {
           let { lessons, pricing } = priced;
           const offerType = tutorTerms.introductoryOffer;
           const introductory =
-            !trial &&
             offerType !== 'none' &&
             (await mayUseIntroductoryOffer(tx, {
               orgId,
@@ -615,18 +539,14 @@ export class BookingHoldsService {
             });
           }
 
-          const booked = trial
-            ? trialLesson(lessons, pricing, trial.priceMinor)
-            : { lessons, pricing };
           const quote = await this.buildHoldQuote(tx, {
             orgId,
             billingFamilyId,
             config,
             cancellationTerms,
-            paymentOption: holdPaymentOption,
-            trial: Boolean(trial),
-            lessons: booked.lessons,
-            pricing: booked.pricing,
+            paymentOption,
+            lessons,
+            pricing,
             introductoryOffer: introductory?.offer ?? null,
             skippedForClosure: coverage.skippedForClosure,
             slotQuoteVersion: currentSlotVersion,
@@ -646,20 +566,20 @@ export class BookingHoldsService {
             data: {
               orgId,
               operationKey: input.operationKey,
-              kind: trial ? 'trial' : 'recurring',
+              kind: 'recurring',
               billingFamilyId,
               learnerProfileId: input.learnerProfileId,
               tutorProfileId: tutor.tutorProfileId,
               subjectId: input.subjectId,
               offeringId: offering.id,
-              paymentOption: holdPaymentOption,
+              paymentOption,
               firstPurchase,
-              weekday: trial ? null : (offered.weekday satisfies WeekdayVM),
+              weekday: offered.weekday satisfies WeekdayVM,
               tutorLocalTime: getLocalTime(firstLessonAt, tutor.timezone)!,
               tutorTimezone: tutor.timezone,
-              recurrenceWeekday: trial ? null : input.recurrenceWeekday,
-              recurrenceLocalTime: trial ? null : input.recurrenceLocalTime,
-              recurrenceTimezone: trial ? null : input.recurrenceTimezone,
+              recurrenceWeekday: input.recurrenceWeekday,
+              recurrenceLocalTime: input.recurrenceLocalTime,
+              recurrenceTimezone: input.recurrenceTimezone,
               currency: settings.currency,
               quoteVersion: quoteVersionOf(quote),
               quote: quote as unknown as Prisma.InputJsonValue,
@@ -678,8 +598,8 @@ export class BookingHoldsService {
             insert into public.booking_occurrence_claims (org_id, hold_id, tutor_profile_id, learner_profile_id, slot)
             select ${orgId}::uuid, ${created.id}::uuid, ${tutor.tutorProfileId}::uuid, ${input.learnerProfileId}::uuid,
                    tstzrange(lesson.start_at, lesson.end_at, '[)')
-              from unnest(${booked.lessons.map((lesson) => lesson.startAt)}::timestamptz[],
-                          ${booked.lessons.map((lesson) => lesson.endAt)}::timestamptz[]) as lesson(start_at, end_at)
+              from unnest(${lessons.map((lesson) => lesson.startAt)}::timestamptz[],
+                          ${lessons.map((lesson) => lesson.endAt)}::timestamptz[]) as lesson(start_at, end_at)
           `;
           return created;
         },
@@ -1526,7 +1446,6 @@ export class BookingHoldsService {
       billingFamilyId: string;
       config: BookingConfiguration;
       paymentOption: TutoringPaymentOption;
-      trial: boolean;
       lessons: BookingHoldVM['lessons'];
       pricing: LessonPricingProvenance[];
       introductoryOffer: BookingHoldVM['introductoryOffer'];
@@ -1551,27 +1470,20 @@ export class BookingHoldsService {
       ? balances.paid_available + balances.promo_available
       : 0;
     const lessonCredit = input.paymentOption === 'lesson_credit';
-    // A trial's only purchase is its one lesson.
-    const purchaseRules = input.trial
+    const purchaseRules = input.introductoryOffer
       ? {
           ...offering,
-          allowedFirstPurchases: ['first_lesson'],
-          defaultFirstPurchase: 'first_lesson',
+          allowedFirstPurchases: offering.allowedFirstPurchases.filter(
+            (option) => option !== 'first_lesson',
+          ),
+          defaultFirstPurchase:
+            offering.defaultFirstPurchase === 'first_lesson'
+              ? (offering.allowedFirstPurchases.find(
+                  (option) => option !== 'first_lesson',
+                ) ?? offering.defaultFirstPurchase)
+              : offering.defaultFirstPurchase,
         }
-      : input.introductoryOffer
-        ? {
-            ...offering,
-            allowedFirstPurchases: offering.allowedFirstPurchases.filter(
-              (option) => option !== 'first_lesson',
-            ),
-            defaultFirstPurchase:
-              offering.defaultFirstPurchase === 'first_lesson'
-                ? (offering.allowedFirstPurchases.find(
-                    (option) => option !== 'first_lesson',
-                  ) ?? offering.defaultFirstPurchase)
-                : offering.defaultFirstPurchase,
-          }
-        : offering;
+      : offering;
     const policy = policySnapshotOf(input.config, input.cancellationTerms);
     const payAfterEstimate = lessonCredit
       ? null
@@ -1590,60 +1502,6 @@ export class BookingHoldsService {
       policy,
       pricing: input.pricing,
     };
-  }
-
-  /**
-   * TASK-033: whether this learner may book a trial in this subject, and at
-   * what price. One trial per learner and subject, and none once they have a
-   * weekly booking in it.
-   */
-  private async trialTerms(
-    orgId: string,
-    input: CreateHoldInput,
-    terms: ResolvedTutorBookingTerms,
-  ) {
-    if (!terms.trialEnabled)
-      throw new BadRequestException({
-        code: 'trial_not_offered',
-        message: 'Trial lessons are not offered for this subject.',
-      });
-    const previous = await this.prisma.tutoringEnrollment.findFirst({
-      where: {
-        orgId,
-        learnerProfileId: input.learnerProfileId,
-        subjectId: input.subjectId,
-        status: { not: 'withdrawn' },
-      },
-      select: { kind: true },
-    });
-    if (previous)
-      throw new ConflictException({
-        code: previous.kind === 'trial' ? 'trial_used' : 'already_enrolled',
-        message:
-          previous.kind === 'trial'
-            ? 'This learner has already had a trial in this subject.'
-            : 'This learner already has weekly lessons in this subject.',
-      });
-    // Another trial being booked right now (a second tab or guardian) would
-    // only fail at confirmation, after the family may have paid.
-    const pending = await this.prisma.bookingHold.findFirst({
-      where: {
-        orgId,
-        kind: 'trial',
-        learnerProfileId: input.learnerProfileId,
-        subjectId: input.subjectId,
-        status: 'held',
-        expiresAt: { gt: new Date() },
-      },
-      select: { id: true },
-    });
-    if (pending)
-      throw new ConflictException({
-        code: 'trial_pending',
-        message:
-          'A trial for this learner and subject is already being booked. Finish or cancel it first.',
-      });
-    return { priceMinor: terms.trialPriceMinor ?? 0 };
   }
 
   /** CON-009: one active trial per learner and subject, checked again at confirmation. */

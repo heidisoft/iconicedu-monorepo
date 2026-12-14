@@ -102,19 +102,14 @@ function fakeApi(overrides: Partial<Api> = {}): Api {
     refunds: vi.fn().mockResolvedValue({ refunds: [] }),
     requestRefund: vi.fn().mockResolvedValue({}),
     makeUps: vi.fn().mockResolvedValue([]),
+    introductoryGuarantee: vi.fn().mockResolvedValue({ available: false }),
     ...overrides,
   } as Api;
 }
 
-function renderScreen(api: Api, navigate = vi.fn(), showCreditSafetyCopy = false) {
+function renderScreen(api: Api, navigate = vi.fn()) {
   render(
-    <FamilyBillingScreen
-      orgId="org-1"
-      orgSlug="iconic"
-      api={api}
-      navigate={navigate}
-      showCreditSafetyCopy={showCreditSafetyCopy}
-    />,
+    <FamilyBillingScreen orgId="org-1" orgSlug="iconic" api={api} navigate={navigate} />,
   );
   return navigate;
 }
@@ -133,14 +128,7 @@ describe('FamilyBillingScreen', () => {
       }),
       useIntroductoryGuarantee,
     });
-    render(
-      <FamilyBillingScreen
-        orgId="org-1"
-        orgSlug="iconic"
-        api={api}
-        showIntroductoryOffers
-      />,
-    );
+    render(<FamilyBillingScreen orgId="org-1" orgSlug="iconic" api={api} />);
     await userEvent.click(await screen.findByRole('button', { name: 'End this class' }));
     expect(screen.getByText(/asks the academy to refund \$45\.00/)).toBeInTheDocument();
     expect(useIntroductoryGuarantee).not.toHaveBeenCalled();
@@ -376,7 +364,7 @@ describe('FamilyBillingScreen', () => {
     searchParams.value = new URLSearchParams();
   });
 
-  it('labels paid and promotional credit only when credit-safety copy is enabled', async () => {
+  it('labels paid and promotional credit', async () => {
     const api = fakeApi({
       summary: vi.fn().mockResolvedValue(
         summary({
@@ -391,7 +379,7 @@ describe('FamilyBillingScreen', () => {
       ),
     });
 
-    renderScreen(api, vi.fn(), true);
+    renderScreen(api);
 
     expect(
       await screen.findByText(

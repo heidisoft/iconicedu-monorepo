@@ -586,14 +586,11 @@ export function BillingSettingsEditor({
   orgId,
   section,
   stripeTax = false,
-  trialsRetired = false,
 }: {
   orgId: string;
   section: BillingSection;
   /** ADR-009: offer taking the tax rate from Stripe Tax. */
   stripeTax?: boolean;
-  /** ADR-017: introductory offers are on, so new trials are not offered. */
-  trialsRetired?: boolean;
 }) {
   const [load, setLoad] = React.useState<Load>({ kind: 'loading' });
   const lookups = useBillingLookups(billingLookupsSource(orgId));
@@ -909,19 +906,6 @@ export function BillingSettingsEditor({
                 FIRST_PURCHASE_LABELS[row.defaultFirstPurchase] ??
                 row.defaultFirstPurchase,
             },
-            ...(trialsRetired
-              ? []
-              : [
-                  {
-                    header: 'Trial',
-                    cell: (row: ClassOfferingRowVM) =>
-                      row.trialEnabled
-                        ? row.trialPriceMinor
-                          ? `${currency} ${fromMinor(row.trialPriceMinor)}`
-                          : 'Free'
-                        : muted('None'),
-                  },
-                ]),
             {
               header: 'Introductory offer',
               cell: (row) =>
@@ -943,7 +927,6 @@ export function BillingSettingsEditor({
             const allowed = ([] as string[]).concat(
               fields['allowedFirstPurchases[]'] ?? [],
             );
-            const trialPrice = text(fields, 'trialPrice');
             return publish('/settings/offerings', {
               ...dated(fields),
               subjectId: text(fields, 'subjectId') || undefined,
@@ -956,11 +939,6 @@ export function BillingSettingsEditor({
                 ? optionalInt(text(fields, 'firstPurchaseLessonCount'))
                 : undefined,
               meetingProvider: text(fields, 'meetingProvider'),
-              trialEnabled: text(fields, 'trialEnabled') === 'true',
-              trialPriceMinor:
-                text(fields, 'trialEnabled') === 'true' && trialPrice
-                  ? toMinor(trialPrice)
-                  : undefined,
               introductoryOffer: text(fields, 'introductoryOffer') || 'none',
               cancellationCutoffHours: optionalInt(
                 text(fields, 'cancellationCutoffHours'),
@@ -1114,28 +1092,6 @@ export function BillingSettingsEditor({
                     defaultValue={seed?.familyMoveNoticeHours ?? 24}
                   />
                 </Group>
-                {trialsRetired ? null : (
-                  <Group legend="Trial lesson">
-                    <Check
-                      label="Offer a trial lesson"
-                      name="trialEnabled"
-                      defaultChecked={seed?.trialEnabled ?? false}
-                    />
-                    <Field
-                      label="Trial price (empty for free)"
-                      name="trialPrice"
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      suffix={currency}
-                      defaultValue={
-                        seed?.trialPriceMinor
-                          ? fromMinor(seed.trialPriceMinor)
-                          : undefined
-                      }
-                    />
-                  </Group>
-                )}
                 <Group legend="Introductory offer">
                   <Select
                     label="Weekly class offer"
@@ -1156,9 +1112,6 @@ export function BillingSettingsEditor({
                   <p className="text-sm text-muted-foreground">
                     Lesson 1 of the real weekly class, on prepaid or pay-after. Once per
                     learner and subject; the academy funds the tutor’s normal pay.
-                    {trialsRetired
-                      ? ''
-                      : ' It replaces trials, so turn trials off to offer it.'}
                   </p>
                 </Group>
               </>

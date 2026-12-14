@@ -156,7 +156,7 @@ describe('TutorRatesAdminPanel', () => {
     );
   });
 
-  it('publishes tutor-specific payment, trial, and introductory terms', async () => {
+  it('publishes tutor-specific payment and introductory terms', async () => {
     const api = fakeApi();
     render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
     const bookingSection = (await screen.findByText('Booking terms')).closest(
@@ -164,7 +164,7 @@ describe('TutorRatesAdminPanel', () => {
     ) as HTMLElement;
     expect(
       within(bookingSection).getByText(
-        'Prepaid credit · Free trial · No introductory offer · effective 2026-01-01',
+        'Prepaid credit · No introductory offer · effective 2026-01-01',
       ),
     ).toBeVisible();
     expect(
@@ -188,7 +188,7 @@ describe('TutorRatesAdminPanel', () => {
         expect.objectContaining({
           subjectId: 'math',
           paymentOption: 'lesson_credit',
-          trialEnabled: true,
+          trialEnabled: false,
           introductoryOffer: 'first_recurring_lesson_free',
           reason: 'Tutor agreement',
         }),
@@ -196,16 +196,9 @@ describe('TutorRatesAdminPanel', () => {
     );
   });
 
-  it('offers no trial once introductory offers replace them (ADR-017)', async () => {
+  it('offers no trial and turns an old one off on save (ADR-017)', async () => {
     const api = fakeApi();
-    render(
-      <TutorRatesAdminPanel
-        orgId="org-1"
-        tutorProfileId="tutor-a"
-        api={api}
-        trialsRetired
-      />,
-    );
+    render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
     const section = (await screen.findByText('Booking terms')).closest(
       'div.space-y-3',
     ) as HTMLElement;

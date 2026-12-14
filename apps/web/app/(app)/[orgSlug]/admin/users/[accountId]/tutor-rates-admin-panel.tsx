@@ -8,11 +8,10 @@ import type {
   TutorRateBoundsVM,
   TutorSubjectRateVM,
 } from '@iconicedu/shared-types';
-import { Badge, Button, Checkbox, Input } from '@iconicedu/ui-web';
+import { Badge, Button, Input } from '@iconicedu/ui-web';
 import {
   AdminField,
   AdminNativeSelect,
-  AdminToggleField,
 } from '@iconicedu/web/components/admin/admin-form';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import {
@@ -58,7 +57,6 @@ function BookingTermsRow({
   canEdit,
   busy,
   editing,
-  trialsRetired,
   onToggle,
   onSubmit,
 }: {
@@ -67,20 +65,16 @@ function BookingTermsRow({
   canEdit: boolean;
   busy: boolean;
   editing: boolean;
-  trialsRetired: boolean;
   onToggle: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
   const configuredTerms = subject.bookingTerms;
   const terms = configuredTerms ?? {
     paymentOption: 'lesson_credit' as const,
-    trialEnabled: false,
-    trialPriceMinor: null,
     introductoryOffer: 'none' as const,
     effectiveFrom: today(),
     inherited: true,
   };
-  const [trialEnabled, setTrialEnabled] = useState(terms.trialEnabled);
   const formId = `booking-terms-form-${subject.subjectId}`;
   const source = !configuredTerms
     ? 'No academy terms'
@@ -89,11 +83,6 @@ function BookingTermsRow({
       : "Tutor's terms";
   const payment =
     terms.paymentOption === 'pay_after' ? 'Postpaid monthly' : 'Prepaid credit';
-  const trial = !terms.trialEnabled
-    ? 'No trial'
-    : terms.trialPriceMinor === null || terms.trialPriceMinor === 0
-      ? 'Free trial'
-      : `${formatMinor(terms.trialPriceMinor, currency)} trial`;
   const introductory =
     terms.introductoryOffer === 'first_recurring_lesson_free'
       ? 'First lesson free'
@@ -115,8 +104,7 @@ function BookingTermsRow({
             </Badge>
           </div>
           <p className="text-sm text-muted-foreground">
-            {payment} · {trialsRetired ? null : `${trial} · `}
-            {introductory} · effective {terms.effectiveFrom}
+            {payment} · {introductory} · effective {terms.effectiveFrom}
           </p>
         </div>
         {canEdit ? (
@@ -168,29 +156,10 @@ function BookingTermsRow({
                 required
               />
             </AdminField>
-            {trialsRetired ? null : (
-              <AdminToggleField
-                id={`trial-enabled-${subject.subjectId}`}
-                label="Offer one trial lesson"
-                description="Families can use this once before regular lessons."
-                className="self-center"
-              >
-                <Checkbox
-                  id={`trial-enabled-${subject.subjectId}`}
-                  name="trialEnabled"
-                  checked={trialEnabled}
-                  onCheckedChange={(checked) => setTrialEnabled(checked === true)}
-                />
-              </AdminToggleField>
-            )}
             <AdminField
               id={`introductory-offer-${subject.subjectId}`}
               label="Introductory offer"
-              description={
-                trialsRetired
-                  ? 'Once per learner and subject, on prepaid or pay-after.'
-                  : 'Once per learner and subject, on prepaid or pay-after. Replaces trials, so turn trials off to offer it.'
-              }
+              description="Once per learner and subject, on prepaid or pay-after."
             >
               <AdminNativeSelect
                 id={`introductory-offer-${subject.subjectId}`}
@@ -202,26 +171,6 @@ function BookingTermsRow({
                 <option value="first_week_free">First week free (up to 2 lessons)</option>
               </AdminNativeSelect>
             </AdminField>
-            {trialsRetired ? null : (
-              <AdminField
-                id={`trial-price-${subject.subjectId}`}
-                label={`Trial price (${currency})`}
-                description={trialEnabled ? 'Leave empty for a free trial.' : undefined}
-              >
-                <Input
-                  id={`trial-price-${subject.subjectId}`}
-                  name="trialPrice"
-                  inputMode="decimal"
-                  placeholder="Free"
-                  defaultValue={
-                    terms.trialPriceMinor === null
-                      ? ''
-                      : (terms.trialPriceMinor / 100).toFixed(2)
-                  }
-                  disabled={!trialEnabled}
-                />
-              </AdminField>
-            )}
             <AdminField
               id={`terms-reason-${subject.subjectId}`}
               label="Reason"
@@ -261,15 +210,12 @@ export function TutorRatesAdminPanel({
   tutorProfileId,
   api,
   canEdit = true,
-  trialsRetired = false,
 }: {
   orgId: string;
   tutorProfileId: string;
   api?: TutorRatesAdminApi;
   /** Setting rates needs `billing.settings`; without it the rates are read-only. */
   canEdit?: boolean;
-  /** ADR-017: introductory offers are on, so new trials are not offered. */
-  trialsRetired?: boolean;
 }) {
   const client = useMemo(
     () =>
@@ -350,15 +296,6 @@ export function TutorRatesAdminPanel({
     const data = new FormData(event.currentTarget);
     const effectiveFrom = String(data.get('effectiveFrom') ?? '');
     const reason = String(data.get('reason') ?? '').trim();
-    const trialEnabled = data.get('trialEnabled') === 'on';
-    const rawTrialPrice = String(data.get('trialPrice') ?? '').trim();
-    const trialPriceMinor = rawTrialPrice
-      ? parseMajorToMinor(rawTrialPrice, pricing.currency)
-      : undefined;
-    if (rawTrialPrice && trialPriceMinor === null) {
-      setFormError('Enter the trial price as an amount, like 20.00.');
-      return;
-    }
     setFormError('');
     void save(
       () =>
@@ -368,14 +305,11 @@ export function TutorRatesAdminPanel({
           paymentOption: String(data.get('paymentOption')) as
             | 'lesson_credit'
             | 'pay_after',
-          trialEnabled,
+          trialEnabled: false,
           introductoryOffer: String(data.get('introductoryOffer')) as
             | 'none'
             | 'first_recurring_lesson_free'
             | 'first_week_free',
-          ...(trialEnabled && typeof trialPriceMinor === 'number'
-            ? { trialPriceMinor }
-            : {}),
           reason,
         }),
       effectiveFrom,
@@ -458,7 +392,7 @@ export function TutorRatesAdminPanel({
       <RateSection
         icon={BookOpen}
         title="Booking terms"
-        description={`Choose how families pay${trialsRetired ? ' and the introductory offer' : ' and whether this tutor offers a trial'} for each subject. Academy class-offering terms apply until you save a tutor-specific version.`}
+        description="Choose how families pay and the introductory offer for each subject. Academy class-offering terms apply until you save a tutor-specific version."
         count={pricing?.subjects.length}
       >
         {pricing?.subjects.map((subject) => (
@@ -468,7 +402,6 @@ export function TutorRatesAdminPanel({
             currency={pricing.currency}
             canEdit={canEdit}
             busy={busy}
-            trialsRetired={trialsRetired}
             editing={editing === `terms:${subject.subjectId}`}
             onToggle={() =>
               setEditing(

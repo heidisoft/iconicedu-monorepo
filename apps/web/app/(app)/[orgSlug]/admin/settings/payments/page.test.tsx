@@ -36,9 +36,6 @@ vi.mock('@iconicedu/web/components/admin/admin-page-layout', () => ({
   ),
   AdminPageHeading: () => null,
 }));
-vi.mock('@iconicedu/web/flags', () => ({
-  enableTutoringIntroductoryOffers: async () => false,
-}));
 vi.mock('./payment-providers-settings', () => ({
   PaymentProvidersSettings: () => <div>Provider settings content</div>,
 }));

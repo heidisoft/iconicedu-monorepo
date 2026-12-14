@@ -551,7 +551,6 @@ export function UserEditForm({
   initialTab,
   tutorRatesEnabled = false,
   tutorRatesEditable = true,
-  trialsRetired = false,
   readOnly = false,
 }: {
   orgSlug: string;
@@ -561,8 +560,6 @@ export function UserEditForm({
   tutorRatesEnabled?: boolean;
   /** The caller may change those rates (`billing.settings`). */
   tutorRatesEditable?: boolean;
-  /** Introductory offers are on, so new trials are not offered (ADR-017). */
-  trialsRetired?: boolean;
   /** The caller may see this person but not edit them (`users.update`). */
   readOnly?: boolean;
 }) {
@@ -1467,7 +1464,6 @@ export function UserEditForm({
                       orgId={initialData.orgId}
                       tutorProfileId={initialData.profileId}
                       canEdit={tutorRatesEditable}
-                      trialsRetired={trialsRetired}
                     />
                   </AdminEditorPanel>
                 </TabsContent>

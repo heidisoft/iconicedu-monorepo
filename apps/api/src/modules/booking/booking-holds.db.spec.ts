@@ -165,8 +165,6 @@ describeDb('booking holds (database)', () => {
         new SchedulesService(undefined, guard),
       ),
     );
-    // The local flag override turns introductory offers on, which retires trials.
-    holds.trialsRetired = async () => false;
     const { org, subject, staff, tutor, tutorAccount } = ids;
 
     for (const user of authUsers)
@@ -389,23 +387,18 @@ describeDb('booking holds (database)', () => {
         subjectId: ids.subject,
         effectiveFrom: new Date('2026-12-01'),
         paymentOption: 'lesson_credit',
-        trialEnabled: true,
-        trialPriceMinor: 1200n,
         createdByAccountId: ids.staff,
       },
     });
     try {
       const [slot] = await slotFor(1);
-      expect(slot).toMatchObject({
-        paymentOption: 'lesson_credit',
-        trialPriceMinor: 1200,
-      });
-      const hold = await holds.create(ids.guardianUsers[1]!, ids.org, {
-        ...holdInput(1, slot!),
-        kind: 'trial',
-      });
+      expect(slot).toMatchObject({ paymentOption: 'lesson_credit' });
+      const hold = await holds.create(
+        ids.guardianUsers[1]!,
+        ids.org,
+        holdInput(1, slot!),
+      );
       expect(hold).toMatchObject({ paymentOption: 'lesson_credit', status: 'held' });
-      expect(hold.lessons).toEqual([expect.objectContaining({ priceMinor: 1200 })]);
       await holds.release(ids.guardianUsers[1]!, ids.org, hold.holdId);
     } finally {
       await prisma.tutorBookingTerm.delete({ where: { id: terms.id } });
@@ -455,73 +448,6 @@ describeDb('booking holds (database)', () => {
       await holds.release(ids.guardianUsers[1]!, ids.org, after.holdId);
     } finally {
       await prisma.tutorCancellationTerm.delete({ where: { id: terms.id } });
-    }
-  });
-
-  it('holds a trial as one lesson at the trial price, recorded as a discount (CON-009)', async () => {
-    let [slot] = await slotFor(1);
-    const refused = await holds
-      .create(ids.guardianUsers[1]!, ids.org, { ...holdInput(1, slot!), kind: 'trial' })
-      .catch((caught) => caught);
-    expect(refused.getResponse()).toMatchObject({ code: 'trial_not_offered' });
-
-    await prisma.$executeRaw`
-      update public.tutoring_class_offerings set trial_enabled = true where org_id = ${ids.org}::uuid
-    `;
-    try {
-      [slot] = await slotFor(1);
-      const free = await holds.create(ids.guardianUsers[1]!, ids.org, {
-        ...holdInput(1, slot!),
-        kind: 'trial',
-      });
-      expect(free).toMatchObject({ paymentOption: 'pay_after', status: 'held' });
-      expect(free.lessons).toEqual([
-        expect.objectContaining({ startAt: slot!.lessons[0]!.startAt, priceMinor: 0 }),
-      ]);
-      expect(free.payAfterTerms?.estimate.firstBillEstimateMinor).toBe(0);
-      const row = await prisma.bookingHold.findUniqueOrThrow({
-        where: { id: free.holdId },
-      });
-      expect(row).toMatchObject({ kind: 'trial', weekday: null });
-      expect(
-        await prisma.$queryRaw<Array<{ count: bigint }>>`
-          select count(*)::bigint as count from public.booking_occurrence_claims
-           where hold_id = ${free.holdId}::uuid
-        `,
-      ).toEqual([{ count: 1n }]);
-      // A second trial for the same learner and subject waits for this one,
-      // so two can never both be paid for.
-      const second = await holds
-        .create(ids.guardianUsers[1]!, ids.org, { ...holdInput(1, slot!), kind: 'trial' })
-        .catch((caught) => caught);
-      expect(second.getResponse()).toMatchObject({ code: 'trial_pending' });
-      await holds.release(ids.guardianUsers[1]!, ids.org, free.holdId);
-
-      // A priced trial keeps the regular rate and records the difference as a discount.
-      await prisma.$executeRaw`
-        update public.tutoring_class_offerings set trial_price_minor = 1000 where org_id = ${ids.org}::uuid
-      `;
-      [slot] = await slotFor(1);
-      const priced = await holds.create(ids.guardianUsers[1]!, ids.org, {
-        ...holdInput(1, slot!),
-        kind: 'trial',
-      });
-      expect(priced.lessons).toEqual([expect.objectContaining({ priceMinor: 1000 })]);
-      const quote = (
-        await prisma.bookingHold.findUniqueOrThrow({ where: { id: priced.holdId } })
-      ).quote as { pricing: Array<{ snapshot: Record<string, number> }> };
-      const snapshot = quote.pricing[0]!.snapshot;
-      expect(snapshot.familySubtotalMinor).toBe(1000);
-      expect(
-        snapshot.tutorPayMinor! + snapshot.marginMinor! - snapshot.discountMinor!,
-      ).toBe(1000);
-      await holds.release(ids.guardianUsers[1]!, ids.org, priced.holdId);
-    } finally {
-      await prisma.$executeRaw`
-        update public.tutoring_class_offerings
-           set trial_enabled = false, trial_price_minor = null
-         where org_id = ${ids.org}::uuid
-      `;
     }
   });
 
@@ -1776,31 +1702,29 @@ describeDb('booking holds (database)', () => {
     ).rejects.toMatchObject({ response: { code: 'approval_declined' } });
   });
 
-  it('refuses a new trial, from a guardian or staff, once introductory offers replace trials (ADR-017)', async () => {
-    const [slot] = await slotFor(1);
-    holds.trialsRetired = async () => true;
+  it('refuses a new trial, from a guardian or staff, even where old terms allow one (ADR-017)', async () => {
+    await prisma.$executeRaw`
+      update public.tutoring_class_offerings set trial_enabled = true where org_id = ${ids.org}::uuid
+    `;
     try {
+      const [slot] = await slotFor(1);
+      const input = { ...holdInput(1, slot!), kind: 'trial' as const };
       const refused = await holds
-        .create(ids.guardianUsers[1]!, ids.org, { ...holdInput(1, slot!), kind: 'trial' })
+        .create(ids.guardianUsers[1]!, ids.org, input)
         .catch((caught) => caught);
       expect(refused.getResponse()).toMatchObject({ code: 'trials_retired' });
-      holds.trialsRetired = async (_user, _org, bookedBy) => bookedBy === 'staff';
       const staffRefused = await holds
-        .createForFamily(ids.staffUser, ids.org, {
-          ...holdInput(1, slot!),
-          kind: 'trial',
-        })
+        .createForFamily(ids.staffUser, ids.org, input)
         .catch((caught) => caught);
       expect(staffRefused.getResponse()).toMatchObject({ code: 'trials_retired' });
     } finally {
-      holds.trialsRetired = async () => false;
+      await prisma.$executeRaw`
+        update public.tutoring_class_offerings set trial_enabled = false where org_id = ${ids.org}::uuid
+      `;
     }
   });
 
   it('still confirms a trial held before trials were retired (ADR-017)', async () => {
-    await prisma.$executeRaw`
-      update public.tutoring_class_offerings set trial_enabled = true where org_id = ${ids.org}::uuid
-    `;
     // Trials are for learners without this subject, so set earlier bookings aside.
     const earlier = {
       orgId: ids.org,
@@ -1813,11 +1737,22 @@ describeDb('booking holds (database)', () => {
     });
     try {
       const [slot] = await slotFor(1);
-      const trial = await holds.create(ids.guardianUsers[1]!, ids.org, {
-        ...holdInput(1, slot!),
-        kind: 'trial',
+      const trial = await holds.create(
+        ids.guardianUsers[1]!,
+        ids.org,
+        holdInput(1, slot!),
+      );
+      // Nothing creates trial holds any more, so make this one look like an old one.
+      await prisma.bookingHold.update({
+        where: { id: trial.holdId },
+        data: {
+          kind: 'trial',
+          weekday: null,
+          recurrenceWeekday: null,
+          recurrenceLocalTime: null,
+          recurrenceTimezone: null,
+        },
       });
-      holds.trialsRetired = async () => true;
       const confirmed = await holds.acceptPayAfter(
         ids.guardianUsers[1]!,
         ids.org,
@@ -1830,14 +1765,10 @@ describeDb('booking holds (database)', () => {
         }),
       ).toMatchObject({ kind: 'trial', status: 'active' });
     } finally {
-      holds.trialsRetired = async () => false;
       await prisma.tutoringEnrollment.updateMany({
         where: earlier,
         data: { status: 'active' },
       });
-      await prisma.$executeRaw`
-        update public.tutoring_class_offerings set trial_enabled = false where org_id = ${ids.org}::uuid
-      `;
     }
   });
 

@@ -64,9 +64,6 @@ type FamilyBillingScreenProps = {
   api?: FamilyBillingApi;
   /** Leaves the app for Stripe. Replaceable in tests. */
   navigate?: (url: string) => void;
-  showCreditSafetyCopy?: boolean;
-  /** `enable-tutoring-introductory-offers`: leave after the free lessons. */
-  showIntroductoryOffers?: boolean;
 };
 
 type LoadState =
@@ -104,8 +101,6 @@ function formatDate(date: string) {
  */
 export function FamilyBillingScreen({
   orgId,
-  showCreditSafetyCopy = false,
-  showIntroductoryOffers = false,
   orgSlug,
   api: injectedApi,
   navigate = (url) => window.location.assign(url),
@@ -264,10 +259,9 @@ export function FamilyBillingScreen({
         </Card>
       ) : null}
 
-      {showIntroductoryOffers &&
-        families.some(
-          (family) => family.familyId === familyId && family.canManageBilling,
-        ) &&
+      {families.some(
+        (family) => family.familyId === familyId && family.canManageBilling,
+      ) &&
         summary.classrooms.map((classroom) => (
           <IntroductoryGuarantee
             key={`guarantee:${familyId}:${classroom.enrollmentId}`}
@@ -295,7 +289,6 @@ export function FamilyBillingScreen({
         <AccountSection
           key={account.currency}
           account={account}
-          showCreditSafetyCopy={showCreditSafetyCopy}
           summary={summary}
           refunds={refunds.filter((refund) => refund.currency === account.currency)}
           busy={busy}
@@ -394,7 +387,6 @@ export function FamilyBillingScreen({
 
 function AccountSection({
   account,
-  showCreditSafetyCopy,
   summary,
   refunds,
   busy,
@@ -409,7 +401,6 @@ function AccountSection({
   onRefund,
 }: {
   account: FamilyBillingAccountVM;
-  showCreditSafetyCopy: boolean;
   summary: FamilyBillingSummaryVM;
   refunds: FamilyRefundRequestVM[];
   busy: string | null;
@@ -493,39 +484,37 @@ function AccountSection({
               </p>
             ) : null}
           </CardHeader>
-          {showCreditSafetyCopy ? (
-            <CardContent className="space-y-1 text-xs text-muted-foreground">
-              {availableLessonEstimate !== null ? (
-                <p>
-                  About {availableLessonEstimate} lesson
-                  {availableLessonEstimate === 1 ? '' : 's'} at your current average
-                  scheduled rate. Actual lesson prices may differ.
-                </p>
-              ) : null}
+          <CardContent className="space-y-1 text-xs text-muted-foreground">
+            {availableLessonEstimate !== null ? (
               <p>
-                Paid credit: {money(account.availableCreditMinor)} · refundable while
-                unused and available
+                About {availableLessonEstimate} lesson
+                {availableLessonEstimate === 1 ? '' : 's'} at your current average
+                scheduled rate. Actual lesson prices may differ.
               </p>
-              {account.promoCreditMinor > 0 ? (
-                <p>
-                  Promotional credit: {money(account.promoCreditMinor)} · not refundable
-                </p>
-              ) : null}
-              <p>{LESSON_CREDIT_SAFETY_COPY.available}</p>
-              <p>{LESSON_CREDIT_SAFETY_COPY.neverExpires}</p>
-              {account.availableCreditMinor > 0 ? (
-                <p>
-                  {/* Moves focus to the refund form further down this page. */}
-                  <a
-                    href={`#refund-${account.currency}`}
-                    className="font-medium text-primary underline underline-offset-4"
-                  >
-                    Request a refund
-                  </a>
-                </p>
-              ) : null}
-            </CardContent>
-          ) : null}
+            ) : null}
+            <p>
+              Paid credit: {money(account.availableCreditMinor)} · refundable while unused
+              and available
+            </p>
+            {account.promoCreditMinor > 0 ? (
+              <p>
+                Promotional credit: {money(account.promoCreditMinor)} · not refundable
+              </p>
+            ) : null}
+            <p>{LESSON_CREDIT_SAFETY_COPY.available}</p>
+            <p>{LESSON_CREDIT_SAFETY_COPY.neverExpires}</p>
+            {account.availableCreditMinor > 0 ? (
+              <p>
+                {/* Moves focus to the refund form further down this page. */}
+                <a
+                  href={`#refund-${account.currency}`}
+                  className="font-medium text-primary underline underline-offset-4"
+                >
+                  Request a refund
+                </a>
+              </p>
+            ) : null}
+          </CardContent>
         </Card>
         <Card>
           <CardHeader>

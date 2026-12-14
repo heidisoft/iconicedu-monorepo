@@ -61,41 +61,6 @@ export const enableChannelCommunications = flag<boolean, { profileId?: string | 
   },
 });
 
-export const enableTutoringIntroductoryOffers = flag<
-  boolean,
-  { profileId?: string | null }
->({
-  key: platformFeatureFlagKeys.enableTutoringIntroductoryOffers,
-  description: 'Shows first-recurring-lesson-free offers in tutoring booking.',
-  options: [
-    { label: 'Off', value: false },
-    { label: 'On', value: true },
-  ],
-  defaultValue: false,
-  async decide({ entities }) {
-    return evaluateWebBooleanFlag({
-      flagKey: platformFeatureFlagKeys.enableTutoringIntroductoryOffers,
-      profileId: entities?.profileId,
-    });
-  },
-});
-
-export const enableCreditSafetyCopy = flag<boolean, { profileId?: string | null }>({
-  key: platformFeatureFlagKeys.enableCreditSafetyCopy,
-  description: 'Shows versioned lesson-credit protections during booking and billing.',
-  options: [
-    { label: 'Off', value: false },
-    { label: 'On', value: true },
-  ],
-  defaultValue: false,
-  async decide({ entities }) {
-    return evaluateWebBooleanFlag({
-      flagKey: platformFeatureFlagKeys.enableCreditSafetyCopy,
-      profileId: entities?.profileId,
-    });
-  },
-});
-
 export const enableMessageTypeComposer = flag<boolean, { profileId?: string | null }>({
   key: 'enable-message-type-composer',
   description: 'Shows the + create message type composer action in message inputs.',
@@ -435,8 +400,6 @@ export const webFlags = {
   enableMessageSendReliability,
   enableSessionCompletionReports,
   enableThreadReplyFocus,
-  enableTutoringIntroductoryOffers,
-  enableCreditSafetyCopy,
 } as const;
 
 export type WebFlagKey = keyof typeof webFlags;
