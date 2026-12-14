@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Header,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Post,
@@ -47,6 +48,19 @@ class EffectivePricingDto extends ApproveTutorRateDto {
 }
 
 class PricingAmountDto extends EffectivePricingDto {
+  @IsInt()
+  @Min(0)
+  @Max(2_147_483_647)
+  amount!: number;
+}
+
+class PreviewOwnClassroomRateDto {
+  @Matches(/^[A-Z]{3}$/)
+  currency!: string;
+
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  effectiveFrom!: string;
+
   @IsInt()
   @Min(0)
   @Max(2_147_483_647)
@@ -240,6 +254,24 @@ export class BillingPricingController {
     @Body() body: PricingAmountDto,
   ) {
     return this.pricing.submitClassroomRateAsTutor(req.user.id, orgId, classroomId, body);
+  }
+
+  /** A read: POST only because the rate being considered travels in the body. */
+  @Post('tutor-rates/self/classrooms/:classroomId/preview')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  previewOwnClassroomRate(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('classroomId', ParseUUIDPipe) classroomId: string,
+    @Body() body: PreviewOwnClassroomRateDto,
+  ) {
+    return this.pricing.previewClassroomRateAsTutor(
+      req.user.id,
+      orgId,
+      classroomId,
+      body,
+    );
   }
 
   @Get('tutor-rates/self')

@@ -11,6 +11,7 @@ import type {
   TutorClassroomRateVM,
   TutorPricingWithBoundsVM,
   TutorRateBoundsVM,
+  TutorOwnRatePreviewVM,
   TutorRateApprovalPreviewVM,
   TutorSubjectRateVM,
 } from '@iconicedu/shared-types';
@@ -27,6 +28,7 @@ import {
   movedStart,
   notifyClassroomRateChange,
   readClassroomRateChange,
+  type ClassroomRateCandidate,
 } from './classroom-rate-change';
 import { listScheduledOccurrences, type OccurrenceLister } from './lesson-charge.reader';
 import { getLocalDate } from '@iconicedu/utils';
@@ -294,22 +296,37 @@ export class BillingPricingService {
     // A subject rate only prices new bookings, so no enrolled family is affected.
     if (pending.kind !== 'tutor_classroom_rate' || !pending.classroomId)
       return { ...base, change: null };
-    const now = new Date();
-    const change = await readClassroomRateChange(
-      this.prisma,
-      {
-        id: pending.id,
-        orgId,
-        kind: pending.kind,
-        classroomId: pending.classroomId,
-        tutorProfileId: pending.tutorProfileId,
-        currency: pending.currency,
-        amount: pending.amount,
-        effectiveFrom: requestedFrom,
+    const preview = await this.previewClassroomRate({
+      id: pending.id,
+      orgId,
+      kind: pending.kind,
+      classroomId: pending.classroomId,
+      tutorProfileId: pending.tutorProfileId,
+      currency: pending.currency,
+      amount: pending.amount,
+      effectiveFrom: requestedFrom,
+    });
+    if (!preview) return { ...base, change: null };
+    const { change, firstLessonAt } = preview;
+    return {
+      ...base,
+      change: {
+        effectiveFrom: change.effectiveFrom,
+        noticeDays: change.noticeDays,
+        before: change.before,
+        after: change.after,
+        firstLessonAt,
+        billingTimezone: change.billingTimezone,
+        blockedBy: change.blockedBy,
       },
-      now,
-    );
-    if (!change) return { ...base, change: null };
+    };
+  }
+
+  /** What a classroom rate would change, with the first lesson it prices (#369). */
+  private async previewClassroomRate(candidate: ClassroomRateCandidate) {
+    const now = new Date();
+    const change = await readClassroomRateChange(this.prisma, candidate, now);
+    if (!change) return null;
     const startsOn =
       change.effectiveFrom > change.billingStartDate
         ? change.effectiveFrom
@@ -319,7 +336,7 @@ export class BillingPricingService {
       Math.max(parsePricingDate(startsOn).getTime() - 86_400_000, now.getTime()),
     );
     const lessons = await this.listOccurrences(
-      orgId,
+      candidate.orgId,
       change.scheduleIds,
       from,
       new Date(from.getTime() + 60 * 86_400_000),
@@ -332,18 +349,7 @@ export class BillingPricingService {
             startsOn,
       )
       .sort((a, b) => a.startAt.getTime() - b.startAt.getTime())[0];
-    return {
-      ...base,
-      change: {
-        effectiveFrom: change.effectiveFrom,
-        noticeDays: change.noticeDays,
-        before: change.before,
-        after: change.after,
-        firstLessonAt: first?.startAt.toISOString() ?? null,
-        billingTimezone: change.billingTimezone,
-        blockedBy: change.blockedBy,
-      },
-    };
+    return { change, firstLessonAt: first?.startAt.toISOString() ?? null };
   }
 
   async submit(authUserId: string, orgId: string, input: TutorRateSubmission) {
@@ -714,33 +720,16 @@ export class BillingPricingService {
   ) {
     const tutor = await this.requireTutor(authUserId, orgId);
     const effectiveFrom = requirePricingDate(input.effectiveFrom);
-    if (input.effectiveFrom < new Date().toISOString().slice(0, 10)) {
-      throw new BadRequestException('A classroom rate cannot start in the past');
-    }
 
     try {
       return await this.prisma.$transaction(async (tx) => {
-        const [teaches] = await tx.$queryRaw<Array<{ id: string }>>`
-          select taught.classroom_id as id
-            from (${taughtClassroomsSql(orgId, tutor.id)}) taught
-           where taught.classroom_id = ${classroomId}::uuid
-           limit 1
-        `;
-        if (!teaches) {
-          throw new BadRequestException(
-            'You can only set rates for classrooms you teach',
-          );
-        }
-        const bounds = await assertTutorRateWithinBounds(tx.tutoringRateBound, {
+        const bounds = await this.requireOwnClassroomRate(
+          tx,
           orgId,
-          subjectId: await readClassroomSubjectId(tx, orgId, classroomId),
-          currency: input.currency,
-          effectiveFrom,
-          amount: input.amount,
-        });
-        if (!bounds?.allowTutorSubmission) {
-          throw new ForbiddenException('Tutor rate submission is disabled');
-        }
+          tutor.id,
+          classroomId,
+          input,
+        );
         const createdAt = new Date();
         const approvedAt = bounds.requireStaffApproval === false ? createdAt : null;
         // Without staff approval the rate counts at once, so its notice is settled here.
@@ -813,6 +802,84 @@ export class BillingPricingService {
     } catch (error) {
       rethrowPricingConflict(error);
     }
+  }
+
+  /**
+   * What the tutor's own classroom rate would do before they send it (#369).
+   * It answers with their pay and the start date; the family's price and the
+   * margin stay with staff.
+   */
+  async previewClassroomRateAsTutor(
+    authUserId: string,
+    orgId: string,
+    classroomId: string,
+    input: Omit<TutorClassroomRateSubmission, 'reason'>,
+  ): Promise<TutorOwnRatePreviewVM> {
+    const tutor = await this.requireTutor(authUserId, orgId);
+    const bounds = await this.requireOwnClassroomRate(
+      this.prisma,
+      orgId,
+      tutor.id,
+      classroomId,
+      input,
+    );
+    const preview = await this.previewClassroomRate({
+      orgId,
+      kind: 'tutor_classroom_rate',
+      classroomId,
+      tutorProfileId: tutor.id,
+      currency: input.currency,
+      amount: input.amount,
+      effectiveFrom: input.effectiveFrom,
+    });
+    return {
+      currency: input.currency,
+      requestedFrom: input.effectiveFrom,
+      requiresApproval: bounds.requireStaffApproval !== false,
+      change: preview && {
+        effectiveFrom: preview.change.effectiveFrom,
+        noticeDays: preview.change.noticeDays,
+        tutorPayBeforeMinor: preview.change.before.tutorPayMinor,
+        tutorPayAfterMinor: preview.change.after.tutorPayMinor,
+        firstLessonAt: preview.firstLessonAt,
+        billingTimezone: preview.change.billingTimezone,
+        blockedBy: preview.change.blockedBy,
+      },
+    };
+  }
+
+  /** The rules a tutor's own classroom rate must meet, to preview it or to send it. */
+  private async requireOwnClassroomRate(
+    db: Pick<Prisma.TransactionClient, '$queryRaw' | 'tutoringRateBound'>,
+    orgId: string,
+    tutorProfileId: string,
+    classroomId: string,
+    input: Omit<TutorClassroomRateSubmission, 'reason'>,
+  ) {
+    const effectiveFrom = requirePricingDate(input.effectiveFrom);
+    if (input.effectiveFrom < new Date().toISOString().slice(0, 10)) {
+      throw new BadRequestException('A classroom rate cannot start in the past');
+    }
+    const [teaches] = await db.$queryRaw<Array<{ id: string }>>`
+      select taught.classroom_id as id
+        from (${taughtClassroomsSql(orgId, tutorProfileId)}) taught
+       where taught.classroom_id = ${classroomId}::uuid
+       limit 1
+    `;
+    if (!teaches) {
+      throw new BadRequestException('You can only set rates for classrooms you teach');
+    }
+    const bounds = await assertTutorRateWithinBounds(db.tutoringRateBound, {
+      orgId,
+      subjectId: await readClassroomSubjectId(db, orgId, classroomId),
+      currency: input.currency,
+      effectiveFrom,
+      amount: input.amount,
+    });
+    if (!bounds?.allowTutorSubmission) {
+      throw new ForbiddenException('Tutor rate submission is disabled');
+    }
+    return bounds;
   }
 
   private async requireTutor(authUserId: string, orgId: string) {

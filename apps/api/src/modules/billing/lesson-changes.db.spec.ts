@@ -413,6 +413,54 @@ describeDb('lesson changes through billing (database)', () => {
         await tx.tutoringPricingSetting.findUniqueOrThrow({ where: { id: asked.id } }),
       ).toMatchObject({ approvedAt: null });
 
+      // The tutor sees their own pay and the real start date before they send it,
+      // and never the family's price or the margin.
+      const tutorAuth = randomUUID();
+      await tx.$executeRaw`insert into auth.users (id) values (${tutorAuth}::uuid)`;
+      await tx.$executeRaw`update public.accounts set auth_user_id = ${tutorAuth}::uuid, status = 'active'
+        where id = ${ids.tutorAccount}::uuid`;
+      const ownRate = { currency: 'USD', amount: 5000, effectiveFrom: '2038-01-02' };
+      const previewOwn = (input = ownRate) =>
+        pricing.previewClassroomRateAsTutor(tutorAuth, ids.org, ids.classroom, input);
+      await expect(previewOwn()).rejects.toThrow('Tutor rate submission is disabled');
+      await tx.tutoringRateBound.create({
+        data: {
+          orgId: ids.org,
+          subjectId: ids.subject,
+          currency: 'USD',
+          effectiveFrom: new Date('2026-01-01T00:00:00.000Z'),
+          minimum: 3000,
+          maximum: 6000,
+          allowTutorSubmission: true,
+          requireStaffApproval: true,
+        },
+      });
+      await expect(previewOwn({ ...ownRate, amount: 7000 })).rejects.toThrow(
+        'outside the configured bounds',
+      );
+      const rows = await tx.tutoringPricingSetting.count({ where: { orgId: ids.org } });
+      const own = await previewOwn();
+      expect(own).toEqual({
+        currency: 'USD',
+        requestedFrom: '2038-01-02',
+        requiresApproval: true,
+        change: {
+          effectiveFrom: '2038-01-19',
+          noticeDays: 30,
+          tutorPayBeforeMinor: 4000,
+          tutorPayAfterMinor: 5000,
+          firstLessonAt: '2038-01-19T17:00:00.000Z',
+          billingTimezone: 'UTC',
+          blockedBy: null,
+        },
+      });
+      expect(await tx.tutoringPricingSetting.count({ where: { orgId: ids.org } })).toBe(
+        rows,
+      );
+      await expect(
+        pricing.previewClassroomRateAsTutor(tutorAuth, ids.org, randomUUID(), ownRate),
+      ).rejects.toThrow('You can only set rates for classrooms you teach');
+
       // A paused family comes back to the new price, so they get notice as well.
       await tx.$executeRaw`update public.tutoring_enrollments set status = 'paused'
         where id = ${ids.enrollment}::uuid`;

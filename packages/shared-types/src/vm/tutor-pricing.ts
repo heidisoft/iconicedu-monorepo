@@ -165,6 +165,30 @@ export interface TutorRateApprovalPreviewVM {
   } | null;
 }
 
+/**
+ * What a tutor sees before sending their own classroom rate (#369): their pay
+ * and the start date. It never carries the family's price or the margin.
+ */
+export interface TutorOwnRatePreviewVM {
+  currency: string;
+  requestedFrom: string;
+  /** Staff must approve it, so a start date moved for notice counts from the approval. */
+  requiresApproval: boolean;
+  /** Null when no enrolled family's price changes: the rate applies as dated. */
+  change: {
+    /** Later than `requestedFrom` when an increase waits for the family's notice. */
+    effectiveFrom: string;
+    noticeDays: number;
+    tutorPayBeforeMinor: number;
+    tutorPayAfterMinor: number;
+    /** The first scheduled lesson at the new rate (ISO), or null when none is scheduled soon. */
+    firstLessonAt: string | null;
+    billingTimezone: string;
+    /** An existing classroom rate that stops the start date from moving; the rate is refused. */
+    blockedBy: string | null;
+  } | null;
+}
+
 /** Present on a rate change whose start moved so the family gets its notice. */
 export interface RateChangeMovedVM {
   effectiveFrom?: string;

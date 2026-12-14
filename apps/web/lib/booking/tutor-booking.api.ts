@@ -10,6 +10,7 @@ import type {
   TutorCalendarVM,
   TutorCancellationTermsValues,
   TutorCancellationTermsVM,
+  TutorOwnRatePreviewVM,
   TutorPricingWithBoundsVM,
   TutorRateApprovalPreviewVM,
 } from '@iconicedu/shared-types';
@@ -71,6 +72,15 @@ export function tutorBookingApi(api: ApiClient, orgId: string) {
     ) =>
       api.post<{ id: string; approved: boolean } & RateChangeMovedVM>(
         `${pricingBase(orgId)}/tutor-rates/self/classrooms/${encodeURIComponent(classroomId)}`,
+        input,
+      ),
+    /** What the rate would do before the tutor sends it (#369). */
+    previewClassroomRate: (
+      classroomId: string,
+      input: { currency: string; amount: number; effectiveFrom: string },
+    ) =>
+      api.post<TutorOwnRatePreviewVM>(
+        `${pricingBase(orgId)}/tutor-rates/self/classrooms/${encodeURIComponent(classroomId)}/preview`,
         input,
       ),
   };
