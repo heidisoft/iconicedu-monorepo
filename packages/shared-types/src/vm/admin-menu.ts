@@ -12,7 +12,7 @@ export type AdminMenuIconKey =
   | 'billing';
 
 /**
- * One entry in the sidebar's Administration menu: a single link to an admin area.
+ * One entry in the Administration menu under the logo: a single link to an admin area.
  * The area's own pages are reached from its side menu on the page.
  */
 export interface AdminMenuSectionVM {

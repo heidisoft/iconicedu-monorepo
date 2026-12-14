@@ -2698,8 +2698,14 @@ export function SidebarShell({
 
   const workspace = useWorkspaceNavigation({
     menu: adminMenu,
+    sections: adminSections ?? null,
     supabase,
     profile: sidebarData.user.profile,
+    isOwner: Boolean(
+      sidebarData.user.account?.access?.userRoles?.some(
+        ({ roleKey }) => roleKey === 'owner',
+      ),
+    ),
   });
 
   return (
@@ -2747,7 +2753,6 @@ export function SidebarShell({
           onPersonaAdd={handlePersonaAdd}
           isPersonaSwitchEnabled={Boolean(isPersonaSwitchEnabled)}
           isPersonaAddEnabled={Boolean(isPersonaAddEnabled)}
-          adminSections={adminSections ?? undefined}
           workspace={workspace}
         />
         <SidebarInset>

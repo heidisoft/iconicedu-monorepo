@@ -14,17 +14,20 @@ export function ClassroomSearch({
   open,
   onOpenChange,
   learningSpaces,
+  recentLearningSpaces,
   dashboardBasePath,
   onNavigate,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   learningSpaces: LearningSpaceVM[];
+  /** Shown first, latest first. */
+  recentLearningSpaces: LearningSpaceVM[];
   dashboardBasePath: string;
   onNavigate: (href: string) => void;
 }) {
-  const items = learningSpaces
-    .map((space) => {
+  const toItems = (spaces: LearningSpaceVM[]) =>
+    spaces.map((space) => {
       const channel = space.channels.primaryChannel;
       // The same person can be listed on both the classroom and its channel.
       const people = Array.from(
@@ -68,8 +71,12 @@ export function ClassroomSearch({
           onNavigate(`${dashboardBasePath}/s/${channel.ids.id}`);
         },
       };
-    })
-    .sort((a, b) => a.label.localeCompare(b.label));
+    });
+  // Each classroom appears once, so searching never lists the same one twice.
+  const recentIds = new Set(recentLearningSpaces.map((space) => space.ids.id));
+  const others = toItems(
+    learningSpaces.filter((space) => !recentIds.has(space.ids.id)),
+  ).sort((a, b) => a.label.localeCompare(b.label));
 
   return (
     <SidebarSearchDialog
@@ -79,7 +86,10 @@ export function ClassroomSearch({
       description="Search every classroom by name, subject, student or tutor."
       placeholder="Search classrooms, students or tutors…"
       emptyMessage="No classrooms found."
-      groups={[{ label: 'Classrooms', items }]}
+      groups={[
+        { label: 'Recently opened', items: toItems(recentLearningSpaces) },
+        { label: recentIds.size > 0 ? 'Other classrooms' : 'Classrooms', items: others },
+      ]}
     />
   );
 }

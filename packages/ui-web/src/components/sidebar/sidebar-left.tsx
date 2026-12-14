@@ -5,9 +5,7 @@ import { AppLink } from '@iconicedu/ui-web/providers/app-link';
 import {
   ArrowRightLeft,
   Bell,
-  Building2,
   Calendar,
-  Check,
   ChefHat,
   ChevronDown,
   CalendarPlus,
@@ -60,7 +58,6 @@ import {
 import { NavMain } from '@iconicedu/ui-web/components/sidebar/nav-main';
 import { NavDirectMessages } from '@iconicedu/ui-web/components/sidebar/nav-direct-messages';
 import { NavSupervisedDirectMessages } from '@iconicedu/ui-web/components/sidebar/nav-supervised-direct-messages';
-import { NavAdmin } from '@iconicedu/ui-web/components/sidebar/nav-admin';
 import { NavChannels } from '@iconicedu/ui-web/components/sidebar/nav-channels';
 import { ClassroomSearch } from '@iconicedu/ui-web/components/sidebar/classroom-search';
 import { DirectMessageSearch } from '@iconicedu/ui-web/components/sidebar/direct-message-search';
@@ -68,7 +65,6 @@ import {
   WorkspaceMenu,
   type WorkspaceNavigation,
 } from '@iconicedu/ui-web/components/sidebar/workspace-menu';
-import type { AdminMenuSection } from '@iconicedu/shared-types';
 import { Empty } from '@iconicedu/ui-web/ui/empty';
 import { EmptyContent } from '@iconicedu/ui-web/ui/empty';
 import { ThemedIconBadge } from '@iconicedu/ui-web/components/shared/themed-icon';
@@ -95,6 +91,10 @@ import {
   getLearningSpaceItemUnreadCountForUser,
   getLearningSpaceUnreadCount,
 } from '@iconicedu/ui-web/components/sidebar/sidebar-unread';
+import {
+  RECENT_CLASSROOMS_SHOWN,
+  useRecentClassrooms,
+} from '@iconicedu/ui-web/components/sidebar/use-recent-classrooms';
 import { useDraftChannelIds } from '@iconicedu/ui-web/components/sidebar/use-draft-channel-ids';
 
 const ICONS = {
@@ -282,7 +282,6 @@ export function SidebarLeft({
   onPersonaAdd,
   isPersonaSwitchEnabled,
   isPersonaAddEnabled,
-  adminSections,
   workspace,
   ...props
 }: React.ComponentProps<typeof Sidebar> & {
@@ -372,8 +371,7 @@ export function SidebarLeft({
   onEducatorProfileSave?: (input: EducatorProfileSaveInput) => Promise<void> | void;
   onEducatorAvailabilitySave?: (input: EducatorAvailabilityInput) => Promise<void> | void;
   educatorRatesContent?: React.ReactNode;
-  adminSections?: AdminMenuSection[] | null;
-  /** Settings for the menu under the logo, and the message and classroom searches. */
+  /** Administration for the menu under the logo, and the message and classroom searches. */
   workspace?: WorkspaceNavigation;
   onStaffProfileSave?: (input: StaffProfileSaveInput) => Promise<void> | void;
   onStatusOverrideSave?: (input: {
@@ -412,17 +410,6 @@ export function SidebarLeft({
   const channels = React.useMemo<ChannelVM[]>(
     () => data.collections.channels ?? [],
     [data.collections.channels],
-  );
-  const normalizedAdminSections = React.useMemo(
-    () =>
-      (adminSections ?? []).map((section) => ({
-        ...section,
-        url: normalizeDashboardUrl(section.url, dashboardBasePath),
-        activePaths: section.activePaths?.map((path) =>
-          normalizeDashboardUrl(path, dashboardBasePath),
-        ),
-      })),
-    [adminSections, dashboardBasePath],
   );
   const children = React.useMemo<ChildProfileVM[]>(
     () => (userProfile.kind === 'guardian' ? (userProfile.children?.items ?? []) : []),
@@ -476,6 +463,25 @@ export function SidebarLeft({
         )
       : [];
   const canFindClassrooms = Boolean(workspace?.canFindClassrooms);
+  const activeLearningSpaceId = React.useMemo(() => {
+    if (!activePath) return null;
+    const pathSegments = activePath.split('/').filter(Boolean);
+    if (pathSegments[1] === 's') {
+      return pathSegments[2] ?? null;
+    }
+    return null;
+  }, [activePath]);
+  const recentLearningSpaces = useRecentClassrooms({
+    enabled: canFindClassrooms,
+    orgId: userProfile.ids.orgId,
+    profileId: userProfile.ids.id,
+    activeChannelId: activeLearningSpaceId,
+    learningSpaces: data.collections.learningSpaces,
+  });
+  // Their own classrooms are always listed, so only the others need a place.
+  const recentOtherLearningSpaces = recentLearningSpaces
+    .filter((space) => !staffLearningSpaces.includes(space))
+    .slice(0, RECENT_CLASSROOMS_SHOWN);
   const shouldShowLearningSpaces =
     staffLearningSpaces.length > 0 ||
     canFindClassrooms ||
@@ -543,13 +549,13 @@ export function SidebarLeft({
   const draftIndicatorChannels = React.useMemo(
     () => [
       ...ownDirectMessages.map((dm) => ({ id: dm.ids.id, orgId: dm.ids.orgId })),
-      ...visibleLearningSpaces.map((space) => ({
+      ...[...visibleLearningSpaces, ...recentLearningSpaces].map((space) => ({
         id: space.channels.primaryChannel.ids.id,
         orgId: space.channels.primaryChannel.ids.orgId,
       })),
       ...channels.map((channel) => ({ id: channel.ids.id, orgId: channel.ids.orgId })),
     ],
-    [channels, ownDirectMessages, visibleLearningSpaces],
+    [channels, ownDirectMessages, recentLearningSpaces, visibleLearningSpaces],
   );
   const draftChannelIds = useDraftChannelIds({
     enabled: true,
@@ -660,14 +666,6 @@ export function SidebarLeft({
     guardianSupervisedChildAccountIdsKey,
   ]);
 
-  const activeLearningSpaceId = React.useMemo(() => {
-    if (!activePath) return null;
-    const pathSegments = activePath.split('/').filter(Boolean);
-    if (pathSegments[1] === 's') {
-      return pathSegments[2] ?? null;
-    }
-    return null;
-  }, [activePath]);
   const activeDirectMessageId = React.useMemo(() => {
     if (!activePath) return null;
     const pathSegments = activePath.split('/').filter(Boolean);
@@ -750,9 +748,54 @@ export function SidebarLeft({
     : userProfile.kind === 'guardian'
       ? 'Parent'
       : 'Student';
-  const organizations = data.organizations ?? [];
-  const currentOrganization =
-    organizations.find((org) => org.isCurrent) ?? organizations[0] ?? null;
+
+  const renderClassroom = (space: LearningSpaceVM) => {
+    const channel = space.channels.primaryChannel;
+    const iconKey = space.basics.iconKey ?? channel.basics.iconKey ?? null;
+    const Icon = getLearningSpaceIcon(iconKey, Languages);
+    const subtitle =
+      userProfile.kind === 'educator' || userProfile.kind === 'staff'
+        ? getTutorLearningSpaceSubtitle(space)
+        : (space.basics.subject ?? 'General');
+    const isActive = activeLearningSpaceId === channel.ids.id;
+    const unreadCount = getLearningSpaceItemUnreadCountForUser(space, currentUserRef);
+
+    return (
+      <SidebarMenuItem key={space.ids.id} className="py-0.5">
+        <SidebarMenuButton
+          asChild
+          tooltip={space.basics.title}
+          isActive={isActive}
+          className="px-2.5"
+        >
+          <AppLink href={`${dashboardBasePath}/s/${channel.ids.id}`}>
+            <ThemedIconBadge
+              icon={Icon}
+              themeKey={channel.ui?.themeKey ?? null}
+              size="md"
+              className="shrink-0 rounded-full"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm font-medium">{space.basics.title}</div>
+              <div className="truncate text-xs text-muted-foreground">{subtitle}</div>
+            </div>
+            {unreadCount > 0 || draftChannelIds.has(channel.ids.id) ? (
+              <span className="ml-auto flex items-center gap-1.5">
+                {draftChannelIds.has(channel.ids.id) ? (
+                  <span className="text-[10px] font-medium text-muted-foreground">
+                    Draft
+                  </span>
+                ) : null}
+                {unreadCount > 0 ? (
+                  <Badge className="h-5 px-1.5 text-[10px]">{unreadCount}</Badge>
+                ) : null}
+              </span>
+            ) : null}
+          </AppLink>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    );
+  };
 
   return (
     <Sidebar variant="inset" {...props} collapsible="icon">
@@ -760,70 +803,16 @@ export function SidebarLeft({
         <SidebarMenu>
           <SidebarMenuItem>
             <WorkspaceMenu
-              groups={workspace?.settingsGroups ?? []}
+              workspaces={data.organizations ?? []}
+              areas={workspace?.adminAreas ?? []}
               activePath={activePath}
+              onCreate={workspace?.createWorkspace}
             />
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
-      {organizations.length > 1 && currentOrganization ? (
-        <>
-          <SidebarSeparator className="mx-2" />
-          <SidebarGroup className="pt-1 pb-0 group-data-[collapsible=icon]:hidden">
-            <SidebarGroupLabel className="px-2 py-1 text-[10px] uppercase tracking-wide">
-              Organization
-            </SidebarGroupLabel>
-            <SidebarGroupContent>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="outline"
-                    className="hover:bg-sidebar-accent/60 mt-1 h-9 w-full justify-between rounded-lg px-2.5"
-                  >
-                    <span className="flex min-w-0 items-center gap-2">
-                      <Building2 className="size-4 shrink-0" />
-                      <span className="truncate text-sm">{currentOrganization.name}</span>
-                    </span>
-                    <ChevronDown className="text-muted-foreground size-4 shrink-0" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" side={isMobile ? 'bottom' : 'right'}>
-                  {organizations.map((org) => (
-                    <DropdownMenuItem
-                      key={org.id}
-                      onSelect={() => {
-                        if (org.isCurrent || typeof window === 'undefined') {
-                          return;
-                        }
-                        window.location.assign(org.url);
-                      }}
-                    >
-                      <span className="flex min-w-0 items-center gap-2">
-                        <Building2 className="text-muted-foreground size-4 shrink-0" />
-                        <span className="truncate">{org.name}</span>
-                      </span>
-                      {org.isCurrent ? <Check className="ml-auto size-4" /> : null}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-          <SidebarSeparator className="mx-2 mt-2 group-data-[collapsible=icon]:hidden" />
-        </>
-      ) : null}
       <SidebarContent>
         <NavMain items={navMain} />
-        {userProfile.kind === 'staff' && (adminSections?.length ?? 0) > 0 ? (
-          <>
-            <SidebarSeparator className="mx-2" />
-            <NavAdmin
-              className="mt-1 space-y-1"
-              sections={normalizedAdminSections}
-              activePath={activePath ?? undefined}
-            />
-          </>
-        ) : null}
         {shouldShowLearningSpaces ? (
           <>
             <SidebarSeparator className="mx-2 group-data-[collapsible=icon]:hidden" />
@@ -1087,7 +1076,9 @@ export function SidebarLeft({
             ) : (
               <SidebarGroup className="py-0 group-data-[collapsible=icon]:hidden">
                 <SidebarMenu>
-                  {canFindClassrooms && flatLearningSpaces.length === 0 ? (
+                  {canFindClassrooms &&
+                  flatLearningSpaces.length === 0 &&
+                  recentOtherLearningSpaces.length === 0 ? (
                     <SidebarMenuItem>
                       <SidebarMenuButton
                         className="text-muted-foreground"
@@ -1098,64 +1089,18 @@ export function SidebarLeft({
                       </SidebarMenuButton>
                     </SidebarMenuItem>
                   ) : null}
-                  {flatLearningSpaces.map((space) => {
-                    const channel = space.channels.primaryChannel;
-                    const iconKey =
-                      space.basics.iconKey ?? channel.basics.iconKey ?? null;
-                    const Icon = getLearningSpaceIcon(iconKey, Languages);
-                    const subtitle =
-                      userProfile.kind === 'educator' || userProfile.kind === 'staff'
-                        ? getTutorLearningSpaceSubtitle(space)
-                        : (space.basics.subject ?? 'General');
-                    const isActive = activeLearningSpaceId === channel.ids.id;
-                    const unreadCount = getLearningSpaceItemUnreadCountForUser(
-                      space,
-                      currentUserRef,
-                    );
-
-                    return (
-                      <SidebarMenuItem key={space.ids.id} className="py-0.5">
-                        <SidebarMenuButton
-                          asChild
-                          tooltip={space.basics.title}
-                          isActive={isActive}
-                          className="px-2.5"
-                        >
-                          <AppLink href={`${dashboardBasePath}/s/${channel.ids.id}`}>
-                            <ThemedIconBadge
-                              icon={Icon}
-                              themeKey={channel.ui?.themeKey ?? null}
-                              size="md"
-                              className="shrink-0 rounded-full"
-                            />
-                            <div className="min-w-0 flex-1">
-                              <div className="truncate text-sm font-medium">
-                                {space.basics.title}
-                              </div>
-                              <div className="truncate text-xs text-muted-foreground">
-                                {subtitle}
-                              </div>
-                            </div>
-                            {unreadCount > 0 || draftChannelIds.has(channel.ids.id) ? (
-                              <span className="ml-auto flex items-center gap-1.5">
-                                {draftChannelIds.has(channel.ids.id) ? (
-                                  <span className="text-[10px] font-medium text-muted-foreground">
-                                    Draft
-                                  </span>
-                                ) : null}
-                                {unreadCount > 0 ? (
-                                  <Badge className="h-5 px-1.5 text-[10px]">
-                                    {unreadCount}
-                                  </Badge>
-                                ) : null}
-                              </span>
-                            ) : null}
-                          </AppLink>
-                        </SidebarMenuButton>
-                      </SidebarMenuItem>
-                    );
-                  })}
+                  {flatLearningSpaces.map(renderClassroom)}
                 </SidebarMenu>
+                {recentOtherLearningSpaces.length > 0 ? (
+                  <>
+                    <SidebarGroupLabel id="recent-classrooms-label" className="h-7">
+                      Recently opened
+                    </SidebarGroupLabel>
+                    <SidebarMenu aria-labelledby="recent-classrooms-label">
+                      {recentOtherLearningSpaces.map(renderClassroom)}
+                    </SidebarMenu>
+                  </>
+                ) : null}
               </SidebarGroup>
             )}
           </>
@@ -1285,6 +1230,7 @@ export function SidebarLeft({
         <ClassroomSearch
           open={openSearch === 'classrooms'}
           onOpenChange={(open) => setOpenSearch(open ? 'classrooms' : null)}
+          recentLearningSpaces={recentLearningSpaces.slice(0, RECENT_CLASSROOMS_SHOWN)}
           learningSpaces={data.collections.learningSpaces}
           dashboardBasePath={dashboardBasePath}
           onNavigate={openFromSearch}

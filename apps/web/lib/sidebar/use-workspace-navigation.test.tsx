@@ -1,20 +1,27 @@
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { UserProfileVM } from '@iconicedu/shared-types';
+import type { AdminMenuSectionVM, UserProfileVM } from '@iconicedu/shared-types';
 import type { AdminMenuOptions } from '@iconicedu/web/components/admin/admin-area-menu';
 
-const { get, post, router } = vi.hoisted(() => ({
+const { get, post, router, openWorkspace } = vi.hoisted(() => ({
+  openWorkspace: vi.fn(),
   get: vi.fn(),
   post: vi.fn(),
   router: { push: vi.fn(), refresh: vi.fn() },
 }));
 
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
+vi.mock('@iconicedu/web/lib/org/open-workspace', () => ({ openWorkspace }));
 vi.mock('@iconicedu/web/lib/api/http-client', () => ({
   createApiClient: () => ({ get, post }),
 }));
 
 import { useWorkspaceNavigation } from './use-workspace-navigation';
+
+const sections: AdminMenuSectionVM[] = [
+  { title: 'Users', iconKey: 'users', url: '/i/admin/users' },
+  { title: 'Settings', iconKey: 'settings', url: '/i/admin/settings/general' },
+];
 
 const menu: AdminMenuOptions = {
   basePath: '/i',
@@ -24,10 +31,16 @@ const menu: AdminMenuOptions = {
   permissions: ['settings.general', 'classrooms.view'],
 };
 
-function setup(kind: string, options: AdminMenuOptions = menu) {
+function setup(kind: string, options: AdminMenuOptions = menu, isOwner = false) {
   const profile = { kind, ids: { id: 'me', orgId: 'org-1' } } as UserProfileVM;
   return renderHook(() =>
-    useWorkspaceNavigation({ menu: options, supabase: {} as never, profile }),
+    useWorkspaceNavigation({
+      menu: options,
+      sections,
+      supabase: {} as never,
+      profile,
+      isOwner,
+    }),
   ).result.current;
 }
 
@@ -36,11 +49,9 @@ const contact = { id: 'them', name: 'Ada', kind: 'educator' } as const;
 describe('useWorkspaceNavigation', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('gives staff the settings pages they may open, classroom search and colleagues', async () => {
+  it('gives staff their admin areas, classroom search and colleagues', async () => {
     const workspace = setup('staff');
-    expect(workspace.settingsGroups).toMatchObject([
-      { label: 'Organization settings', items: [{ href: '/i/admin/settings/general' }] },
-    ]);
+    expect(workspace.adminAreas).toEqual(sections);
     expect(workspace.canFindClassrooms).toBe(true);
     await workspace.directMessages?.loadContacts();
     expect(get).toHaveBeenCalledWith('/channels/dm-contacts', {
@@ -57,11 +68,20 @@ describe('useWorkspaceNavigation', () => {
   it('gives parents and tutors messages only, and students neither', () => {
     for (const kind of ['guardian', 'educator']) {
       const workspace = setup(kind);
-      expect(workspace.settingsGroups).toEqual([]);
+      expect(workspace.adminAreas).toEqual([]);
       expect(workspace.canFindClassrooms).toBe(false);
       expect(workspace.directMessages).toBeDefined();
     }
     expect(setup('child').directMessages).toBeUndefined();
+  });
+
+  it('lets owners create a workspace and opens it', async () => {
+    expect(setup('staff').createWorkspace).toBeUndefined();
+    post.mockResolvedValue({ org: { slug: 'north' } });
+    const input = { name: 'North', slug: 'north' };
+    await setup('staff', menu, true).createWorkspace?.(input);
+    expect(post).toHaveBeenCalledWith('/orgs/bootstrap', input);
+    expect(openWorkspace).toHaveBeenCalledWith('north');
   });
 
   it('opens the conversation the API returns', async () => {

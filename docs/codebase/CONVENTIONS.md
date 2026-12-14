@@ -109,7 +109,7 @@ Every page under `apps/web/app/(app)/[orgSlug]/admin` uses the components in
   Payments settings live in the Settings menu, so no page shows two side menus.
   Settings holds choices about how the organization runs; System holds what runs and
   records it (job activity, tools, activity controls, the admin audit log). Activity
-  controls and the audit log keep their `/admin/settings/…` addresses, so the sidebar
+  controls and the audit log keep their `/admin/settings/…` addresses, so the menu
   highlights the entry with the longest matching path.
   Detail and "new" pages keep their area's menu, with the parent list highlighted,
   and add a back link, so editing feels like part of the same page. The org layout
@@ -142,13 +142,26 @@ Every page under `apps/web/app/(app)/[orgSlug]/admin` uses the components in
   the card. Other app pages fall back to `PageLoading`
   (`components/page-loading.tsx`), which keeps the sidebar and shows a neutral or
   chat-shaped skeleton.
-- The app sidebar's Administration menu has one link per area, built by
-  `apps/web/lib/data/admin-menu-sections.ts`, with no sub-links. An entry stays
-  highlighted on its area's other paths (`activePaths`). Add a new admin page to
-  its area's side menu, not to the sidebar.
-- Settings is not in the Administration menu. It opens from the menu under the logo,
-  which lists the same pages as the Settings side menu
-  (`buildAdminAreaGroups('settings')`). System stays in Administration. The sidebar's
+- The logo is the workspace menu (`WorkspaceMenu` in ui-web): the person's workspaces,
+  **Create workspace** for owners, then the Administration areas, which are not in the
+  sidebar itself. There is one row per area, built by
+  `apps/web/lib/data/admin-menu-sections.ts`, and each row only links to its area.
+  The area's pages are in its side menu on the page (`buildAdminAreaGroups`), so add a new
+  admin page there. An area stays highlighted on its other paths (`activePaths`).
+- Staff see the last five other classrooms they opened under **Recently opened**, and the
+  classroom search lists those first (`use-recent-classrooms.ts`). The ids are kept in the
+  browser, per workspace and profile, so they do not follow the person to another device.
+- A workspace is an organization, and a person has one account in each of theirs. Where
+  the workspace is known, look the account up with it (`getAccountByAuthUserIdInOrg`, or
+  `org_id` in the API); never `.single()` on `auth_user_id` alone. Web requests that name
+  none use the workspace of the page that made them (`lib/org/request-workspace.ts`, set
+  in the middleware), then the person's first. The mobile app always opens the first. In
+  SQL, access rules use `account_id = any(current_account_ids())` and record stamps use
+  `current_account_id_in_org(org_id)`.
+- Workspaces are created by `POST /orgs/bootstrap`, for people who already own one (or
+  when none exists yet). A new top-level web route must be added to
+  `RESERVED_WORKSPACE_SLUGS` in shared-types; a test fails until it is.
+- The sidebar's
   **Channels** (`lib/sidebar/sidebar-channels.ts`) are Live Support first, then every
   active channel that is public or that the person belongs to, so a private staff-only
   channel appears for its members with no sidebar change. **Direct messages** has a

@@ -10,6 +10,7 @@ describe('buildAdminMenuSections', () => {
       ['Users', '/iconic-academy/admin/users'],
       ['Classrooms', '/iconic-academy/admin/classrooms'],
       ['Channels', '/iconic-academy/admin/channels'],
+      ['Settings', '/iconic-academy/admin/settings/general'],
       ['System', '/iconic-academy/admin/activity'],
     ]);
     expect(sections.some((section) => 'links' in section)).toBe(false);
@@ -22,6 +23,7 @@ describe('buildAdminMenuSections', () => {
     expect(byTitle('Classrooms')?.activePaths).toEqual([
       '/iconic-academy/admin/attendance',
     ]);
+    expect(byTitle('Settings')?.activePaths).toEqual(['/iconic-academy/admin/settings']);
     expect(byTitle('System')?.activePaths).toEqual([
       '/iconic-academy/admin/activity',
       '/iconic-academy/admin/tools',
@@ -57,6 +59,7 @@ describe('buildAdminMenuSections', () => {
       buildAdminMenuSections('/i', {
         includeAssessments: true,
         includeBillingOperations: true,
+        includePaymentSettings: true,
         ...extra,
         can: adminPermissionCheck(permissions),
       }).map(({ title, url }) => [title, url]);
@@ -67,27 +70,32 @@ describe('buildAdminMenuSections', () => {
       ['Classrooms', '/i/admin/classrooms'],
       ['Channels', '/i/admin/channels'],
     ]);
-    // Settings is in the menu under the logo; System opens on the first usable page.
-    expect(titles(['roles.manage'])).toEqual([]);
+    // Settings opens on the first page the person may use.
+    expect(titles(['roles.manage'])).toEqual([['Settings', '/i/admin/settings/roles']]);
     expect(titles(['settings.subjects', 'settings.tools'])).toEqual([
+      ['Settings', '/i/admin/settings/subjects'],
       ['System', '/i/admin/tools'],
     ]);
     // An action alone opens nothing: each area needs its view permission.
     expect(titles(['users.invite', 'channels.create'])).toEqual([]);
-    // Billing needs billing view.
+    // Billing needs billing view; payment settings needs its own permission.
     expect(titles(['billing.view', 'billing.settings'])).toEqual([
       ['Billing', '/i/admin/billing'],
+      ['Settings', '/i/admin/settings/payments'],
     ]);
     expect(titles(['billing.view', 'billing.refund'])).toEqual([
       ['Billing', '/i/admin/billing'],
     ]);
-    // The audit log opens its area only while their flag is on.
+    // Sign-up rules and the audit log open their area only while their flag is on.
     expect(titles(['settings.signup', 'audit.view'])).toEqual([]);
     expect(
       titles(['settings.signup', 'audit.view'], { includeMemberPolicies: true }),
-    ).toEqual([['System', '/i/admin/settings/audit']]);
+    ).toEqual([
+      ['Settings', '/i/admin/settings/signup'],
+      ['System', '/i/admin/settings/audit'],
+    ]);
     expect(titles([])).toEqual([]);
     // Unknown access (the API could not answer) shows every area.
-    expect(titles(null)).toHaveLength(6);
+    expect(titles(null)).toHaveLength(7);
   });
 });
