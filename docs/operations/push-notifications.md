@@ -290,7 +290,7 @@ Provider behavior:
 - `push` resolves the projected `activity_feed_items.id` for the recipient and includes it in metadata so mobile can mark the inbox item read on notification tap.
 - `push` sends through Expo using active `push_tokens`; invalid downstream tokens are revoked lazily by the provider.
 - `push` sets `collapseId` and `tag` for session reminders so a resend replaces the earlier tray entry on iOS and Android — see [Reminder Push Collapsing](#reminder-push-collapsing).
-- `email` and `sms` use the same job title/summary metadata, but currently flow through their own provider wrappers.
+- `email` and `sms` use the same job title/summary metadata, but no provider is connected yet (#184). Those jobs are logged and end as `suppressed` with reason `email_not_connected` or `sms_not_connected`.
 - Every provider outcome writes `event_pipeline_logs` with `succeeded`, `suppressed`, `retryable_failure`, or `fatal_failure`.
 
 ---

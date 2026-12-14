@@ -400,7 +400,7 @@ export class NotificationService {
     }
 
     if (deliveryChannel === 'email') {
-      await sendEmailNotification({
+      return sendEmailNotification({
         orgId: input.job.org_id,
         recipientProfileId,
         prefKey,
@@ -408,17 +408,15 @@ export class NotificationService {
         summary,
         metadata,
       });
-      return undefined;
     }
 
-    await sendSmsNotification({
+    return sendSmsNotification({
       orgId: input.job.org_id,
       recipientProfileId,
       prefKey,
       message: summary ?? title,
       metadata,
     });
-    return undefined;
   }
 
   getDefaultMaxAttempts() {
