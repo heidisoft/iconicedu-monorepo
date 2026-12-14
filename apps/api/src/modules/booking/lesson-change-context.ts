@@ -5,6 +5,7 @@ import { expandRecurringEvents } from '@iconicedu/live-sessions-core';
 import type { TutoringPaymentOption } from '@iconicedu/shared-types';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import {
+  findOccurrenceByKey,
   listScheduledOccurrences,
   type OccurrenceLister,
   type ScheduledOccurrence,
@@ -94,16 +95,11 @@ export async function findClassroomOccurrence(
   occurrenceKey: Date,
   listOccurrences: OccurrenceLister = listScheduledOccurrences,
 ): Promise<ScheduledOccurrence | null> {
-  const occurrences = await listOccurrences(
+  return findOccurrenceByKey(
+    listOccurrences,
     context.orgId,
     context.scheduleIds,
-    new Date(occurrenceKey.getTime() - 7 * DAY_MS),
-    new Date(occurrenceKey.getTime() + 8 * DAY_MS),
-  );
-  return (
-    occurrences.find(
-      (occurrence) => occurrence.occurrenceKey.getTime() === occurrenceKey.getTime(),
-    ) ?? null
+    occurrenceKey,
   );
 }
 

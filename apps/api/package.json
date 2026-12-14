@@ -17,7 +17,7 @@
     "test": "jest --passWithNoTests --watchman=false",
     "test:coverage": "jest --coverage --passWithNoTests --watchman=false",
     "test:watch": "jest --watch",
-    "test:db": "jest --watchman=false '\\.db\\.spec'",
+    "test:db": "jest --watchman=false --runInBand '\\.db\\.spec'",
     "test:e2e": "jest --config ./test/jest-e2e.json --passWithNoTests",
     "clean": "rm -rf dist",
     "db:generate": "prisma generate",

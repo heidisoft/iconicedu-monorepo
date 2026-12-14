@@ -26,6 +26,11 @@ import {
   ensureBillingAccount,
   postLedgerOperation,
 } from '@iconicedu/api/modules/billing/credit-ledger.repository';
+import { LessonChargesService } from '@iconicedu/api/modules/billing/lesson-charges.service';
+import { ActivityWorkerService } from '@iconicedu/api/modules/activity-worker/activity-worker.service';
+import { EventPipelineService } from '@iconicedu/api/modules/events/event-pipeline.service';
+import { BookingFunnel } from './booking-funnel';
+import { LessonChangesService } from './lesson-changes.service';
 import { BookingConflictGuard, proposedSchedule } from './booking-conflict-guard';
 import {
   attachBookingCheckoutSession,
@@ -274,6 +279,9 @@ describeDb('booking holds (database)', () => {
         await tx.$executeRaw`delete from public.billing_documents where org_id = ${org}::uuid`;
         await tx.$executeRaw`delete from public.family_billing_accounts where org_id = ${org}::uuid`;
         await tx.$executeRaw`delete from public.billing_audit_events where org_id = ${org}::uuid`;
+        await tx.$executeRaw`delete from public.lesson_charges where org_id = ${org}::uuid`;
+        await tx.$executeRaw`delete from public.lesson_billing_states where org_id = ${org}::uuid`;
+        await tx.$executeRaw`delete from public.tutoring_lesson_changes where org_id = ${org}::uuid`;
       });
       await prisma.$executeRaw`delete from public.tutoring_enrollments where org_id = ${org}::uuid`;
       // Classrooms provisioned from confirmed bookings, child rows first. Classes are
@@ -306,6 +314,8 @@ describeDb('booking holds (database)', () => {
       await prisma.$executeRaw`delete from public.tutoring_class_offerings where org_id = ${org}::uuid`;
       await prisma.$executeRaw`delete from public.org_billing_settings where org_id = ${org}::uuid`;
       await prisma.$executeRaw`delete from public.tutoring_pricing_settings where org_id = ${org}::uuid`;
+      await prisma.$executeRaw`delete from public.activity_feed_items where org_id = ${org}::uuid`;
+      await prisma.$executeRaw`delete from public.activity_events where org_id = ${org}::uuid`;
       // These tables write history rows on delete, so remove them before their history.
       await prisma.$executeRaw`delete from public.family_links where org_id = ${org}::uuid`;
       await prisma.$executeRaw`delete from public.child_profile_grade_level where org_id = ${org}::uuid`;
@@ -1087,6 +1097,152 @@ describeDb('booking holds (database)', () => {
         where org_id = ${ids.org}::uuid and guardian_account_id = ${newGuardian}::uuid`;
       await prisma.$executeRaw`update public.family_links set deleted_at = null
         where org_id = ${ids.org}::uuid and guardian_account_id = ${ids.coGuardian}::uuid`;
+    },
+  );
+
+  withSupabase(
+    'moves and skips a lesson against the live calendar, and tells the family in their inbox (#366, #367)',
+    async () => {
+      const [guardian, family] = [ids.guardianUsers[1]!, ids.families[1]!];
+      await prisma.$executeRaw`
+        update public.tutoring_class_offerings set default_payment_option = 'lesson_credit'
+         where org_id = ${ids.org}::uuid`;
+      const busy: string[] = [];
+      try {
+        await prisma.$transaction(async (tx) => {
+          const account = await ensureBillingAccount(tx, {
+            orgId: ids.org,
+            familyId: family,
+            currency: 'USD',
+          });
+          await postLedgerOperation(tx, {
+            orgId: ids.org,
+            billingAccountId: account.id,
+            operationKey: `live-changes:${account.id}`,
+            operation: { type: 'purchase', amountMinor: 100_000 },
+            actor: { kind: 'stripe', id: null },
+          });
+        });
+        // The last slot of next week is always well past the cancellation cutoff.
+        const slot = (await slotFor(1)).at(-1)!;
+        const hold = await holds.create(guardian, ids.org, {
+          ...holdInput(1, slot),
+          firstPurchase: 'first_lesson',
+        });
+        const confirmed = await holds.confirmWithCredit(guardian, ids.org, hold.holdId);
+        expect(confirmed.classroom).toMatchObject({ status: 'ready' });
+        const enrollmentId = confirmed.enrollmentId!;
+
+        // Nothing is stubbed: the calendar is read through the Supabase API.
+        const changes = new LessonChangesService(
+          prisma as unknown as PrismaService,
+          new SchedulesService(undefined, guard),
+          new LessonChargesService(prisma as unknown as PrismaService),
+          new BookingFunnel({ captureForUser: jest.fn() } as never),
+        );
+        const [lesson] = await changes.listFamilyUpcomingLessons(
+          guardian,
+          ids.org,
+          family,
+          enrollmentId,
+        );
+        expect(lesson!.startAt).toBe(slot.lessons[0]!.startAt);
+        const occurrenceKey = lesson!.occurrenceKey;
+        const options = async () =>
+          (
+            await changes.listFamilyRescheduleOptions(
+              guardian,
+              ids.org,
+              family,
+              enrollmentId,
+              occurrenceKey,
+            )
+          ).map((option) => option.startAt);
+        // The latest options are about two weeks out, past the near lookup window.
+        const [free, tutorBusy, learnerBusy] = (await options()).slice(-3);
+        for (const [startAt, profileId, role] of [
+          [tutorBusy!, ids.tutor, 'educator'],
+          [learnerBusy!, ids.learners[1]!, 'child'],
+        ] as const) {
+          const schedule = randomUUID();
+          busy.push(schedule);
+          await prisma.$executeRaw`
+            insert into public.class_schedules (id, org_id, title, start_at, end_at, visibility, source_kind)
+            values (${schedule}::uuid, ${ids.org}::uuid, 'Busy', ${new Date(startAt)},
+                    ${new Date(Date.parse(startAt) + 3_600_000)}, 'private', 'class_session')`;
+          await prisma.$executeRaw`
+            insert into public.class_schedule_participants (org_id, schedule_id, profile_id, role)
+            values (${ids.org}::uuid, ${schedule}::uuid, ${profileId}::uuid,
+                    ${role}::public.class_schedule_participant_role)`;
+        }
+        const left = await options();
+        expect(left).toContain(free);
+        expect(left).not.toContain(tutorBusy);
+        expect(left).not.toContain(learnerBusy);
+
+        const move = (startAt: string) =>
+          changes.confirmFamilyReschedule(guardian, ids.org, family, enrollmentId, {
+            occurrenceKey,
+            startAt,
+            operationKey: `live-move:${enrollmentId}:${startAt}`,
+          });
+        for (const taken of [tutorBusy!, learnerBusy!])
+          await expect(move(taken)).rejects.toThrow(
+            'This replacement time is no longer available',
+          );
+        await expect(move(free!)).resolves.toMatchObject({ billingStatus: 'waiting' });
+        // The calendar now shows the lesson at its new time only.
+        const upcoming = await changes.listFamilyUpcomingLessons(
+          guardian,
+          ids.org,
+          family,
+          enrollmentId,
+        );
+        expect(upcoming.filter((next) => next.occurrenceKey === occurrenceKey)).toEqual([
+          expect.objectContaining({ startAt: free }),
+        ]);
+
+        const before = await balancesOf(hold.holdId);
+        await changes.confirmSkip(guardian, ids.org, family, enrollmentId, {
+          occurrenceKey,
+          expectedBillable: false,
+          operationKey: `live-skip:${enrollmentId}`,
+        });
+        const after = await balancesOf(hold.holdId);
+        expect(after.paid_available! - before.paid_available!).toBe(4500);
+
+        // The queued notice goes through the real pipeline to the guardian's inbox.
+        const pipeline = new EventPipelineService(
+          new ActivityWorkerService(),
+          {} as never,
+          {} as never,
+          {} as never,
+        );
+        for (const jobKinds of [['activity.generate'], ['activity.project']] as const)
+          await pipeline.dispatchDueJobs({
+            leaseOwner: 'spec-notices',
+            orgId: ids.org,
+            jobKinds: [...jobKinds],
+          });
+        const inbox = await prisma.$queryRaw<
+          Array<{ recipient: string; item: Record<string, unknown> }>
+        >`
+          select item.recipient_profile_id::text as recipient, to_jsonb(item) as item
+            from public.activity_feed_items item
+            join public.activity_events event on event.id = item.source_event_id
+           where item.org_id = ${ids.org}::uuid
+             and event.event_type = 'billing.lesson.credit_returned'`;
+        expect(inbox.map((row) => row.recipient)).toEqual([ids.guardianProfiles[1]]);
+        expect(JSON.stringify(inbox[0]!.item)).toContain(
+          '$45.00 returned to your credit',
+        );
+      } finally {
+        for (const schedule of busy)
+          await prisma.$executeRaw`update public.class_schedules set deleted_at = now() where id = ${schedule}::uuid`;
+        await prisma.$executeRaw`
+          update public.tutoring_class_offerings set default_payment_option = 'pay_after'
+           where org_id = ${ids.org}::uuid`;
+      }
     },
   );
 

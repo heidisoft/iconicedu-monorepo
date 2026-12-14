@@ -92,25 +92,44 @@ export const listScheduledOccurrences: OccurrenceLister = async (
 };
 
 /**
- * Finds one occurrence by its key. Completions and reservations use the
- * original start as the key, so a rescheduled lesson is found by it even
- * though it now starts at another time.
+ * Finds one occurrence by its key: its original start, even when it was moved.
+ * Listers select by the new start, and a family can move a lesson two weeks (a
+ * make-up 60 days, staff any distance), so a lesson missing near its original
+ * time is looked for far from it before it counts as off the calendar.
  */
+export async function findOccurrenceByKey(
+  listOccurrences: OccurrenceLister,
+  orgId: string,
+  scheduleIds: string[],
+  occurrenceKey: Date,
+): Promise<ScheduledOccurrence | null> {
+  const key = occurrenceKey.getTime();
+  for (const days of [8, 366]) {
+    const occurrences = await listOccurrences(
+      orgId,
+      scheduleIds,
+      new Date(key - days * DAY_MS),
+      new Date(key + days * DAY_MS),
+    );
+    const match = occurrences.find(
+      (occurrence) => occurrence.occurrenceKey.getTime() === key,
+    );
+    if (match) return match;
+  }
+  return null;
+}
+
+/** The default lookup for one lesson's billing. */
 export const lookupScheduledOccurrence: OccurrenceLookup = async (
   orgId,
   scheduleId,
   occurrenceKey,
 ) => {
-  const occurrences = await listScheduledOccurrences(
+  const match = await findOccurrenceByKey(
+    listScheduledOccurrences,
     orgId,
     [scheduleId],
-    new Date(occurrenceKey.getTime() - 7 * DAY_MS),
-    new Date(occurrenceKey.getTime() + 8 * DAY_MS),
-  );
-  const match = occurrences.find(
-    (occurrence) =>
-      occurrence.scheduleId === scheduleId &&
-      occurrence.occurrenceKey.getTime() === occurrenceKey.getTime(),
+    occurrenceKey,
   );
   return match ? { endAt: match.endAt, startAt: match.startAt } : null;
 };
