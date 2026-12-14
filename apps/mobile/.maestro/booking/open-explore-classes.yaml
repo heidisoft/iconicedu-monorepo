@@ -15,7 +15,7 @@ name: Open booking from Explore Classes on Home
           id: home-explore-classes
 - runFlow:
     when:
-      notVisible: Need another subject?
+      notVisible: 'Need another subject\?'
     commands:
       - runFlow:
           when:
@@ -31,7 +31,16 @@ name: Open booking from Explore Classes on Home
           commands:
             - tapOn: Next family suggestion
       - tapOn: Request a class
+      # The card's title and its button share this label; only the button opens booking.
+      - runFlow:
+          when:
+            notVisible: 'Need another subject\?'
+          commands:
+            - tapOn:
+                text: Request a class
+                index: 1
+                optional: true
 - extendedWaitUntil:
-    visible: Need another subject?
+    visible: 'Need another subject\?'
     timeout: 30000
 - waitForAnimationToEnd

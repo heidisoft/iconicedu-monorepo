@@ -1,5 +1,5 @@
 appId: ${APP_ID}
-name: Book a pay-after English Language Arts class
+name: Book a pay-after English Language Arts class, then move and skip a lesson
 tags:
   - booking-confirm
 ---
@@ -13,10 +13,7 @@ tags:
     timeout: 30000
 - tapOn: ${LEARNER}
 - tapOn: Find times
-- extendedWaitUntil:
-    visible:
-      id: booking-slot-0
-    timeout: 30000
+- runFlow: find-first-free-week.yaml
 - tapOn:
     id: booking-slot-0
 - extendedWaitUntil:
@@ -30,3 +27,4 @@ tags:
 - extendedWaitUntil:
     visible: '(Booked|.*Sent automatically when the class was booked.*)'
     timeout: 60000
+- runFlow: move-and-skip.yaml
