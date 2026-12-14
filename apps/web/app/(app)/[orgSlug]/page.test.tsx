@@ -62,6 +62,21 @@ vi.mock('../../../lib/dashboard/home-infographic-metrics', () => ({
     buildDashboardHomeInfographicMetricsMock(...args),
 }));
 
+const staffHomeContentMock = vi.fn(() => null);
+vi.mock('./staff-home/staff-home-content', () => ({
+  StaffHomeContent: (props: unknown) => staffHomeContentMock(props),
+}));
+
+const memberHomeContentMock = vi.fn(() => null);
+vi.mock('./member-home/member-home-content', () => ({
+  MemberHomeContent: (props: unknown) => memberHomeContentMock(props),
+}));
+
+const refreshedHomeMock = vi.fn(async () => false);
+vi.mock('@iconicedu/web/flags', () => ({
+  enableRefreshedHome: { run: (...args: unknown[]) => refreshedHomeMock(...args) },
+}));
+
 const getUserRolesMock = vi.fn(async () => ({ data: [], error: null }));
 vi.mock('@iconicedu/web/lib/profile/queries/roles.query', () => ({
   getUserRoles: (...args: unknown[]) => getUserRolesMock(...args),
@@ -187,6 +202,48 @@ describe('d home page', () => {
         expect.objectContaining({ isOrgAdminView: true }),
       );
     });
+  });
+
+  it.each([
+    ['staff', true, staffHomeContentMock, memberHomeContentMock],
+    ['everyone else', false, memberHomeContentMock, staffHomeContentMock],
+  ])(
+    'gives %s their redesigned page when the flag is on',
+    async (_who, isStaffView, shown, other) => {
+      vi.clearAllMocks();
+      refreshedHomeMock.mockResolvedValueOnce(true);
+      const metrics = { activeRole: 'parents', isStaffView };
+      buildDashboardHomeInfographicMetricsMock.mockResolvedValueOnce(metrics);
+
+      render(
+        (await HomePageContent({ orgSlug: 'iconic-academy' })) as React.ReactElement,
+      );
+
+      expect(refreshedHomeMock).toHaveBeenCalledWith({
+        identify: { profileId: 'guardian-1' },
+      });
+      expect(shown).toHaveBeenCalledWith(
+        expect.objectContaining({ orgId: 'org-1', orgSlug: 'iconic-academy', metrics }),
+      );
+      expect(other).not.toHaveBeenCalled();
+      expect(dashboardHomeInfographicSectionMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it('keeps the old page for staff too when the flag is off', async () => {
+    vi.clearAllMocks();
+    buildDashboardHomeInfographicMetricsMock.mockResolvedValueOnce({
+      activeRole: 'parents',
+      isStaffView: true,
+      metricsByRole: { parents: {} },
+    });
+
+    render((await HomePageContent({ orgSlug: 'iconic-academy' })) as React.ReactElement);
+
+    expect(dashboardHomeInfographicSectionMock).toHaveBeenCalledWith(
+      expect.objectContaining({ isStaffView: true }),
+    );
+    expect(staffHomeContentMock).not.toHaveBeenCalled();
   });
 
   it('keeps guardian home metrics when account has multiple personas', async () => {
