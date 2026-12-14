@@ -11,6 +11,9 @@ import {
   mapOrgSubjectRowsToOptions,
 } from '@iconicedu/web/lib/subjects/queries/org-subject-catalog.query';
 import { HomePageInfographicClient } from './home-page-infographic-client';
+import { MemberHomeContent } from './member-home/member-home-content';
+import { StaffHomeContent } from './staff-home/staff-home-content';
+import { enableRefreshedHome } from '@iconicedu/web/flags';
 import { getUserRoles } from '@iconicedu/web/lib/profile/queries/roles.query';
 
 // An org admin is a role grant (owner/admin/staff), not a profile kind — mirror
@@ -47,6 +50,29 @@ export async function HomePageContent({ orgSlug }: { orgSlug: string }) {
     timezone: currentUserProfile?.prefs.timezone ?? null,
     isOrgAdminView,
   });
+
+  const refreshedHome = await enableRefreshedHome.run({
+    identify: { profileId: currentUserProfile?.ids.id },
+  });
+  if (refreshedHome) {
+    return metrics.isStaffView ? (
+      <StaffHomeContent
+        supabase={supabase}
+        orgId={account.org_id}
+        orgSlug={orgSlug}
+        profile={currentUserProfile}
+        metrics={metrics}
+      />
+    ) : (
+      <MemberHomeContent
+        orgId={account.org_id}
+        orgSlug={orgSlug}
+        profile={currentUserProfile}
+        metrics={metrics}
+        isOrgAdmin={isOrgAdminView}
+      />
+    );
+  }
 
   const requestRole = resolveRequestRole(currentUserProfile?.kind);
   const canRequestClasses = requestRole === 'parents' || requestRole === 'students';

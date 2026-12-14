@@ -6,12 +6,12 @@ Every feature flag in the repository, what it gates, and where web, mobile and t
 
 ## How Flags Resolve
 
-| Surface | Definition                                                                      | Resolution                                                                                                                                                                         |
-| ------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Shared  | `packages/shared-types/src/shared/feature-flags.ts` (`platformFeatureFlagKeys`) | The catalogue of keys shared by mobile and the API. Web reuses these keys where a feature spans platforms.                                                                         |
-| Web     | `apps/web/flags.ts` (`flags/next`)                                              | Server-side PostHog evaluation per profile (`apps/web/lib/flags/posthog-flags.ts`). Default off. Only `enable-channel-communications` has a local override, ignored in production. |
-| Mobile  | `apps/mobile/src/lib/feature-flags.ts` + `useMobileFeatureFlag`                 | PostHog client flag **or** the `EXPO_PUBLIC_*` fallback when one exists. Default off.                                                                                              |
-| API     | `apps/api/src/lib/flags/posthog-openfeature.ts` (`evaluateApiBooleanFlag`)      | Server-side PostHog evaluation. Used where the API must refuse a gated operation, not just hide UI.                                                                                |
+| Surface | Definition                                                                      | Resolution                                                                                                                                                                                                      |
+| ------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Shared  | `packages/shared-types/src/shared/feature-flags.ts` (`platformFeatureFlagKeys`) | The catalogue of keys shared by mobile and the API. Web reuses these keys where a feature spans platforms.                                                                                                      |
+| Web     | `apps/web/flags.ts` (`flags/next`)                                              | Server-side PostHog evaluation per profile (`apps/web/lib/flags/posthog-flags.ts`). Default off. Only `enable-channel-communications` and `enable-refreshed-home` have a local override, ignored in production. |
+| Mobile  | `apps/mobile/src/lib/feature-flags.ts` + `useMobileFeatureFlag`                 | PostHog client flag **or** the `EXPO_PUBLIC_*` fallback when one exists. Default off.                                                                                                                           |
+| API     | `apps/api/src/lib/flags/posthog-openfeature.ts` (`evaluateApiBooleanFlag`)      | Server-side PostHog evaluation. Used where the API must refuse a gated operation, not just hide UI.                                                                                                             |
 
 Web route abbreviations used below, all under `apps/web/app/(app)/[orgSlug]/`:
 
@@ -38,16 +38,17 @@ Mobile conversation screens are `apps/mobile/app/(app)/channel/[channelId].tsx`,
 
 ## Web-Only Flags
 
-| Flag key                       | Gated functionality                                                                   | Web usage                                                                    | API enforcement                                                        |
-| ------------------------------ | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `assessments-enabled`          | Assessment platform: item bank, tests, deliveries, adaptive engine, reports           | `[orgSlug]/layout.tsx`                                                       | None                                                                   |
-| `enable-message-type-composer` | "+" create-message-type action in message inputs                                      | Conversation pages (`c/`, `dm/`, `s/`)                                       | None                                                                   |
-| `classroom-meeting-settings`   | Configurable classroom recording, collaboration, admission modes and co-host controls | `lib/admin/save-classroom-meeting-settings.ts`                               | `classroom-meeting-settings.service.ts` and `live-sessions.service.ts` |
-| `classroom-whiteboard`         | The application's collaborative Excalidraw whiteboard in classrooms                   | Not read directly; the web classroom gets it from the API's meeting settings | `whiteboard-access.ts` and `classroom-meeting-settings.service.ts`     |
-| `enable-mobile-google-sign-in` | "Continue with Google" on sign-in                                                     | `(auth)/[orgSlug]/login` and `get-started` pages                             | None                                                                   |
-| `enable-mobile-apple-sign-in`  | "Continue with Apple" on sign-in                                                      | `(auth)/[orgSlug]/login` and `get-started` pages                             | None                                                                   |
+| Flag key                       | Gated functionality                                                                                          | Web usage                                                                    | API enforcement                                                        |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `assessments-enabled`          | Assessment platform: item bank, tests, deliveries, adaptive engine, reports                                  | `[orgSlug]/layout.tsx`                                                       | None                                                                   |
+| `enable-message-type-composer` | "+" create-message-type action in message inputs                                                             | Conversation pages (`c/`, `dm/`, `s/`)                                       | None                                                                   |
+| `classroom-meeting-settings`   | Configurable classroom recording, collaboration, admission modes and co-host controls                        | `lib/admin/save-classroom-meeting-settings.ts`                               | `classroom-meeting-settings.service.ts` and `live-sessions.service.ts` |
+| `classroom-whiteboard`         | The application's collaborative Excalidraw whiteboard in classrooms                                          | Not read directly; the web classroom gets it from the API's meeting settings | `whiteboard-access.ts` and `classroom-meeting-settings.service.ts`     |
+| `enable-mobile-google-sign-in` | "Continue with Google" on sign-in                                                                            | `(auth)/[orgSlug]/login` and `get-started` pages                             | None                                                                   |
+| `enable-mobile-apple-sign-in`  | "Continue with Apple" on sign-in                                                                             | `(auth)/[orgSlug]/login` and `get-started` pages                             | None                                                                   |
+| `enable-refreshed-home`        | Redesigned Home for every profile: next session first for parents, students and tutors; work queue for staff | `home-page-content.tsx`                                                      | None                                                                   |
 
-`enable-channel-communications` can also be forced on for local web development with `ENABLE_CHANNEL_COMMUNICATIONS=true`; the override is ignored on production deployments.
+`enable-channel-communications` can also be forced on for local web development with `ENABLE_CHANNEL_COMMUNICATIONS=true`; the override is ignored on production deployments. `enable-refreshed-home` is always on under `next dev` and follows PostHog on every deployment.
 
 ## Mobile-Only Flags
 

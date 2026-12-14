@@ -171,6 +171,16 @@ Every page under `apps/web/app/(app)/[orgSlug]/admin` uses the components in
   search that opens a conversation or starts one with anyone in the API's contact
   directory, and staff with `classrooms.view` can search every classroom while the list
   itself shows only those they belong to.
+- Home is `[orgSlug]/staff-home` for staff profiles and `[orgSlug]/member-home` for
+  parents, students and tutors, behind `enable-refreshed-home`; with the flag off every
+  profile gets the older shared page. Both use `[orgSlug]/home` for the session list,
+  which can join a session from 24 hours before it starts, whatever the calendar day. A
+  parent sees only their own children's names in a group session. The staff totals and
+  **Needs attention** list come from `GET /orgs/:orgId/staff-home`, which counts only what
+  the caller's permissions cover. To add an item, add its kind in shared-types, its check
+  in `StaffHomeService` with every permission the page it opens needs, and its wording in
+  `staff-home-model.ts`. A check that fails is reported as incomplete, never as nothing
+  waiting.
 - Every admin form is built from the shared kit in
   `components/admin/admin-form.tsx` on top of the ui-web `Field` primitives,
   never from hand-styled `Label`/`<label>`/`<p>` wrappers:

@@ -43,6 +43,7 @@ export * from './vm/billing-settings';
 export * from './vm/tutor-earnings';
 export * from './vm/legacy-payments';
 export * from './vm/billing-staff-area';
+export * from './vm/staff-home';
 export * from './vm/lesson-changes';
 export * from './vm/org-ai-settings';
 export * from './rows';

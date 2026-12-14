@@ -43,6 +43,10 @@ export interface DashboardUpcomingSessionListItem {
   joinHref: string;
   chatHref: string;
   weekBucket: 'today' | 'this-week' | 'next-week';
+  /** When this occurrence starts, after any reschedule. */
+  startAt: string | null;
+  /** Who takes part, for lists that name the tutor and students separately. */
+  people: Array<{ id: string; name: string; role: ClassScheduleParticipantVM['role'] }>;
 }
 
 export interface DashboardUpcomingSessionsSectionPage {
@@ -290,6 +294,13 @@ function buildUpcomingSessionPage(input: {
         : sessionWeekStart === currentWeekStart
           ? 'this-week'
           : 'next-week',
+      startAt: sessionSchedule?.startAt ?? null,
+      people: (sessionSchedule?.participants ?? []).flatMap(
+        ({ ids, displayName, role }) => {
+          const name = displayName?.trim();
+          return name ? [{ id: ids.id, name, role }] : [];
+        },
+      ),
     } satisfies DashboardUpcomingSessionListItem;
   });
 
