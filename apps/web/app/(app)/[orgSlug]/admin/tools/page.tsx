@@ -29,7 +29,7 @@ export default async function AdminToolsPage({
   }
 
   return (
-    <AdminPageShell title="Tools" menu={<AdminAreaMenu area="settings" />}>
+    <AdminPageShell title="Tools" menu={<AdminAreaMenu area="system" />}>
       <AdminPageHeading
         title="Developer Tools"
         description="Run and inspect background jobs for this organization."

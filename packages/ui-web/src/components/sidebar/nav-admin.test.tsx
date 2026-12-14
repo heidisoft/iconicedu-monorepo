@@ -15,9 +15,15 @@ const SECTIONS = [
   },
   {
     title: 'Settings',
-    iconKey: 'system' as const,
+    iconKey: 'settings' as const,
     url: '/i/admin/settings/general',
-    activePaths: ['/i/admin/settings', '/i/admin/tools'],
+    activePaths: ['/i/admin/settings'],
+  },
+  {
+    title: 'System',
+    iconKey: 'system' as const,
+    url: '/i/admin/activity',
+    activePaths: ['/i/admin/activity', '/i/admin/tools', '/i/admin/settings/audit'],
   },
 ];
 
@@ -36,6 +42,7 @@ describe('NavAdmin', () => {
       '/i/admin/users',
       '/i/admin/classrooms',
       '/i/admin/settings/general',
+      '/i/admin/activity',
     ]);
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
@@ -49,6 +56,14 @@ describe('NavAdmin', () => {
       screen.getByRole('link', { name: 'Classrooms', current: 'page' }),
     ).toBeVisible();
     expect(screen.getAllByRole('link', { name: 'Users' })[0]).not.toHaveAttribute(
+      'aria-current',
+    );
+  });
+
+  it('highlights only the closest match when one area sits inside another path', () => {
+    renderNav('/i/admin/settings/audit');
+    expect(screen.getByRole('link', { name: 'System', current: 'page' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Settings' })).not.toHaveAttribute(
       'aria-current',
     );
   });

@@ -4,6 +4,7 @@ import {
   adminPermissionCheck,
   MEMBER_POLICY_PATHS,
   SETTINGS_LANDING_ORDER,
+  SYSTEM_LANDING_ORDER,
   type AdminPermissionCheck,
 } from '@iconicedu/web/lib/admin/admin-permissions';
 
@@ -28,14 +29,18 @@ export function buildAdminMenuSections(
 ): AdminMenuSectionVM[] {
   const admin = `${basePath}/admin`;
   const can = options.can ?? adminPermissionCheck(null);
-  // Settings opens on the first of its pages the caller may use.
-  const settingsPage = SETTINGS_LANDING_ORDER.find(
-    ({ path, permission }) =>
-      can(permission) &&
-      (path !== 'settings/payments' || options.includePaymentSettings) &&
-      (!MEMBER_POLICY_PATHS.has(path) || options.includeMemberPolicies),
-  );
-  const settingsUrl = settingsPage ? `${admin}/${settingsPage.path}` : null;
+  // Settings and System open on the first of their pages the caller may use.
+  const firstUrl = (pages: typeof SETTINGS_LANDING_ORDER) => {
+    const page = pages.find(
+      ({ path, permission }) =>
+        can(permission) &&
+        (path !== 'settings/payments' || options.includePaymentSettings) &&
+        (!MEMBER_POLICY_PATHS.has(path) || options.includeMemberPolicies),
+    );
+    return page ? `${admin}/${page.path}` : null;
+  };
+  const settingsUrl = firstUrl(SETTINGS_LANDING_ORDER);
+  const systemUrl = firstUrl(SYSTEM_LANDING_ORDER);
   const sections: AdminMenuSectionVM[] = [
     ...(can('users.view')
       ? [{ title: 'Users', iconKey: 'users' as const, url: `${admin}/users` }]
@@ -62,9 +67,6 @@ export function buildAdminMenuSections(
     ...(can('channels.view')
       ? [{ title: 'Channels', iconKey: 'channels' as const, url: `${admin}/channels` }]
       : []),
-    ...(can('activity.view')
-      ? [{ title: 'Activity', iconKey: 'activity' as const, url: `${admin}/activity` }]
-      : []),
     ...(options.includeBillingOperations && can('billing.view')
       ? [
           {
@@ -78,9 +80,19 @@ export function buildAdminMenuSections(
       ? [
           {
             title: 'Settings',
-            iconKey: 'system' as const,
+            iconKey: 'settings' as const,
             url: settingsUrl,
-            activePaths: [`${admin}/settings`, `${admin}/tools`],
+            activePaths: [`${admin}/settings`],
+          },
+        ]
+      : []),
+    ...(systemUrl
+      ? [
+          {
+            title: 'System',
+            iconKey: 'system' as const,
+            url: systemUrl,
+            activePaths: SYSTEM_LANDING_ORDER.map(({ path }) => `${admin}/${path}`),
           },
         ]
       : []),

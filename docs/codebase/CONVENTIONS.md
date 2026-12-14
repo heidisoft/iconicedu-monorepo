@@ -102,11 +102,15 @@ Every page under `apps/web/app/(app)/[orgSlug]/admin` uses the components in
   link to the parent list and `badges` for status such as "Editing". Do not hand-roll
   a back button or heading.
 - `AdminAreaMenu`, passed as the shell's `menu`, on every page an area's menu links
-  to. Each area (Settings, Billing, Assessments, Activity, Users,
-  Classrooms, Channels) has one grouped left-hand menu, defined in
+  to. Each area (Users, Classrooms, Channels, Assessments, Billing,
+  Settings, System) has one grouped left-hand menu, defined in
   `components/admin/admin-area-menu.tsx`. The current URL picks the highlighted
   link. A page whose sections share one path (`?section=`) passes `activeId`.
   Payments settings live in the Settings menu, so no page shows two side menus.
+  Settings holds choices about how the organization runs; System holds what runs and
+  records it (job activity, tools, activity controls, the admin audit log). Activity
+  controls and the audit log keep their `/admin/settings/…` addresses, so the sidebar
+  highlights the entry with the longest matching path.
   Detail and "new" pages keep their area's menu, with the parent list highlighted,
   and add a back link, so editing feels like part of the same page. The org layout
   supplies the menu's flags through `AdminMenuProvider`.

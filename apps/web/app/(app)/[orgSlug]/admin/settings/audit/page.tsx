@@ -30,10 +30,10 @@ export default async function AdminAuditLogPage({
   if (!adminContext.ok) notFound();
 
   return (
-    <AdminPageShell title="Audit log" menu={<AdminAreaMenu area="settings" />}>
+    <AdminPageShell title="Audit log" menu={<AdminAreaMenu area="system" />}>
       <AdminPageHeading
         title="Admin audit log"
-        description="Who changed roles, permissions and member rules, and who deleted other people's messages. Billing changes have their own log under Payments."
+        description="Who changed roles, permissions and member rules, and who deleted other people's messages. Billing changes have their own log under Settings → Payments."
       />
       <OrgAuditLog orgId={org.id} />
     </AdminPageShell>

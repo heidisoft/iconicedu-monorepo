@@ -5,7 +5,7 @@ export type AdminMenuIconKey =
   | 'learning_spaces'
   | 'class_schedules'
   | 'channels'
-  | 'activity'
+  | 'settings'
   | 'moderation'
   | 'system'
   | 'assessments'
@@ -20,7 +20,7 @@ export interface AdminMenuSectionVM {
   iconKey: AdminMenuIconKey;
   /** The area's main page. */
   url: string;
-  /** Other path prefixes in the area, so the entry stays highlighted on them. */
+  /** Other path prefixes in the area, so the entry stays highlighted on them. The longest match wins. */
   activePaths?: string[];
 }
 
