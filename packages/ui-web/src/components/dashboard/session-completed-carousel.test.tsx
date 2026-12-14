@@ -34,6 +34,11 @@ describe('SessionCompletedCarousel', () => {
     vi.useRealTimers();
   });
 
+  it('shows the time in the timezone it is given', () => {
+    render(<SessionCompletedCarousel completions={[completion]} timezone="Asia/Tokyo" />);
+    expect(screen.getByText(/Sat 12:00am/)).toBeInTheDocument();
+  });
+
   it('keeps a confirmed slide for rating, then removes it after rating', async () => {
     const fetchMock = vi.fn(async () => ({
       ok: true,
@@ -48,8 +53,8 @@ describe('SessionCompletedCarousel', () => {
 
     expect(confirmButton).toHaveAttribute('data-size', 'lg');
     expect(reportButton).toHaveAttribute('data-size', 'lg');
-    expect(confirmButton).toHaveClass('flex-1');
-    expect(reportButton).toHaveClass('flex-1');
+    expect(confirmButton).toHaveClass('sm:flex-1');
+    expect(reportButton).toHaveClass('sm:flex-1');
 
     fireEvent.click(confirmButton);
     expect(await screen.findByText('Great! How was the session?')).toBeInTheDocument();

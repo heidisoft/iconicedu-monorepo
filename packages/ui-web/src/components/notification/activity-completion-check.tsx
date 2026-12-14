@@ -339,14 +339,17 @@ export function ActivityCompletionCheck({
         <p className={cn('text-sm leading-5 text-muted-foreground', !embedded && 'mt-2')}>
           {metadata.promptBody}
         </p>
-        <div className="mt-3 flex gap-2">
+        <div className={cn('mt-3 flex gap-2', embedded && 'flex-col sm:flex-row')}>
           <Button
             type="button"
             size={embedded ? 'lg' : 'sm'}
             onClick={() => void handleConfirm()}
             disabled={isLoading}
             data-action-button="true"
-            className={cn('flex-1 gap-1.5 overflow-hidden', !embedded && 'max-w-[120px]')}
+            className={cn(
+              'gap-1.5 overflow-hidden',
+              embedded ? 'sm:flex-1' : 'max-w-[120px] flex-1',
+            )}
           >
             <CheckCircle2 className="size-3.5 shrink-0" />
             <span className="min-w-0 flex-1 truncate">
@@ -360,7 +363,10 @@ export function ActivityCompletionCheck({
             onClick={() => setStep('dispute_form')}
             disabled={isLoading}
             data-action-button="true"
-            className={cn('flex-1 gap-1.5 overflow-hidden', !embedded && 'max-w-[120px]')}
+            className={cn(
+              'gap-1.5 overflow-hidden',
+              embedded ? 'sm:flex-1' : 'max-w-[120px] flex-1',
+            )}
           >
             <XCircle className="size-3.5 shrink-0" />
             <span className="min-w-0 flex-1 truncate">Report a Problem</span>
