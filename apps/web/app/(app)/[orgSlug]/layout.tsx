@@ -175,6 +175,7 @@ export default async function Layout({
           includeReports,
           includeAssessments: assessmentsEnabled,
           includeBillingOperations: billingOperationsEnabled,
+          includePaymentSettings: paymentsEnabled,
           includeMemberPolicies: memberPoliciesEnabled,
           can: adminPermissionCheck(adminPermissions),
         })}

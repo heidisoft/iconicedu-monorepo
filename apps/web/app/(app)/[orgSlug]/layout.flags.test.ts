@@ -219,11 +219,12 @@ describe('org layout persona flags', () => {
         includeReports: false,
         includeAssessments: false,
         includeBillingOperations: true,
+        includePaymentSettings: true,
       }),
     );
   });
 
-  it('gives the sidebar the admin menu for Settings under the logo', async () => {
+  it('gives the sidebar the options for the admin menu under the logo', async () => {
     const element = await Layout({
       children: null,
       params: Promise.resolve({ orgSlug: 'iconic-academy' }),

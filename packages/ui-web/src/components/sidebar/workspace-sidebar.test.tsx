@@ -1,6 +1,6 @@
 import React from 'react';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { DirectMessageContact, SidebarLeftDataVM } from '@iconicedu/shared-types';
 
@@ -91,6 +91,45 @@ const contacts: DirectMessageContact[] = [
   { id: 'tutor-1', name: 'Theo Tutor', kind: 'educator' },
 ];
 
+const ADMIN_AREAS: WorkspaceNavigation['adminAreas'] = [
+  {
+    title: 'Users',
+    iconKey: 'users',
+    url: '/i/admin/users',
+  },
+  {
+    title: 'Settings',
+    iconKey: 'settings',
+    url: '/i/admin/settings/general',
+    activePaths: ['/i/admin/settings'],
+  },
+  {
+    title: 'System',
+    iconKey: 'system',
+    url: '/i/admin/activity',
+    activePaths: ['/i/admin/activity', '/i/admin/settings/audit'],
+  },
+];
+
+const WORKSPACES = [
+  { id: 'org-1', name: 'ICONIC Academy', slug: 'i', url: '/i', isCurrent: true },
+  {
+    id: 'org-2',
+    name: 'Second Campus',
+    slug: 'second-campus',
+    url: '/second-campus',
+    isCurrent: false,
+  },
+];
+
+const withWorkspaces = (data = makeData(), organizations = WORKSPACES) => ({
+  ...data,
+  organizations,
+});
+
+const openMenu = () =>
+  userEvent.click(screen.getByRole('button', { name: /workspace menu/i }));
+
 function setup({
   data = makeData(),
   activePath = '/i',
@@ -100,12 +139,7 @@ function setup({
   activePath?: string;
 } = {}) {
   const workspace = {
-    settingsGroups: [
-      {
-        label: 'Organization settings',
-        items: [{ id: 'general', label: 'General', href: '/i/admin/settings/general' }],
-      },
-    ],
+    adminAreas: ADMIN_AREAS,
     canFindClassrooms: true,
     directMessages: {
       loadContacts: vi.fn().mockResolvedValue(contacts),
@@ -126,19 +160,106 @@ const openMessages = () =>
   fireEvent.click(screen.getByRole('button', { name: 'Search or start a message' }));
 
 describe('sidebar settings, channels and search', () => {
-  it('opens Settings from the logo', async () => {
+  afterEach(() => window.localStorage.clear());
+
+  it('links to every admin area from under the logo, without submenus', async () => {
     setup();
-    await userEvent.click(screen.getByRole('button', { name: /settings menu/i }));
-    expect(await screen.findByRole('menuitem', { name: 'General' })).toHaveAttribute(
-      'href',
-      '/i/admin/settings/general',
+    expect(screen.queryByText('Administration')).toBeNull();
+    await openMenu();
+    const rows = await screen.findAllByRole('menuitem');
+    expect(rows.map((row) => [row.textContent, row.getAttribute('href')])).toEqual([
+      ['Users', '/i/admin/users'],
+      ['Settings', '/i/admin/settings/general'],
+      ['System', '/i/admin/activity'],
+    ]);
+    for (const row of rows) expect(row).not.toHaveAttribute('aria-haspopup');
+  });
+
+  it('lists workspaces, then creating one, then the admin areas', async () => {
+    setup({ data: withWorkspaces(), createWorkspace: vi.fn() });
+    await openMenu();
+    const rows = await screen.findAllByRole('menuitem');
+    expect(rows.map((row) => row.textContent)).toEqual([
+      'IAICONIC Academy',
+      'SCSecond Campus',
+      'Create workspace',
+      'Users',
+      'Settings',
+      'System',
+    ]);
+    expect(rows[0]).toHaveAttribute('aria-current', 'true');
+    expect(rows[1]).not.toHaveAttribute('aria-current');
+  });
+
+  it('lets a parent or tutor in two workspaces switch, with nothing to administer', async () => {
+    setup({ data: withWorkspaces(makeData('guardian')), adminAreas: [] });
+    await openMenu();
+    expect(
+      await screen.findByRole('menuitem', { name: /Second Campus/ }),
+    ).toHaveAttribute('href', '/second-campus');
+    expect(screen.queryByText('Administration')).toBeNull();
+    expect(screen.queryByText('Create workspace')).toBeNull();
+  });
+
+  it('creates a workspace, suggesting its address from the name', async () => {
+    const createWorkspace = vi.fn().mockResolvedValue(undefined);
+    setup({ data: withWorkspaces(), createWorkspace });
+    await openMenu();
+    await userEvent.click(
+      await screen.findByRole('menuitem', { name: 'Create workspace' }),
+    );
+    await userEvent.type(await screen.findByLabelText('Name'), "Nora's  North Campus");
+    expect(screen.getByLabelText('Web address')).toHaveValue('nora-s-north-campus');
+    await userEvent.clear(screen.getByLabelText('Web address'));
+    await userEvent.type(screen.getByLabelText('Web address'), 'North Campus');
+    await userEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
+    expect(createWorkspace).toHaveBeenCalledWith({
+      name: "Nora's  North Campus",
+      slug: 'north-campus',
+    });
+  });
+
+  it('refuses a reserved address, and shows the reason the API gives', async () => {
+    const createWorkspace = vi
+      .fn()
+      .mockRejectedValue(new Error('That address is already in use.'));
+    setup({ data: withWorkspaces(), createWorkspace });
+    await openMenu();
+    await userEvent.click(
+      await screen.findByRole('menuitem', { name: 'Create workspace' }),
+    );
+    const submit = await screen.findByRole('button', { name: 'Create workspace' });
+    await userEvent.click(submit);
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a name');
+    await userEvent.type(screen.getByLabelText('Name'), 'Pricing');
+    await userEvent.click(submit);
+    expect(screen.getByRole('alert')).toHaveTextContent('reserved');
+    expect(createWorkspace).not.toHaveBeenCalled();
+    await userEvent.type(screen.getByLabelText('Name'), ' Hub');
+    await userEvent.click(submit);
+    expect(await screen.findByText('That address is already in use.')).toBeVisible();
+    expect(submit).toBeEnabled();
+  });
+
+  it('marks only the closest area when one has pages inside another path', async () => {
+    setup({ activePath: '/i/admin/settings/audit' });
+    await openMenu();
+    expect(await screen.findByRole('menuitem', { name: 'System' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(screen.getByRole('menuitem', { name: 'Settings' })).not.toHaveAttribute(
+      'aria-current',
     );
   });
 
-  it('keeps a plain logo for people without settings', () => {
-    setup({ settingsGroups: [] });
-    expect(screen.queryByRole('button', { name: /settings menu/i })).toBeNull();
-    expect(screen.getByText('ICONIC Academy')).toBeInTheDocument();
+  it('keeps a plain logo with one workspace and nothing to administer', () => {
+    setup({
+      data: withWorkspaces(makeData(), [{ ...WORKSPACES[0], name: 'North Campus' }]),
+      adminAreas: [],
+    });
+    expect(screen.queryByRole('button', { name: /workspace menu/i })).toBeNull();
+    expect(screen.getByText('North Campus')).toBeInTheDocument();
   });
 
   it('lists Live Support once, as a channel with its unread count', () => {
@@ -227,6 +348,38 @@ describe('sidebar settings, channels and search', () => {
     setup({ data });
     fireEvent.click(screen.getByRole('button', { name: 'Search all classrooms' }));
     expect(screen.getByRole('option', { name: /Geometry/ })).toBeInTheDocument();
+  });
+
+  it('remembers other classrooms staff opened, in the sidebar and first in the search', () => {
+    const recentLabel = () => screen.queryByText('Recently opened');
+    const first = setup({ activePath: '/i/s/other' });
+    expect(recentLabel()).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Geometry/ })).toHaveAttribute(
+      'href',
+      '/i/s/other',
+    );
+    cleanup();
+
+    // Still there on another page; their own classroom is listed once, above it.
+    setup({ activePath: '/i/s/mine' });
+    expect(screen.getByRole('link', { name: /Geometry/ })).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /Algebra/ })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Find a classroom' }));
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      expect.stringMatching(/^Algebra/),
+      expect.stringMatching(/^Geometry/),
+    ]);
+    expect(first.open).not.toHaveBeenCalled();
+    cleanup();
+
+    // A classroom that is gone, and other people, show nothing.
+    const data = makeData();
+    data.collections.learningSpaces = data.collections.learningSpaces.slice(0, 1);
+    setup({ data });
+    expect(recentLabel()).toBeNull();
+    cleanup();
+    setup({ data: makeData('educator'), canFindClassrooms: false });
+    expect(recentLabel()).toBeNull();
   });
 
   it('does not offer classroom search to others', () => {
