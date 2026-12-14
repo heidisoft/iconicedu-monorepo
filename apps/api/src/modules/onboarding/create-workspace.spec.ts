@@ -1,5 +1,13 @@
+import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
 import { parseCreateWorkspaceInput } from './create-workspace.dto';
 import { OnboardingService } from './onboarding.service';
+
+jest.mock('@iconicedu/api/lib/flags/posthog-openfeature', () => ({
+  ...jest.requireActual('@iconicedu/api/lib/flags/posthog-openfeature'),
+  evaluateApiBooleanFlag: jest.fn(),
+}));
+const flag = jest.mocked(evaluateApiBooleanFlag);
+beforeEach(() => flag.mockReset().mockResolvedValue(true));
 
 type Result = { data?: unknown; error?: unknown };
 type Call = { table: string; op: string; values?: unknown };
@@ -149,12 +157,27 @@ it('refuses people who do not own a workspace', async () => {
   expect(write('orgs', 'insert')).toBeUndefined();
 });
 
+it('refuses owners while the feature is off, the same in every environment', async () => {
+  flag.mockResolvedValue(false);
+  const { service, write } = setup();
+  await expect(service.bootstrapOrg('token', input)).rejects.toMatchObject({
+    status: 403,
+  });
+  expect(flag).toHaveBeenCalledWith({
+    flagKey: 'enable-workspace-creation',
+    distinctId: 'auth-1',
+    allowLocalOverride: false,
+  });
+  expect(write('orgs', 'insert')).toBeUndefined();
+});
+
 it('refuses someone with no account, except to create the very first workspace', async () => {
   const none = { 'accounts.select': { data: [] } };
   const stranger = setup(none);
   await expect(stranger.service.bootstrapOrg('token', input)).rejects.toMatchObject({
     status: 403,
   });
+  flag.mockResolvedValue(false);
   const first = setup(none);
   first.mocks.getDefaultOrg.mockResolvedValue(null);
   first.mocks.getAccountByAuthUserId.mockResolvedValue(null);

@@ -31,7 +31,11 @@ const menu: AdminMenuOptions = {
   permissions: ['settings.general', 'classrooms.view'],
 };
 
-function setup(kind: string, options: AdminMenuOptions = menu, isOwner = false) {
+function setup(
+  kind: string,
+  options: AdminMenuOptions = menu,
+  canCreateWorkspace = false,
+) {
   const profile = { kind, ids: { id: 'me', orgId: 'org-1' } } as UserProfileVM;
   return renderHook(() =>
     useWorkspaceNavigation({
@@ -39,7 +43,7 @@ function setup(kind: string, options: AdminMenuOptions = menu, isOwner = false) 
       sections,
       supabase: {} as never,
       profile,
-      isOwner,
+      canCreateWorkspace,
     }),
   ).result.current;
 }
@@ -75,7 +79,7 @@ describe('useWorkspaceNavigation', () => {
     expect(setup('child').directMessages).toBeUndefined();
   });
 
-  it('lets owners create a workspace and opens it', async () => {
+  it('creates a workspace and opens it, only when allowed', async () => {
     expect(setup('staff').createWorkspace).toBeUndefined();
     post.mockResolvedValue({ org: { slug: 'north' } });
     const input = {

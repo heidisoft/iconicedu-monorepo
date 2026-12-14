@@ -179,6 +179,7 @@ export function SidebarShell({
   isPersonaAddEnabled,
   adminSections,
   adminMenu,
+  canCreateWorkspace = false,
   subjectOptions,
   teachingEnabled = false,
   currencyEstimatesEnabled = false,
@@ -194,6 +195,8 @@ export function SidebarShell({
   adminSections?: AdminMenuSectionVM[] | null;
   /** The org's path, admin flags and permissions, for the menu under the logo. */
   adminMenu: AdminMenuOptions;
+  /** An owner with workspace creation on. */
+  canCreateWorkspace?: boolean;
   subjectOptions?: string[];
   /** A tutor with booking on: their settings get a Rates tab (TASK-029). */
   teachingEnabled?: boolean;
@@ -2701,11 +2704,7 @@ export function SidebarShell({
     sections: adminSections ?? null,
     supabase,
     profile: sidebarData.user.profile,
-    isOwner: Boolean(
-      sidebarData.user.account?.access?.userRoles?.some(
-        ({ roleKey }) => roleKey === 'owner',
-      ),
-    ),
+    canCreateWorkspace,
   });
 
   return (

@@ -37,6 +37,10 @@ import {
   decideSelfSignup,
   loadOrgMemberPolicies,
 } from '@iconicedu/api/lib/org/member-policies';
+import {
+  apiFeatureFlagKeys,
+  evaluateApiBooleanFlag,
+} from '@iconicedu/api/lib/flags/posthog-openfeature';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { BillingSettingsService } from '@iconicedu/api/modules/billing/billing-settings.service';
@@ -1056,7 +1060,10 @@ export class OnboardingService {
     }
   }
 
-  /** Owners may add workspaces; anyone signed in may create the very first one. */
+  /**
+   * Owners may add workspaces while the feature flag is on. Anyone signed in may create
+   * the very first one, whatever the flag says, so a new installation can start.
+   */
   private async assertMayCreateOrg(supabase: SupabaseClient, authUserId: string) {
     const { data: accounts, error: accountsError } = await supabase
       .from('accounts')
@@ -1079,7 +1086,16 @@ export class OnboardingService {
         .is('deleted_at', null)
         .limit(1);
       if (error) throw new InternalServerErrorException(error.message);
-      if (ownerRoles?.length) return;
+      if (ownerRoles?.length) {
+        // Strict, so a local or preview API agrees with the web app's menu.
+        const enabled = await evaluateApiBooleanFlag({
+          flagKey: apiFeatureFlagKeys.enableWorkspaceCreation,
+          distinctId: authUserId,
+          allowLocalOverride: false,
+        });
+        if (enabled) return;
+        throw new ForbiddenException('Creating workspaces is not available yet.');
+      }
     } else if (!(await this.getDefaultOrg(supabase))) {
       return;
     }

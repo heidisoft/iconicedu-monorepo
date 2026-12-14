@@ -372,6 +372,23 @@ export const enableSessionCompletionReports = flag<
   },
 });
 
+/** Per login, not per profile: a person has a profile in each of their workspaces. */
+export const enableWorkspaceCreation = flag<boolean, { authUserId?: string | null }>({
+  key: platformFeatureFlagKeys.enableWorkspaceCreation,
+  description: 'Lets workspace owners create another workspace from the logo menu.',
+  options: [
+    { label: 'Off', value: false },
+    { label: 'On', value: true },
+  ],
+  defaultValue: false,
+  async decide({ entities }) {
+    return evaluateWebBooleanFlag({
+      flagKey: platformFeatureFlagKeys.enableWorkspaceCreation,
+      profileId: entities?.authUserId,
+    });
+  },
+});
+
 export const webFlags = {
   enableClassroomWhiteboard,
   enableClassroomMeetingSettings,
@@ -392,6 +409,7 @@ export const webFlags = {
   enableMessageSendReliability,
   enableSessionCompletionReports,
   enableThreadReplyFocus,
+  enableWorkspaceCreation,
 } as const;
 
 export type WebFlagKey = keyof typeof webFlags;
