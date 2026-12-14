@@ -4,8 +4,9 @@ import { useAdminListState } from '@iconicedu/web/components/admin/use-admin-lis
 import { AdminListPagination } from '@iconicedu/web/components/admin/admin-list-pagination';
 
 import * as React from 'react';
+import Link from 'next/link';
 
-import { Check, ChevronsUpDown } from 'lucide-react';
+import { Check, ChevronsUpDown, Plus } from 'lucide-react';
 import { useAdminListPage } from '@iconicedu/web/components/admin/use-admin-list-page';
 import {
   ADMIN_LIST_REFRESHING_CLASS,
@@ -17,30 +18,6 @@ import { AdminFilterBar } from '@iconicedu/web/components/admin/admin-filter-bar
 import { AdminPageHeading } from '@iconicedu/web/components/admin/admin-page-layout';
 import {
   Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-  FieldDescription,
-  FieldLegend,
-  FieldSet,
-  FieldSeparator,
-  Input,
-  Checkbox,
-  Textarea,
-  Plus,
-  ParticipantSelector,
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectTrigger,
-  SelectValue,
-  ChannelUiDefaultsSettingsSection,
   Command,
   CommandEmpty,
   CommandGroup,
@@ -51,13 +28,6 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@iconicedu/ui-web';
-import {
-  AdminField,
-  AdminFieldGroup,
-  AdminFormStatus,
-  AdminSubmitButton,
-  AdminToggleField,
-} from '@iconicedu/web/components/admin/admin-form';
 
 import {
   ADMIN_CHANNEL_LIST_PAGE_SIZE,
@@ -67,23 +37,10 @@ import {
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 import type { ListPage } from '@iconicedu/web/components/admin/use-admin-list-page';
-import type {
-  ChannelCapabilityVM,
-  ChannelKind,
-  ChannelLiveSessionConfigVM,
-  ChannelTopicIconKey,
-  ChannelPurpose,
-  ChannelStatus,
-  ChannelVisibility,
-  ChannelCreatePayload,
-  ChannelPostingPolicyVM,
-  ChannelUiDefaultsVM,
-  UserProfileVM,
-} from '@iconicedu/shared-types';
-import { CHANNEL_TOPIC_ICON_GROUPS } from '@iconicedu/shared-types';
-import { CHANNEL_TOPIC_ICON_MAP } from '@iconicedu/ui-web/lib/icons';
+import type { UserProfileVM } from '@iconicedu/shared-types';
 import {
   CHANNEL_VIEWS,
+  channelEditHref,
   type ChannelViewId,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/channels/channel-views';
 import {
@@ -91,9 +48,6 @@ import {
   type ChannelActionPermissions,
 } from '@iconicedu/web/lib/admin/admin-permissions';
 import { ChannelsTable } from '@iconicedu/web/app/(app)/[orgSlug]/admin/channels/channels-table';
-import { LiveSessionSettingsSection } from '@iconicedu/web/components/admin/live-session-settings-section';
-import { withInfoPanelDisabled } from '@iconicedu/web/lib/channels/ui-defaults';
-import { DEFAULT_ADMIN_LIVE_SESSION_CONFIG } from '@iconicedu/web/lib/admin/live-session-config';
 
 /** One page of the admin channel list, from `apps/api`. */
 async function loadChannelPage(
@@ -107,7 +61,6 @@ async function loadChannelPage(
   );
   return { rows: page.rows, total: page.total, pageCount: page.pageCount };
 }
-const NO_CHANNEL_ICON_VALUE = '__none__';
 
 type ChannelsDashboardProps = {
   orgSlug: string;
@@ -118,30 +71,6 @@ type ChannelsDashboardProps = {
   /** The channel actions the caller may take; buttons for the rest are hidden. */
   actions?: ChannelActionPermissions;
 };
-
-type CreateChannelFormState = {
-  topic: string;
-  iconKey: ChannelTopicIconKey | typeof NO_CHANNEL_ICON_VALUE;
-  description: string;
-  kind: string;
-  purpose: string;
-  visibility: string;
-  uiDefaults: ChannelUiDefaultsVM;
-  status: ChannelStatus;
-  liveSession: ChannelLiveSessionConfigVM;
-  postingPolicyKind: ChannelPostingPolicyVM['kind'];
-  allowThreads: boolean;
-  allowReactions: boolean;
-  participants: UserProfileVM[];
-  capabilities: ChannelCapabilityVM[];
-};
-
-function createDefaultChannelUiDefaults(): ChannelUiDefaultsVM {
-  return withInfoPanelDisabled({
-    themeKey: 'teal',
-    defaultRightPanelKey: 'channel_info',
-  });
-}
 
 export function ChannelsDashboard({
   orgSlug,
@@ -188,32 +117,7 @@ export function ChannelsDashboard({
   const setParticipantFilter = (value: string) => setFilter('participantFilter', value);
   const [participantFilterOpen, setParticipantFilterOpen] = React.useState(false);
 
-  // "Create channel" starts with the view's type and purpose.
-  const defaultPurpose =
-    preset.purpose === 'all' || preset.purpose === 'learning-space'
-      ? 'general'
-      : preset.purpose;
-  const [dialogOpen, setDialogOpen] = React.useState(false);
-  const [isCreating, setIsCreating] = React.useState(false);
-  const [createError, setCreateError] = React.useState<string | null>(null);
   const [participantOptions, setParticipantOptions] = React.useState<UserProfileVM[]>([]);
-  const [isSubmitted, setIsSubmitted] = React.useState(false);
-  const [formState, setFormState] = React.useState<CreateChannelFormState>({
-    topic: '',
-    iconKey: NO_CHANNEL_ICON_VALUE,
-    description: '',
-    kind: preset.kind === 'all' ? 'channel' : preset.kind,
-    purpose: defaultPurpose,
-    visibility: 'private',
-    uiDefaults: createDefaultChannelUiDefaults(),
-    status: 'active',
-    liveSession: { ...DEFAULT_ADMIN_LIVE_SESSION_CONFIG },
-    postingPolicyKind: 'members-only',
-    allowThreads: true,
-    allowReactions: true,
-    participants: [],
-    capabilities: [],
-  });
 
   const query = new URLSearchParams({
     page: String(pageIndex),
@@ -238,8 +142,8 @@ export function ChannelsDashboard({
     loadPage: loadChannelPage,
   });
 
-  // Everyone in the org, for the participant filter and the create dialog:
-  // loaded the first time either opens rather than on every visit.
+  // Everyone in the org, for the participant filter: loaded the first time the
+  // filter opens rather than on every visit.
   const participantsRequested = React.useRef(false);
   const loadParticipants = React.useCallback(async () => {
     if (participantsRequested.current) return;
@@ -287,91 +191,6 @@ export function ChannelsDashboard({
           (participant) => participant.id === participantFilter,
         )?.name ?? 'All');
 
-  const updateFormState = (patch: Partial<CreateChannelFormState>) => {
-    setFormState((prev) => ({ ...prev, ...patch }));
-  };
-
-  const resetCreateForm = () => {
-    setFormState({
-      topic: '',
-      iconKey: NO_CHANNEL_ICON_VALUE,
-      description: '',
-      kind: preset.kind === 'all' ? 'channel' : preset.kind,
-      purpose: defaultPurpose,
-      visibility: 'private',
-      uiDefaults: createDefaultChannelUiDefaults(),
-      status: 'active',
-      liveSession: { ...DEFAULT_ADMIN_LIVE_SESSION_CONFIG },
-      postingPolicyKind: 'members-only',
-      allowThreads: true,
-      allowReactions: true,
-      participants: [],
-      capabilities: [],
-    });
-    setCreateError(null);
-    setIsSubmitted(false);
-  };
-
-  const handleSubmit = async () => {
-    setIsSubmitted(true);
-    if (!formState.topic.trim()) {
-      setCreateError('Channel name is required.');
-      return;
-    }
-    setIsCreating(true);
-    setCreateError(null);
-    try {
-      const createPayload: ChannelCreatePayload = {
-        basics: {
-          kind: formState.kind as ChannelKind,
-          topic: formState.topic.trim(),
-          iconKey: formState.iconKey === NO_CHANNEL_ICON_VALUE ? null : formState.iconKey,
-          description: formState.description.trim() || null,
-          visibility: formState.visibility as ChannelVisibility,
-          purpose: formState.purpose as ChannelPurpose,
-        },
-        ui: {
-          ...formState.uiDefaults,
-          themeKey: formState.uiDefaults.themeKey ?? null,
-        },
-        liveSession: formState.liveSession.enabled ? formState.liveSession : null,
-        postingPolicy: {
-          kind: formState.postingPolicyKind,
-          allowThreads: formState.allowThreads,
-          allowReactions: formState.allowReactions,
-        },
-        lifecycle: { status: formState.status },
-        participants: formState.participants.map((participant) => ({
-          profileId: participant.ids.id,
-          roleInChannel: null,
-        })),
-        capabilities: formState.capabilities,
-      };
-      const response = await fetch('/api/admin/channels/create', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(createPayload),
-      });
-      const responsePayload = (await response.json()) as {
-        success?: boolean;
-        message?: string;
-      };
-      if (!response.ok || !responsePayload.success) {
-        setCreateError(responsePayload.message ?? 'Unable to create channel.');
-        return;
-      }
-      setDialogOpen(false);
-      resetCreateForm();
-      void reload();
-    } catch (error) {
-      setCreateError(
-        error instanceof Error ? error.message : 'Unable to create channel.',
-      );
-    } finally {
-      setIsCreating(false);
-    }
-  };
-
   return (
     <div className="flex flex-col gap-4">
       <AdminPageHeading
@@ -379,342 +198,12 @@ export function ChannelsDashboard({
         description={preset.description}
         actions={
           actions.create ? (
-            <Dialog
-              open={dialogOpen}
-              onOpenChange={(open) => {
-                setDialogOpen(open);
-                if (open) void loadParticipants();
-                if (!open) resetCreateForm();
-              }}
-            >
-              <DialogTrigger asChild>
-                <Button
-                  size="sm"
-                  className="flex items-center gap-2"
-                  onClick={() => {
-                    resetCreateForm();
-                    setDialogOpen(true);
-                  }}
-                >
-                  <Plus className="size-4" />
-                  Add new
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="sm:max-w-xl">
-                <DialogHeader>
-                  <DialogTitle>Create channel</DialogTitle>
-                  <DialogDescription>
-                    Create a new channel that will appear in the admin list.
-                  </DialogDescription>
-                </DialogHeader>
-                <form
-                  id="quick-channel-form"
-                  noValidate
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void handleSubmit();
-                  }}
-                  className="no-scrollbar -mx-4 max-h-[65vh] overflow-y-auto px-4"
-                >
-                  <div className="grid gap-4 py-2">
-                    <FieldSet data-invalid={isSubmitted && !formState.topic.trim()}>
-                      <FieldLegend>Basics</FieldLegend>
-                      <AdminFieldGroup>
-                        <AdminField id="channel-topic" label="Name" required>
-                          <Input
-                            id="channel-topic"
-                            value={formState.topic}
-                            onChange={(event) =>
-                              updateFormState({ topic: event.target.value })
-                            }
-                            placeholder="e.g., General updates"
-                            required
-                            aria-required="true"
-                          />
-                        </AdminField>
-                        <AdminField id="channel-kind" label="Kind">
-                          <Select
-                            value={formState.kind}
-                            onValueChange={(value) => updateFormState({ kind: value })}
-                            disabled={false}
-                          >
-                            <SelectTrigger id="channel-kind">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="channel">Channel</SelectItem>
-                              <SelectItem value="group_dm">Group DM</SelectItem>
-                              <SelectItem value="dm">DM</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </AdminField>
-                        <AdminField id="channel-purpose" label="Purpose">
-                          <Select
-                            value={formState.purpose}
-                            onValueChange={(value) => updateFormState({ purpose: value })}
-                            disabled={false}
-                          >
-                            <SelectTrigger id="channel-purpose">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="general">General</SelectItem>
-                              <SelectItem value="learning-space">Class</SelectItem>
-                              <SelectItem value="chass-requests">
-                                Class requests
-                              </SelectItem>
-                              <SelectItem value="support">Support</SelectItem>
-                              <SelectItem value="announcements">Announcements</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </AdminField>
-                        <AdminField id="channel-visibility" label="Visibility">
-                          <Select
-                            value={formState.visibility}
-                            onValueChange={(value) =>
-                              updateFormState({ visibility: value })
-                            }
-                          >
-                            <SelectTrigger id="channel-visibility">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="private">Private</SelectItem>
-                              <SelectItem value="public">Public</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </AdminField>
-                        <AdminField
-                          id="channel-icon"
-                          label="Icon"
-                          description="Optional. Useful for support, public, private, parent, or other group channels."
-                        >
-                          <Select
-                            value={formState.iconKey}
-                            onValueChange={(value) =>
-                              updateFormState({
-                                iconKey: value as
-                                  | ChannelTopicIconKey
-                                  | typeof NO_CHANNEL_ICON_VALUE,
-                              })
-                            }
-                          >
-                            <SelectTrigger id="channel-icon">
-                              <SelectValue placeholder="No icon" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value={NO_CHANNEL_ICON_VALUE}>
-                                No icon
-                              </SelectItem>
-                              {CHANNEL_TOPIC_ICON_GROUPS.map((group) => (
-                                <SelectGroup key={group.label}>
-                                  <SelectLabel>{group.label}</SelectLabel>
-                                  {group.options.map((option) => {
-                                    const Icon = CHANNEL_TOPIC_ICON_MAP[option.value];
-                                    return (
-                                      <SelectItem key={option.value} value={option.value}>
-                                        <div className="flex items-center gap-2">
-                                          <Icon className="size-4" aria-hidden />
-                                          <span>{option.label}</span>
-                                        </div>
-                                      </SelectItem>
-                                    );
-                                  })}
-                                </SelectGroup>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </AdminField>
-                        <AdminField id="channel-description" label="Description">
-                          <Textarea
-                            id="channel-description"
-                            value={formState.description}
-                            onChange={(event) =>
-                              updateFormState({ description: event.target.value })
-                            }
-                            placeholder="Optional description"
-                            rows={3}
-                          />
-                        </AdminField>
-                      </AdminFieldGroup>
-                    </FieldSet>
-                    <FieldSeparator />
-                    <FieldSet>
-                      <FieldLegend>Posting policy</FieldLegend>
-                      <FieldDescription>
-                        Control who can post and whether threads or reactions are enabled.
-                      </FieldDescription>
-                      <AdminFieldGroup>
-                        <AdminField id="channel-posting-policy" label="Policy">
-                          <Select
-                            value={formState.postingPolicyKind}
-                            onValueChange={(value) =>
-                              updateFormState({
-                                postingPolicyKind:
-                                  value as ChannelPostingPolicyVM['kind'],
-                              })
-                            }
-                          >
-                            <SelectTrigger id="channel-posting-policy">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="everyone">Everyone</SelectItem>
-                              <SelectItem value="members-only">Members only</SelectItem>
-                              <SelectItem value="staff-only">Staff only</SelectItem>
-                              <SelectItem value="read-only">Read only</SelectItem>
-                              <SelectItem value="owners_only">Owners only</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </AdminField>
-                        <div className="flex flex-wrap gap-4 pt-2">
-                          <AdminToggleField
-                            id="quick-channel-allow-threads"
-                            label="Allow threads"
-                          >
-                            <Checkbox
-                              id="quick-channel-allow-threads"
-                              checked={formState.allowThreads}
-                              onCheckedChange={(checked) =>
-                                updateFormState({ allowThreads: checked === true })
-                              }
-                            />
-                          </AdminToggleField>
-                          <AdminToggleField
-                            id="quick-channel-allow-reactions"
-                            label="Allow reactions"
-                          >
-                            <Checkbox
-                              id="quick-channel-allow-reactions"
-                              checked={formState.allowReactions}
-                              onCheckedChange={(checked) =>
-                                updateFormState({ allowReactions: checked === true })
-                              }
-                            />
-                          </AdminToggleField>
-                        </div>
-                      </AdminFieldGroup>
-                    </FieldSet>
-                    <FieldSeparator />
-                    <LiveSessionSettingsSection
-                      description="Configure how members can start and join live sessions from the channel header."
-                      providerSelectId="channel-live-session-provider"
-                      modeSelectId="channel-live-session-mode"
-                      joinUrlInputId="channel-live-session-join-url"
-                      value={formState.liveSession}
-                      onChange={(nextLiveSession) =>
-                        updateFormState({ liveSession: nextLiveSession })
-                      }
-                    />
-                    <FieldSet>
-                      <FieldLegend>Participants</FieldLegend>
-                      <FieldDescription>
-                        Select the participants who should be members of this channel.
-                      </FieldDescription>
-                      <AdminFieldGroup>
-                        <ParticipantSelector
-                          users={participantOptions}
-                          selectedUsers={formState.participants}
-                          onUserAdd={(user) =>
-                            updateFormState({
-                              participants: formState.participants.some(
-                                (item) => item.ids.id === user.ids.id,
-                              )
-                                ? formState.participants
-                                : [...formState.participants, user],
-                            })
-                          }
-                          onUserRemove={(user) =>
-                            updateFormState({
-                              participants: formState.participants.filter(
-                                (item) => item.ids.id !== user.ids.id,
-                              ),
-                            })
-                          }
-                          placeholder="Add participant"
-                        />
-                      </AdminFieldGroup>
-                    </FieldSet>
-                    <FieldSeparator />
-                    <FieldSet>
-                      <FieldLegend>Capabilities</FieldLegend>
-                      <FieldDescription>
-                        Enable optional features for this channel.
-                      </FieldDescription>
-                      <AdminFieldGroup>
-                        <div className="flex flex-col gap-2">
-                          {(
-                            [
-                              'has_schedule',
-                              'has_homework',
-                              'has_summaries',
-                            ] as ChannelCapabilityVM[]
-                          ).map((capability) => (
-                            <AdminToggleField
-                              key={capability}
-                              id={`quick-channel-capability-${capability}`}
-                              label={capability.replace('has_', '').replace('_', ' ')}
-                            >
-                              <Checkbox
-                                id={`quick-channel-capability-${capability}`}
-                                checked={formState.capabilities.includes(capability)}
-                                onCheckedChange={(checked) =>
-                                  updateFormState({
-                                    capabilities:
-                                      checked === true
-                                        ? formState.capabilities.includes(capability)
-                                          ? formState.capabilities
-                                          : [...formState.capabilities, capability]
-                                        : formState.capabilities.filter(
-                                            (item) => item !== capability,
-                                          ),
-                                  })
-                                }
-                              />
-                            </AdminToggleField>
-                          ))}
-                        </div>
-                      </AdminFieldGroup>
-                    </FieldSet>
-                    <FieldSeparator />
-                    <ChannelUiDefaultsSettingsSection
-                      themeSelectId="channel-theme-key"
-                      uiDefaults={formState.uiDefaults}
-                      onUiDefaultsChange={(updates) =>
-                        updateFormState({
-                          uiDefaults: {
-                            ...formState.uiDefaults,
-                            ...updates,
-                            infoPanel: {
-                              ...(formState.uiDefaults.infoPanel ?? {}),
-                              ...(updates.infoPanel ?? {}),
-                            },
-                          },
-                        })
-                      }
-                    />
-                    <AdminFormStatus error={createError} />
-                  </div>
-                </form>
-                <DialogFooter>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setDialogOpen(false)}
-                    disabled={isCreating}
-                  >
-                    Cancel
-                  </Button>
-                  <AdminSubmitButton
-                    form="quick-channel-form"
-                    pending={isCreating}
-                    pendingLabel="Creating…"
-                  >
-                    Create channel
-                  </AdminSubmitButton>
-                </DialogFooter>
-              </DialogContent>
-            </Dialog>
+            <Button asChild size="sm" className="flex items-center gap-2">
+              <Link href={channelEditHref(orgSlug, 'new', view)}>
+                <Plus className="size-4" />
+                Add new
+              </Link>
+            </Button>
           ) : undefined
         }
       />

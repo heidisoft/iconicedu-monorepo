@@ -13,6 +13,8 @@ import type {
   AdminChannelKindFilter,
   AdminChannelPurposeFilter,
   AdminChannelStatusFilter,
+  ChannelKind,
+  ChannelPurpose,
 } from '@iconicedu/shared-types';
 
 import {
@@ -148,6 +150,21 @@ export function channelEditorListView(
 export function channelListHref(orgSlug: string, view: ChannelViewId): string {
   const base = `/${orgSlug}/admin/channels`;
   return view === 'all' ? base : `${base}/${view}`;
+}
+
+/**
+ * What a channel created from a list starts as: that list's type and purpose.
+ * Classroom channels are made with their classroom, so that list starts a general one.
+ */
+export function channelCreateDefaults(view: ChannelViewId): {
+  kind: ChannelKind;
+  purpose: ChannelPurpose;
+} {
+  const { kind, purpose }: ChannelViewConfig = CHANNEL_VIEWS[view];
+  return {
+    kind: kind === 'all' ? 'channel' : kind,
+    purpose: purpose === 'all' || purpose === 'learning-space' ? 'general' : purpose,
+  };
 }
 
 export function channelEditHref(
