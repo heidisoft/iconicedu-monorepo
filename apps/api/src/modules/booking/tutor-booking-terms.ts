@@ -8,8 +8,6 @@ type TermsReader = Pick<PrismaClient, 'tutorBookingTerm'>;
 
 export type ResolvedTutorBookingTerms = {
   paymentOption: TutoringPaymentOption;
-  trialEnabled: boolean;
-  trialPriceMinor: number | null;
   introductoryOffer: TutoringIntroductoryOffer;
   effectiveFrom: Date;
   inherited: boolean;
@@ -18,9 +16,6 @@ export type ResolvedTutorBookingTerms = {
 function inheritedTerms(offering: TutoringClassOffering): ResolvedTutorBookingTerms {
   return {
     paymentOption: offering.defaultPaymentOption as TutoringPaymentOption,
-    trialEnabled: offering.trialEnabled,
-    trialPriceMinor:
-      offering.trialPriceMinor === null ? null : Number(offering.trialPriceMinor),
     introductoryOffer: offering.introductoryOffer as TutoringIntroductoryOffer,
     effectiveFrom: offering.effectiveFrom,
     inherited: true,
@@ -50,8 +45,6 @@ export async function readTutorBookingTerms(
   if (!term) return inheritedTerms(input.offering);
   return {
     paymentOption: term.paymentOption as TutoringPaymentOption,
-    trialEnabled: term.trialEnabled,
-    trialPriceMinor: term.trialPriceMinor === null ? null : Number(term.trialPriceMinor),
     introductoryOffer: term.introductoryOffer as TutoringIntroductoryOffer,
     effectiveFrom: term.effectiveFrom,
     inherited: false,
@@ -83,8 +76,6 @@ export async function readTutorBookingTermsForTutors(
     if (latest.has(row.tutorProfileId)) continue;
     latest.set(row.tutorProfileId, {
       paymentOption: row.paymentOption as TutoringPaymentOption,
-      trialEnabled: row.trialEnabled,
-      trialPriceMinor: row.trialPriceMinor === null ? null : Number(row.trialPriceMinor),
       introductoryOffer: row.introductoryOffer as TutoringIntroductoryOffer,
       effectiveFrom: row.effectiveFrom,
       inherited: false,

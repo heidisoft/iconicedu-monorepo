@@ -310,24 +310,6 @@ export const ACTIVATION_ISSUE_LABELS = {
   no_rate: 'No rate in effect',
 } as const;
 
-export const DIFFERENCE_KIND_LABELS = {
-  missing_in_ledger: 'At Stripe, not in billing',
-  missing_at_provider: 'In billing, not at Stripe',
-  amount_mismatch: 'Amounts differ',
-} as const;
-
-export const CHECKOUT_EXCEPTION_LABELS = {
-  settlement_failed: 'Settlement failed',
-  paid_after_hold_ended: 'Paid after the hold ended (kept as credit)',
-  lessons_not_reserved: 'Some lessons not reserved',
-} as const;
-
-export const PAYMENT_EXCEPTION_LABELS = {
-  settlement_failed: 'Settlement failed',
-  unapplied_remainder: 'Money left unapplied',
-  lessons_not_reserved: 'Some lessons not reserved',
-} as const;
-
 /** A fresh idempotency key for one staff action. */
 export function operationKey(prefix: string) {
   return `${prefix}:${crypto.randomUUID()}`;

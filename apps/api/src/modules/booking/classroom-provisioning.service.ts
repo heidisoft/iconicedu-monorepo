@@ -71,7 +71,6 @@ interface ProvisioningContext {
   orgId: string;
   enrollmentId: string;
   holdId: string;
-  kind: 'recurring' | 'trial';
   title: string;
   subject: string;
   tutor: ParticipantRowInput;
@@ -88,11 +87,10 @@ interface ProvisioningContext {
   recurrenceTimezone?: string | null;
 }
 
-/** The weekly schedule a recurring booking becomes, or the single lesson of a trial. */
+/** The weekly schedule a booking becomes. */
 export function classroomScheduleOf(
   context: Pick<
     ProvisioningContext,
-    | 'kind'
     | 'firstLesson'
     | 'skippedForClosure'
     | 'weekday'
@@ -107,16 +105,12 @@ export function classroomScheduleOf(
   const recurrenceTimezone = context.recurrenceTimezone ?? context.tutorTimezone;
   const recurrenceLocalTime = context.recurrenceLocalTime ?? context.tutorLocalTime;
   const recurrenceWeekday = context.recurrenceWeekday ?? context.weekday;
-  const base = {
+  const [hour, minute] = recurrenceLocalTime.split(':').map(Number) as [number, number];
+  return {
     id: existingScheduleId,
     startAt: context.firstLesson.startAt,
     endAt: context.firstLesson.endAt,
     timezone: recurrenceTimezone,
-  };
-  if (context.kind === 'trial') return { ...base, recurrence: null };
-  const [hour, minute] = recurrenceLocalTime.split(':').map(Number) as [number, number];
-  return {
-    ...base,
     recurrence: {
       frequency: 'weekly',
       interval: 1,
@@ -492,7 +486,6 @@ export class ClassroomProvisioningService {
           org_id: orgId,
           payload: {
             text: classroomWelcomeText({
-              kind: context.kind,
               subject: context.subject,
               tutorName: context.tutor.displayName,
               learnerName: context.learner.displayName,
@@ -543,7 +536,6 @@ export class ClassroomProvisioningService {
       startAt: context.firstLesson.startAt,
       endAt: context.firstLesson.endAt,
       timezone: context.tutorTimezone,
-      recurring: context.kind === 'recurring',
       actorProfileId,
       members,
     };
@@ -620,7 +612,6 @@ export class ClassroomProvisioningService {
       orgId: enrollment.orgId,
       enrollmentId: enrollment.id,
       holdId: enrollment.holdId,
-      kind: enrollment.kind === 'trial' ? 'trial' : 'recurring',
       title: `${subject} with ${tutor.displayName ?? 'your tutor'}`,
       subject,
       tutor,
@@ -629,7 +620,7 @@ export class ClassroomProvisioningService {
       liveSession,
       firstLesson,
       skippedForClosure: quote.skippedForClosure ?? [],
-      weekday: hold.weekday ?? 'MO',
+      weekday: hold.weekday,
       tutorLocalTime: hold.tutorLocalTime ?? '00:00',
       tutorTimezone: hold.tutorTimezone ?? 'UTC',
       recurrenceWeekday: hold.recurrenceWeekday,

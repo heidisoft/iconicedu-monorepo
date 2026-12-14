@@ -9,7 +9,6 @@ import {
   ORG_PERMISSION_KEYS,
   ORG_PERMISSION_SECTIONS,
   builtinRolePermissions,
-  canOpenPermissionArea,
   normalizeCustomRolePermissions,
   requiredViewPermission,
   resolveOrgPermissions,
@@ -191,16 +190,6 @@ describe('resolveOrgPermissions', () => {
     expect(
       resolveOrgPermissions({ roles: ['admin'] }).filter(isBillingPermissionKey),
     ).toEqual([]);
-  });
-});
-
-describe('canOpenPermissionArea', () => {
-  it('opens classrooms with view and single-key areas with their key', () => {
-    expect(canOpenPermissionArea(['classrooms.view'], 'classrooms')).toBe(true);
-    expect(canOpenPermissionArea(['classrooms.schedule'], 'classrooms')).toBe(false);
-    expect(canOpenPermissionArea(['users.invite'], 'users')).toBe(false);
-    expect(canOpenPermissionArea(['activity.view'], 'activity')).toBe(true);
-    expect(canOpenPermissionArea(['settings.subjects'], 'settings')).toBe(true);
   });
 });
 

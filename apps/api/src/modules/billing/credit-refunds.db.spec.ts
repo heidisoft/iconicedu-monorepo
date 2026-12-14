@@ -278,10 +278,10 @@ async function fundByCheckout(
   });
   const attemptId = randomUUID();
   const holdId = randomUUID();
-  await tx.$executeRaw`insert into public.booking_holds (id, org_id, operation_key, kind, billing_family_id, learner_profile_id, tutor_profile_id,
+  await tx.$executeRaw`insert into public.booking_holds (id, org_id, operation_key, billing_family_id, learner_profile_id, tutor_profile_id,
       subject_id, offering_id, payment_option, first_purchase, weekday, tutor_local_time, tutor_timezone, currency, quote_version, quote,
       status, expires_at, resolved_at, created_by_kind, created_by_account_id)
-    values (${holdId}::uuid, ${ids.org}::uuid, ${'hold-' + holdId}, 'recurring', ${ids.family}::uuid, ${ids.learner}::uuid, ${ids.tutor}::uuid,
+    values (${holdId}::uuid, ${ids.org}::uuid, ${'hold-' + holdId}, ${ids.family}::uuid, ${ids.learner}::uuid, ${ids.tutor}::uuid,
       ${ids.subject}::uuid, ${ids.offering}::uuid, 'lesson_credit', 'first_lesson', 'TU', '17:00', 'UTC', 'USD', ${'a'.repeat(64)}, '{}',
       'expired', now() + interval '1 hour', now(), 'staff', ${ids.staff}::uuid)`;
   await tx.$executeRaw`insert into public.booking_checkout_attempts

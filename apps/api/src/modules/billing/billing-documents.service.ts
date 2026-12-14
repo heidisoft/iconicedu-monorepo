@@ -627,7 +627,7 @@ export class BillingDocumentsService {
                  (charge.family_price_minor + charge.tax_minor)::int as "amountMinor"
             from current_charge charge
            where charge.outcome = 'billable' and charge.payment_option = 'pay_after'
-             -- A free trial lesson is charged at zero and never billed.
+             -- A free introductory lesson is charged at zero and never billed.
              and charge.family_price_minor + charge.tax_minor > 0
              and charge.billing_date < ${monthEnd}::date
              and not exists (

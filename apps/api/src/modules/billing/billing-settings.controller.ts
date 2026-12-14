@@ -119,8 +119,6 @@ class PublishClassOfferingDto
   @IsOptional() @IsInt() @Min(1) @Max(52) firstPurchaseLessonCount?: number;
   @IsIn(['daily', 'zoom']) meetingProvider!: 'daily' | 'zoom';
   @IsOptional() @IsIn(['video', 'audio']) meetingMode?: 'video' | 'audio';
-  @IsOptional() @IsBoolean() trialEnabled?: boolean;
-  @IsOptional() @IsInt() @Min(0) @Max(10_000_000) trialPriceMinor?: number;
   @IsOptional()
   @IsIn(['none', 'first_recurring_lesson_free', 'first_week_free'])
   introductoryOffer?: 'none' | 'first_recurring_lesson_free' | 'first_week_free';

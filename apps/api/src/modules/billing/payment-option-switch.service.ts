@@ -273,7 +273,6 @@ export class PaymentOptionSwitchService {
          and account.family_id = enrollment.billing_family_id
          and account.currency = hold.currency
        where enrollment.org_id = ${orgId}::uuid and enrollment.id = ${enrollmentId}::uuid
-         and enrollment.kind = 'recurring'
     `;
     if (!row) throw new NotFoundException('Classroom booking not found');
     return { ...row, timezone: row.timezone ?? 'UTC' };

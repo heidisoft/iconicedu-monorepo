@@ -11,7 +11,6 @@ const refusal = (change: EnrollmentChangeInput, extra: Record<string, unknown> =
     change,
     today: '2027-01-05',
     status: 'active',
-    kind: 'recurring',
     current,
     ...extra,
   });
@@ -25,12 +24,6 @@ describe('enrollmentChangeRefusal', () => {
       refusal(
         { kind: 'tutor', effectiveFrom: '2027-01-05', tutorProfileId: 'tutor-b' },
         { status: 'withdrawn' },
-      ),
-    ).toBe('classroom_not_active');
-    expect(
-      refusal(
-        { kind: 'pause', effectiveFrom: '2027-01-05', resumeOn: '2027-02-01' },
-        { kind: 'trial' },
       ),
     ).toBe('classroom_not_active');
   });

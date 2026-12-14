@@ -98,11 +98,6 @@ export const EARNING_KIND_LABELS: Record<TutorEarningKind, string> = {
   late_cancel: 'Late cancellation',
 };
 
-export const PAY_TIMING_LABELS: Record<TutorPayTiming, string> = {
-  on_delivery: 'On delivery',
-  on_collection: 'On collection',
-};
-
 export const PAYOUT_METHOD_LABELS: Record<TutorPayoutMethod, string> = {
   bank_transfer: 'Bank transfer',
   cash: 'Cash',

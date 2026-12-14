@@ -19,7 +19,6 @@ export function enrollmentChangeRefusal(input: {
   change: EnrollmentChangeInput;
   today: string;
   status: string;
-  kind: string;
   current: { tutorProfileId: string; subjectId: string; familyId: string };
   /** The learner's families with a billing guardian (DEP-006). */
   eligibleFamilyIds?: readonly string[];
@@ -27,7 +26,6 @@ export function enrollmentChangeRefusal(input: {
   newStartLocalDate?: string | null;
 }): EnrollmentChangeRefusal | null {
   const { change } = input;
-  if (input.kind !== 'recurring') return 'classroom_not_active';
   if (input.status !== 'active') return 'classroom_not_active';
   if (change.effectiveFrom < input.today) return 'effective_date_past';
   switch (change.kind) {

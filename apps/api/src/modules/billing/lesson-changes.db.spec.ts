@@ -1928,16 +1928,16 @@ async function seed(tx: Prisma.TransactionClient) {
     values (${ids.classroom}::uuid, ${ids.org}::uuid, 'one_on_one', 'Algebra')`;
   await tx.$executeRaw`insert into public.class_schedules (id, org_id, title, start_at, end_at, visibility, source_kind, source_learning_space_id)
     values (${ids.schedule}::uuid, ${ids.org}::uuid, 'Algebra', ${FIRST}, ${minutesAfter(FIRST, 60)}, 'class-members', 'class_session', ${ids.classroom}::uuid)`;
-  await tx.$executeRaw`insert into public.booking_holds (id, org_id, operation_key, kind, billing_family_id, learner_profile_id, tutor_profile_id,
+  await tx.$executeRaw`insert into public.booking_holds (id, org_id, operation_key, billing_family_id, learner_profile_id, tutor_profile_id,
       subject_id, offering_id, payment_option, first_purchase, weekday, tutor_local_time, tutor_timezone, currency, quote_version, quote,
       status, expires_at, resolved_at, created_by_kind, created_by_account_id)
-    values (${ids.hold}::uuid, ${ids.org}::uuid, 'hold', 'recurring', ${ids.family}::uuid, ${ids.learner}::uuid, ${ids.tutor}::uuid,
+    values (${ids.hold}::uuid, ${ids.org}::uuid, 'hold', ${ids.family}::uuid, ${ids.learner}::uuid, ${ids.tutor}::uuid,
       ${ids.subject}::uuid, ${ids.offering}::uuid, 'lesson_credit', 'first_lesson', 'TU', '17:00', 'UTC', 'USD', ${'a'.repeat(64)}, '{}',
       'confirmed', now() + interval '1 hour', now(), 'staff', ${ids.staff}::uuid)`;
-  await tx.$executeRaw`insert into public.tutoring_enrollments (id, org_id, hold_id, kind, billing_family_id, learner_profile_id, tutor_profile_id,
+  await tx.$executeRaw`insert into public.tutoring_enrollments (id, org_id, hold_id, billing_family_id, learner_profile_id, tutor_profile_id,
       subject_id, offering_id, payment_option, first_purchase, billing_start_date, policy_snapshot, quote, confirmed_by_kind,
       confirmation_method, classroom_id, provisioning_status, provisioned_at)
-    values (${ids.enrollment}::uuid, ${ids.org}::uuid, ${ids.hold}::uuid, 'recurring', ${ids.family}::uuid, ${ids.learner}::uuid, ${ids.tutor}::uuid,
+    values (${ids.enrollment}::uuid, ${ids.org}::uuid, ${ids.hold}::uuid, ${ids.family}::uuid, ${ids.learner}::uuid, ${ids.tutor}::uuid,
       ${ids.subject}::uuid, ${ids.offering}::uuid, 'lesson_credit', 'first_lesson', '2038-01-01',
       ${JSON.stringify(policy)}::jsonb, ${JSON.stringify(quote)}::jsonb, 'stripe', 'credit_payment',
       ${ids.classroom}::uuid, 'provisioned', now())`;

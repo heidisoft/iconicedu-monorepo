@@ -44,7 +44,6 @@ describe('stableUuid', () => {
 
 describe('classroomScheduleOf', () => {
   const booking = {
-    kind: 'recurring' as const,
     firstLesson: {
       startAt: '2027-01-05T22:30:00.000Z',
       endAt: '2027-01-05T23:30:00.000Z',
@@ -134,12 +133,6 @@ describe('classroomScheduleOf', () => {
   it('reuses an existing schedule id so a retry updates instead of duplicating', () => {
     expect(classroomScheduleOf(booking, 'schedule-a').id).toBe('schedule-a');
   });
-
-  it('gives a trial a single lesson', () => {
-    expect(
-      classroomScheduleOf({ ...booking, kind: 'trial' }, null).recurrence,
-    ).toBeNull();
-  });
 });
 
 describe('ClassroomProvisioningService', () => {
@@ -147,7 +140,6 @@ describe('ClassroomProvisioningService', () => {
     id: 'enrollment-a',
     orgId: 'org-a',
     holdId: 'hold-a',
-    kind: 'recurring',
     tutorProfileId: 'tutor-a',
     learnerProfileId: 'learner-a',
     subjectId: 'subject-a',
@@ -341,7 +333,6 @@ describe('ClassroomProvisioningService', () => {
       scheduleId: 's',
       startAt: '2027-01-05T17:00:00.000Z',
       timezone: 'UTC',
-      recurring: true,
       actorProfileId: 'guardian-z',
     });
     expect(

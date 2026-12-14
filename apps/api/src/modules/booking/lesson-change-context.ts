@@ -21,7 +21,6 @@ type Db = Pick<PrismaClient, '$queryRaw'>;
 export interface ClassroomContext {
   enrollmentId: string;
   orgId: string;
-  kind: string;
   status: string;
   classroomId: string;
   classroomTitle: string | null;
@@ -48,8 +47,8 @@ export async function readClassroomContext(
       Omit<ClassroomContext, 'timezone' | 'scheduleIds'> & { timezone: string | null }
     >
   >`
-    select enrollment.id as "enrollmentId", enrollment.org_id as "orgId", enrollment.kind,
-           enrollment.status, enrollment.classroom_id as "classroomId",
+    select enrollment.id as "enrollmentId", enrollment.org_id as "orgId", enrollment.status,
+           enrollment.classroom_id as "classroomId",
            space.title as "classroomTitle",
            enrollment.learner_profile_id as "learnerProfileId",
            enrollment.tutor_profile_id as "tutorProfileId", enrollment.subject_id as "subjectId",

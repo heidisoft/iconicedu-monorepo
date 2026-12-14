@@ -113,7 +113,7 @@ export class LessonChangesService {
       enrollmentId,
       familyId,
     );
-    if (context.kind !== 'recurring' || !['active', 'paused'].includes(context.status)) {
+    if (!['active', 'paused'].includes(context.status)) {
       return [];
     }
     const now = this.now();
@@ -144,7 +144,7 @@ export class LessonChangesService {
       enrollmentId,
       familyId,
     );
-    if (context.kind !== 'recurring' || context.status !== 'active') return [];
+    if (context.status !== 'active') return [];
     const original = await this.familyLesson(this.prisma, context, key);
     if (!original) throw new NotFoundException('Scheduled lesson not found');
     const moved = await this.prisma.tutoringLessonChange.findFirst({
@@ -169,7 +169,7 @@ export class LessonChangesService {
       enrollmentId,
       familyId,
     );
-    if (context.kind !== 'recurring' || context.status !== 'active') return [];
+    if (context.status !== 'active') return [];
     const today = localDateOf(this.now(), context.timezone);
     const changes = await this.prisma.tutoringLessonChange.findMany({
       where: { orgId, enrollmentId },
@@ -338,7 +338,7 @@ export class LessonChangesService {
       enrollmentId,
       familyId,
     );
-    if (context.kind !== 'recurring' || context.status !== 'active')
+    if (context.status !== 'active')
       throw new NotFoundException('Recurring classroom booking not found');
     const lesson = await this.familyLesson(this.prisma, context, key);
     if (!lesson) throw new NotFoundException('Scheduled lesson not found');
@@ -484,7 +484,7 @@ export class LessonChangesService {
         }
         return { row: replay, context, recorded: null };
       }
-      if (context.kind !== 'recurring' || context.status !== 'active') {
+      if (context.status !== 'active') {
         throw new NotFoundException('Recurring classroom booking not found');
       }
       const moved = await tx.tutoringLessonChange.findFirst({
@@ -621,7 +621,7 @@ export class LessonChangesService {
       enrollmentId,
       familyId,
     );
-    if (context.kind !== 'recurring' || !['active', 'paused'].includes(context.status)) {
+    if (!['active', 'paused'].includes(context.status)) {
       throw new NotFoundException('Recurring classroom booking not found');
     }
     const lesson = await findClassroomOccurrence(context, key, this.listOccurrences);
@@ -685,10 +685,7 @@ export class LessonChangesService {
           throw new ConflictException('That operation key belongs to another change');
         return { row: replay, context, recorded: null };
       }
-      if (
-        context.kind !== 'recurring' ||
-        !['active', 'paused'].includes(context.status)
-      ) {
+      if (!['active', 'paused'].includes(context.status)) {
         throw new NotFoundException('Recurring classroom booking not found');
       }
       const lesson = await findClassroomOccurrence(context, key, this.listOccurrences);

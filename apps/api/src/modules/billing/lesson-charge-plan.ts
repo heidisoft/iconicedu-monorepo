@@ -89,8 +89,8 @@ export function priceLessonCharge(
     margin: snapshot.margin,
     discountMinor: 0,
   });
-  // A booked discount (such as a trial price) keeps the same share of the
-  // price for the minutes charged: a free trial stays free when shortened.
+  // A booked discount (such as an introductory offer) keeps the same share of the
+  // price for the minutes charged: a free lesson stays free when shortened.
   const fullMinor = price.tutorPayMinor + price.marginMinor;
   const bookedFullMinor = snapshot.tutorPayMinor + snapshot.marginMinor;
   const familyPriceMinor =

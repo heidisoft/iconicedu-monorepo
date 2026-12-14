@@ -47,14 +47,11 @@ export function confirmationBlocker(input: {
   noticeDays: number;
   tutorTimezone: string;
   now: Date;
-  /** A trial hold whose learner had another trial confirmed meanwhile (CON-009). */
-  trialTaken?: boolean;
   introductoryOfferTaken?: boolean;
 }):
   | 'hold_not_held'
   | 'quote_changed'
   | 'notice_too_short'
-  | 'trial_used'
   | 'introductory_offer_used'
   | null {
   if (
@@ -64,7 +61,6 @@ export function confirmationBlocker(input: {
   )
     return 'hold_not_held';
   if (input.holdQuoteVersion !== input.attemptQuoteVersion) return 'quote_changed';
-  if (input.trialTaken) return 'trial_used';
   if (input.introductoryOfferTaken) return 'introductory_offer_used';
   if (
     !input.firstLessonAt ||
@@ -172,22 +168,8 @@ export async function settleVerifiedCheckout(
         noticeDays: policy?.newClassNoticeDays ?? DEFAULT_NEW_CLASS_NOTICE_DAYS,
         tutorTimezone: hold.tutorTimezone ?? 'UTC',
         now,
-        // Without this the one-trial index would abort settlement and leave
+        // Without this the one-offer constraint would abort settlement and leave
         // the paid money off the ledger; the money is kept as credit instead.
-        trialTaken:
-          hold.kind === 'trial' &&
-          Boolean(
-            await tx.tutoringEnrollment.findFirst({
-              where: {
-                orgId,
-                kind: 'trial',
-                learnerProfileId: hold.learnerProfileId,
-                subjectId: hold.subjectId,
-                status: { not: 'withdrawn' },
-              },
-              select: { id: true },
-            }),
-          ),
         introductoryOfferTaken:
           Boolean(vm.introductoryOffer) &&
           !(await mayUseIntroductoryOffer(tx, {
@@ -211,7 +193,6 @@ export async function settleVerifiedCheckout(
           data: {
             orgId,
             holdId: hold.id,
-            kind: hold.kind,
             billingFamilyId: hold.billingFamilyId,
             learnerProfileId: hold.learnerProfileId,
             tutorProfileId: hold.tutorProfileId,

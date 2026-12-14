@@ -150,7 +150,6 @@ export const PAST_DUE_APPROVAL_CODE = 'past_due_needs_approval';
 
 /** Family-facing wording for statements and the past-due refusal (§1.1). */
 export const FAMILY_BILLING_NOTICE_COPY = {
-  statementTitle: (monthLabel: string) => `Family statement, ${monthLabel}`,
   pastDueBooking:
     'Your family has a payment past due, so a staff member will review this booking. We are holding the time and will let you know.',
   whileUnpaidCredit:

@@ -525,8 +525,6 @@ model TutoringClassOffering {
   firstPurchaseLessonCount    Int?     @map("first_purchase_lesson_count")
   meetingProvider             String?  @map("meeting_provider")
   meetingMode                 String   @default("video") @map("meeting_mode")
-  trialEnabled                Boolean  @default(false) @map("trial_enabled")
-  trialPriceMinor             BigInt?  @map("trial_price_minor")
   introductoryOffer           String   @default("none") @map("introductory_offer")
   createdByAccountId          String   @map("created_by_account_id") @db.Uuid
   createdAt                   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -542,8 +540,6 @@ model TutorBookingTerm {
   subjectId          String   @map("subject_id") @db.Uuid
   effectiveFrom      DateTime @map("effective_from") @db.Date
   paymentOption      String   @map("payment_option")
-  trialEnabled       Boolean  @default(false) @map("trial_enabled")
-  trialPriceMinor    BigInt?  @map("trial_price_minor")
   introductoryOffer  String   @default("none") @map("introductory_offer")
   createdByAccountId String   @map("created_by_account_id") @db.Uuid
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -628,7 +624,6 @@ model BookingHold {
   id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   orgId               String    @map("org_id") @db.Uuid
   operationKey        String    @map("operation_key")
-  kind                String
   billingFamilyId     String    @map("billing_family_id") @db.Uuid
   learnerProfileId    String    @map("learner_profile_id") @db.Uuid
   tutorProfileId      String    @map("tutor_profile_id") @db.Uuid
@@ -636,7 +631,7 @@ model BookingHold {
   offeringId          String    @map("offering_id") @db.Uuid
   paymentOption       String    @map("payment_option")
   firstPurchase       String?   @map("first_purchase")
-  weekday             String?
+  weekday             String
   tutorLocalTime      String    @map("tutor_local_time")
   tutorTimezone       String    @map("tutor_timezone")
   recurrenceWeekday   String?   @map("recurrence_weekday")
@@ -675,7 +670,6 @@ model TutoringEnrollment {
   id                         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   orgId                      String    @map("org_id") @db.Uuid
   holdId                     String    @map("hold_id") @db.Uuid
-  kind                       String
   billingFamilyId            String    @map("billing_family_id") @db.Uuid
   learnerProfileId           String    @map("learner_profile_id") @db.Uuid
   tutorProfileId             String    @map("tutor_profile_id") @db.Uuid

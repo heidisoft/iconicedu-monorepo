@@ -615,18 +615,6 @@ export function resolveOrgPermissions(input: {
   return ORG_PERMISSION_KEYS.filter((key) => granted.has(key));
 }
 
-/** Whether a permission list allows an area at all (its `view`, or its one key). */
-export function canOpenPermissionArea(
-  permissions: readonly OrgPermissionKey[],
-  areaId: OrgPermissionAreaId,
-): boolean {
-  const area = ORG_PERMISSION_AREAS.find(({ id }) => id === areaId);
-  if (!area) return false;
-  return 'view' in area
-    ? permissions.includes(area.view)
-    : area.permissions.some((key) => permissions.includes(key));
-}
-
 /** The caller's own access, for menus and page guards. The API enforces it. */
 export type OrgAccessVM = {
   orgId: string;

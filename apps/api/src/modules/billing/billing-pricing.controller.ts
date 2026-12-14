@@ -112,15 +112,6 @@ class PublishTutorBookingTermsDto
   @IsIn(['lesson_credit', 'pay_after'])
   paymentOption!: 'lesson_credit' | 'pay_after';
 
-  @IsBoolean()
-  trialEnabled!: boolean;
-
-  @ValidateIf((_, value) => value !== undefined)
-  @IsInt()
-  @Min(0)
-  @Max(10_000_000)
-  trialPriceMinor?: number;
-
   @IsIn(['none', 'first_recurring_lesson_free', 'first_week_free'])
   introductoryOffer!: 'none' | 'first_recurring_lesson_free' | 'first_week_free';
 }

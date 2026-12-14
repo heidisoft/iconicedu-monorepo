@@ -319,7 +319,6 @@ export class ClassroomActivationService {
           data: {
             orgId,
             operationKey: `activation:${learningSpaceId}`,
-            kind: 'recurring',
             billingFamilyId: input.billingFamilyId,
             learnerProfileId: preview.learnerProfileId!,
             tutorProfileId: preview.tutorProfileId!,
@@ -345,7 +344,6 @@ export class ClassroomActivationService {
           data: {
             orgId,
             holdId: hold.id,
-            kind: 'recurring',
             billingFamilyId: input.billingFamilyId,
             learnerProfileId: preview.learnerProfileId!,
             tutorProfileId: preview.tutorProfileId!,

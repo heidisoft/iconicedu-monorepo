@@ -1,12 +1,3 @@
-/** A participant as the admin lists carry it. */
-export type AdminRowParticipant = {
-  id: string;
-  displayName: string;
-  kind?: string | null;
-  avatarUrl?: string | null;
-  themeKey?: string | null;
-};
-
 /**
  * Names for a row's second line: "Maya C", "Maya C & Leo M", or
  * "Maya C, Leo M, Ana P +2" once there are more than `max`.

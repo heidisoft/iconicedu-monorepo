@@ -242,7 +242,7 @@ function sumDiscounts(discounts: readonly AppliedLessonDiscount[] | undefined) {
 /**
  * Re-applies the discount rules and tax in effect now to a snapshot priced
  * earlier (such as a booking quote), keeping its locked rate, margin and any
- * discount that is not a rule (a trial price). Discounts and tax follow their
+ * discount that is not a rule (an introductory offer). Discounts and tax follow their
  * effective dates for existing classrooms (REQ-014, REQ-017); rates and
  * margins stay locked at booking (REQ-019). Returns the snapshot itself when
  * nothing changed, so existing charges keep their fingerprints.
@@ -305,7 +305,7 @@ export function withCurrentAdjustments<T extends AdjustableSnapshot>(
   } as T;
 }
 
-/** Recomputes the tax fields after a snapshot's family subtotal changed (such as a trial price). */
+/** Recomputes the tax fields after a snapshot's family subtotal changed (such as an introductory offer). */
 export function retaxSnapshot<T extends AdjustableSnapshot>(snapshot: T): T {
   if (!snapshot.taxSettingId || !snapshot.taxBasisPoints) return snapshot;
   return {

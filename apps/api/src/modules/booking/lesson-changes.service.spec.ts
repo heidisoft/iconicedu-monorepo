@@ -47,7 +47,6 @@ describe('guardian skip preview', () => {
       .mockResolvedValueOnce([{ accountId: 'guardian' }])
       .mockResolvedValueOnce([
         {
-          kind: 'recurring',
           status: 'active',
           tutorProfileId: 'tutor',
           learnerProfileId: 'student',
@@ -71,7 +70,7 @@ describe('guardian skip preview', () => {
     service.now = () => new Date('2027-01-09T15:00:00.000Z');
     query
       .mockResolvedValueOnce([{ accountId: 'guardian' }])
-      .mockResolvedValueOnce([{ kind: 'recurring', status: 'active' }])
+      .mockResolvedValueOnce([{ status: 'active' }])
       .mockResolvedValueOnce([{ id: 'schedule' }]);
     const startAt = new Date('2027-01-11T15:00:00.000Z');
     const endAt = new Date('2027-01-11T16:00:00.000Z');
@@ -99,7 +98,6 @@ describe('guardian skip preview', () => {
       .mockResolvedValueOnce([{ accountId: 'guardian' }])
       .mockResolvedValueOnce([
         {
-          kind: 'recurring',
           status: 'active',
           policySnapshot: { cancellationCutoffHours: 24, lateCancellationBillable: true },
         },
@@ -126,7 +124,6 @@ describe('guardian skip preview', () => {
       .mockResolvedValueOnce([{ accountId: 'guardian' }])
       .mockResolvedValueOnce([
         {
-          kind: 'recurring',
           status: 'active',
           timezone: 'UTC',
           policySnapshot: {
@@ -164,7 +161,6 @@ describe('guardian skip preview', () => {
         {
           orgId: 'org',
           enrollmentId: 'lesson',
-          kind: 'recurring',
           status: 'active',
           timezone: 'UTC',
           policySnapshot: { cancellationCutoffHours: 24 },
@@ -217,7 +213,6 @@ describe('guardian skip preview', () => {
       .mockResolvedValueOnce([{ accountId: 'guardian' }])
       .mockResolvedValueOnce([
         {
-          kind: 'recurring',
           status: 'active',
           currency: 'USD',
           billingAccountId: 'balance',

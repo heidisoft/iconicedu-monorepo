@@ -202,7 +202,7 @@ export async function priceEnrolledLesson(
   );
   const effective = quotes.get(input.billingDate);
   if (quoted && quoted.snapshot.lessonMinutes === input.scheduledMinutes) {
-    // The booking quote keeps its locked rate, margin and trial price; discounts
+    // The booking quote keeps its locked rate, margin and introductory offer; discounts
     // and tax in effect now apply from their dates (REQ-014, REQ-017).
     const snapshot = effective
       ? withCurrentAdjustments(quoted.snapshot, effective.snapshot)

@@ -38,19 +38,10 @@ export function parsePricingDate(date: string) {
   return effectiveDate;
 }
 
-/** Internal API helper. The caller authorizes the enrollment and verifies tutor eligibility. */
-export async function readEffectiveLessonQuote(
-  reader: PricingReader,
-  request: PricingRequest,
-) {
-  const { lessonDate, ...scope } = request;
-  const quotes = await readEffectiveLessonQuotes(reader, scope, [lessonDate]);
-  return quotes.get(lessonDate) ?? null;
-}
-
 /**
- * Prices several lesson dates from one read of the settings in effect on or
- * before the latest date. Each date uses the rates effective on that date.
+ * Internal API helper: the caller authorizes the enrollment and verifies tutor
+ * eligibility. Prices several lesson dates from one read of the settings in
+ * effect on or before the latest date. Each date uses the rates effective on that date.
  */
 export async function readEffectiveLessonQuotes(
   reader: PricingReader,

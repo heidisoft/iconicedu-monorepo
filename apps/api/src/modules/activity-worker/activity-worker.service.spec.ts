@@ -25,7 +25,6 @@ describe('ActivityWorkerService classroom_ready', () => {
     startAt: '2027-01-05T17:00:00.000Z',
     endAt: '2027-01-05T18:00:00.000Z',
     timezone: 'UTC',
-    recurring: true,
     actorProfileId: 'guardian-a',
     members: [],
   };

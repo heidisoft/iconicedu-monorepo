@@ -100,26 +100,6 @@ export function currentAndScheduled<T extends { effectiveFrom: string }>(
   );
 }
 
-/** The receipt identity in effect on a date (the issue date of a document), or null. */
-export async function readReceiptIdentity(
-  reader: Pick<PrismaClient['orgReceiptIdentity'], 'findFirst'>,
-  orgId: string,
-  asOf: Date,
-): Promise<BillingDocumentIssuerVM | null> {
-  const row = await reader.findFirst({
-    where: { orgId, effectiveFrom: { lte: asOf } },
-    orderBy: { effectiveFrom: 'desc' },
-    select: {
-      legalName: true,
-      address: true,
-      taxId: true,
-      supportEmail: true,
-      logoUrl: true,
-    },
-  });
-  return row ?? null;
-}
-
 /** Discounts (REQ-014), tax (REQ-017) and receipt identity (REQ-013) for TASK-027. */
 @Injectable()
 export class BillingAdjustmentsService {
@@ -403,9 +383,6 @@ export class BillingAdjustmentsService {
           defaultFirstPurchase: row.defaultFirstPurchase,
           firstPurchaseLessonCount: row.firstPurchaseLessonCount,
           meetingProvider: row.meetingProvider as 'daily' | 'zoom' | null,
-          trialEnabled: row.trialEnabled,
-          trialPriceMinor:
-            row.trialPriceMinor === null ? null : Number(row.trialPriceMinor),
           introductoryOffer: row.introductoryOffer as
             | 'none'
             | 'first_recurring_lesson_free'

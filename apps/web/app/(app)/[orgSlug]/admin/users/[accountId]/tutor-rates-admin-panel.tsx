@@ -305,7 +305,6 @@ export function TutorRatesAdminPanel({
           paymentOption: String(data.get('paymentOption')) as
             | 'lesson_credit'
             | 'pay_after',
-          trialEnabled: false,
           introductoryOffer: String(data.get('introductoryOffer')) as
             | 'none'
             | 'first_recurring_lesson_free'

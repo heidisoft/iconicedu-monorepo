@@ -44,7 +44,6 @@ const slot: WeeklySlotVM = {
   durationMinutes: 60,
   currency: 'USD',
   paymentOption: 'lesson_credit',
-  trialPriceMinor: 0,
   firstLessonPriceMinor: 4500,
   lessons: [
     {
@@ -134,7 +133,6 @@ function fakeApi(overrides: Partial<Api> = {}): Api {
           subjectId: 'algebra',
           name: 'Algebra',
           paymentOption: 'lesson_credit',
-          trialPriceMinor: 0,
         },
       ],
     }),
@@ -991,13 +989,6 @@ describe('BookingFlow', () => {
     expect(api.searchSlots).toHaveBeenCalledWith(
       expect.objectContaining({ learnerProfileId: 'maya', subjectId: 'algebra' }),
     );
-  });
-
-  it('never offers a trial, even where a tutor’s old terms allow one (ADR-017)', async () => {
-    const api = fakeApi();
-    await chooseTime(api);
-    expect(screen.queryByText(/trial/i)).toBeNull();
-    expect(vi.mocked(api.createHold).mock.calls[0]![0]).not.toHaveProperty('kind');
   });
 
   it('says the first bill is free when its only lessons are introductory', async () => {

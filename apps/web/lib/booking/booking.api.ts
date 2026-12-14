@@ -61,7 +61,6 @@ export function bookingApi(api: ApiClient, orgId: string) {
       recurrenceLocalTime: string;
       recurrenceTimezone: string;
       firstPurchase?: FirstCreditPurchaseOption;
-      kind?: 'recurring' | 'trial';
     }) => api.post<BookingHoldVM>(`${base(orgId)}/holds`, input),
     getHold: (holdId: string) =>
       api.get<BookingHoldVM>(`${base(orgId)}/holds/${encodeURIComponent(holdId)}`),

@@ -77,7 +77,6 @@ export function slotQuoteVersion(input: {
   recurrenceTimezone: string;
   currency: string;
   paymentOption: TutoringPaymentOption;
-  trialPriceMinor: number | null;
   introductoryOffer?: string;
   durationMinutes: number;
   lessons: readonly BookingLessonVM[];
@@ -90,7 +89,6 @@ export function slotQuoteVersion(input: {
     recurrenceTimezone: input.recurrenceTimezone,
     currency: input.currency,
     paymentOption: input.paymentOption,
-    trialPriceMinor: input.trialPriceMinor,
     introductoryOffer: input.introductoryOffer ?? 'none',
     durationMinutes: input.durationMinutes,
     lessons: input.lessons.map((lesson) => [

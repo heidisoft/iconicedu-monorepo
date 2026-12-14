@@ -116,16 +116,11 @@ describe('BillingSettingsService', () => {
     expect(tx.tutoringClassOffering.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         introductoryOffer: 'first_week_free',
-        trialEnabled: false,
       }),
     });
   });
 
   it.each([
-    [
-      { introductoryOffer: 'first_week_free' as const, trialEnabled: true },
-      'An introductory offer replaces trials',
-    ],
     [
       {
         introductoryOffer: 'first_recurring_lesson_free' as const,
@@ -134,7 +129,6 @@ describe('BillingSettingsService', () => {
       },
       'needs a purchase option covering later lessons',
     ],
-    [{ trialPriceMinor: 1000 }, 'A trial price needs trials turned on'],
     [{ defaultFirstPurchase: 'this_and_next_month' as const }, 'must be one of'],
     [{ firstPurchaseLessonCount: 4 }, 'needs a lesson count, and only then'],
   ])('refuses an offering that contradicts itself: %j', async (change, message) => {

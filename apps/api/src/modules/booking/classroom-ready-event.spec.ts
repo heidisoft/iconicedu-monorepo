@@ -21,7 +21,6 @@ const event: ClassroomReadyEventV1 = {
   startAt: '2027-01-05T17:00:00.000Z',
   endAt: '2027-01-05T18:00:00.000Z',
   timezone: 'Asia/Colombo',
-  recurring: true,
   actorProfileId: 'guardian-a',
   members: [
     { profileId: 'tutor-a', kind: 'educator', displayName: 'Ms Tutor' },

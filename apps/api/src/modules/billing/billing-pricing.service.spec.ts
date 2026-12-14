@@ -63,8 +63,6 @@ describe('BillingPricingService', () => {
       {
         subjectId: null,
         defaultPaymentOption: 'lesson_credit',
-        trialEnabled: false,
-        trialPriceMinor: null,
         introductoryOffer: 'none',
         effectiveFrom: new Date('2026-01-01'),
       },
@@ -89,8 +87,6 @@ describe('BillingPricingService', () => {
         pendingRate: { amountMinor: 4500, effectiveFrom: '2027-01-01' },
         bookingTerms: {
           paymentOption: 'lesson_credit',
-          trialEnabled: false,
-          trialPriceMinor: null,
           introductoryOffer: 'none',
           effectiveFrom: '2026-01-01',
           inherited: true,
@@ -132,8 +128,6 @@ describe('BillingPricingService', () => {
         subjectId: 'math',
         effectiveFrom: '2027-01-01',
         paymentOption: 'lesson_credit',
-        trialEnabled: true,
-        trialPriceMinor: 1500,
         introductoryOffer: 'none',
         reason: 'Tutor agreement',
       }),
@@ -143,8 +137,6 @@ describe('BillingPricingService', () => {
         tutorProfileId: 'tutor-a',
         subjectId: 'math',
         paymentOption: 'lesson_credit',
-        trialEnabled: true,
-        trialPriceMinor: 1500n,
         introductoryOffer: 'none',
       }),
       select: { id: true },
@@ -157,20 +149,6 @@ describe('BillingPricingService', () => {
     });
   });
 
-  it('rejects a tutor trial price when trials are disabled', async () => {
-    await expect(
-      service.publishTutorBookingTerms('auth-user', 'org-a', 'tutor-a', {
-        subjectId: 'math',
-        effectiveFrom: '2027-01-01',
-        paymentOption: 'lesson_credit',
-        trialEnabled: false,
-        trialPriceMinor: 1500,
-        introductoryOffer: 'none',
-        reason: 'No trial',
-      }),
-    ).rejects.toThrow('A trial price needs trials turned on');
-  });
-
   it('publishes a first-week-free offer on pay-after terms', async () => {
     queryTutor.mockResolvedValueOnce([{ qualified: true }]);
     tx.tutorBookingTerm.create.mockResolvedValue({ id: 'terms-b' });
@@ -179,7 +157,6 @@ describe('BillingPricingService', () => {
         subjectId: 'math',
         effectiveFrom: '2027-01-01',
         paymentOption: 'pay_after',
-        trialEnabled: false,
         introductoryOffer: 'first_week_free',
         reason: 'Start free',
       }),
@@ -191,19 +168,6 @@ describe('BillingPricingService', () => {
       }),
       select: { id: true },
     });
-  });
-
-  it('rejects an introductory offer while trials are still on', async () => {
-    await expect(
-      service.publishTutorBookingTerms('auth-user', 'org-a', 'tutor-a', {
-        subjectId: 'math',
-        effectiveFrom: '2027-01-01',
-        paymentOption: 'lesson_credit',
-        trialEnabled: true,
-        introductoryOffer: 'first_recurring_lesson_free',
-        reason: 'Invalid combination',
-      }),
-    ).rejects.toThrow('An introductory offer replaces trials');
   });
 
   it.each([false, true])(

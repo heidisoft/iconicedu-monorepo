@@ -26,8 +26,6 @@ export interface TutorSubjectRateVM {
 
 export interface TutorBookingTermsVM {
   paymentOption: 'lesson_credit' | 'pay_after';
-  trialEnabled: boolean;
-  trialPriceMinor: number | null;
   introductoryOffer: TutoringIntroductoryOffer;
   effectiveFrom: string;
   /** True when the organization/subject offering supplies the current value. */

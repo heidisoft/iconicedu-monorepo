@@ -54,7 +54,7 @@ export async function readWeeklyLessonsMinor(db: Db, account: Account) {
       join public.booking_holds hold on hold.org_id = enrollment.org_id and hold.id = enrollment.hold_id
      where enrollment.org_id = ${account.orgId}::uuid
        and enrollment.billing_family_id = ${account.familyId}::uuid
-       and enrollment.kind = 'recurring' and enrollment.status = 'active'
+       and enrollment.status = 'active'
        and hold.currency = ${account.currency}
   `;
   return Number(row?.total ?? 0);
