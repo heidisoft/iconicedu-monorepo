@@ -171,7 +171,8 @@ const JOB_ACTIVITY_CONFIGS: JobActivityConfig[] = [
     column: 'job_kind',
     value: 'notification.deliver',
     title: 'Notification deliver',
-    description: 'Delivers queued push and email notifications, with retries.',
+    description:
+      'Delivers queued push notifications, with retries. Email and text messages are skipped until a provider is connected.',
     workerName: 'push-notifications-dispatch',
     mapRow: pipelineRow,
   },

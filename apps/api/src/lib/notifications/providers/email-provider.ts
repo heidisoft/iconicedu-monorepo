@@ -1,3 +1,5 @@
+import { notificationNotConnected } from '@iconicedu/api/lib/notifications/providers/not-connected';
+
 type EmailNotificationPayload = {
   orgId: string;
   recipientProfileId: string;
@@ -7,4 +9,7 @@ type EmailNotificationPayload = {
   metadata?: Record<string, unknown>;
 };
 
-export async function sendEmailNotification(_payload: EmailNotificationPayload) {}
+/** Nothing is sent: no email provider is connected yet (#184). */
+export async function sendEmailNotification(payload: EmailNotificationPayload) {
+  return notificationNotConnected('email', payload);
+}

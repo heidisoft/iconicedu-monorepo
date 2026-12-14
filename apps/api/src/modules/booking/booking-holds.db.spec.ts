@@ -28,6 +28,7 @@ import {
 } from '@iconicedu/api/modules/billing/credit-ledger.repository';
 import { LessonChargesService } from '@iconicedu/api/modules/billing/lesson-charges.service';
 import { ActivityWorkerService } from '@iconicedu/api/modules/activity-worker/activity-worker.service';
+import { NotificationService } from '@iconicedu/api/modules/events/notification.service';
 import { EventPipelineService } from '@iconicedu/api/modules/events/event-pipeline.service';
 import { BookingFunnel } from './booking-funnel';
 import { LessonChangesService } from './lesson-changes.service';
@@ -314,6 +315,7 @@ describeDb('booking holds (database)', () => {
       await prisma.$executeRaw`delete from public.tutoring_class_offerings where org_id = ${org}::uuid`;
       await prisma.$executeRaw`delete from public.org_billing_settings where org_id = ${org}::uuid`;
       await prisma.$executeRaw`delete from public.tutoring_pricing_settings where org_id = ${org}::uuid`;
+      await prisma.$executeRaw`delete from public.push_tokens where org_id = ${org}::uuid`;
       await prisma.$executeRaw`delete from public.activity_feed_items where org_id = ${org}::uuid`;
       await prisma.$executeRaw`delete from public.activity_events where org_id = ${org}::uuid`;
       // These tables write history rows on delete, so remove them before their history.
@@ -1214,16 +1216,49 @@ describeDb('booking holds (database)', () => {
         // The queued notice goes through the real pipeline to the guardian's inbox.
         const pipeline = new EventPipelineService(
           new ActivityWorkerService(),
-          {} as never,
+          new NotificationService(),
           {} as never,
           {} as never,
         );
-        for (const jobKinds of [['activity.generate'], ['activity.project']] as const)
-          await pipeline.dispatchDueJobs({
-            leaseOwner: 'spec-notices',
-            orgId: ids.org,
-            jobKinds: [...jobKinds],
+        const pushToken = `ExponentPushToken[spec-${randomUUID()}]`;
+        await prisma.$executeRaw`
+          insert into public.push_tokens (org_id, profile_id, token, platform)
+          values (${ids.org}::uuid, ${ids.guardianProfiles[1]}::uuid, ${pushToken}, 'ios')`;
+        // Only Expo is stubbed; every other request reaches local Supabase.
+        const pushes: Array<Record<string, unknown>> = [];
+        const realFetch = globalThis.fetch;
+        const fetchSpy = jest
+          .spyOn(globalThis, 'fetch')
+          .mockImplementation(async (input, init) => {
+            if (!String(input).startsWith('https://exp.host/'))
+              return realFetch(input, init);
+            const sent = JSON.parse(String(init!.body)) as typeof pushes;
+            pushes.push(...sent);
+            return Response.json({
+              data: sent.map((_, index) => ({ status: 'ok', id: `ticket-${index}` })),
+            });
           });
+        try {
+          for (const jobKind of [
+            'activity.generate',
+            'activity.project',
+            'notification.prepare',
+            'notification.deliver',
+          ] as const)
+            await pipeline.dispatchDueJobs({
+              leaseOwner: 'spec-notices',
+              orgId: ids.org,
+              jobKinds: [jobKind],
+            });
+          // Pushes have their own worker.
+          await pipeline.dispatchDueJobs({
+            leaseOwner: 'spec-pushes',
+            orgId: ids.org,
+            pushOnly: true,
+          });
+        } finally {
+          fetchSpy.mockRestore();
+        }
         const inbox = await prisma.$queryRaw<
           Array<{ recipient: string; item: Record<string, unknown> }>
         >`
@@ -1236,6 +1271,23 @@ describeDb('booking holds (database)', () => {
         expect(JSON.stringify(inbox[0]!.item)).toContain(
           '$45.00 returned to your credit',
         );
+        // The same amount reaches the guardian's phone, and opens Billing.
+        expect(
+          pushes.filter((push) => String(push.title).includes('returned to your credit')),
+        ).toEqual([
+          expect.objectContaining({
+            to: pushToken,
+            title: '$45.00 returned to your credit',
+            data: expect.objectContaining({ prefKey: 'billing' }),
+          }),
+        ]);
+        // No email provider is connected, and the job says so (#184).
+        const emails = await prisma.$queryRaw<Array<{ status: string }>>`
+          select status from public.event_pipeline_jobs
+           where org_id = ${ids.org}::uuid and job_kind = 'notification.deliver'
+             and payload ->> 'deliveryChannel' = 'email'
+             and payload ->> 'title' = '$45.00 returned to your credit'`;
+        expect(emails).toEqual([{ status: 'suppressed' }]);
       } finally {
         for (const schedule of busy)
           await prisma.$executeRaw`update public.class_schedules set deleted_at = now() where id = ${schedule}::uuid`;
