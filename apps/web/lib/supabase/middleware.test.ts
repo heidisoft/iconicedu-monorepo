@@ -37,6 +37,16 @@ describe('refreshSupabaseSession', () => {
     expect(response.headers.get('cache-control')).toBeNull();
   });
 
+  it('tells the app which workspace the request concerns', async () => {
+    createServerClientMock.mockReturnValue({ auth: { getUser: vi.fn() } });
+    const response = await refreshSupabaseSession(
+      new NextRequest('https://app.iconicedu.test/north/admin/users'),
+    );
+    expect(response.headers.get('x-middleware-request-x-iconicedu-workspace')).toBe(
+      'north',
+    );
+  });
+
   it('copies refreshed cookies to both the request and response', async () => {
     createServerClientMock.mockImplementation(
       (

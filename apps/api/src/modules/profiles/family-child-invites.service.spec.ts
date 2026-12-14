@@ -60,6 +60,8 @@ beforeEach(() => {
     select: jest.fn().mockReturnThis(),
     eq: jest.fn().mockReturnThis(),
     is: jest.fn().mockReturnThis(),
+    order: jest.fn().mockReturnThis(),
+    limit: jest.fn().mockReturnThis(),
     single: jest
       .fn()
       .mockResolvedValue({ data: { id: 'verified-parent', org_id: 'org' }, error: null }),

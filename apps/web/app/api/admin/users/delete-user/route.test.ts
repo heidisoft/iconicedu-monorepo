@@ -6,6 +6,7 @@ const requireAdminOrgContext = vi.fn();
 const deleteUserAction = vi.fn();
 const deletes: Array<{ table: string; filters: string[] }> = [];
 let account: Record<string, unknown> | null;
+let otherAccounts: Array<{ id: string }>;
 
 vi.mock('@iconicedu/web/lib/admin/require-admin-org-context', () => ({
   requireAdminOrgContext: (...args: unknown[]) => requireAdminOrgContext(...args),
@@ -36,13 +37,17 @@ vi.mock('@iconicedu/web/lib/family/queries/invite.query', () => ({
           return chain;
         },
         is: () => chain,
+        neq: () => chain,
         limit: () => chain,
         async maybeSingle() {
           return { data: account, error: null };
         },
         then(resolve: (value: unknown) => unknown) {
           if (isDelete) deletes.push({ table, filters });
-          return Promise.resolve({ data: null, error: null }).then(resolve);
+          return Promise.resolve({
+            data: isDelete ? null : otherAccounts,
+            error: null,
+          }).then(resolve);
         },
       };
       return chain;
@@ -61,6 +66,7 @@ describe('POST /api/admin/users/delete-user', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     deletes.length = 0;
+    otherAccounts = [];
     account = { id: 'acc-1', org_id: 'org-1', auth_user_id: 'auth-1' };
     requireAdminOrgContext.mockResolvedValue({
       ok: true,
@@ -110,6 +116,15 @@ describe('POST /api/admin/users/delete-user', () => {
       userId: 'auth-1',
       softDelete: false,
     });
+  });
+
+  it('keeps the sign-in of someone who belongs to another workspace', async () => {
+    otherAccounts = [{ id: 'acc-elsewhere' }];
+    const response = await POST(request({ accountId: 'acc-1' }));
+    expect(response.status).toBe(200);
+    expect(deleteUserAction).not.toHaveBeenCalled();
+    expect(deletes).toHaveLength(3);
+    for (const d of deletes) expect(d.filters).toContain('org_id=org-1');
   });
 
   it('removes only the account records when there is no auth user', async () => {

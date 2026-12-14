@@ -75,6 +75,8 @@ export class FamilyChildInvitesService {
       .select('id, org_id')
       .eq('auth_user_id', user.id)
       .is('deleted_at', null)
+      .order('created_at', { ascending: true })
+      .limit(1)
       .single();
     if (accountError || !account) throw new ForbiddenException();
     return { account: account as { id: string; org_id: string }, session };
