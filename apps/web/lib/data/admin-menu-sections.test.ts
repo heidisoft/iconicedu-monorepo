@@ -10,8 +10,8 @@ describe('buildAdminMenuSections', () => {
       ['Users', '/iconic-academy/admin/users'],
       ['Classrooms', '/iconic-academy/admin/classrooms'],
       ['Channels', '/iconic-academy/admin/channels'],
-      ['Activity', '/iconic-academy/admin/activity'],
       ['Settings', '/iconic-academy/admin/settings/general'],
+      ['System', '/iconic-academy/admin/activity'],
     ]);
     expect(sections.some((section) => 'links' in section)).toBe(false);
   });
@@ -23,9 +23,12 @@ describe('buildAdminMenuSections', () => {
     expect(byTitle('Classrooms')?.activePaths).toEqual([
       '/iconic-academy/admin/attendance',
     ]);
-    expect(byTitle('Settings')?.activePaths).toEqual([
-      '/iconic-academy/admin/settings',
+    expect(byTitle('Settings')?.activePaths).toEqual(['/iconic-academy/admin/settings']);
+    expect(byTitle('System')?.activePaths).toEqual([
+      '/iconic-academy/admin/activity',
       '/iconic-academy/admin/tools',
+      '/iconic-academy/admin/settings/activity',
+      '/iconic-academy/admin/settings/audit',
     ]);
   });
 
@@ -71,6 +74,7 @@ describe('buildAdminMenuSections', () => {
     expect(titles(['roles.manage'])).toEqual([['Settings', '/i/admin/settings/roles']]);
     expect(titles(['settings.subjects', 'settings.tools'])).toEqual([
       ['Settings', '/i/admin/settings/subjects'],
+      ['System', '/i/admin/tools'],
     ]);
     // An action alone opens nothing: each area needs its view permission.
     expect(titles(['users.invite', 'channels.create'])).toEqual([]);
@@ -82,11 +86,14 @@ describe('buildAdminMenuSections', () => {
     expect(titles(['billing.view', 'billing.refund'])).toEqual([
       ['Billing', '/i/admin/billing'],
     ]);
-    // Sign-up rules and the audit log open Settings only while their flag is on.
+    // Sign-up rules and the audit log open their area only while their flag is on.
     expect(titles(['settings.signup', 'audit.view'])).toEqual([]);
     expect(
-      titles(['audit.view', 'settings.tools'], { includeMemberPolicies: true }),
-    ).toEqual([['Settings', '/i/admin/settings/audit']]);
+      titles(['settings.signup', 'audit.view'], { includeMemberPolicies: true }),
+    ).toEqual([
+      ['Settings', '/i/admin/settings/signup'],
+      ['System', '/i/admin/settings/audit'],
+    ]);
     expect(titles([])).toEqual([]);
     // Unknown access (the API could not answer) shows every area.
     expect(titles(null)).toHaveLength(7);

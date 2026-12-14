@@ -55,7 +55,7 @@ export default async function AdminJobActivityDetailPage({
   }
 
   return (
-    <AdminPageShell title={group.title} menu={<AdminAreaMenu area="activity" />}>
+    <AdminPageShell title={group.title} menu={<AdminAreaMenu area="system" />}>
       <AdminPageHeading title={group.title} description={group.description} />
       {group.storage && (
         <p className="text-sm text-muted-foreground">

@@ -87,7 +87,7 @@ export type AdminArea =
   | 'settings'
   | 'billing'
   | 'assessments'
-  | 'activity'
+  | 'system'
   | 'users'
   | 'classrooms'
   | 'channels';
@@ -96,7 +96,7 @@ const AREA_LABELS: Record<AdminArea, string> = {
   settings: 'Settings',
   billing: 'Billing',
   assessments: 'Assessments',
-  activity: 'Job activity',
+  system: 'System',
   users: 'Users',
   classrooms: 'Classrooms',
   channels: 'Channels',
@@ -182,34 +182,6 @@ export function buildAdminAreaGroups(
               },
             ]
           : []),
-        {
-          label: 'System',
-          items: [
-            ...(options.memberPolicies && can('audit.view')
-              ? [
-                  {
-                    id: 'org-audit',
-                    label: 'Admin audit log',
-                    href: `${admin}/settings/audit`,
-                    icon: ScrollText,
-                  },
-                ]
-              : []),
-            ...(can('settings.activity')
-              ? [
-                  {
-                    id: 'activity-controls',
-                    label: 'Activity controls',
-                    href: `${admin}/settings/activity`,
-                    icon: SlidersHorizontal,
-                  },
-                ]
-              : []),
-            ...(can('settings.tools')
-              ? [{ id: 'tools', label: 'Tools', href: `${admin}/tools`, icon: Wrench }]
-              : []),
-          ],
-        },
       ];
       return groups.filter((group) => group.items.length > 0);
     }
@@ -264,48 +236,90 @@ export function buildAdminAreaGroups(
           ],
         },
       ];
-    case 'activity': {
+    case 'system': {
+      const can = adminPermissionCheck(options.permissions);
+      const seesJobs = can('activity.view');
       const job = (id: string, label: string, icon: AdminSideMenuItem['icon']) => ({
         id,
         label,
         href: `${admin}/activity/${id}`,
         icon,
       });
-      return [
+      const groups: AdminSideMenuGroup[] = [
         {
           label: 'Jobs',
           items: [
-            {
-              id: 'overview',
-              label: 'Overview',
-              href: `${admin}/activity`,
-              icon: LayoutDashboard,
-            },
+            ...(seesJobs
+              ? [
+                  {
+                    id: 'overview',
+                    label: 'Job activity',
+                    href: `${admin}/activity`,
+                    icon: LayoutDashboard,
+                  },
+                ]
+              : []),
+            ...(can('settings.tools')
+              ? [{ id: 'tools', label: 'Tools', href: `${admin}/tools`, icon: Wrench }]
+              : []),
           ],
         },
         {
           label: 'Activity feed',
           items: [
-            job('activity-generate', 'Activity generate', Sparkles),
-            job('activity-project', 'Activity project', Rss),
+            ...(seesJobs
+              ? [
+                  job('activity-generate', 'Activity generate', Sparkles),
+                  job('activity-project', 'Activity project', Rss),
+                ]
+              : []),
+            ...(can('settings.activity')
+              ? [
+                  {
+                    id: 'activity-controls',
+                    label: 'Activity controls',
+                    href: `${admin}/settings/activity`,
+                    icon: SlidersHorizontal,
+                  },
+                ]
+              : []),
           ],
         },
         {
           label: 'Notifications',
-          items: [
-            job('notification-prepare', 'Notification prepare', BellRing),
-            job('notification-deliver', 'Notification deliver', Send),
-          ],
+          items: seesJobs
+            ? [
+                job('notification-prepare', 'Notification prepare', BellRing),
+                job('notification-deliver', 'Notification deliver', Send),
+              ]
+            : [],
         },
         {
           label: 'Sessions',
-          items: [
-            job('reminder-reconcile', 'Schedule reconciliation', CalendarCheck),
-            job('session-reminder', 'Session reminders', AlarmClock),
-            job('session-completion-check', 'Session completion checks', CircleCheck),
-          ],
+          items: seesJobs
+            ? [
+                job('reminder-reconcile', 'Schedule reconciliation', CalendarCheck),
+                job('session-reminder', 'Session reminders', AlarmClock),
+                job('session-completion-check', 'Session completion checks', CircleCheck),
+              ]
+            : [],
+        },
+        {
+          label: 'Records',
+          items:
+            options.memberPolicies && can('audit.view')
+              ? [
+                  {
+                    id: 'org-audit',
+                    label: 'Admin audit log',
+                    href: `${admin}/settings/audit`,
+                    icon: ScrollText,
+                  },
+                ]
+              : [],
         },
       ];
+      return groups.filter((group) => group.items.length > 0);
     }
     case 'users': {
       const view = (id: UserViewId): AdminSideMenuItem => ({

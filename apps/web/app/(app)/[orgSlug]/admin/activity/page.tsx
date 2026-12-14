@@ -29,7 +29,7 @@ export default async function AdminJobActivityOverviewPage({
   });
 
   return (
-    <AdminPageShell title="Job activity" menu={<AdminAreaMenu area="activity" />}>
+    <AdminPageShell title="Job activity" menu={<AdminAreaMenu area="system" />}>
       <AdminPageHeading
         title="Job activity"
         description="A shared view of every background job queue and the status of its most recent runs. Open a job for its last 50 processed records."

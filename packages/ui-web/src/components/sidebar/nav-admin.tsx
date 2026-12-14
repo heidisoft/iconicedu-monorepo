@@ -32,9 +32,9 @@ const ADMIN_MENU_ICON_MAP: Record<
   learning_spaces: Layers,
   class_schedules: CalendarCheck,
   channels: Shield,
-  activity: Activity,
+  settings: Sliders,
   moderation: ShieldCheck,
-  system: Sliders,
+  system: Activity,
   assessments: ClipboardList,
   billing: Landmark,
 };
@@ -51,9 +51,20 @@ function isUnder(activePath: string, path: string) {
   );
 }
 
+/** How closely an entry matches the page: its longest matching path, or 0 for none. */
+function matchLength(section: AdminMenuSectionVM, activePath: string) {
+  return Math.max(
+    0,
+    ...[section.url, ...(section.activePaths ?? [])]
+      .filter((path) => isUnder(activePath, path))
+      .map((path) => path.length),
+  );
+}
+
 /**
  * The Administration menu: one link per admin area. An entry is highlighted on any
- * page under its URL or its `activePaths`.
+ * page under its URL or its `activePaths`; the entry with the closest match wins, so
+ * one area can own a page inside another's path.
  */
 export function NavAdmin({
   label = 'Administration',
@@ -61,6 +72,9 @@ export function NavAdmin({
   activePath,
   ...props
 }: NavAdminProps) {
+  const best = activePath
+    ? Math.max(0, ...sections.map((section) => matchLength(section, activePath)))
+    : 0;
   return (
     <SidebarGroup {...props}>
       <SidebarGroupLabel asChild className="uppercase">
@@ -69,11 +83,8 @@ export function NavAdmin({
       <SidebarGroupContent>
         <SidebarMenu>
           {sections.map((section) => {
-            const isActive = activePath
-              ? [section.url, ...(section.activePaths ?? [])].some((path) =>
-                  isUnder(activePath, path),
-                )
-              : false;
+            const isActive =
+              !!activePath && best > 0 && matchLength(section, activePath) === best;
             const Icon = ADMIN_MENU_ICON_MAP[section.iconKey] ?? Users;
             return (
               <SidebarMenuItem key={section.title}>

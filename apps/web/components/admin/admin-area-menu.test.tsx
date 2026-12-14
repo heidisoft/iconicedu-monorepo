@@ -100,22 +100,18 @@ it('marks the link for the current page, preferring the longest matching path', 
 
 it('marks the overview on a job page only when no job link matches', () => {
   pathname.mockReturnValue('/i/admin/activity/session-reminder');
-  renderMenu('activity');
+  renderMenu('system');
   expect(
     screen.getByRole('link', { name: 'Session reminders', current: 'page' }),
   ).toHaveAttribute('href', '/i/admin/activity/session-reminder');
-  expect(screen.getByRole('link', { name: 'Overview' })).not.toHaveAttribute(
+  expect(screen.getByRole('link', { name: 'Job activity' })).not.toHaveAttribute(
     'aria-current',
   );
 });
 
 it('folds payment settings into the Settings menu and follows the flags', () => {
   const groups = buildAdminAreaGroups('settings', OPTIONS);
-  expect(groups.map(({ label }) => label)).toEqual([
-    'Organization',
-    'Payments',
-    'System',
-  ]);
+  expect(groups.map(({ label }) => label)).toEqual(['Organization', 'Payments']);
   const payments = groups[1]!.items;
   expect(payments[0]).toMatchObject({
     label: 'Payment methods',
@@ -138,7 +134,7 @@ it('folds payment settings into the Settings menu and follows the flags', () => 
     ...OPTIONS,
     payments: false,
   });
-  expect(withoutPayments.map(({ label }) => label)).toEqual(['Organization', 'System']);
+  expect(withoutPayments.map(({ label }) => label)).toEqual(['Organization']);
 });
 
 it('keeps only the settings pages the person may use', () => {
@@ -155,25 +151,38 @@ it('keeps only the settings pages the person may use', () => {
       'settings.activity',
       'settings.tools',
     ]),
-  ).toEqual([
-    ['Organization', ['general', 'subjects', 'messaging']],
-    ['System', ['activity-controls', 'tools']],
-  ]);
+  ).toEqual([['Organization', ['general', 'subjects', 'messaging']]]);
   // Each settings page has its own permission.
   expect(ids(['settings.subjects', 'settings.tools'])).toEqual([
     ['Organization', ['subjects']],
-    ['System', ['tools']],
   ]);
   expect(ids(['billing.settings'])[0]![0]).toBe('Payments');
   expect(ids(['billing.view', 'billing.refund'])).toEqual([]);
-  expect(ids(null).map(([label]) => label)).toEqual([
-    'Organization',
-    'Payments',
-    'System',
-  ]);
+  expect(ids(null).map(([label]) => label)).toEqual(['Organization', 'Payments']);
 });
 
-it('adds sign-up rules and the admin audit log only when member rules are on', () => {
+it('gathers jobs, tools, activity controls and the admin audit log under System', () => {
+  const ids = (permissions: AdminMenuOptions['permissions'], memberPolicies = true) =>
+    buildAdminAreaGroups('system', { ...OPTIONS, memberPolicies, permissions }).map(
+      ({ label, items }) => [label, items.map(({ id }) => id)],
+    );
+  expect(ids(null)).toEqual([
+    ['Jobs', ['overview', 'tools']],
+    ['Activity feed', ['activity-generate', 'activity-project', 'activity-controls']],
+    ['Notifications', ['notification-prepare', 'notification-deliver']],
+    ['Sessions', ['reminder-reconcile', 'session-reminder', 'session-completion-check']],
+    ['Records', ['org-audit']],
+  ]);
+  // Each page keeps its own permission, and the audit log its flag.
+  expect(ids(['settings.tools', 'settings.activity'])).toEqual([
+    ['Jobs', ['tools']],
+    ['Activity feed', ['activity-controls']],
+  ]);
+  expect(ids(['audit.view'])).toEqual([['Records', ['org-audit']]]);
+  expect(ids(['audit.view'], false)).toEqual([]);
+});
+
+it('adds sign-up rules only when member rules are on', () => {
   const ids = (memberPolicies: boolean) =>
     buildAdminAreaGroups('settings', {
       ...OPTIONS,
@@ -181,10 +190,7 @@ it('adds sign-up rules and the admin audit log only when member rules are on', (
       permissions: ['settings.signup', 'audit.view', 'roles.manage'],
     }).map(({ label, items }) => [label, items.map(({ id }) => id)]);
   expect(ids(false)).toEqual([['Organization', ['roles']]]);
-  expect(ids(true)).toEqual([
-    ['Organization', ['signup', 'roles']],
-    ['System', ['org-audit']],
-  ]);
+  expect(ids(true)).toEqual([['Organization', ['signup', 'roles']]]);
 });
 
 it('renders nothing outside the org layout that provides the menu options', () => {

@@ -30,7 +30,7 @@ export default async function AdminActivityControlsPage({
   }
 
   return (
-    <AdminPageShell title="Activity controls" menu={<AdminAreaMenu area="settings" />}>
+    <AdminPageShell title="Activity controls" menu={<AdminAreaMenu area="system" />}>
       <AdminPageHeading
         title="Activity Controls"
         description="Enable or suppress specific activity verb types for this organisation."

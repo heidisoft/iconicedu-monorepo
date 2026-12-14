@@ -33,17 +33,17 @@ const LANDING_ORDER = [
   'classrooms',
   'channels',
   'assessments',
-  'activity',
   'settings/general',
   'settings/subjects',
   'settings/messaging',
   'settings/roles',
-  'settings/activity',
-  'tools',
   'settings/payments',
+  'activity',
+  'tools',
+  'settings/activity',
 ] as const;
 
-/** Settings pages for member policies. */
+/** Pages for member policies. */
 export const MEMBER_POLICY_PATHS: ReadonlySet<string> = new Set([
   'settings/signup',
   'settings/audit',
@@ -56,10 +56,15 @@ export const SETTINGS_LANDING_ORDER = [
   'settings/messaging',
   'settings/signup',
   'settings/roles',
-  'settings/audit',
-  'settings/activity',
-  'tools',
   'settings/payments',
+].map((path) => ({ path, permission: permissionForAdminPath(path)! }));
+
+/** System pages in menu order. Two keep their `settings/` address from before the move. */
+export const SYSTEM_LANDING_ORDER = [
+  'activity',
+  'tools',
+  'settings/activity',
+  'settings/audit',
 ].map((path) => ({ path, permission: permissionForAdminPath(path)! }));
 
 export type AdminPermissionCheck = (permission: OrgPermissionKey) => boolean;
