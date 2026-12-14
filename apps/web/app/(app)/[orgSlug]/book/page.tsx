@@ -6,10 +6,6 @@ import { DashboardHeader } from '@iconicedu/ui-web';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 import { BookingFlow } from './booking-flow';
-import {
-  enableCreditSafetyCopy,
-  enableTutoringIntroductoryOffers,
-} from '@iconicedu/web/flags';
 
 export const metadata: Metadata = {
   title: 'Book a class',
@@ -25,22 +21,13 @@ export default async function BookClassPage({
   const supabase = await createSupabaseServerClient();
   const org = await buildOrgBySlug(supabase, orgSlug);
   if (!org) notFound();
-  const [showIntroductoryOffers, showCreditSafetyCopy] = await Promise.all([
-    enableTutoringIntroductoryOffers(),
-    enableCreditSafetyCopy(),
-  ]);
 
   return (
     <div className="flex flex-1 flex-col">
       <DashboardHeader title="Book a class" />
       <main className="flex flex-1 flex-col gap-6 p-4 lg:p-6">
         <Suspense>
-          <BookingFlow
-            orgId={org.id}
-            orgSlug={org.slug ?? orgSlug}
-            showIntroductoryOffers={showIntroductoryOffers}
-            showCreditSafetyCopy={showCreditSafetyCopy}
-          />
+          <BookingFlow orgId={org.id} orgSlug={org.slug ?? orgSlug} />
         </Suspense>
       </main>
     </div>

@@ -1562,7 +1562,6 @@ describeDb('lesson changes through billing (database)', () => {
         { reconcileAllSchedulesForLearningSpace: jest.fn() } as never,
       );
       changes.now = () => now;
-      changes.introductoryOffersEnabled = async () => true;
       changes.listOccurrences = async (_org, _schedules, from, to) =>
         [FIRST, SECOND]
           .filter((key) => key >= from && key < to)

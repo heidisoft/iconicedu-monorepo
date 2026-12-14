@@ -9,7 +9,6 @@ import {
 import { requireAdminOrgContext } from '@iconicedu/web/lib/admin/require-admin-org-context';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
-import { enableTutoringIntroductoryOffers } from '@iconicedu/web/flags';
 import { BillingAudit } from './billing-audit';
 import { BillingSettingsEditor } from './billing-settings-editor';
 import {
@@ -38,7 +37,6 @@ export async function PaymentSettingsPage({
   const selectedBillingSection = BILLING_SECTIONS.find(({ id }) => id === section);
 
   const stripeTax = section === 'tax';
-  const trialsRetired = await enableTutoringIntroductoryOffers();
 
   const title =
     selectedBillingSection?.label ??
@@ -68,7 +66,6 @@ export async function PaymentSettingsPage({
           orgId={org.id}
           section={selectedBillingSection.id}
           stripeTax={stripeTax}
-          trialsRetired={trialsRetired}
         />
       )}
       {section === 'audit' && <BillingAudit orgId={org.id} />}

@@ -74,8 +74,6 @@ type BookingFlowProps = {
   timezone?: string;
   /** How often to re-read a paid hold while payment is confirmed. */
   pollMs?: number;
-  showIntroductoryOffers?: boolean;
-  showCreditSafetyCopy?: boolean;
 };
 
 function errorMessage(error: unknown, fallback: string) {
@@ -108,8 +106,6 @@ export function BookingFlow({
   navigate = (url) => window.location.assign(url),
   timezone = Intl.DateTimeFormat().resolvedOptions().timeZone,
   pollMs = 3000,
-  showIntroductoryOffers = false,
-  showCreditSafetyCopy = false,
 }: BookingFlowProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -154,7 +150,6 @@ export function BookingFlow({
   const [heldSlot, setHeldSlot] = React.useState<WeeklySlotVM | null>(null);
   const [previousSlot, setPreviousSlot] = React.useState<WeeklySlotVM | null>(null);
   const [acceptedTerms, setAcceptedTerms] = React.useState(false);
-  const [trial, setTrial] = React.useState(false);
   const [busy, setBusy] = React.useState<string | null>(null);
   // A finished step the family reopened with "Change"; null follows the natural order.
   const [editing, setEditing] = React.useState<'student' | 'subject' | null>(null);
@@ -495,7 +490,6 @@ export function BookingFlow({
           recurrenceLocalTime: slot.recurrenceLocalTime,
           recurrenceTimezone: slot.recurrenceTimezone,
           firstPurchase,
-          kind: trial ? 'trial' : undefined,
         });
         setHold(next);
         setHeldSlot(slot);
@@ -558,15 +552,12 @@ export function BookingFlow({
     ? {
         hold,
         slot: heldSlot,
-        trial,
         timezone,
         busy,
         paymentReturned: checkoutReturn,
         homePath,
         fromSignup,
         acceptedTerms,
-        showIntroductoryOffers,
-        showCreditSafetyCopy,
         onAcceptTerms: setAcceptedTerms,
         onChangePurchase: (option: FirstCreditPurchaseOption) =>
           heldSlot && holdSlot(heldSlot, option),
@@ -686,22 +677,6 @@ export function BookingFlow({
       </Card>
     );
   const subject = options.subjects.find((row) => row.subjectId === subjectId);
-  const trialPrices = slots
-    .map((slot) => slot.trialPriceMinor)
-    .filter((price): price is number => price !== null);
-  const lowestTrialPrice = trialPrices.length ? Math.min(...trialPrices) : null;
-  const trialPrice =
-    lowestTrialPrice === null
-      ? null
-      : lowestTrialPrice === 0
-        ? 'free'
-        : `${new Set(trialPrices).size > 1 ? 'from ' : ''}${formatMinor(
-            lowestTrialPrice,
-            options.currency ?? 'USD',
-          )}`;
-  const displayedSlots = trial
-    ? slots.filter((slot) => slot.trialPriceMinor !== null)
-    : slots;
   const resetTimes = () => {
     setPreviousSlot(null);
     setSearch(null);
@@ -717,7 +692,6 @@ export function BookingFlow({
   const chooseSubject = (value: string) => {
     if (value !== subjectId) {
       setSubjectId(value);
-      setTrial(false);
       resetTimes();
     }
     setClassRequest(null);
@@ -747,12 +721,9 @@ export function BookingFlow({
   // Earlier choices stay fixed while a time is held: changing the time releases it first.
   const canChange = (step: BookingStepKey) =>
     statusOf(step) === 'done' && !hold && busy === null;
-  const firstHeldLesson = hold?.lessons[0];
   const heldTimeSummary =
     hold && heldSlot
-      ? trial && firstHeldLesson
-        ? `Trial lesson on ${lessonDateLabel(firstHeldLesson.startAt, timezone)}`
-        : weeklyLabel(heldSlot.displayWeekday, heldSlot.displayLocalTime)
+      ? weeklyLabel(heldSlot.displayWeekday, heldSlot.displayLocalTime)
       : null;
 
   return (
@@ -970,23 +941,6 @@ export function BookingFlow({
           >
             <div className="flex flex-col gap-4">
               <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
-                {!showIntroductoryOffers && (trialPrice || trial) ? (
-                  <div className="flex items-center gap-2">
-                    <Checkbox
-                      id="trial-lesson"
-                      checked={trial}
-                      onCheckedChange={(checked) => {
-                        setTrial(checked === true);
-                        setPreviousSlot(null);
-                      }}
-                    />
-                    <Label htmlFor="trial-lesson" className="font-normal">
-                      {trialPrice
-                        ? `Book a single trial lesson first (${trialPrice})`
-                        : 'No tutors in these results currently offer a trial'}
-                    </Label>
-                  </div>
-                ) : null}
                 {tutor ? (
                   <span className="flex items-center gap-2">
                     <Badge variant="secondary">With {tutor.displayName}</Badge>
@@ -1044,7 +998,7 @@ export function BookingFlow({
                 </div>
               )}
 
-              {!trial && previousSlot && replacement && (
+              {previousSlot && replacement && (
                 <div role="status" className="rounded-lg border p-3 text-sm">
                   <p className="font-medium">Compare the updated time and prices</p>
                   <p className="text-muted-foreground">
@@ -1076,7 +1030,7 @@ export function BookingFlow({
               {search ? (
                 <SlotResults
                   search={search}
-                  slots={displayedSlots}
+                  slots={slots}
                   timezone={timezone}
                   busy={busy}
                   tutorCodeUsed={Boolean(tutor)}
@@ -1822,15 +1776,12 @@ function WeeklySlotButton({
 function HoldStep({
   hold,
   slot,
-  trial,
   timezone,
   busy,
   paymentReturned,
   homePath,
   fromSignup,
   acceptedTerms,
-  showIntroductoryOffers,
-  showCreditSafetyCopy,
   onAcceptTerms,
   onChangePurchase,
   onBack,
@@ -1840,15 +1791,12 @@ function HoldStep({
 }: {
   hold: BookingHoldVM;
   slot: WeeklySlotVM | null;
-  trial: boolean;
   timezone: string;
   busy: string | null;
   paymentReturned: string | null;
   homePath: string;
   fromSignup: boolean;
   acceptedTerms: boolean;
-  showIntroductoryOffers: boolean;
-  showCreditSafetyCopy: boolean;
   onAcceptTerms: (accepted: boolean) => void;
   onChangePurchase: (option: FirstCreditPurchaseOption) => void;
   onBack: () => void;
@@ -1930,12 +1878,12 @@ function HoldStep({
     timeZone: timezone,
   });
 
-  const intro = `${slot ? `Matched with ${slot.tutor.displayName}. ` : ''}Complete the booking to keep this ${trial ? 'lesson' : 'weekly time'}.`;
+  const intro = `${slot ? `Matched with ${slot.tutor.displayName}. ` : ''}Complete the booking to keep this weekly time.`;
   const details = (
     <>
       <ReservationStatus expiresAt={hold.expiresAt} heldUntil={heldUntil} />
       <LessonList hold={hold} timezone={timezone} />
-      {showIntroductoryOffers && hold.introductoryOffer ? (
+      {hold.introductoryOffer ? (
         <div className="rounded-md border border-primary/25 bg-primary-subtle p-3 text-sm">
           <p className="font-medium">{introductoryOfferTitle(hold.introductoryOffer)}</p>
           <p className="text-muted-foreground">
@@ -1950,7 +1898,7 @@ function HoldStep({
 
       {hold.paymentOption === 'lesson_credit' ? (
         <>
-          {showCreditSafetyCopy && hold.lessonCreditTerms ? (
+          {hold.lessonCreditTerms ? (
             <div className="rounded-md border bg-muted/40 p-3 text-sm">
               <p className="font-medium">{LESSON_CREDIT_SAFETY_COPY.title}</p>
               <ul className="mt-1 list-disc space-y-1 pl-5 text-muted-foreground">
@@ -2041,7 +1989,9 @@ function HoldStep({
           <div className="rounded-md border p-3">
             <p className="font-medium">Nothing to pay today</p>
             {hold.payAfterTerms.estimate.firstBillEstimateMinor === 0 ? (
-              <p className="text-muted-foreground">This trial lesson is free.</p>
+              <p className="text-muted-foreground">
+                The lessons on your first bill are free.
+              </p>
             ) : (
               <p className="text-muted-foreground">
                 Estimated first bill:{' '}
@@ -2088,9 +2038,7 @@ function HoldStep({
               onCheckedChange={(checked) => onAcceptTerms(checked === true)}
             />
             <Label htmlFor="pay-after-terms" className="font-normal">
-              {trial
-                ? 'I agree to these terms for the trial lesson.'
-                : 'I agree to pay monthly for the lessons above on these terms.'}
+              I agree to pay monthly for the lessons above on these terms.
             </Label>
           </div>
           <Button
@@ -2117,11 +2065,9 @@ function HoldStep({
     <Card>
       <CardHeader>
         <CardTitle>
-          {trial && hold.lessons[0]
-            ? `Trial lesson on ${lessonDateLabel(hold.lessons[0].startAt, timezone)}`
-            : slot
-              ? weeklyLabel(slot.displayWeekday, slot.displayLocalTime)
-              : 'Your weekly time'}
+          {slot
+            ? weeklyLabel(slot.displayWeekday, slot.displayLocalTime)
+            : 'Your weekly time'}
         </CardTitle>
         <CardDescription>{intro}</CardDescription>
       </CardHeader>

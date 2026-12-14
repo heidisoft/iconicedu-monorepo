@@ -3,13 +3,11 @@ import {
   ConflictException,
   Injectable,
   Logger,
-  NotFoundException,
 } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { expandRecurringEvents } from '@iconicedu/live-sessions-core';
 import { toUtcFromLocal } from '@iconicedu/utils';
 import {
-  platformFeatureFlagKeys,
   type IntroductoryGuaranteeResultVM,
   type IntroductoryGuaranteeVM,
 } from '@iconicedu/shared-types';
@@ -54,7 +52,6 @@ import {
   planReservationMoves,
   weekdayOf,
 } from './enrollment-change-plan';
-import { guardianFeatureEnabled } from './guardian-feature-flag';
 import { introductoryGuarantee, introductoryLessonKeys } from './introductory-guarantee';
 import {
   findOccupancyConflicts,
@@ -296,15 +293,6 @@ export class EnrollmentChangesService {
     return { changeId: change.id, preview };
   }
 
-  /** `enable-tutoring-introductory-offers`, checked before any transaction. */
-  introductoryOffersEnabled = (authUserId: string, orgId: string) =>
-    guardianFeatureEnabled(
-      this.prisma,
-      platformFeatureFlagKeys.enableTutoringIntroductoryOffers,
-      authUserId,
-      orgId,
-    );
-
   /** Whether a guardian can still leave after the free lessons (ADR-017). */
   async previewIntroductoryGuarantee(
     authUserId: string,
@@ -312,15 +300,13 @@ export class EnrollmentChangesService {
     familyId: string,
     enrollmentId: string,
   ): Promise<IntroductoryGuaranteeVM> {
-    const enabled = await this.introductoryOffersEnabled(authUserId, orgId);
     await requireGuardianForFamily(this.prisma, { authUserId, orgId, familyId });
-    const { context, guarantee } = await this.readGuarantee(
+    const { context, guarantee: open } = await this.readGuarantee(
       this.prisma,
       orgId,
       familyId,
       enrollmentId,
     );
-    const open = enabled ? guarantee : null;
     return {
       available: Boolean(open),
       availableUntil: open?.paidFrom?.toISOString() ?? null,
@@ -347,8 +333,6 @@ export class EnrollmentChangesService {
     enrollmentId: string,
     operationKey: string,
   ): Promise<IntroductoryGuaranteeResultVM> {
-    if (!(await this.introductoryOffersEnabled(authUserId, orgId)))
-      throw new NotFoundException('This offer is not available yet.');
     const { change, context, preview } = await this.prisma.$transaction(
       async (tx) => {
         const guardianId = await requireGuardianForFamily(tx, {

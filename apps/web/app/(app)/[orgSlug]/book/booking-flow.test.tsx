@@ -169,11 +169,7 @@ async function selectSubject(name: string) {
   await userEvent.click(await screen.findByRole('button', { name }));
 }
 
-async function chooseTime(
-  api: Api,
-  navigate = vi.fn(),
-  options: { showCreditSafetyCopy?: boolean; showIntroductoryOffers?: boolean } = {},
-) {
+async function chooseTime(api: Api, navigate = vi.fn()) {
   render(
     <BookingFlow
       orgId="org-1"
@@ -182,8 +178,6 @@ async function chooseTime(
       navigate={navigate}
       timezone="UTC"
       pollMs={5}
-      showCreditSafetyCopy={options.showCreditSafetyCopy}
-      showIntroductoryOffers={options.showIntroductoryOffers}
     />,
   );
   await selectSubject('Algebra');
@@ -212,19 +206,15 @@ describe('BookingFlow', () => {
       }),
     });
 
-    await chooseTime(api, vi.fn(), { showIntroductoryOffers: true });
+    await chooseTime(api);
 
-    // The offer replaces trials (ADR-017).
-    expect(api.createHold).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: undefined }),
-    );
     expect(await screen.findByText('Your first week is free (2 lessons)')).toBeTruthy();
     expect(
       screen.getByText(/Free lessons never appear on your monthly bill\./),
     ).toBeTruthy();
   });
 
-  it('shows the versioned lesson-credit protections with the actual cutoff when enabled', async () => {
+  it('shows the versioned lesson-credit protections with the actual cutoff', async () => {
     const api = fakeApi({
       createHold: vi.fn().mockResolvedValue(
         creditHold({
@@ -240,7 +230,7 @@ describe('BookingFlow', () => {
       ),
     });
 
-    await chooseTime(api, vi.fn(), { showCreditSafetyCopy: true });
+    await chooseTime(api);
 
     expect(await screen.findByText('Your lesson credit is protected')).toBeTruthy();
     expect(
@@ -1003,52 +993,25 @@ describe('BookingFlow', () => {
     );
   });
 
-  it('does not offer trials once introductory offers are on', async () => {
-    render(
-      <BookingFlow
-        orgId="org-1"
-        orgSlug="iconic"
-        api={fakeApi()}
-        timezone="UTC"
-        showIntroductoryOffers
-      />,
-    );
-    await selectSubject('Algebra');
-    await screen.findByRole('button', { name: /^Choose Tuesday at 5:00 PM/ });
-    expect(screen.queryByLabelText(/trial lesson/)).toBeNull();
+  it('never offers a trial, even where a tutor’s old terms allow one (ADR-017)', async () => {
+    const api = fakeApi();
+    await chooseTime(api);
+    expect(screen.queryByText(/trial/i)).toBeNull();
+    expect(vi.mocked(api.createHold).mock.calls[0]![0]).not.toHaveProperty('kind');
   });
 
-  it('books a free trial as one lesson with nothing to pay', async () => {
-    const trialHold = {
+  it('says the first bill is free when its only lessons are introductory', async () => {
+    const free = {
       ...payAfterHold,
-      lessons: [{ ...slot.lessons[0]!, priceMinor: 0 }],
       payAfterTerms: {
         ...payAfterHold.payAfterTerms!,
         estimate: { ...payAfterHold.payAfterTerms!.estimate, firstBillEstimateMinor: 0 },
       },
     };
-    const api = fakeApi({
-      createHold: vi.fn().mockResolvedValue(trialHold),
-      acceptPayAfter: vi.fn().mockResolvedValue({ ...trialHold, status: 'confirmed' }),
-    });
-    render(<BookingFlow orgId="org-1" orgSlug="iconic" api={api} timezone="UTC" />);
-    await selectSubject('Algebra');
-    await userEvent.click(
-      screen.getByLabelText('Book a single trial lesson first (free)'),
-    );
-    await userEvent.click(
-      await screen.findByRole('button', { name: /^Choose Tuesday at 5:00 PM/ }),
-    );
-    expect(await screen.findByText('Trial lesson on Tue, Jan 5')).toBeTruthy();
-    expect(screen.getByText('This trial lesson is free.')).toBeTruthy();
-    expect(api.createHold).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: 'trial' }),
-    );
-    await userEvent.click(screen.getByRole('checkbox'));
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Confirm booking · nothing to pay today' }),
-    );
-    expect(await screen.findByText('Booking confirmed')).toBeTruthy();
+    await chooseTime(fakeApi({ createHold: vi.fn().mockResolvedValue(free) }));
+    expect(
+      await screen.findByText('The lessons on your first bill are free.'),
+    ).toBeTruthy();
   });
 
   it('turns a subject that is not offered into a class request', async () => {

@@ -48,8 +48,6 @@ import {
 import { makeBillingStyles } from '@/lib/billing/billing-screen-styles';
 import { useFamilyView } from '@/providers/family-view-provider';
 import { useTheme } from '@/providers/theme-provider';
-import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
-import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 
 const GRADE_OPTIONS = optionsForCountry('global');
 /** How far ahead an empty week looks for the first week with times (same as web). */
@@ -66,9 +64,6 @@ function messageOf(error: unknown, fallback: string) {
  */
 export default function BookScreen() {
   const router = useRouter();
-  const showCreditSafetyCopy = useMobileFeatureFlag(
-    mobileFeatureFlagKeys.enableCreditSafetyCopy,
-  );
   // Explore Classes on Home sends a guardian here with the subject they chose.
   const { from, subject: requestedSubjectId } = useLocalSearchParams<{
     from?: string;
@@ -533,7 +528,7 @@ export default function BookScreen() {
               hold.paymentOption === 'lesson_credit' &&
               selectedPurchase && (
                 <>
-                  {showCreditSafetyCopy && hold.lessonCreditTerms && (
+                  {hold.lessonCreditTerms && (
                     <View style={s.card}>
                       <Text style={s.title}>{LESSON_CREDIT_SAFETY_COPY.title}</Text>
                       <Text style={s.muted}>{LESSON_CREDIT_SAFETY_COPY.available}</Text>
