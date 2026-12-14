@@ -27,9 +27,11 @@ name: Open booking from Explore Classes on Home
       - repeat:
           while:
             notVisible: Request a class
-          times: 3
+          times: 8
           commands:
             - tapOn: Next family suggestion
+            # A tap while the card is still moving can skip past a suggestion.
+            - waitForAnimationToEnd
       - tapOn: Request a class
       # The card's title and its button share this label; only the button opens booking.
       - runFlow:

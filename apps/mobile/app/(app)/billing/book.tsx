@@ -52,6 +52,8 @@ import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
 import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 
 const GRADE_OPTIONS = optionsForCountry('global');
+/** How far ahead an empty week looks for the first week with times (same as web). */
+const WEEKS_AHEAD = 16;
 
 function messageOf(error: unknown, fallback: string) {
   return error instanceof ApiError && error.status < 500 ? error.message : fallback;
@@ -100,6 +102,9 @@ export default function BookScreen() {
   const [chosenTutorId, setChosenTutorId] = useState<string>();
   const [weekStart, setWeekStart] = useState(() => weekStartOf(new Date()));
   const [slots, setSlots] = useState<WeeklySlotSearchVM>();
+  // The empty week "Find times" started from, when a later week is shown instead.
+  const [skippedWeek, setSkippedWeek] = useState<string>();
+  const [lookAhead, setLookAhead] = useState<'searching' | 'none'>();
   const [hold, setHold] = useState<BookingHoldVM>();
   // The time a hold was made for, and the one that stopped being available
   // (taken, repriced or no longer giving the tutor notice), for TASK-018.
@@ -191,22 +196,61 @@ export default function BookScreen() {
     [],
   );
 
-  const search = async (week: string) => {
-    if (!learnerId || !subjectId) return;
-    setWeekStart(week);
-    setSlots(
-      await searchBookingSlots(orgId, {
-        learnerProfileId: learnerId,
-        subjectId,
+  // A search can take several requests; its result is dropped once the family
+  // has chosen another learner, subject or teacher.
+  const selection = `${learnerId}:${subjectId}:${chosenTutorId}`;
+  const currentSelection = useRef(selection);
+  currentSelection.current = selection;
+
+  /** One week's times, reading past tutors who have none. */
+  const readWeek = async (week: string, learnerProfileId: string, subject: string) => {
+    let afterTutorProfileId: string | undefined;
+    for (;;) {
+      const result = await searchBookingSlots(orgId, {
+        learnerProfileId,
+        subjectId: subject,
         weekStart: week,
         displayTimezone,
         tutorProfileId: chosenTutorId,
-      }),
-    );
+        afterTutorProfileId,
+      });
+      if (result.status !== 'ready' || result.slots.length || !result.nextTutorCursor)
+        return result;
+      afterTutorProfileId = result.nextTutorCursor;
+    }
   };
-  const find = (week: string) => {
+
+  const search = async (week: string, skipEmptyWeek = false) => {
+    if (!learnerId || !subjectId) return;
+    setWeekStart(week);
+    setSkippedWeek(undefined);
+    setLookAhead(undefined);
+    const result = await readWeek(week, learnerId, subjectId);
+    if (currentSelection.current !== selection) return;
+    setSlots(result);
+    if (!skipEmptyWeek || result.status !== 'ready' || result.slots.length) return;
+    setLookAhead('searching');
+    try {
+      for (let offset = 1; offset <= WEEKS_AHEAD; offset += 1) {
+        const later = addWeeks(week, offset);
+        const future = await readWeek(later, learnerId, subjectId);
+        if (currentSelection.current !== selection) return;
+        if (future.status !== 'ready') return;
+        if (future.slots.length) {
+          setWeekStart(later);
+          setSlots(future);
+          setSkippedWeek(week);
+          return;
+        }
+      }
+      setLookAhead('none');
+    } finally {
+      setLookAhead((current) => (current === 'searching' ? undefined : current));
+    }
+  };
+  const find = (week: string, skipEmptyWeek = false) => {
     setPreviousSlot(undefined);
-    return act(() => search(week), 'Could not find times. Try again.');
+    return act(() => search(week, skipEmptyWeek), 'Could not find times. Try again.');
   };
 
   const startRequest = (
@@ -831,7 +875,8 @@ export default function BookScreen() {
                   disabled={
                     busy || !learnerId || !subjectId || Boolean(learner?.gradeRequired)
                   }
-                  onPress={() => void find(weekStart)}
+                  // After a skip, a new search starts from the week that was skipped.
+                  onPress={() => void find(skippedWeek ?? weekStart, true)}
                   style={[
                     s.button,
                     (busy || !learnerId || !subjectId || learner?.gradeRequired) &&
@@ -931,11 +976,23 @@ export default function BookScreen() {
                       <Text style={s.secondaryButtonText}>Later</Text>
                     </TouchableOpacity>
                   </View>
-                  {slots.slots.length === 0 && (
+                  {skippedWeek && slots.slots.length > 0 && (
+                    <Text accessibilityLiveRegion="polite" style={s.muted}>
+                      Nothing was open the week of {skippedWeek}, so here is the first
+                      week with times.
+                    </Text>
+                  )}
+                  {slots.slots.length === 0 && lookAhead === 'searching' && (
+                    <Text accessibilityLiveRegion="polite" style={s.body}>
+                      No times are free this week. Looking for the first week with times…
+                    </Text>
+                  )}
+                  {slots.slots.length === 0 && lookAhead !== 'searching' && (
                     <>
                       <Text style={s.body}>
-                        No times are free this week. Try another week, or request this
-                        class and our team will find a tutor.
+                        {lookAhead === 'none'
+                          ? 'No times are free in the next few months. Request this class and our team will find a tutor.'
+                          : 'No times are free this week. Try another week, or request this class and our team will find a tutor.'}
                       </Text>
                       <TouchableOpacity
                         accessibilityRole="button"

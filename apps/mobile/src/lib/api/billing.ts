@@ -212,6 +212,7 @@ export const searchBookingSlots = (
     weekStart: string;
     displayTimezone: string;
     tutorProfileId?: string;
+    afterTutorProfileId?: string;
   },
 ) => apiGet<WeeklySlotSearchVM>(`${booking(orgId)}/slots`, query);
 
