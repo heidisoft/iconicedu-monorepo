@@ -115,7 +115,7 @@ describe('loadSidebarContext', () => {
     } as any;
 
     const baseSidebarData = {
-      navigation: { navMain: [], navSecondary: [] },
+      navigation: { navMain: [] },
       collections: {
         learningSpaces: [],
         directMessages: [
@@ -168,7 +168,7 @@ describe('loadSidebarContext', () => {
     } as any;
 
     const baseSidebarData = {
-      navigation: { navMain: [], navSecondary: [] },
+      navigation: { navMain: [] },
       collections: {
         learningSpaces: [],
         directMessages: [makeChannel('dm-guardian', ['profile-1', 'profile-other'])],
@@ -233,7 +233,7 @@ describe('loadSidebarContext', () => {
       authUser: { id: 'auth-1' },
       account: { id: 'account-1', org_id: 'org-1' },
       baseSidebarData: {
-        navigation: { navMain: [], navSecondary: [] },
+        navigation: { navMain: [] },
         collections: { learningSpaces: [], directMessages: [] },
       } as any,
     });

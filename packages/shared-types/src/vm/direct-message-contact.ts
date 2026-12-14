@@ -1,5 +1,6 @@
 export type DirectMessageContact = {
   id: string;
   name: string;
-  kind: 'guardian' | 'educator';
+  /** `staff` only when staff ask for colleagues too (`includeStaff`). */
+  kind: 'guardian' | 'educator' | 'staff';
 };

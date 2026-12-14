@@ -215,9 +215,9 @@ Classroom whiteboards under 600 pixels wide hide the Saved/participants bar to p
 
 Meeting quality-event reads go through the authenticated API, which requires an owner, admin, or staff account in the session organization. Audit writes require verified meeting-host authorization and attribute the action to that caller. Guest passcode and link throttles count failed verification attempts; successful classroom joins do not consume the shared-IP allowance.
 
-### Mobile direct-message directory
+### Direct-message directory
 
-The mobile Direct Messages tab reads eligible contacts from the authenticated
+The mobile Direct Messages tab and the web sidebar's message search read eligible contacts from the authenticated
 `GET /channels/dm-contacts` API. The API verifies profile ownership (including the
 existing family-view authorization), tenant scope, and staff permissions before
 reading the directory. The directory only lists people who finished onboarding
@@ -226,6 +226,9 @@ out of the list until onboarding completes. Staff can discover those parent and
 tutor profiles; tutors and parents discover each other only while the existing
 `tutor_contact_has_active_class` policy connects them. This policy includes all
 linked children and keeps a contact eligible while any shared class remains active.
+Web adds `includeStaff=true` so staff can also find colleagues; it has no effect for
+other roles. Mobile does not send it, because released builds label every contact who
+is not a parent as a tutor.
 
 Staff can open every classroom, so `GET /spaces/channels` marks each classroom with
 `viewer_engaged` for staff: true when one of their profiles is a participant or has

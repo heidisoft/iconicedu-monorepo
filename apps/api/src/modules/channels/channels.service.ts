@@ -473,7 +473,15 @@ export class ChannelsService {
 
   async getDirectMessageContacts(
     accessToken: string,
-    input: { orgId: string; profileId: string },
+    input: {
+      orgId: string;
+      profileId: string;
+      /**
+       * Also list colleagues, for staff only. Opt-in because released mobile builds
+       * label every contact that is not a parent as a tutor.
+       */
+      includeStaff?: boolean;
+    },
   ): Promise<DirectMessageContact[]> {
     if (!isUUID(input.orgId) || !isUUID(input.profileId)) {
       throw new BadRequestException('Valid orgId and profileId are required');
@@ -499,7 +507,7 @@ export class ChannelsService {
       throw new ForbiddenException('Profile access denied');
     const staff = await hasRosterReadRole({ supabase: service, ...input });
     const kinds = staff
-      ? ['guardian', 'educator']
+      ? ['guardian', 'educator', ...(input.includeStaff ? ['staff'] : [])]
       : actor.kind === 'guardian'
         ? ['educator']
         : actor.kind === 'educator'

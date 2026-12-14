@@ -39,18 +39,6 @@ export type SidebarNavItem = Omit<SidebarNavItemData, 'icon'> & {
   icon: SidebarIconComponent;
 };
 
-export type SidebarSecondaryItemData = {
-  title: string;
-  url: string;
-  icon: SidebarIconKey;
-
-  isActive?: boolean;
-};
-
-export type SidebarSecondaryItem = Omit<SidebarSecondaryItemData, 'icon'> & {
-  icon: SidebarIconComponent;
-};
-
 export type SidebarChildVM = ChildProfileVM;
 
 export interface SidebarUserVM {
@@ -85,7 +73,6 @@ export interface SidebarUserVM {
 
 export interface SidebarPrimaryNavVM {
   navMain: SidebarNavItemData[];
-  navSecondary: SidebarSecondaryItemData[];
 }
 
 export interface SidebarCollectionsVM {
@@ -93,6 +80,8 @@ export interface SidebarCollectionsVM {
   directMessages: ChannelVM[];
   classRequestChannels?: ChannelVM[];
   alertChannels?: ChannelVM[];
+  /** Organization channels the person can open: support, then the rest by name. */
+  channels?: ChannelVM[];
 }
 
 export interface SidebarOrganizationSwitchItemVM {

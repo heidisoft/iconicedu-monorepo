@@ -8,7 +8,7 @@ function makeSidebarData(directMessages: ChannelVM[]): SidebarLeftDataVM {
     user: {
       profile: { ids: { id: 'profile-self', orgId: 'org-1', accountId: 'account-self' } },
     },
-    navigation: { navMain: [], navSecondary: [] },
+    navigation: { navMain: [] },
     collections: {
       learningSpaces: [],
       directMessages,
