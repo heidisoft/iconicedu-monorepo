@@ -1,9 +1,12 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { getPublicWebEnv } from '@iconicedu/web/lib/config/env';
+import { withRequestWorkspace } from '@iconicedu/web/lib/org/request-workspace';
 
 export async function refreshSupabaseSession(request: NextRequest) {
-  let response = NextResponse.next({ request });
+  const next = () =>
+    NextResponse.next({ request: { headers: withRequestWorkspace(request) } });
+  let response = next();
   const { supabaseUrl, supabasePublishableKey } = getPublicWebEnv();
 
   const supabase = createServerClient(supabaseUrl, supabasePublishableKey, {
@@ -14,7 +17,7 @@ export async function refreshSupabaseSession(request: NextRequest) {
       setAll(cookiesToSet) {
         cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
 
-        response = NextResponse.next({ request });
+        response = next();
         cookiesToSet.forEach(({ name, value, options }) => {
           response.cookies.set(name, value, options);
         });

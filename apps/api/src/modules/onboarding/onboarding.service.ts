@@ -10,12 +10,14 @@ import {
   ForbiddenException,
   Injectable,
   InternalServerErrorException,
+  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type {
   AccountRow,
   ClassRequestIntent,
+  CreateWorkspaceResult,
   OrgRow,
   ProfileRow,
   RoleKey,
@@ -28,6 +30,8 @@ import {
   OTHER_SUBJECT_OPTION,
   STANDARD_SUBJECT_OPTIONS,
   selfSignupRoles,
+  WORKSPACE_NAME_MAX_LENGTH,
+  workspaceSlugError,
 } from '@iconicedu/shared-types';
 import {
   decideSelfSignup,
@@ -69,7 +73,6 @@ type MobileClassRequestInput = {
   tutorReferredBy: string | null;
 };
 
-const ORG_SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const INVALID_SUBJECT_KEY_CHARS = /[^a-z0-9-]+/g;
 const MULTI_HYPHENS = /-{2,}/g;
 const EDGE_HYPHENS = /^-+|-+$/g;
@@ -309,6 +312,8 @@ function hasExpectedSupportUiDefaults(uiDefaults: unknown): boolean {
 
 @Injectable()
 export class OnboardingService {
+  private readonly logger = new Logger(OnboardingService.name);
+
   constructor(
     private readonly notificationPreferencesService: NotificationPreferencesService,
     private readonly referralsService: ReferralsService,
@@ -322,6 +327,8 @@ export class OnboardingService {
       .select('id, org_id, onboarding_completed_at, primary_role, phone_e164')
       .eq('auth_user_id', user.id)
       .is('deleted_at', null)
+      .order('created_at', { ascending: true })
+      .limit(1)
       .maybeSingle<
         Pick<
           AccountRow,
@@ -340,6 +347,8 @@ export class OnboardingService {
         .select('id, org_id, onboarding_completed_at, primary_role, phone_e164')
         .eq('email', normalizedEmail)
         .is('deleted_at', null)
+        .order('created_at', { ascending: true })
+        .limit(1)
         .maybeSingle<
           Pick<
             AccountRow,
@@ -920,21 +929,30 @@ export class OnboardingService {
     return { success: true, channelId };
   }
 
-  async bootstrapOrg(accessToken: string, body: { name?: unknown; slug?: unknown }) {
-    const orgName = typeof body.name === 'string' ? body.name.trim() : '';
-    const orgSlugRaw = typeof body.slug === 'string' ? body.slug.trim() : '';
-    const orgSlug = orgSlugRaw.toLowerCase();
+  /** Creates a workspace with its owner, default subjects and support channel. */
+  async bootstrapOrg(
+    accessToken: string,
+    body: { name?: unknown; slug?: unknown },
+  ): Promise<CreateWorkspaceResult> {
+    const orgName = typeof body?.name === 'string' ? body.name.trim() : '';
+    const orgSlug = typeof body?.slug === 'string' ? body.slug.trim().toLowerCase() : '';
 
-    if (!orgName) throw new BadRequestException('Organization name is required');
-    if (!ORG_SLUG_REGEX.test(orgSlug)) {
+    if (!orgName) throw new BadRequestException('Enter a name for the workspace.');
+    if (orgName.length > WORKSPACE_NAME_MAX_LENGTH) {
       throw new BadRequestException(
-        'Slug must use lowercase letters, numbers, and hyphens only.',
+        `The name must be ${WORKSPACE_NAME_MAX_LENGTH} characters or fewer.`,
       );
     }
+    const slugError = workspaceSlugError(orgSlug);
+    if (slugError) throw new BadRequestException(slugError);
 
     const { user, serviceSupabase } = await this.requireUser(accessToken);
-    const existingSlug = await this.getOrgBySlug(serviceSupabase, orgSlug);
-    if (existingSlug) throw new ConflictException('Slug is already in use.');
+    await this.assertMayCreateOrg(serviceSupabase, user.id);
+    // Read before the new account exists, so the owner does not retype their details.
+    const creator = await this.getAccountByAuthUserId(serviceSupabase, user.id);
+    const creatorDetails = creator
+      ? await this.getProfileByAccountId(serviceSupabase, creator.id)
+      : null;
 
     const { data: org, error: orgInsertError } = await serviceSupabase
       .from('orgs')
@@ -944,55 +962,179 @@ export class OnboardingService {
         created_by: user.id,
         updated_by: user.id,
       })
-      .select(
-        'id, name, slug, created_at, created_by, updated_at, updated_by, deleted_at, deleted_by',
-      )
-      .single<OrgRow>();
+      .select('id, name, slug')
+      .single<Pick<OrgRow, 'id' | 'name' | 'slug'>>();
+    if (orgInsertError?.code === '23505') {
+      throw new ConflictException('That address is already in use. Choose another one.');
+    }
     if (orgInsertError || !org) {
-      throw new InternalServerErrorException(
-        orgInsertError?.message ?? 'Unable to create organization.',
-      );
+      throw new InternalServerErrorException('Unable to create the workspace.');
     }
 
-    const account = await this.getOrCreateAccount(serviceSupabase, {
-      orgId: org.id,
-      authUserId: user.id,
-      authEmail: user.email ?? null,
-    });
-    await this.upsertUserRole(serviceSupabase, {
-      orgId: org.id,
-      accountId: account.id,
-      roleKey: 'owner',
-      assignedBy: user.id,
-    });
+    try {
+      const account = await this.getOrCreateAccount(serviceSupabase, {
+        orgId: org.id,
+        authUserId: user.id,
+        authEmail: user.email ?? null,
+      });
+      await this.upsertUserRole(serviceSupabase, {
+        orgId: org.id,
+        accountId: account.id,
+        roleKey: 'owner',
+        assignedBy: user.id,
+      });
 
-    const creatorProfile = await this.ensureProfile(serviceSupabase, account, 'staff');
-    await this.notificationPreferencesService.seedDefaults(accessToken, {
-      orgId: org.id,
-      profileId: creatorProfile.id,
-    });
-    await this.seedDefaultOrgSubjectCatalog(serviceSupabase, org.id, creatorProfile.id);
-    await this.ensureSupportChannel(serviceSupabase, org.id, creatorProfile.id);
+      const profile = await this.ensureProfile(serviceSupabase, account, 'staff');
+      await this.copyCreatorDetails(serviceSupabase, {
+        account,
+        profileId: profile.id,
+        phone: creator?.phone_e164 ?? null,
+        from: creatorDetails,
+      });
+      await this.notificationPreferencesService.seedDefaults(accessToken, {
+        orgId: org.id,
+        profileId: profile.id,
+      });
+      await this.seedDefaultOrgSubjectCatalog(serviceSupabase, org.id, profile.id);
+      await this.ensureSupportChannel(serviceSupabase, org.id, profile.id);
 
-    const updatedAccount = await this.updateAccountRoleState(serviceSupabase, {
-      accountId: account.id,
-      orgId: org.id,
-      primaryRole: 'owner',
-      roleStatus: 'active',
-      onboardingCompletedAt: new Date().toISOString(),
-      updatedBy: user.id,
-    });
+      const { error: ownerError } = await serviceSupabase
+        .from('orgs')
+        .update({ primary_owner_account_id: account.id })
+        .eq('id', org.id);
+      if (ownerError) throw new InternalServerErrorException(ownerError.message);
 
-    const roles = await this.getUserRoles(serviceSupabase, account.id, org.id);
-    return {
-      success: true,
-      org,
-      onboarding: await this.resolveOnboardingDestinations(
-        serviceSupabase,
-        buildAuthOnboardingState(updatedAccount, roles),
-        updatedAccount.org_id,
-      ),
-    };
+      const updatedAccount = await this.updateAccountRoleState(serviceSupabase, {
+        accountId: account.id,
+        orgId: org.id,
+        primaryRole: 'owner',
+        roleStatus: 'active',
+        onboardingCompletedAt: new Date().toISOString(),
+        updatedBy: user.id,
+      });
+
+      const roles = await this.getUserRoles(serviceSupabase, account.id, org.id);
+      return {
+        success: true,
+        org,
+        onboarding: await this.resolveOnboardingDestinations(
+          serviceSupabase,
+          buildAuthOnboardingState(updatedAccount, roles),
+          updatedAccount.org_id,
+        ),
+      };
+    } catch (error) {
+      await this.removeUnfinishedOrg(serviceSupabase, org.id);
+      throw error;
+    }
+  }
+
+  /**
+   * A half-made workspace would hold its address and appear in the owner's list. Only
+   * what bootstrapOrg adds is in it. Profiles go before their change history, because
+   * removing one adds to the history, and the history keeps the org from being deleted.
+   */
+  private async removeUnfinishedOrg(supabase: SupabaseClient, orgId: string) {
+    for (const [table, column] of [
+      ['channels', 'org_id'],
+      ['profiles', 'org_id'],
+      ['accounts', 'org_id'],
+      ['profile_change_events', 'org_id'],
+      ['orgs', 'id'],
+    ] as const) {
+      const { error } = await supabase.from(table).delete().eq(column, orgId);
+      if (error) {
+        // The original failure is the one to report.
+        this.logger.error(
+          `Could not remove unfinished workspace ${orgId} (${table}): ${error.message}`,
+        );
+        return;
+      }
+    }
+  }
+
+  /** Owners may add workspaces; anyone signed in may create the very first one. */
+  private async assertMayCreateOrg(supabase: SupabaseClient, authUserId: string) {
+    const { data: accounts, error: accountsError } = await supabase
+      .from('accounts')
+      .select('id, orgs!accounts_org_id_fkey!inner(deleted_at)')
+      .eq('auth_user_id', authUserId)
+      .eq('status', 'active')
+      .is('deleted_at', null)
+      .is('orgs.deleted_at', null)
+      .returns<Array<{ id: string }>>();
+    if (accountsError) throw new InternalServerErrorException(accountsError.message);
+    if (accounts?.length) {
+      const { data: ownerRoles, error } = await supabase
+        .from('user_roles')
+        .select('id')
+        .in(
+          'account_id',
+          accounts.map(({ id }) => id),
+        )
+        .eq('role_key', 'owner')
+        .is('deleted_at', null)
+        .limit(1);
+      if (error) throw new InternalServerErrorException(error.message);
+      if (ownerRoles?.length) return;
+    } else if (!(await this.getDefaultOrg(supabase))) {
+      return;
+    }
+    throw new ForbiddenException('Only workspace owners can create a workspace.');
+  }
+
+  private async copyCreatorDetails(
+    supabase: SupabaseClient,
+    input: {
+      account: AccountRow;
+      profileId: string;
+      phone: string | null;
+      from: ProfileRow | null;
+    },
+  ) {
+    if (input.phone) {
+      const { error } = await supabase
+        .from('accounts')
+        .update({ phone_e164: input.phone })
+        .eq('id', input.account.id);
+      if (error) throw new InternalServerErrorException(error.message);
+    }
+    if (!input.from) return;
+    const { from } = input;
+    const { error } = await supabase
+      .from('profiles')
+      .update({
+        display_name: from.display_name,
+        first_name: from.first_name,
+        last_name: from.last_name,
+        timezone: from.timezone,
+        locale: from.locale,
+        city: from.city,
+        region: from.region,
+        postal_code: from.postal_code,
+        country_code: from.country_code,
+        country_name: from.country_name,
+      })
+      .eq('id', input.profileId)
+      .eq('org_id', input.account.org_id);
+    if (error) throw new InternalServerErrorException(error.message);
+
+    const { data: staff, error: staffError } = await supabase
+      .from('staff_profiles')
+      .select('department, job_title, weekly_availability')
+      .eq('profile_id', from.id)
+      .is('deleted_at', null)
+      .maybeSingle();
+    if (staffError) throw new InternalServerErrorException(staffError.message);
+    if (!staff) return;
+    const { error: staffInsertError } = await supabase.from('staff_profiles').insert({
+      ...staff,
+      profile_id: input.profileId,
+      org_id: input.account.org_id,
+    });
+    if (staffInsertError) {
+      throw new InternalServerErrorException(staffInsertError.message);
+    }
   }
 
   private async requireUser(accessToken: string) {
@@ -1539,6 +1681,7 @@ export class OnboardingService {
     if (error) throw new InternalServerErrorException(error.message);
   }
 
+  /** The person's first workspace account, for requests that name no workspace. */
   private async getAccountByAuthUserId(
     supabase: SupabaseClient,
     authUserId: string,
@@ -1552,7 +1695,7 @@ export class OnboardingService {
     if (establishedOnly)
       query = query.or('primary_role.not.is.null,onboarding_completed_at.not.is.null');
     const { data, error } = await query
-      .order('created_at', { ascending: false })
+      .order('created_at', { ascending: true })
       .limit(1)
       .maybeSingle<AccountRow>();
     if (error) throw new InternalServerErrorException(error.message);

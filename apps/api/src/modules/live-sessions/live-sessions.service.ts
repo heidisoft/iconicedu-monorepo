@@ -1234,6 +1234,7 @@ export class LiveSessionsService {
       .from('accounts')
       .select('id')
       .eq('auth_user_id', authData.user.id)
+      .eq('org_id', orgId)
       .maybeSingle<{ id: string }>();
     if (!accountResponse.data) {
       return null;

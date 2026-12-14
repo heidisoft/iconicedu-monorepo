@@ -3,6 +3,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AccountRow, AccountStatus } from '@iconicedu/shared-types';
 
 import { ACCOUNT_SELECT } from '@iconicedu/web/lib/accounts/constants/selects';
+import { getOrgBySlug } from '@iconicedu/web/lib/org/queries/org.query';
+import { getRequestWorkspaceSlug } from '@iconicedu/web/lib/org/request-workspace';
 
 type AccountInsertPayload = {
   orgId: string;
@@ -28,18 +30,26 @@ export async function getAccountsByOrgId(
   return query.returns<AccountRow[]>();
 }
 
+/**
+ * The person's account for a request that names no workspace: the one for the workspace
+ * whose page made the request, otherwise their first. Prefer
+ * `getAccountByAuthUserIdInOrg` where the workspace is known.
+ */
 export async function getAccountByAuthUserId(
   supabase: SupabaseClient,
   authUserId: string,
 ) {
-  return supabase
-    .from('accounts')
-    .select(ACCOUNT_SELECT)
-    .eq('auth_user_id', authUserId)
-    .is('deleted_at', null)
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle<AccountRow>();
+  const { data: accounts, error } = await getAccountsByAuthUserId(supabase, authUserId);
+  if (error) return { data: null, error };
+  const [first = null, ...others] = accounts ?? [];
+  if (!others.length) return { data: first, error: null };
+
+  const slug = await getRequestWorkspaceSlug();
+  if (!slug) return { data: first, error: null };
+  const org = await getOrgBySlug(supabase, slug);
+  if (org.error) return { data: null, error: org.error };
+  const match = accounts?.find((account) => account.org_id === org.data?.id);
+  return { data: match ?? first, error: null };
 }
 
 export async function getAccountsByAuthUserId(

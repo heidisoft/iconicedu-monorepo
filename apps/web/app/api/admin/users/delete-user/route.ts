@@ -52,7 +52,27 @@ export async function POST(request: Request) {
     );
   }
 
+  // Deleting the sign-in would also remove the person from their other workspaces, which
+  // this admin has no say over, so there only this workspace's records go.
+  let hasOtherWorkspace = false;
   if (account.auth_user_id) {
+    const { data: others, error: othersError } = await adminClient
+      .from('accounts')
+      .select('id')
+      .eq('auth_user_id', account.auth_user_id)
+      .neq('id', account.id)
+      .is('deleted_at', null)
+      .limit(1);
+    if (othersError) {
+      return NextResponse.json(
+        { success: false, message: othersError.message },
+        { status: 500 },
+      );
+    }
+    hasOtherWorkspace = Boolean(others?.length);
+  }
+
+  if (account.auth_user_id && !hasOtherWorkspace) {
     const result = await deleteUserAction({
       userId: account.auth_user_id,
       softDelete: false,

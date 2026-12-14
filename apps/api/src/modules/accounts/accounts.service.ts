@@ -21,7 +21,10 @@ export class AccountsService {
       .from('accounts')
       .select('*')
       .eq('auth_user_id', user.id)
+      // People in several workspaces start in their first one.
       .is('deleted_at', null)
+      .order('created_at', { ascending: true })
+      .limit(1)
       .maybeSingle();
     if (error) throw new InternalServerErrorException(error.message);
     return data;
