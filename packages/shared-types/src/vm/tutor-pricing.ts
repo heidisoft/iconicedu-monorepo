@@ -189,8 +189,52 @@ export interface TutorOwnRatePreviewVM {
   } | null;
 }
 
+/** Tutor wording of their classroom rate preview, shared by web and mobile. */
+export function describeTutorRatePreview(
+  { change, requestedFrom, requiresApproval }: TutorOwnRatePreviewVM,
+  money: (amountMinor: number) => string,
+): { blocked: boolean; text: string } {
+  const onceApproved = requiresApproval ? ' once staff approve it' : '';
+  if (!change)
+    return {
+      blocked: false,
+      text: `Starts ${requestedFrom}${onceApproved}. It doesn't change what a family pays now.`,
+    };
+  if (change.blockedBy)
+    return {
+      blocked: true,
+      text: `This can't start on ${requestedFrom}. The family needs ${change.noticeDays} days' notice, until ${change.effectiveFrom}, but another rate for this classroom starts on ${change.blockedBy}. Choose a later date.`,
+    };
+  const start =
+    change.effectiveFrom === requestedFrom
+      ? `Starts ${change.effectiveFrom}${onceApproved}.`
+      : `It raises the family's price, so they get ${change.noticeDays} days' notice. ${
+          requiresApproval
+            ? `If staff approve it today, it starts ${change.effectiveFrom}; later if they approve it later.`
+            : `It starts ${change.effectiveFrom}.`
+        }`;
+  const firstLesson = change.firstLessonAt
+    ? `First lesson at this rate: ${new Intl.DateTimeFormat('en', {
+        dateStyle: 'medium',
+        timeZone: change.billingTimezone,
+      }).format(new Date(change.firstLessonAt))}.`
+    : 'No lesson is scheduled soon after that.';
+  return {
+    blocked: false,
+    text: `You earn ${money(change.tutorPayBeforeMinor)} → ${money(change.tutorPayAfterMinor)} per lesson. ${start} ${firstLesson}`,
+  };
+}
+
 /** Present on a rate change whose start moved so the family gets its notice. */
 export interface RateChangeMovedVM {
   effectiveFrom?: string;
   noticeDays?: number;
+}
+
+/** The sentence that says when a saved rate starts, and why it is later than asked. */
+export function rateStartMessage(requestedFrom: string, saved: unknown) {
+  const moved = (saved ?? {}) as RateChangeMovedVM;
+  return moved.effectiveFrom
+    ? `It raises the family's price, so it applies to lessons from ${moved.effectiveFrom}, after ${moved.noticeDays} days' notice.`
+    : `It applies to lessons from ${requestedFrom}.`;
 }

@@ -1,5 +1,6 @@
 import type {
   DayAvailability,
+  RateChangeMovedVM,
   TutorAwayPeriodInput,
   TutorAwayPeriodVM,
   TutorAwayPeriodsVM,
@@ -7,6 +8,7 @@ import type {
   TutorCalendarVM,
   TutorCancellationTermsValues,
   TutorCancellationTermsVM,
+  TutorOwnRatePreviewVM,
   TutorPricingWithBoundsVM,
 } from '@iconicedu/shared-types';
 import { apiDelete, apiGet, apiPost, apiPut } from './http-client';
@@ -71,3 +73,24 @@ export const submitOwnTutorRate = (
     reason: string;
   },
 ) => apiPost<{ id: string }>(`${pricing(orgId)}/tutor-rates/self`, input);
+
+const classroomRate = (orgId: string, classroomId: string) =>
+  `${pricing(orgId)}/tutor-rates/self/classrooms/${encodeURIComponent(classroomId)}`;
+
+export const submitOwnClassroomRate = (
+  orgId: string,
+  classroomId: string,
+  input: { currency: string; amount: number; effectiveFrom: string; reason: string },
+) =>
+  apiPost<{ id: string; approved: boolean } & RateChangeMovedVM>(
+    classroomRate(orgId, classroomId),
+    input,
+  );
+
+/** What the rate would do before the tutor sends it (#369); saves nothing. */
+export const previewOwnClassroomRate = (
+  orgId: string,
+  classroomId: string,
+  input: { currency: string; amount: number; effectiveFrom: string },
+) =>
+  apiPost<TutorOwnRatePreviewVM>(`${classroomRate(orgId, classroomId)}/preview`, input);

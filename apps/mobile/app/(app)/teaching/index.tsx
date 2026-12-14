@@ -14,6 +14,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft } from 'lucide-react-native';
 import {
   DAY_KEYS,
+  describeTutorRatePreview,
+  rateStartMessage,
   type DayAvailability,
   type DayKey,
   TUTOR_CANCELLATION_TERMS_COPY,
@@ -22,6 +24,9 @@ import {
   type TutorAwayPeriodVM,
   type TutorAwayPreviewVM,
   type TutorBusyKind,
+  type TutorOwnRatePreviewVM,
+  type TutorRateBoundsVM,
+  type TutorRateVersionVM,
   type TutorSubjectRateVM,
 } from '@iconicedu/shared-types';
 import { ApiError } from '@/lib/api/http-client';
@@ -31,10 +36,12 @@ import {
   fetchOwnTutorRates,
   fetchTutorAwayPeriods,
   fetchTutorCalendar,
+  previewOwnClassroomRate,
   previewTutorAway,
   removeTutorAway,
   saveTutorAvailability,
   submitOwnCancellationTerms,
+  submitOwnClassroomRate,
   submitOwnTutorRate,
   updateTutorAway,
 } from '@/lib/api/tutor-booking';
@@ -461,21 +468,76 @@ export function AwaySection({ orgId, s }: { orgId: string; s: Styles }) {
   );
 }
 
+type RateInput = { currency: string; amount: number; effectiveFrom: string };
+
+/** #369: the tutor's pay and the real start date, before they send a classroom rate. */
+function ClassroomRatePreview({
+  orgId,
+  classroomId,
+  currency,
+  amount,
+  effectiveFrom,
+  s,
+}: RateInput & { orgId: string; classroomId: string; s: Styles }) {
+  const [result, setResult] = useState<TutorOwnRatePreviewVM | 'failed'>();
+  useEffect(() => {
+    setResult(undefined);
+    let current = true;
+    const timer = setTimeout(() => {
+      previewOwnClassroomRate(orgId, classroomId, {
+        currency,
+        amount,
+        effectiveFrom,
+      }).then(
+        (preview) => current && setResult(preview),
+        () => current && setResult('failed'),
+      );
+    }, 400);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [orgId, classroomId, currency, amount, effectiveFrom]);
+
+  if (!result) return null;
+  const { blocked, text } =
+    result === 'failed'
+      ? { blocked: false, text: 'Could not preview this rate. You can still send it.' }
+      : describeTutorRatePreview(result, (value) => formatMinor(value, currency));
+  return (
+    <Text accessibilityLiveRegion="polite" style={blocked ? s.error : s.muted}>
+      {text}
+    </Text>
+  );
+}
+
 function RateRow({
   orgId,
-  subject,
+  name,
+  detail,
+  rates,
+  fallback,
+  fallbackLabel,
   currency,
-  canSubmit,
-  requiresApproval,
   bounds,
+  onSubmit,
+  renderPreview,
   s,
 }: {
   orgId: string;
-  subject: TutorSubjectRateVM;
+  name: string;
+  detail?: string;
+  rates: Pick<
+    TutorSubjectRateVM,
+    'currentRate' | 'upcomingRate' | 'pendingRate' | 'declinedRate'
+  >;
+  /** The rate that applies while there is no rate of this kind, and where it is from. */
+  fallback: TutorRateVersionVM | null;
+  fallbackLabel: string;
   currency: string;
-  canSubmit: boolean;
-  requiresApproval: boolean;
-  bounds: { minimumMinor: number; maximumMinor: number } | null;
+  bounds: TutorRateBoundsVM | null | undefined;
+  onSubmit: (input: RateInput) => Promise<unknown>;
+  renderPreview?: (input: RateInput) => React.ReactNode;
   s: Styles;
 }) {
   const queryClient = useQueryClient();
@@ -485,34 +547,35 @@ function RateRow({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const [notice, setNotice] = useState('');
-  const current = subject.currentRate ?? subject.defaultRate;
+  const current = rates.currentRate ?? fallback;
+  const canSubmit = !!bounds?.allowTutorSubmission;
+  const requiresApproval = bounds?.requireStaffApproval ?? true;
 
-  const submit = async () => {
+  /** The rate to send, or what is wrong with what was typed. */
+  const read = (): RateInput | string => {
     const minor = parseRateToMinor(amount);
-    if (minor === null) return setProblem('Enter the rate as an amount, like 45.00.');
+    if (minor === null) return 'Enter the rate as an amount, like 45.00.';
     if (bounds && (minor < bounds.minimumMinor || minor > bounds.maximumMinor)) {
-      return setProblem(
-        `Choose a rate from ${formatMinor(bounds.minimumMinor, currency)} to ${formatMinor(bounds.maximumMinor, currency)}.`,
-      );
+      return `Choose a rate from ${formatMinor(bounds.minimumMinor, currency)} to ${formatMinor(bounds.maximumMinor, currency)}.`;
     }
     if (!DATE.test(effectiveFrom) || effectiveFrom <= today()) {
-      return setProblem('Choose a start date after today, as YYYY-MM-DD.');
+      return 'Choose a start date after today, as YYYY-MM-DD.';
     }
+    return { currency, amount: minor, effectiveFrom };
+  };
+  const draft = read();
+
+  const submit = async () => {
+    if (typeof draft === 'string') return setProblem(draft);
     setBusy(true);
     setProblem('');
     try {
-      await submitOwnTutorRate(orgId, {
-        subjectId: subject.subjectId,
-        currency,
-        amount: minor,
-        effectiveFrom,
-        reason: 'Tutor rate update',
-      });
+      const saved = await onSubmit(draft);
       setOpen(false);
       setNotice(
         requiresApproval
           ? `Sent for approval. It applies from ${effectiveFrom} once staff approve it.`
-          : `Saved. It applies to lessons from ${effectiveFrom}.`,
+          : `Saved. ${rateStartMessage(effectiveFrom, saved)}`,
       );
       await queryClient.invalidateQueries({ queryKey: ['tutor-rates', orgId] });
     } catch (error) {
@@ -524,28 +587,29 @@ function RateRow({
 
   return (
     <View style={s.card}>
-      <Text style={s.title}>{subject.subject}</Text>
+      <Text style={s.title}>{name}</Text>
+      {detail ? <Text style={s.muted}>{detail}</Text> : null}
       <Text style={s.muted}>
         {current
-          ? `${formatMinor(current.amountMinor, currency)} per lesson${subject.currentRate ? '' : ' (academy default)'}`
+          ? `${formatMinor(current.amountMinor, currency)} per lesson${rates.currentRate ? '' : ` (${fallbackLabel})`}`
           : 'No rate set yet'}
       </Text>
-      {subject.upcomingRate ? (
+      {rates.upcomingRate ? (
         <Text style={s.body}>
-          {formatMinor(subject.upcomingRate.amountMinor, currency)} from{' '}
-          {subject.upcomingRate.effectiveFrom}
+          {formatMinor(rates.upcomingRate.amountMinor, currency)} from{' '}
+          {rates.upcomingRate.effectiveFrom}
         </Text>
       ) : null}
-      {subject.pendingRate ? (
+      {rates.pendingRate ? (
         <Text style={s.body}>
-          Awaiting approval: {formatMinor(subject.pendingRate.amountMinor, currency)} from{' '}
-          {subject.pendingRate.effectiveFrom}
+          Awaiting approval: {formatMinor(rates.pendingRate.amountMinor, currency)} from{' '}
+          {rates.pendingRate.effectiveFrom}
         </Text>
       ) : null}
-      {subject.declinedRate ? (
+      {rates.declinedRate ? (
         <Text style={s.body}>
-          Declined: {formatMinor(subject.declinedRate.amountMinor, currency)} from{' '}
-          {subject.declinedRate.effectiveFrom}. {subject.declinedRate.reason}
+          Declined: {formatMinor(rates.declinedRate.amountMinor, currency)} from{' '}
+          {rates.declinedRate.effectiveFrom}. {rates.declinedRate.reason}
         </Text>
       ) : null}
       <Text style={s.muted}>
@@ -557,7 +621,7 @@ function RateRow({
       {canSubmit && !open ? (
         <Button
           secondary
-          label={`Change ${subject.subject} rate`}
+          label={`Change ${name} rate`}
           onPress={() => setOpen(true)}
           s={s}
         />
@@ -565,7 +629,7 @@ function RateRow({
       {open ? (
         <View style={{ gap: 8 }}>
           <TextInput
-            accessibilityLabel={`New ${subject.subject} rate (${currency})`}
+            accessibilityLabel={`New ${name} rate (${currency})`}
             keyboardType="decimal-pad"
             value={amount}
             placeholder="45.00"
@@ -580,6 +644,7 @@ function RateRow({
             onChangeText={setEffectiveFrom}
             style={[s.secondaryButton, { alignItems: 'stretch' }, s.body]}
           />
+          {typeof draft === 'string' ? null : renderPreview?.(draft)}
           {problem ? <Text style={s.error}>{problem}</Text> : null}
           <Button
             label={requiresApproval ? 'Send for approval' : 'Save rate'}
@@ -593,7 +658,10 @@ function RateRow({
   );
 }
 
-/** TASK-029: the tutor's rate per subject within the academy's bounds. */
+/**
+ * TASK-029: the tutor's rate per subject within the academy's bounds, and their
+ * own rate for each classroom, which overrides the subject rate there.
+ */
 export function RatesSection({ orgId, s }: { orgId: string; s: Styles }) {
   const rates = useQuery({
     queryKey: ['tutor-rates', orgId],
@@ -605,11 +673,11 @@ export function RatesSection({ orgId, s }: { orgId: string; s: Styles }) {
     );
   }
   if (!rates.data) return <ActivityIndicator />;
-  const { currency, subjects } = rates.data;
+  const { currency, subjects, classrooms = [] } = rates.data;
   return (
     <View style={{ gap: 12 }}>
       <Text style={s.muted}>
-        What you are paid per lesson for each subject you teach.
+        What you are paid per lesson for each subject and classroom you teach.
       </Text>
       {subjects.length ? null : (
         <Text style={s.muted}>You have no subjects set up for booking yet.</Text>
@@ -618,14 +686,72 @@ export function RatesSection({ orgId, s }: { orgId: string; s: Styles }) {
         <RateRow
           key={subject.subjectId}
           orgId={orgId}
-          subject={subject}
+          name={subject.subject}
+          rates={subject}
+          fallback={subject.defaultRate}
+          fallbackLabel="academy default"
           currency={currency}
-          canSubmit={!!subject.rateBounds?.allowTutorSubmission}
-          requiresApproval={subject.rateBounds?.requireStaffApproval ?? true}
-          bounds={subject.rateBounds ?? null}
+          bounds={subject.rateBounds}
+          onSubmit={(input) =>
+            submitOwnTutorRate(orgId, {
+              ...input,
+              subjectId: subject.subjectId,
+              reason: 'Tutor rate update',
+            })
+          }
           s={s}
         />
       ))}
+      <Text style={s.sectionLabel}>Classroom rates</Text>
+      <Text style={s.muted}>
+        {classrooms.length
+          ? 'A different rate for one classroom. It replaces your subject rate for that classroom from the date you choose.'
+          : 'You are not teaching any one-to-one classrooms yet.'}
+      </Text>
+      {classrooms.map((classroom) => {
+        const subject = subjects.find((item) => item.subjectId === classroom.subjectId);
+        return (
+          <RateRow
+            key={classroom.classroomId}
+            orgId={orgId}
+            name={classroom.classroom}
+            detail={[
+              classroom.learnerDisplayName,
+              classroom.subject,
+              classroom.inBilling ? null : 'Not in billing yet',
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+            rates={classroom}
+            fallback={
+              classroom.academyRate ??
+              subject?.currentRate ??
+              subject?.defaultRate ??
+              null
+            }
+            fallbackLabel={
+              classroom.academyRate ? 'agreed with the academy' : 'your subject rate'
+            }
+            currency={currency}
+            bounds={classroom.rateBounds}
+            onSubmit={(input) =>
+              submitOwnClassroomRate(orgId, classroom.classroomId, {
+                ...input,
+                reason: 'Tutor classroom rate update',
+              })
+            }
+            renderPreview={(input) => (
+              <ClassroomRatePreview
+                {...input}
+                orgId={orgId}
+                classroomId={classroom.classroomId}
+                s={s}
+              />
+            )}
+            s={s}
+          />
+        );
+      })}
     </View>
   );
 }

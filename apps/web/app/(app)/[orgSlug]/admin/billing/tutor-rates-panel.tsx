@@ -3,6 +3,7 @@
 import { ADMIN_LIST_CLASS } from '@iconicedu/web/components/admin/admin-table';
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { rateStartMessage } from '@iconicedu/shared-types';
 import type {
   PendingTutorRateVM,
   TutorRateApprovalPreviewVM,
@@ -16,7 +17,6 @@ import {
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { formatMinor } from '@iconicedu/web/lib/billing/family-billing.api';
 import {
-  rateStartMessage,
   tutorRateApprovalsApi,
   type TutorRateApprovalsApi,
 } from '@iconicedu/web/lib/booking/tutor-booking.api';
@@ -97,8 +97,8 @@ function ApprovalPreview({
               }).format(new Date(change.firstLessonAt))}.`
             : 'No lesson is scheduled soon after that.'}{' '}
           {change.noticeDays > 0
-            ? 'The family is emailed when you approve.'
-            : 'The family is not emailed, because rate increase notice is off in billing settings.'}
+            ? 'The family gets a notice in their inbox when you approve.'
+            : 'The family is not told, because rate increase notice is off in billing settings.'}
         </p>
       )}
     </div>
