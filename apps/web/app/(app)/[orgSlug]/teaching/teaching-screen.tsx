@@ -1,12 +1,20 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import type {
   DayAvailability,
   TutorAwayPeriodInput,
   TutorAwayPeriodVM,
   TutorAwayPreviewVM,
   TutorCalendarVM,
+  TutorOwnRatePreviewVM,
   TutorPricingWithBoundsVM,
   TutorRateBoundsVM,
 } from '@iconicedu/shared-types';
@@ -457,6 +465,85 @@ export function AwayTimesPanel({ api }: { api: TutorBookingApi }) {
   );
 }
 
+interface RateDraft {
+  amount: number;
+  effectiveFrom: string;
+}
+
+/** #369: the tutor's pay and the real start date, before they send a classroom rate. */
+function ClassroomRatePreview({
+  api,
+  classroomId,
+  currency,
+  draft,
+}: {
+  api: TutorBookingApi;
+  classroomId: string;
+  currency: string;
+  draft: RateDraft | null;
+}) {
+  const amount = draft?.amount;
+  const effectiveFrom = draft?.effectiveFrom;
+  const [result, setResult] = useState<TutorOwnRatePreviewVM | 'failed'>();
+
+  useEffect(() => {
+    setResult(undefined);
+    if (amount === undefined || !effectiveFrom) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      api.previewClassroomRate(classroomId, { currency, amount, effectiveFrom }).then(
+        (preview) => current && setResult(preview),
+        () => current && setResult('failed'),
+      );
+    }, 400);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [api, classroomId, currency, amount, effectiveFrom]);
+
+  let content: ReactNode = null;
+  if (result === 'failed') {
+    content = 'Could not preview this rate. You can still send it.';
+  } else if (result) {
+    const { change, requestedFrom, requiresApproval } = result;
+    const money = (value: number) => formatMinor(value, currency);
+    if (!change) {
+      content = `Starts ${requestedFrom}${requiresApproval ? ' once staff approve it' : ''}. It doesn't change what a family pays now.`;
+    } else if (change.blockedBy) {
+      content = (
+        <span className="text-destructive">
+          This can&apos;t start on {requestedFrom}. The family needs {change.noticeDays}{' '}
+          days&apos; notice, until {change.effectiveFrom}, but another rate for this
+          classroom starts on {change.blockedBy}. Choose a later date.
+        </span>
+      );
+    } else {
+      const moved = change.effectiveFrom !== requestedFrom;
+      content = (
+        <>
+          You earn {money(change.tutorPayBeforeMinor)} →{' '}
+          {money(change.tutorPayAfterMinor)} per lesson.{' '}
+          {moved
+            ? `It raises the family's price, so they get ${change.noticeDays} days' notice. ${requiresApproval ? `If staff approve it today, it starts ${change.effectiveFrom}; later if they approve it later.` : `It starts ${change.effectiveFrom}.`}`
+            : `Starts ${change.effectiveFrom}${requiresApproval ? ' once staff approve it' : ''}.`}{' '}
+          {change.firstLessonAt
+            ? `First lesson at this rate: ${new Intl.DateTimeFormat('en', {
+                dateStyle: 'medium',
+                timeZone: change.billingTimezone,
+              }).format(new Date(change.firstLessonAt))}.`
+            : 'No lesson is scheduled soon after that.'}
+        </>
+      );
+    }
+  }
+  return (
+    <p role="status" className="text-sm text-muted-foreground empty:hidden">
+      {content}
+    </p>
+  );
+}
+
 /**
  * TASK-029: the tutor's rate for each subject they teach, within the academy's
  * bounds, and their own rate for each classroom, which overrides the subject
@@ -465,6 +552,7 @@ export function AwayTimesPanel({ api }: { api: TutorBookingApi }) {
 export function RatesPanel({ api }: { api: TutorBookingApi }) {
   const [pricing, setPricing] = useState<TutorPricingWithBoundsVM>();
   const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState<RateDraft | null>(null);
   const [formError, setFormError] = useState('');
   const { busy, error, notice, run } = useStaffAction();
 
@@ -495,6 +583,19 @@ export function RatesPanel({ api }: { api: TutorBookingApi }) {
             : ''
         }`
       : 'Set by the academy; contact staff to change it.';
+
+  /** A rate worth previewing: a real amount inside the range, starting today or later. */
+  const validDraft = (
+    next: { amount: string; effectiveFrom: string },
+    bounds: TutorRateBoundsVM | null | undefined,
+  ): RateDraft | null => {
+    const amount = pricing ? parseMajorToMinor(next.amount, pricing.currency) : null;
+    if (amount === null || !next.effectiveFrom || next.effectiveFrom < today())
+      return null;
+    if (bounds && (amount < bounds.minimumMinor || amount > bounds.maximumMinor))
+      return null;
+    return { amount, effectiveFrom: next.effectiveFrom };
+  };
 
   const submit = async (
     event: FormEvent<HTMLFormElement>,
@@ -542,7 +643,10 @@ export function RatesPanel({ api }: { api: TutorBookingApi }) {
     requireStaffApproval: !!bounds?.requireStaffApproval,
     busy,
     editing: editing === key,
-    onToggle: () => setEditing(editing === key ? null : key),
+    onToggle: () => {
+      setDraft(null);
+      setEditing(editing === key ? null : key);
+    },
   });
 
   return (
@@ -636,6 +740,15 @@ export function RatesPanel({ api }: { api: TutorBookingApi }) {
                 }
                 currentLabel="Your classroom rate"
                 {...rowProps(`classroom:${classroom.classroomId}`, classroom.rateBounds)}
+                onDraftChange={(next) => setDraft(validDraft(next, classroom.rateBounds))}
+                preview={
+                  <ClassroomRatePreview
+                    api={api}
+                    classroomId={classroom.classroomId}
+                    currency={pricing?.currency ?? ''}
+                    draft={draft}
+                  />
+                }
                 onSubmit={(event) =>
                   void submit(
                     event,

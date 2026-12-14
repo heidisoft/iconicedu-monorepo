@@ -106,6 +106,8 @@ export function RateRow({
   editing,
   onToggle,
   onSubmit,
+  onDraftChange,
+  preview,
 }: {
   id: string;
   title: string;
@@ -130,6 +132,10 @@ export function RateRow({
   editing: boolean;
   onToggle: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  /** Called as the amount or date changes, so the caller can preview it. */
+  onDraftChange?: (draft: { amount: string; effectiveFrom: string }) => void;
+  /** What the change would do, shown above the form's buttons. */
+  preview?: ReactNode;
 }) {
   const current = rates.currentRate ?? fallback;
   const isOwn = Boolean(rates.currentRate);
@@ -215,6 +221,14 @@ export function RateRow({
           id={`rate-form-${id}`}
           className="mt-4 space-y-4 rounded-lg border border-border/60 bg-background p-4 animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none"
           onSubmit={onSubmit}
+          onChange={(event) => {
+            if (!onDraftChange) return;
+            const data = new FormData(event.currentTarget);
+            onDraftChange({
+              amount: String(data.get('amount') ?? ''),
+              effectiveFrom: String(data.get('effectiveFrom') ?? ''),
+            });
+          }}
         >
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
@@ -241,6 +255,7 @@ export function RateRow({
             </div>
             {extraFields}
           </div>
+          {preview}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={onToggle}>
               Cancel

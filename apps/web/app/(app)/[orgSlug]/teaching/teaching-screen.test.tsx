@@ -1,5 +1,12 @@
 import React from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TutorCalendarVM } from '@iconicedu/shared-types';
@@ -350,6 +357,82 @@ describe('RatesPanel', () => {
       );
       expect(api.submitRate).not.toHaveBeenCalled();
       expect(await screen.findByText(/Sent for approval/)).toBeInTheDocument();
+    });
+
+    const openWithPreview = async (preview: () => Promise<unknown>) => {
+      const api = fakeApi({
+        rates: vi.fn().mockResolvedValue(withClassrooms),
+        previewClassroomRate: vi.fn().mockImplementation(preview),
+      });
+      render(<RatesPanel api={api} />);
+      const group = await screen.findByRole('group', { name: 'Classroom rates' });
+      await userEvent.click(within(group).getByRole('button', { name: 'Change rate' }));
+      const date = within(group).getByLabelText('Takes effect on');
+      fireEvent.change(date, { target: { value: '2099-01-01' } });
+      await userEvent.type(within(group).getByLabelText('New rate (USD)'), '55');
+      return { api, group };
+    };
+    const change = {
+      effectiveFrom: '2099-01-31',
+      noticeDays: 30,
+      tutorPayBeforeMinor: 4200,
+      tutorPayAfterMinor: 5500,
+      firstLessonAt: '2099-02-03T17:00:00.000Z',
+      billingTimezone: 'UTC',
+      blockedBy: null,
+    };
+    const preview = {
+      currency: 'USD',
+      requestedFrom: '2099-01-01',
+      requiresApproval: true,
+      change,
+    };
+
+    it('previews the tutor’s pay and the real start date before they send it (#369)', async () => {
+      const { api, group } = await openWithPreview(() => Promise.resolve(preview));
+      expect(
+        await within(group).findByText(
+          /You earn \$42\.00 → \$55\.00 per lesson\..*30 days' notice\. If staff approve it today, it starts 2099-01-31.*First lesson at this rate: Feb 3, 2099/,
+        ),
+      ).toBeInTheDocument();
+      expect(api.previewClassroomRate).toHaveBeenCalledWith('class-a', {
+        currency: 'USD',
+        amount: 5500,
+        effectiveFrom: '2099-01-01',
+      });
+      // 5 alone is below the allowed range, so it is never asked about.
+      expect(api.previewClassroomRate).not.toHaveBeenCalledWith(
+        'class-a',
+        expect.objectContaining({ amount: 500 }),
+      );
+    });
+
+    it('says when another rate stands in the way, and when no family is affected', async () => {
+      const first = await openWithPreview(() =>
+        Promise.resolve({ ...preview, change: { ...change, blockedBy: '2099-01-20' } }),
+      );
+      expect(
+        await within(first.group).findByText(/another rate for this classroom starts on/),
+      ).toHaveTextContent('2099-01-20');
+      cleanup();
+      const second = await openWithPreview(() =>
+        Promise.resolve({ ...preview, change: null }),
+      );
+      expect(
+        await within(second.group).findByText(/doesn't change what a family pays now/),
+      ).toBeInTheDocument();
+    });
+
+    it('keeps the form usable when the preview fails', async () => {
+      const { group } = await openWithPreview(() => Promise.reject(new Error('offline')));
+      expect(
+        await within(group).findByText(
+          'Could not preview this rate. You can still send it.',
+        ),
+      ).toBeInTheDocument();
+      expect(
+        within(group).getByRole('button', { name: 'Send for approval' }),
+      ).toBeEnabled();
     });
   });
 });
