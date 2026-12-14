@@ -29,6 +29,8 @@ const mockApi = {
   removeTutorAway: jest.fn(),
   fetchOwnTutorRates: jest.fn(),
   submitOwnTutorRate: jest.fn(),
+  submitOwnClassroomRate: jest.fn(),
+  previewOwnClassroomRate: jest.fn(),
   fetchOwnCancellationTerms: jest.fn(),
   submitOwnCancellationTerms: jest.fn(),
 };
@@ -44,6 +46,8 @@ jest.mock('@/lib/api/tutor-booking', () =>
       'removeTutorAway',
       'fetchOwnTutorRates',
       'submitOwnTutorRate',
+      'submitOwnClassroomRate',
+      'previewOwnClassroomRate',
       'fetchOwnCancellationTerms',
       'submitOwnCancellationTerms',
     ].map((name) => [
@@ -228,6 +232,103 @@ it('opens on Rates from a notice, with each subject’s own rules and the declin
   expect(await screen.findByLabelText('Change Art rate')).toBeTruthy();
   expect(screen.queryByLabelText('Change Math rate')).toBeNull();
   expect(screen.getByText(/Declined: .*Above our range/)).toBeTruthy();
+  mockParams = {};
+});
+
+it('previews a classroom rate before the tutor sends it (#369)', async () => {
+  mockParams = { tab: 'rates' };
+  const none = {
+    currentRate: null,
+    upcomingRate: null,
+    pendingRate: null,
+    declinedRate: null,
+  };
+  const rateBounds = {
+    effectiveFrom: '2026-01-01',
+    minimumMinor: 3000,
+    maximumMinor: 6000,
+    allowTutorSubmission: true,
+    requireStaffApproval: true,
+  };
+  mockApi.fetchOwnTutorRates.mockResolvedValue({
+    currency: 'USD',
+    asOf: '2026-12-07',
+    bounds: null,
+    subjects: [
+      {
+        ...none,
+        subjectId: 'math',
+        subject: 'Math',
+        defaultRate: { amountMinor: 4200, effectiveFrom: '2026-01-01' },
+        rateBounds,
+      },
+    ],
+    classrooms: [
+      {
+        ...none,
+        classroomId: 'class-a',
+        classroom: 'Algebra with Maya',
+        learnerDisplayName: 'Maya',
+        subjectId: 'math',
+        subject: 'Math',
+        inBilling: true,
+        academyRate: null,
+        rateBounds,
+      },
+    ],
+  });
+  const change = {
+    effectiveFrom: '2099-01-31',
+    noticeDays: 30,
+    tutorPayBeforeMinor: 4200,
+    tutorPayAfterMinor: 5500,
+    firstLessonAt: '2099-02-03T17:00:00.000Z',
+    billingTimezone: 'UTC',
+    blockedBy: null,
+  };
+  const preview = {
+    currency: 'USD',
+    requestedFrom: '2099-01-01',
+    requiresApproval: true,
+    change,
+  };
+  mockApi.previewOwnClassroomRate
+    .mockResolvedValueOnce(preview)
+    .mockResolvedValueOnce({ ...preview, change: { ...change, blockedBy: '2099-01-20' } })
+    .mockRejectedValueOnce(new Error('offline'));
+  mockApi.submitOwnClassroomRate.mockResolvedValue({ id: 'rate-3', approved: false });
+  renderScreen();
+  expect(
+    await screen.findByText(/\$42\.00 per lesson \(your subject rate\)/),
+  ).toBeTruthy();
+  fireEvent.press(screen.getByLabelText('Change Algebra with Maya rate'));
+  const amount = screen.getByLabelText('New Algebra with Maya rate (USD)');
+  fireEvent.changeText(screen.getByLabelText('Takes effect on'), '2099-01-01');
+  // Below the allowed range, so it is never asked about.
+  fireEvent.changeText(amount, '5');
+  fireEvent.changeText(amount, '55');
+  expect(
+    await screen.findByText(
+      /You earn \$42\.00 → \$55\.00 per lesson\..*it starts 2099-01-31.*Feb 3, 2099/,
+    ),
+  ).toBeTruthy();
+  const input = { currency: 'USD', amount: 5500, effectiveFrom: '2099-01-01' };
+  expect(mockApi.previewOwnClassroomRate.mock.calls).toEqual([
+    ['org-1', 'class-a', input],
+  ]);
+
+  fireEvent.changeText(amount, '56');
+  expect(await screen.findByText(/another rate .* starts on 2099-01-20/)).toBeTruthy();
+  fireEvent.changeText(amount, '57');
+  expect(await screen.findByText(/You can still send it/)).toBeTruthy();
+
+  fireEvent.press(screen.getByLabelText('Send for approval'));
+  expect(await screen.findByText(/Sent for approval/)).toBeTruthy();
+  expect(mockApi.submitOwnClassroomRate).toHaveBeenCalledWith('org-1', 'class-a', {
+    ...input,
+    amount: 5700,
+    reason: 'Tutor classroom rate update',
+  });
   mockParams = {};
 });
 

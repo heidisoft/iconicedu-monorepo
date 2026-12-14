@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { rateStartMessage } from '@iconicedu/shared-types';
 import type {
   TutorClassroomRateVM,
   TutorPricingWithBoundsVM,
@@ -19,7 +20,6 @@ import {
   parseMajorToMinor,
 } from '@iconicedu/web/lib/billing/family-billing.api';
 import {
-  rateStartMessage,
   tutorRatesAdminApi,
   type TutorRatesAdminApi,
 } from '@iconicedu/web/lib/booking/tutor-booking.api';

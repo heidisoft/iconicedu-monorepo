@@ -8,6 +8,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react';
+import { describeTutorRatePreview, rateStartMessage } from '@iconicedu/shared-types';
 import type {
   DayAvailability,
   TutorAwayPeriodInput,
@@ -40,7 +41,6 @@ import {
   parseMajorToMinor,
 } from '@iconicedu/web/lib/billing/family-billing.api';
 import {
-  rateStartMessage,
   tutorBookingApi,
   type TutorBookingApi,
 } from '@iconicedu/web/lib/booking/tutor-booking.api';
@@ -506,36 +506,10 @@ function ClassroomRatePreview({
   if (result === 'failed') {
     content = 'Could not preview this rate. You can still send it.';
   } else if (result) {
-    const { change, requestedFrom, requiresApproval } = result;
-    const money = (value: number) => formatMinor(value, currency);
-    if (!change) {
-      content = `Starts ${requestedFrom}${requiresApproval ? ' once staff approve it' : ''}. It doesn't change what a family pays now.`;
-    } else if (change.blockedBy) {
-      content = (
-        <span className="text-destructive">
-          This can&apos;t start on {requestedFrom}. The family needs {change.noticeDays}{' '}
-          days&apos; notice, until {change.effectiveFrom}, but another rate for this
-          classroom starts on {change.blockedBy}. Choose a later date.
-        </span>
-      );
-    } else {
-      const moved = change.effectiveFrom !== requestedFrom;
-      content = (
-        <>
-          You earn {money(change.tutorPayBeforeMinor)} →{' '}
-          {money(change.tutorPayAfterMinor)} per lesson.{' '}
-          {moved
-            ? `It raises the family's price, so they get ${change.noticeDays} days' notice. ${requiresApproval ? `If staff approve it today, it starts ${change.effectiveFrom}; later if they approve it later.` : `It starts ${change.effectiveFrom}.`}`
-            : `Starts ${change.effectiveFrom}${requiresApproval ? ' once staff approve it' : ''}.`}{' '}
-          {change.firstLessonAt
-            ? `First lesson at this rate: ${new Intl.DateTimeFormat('en', {
-                dateStyle: 'medium',
-                timeZone: change.billingTimezone,
-              }).format(new Date(change.firstLessonAt))}.`
-            : 'No lesson is scheduled soon after that.'}
-        </>
-      );
-    }
+    const { blocked, text } = describeTutorRatePreview(result, (value) =>
+      formatMinor(value, currency),
+    );
+    content = blocked ? <span className="text-destructive">{text}</span> : text;
   }
   return (
     <p role="status" className="text-sm text-muted-foreground empty:hidden">

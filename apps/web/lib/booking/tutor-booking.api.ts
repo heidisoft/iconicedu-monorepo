@@ -135,14 +135,6 @@ export function tutorRatesAdminApi(api: ApiClient, orgId: string) {
 
 export type TutorRatesAdminApi = ReturnType<typeof tutorRatesAdminApi>;
 
-/** The sentence that says when a saved rate starts, and why it is later than asked. */
-export function rateStartMessage(requestedFrom: string, saved: unknown) {
-  const moved = (saved ?? {}) as RateChangeMovedVM;
-  return moved.effectiveFrom
-    ? `It raises the family's price, so it applies to lessons from ${moved.effectiveFrom}, after ${moved.noticeDays} days' notice.`
-    : `It applies to lessons from ${requestedFrom}.`;
-}
-
 /** Staff review of the cancellation terms tutors propose (ADR-020). */
 export function tutorCancellationTermsApprovalsApi(api: ApiClient, orgId: string) {
   return {
