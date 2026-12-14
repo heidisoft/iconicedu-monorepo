@@ -101,6 +101,7 @@ import { TutorCancellationTermsService } from './tutor-cancellation-terms.servic
     FamilyBillingService,
   ],
   exports: [
+    BillingSettingsService,
     ProviderReconciliationService,
     PastDueService,
     LessonChargesService,

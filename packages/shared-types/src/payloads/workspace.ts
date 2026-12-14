@@ -1,9 +1,18 @@
+import type { OrgProfileInput } from './org-profile';
 import type { UUID } from '@iconicedu/shared-types/shared/shared';
 
-/** A workspace is an organization; its address is the first part of every page's path. */
-export interface CreateWorkspaceInput {
-  name: string;
+/**
+ * A workspace is an organization, so it is created with the organization details from
+ * Settings → General. Unlike there, the contact email and timezone are required.
+ */
+export interface CreateWorkspaceInput extends OrgProfileInput {
+  /** The first part of every page's path. */
   slug: string;
+  contactEmail: string;
+  /** Also the timezone billing starts with. */
+  timezone: string;
+  /** ISO 4217 code that prices, invoices and tutor pay start in. */
+  currency: string;
 }
 
 export interface CreateWorkspaceResult {

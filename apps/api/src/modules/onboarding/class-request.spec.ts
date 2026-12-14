@@ -19,6 +19,7 @@ function setup() {
   const service = new OnboardingService(
     {} as ConstructorParameters<typeof OnboardingService>[0],
     {} as ConstructorParameters<typeof OnboardingService>[1],
+    {} as ConstructorParameters<typeof OnboardingService>[2],
   );
   Object.assign(service, {
     requireUser: jest.fn().mockResolvedValue({

@@ -807,6 +807,7 @@ export function SidebarLeft({
               areas={workspace?.adminAreas ?? []}
               activePath={activePath}
               onCreate={workspace?.createWorkspace}
+              ownerEmail={data.user.account?.contacts?.email}
             />
           </SidebarMenuItem>
         </SidebarMenu>

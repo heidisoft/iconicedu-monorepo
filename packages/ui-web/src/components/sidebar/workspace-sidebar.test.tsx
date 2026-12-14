@@ -54,7 +54,14 @@ function makeData(kind = 'staff') {
     navigation: {
       navMain: [{ title: 'Home', url: '/i', icon: 'home' }],
     },
-    user: { profile: me, account: { id: 'account-me', orgId: 'org-1', contacts: {} } },
+    user: {
+      profile: me,
+      account: {
+        id: 'account-me',
+        orgId: 'org-1',
+        contacts: { email: 'owner@example.invalid' },
+      },
+    },
     collections: {
       learningSpaces: [
         space('mine', 'Algebra', [me, person('kid-1', 'child', 'Tevin Carter')]),
@@ -212,11 +219,42 @@ describe('sidebar settings, channels and search', () => {
     expect(screen.getByLabelText('Web address')).toHaveValue('nora-s-north-campus');
     await userEvent.clear(screen.getByLabelText('Web address'));
     await userEvent.type(screen.getByLabelText('Web address'), 'North Campus');
+    await userEvent.selectOptions(screen.getByLabelText('Timezone'), 'Australia/Sydney');
+    await userEvent.selectOptions(screen.getByLabelText('Currency'), 'AUD');
+    // Suggested from the owner's own address.
+    expect(screen.getByLabelText('Contact email')).toHaveValue('owner@example.invalid');
+    await userEvent.type(screen.getByLabelText(/^Phone/), '+61 2 5550 0000');
     await userEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
     expect(createWorkspace).toHaveBeenCalledWith({
       name: "Nora's  North Campus",
       slug: 'north-campus',
+      timezone: 'Australia/Sydney',
+      currency: 'AUD',
+      contactEmail: 'owner@example.invalid',
+      contactPhone: '+61 2 5550 0000',
+      websiteUrl: null,
+      address: null,
     });
+  });
+
+  it('says what is missing beside each field, and goes to the first', async () => {
+    const createWorkspace = vi.fn();
+    setup({ data: withWorkspaces(), createWorkspace });
+    await openMenu();
+    await userEvent.click(
+      await screen.findByRole('menuitem', { name: 'Create workspace' }),
+    );
+    await userEvent.type(await screen.findByLabelText('Name'), 'North');
+    await userEvent.clear(screen.getByLabelText('Contact email'));
+    await userEvent.click(screen.getByRole('button', { name: 'Create workspace' }));
+    expect(screen.getByLabelText('Currency')).toHaveFocus();
+    expect(screen.getByLabelText('Currency')).toHaveAccessibleDescription(
+      'Choose a currency.',
+    );
+    expect(screen.getByLabelText('Contact email')).toHaveAccessibleDescription(
+      'Enter a valid contact email.',
+    );
+    expect(createWorkspace).not.toHaveBeenCalled();
   });
 
   it('refuses a reserved address, and shows the reason the API gives', async () => {
@@ -229,11 +267,12 @@ describe('sidebar settings, channels and search', () => {
       await screen.findByRole('menuitem', { name: 'Create workspace' }),
     );
     const submit = await screen.findByRole('button', { name: 'Create workspace' });
+    await userEvent.selectOptions(screen.getByLabelText('Currency'), 'AUD');
     await userEvent.click(submit);
-    expect(screen.getByRole('alert')).toHaveTextContent('Enter a name');
+    expect(screen.getByLabelText('Name')).toHaveAccessibleDescription(/Enter a name/);
     await userEvent.type(screen.getByLabelText('Name'), 'Pricing');
     await userEvent.click(submit);
-    expect(screen.getByRole('alert')).toHaveTextContent('reserved');
+    expect(screen.getByLabelText('Web address')).toHaveAccessibleDescription(/reserved/);
     expect(createWorkspace).not.toHaveBeenCalled();
     await userEvent.type(screen.getByLabelText('Name'), ' Hub');
     await userEvent.click(submit);

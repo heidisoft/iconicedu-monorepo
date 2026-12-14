@@ -4,6 +4,7 @@ import {
   extractBearerToken,
   type AuthenticatedRequest,
 } from '@iconicedu/api/lib/http/authenticated-request';
+import { parseCreateWorkspaceInput } from '@iconicedu/api/modules/onboarding/create-workspace.dto';
 import { OnboardingService } from '@iconicedu/api/modules/onboarding/onboarding.service';
 
 @Controller()
@@ -85,13 +86,10 @@ export class OnboardingController {
 
   @Post('orgs/bootstrap')
   @UseGuards(AuthGuard)
-  bootstrapOrg(
-    @Req() req: AuthenticatedRequest,
-    @Body() body: { name?: unknown; slug?: unknown },
-  ) {
+  bootstrapOrg(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
     return this.onboardingService.bootstrapOrg(
       extractBearerToken(req.headers.authorization),
-      body,
+      parseCreateWorkspaceInput(body),
     );
   }
 }

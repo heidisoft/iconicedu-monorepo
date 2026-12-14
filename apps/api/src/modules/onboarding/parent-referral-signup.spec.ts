@@ -21,6 +21,7 @@ function setup(completed = false) {
   const service = new OnboardingService(
     notifications as unknown as ConstructorParameters<typeof OnboardingService>[0],
     referrals as unknown as ConstructorParameters<typeof OnboardingService>[1],
+    {} as ConstructorParameters<typeof OnboardingService>[2],
   );
   const mocks = {
     requireUser: jest.fn().mockResolvedValue({

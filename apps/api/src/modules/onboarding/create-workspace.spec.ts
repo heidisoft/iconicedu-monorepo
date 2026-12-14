@@ -1,3 +1,4 @@
+import { parseCreateWorkspaceInput } from './create-workspace.dto';
 import { OnboardingService } from './onboarding.service';
 
 type Result = { data?: unknown; error?: unknown };
@@ -55,7 +56,12 @@ function setup(results: Record<string, Result> = {}) {
     },
   };
   const seedDefaults = jest.fn();
-  const service = new OnboardingService({ seedDefaults } as never, {} as never);
+  const publishSettings = jest.fn().mockResolvedValue({ id: 'setting-1' });
+  const service = new OnboardingService(
+    { seedDefaults } as never,
+    {} as never,
+    { publishSettings } as never,
+  );
   const mocks = {
     requireUser: jest.fn().mockResolvedValue({
       user: { id: 'auth-1', email: 'owner@example.invalid' },
@@ -80,10 +86,19 @@ function setup(results: Record<string, Result> = {}) {
   Object.assign(service, mocks);
   const write = (table: string, op: string) =>
     calls.find((call) => call.table === table && call.op === op);
-  return { service, mocks, calls, write, seedDefaults };
+  return { service, mocks, calls, write, seedDefaults, publishSettings };
 }
 
-const input = { name: ' North ', slug: 'north' };
+const input = {
+  name: 'North',
+  slug: 'north',
+  contactEmail: 'hello@example.invalid',
+  contactPhone: '+61255500001',
+  websiteUrl: 'https://north.example',
+  address: '1 Example Street',
+  timezone: 'Australia/Sydney',
+  currency: 'AUD',
+};
 
 it('creates the workspace with the creator as its primary owner, keeping their details', async () => {
   const { service, mocks, write, seedDefaults } = setup();
@@ -91,7 +106,15 @@ it('creates the workspace with the creator as its primary owner, keeping their d
     org: { slug: 'north' },
     onboarding: { destination: '/north' },
   });
-  expect(write('orgs', 'insert')?.values).toMatchObject({ name: 'North', slug: 'north' });
+  expect(write('orgs', 'insert')?.values).toMatchObject({
+    name: 'North',
+    slug: 'north',
+    contact_email: 'hello@example.invalid',
+    contact_phone: '+61255500001',
+    website_url: 'https://north.example',
+    address: '1 Example Street',
+    timezone: 'Australia/Sydney',
+  });
   expect(mocks.upsertUserRole).toHaveBeenCalledWith(
     expect.anything(),
     expect.objectContaining({
@@ -140,16 +163,53 @@ it('refuses someone with no account, except to create the very first workspace',
   });
 });
 
+it('starts billing in the chosen currency and timezone, leaving today free to change it', async () => {
+  // 1 March in Sydney, still 28 February in UTC.
+  jest.useFakeTimers({ now: new Date('2027-02-28T20:00:00Z'), doNotFake: ['nextTick'] });
+  try {
+    const { service, publishSettings } = setup();
+    await service.bootstrapOrg('token', input);
+    expect(publishSettings).toHaveBeenCalledWith(
+      'auth-1',
+      'org-2',
+      expect.objectContaining({
+        effectiveFrom: '2027-02-28',
+        currency: 'AUD',
+        billingTimezone: 'Australia/Sydney',
+      }),
+    );
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it.each([
-  [{ name: '', slug: 'north' }, 'Enter a name'],
-  [{ name: 'N'.repeat(121), slug: 'north' }, '120 characters'],
-  [{ name: 'North', slug: 'north/east' }, 'lowercase letters'],
-  [{ name: 'North', slug: 'pricing' }, 'reserved'],
-  [undefined, 'Enter a name'],
-])('rejects %j', async (body, message) => {
-  const { service, mocks } = setup();
-  await expect(service.bootstrapOrg('token', body as never)).rejects.toThrow(message);
-  expect(mocks.requireUser).not.toHaveBeenCalled();
+  [{ name: '' }, 'Name is required'],
+  [{ name: 'N'.repeat(121) }, '120 characters'],
+  [{ slug: 'north/east' }, 'lowercase letters'],
+  [{ slug: 'pricing' }, 'reserved'],
+  [{ timezone: null }, 'timezone'],
+  [{ timezone: 'Mars/Base' }, 'timezone'],
+  [{ currency: 'ZZZ' }, 'currency'],
+  [{ currency: undefined }, 'currency'],
+  [{ contactEmail: '' }, 'contact email'],
+  [{ contactEmail: 'north' }, 'contact email'],
+])('rejects %j', (change, message) => {
+  expect(() => parseCreateWorkspaceInput({ ...input, ...change })).toThrow(message);
+});
+
+it('tidies what was typed and leaves optional details empty', () => {
+  expect(
+    parseCreateWorkspaceInput({
+      ...input,
+      name: ' North ',
+      slug: ' North ',
+      currency: 'aud',
+      websiteUrl: 'north.example',
+      contactPhone: ' ',
+      address: undefined,
+    }),
+  ).toEqual({ ...input, contactPhone: null, address: null });
 });
 
 it('says when the address is taken, also by a deleted workspace', async () => {
@@ -172,4 +232,11 @@ it('leaves nothing behind when setting it up fails', async () => {
     'profile_change_events',
     'orgs',
   ]);
+});
+
+it('also cleans up when billing cannot be set up', async () => {
+  const { service, publishSettings, write } = setup();
+  publishSettings.mockRejectedValue(new Error('refused'));
+  await expect(service.bootstrapOrg('token', input)).rejects.toThrow('refused');
+  expect(write('orgs', 'delete')).toBeDefined();
 });

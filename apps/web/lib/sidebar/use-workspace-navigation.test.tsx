@@ -78,7 +78,16 @@ describe('useWorkspaceNavigation', () => {
   it('lets owners create a workspace and opens it', async () => {
     expect(setup('staff').createWorkspace).toBeUndefined();
     post.mockResolvedValue({ org: { slug: 'north' } });
-    const input = { name: 'North', slug: 'north' };
+    const input = {
+      name: 'North',
+      slug: 'north',
+      timezone: 'Australia/Sydney',
+      currency: 'AUD',
+      contactEmail: 'hello@example.invalid',
+      contactPhone: null,
+      websiteUrl: null,
+      address: null,
+    };
     await setup('staff', menu, true).createWorkspace?.(input);
     expect(post).toHaveBeenCalledWith('/orgs/bootstrap', input);
     expect(openWorkspace).toHaveBeenCalledWith('north');
