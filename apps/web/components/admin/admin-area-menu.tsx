@@ -83,6 +83,11 @@ export function AdminMenuProvider({
   return <AdminMenuContext.Provider value={value}>{children}</AdminMenuContext.Provider>;
 }
 
+/** The org's admin menu options; null outside the org layout. */
+export function useAdminMenuOptions() {
+  return useContext(AdminMenuContext);
+}
+
 export type AdminArea =
   | 'settings'
   | 'billing'

@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { BillingSettingsOverviewVM } from '@iconicedu/shared-types';
+import { AdminMenuProvider } from '@iconicedu/web/components/admin/admin-area-menu';
 import { BillingSettingsEditor } from './billing-settings-editor';
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
@@ -16,7 +17,7 @@ vi.mock('@iconicedu/web/lib/supabase/client', () => ({
 const overview: BillingSettingsOverviewVM = {
   today: '2026-12-07',
   currency: 'AUD',
-  subjects: [{ id: 'subject-a', name: 'Maths' }],
+  subjects: [{ id: 'subject-a', name: 'Maths', missing: [] }],
   families: [{ id: 'family-a', name: 'Rivera' }],
   settings: [],
   offerings: [],
@@ -301,4 +302,68 @@ it('groups billing settings and picks currency and timezone from lists', async (
       autoReloadMaxPerDay: 1,
     }),
   );
+});
+
+it('changes only the academy margin, and links to subjects that have their own', async () => {
+  const user = userEvent.setup();
+  const row = { effectiveFrom: '2026-12-01', current: true, currency: 'AUD' };
+  get.mockResolvedValue({
+    ...overview,
+    pricingDefaults: [
+      {
+        ...row,
+        id: 'org',
+        kind: 'organization_margin',
+        subjectId: null,
+        amount: 1200,
+        marginUnit: 'fixed',
+      },
+      {
+        ...row,
+        id: 'own',
+        kind: 'subject_margin',
+        subjectId: 'subject-a',
+        amount: 2000,
+        marginUnit: 'percentage',
+      },
+      {
+        ...row,
+        id: 'rate',
+        kind: 'subject_rate',
+        subjectId: 'subject-a',
+        amount: 4000,
+        marginUnit: null,
+      },
+    ],
+  });
+  render(
+    <AdminMenuProvider
+      value={{ basePath: '/i', payments: true, billingOperations: true }}
+    >
+      <BillingSettingsEditor orgId="org-a" section="rates" />
+    </AdminMenuProvider>,
+  );
+  const table = within(await screen.findByRole('table', { name: 'Academy margin' }));
+  expect(table.getByText('AUD 12.00')).toBeVisible();
+  expect(table.getAllByRole('row')).toHaveLength(2);
+  expect(screen.getByRole('link', { name: 'Maths' })).toHaveAttribute(
+    'href',
+    '/i/admin/settings/subjects/subject-a',
+  );
+
+  await user.click(screen.getByRole('button', { name: 'Change margin' }));
+  const form = within(screen.getByRole('form', { name: 'Change margin' }));
+  await user.clear(form.getByLabelText('Amount'));
+  await user.type(form.getByLabelText('Amount'), '15');
+  await user.type(form.getByLabelText('Reason for the change'), 'New year');
+  await user.click(form.getByRole('button', { name: 'Publish margin' }));
+  expect(post).toHaveBeenCalledWith('/billing/org-a/pricing/defaults', {
+    effectiveFrom: overview.today,
+    reason: 'New year',
+    currency: 'AUD',
+    kind: 'organization_margin',
+    subjectId: undefined,
+    marginUnit: 'fixed',
+    amount: 1500,
+  });
 });

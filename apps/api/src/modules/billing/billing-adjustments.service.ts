@@ -8,6 +8,7 @@ import type {
 } from '@iconicedu/shared-types';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { requireBillingStaff } from './require-billing-staff';
+import { bookableTutorExistsSql, subjectSetupGaps } from './subject-setup';
 import { parsePricingDate } from './tutoring-pricing-reader';
 
 export interface DiscountSubmission {
@@ -305,10 +306,15 @@ export class BillingAdjustmentsService {
       }),
       this.prisma.tutoringRateBound.findMany({ where: { orgId } }),
       this.prisma.orgReceiptIdentity.findMany({ where: { orgId } }),
-      this.prisma.$queryRaw<Array<{ id: string; name: string }>>`
-          select id::text as id, subject as name from public.org_subject_catalog
-           where org_id = ${orgId}::uuid and is_active and deleted_at is null
-           order by subject
+      this.prisma.$queryRaw<
+        Array<{ id: string; name: string; hasBookableTutor: boolean }>
+      >`
+          select subject.id::text as id, subject.subject as name,
+                 ${bookableTutorExistsSql()} as "hasBookableTutor"
+            from public.org_subject_catalog subject
+           where subject.org_id = ${orgId}::uuid and subject.is_active
+             and subject.deleted_at is null
+           order by subject.subject
         `,
       this.prisma.$queryRaw<Array<{ id: string; name: string }>>`
           select family.id::text as id, coalesce(family.display_name, 'Family') as name
@@ -357,57 +363,66 @@ export class BillingAdjustmentsService {
       ...row,
       effectiveFrom: isoDate(row.effectiveFrom),
     }));
+    const offeringRows = currentAndScheduled(
+      offerings.map((row) => ({
+        id: row.id,
+        effectiveFrom: isoDate(row.effectiveFrom),
+        subjectId: row.subjectId,
+        durationMinutes: row.durationMinutes,
+        baseMinutes: row.baseMinutes,
+        bookingHorizonWeeks: row.bookingHorizonWeeks,
+        cancellationCutoffHours: row.cancellationCutoffHours,
+        lateCancellationBillable: row.lateCancellationBillable,
+        lateCancelAllowancePerMonth: row.lateCancelAllowancePerMonth,
+        lateCancelMakeUpDays: row.lateCancelMakeUpDays,
+        lateCancelTutorShareBps: row.lateCancelTutorShareBps,
+        familyMoveNoticeHours: row.familyMoveNoticeHours,
+        noShowBillable: row.noShowBillable,
+        defaultPaymentOption: row.defaultPaymentOption as 'lesson_credit' | 'pay_after',
+        allowedFirstPurchases: row.allowedFirstPurchases,
+        defaultFirstPurchase: row.defaultFirstPurchase,
+        firstPurchaseLessonCount: row.firstPurchaseLessonCount,
+        meetingProvider: row.meetingProvider as 'daily' | 'zoom' | null,
+        introductoryOffer: row.introductoryOffer as
+          | 'none'
+          | 'first_recurring_lesson_free'
+          | 'first_week_free',
+      })),
+      (row) => row.subjectId ?? '',
+      today,
+    );
+    const pricingDefaultRows = currentAndScheduled(
+      pricingRows
+        .filter((row) =>
+          ['subject_rate', 'subject_margin', 'organization_margin'].includes(row.kind),
+        )
+        .map((row) => ({
+          id: row.id,
+          effectiveFrom: row.effectiveFrom,
+          kind: row.kind as 'subject_rate' | 'subject_margin' | 'organization_margin',
+          subjectId: row.subjectId,
+          currency: row.currency,
+          amount: row.amount,
+          marginUnit: row.marginUnit as PriceAdjustmentUnit | null,
+        })),
+      (row) => `${row.currency}|${row.kind}|${row.subjectId ?? ''}`,
+      today,
+    );
+    const currency = settingRows.find((row) => row.current)?.currency ?? null;
+    const setup = {
+      currency,
+      settings: settingRows,
+      offerings: offeringRows,
+      pricingDefaults: pricingDefaultRows,
+    };
     return {
       today,
-      currency: settingRows.find((row) => row.current)?.currency ?? null,
-      subjects,
+      ...setup,
+      subjects: subjects.map(({ hasBookableTutor, ...subject }) => ({
+        ...subject,
+        missing: subjectSetupGaps(setup, { id: subject.id, hasBookableTutor }),
+      })),
       families,
-      settings: settingRows,
-      offerings: currentAndScheduled(
-        offerings.map((row) => ({
-          id: row.id,
-          effectiveFrom: isoDate(row.effectiveFrom),
-          subjectId: row.subjectId,
-          durationMinutes: row.durationMinutes,
-          baseMinutes: row.baseMinutes,
-          bookingHorizonWeeks: row.bookingHorizonWeeks,
-          cancellationCutoffHours: row.cancellationCutoffHours,
-          lateCancellationBillable: row.lateCancellationBillable,
-          lateCancelAllowancePerMonth: row.lateCancelAllowancePerMonth,
-          lateCancelMakeUpDays: row.lateCancelMakeUpDays,
-          lateCancelTutorShareBps: row.lateCancelTutorShareBps,
-          familyMoveNoticeHours: row.familyMoveNoticeHours,
-          noShowBillable: row.noShowBillable,
-          defaultPaymentOption: row.defaultPaymentOption as 'lesson_credit' | 'pay_after',
-          allowedFirstPurchases: row.allowedFirstPurchases,
-          defaultFirstPurchase: row.defaultFirstPurchase,
-          firstPurchaseLessonCount: row.firstPurchaseLessonCount,
-          meetingProvider: row.meetingProvider as 'daily' | 'zoom' | null,
-          introductoryOffer: row.introductoryOffer as
-            | 'none'
-            | 'first_recurring_lesson_free'
-            | 'first_week_free',
-        })),
-        (row) => row.subjectId ?? '',
-        today,
-      ),
-      pricingDefaults: currentAndScheduled(
-        pricingRows
-          .filter((row) =>
-            ['subject_rate', 'subject_margin', 'organization_margin'].includes(row.kind),
-          )
-          .map((row) => ({
-            id: row.id,
-            effectiveFrom: row.effectiveFrom,
-            kind: row.kind as 'subject_rate' | 'subject_margin' | 'organization_margin',
-            subjectId: row.subjectId,
-            currency: row.currency,
-            amount: row.amount,
-            marginUnit: row.marginUnit as PriceAdjustmentUnit | null,
-          })),
-        (row) => `${row.currency}|${row.kind}|${row.subjectId ?? ''}`,
-        today,
-      ),
       rateBounds: currentAndScheduled(
         bounds.map((row) => ({
           id: row.id,

@@ -40,6 +40,7 @@ import {
 import { settleVerifiedCheckout } from './booking-checkout-settlement';
 import { BookingHoldsService } from './booking-holds.service';
 import { BookingSlotsService } from './booking-slots.service';
+import { BillingAdjustmentsService } from '@iconicedu/api/modules/billing/billing-adjustments.service';
 import { ClassroomMemberSyncService } from './classroom-member-sync.service';
 import { ClassroomProvisioningService } from './classroom-provisioning.service';
 
@@ -1481,11 +1482,26 @@ describeDb('booking holds (database)', () => {
     try {
       const listed = await slots.options(ids.guardianUsers[0]!, ids.org);
       expect(listed.subjects.map((row) => row.subjectId)).toEqual([ids.subject]);
+      // The staff settings screen names the same gap.
+      const missing = async (subjectId: string) =>
+        (
+          await new BillingAdjustmentsService(prisma as never).overview(
+            ids.staffUser,
+            ids.org,
+          )
+        ).subjects.find((row) => row.id === subjectId)?.missing;
+      expect(await missing(ids.subject)).toEqual([]);
+      expect(await missing(untaught)).toEqual([
+        'default_rate',
+        'class_offering',
+        'tutor',
+      ]);
       // A tutor without one-to-one availability does not make a subject bookable.
       await prisma.$executeRaw`update public.educator_availabilities
         set class_types = array['group'] where org_id = ${ids.org}::uuid`;
       const none = await slots.options(ids.guardianUsers[0]!, ids.org);
       expect(none.subjects).toEqual([]);
+      expect(await missing(ids.subject)).toEqual(['tutor']);
     } finally {
       await prisma.$executeRaw`update public.educator_availabilities
         set class_types = array['one-one'] where org_id = ${ids.org}::uuid`;
