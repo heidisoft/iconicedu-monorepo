@@ -22,6 +22,7 @@ import {
   ChannelUiDefaultsSettingsSection,
   Tabs,
   TabsContent,
+  toast,
 } from '@iconicedu/ui-web';
 import {
   AdminField,
@@ -109,13 +110,13 @@ function detailToFormState(detail: ChannelDetail): ChannelFormState {
   };
 }
 
-function defaultFormState(): ChannelFormState {
+function defaultFormState(createDefaults?: ChannelCreateDefaults): ChannelFormState {
   return {
     topic: '',
     iconKey: NO_CHANNEL_ICON_VALUE,
     description: '',
-    kind: 'channel',
-    purpose: 'general',
+    kind: createDefaults?.kind ?? 'channel',
+    purpose: createDefaults?.purpose ?? 'general',
     visibility: 'private',
     uiDefaults: createDefaultChannelUiDefaults(),
     status: 'active',
@@ -139,10 +140,14 @@ const CHANNEL_TABS: (AdminEditorTab & { id: ChannelTabId })[] = [
 ];
 const CHANNEL_TAB_IDS = CHANNEL_TABS.map(({ id }) => id);
 
+type ChannelCreateDefaults = { kind: ChannelKind; purpose: ChannelPurpose };
+
 type ChannelFormProps = {
   orgSlug: string;
   mode: 'create' | 'edit';
   initialData?: ChannelDetail;
+  /** What a new channel starts as; follows the list it was opened from. */
+  createDefaults?: ChannelCreateDefaults;
   channelId?: string;
   /** The list to return to on Cancel or after saving; defaults to all channels. */
   backHref?: string;
@@ -152,6 +157,7 @@ export function ChannelForm({
   orgSlug,
   mode,
   initialData,
+  createDefaults,
   channelId,
   backHref,
 }: ChannelFormProps) {
@@ -160,7 +166,7 @@ export function ChannelForm({
   const [tab, changeTab] = useAdminEditorTab(CHANNEL_TAB_IDS, 'basics');
 
   const [formState, setFormState] = React.useState<ChannelFormState>(() =>
-    initialData ? detailToFormState(initialData) : defaultFormState(),
+    initialData ? detailToFormState(initialData) : defaultFormState(createDefaults),
   );
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [submitError, setSubmitError] = React.useState<string | null>(null);
@@ -236,6 +242,7 @@ export function ChannelForm({
         setSubmitError(responsePayload.message ?? 'Unable to save channel.');
         return;
       }
+      toast.success(mode === 'edit' ? 'Channel updated.' : 'Channel created.');
       router.push(backUrl);
     } catch (error) {
       setSubmitError(error instanceof Error ? error.message : 'Unable to save channel.');

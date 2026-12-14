@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { clearAdminListPageCache } from '@iconicedu/web/components/admin/use-admin-list-page';
@@ -7,7 +7,7 @@ import { clearAdminListPageCache } from '@iconicedu/web/components/admin/use-adm
 import { ChannelsDashboard } from '@iconicedu/web/app/(app)/[orgSlug]/admin/channels/channels-dashboard';
 import type { AdminChannelListRow as AdminChannelRow } from '@iconicedu/shared-types';
 
-// The list loads from apps/api; participants and creation still use web routes.
+// The list loads from apps/api; participants still use a web route.
 const apiGet = vi.fn();
 vi.mock('@iconicedu/web/lib/api/http-client', () => ({
   createApiClient: () => ({ get: apiGet }),
@@ -156,44 +156,15 @@ describe('ChannelsDashboard', () => {
     });
   });
 
-  it('submits the selected channel icon in the payload', async () => {
-    serveList(() => [makeRow({ topic: 'General' })]);
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((url) => {
-      if (String(url).includes('/api/admin/channels/create')) {
-        return Promise.resolve({
-          ok: true,
-          json: async () => ({ success: true }),
-        } as Response);
-      }
-      return Promise.resolve(makeParticipantsResponse());
-    });
-
-    const user = userEvent.setup();
-    render(<ChannelsDashboard orgSlug="iconic-academy" orgId={ORG_ID} />);
-
-    await waitFor(() => expect(screen.getByText('General')).toBeInTheDocument());
-
-    await user.click(screen.getByRole('button', { name: /add new/i }));
-
-    const dialog = await screen.findByRole('dialog');
-    await user.type(within(dialog).getByLabelText('Name'), 'Parent Lounge');
-    const iconTrigger = within(dialog).getByLabelText('Icon');
-    await user.click(iconTrigger);
-    const listbox = await screen.findByRole('listbox');
-    await user.click(within(listbox).getByRole('option', { name: 'Support' }));
-    await waitFor(() => {
-      expect(within(dialog).getByLabelText('Icon')).toHaveTextContent('Support');
-    });
-    await user.click(within(dialog).getByRole('button', { name: 'Create channel' }));
-
-    const createCall = fetchMock.mock.calls.find((call) =>
-      String(call[0]).includes('/api/admin/channels/create'),
+  it('opens the new channel page, remembering the view', async () => {
+    serveList(() => []);
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(makeParticipantsResponse());
+    render(<ChannelsDashboard orgSlug="iconic-academy" orgId={ORG_ID} view="support" />);
+    expect(await screen.findByRole('link', { name: /add new/i })).toHaveAttribute(
+      'href',
+      '/iconic-academy/admin/channels/new?from=support',
     );
-    expect(createCall).toBeDefined();
-    expect(JSON.parse(String(createCall?.[1]?.body))).toMatchObject({
-      basics: { topic: 'Parent Lounge', iconKey: 'life-buoy' },
-    });
-  }, 15000);
+  });
 
   it('opens a type view with that type fixed in the list request', async () => {
     serveList(() => [makeRow({ topic: 'Maya & Leo' })]);
