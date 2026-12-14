@@ -20,8 +20,8 @@ export {
 } from '@iconicedu/ui-web/components/sidebar/user-settings/student-profile-tab';
 export * from '@iconicedu/ui-web/components/login-form';
 export * from '@iconicedu/ui-web/components/sidebar/nav-learning-spaces';
-export * from '@iconicedu/ui-web/components/sidebar/nav-secondary';
 export * from '@iconicedu/ui-web/components/sidebar/nav-user';
+export type { WorkspaceNavigation } from '@iconicedu/ui-web/components/sidebar/workspace-menu';
 export * from '@iconicedu/ui-web/components/otp-form';
 export * from '@iconicedu/ui-web/components/theme-toggle';
 export * from '@iconicedu/ui-web/ui/avatar';

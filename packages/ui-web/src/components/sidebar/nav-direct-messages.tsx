@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { AppLink } from '@iconicedu/ui-web/providers/app-link';
-import { MoreHorizontal, Trash2 } from 'lucide-react';
+import { MoreHorizontal, SquarePen, Trash2 } from 'lucide-react';
 
 import {
   DropdownMenu,
@@ -12,6 +12,7 @@ import {
 } from '@iconicedu/ui-web/ui/dropdown-menu';
 import {
   SidebarGroup,
+  SidebarGroupAction,
   SidebarGroupLabel,
   SidebarMenu,
   SidebarMenuAction,
@@ -40,6 +41,7 @@ export function NavDirectMessages({
   activeChannelId,
   dashboardBasePath = '/',
   draftChannelIds,
+  onSearch,
 }: {
   dms: ChannelVM[];
   currentUserId: string;
@@ -47,6 +49,8 @@ export function NavDirectMessages({
   dashboardBasePath?: string;
   /** Channel ids with a saved, non-expired draft — shows a small "Draft" label. */
   draftChannelIds?: Set<string>;
+  /** Opens the search that also starts new conversations; omit to hide it. */
+  onSearch?: () => void;
 }) {
   const { isMobile } = useSidebar();
   const totalUnreadCount = React.useMemo(
@@ -139,9 +143,22 @@ export function NavDirectMessages({
           ) : null}
         </span>
       </SidebarGroupLabel>
-      {/* <SidebarGroupAction title="Add Project">
-        <Plus /> <span className="sr-only">Add Project</span>
-      </SidebarGroupAction> */}
+      {onSearch ? (
+        <SidebarGroupAction title="Search or start a message" onClick={onSearch}>
+          <SquarePen />
+          <span className="sr-only">Search or start a message</span>
+        </SidebarGroupAction>
+      ) : null}
+      {onSearch && dms.length === 0 ? (
+        <SidebarMenu className="group-data-[collapsible=icon]:hidden">
+          <SidebarMenuItem>
+            <SidebarMenuButton className="text-muted-foreground" onClick={onSearch}>
+              <SquarePen />
+              <span>Start a conversation</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      ) : null}
       <SidebarMenu className="max-h-72 overflow-y-auto">
         {sortedDirectMessages.map((item) => {
           const isActive = item.ids.id === activeChannelId;

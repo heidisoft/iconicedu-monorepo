@@ -219,9 +219,21 @@ describe('org layout persona flags', () => {
         includeReports: false,
         includeAssessments: false,
         includeBillingOperations: true,
-        includePaymentSettings: true,
       }),
     );
+  });
+
+  it('gives the sidebar the admin menu for Settings under the logo', async () => {
+    const element = await Layout({
+      children: null,
+      params: Promise.resolve({ orgSlug: 'iconic-academy' }),
+    });
+    const shell = (element as React.ReactElement<{ children: React.ReactElement }>).props
+      .children as React.ReactElement<{ adminMenu: unknown }>;
+    expect(shell.props.adminMenu).toMatchObject({
+      basePath: '/iconic-academy',
+      payments: true,
+    });
   });
 
   it('shows payment settings for eligible users', async () => {

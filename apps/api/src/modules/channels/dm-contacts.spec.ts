@@ -71,6 +71,29 @@ it('staff can discover all parents and tutors without a class check', async () =
   expect(chains.at(-1)?.eq).toHaveBeenCalledWith('org_id', orgId);
   expect(chains.at(-1)?.is).toHaveBeenCalledWith('deleted_at', null);
 });
+it('lists colleagues only when staff ask for them', async () => {
+  const staff = setup('staff', [candidate('colleague', 'staff')]);
+  expect(
+    await staff.service.getDirectMessageContacts('token', {
+      orgId,
+      profileId,
+      includeStaff: true,
+    }),
+  ).toEqual([{ id: 'colleague', kind: 'staff', name: 'colleague' }]);
+  expect(staff.chains.at(-1)?.in).toHaveBeenCalledWith('kind', [
+    'guardian',
+    'educator',
+    'staff',
+  ]);
+
+  const parent = setup('guardian', []);
+  await parent.service.getDirectMessageContacts('token', {
+    orgId,
+    profileId,
+    includeStaff: true,
+  });
+  expect(parent.chains.at(-1)?.in).toHaveBeenCalledWith('kind', ['educator']);
+});
 it('leaves out unfinished signups and nameless profiles', async () => {
   const { service, rpc, chains } = setup('staff', [
     candidate('parent', 'guardian'),

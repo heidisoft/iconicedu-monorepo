@@ -61,6 +61,9 @@ import {
   markClassRequestChannelRead,
   syncClassRequestUnreadCount,
 } from '@iconicedu/web/lib/sidebar/class-request-unread';
+import { markSidebarChannelRead } from '@iconicedu/web/lib/sidebar/sidebar-channels';
+import { useWorkspaceNavigation } from '@iconicedu/web/lib/sidebar/use-workspace-navigation';
+import type { AdminMenuOptions } from '@iconicedu/web/components/admin/admin-area-menu';
 import { shouldRetryDirectMessageBootstrap } from '@iconicedu/web/lib/sidebar/direct-message-bootstrap';
 import {
   bindDirectMessageRecoveryTriggers,
@@ -175,6 +178,7 @@ export function SidebarShell({
   isPersonaSwitchEnabled,
   isPersonaAddEnabled,
   adminSections,
+  adminMenu,
   subjectOptions,
   teachingEnabled = false,
   currencyEstimatesEnabled = false,
@@ -188,6 +192,8 @@ export function SidebarShell({
   isPersonaSwitchEnabled?: boolean;
   isPersonaAddEnabled?: boolean;
   adminSections?: AdminMenuSectionVM[] | null;
+  /** The org's path, admin flags and permissions, for the menu under the logo. */
+  adminMenu: AdminMenuOptions;
   subjectOptions?: string[];
   /** A tutor with booking on: their settings get a Rates tab (TASK-029). */
   teachingEnabled?: boolean;
@@ -545,7 +551,12 @@ export function SidebarShell({
           lastReadMessageId,
           lastReadAt,
         });
-        return markClassRequestChannelRead(nextWithLearningSpaces, channelId, {
+        const nextWithChannels = markSidebarChannelRead(
+          nextWithLearningSpaces,
+          channelId,
+          { lastReadMessageId, lastReadAt },
+        );
+        return markClassRequestChannelRead(nextWithChannels, channelId, {
           lastReadMessageId,
           lastReadAt,
         });
@@ -655,6 +666,7 @@ export function SidebarShell({
         const nextClassRequestChannels = (
           prev.collections.classRequestChannels ?? []
         ).map(applyDeltaToChannel);
+        const nextChannels = prev.collections.channels?.map(applyDeltaToChannel);
 
         if (!changed) {
           return prev;
@@ -667,6 +679,7 @@ export function SidebarShell({
             directMessages: nextDirectMessages,
             learningSpaces: nextLearningSpaces,
             classRequestChannels: nextClassRequestChannels,
+            channels: nextChannels,
           },
         });
       });
@@ -791,6 +804,15 @@ export function SidebarShell({
           };
         });
 
+        const nextChannels = prev.collections.channels?.map((channel) => {
+          if (channel.ids.id !== channelId) {
+            return channel;
+          }
+          const nextChannel = applyPatchToChannel(channel);
+          changed = changed || nextChannel !== channel;
+          return nextChannel;
+        });
+
         if (!changed) {
           return prev;
         }
@@ -801,6 +823,7 @@ export function SidebarShell({
             ...prev.collections,
             directMessages: nextDirectMessages,
             learningSpaces: nextLearningSpaces,
+            channels: nextChannels,
             classRequestChannels: (prev.collections.classRequestChannels ?? []).map(
               (channel) =>
                 channel.ids.id === channelId ? applyPatchToChannel(channel) : channel,
@@ -2673,6 +2696,12 @@ export function SidebarShell({
     [supabase, sidebarOrgId, teachingEnabled],
   );
 
+  const workspace = useWorkspaceNavigation({
+    menu: adminMenu,
+    supabase,
+    profile: sidebarData.user.profile,
+  });
+
   return (
     <ClassRequestBookingBoundary
       enabled={classRequestsInBooking}
@@ -2719,6 +2748,7 @@ export function SidebarShell({
           isPersonaSwitchEnabled={Boolean(isPersonaSwitchEnabled)}
           isPersonaAddEnabled={Boolean(isPersonaAddEnabled)}
           adminSections={adminSections ?? undefined}
+          workspace={workspace}
         />
         <SidebarInset>
           <LiveSessionJoinProvider

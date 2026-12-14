@@ -8,7 +8,10 @@ import { SidebarShell } from '@iconicedu/web/app/(app)/[orgSlug]/sidebar-shell';
 import { buildAdminMenuSections } from '@iconicedu/web/lib/data/admin-menu-sections';
 import { adminPermissionCheck } from '@iconicedu/web/lib/admin/admin-permissions';
 import { getOrgAccess } from '@iconicedu/web/lib/admin/org-access.server';
-import { AdminMenuProvider } from '@iconicedu/web/components/admin/admin-area-menu';
+import {
+  AdminMenuProvider,
+  type AdminMenuOptions,
+} from '@iconicedu/web/components/admin/admin-area-menu';
 import {
   getDashboardAccountContext,
   getDashboardFamilyViewResolution,
@@ -151,6 +154,13 @@ export default async function Layout({
     ? ((await getOrgAccess(account.org_id))?.permissions ?? null)
     : null;
   const memberPoliciesEnabled = isStaff;
+  const adminMenu: AdminMenuOptions = {
+    basePath: `/${orgSlug}`,
+    payments: paymentsEnabled,
+    billingOperations: billingOperationsEnabled,
+    memberPolicies: memberPoliciesEnabled,
+    permissions: adminPermissions,
+  };
 
   return (
     <SidebarProvider>
@@ -165,25 +175,15 @@ export default async function Layout({
           includeReports,
           includeAssessments: assessmentsEnabled,
           includeBillingOperations: billingOperationsEnabled,
-          includePaymentSettings: paymentsEnabled,
           includeMemberPolicies: memberPoliciesEnabled,
           can: adminPermissionCheck(adminPermissions),
         })}
+        adminMenu={adminMenu}
         subjectOptions={subjectOptions}
         teachingEnabled={teachingEnabled}
         currencyEstimatesEnabled={currencyEstimatesEnabled}
       >
-        <AdminMenuProvider
-          value={{
-            basePath: `/${orgSlug}`,
-            payments: paymentsEnabled,
-            billingOperations: billingOperationsEnabled,
-            memberPolicies: memberPoliciesEnabled,
-            permissions: adminPermissions,
-          }}
-        >
-          {children}
-        </AdminMenuProvider>
+        <AdminMenuProvider value={adminMenu}>{children}</AdminMenuProvider>
       </SidebarShell>
     </SidebarProvider>
   );

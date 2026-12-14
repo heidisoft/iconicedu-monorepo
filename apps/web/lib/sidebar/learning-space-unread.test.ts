@@ -11,7 +11,7 @@ function makeSidebarData(unreadCount = 0) {
     user: {
       profile: { ids: { id: 'profile-self', accountId: 'account-self' } },
     },
-    navigation: { navMain: [], navSecondary: [] },
+    navigation: { navMain: [] },
     collections: {
       directMessages: [],
       learningSpaces: [

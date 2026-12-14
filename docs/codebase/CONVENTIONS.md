@@ -146,6 +146,15 @@ Every page under `apps/web/app/(app)/[orgSlug]/admin` uses the components in
   `apps/web/lib/data/admin-menu-sections.ts`, with no sub-links. An entry stays
   highlighted on its area's other paths (`activePaths`). Add a new admin page to
   its area's side menu, not to the sidebar.
+- Settings is not in the Administration menu. It opens from the menu under the logo,
+  which lists the same pages as the Settings side menu
+  (`buildAdminAreaGroups('settings')`). System stays in Administration. The sidebar's
+  **Channels** (`lib/sidebar/sidebar-channels.ts`) are Live Support first, then every
+  active channel that is public or that the person belongs to, so a private staff-only
+  channel appears for its members with no sidebar change. **Direct messages** has a
+  search that opens a conversation or starts one with anyone in the API's contact
+  directory, and staff with `classrooms.view` can search every classroom while the list
+  itself shows only those they belong to.
 - Every admin form is built from the shared kit in
   `components/admin/admin-form.tsx` on top of the ui-web `Field` primitives,
   never from hand-styled `Label`/`<label>`/`<p>` wrappers:

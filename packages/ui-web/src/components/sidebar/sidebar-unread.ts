@@ -18,7 +18,7 @@ function getLearningSpaceChannels(space: LearningSpaceVM): ChannelVM[] {
   return [space.channels.primaryChannel, ...related];
 }
 
-function getChannelUnreadCount(channel: ChannelVM): number {
+export function getChannelUnreadCount(channel: ChannelVM): number {
   const persistedUnreadCount =
     Math.max(0, channel.collections.readState?.unreadCount ?? 0) +
     Math.max(0, channel.collections.readState?.threadUnreadCount ?? 0);

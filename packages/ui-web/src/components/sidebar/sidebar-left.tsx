@@ -18,6 +18,7 @@ import {
   Languages,
   LifeBuoy,
   MoreHorizontal,
+  Search,
   Send,
   Sparkle,
   SquarePi,
@@ -27,7 +28,6 @@ import {
 
 import { ClassRequestAction } from '../class-request/class-request-action';
 import { NavLearningSpaces } from '@iconicedu/ui-web/components/sidebar/nav-learning-spaces';
-import { NavSecondary } from '@iconicedu/ui-web/components/sidebar/nav-secondary';
 import { NavUser } from '@iconicedu/ui-web/components/sidebar/nav-user';
 import { AvatarWithStatus } from '@iconicedu/ui-web/components/shared/avatar-with-status';
 import type {
@@ -61,8 +61,14 @@ import { NavMain } from '@iconicedu/ui-web/components/sidebar/nav-main';
 import { NavDirectMessages } from '@iconicedu/ui-web/components/sidebar/nav-direct-messages';
 import { NavSupervisedDirectMessages } from '@iconicedu/ui-web/components/sidebar/nav-supervised-direct-messages';
 import { NavAdmin } from '@iconicedu/ui-web/components/sidebar/nav-admin';
+import { NavChannels } from '@iconicedu/ui-web/components/sidebar/nav-channels';
+import { ClassroomSearch } from '@iconicedu/ui-web/components/sidebar/classroom-search';
+import { DirectMessageSearch } from '@iconicedu/ui-web/components/sidebar/direct-message-search';
+import {
+  WorkspaceMenu,
+  type WorkspaceNavigation,
+} from '@iconicedu/ui-web/components/sidebar/workspace-menu';
 import type { AdminMenuSection } from '@iconicedu/shared-types';
-import { SiteLogoWithName } from '@iconicedu/ui-web/components/branding/site-logo-wt-name';
 import { Empty } from '@iconicedu/ui-web/ui/empty';
 import { EmptyContent } from '@iconicedu/ui-web/ui/empty';
 import { ThemedIconBadge } from '@iconicedu/ui-web/components/shared/themed-icon';
@@ -79,7 +85,6 @@ import type {
   LearningSpaceVM,
   SidebarLeftDataVM,
   SidebarNavItem,
-  SidebarSecondaryItem,
   StaffProfileSaveInput,
   ThemeKey,
   UserOnboardingStatusVM,
@@ -278,6 +283,7 @@ export function SidebarLeft({
   isPersonaSwitchEnabled,
   isPersonaAddEnabled,
   adminSections,
+  workspace,
   ...props
 }: React.ComponentProps<typeof Sidebar> & {
   data: SidebarLeftDataVM;
@@ -367,6 +373,8 @@ export function SidebarLeft({
   onEducatorAvailabilitySave?: (input: EducatorAvailabilityInput) => Promise<void> | void;
   educatorRatesContent?: React.ReactNode;
   adminSections?: AdminMenuSection[] | null;
+  /** Settings for the menu under the logo, and the message and classroom searches. */
+  workspace?: WorkspaceNavigation;
   onStaffProfileSave?: (input: StaffProfileSaveInput) => Promise<void> | void;
   onStatusOverrideSave?: (input: {
     status?: 'online' | 'away' | 'offline';
@@ -401,15 +409,9 @@ export function SidebarLeft({
           : (activePath?.startsWith(normalizeDashboardUrl(item.url, dashboardBasePath)) ??
             false),
     }));
-  const navSecondary: SidebarSecondaryItem[] = data.navigation.navSecondary.map(
-    (item) => ({
-      ...item,
-      url: normalizeDashboardUrl(item.url, dashboardBasePath),
-      icon: ICONS[item.icon],
-      isActive: activePath
-        ? activePath.startsWith(normalizeDashboardUrl(item.url, dashboardBasePath))
-        : false,
-    }),
+  const channels = React.useMemo<ChannelVM[]>(
+    () => data.collections.channels ?? [],
+    [data.collections.channels],
   );
   const normalizedAdminSections = React.useMemo(
     () =>
@@ -463,12 +465,29 @@ export function SidebarLeft({
           ),
         )
       : [];
+  // Staff can open every classroom, so list only their own and search for the rest.
+  const staffLearningSpaces =
+    userProfile.kind === 'staff'
+      ? data.collections.learningSpaces.filter((space) =>
+          space.channels.primaryChannel.collections.participants.some(
+            (participant: UserProfileVM) =>
+              participant.ids.accountId === userProfile.ids.accountId,
+          ),
+        )
+      : [];
+  const canFindClassrooms = Boolean(workspace?.canFindClassrooms);
   const shouldShowLearningSpaces =
+    staffLearningSpaces.length > 0 ||
+    canFindClassrooms ||
     userProfile.kind === 'guardian' ||
     (userProfile.kind === 'educator' && educatorLearningSpaces.length > 0) ||
     userProfile.kind === 'child';
   const flatLearningSpaces =
-    userProfile.kind === 'educator' ? educatorLearningSpaces : studentLearningSpaces;
+    userProfile.kind === 'educator'
+      ? educatorLearningSpaces
+      : userProfile.kind === 'staff'
+        ? staffLearningSpaces
+        : studentLearningSpaces;
   const visibleLearningSpaces =
     userProfile.kind === 'guardian'
       ? learningSpacesByChild.flatMap((entry) => entry.learningSpaces)
@@ -476,6 +495,7 @@ export function SidebarLeft({
   const shouldShowLearningSpacesLabel =
     userProfile.kind === 'guardian' ||
     userProfile.kind === 'educator' ||
+    userProfile.kind === 'staff' ||
     (userProfile.kind === 'child' && studentLearningSpaces.length > 0);
   const currentUserRef = {
     accountId: data.user.profile.ids.accountId,
@@ -527,8 +547,9 @@ export function SidebarLeft({
         id: space.channels.primaryChannel.ids.id,
         orgId: space.channels.primaryChannel.ids.orgId,
       })),
+      ...channels.map((channel) => ({ id: channel.ids.id, orgId: channel.ids.orgId })),
     ],
-    [ownDirectMessages, visibleLearningSpaces],
+    [channels, ownDirectMessages, visibleLearningSpaces],
   );
   const draftChannelIds = useDraftChannelIds({
     enabled: true,
@@ -642,7 +663,7 @@ export function SidebarLeft({
   const activeLearningSpaceId = React.useMemo(() => {
     if (!activePath) return null;
     const pathSegments = activePath.split('/').filter(Boolean);
-    if (pathSegments[1] === 'spaces') {
+    if (pathSegments[1] === 's') {
       return pathSegments[2] ?? null;
     }
     return null;
@@ -655,7 +676,18 @@ export function SidebarLeft({
     }
     return null;
   }, [activePath]);
+  const activeChannelId = React.useMemo(() => {
+    const pathSegments = activePath?.split('/').filter(Boolean) ?? [];
+    return pathSegments[1] === 'c' ? (pathSegments[2] ?? null) : null;
+  }, [activePath]);
   const { isMobile, setOpenMobile } = useSidebar();
+  const [openSearch, setOpenSearch] = React.useState<'messages' | 'classrooms' | null>(
+    null,
+  );
+  const openFromSearch = (href: string) => {
+    setOpenMobile(false);
+    workspace?.open(href);
+  };
   React.useEffect(() => {
     if (!onboardingStatus?.currentStep) {
       return;
@@ -727,12 +759,10 @@ export function SidebarLeft({
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton
-              className="bg-transparent group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
-              size="lg"
-            >
-              <SiteLogoWithName />
-            </SidebarMenuButton>
+            <WorkspaceMenu
+              groups={workspace?.settingsGroups ?? []}
+              activePath={activePath}
+            />
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
@@ -939,6 +969,15 @@ export function SidebarLeft({
                   </span>
                 </SidebarGroupLabel>
               ) : null}
+              {canFindClassrooms ? (
+                <SidebarGroupAction
+                  title="Find a classroom"
+                  onClick={() => setOpenSearch('classrooms')}
+                >
+                  <Search />
+                  <span className="sr-only">Find a classroom</span>
+                </SidebarGroupAction>
+              ) : null}
               {userProfile.kind === 'guardian' ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -1048,13 +1087,24 @@ export function SidebarLeft({
             ) : (
               <SidebarGroup className="py-0 group-data-[collapsible=icon]:hidden">
                 <SidebarMenu>
+                  {canFindClassrooms && flatLearningSpaces.length === 0 ? (
+                    <SidebarMenuItem>
+                      <SidebarMenuButton
+                        className="text-muted-foreground"
+                        onClick={() => setOpenSearch('classrooms')}
+                      >
+                        <Search />
+                        <span>Search all classrooms</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  ) : null}
                   {flatLearningSpaces.map((space) => {
                     const channel = space.channels.primaryChannel;
                     const iconKey =
                       space.basics.iconKey ?? channel.basics.iconKey ?? null;
                     const Icon = getLearningSpaceIcon(iconKey, Languages);
                     const subtitle =
-                      userProfile.kind === 'educator'
+                      userProfile.kind === 'educator' || userProfile.kind === 'staff'
                         ? getTutorLearningSpaceSubtitle(space)
                         : (space.basics.subject ?? 'General');
                     const isActive = activeLearningSpaceId === channel.ids.id;
@@ -1110,7 +1160,18 @@ export function SidebarLeft({
             )}
           </>
         ) : null}
-        {hasDirectMessages ? (
+        {channels.length > 0 ? (
+          <>
+            <SidebarSeparator className="mx-2" />
+            <NavChannels
+              channels={channels}
+              activeChannelId={activeChannelId}
+              dashboardBasePath={dashboardBasePath}
+              draftChannelIds={draftChannelIds}
+            />
+          </>
+        ) : null}
+        {hasDirectMessages || workspace?.directMessages ? (
           <>
             <SidebarSeparator className="mx-2" />
             <NavDirectMessages
@@ -1119,6 +1180,9 @@ export function SidebarLeft({
               activeChannelId={activeDirectMessageId ?? null}
               dashboardBasePath={dashboardBasePath}
               draftChannelIds={draftChannelIds}
+              onSearch={
+                workspace?.directMessages ? () => setOpenSearch('messages') : undefined
+              }
             />
           </>
         ) : null}
@@ -1151,7 +1215,6 @@ export function SidebarLeft({
             ))}
           </>
         ) : null}
-        <NavSecondary items={navSecondary} className="mt-auto" />
       </SidebarContent>
       <SidebarFooter>
         <NavUser
@@ -1207,6 +1270,26 @@ export function SidebarLeft({
           subjectOptions={subjectOptions}
         />
       </SidebarFooter>
+      {workspace?.directMessages ? (
+        <DirectMessageSearch
+          open={openSearch === 'messages'}
+          onOpenChange={(open) => setOpenSearch(open ? 'messages' : null)}
+          dms={ownDirectMessages}
+          currentUserId={userProfile.ids.accountId}
+          dashboardBasePath={dashboardBasePath}
+          actions={workspace.directMessages}
+          onNavigate={openFromSearch}
+        />
+      ) : null}
+      {canFindClassrooms ? (
+        <ClassroomSearch
+          open={openSearch === 'classrooms'}
+          onOpenChange={(open) => setOpenSearch(open ? 'classrooms' : null)}
+          learningSpaces={data.collections.learningSpaces}
+          dashboardBasePath={dashboardBasePath}
+          onNavigate={openFromSearch}
+        />
+      ) : null}
     </Sidebar>
   );
 }

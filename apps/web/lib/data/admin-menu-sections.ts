@@ -3,14 +3,14 @@ import type { AdminMenuSectionVM } from '@iconicedu/shared-types';
 import {
   adminPermissionCheck,
   MEMBER_POLICY_PATHS,
-  SETTINGS_LANDING_ORDER,
   SYSTEM_LANDING_ORDER,
   type AdminPermissionCheck,
 } from '@iconicedu/web/lib/admin/admin-permissions';
 
 /**
  * The sidebar's Administration entries: one link per admin area. Each area's pages
- * are listed in its side menu on the page (`AdminAreaMenu`).
+ * are listed in its side menu on the page (`AdminAreaMenu`). Settings is not here: it
+ * opens from the menu under the logo (`useWorkspaceNavigation`).
  */
 export function buildAdminMenuSections(
   basePath: string,
@@ -19,8 +19,6 @@ export function buildAdminMenuSections(
     includeAssessments?: boolean;
     /** Staff billing operations (review, refunds, exceptions); needs tutoring booking on. */
     includeBillingOperations?: boolean;
-    /** Payment settings live under Settings when payments are on. */
-    includePaymentSettings?: boolean;
     /** Sign-up rules and the organization audit log. */
     includeMemberPolicies?: boolean;
     /** The caller's permissions; areas they lack are left out. Omit to show every area. */
@@ -29,18 +27,12 @@ export function buildAdminMenuSections(
 ): AdminMenuSectionVM[] {
   const admin = `${basePath}/admin`;
   const can = options.can ?? adminPermissionCheck(null);
-  // Settings and System open on the first of their pages the caller may use.
-  const firstUrl = (pages: typeof SETTINGS_LANDING_ORDER) => {
-    const page = pages.find(
-      ({ path, permission }) =>
-        can(permission) &&
-        (path !== 'settings/payments' || options.includePaymentSettings) &&
-        (!MEMBER_POLICY_PATHS.has(path) || options.includeMemberPolicies),
-    );
-    return page ? `${admin}/${page.path}` : null;
-  };
-  const settingsUrl = firstUrl(SETTINGS_LANDING_ORDER);
-  const systemUrl = firstUrl(SYSTEM_LANDING_ORDER);
+  // System opens on the first of its pages the caller may use.
+  const systemPage = SYSTEM_LANDING_ORDER.find(
+    ({ path, permission }) =>
+      can(permission) &&
+      (!MEMBER_POLICY_PATHS.has(path) || options.includeMemberPolicies),
+  );
   const sections: AdminMenuSectionVM[] = [
     ...(can('users.view')
       ? [{ title: 'Users', iconKey: 'users' as const, url: `${admin}/users` }]
@@ -76,22 +68,12 @@ export function buildAdminMenuSections(
           },
         ]
       : []),
-    ...(settingsUrl
-      ? [
-          {
-            title: 'Settings',
-            iconKey: 'settings' as const,
-            url: settingsUrl,
-            activePaths: [`${admin}/settings`],
-          },
-        ]
-      : []),
-    ...(systemUrl
+    ...(systemPage
       ? [
           {
             title: 'System',
             iconKey: 'system' as const,
-            url: systemUrl,
+            url: `${admin}/${systemPage.path}`,
             activePaths: SYSTEM_LANDING_ORDER.map(({ path }) => `${admin}/${path}`),
           },
         ]

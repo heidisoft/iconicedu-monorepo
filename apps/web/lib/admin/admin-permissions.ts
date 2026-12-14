@@ -49,16 +49,6 @@ export const MEMBER_POLICY_PATHS: ReadonlySet<string> = new Set([
   'settings/audit',
 ]);
 
-/** Settings pages in menu order, for opening Settings on the first the caller may use. */
-export const SETTINGS_LANDING_ORDER = [
-  'settings/general',
-  'settings/subjects',
-  'settings/messaging',
-  'settings/signup',
-  'settings/roles',
-  'settings/payments',
-].map((path) => ({ path, permission: permissionForAdminPath(path)! }));
-
 /** System pages in menu order. Two keep their `settings/` address from before the move. */
 export const SYSTEM_LANDING_ORDER = [
   'activity',

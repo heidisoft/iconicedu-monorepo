@@ -85,7 +85,6 @@ function makeData() {
   return {
     navigation: {
       navMain: [{ title: 'Home', url: '/d', icon: 'home' }],
-      navSecondary: [],
     },
     user: {
       profile: {
@@ -169,7 +168,6 @@ function makeGuardianData() {
   return {
     navigation: {
       navMain: [{ title: 'Home', url: '/d', icon: 'home' }],
-      navSecondary: [],
     },
     user: {
       profile: {
@@ -352,7 +350,6 @@ function makeStudentData() {
   return {
     navigation: {
       navMain: [{ title: 'Home', url: '/d', icon: 'home' }],
-      navSecondary: [],
     },
     user: {
       profile: {
@@ -443,7 +440,6 @@ function makeEducatorWithoutLearningSpacesData() {
   return {
     navigation: {
       navMain: [{ title: 'Home', url: '/d', icon: 'home' }],
-      navSecondary: [],
     },
     user: {
       profile: {
