@@ -27,7 +27,7 @@ import {
   listActiveOrgSubjectCatalog,
   mapOrgSubjectRowsToOptions,
 } from '@iconicedu/web/lib/subjects/queries/org-subject-catalog.query';
-import { enableAssessments } from '@iconicedu/web/flags';
+import { enableAssessments, enableWorkspaceCreation } from '@iconicedu/web/flags';
 
 export const metadata: Metadata = {
   title: {
@@ -154,6 +154,15 @@ export default async function Layout({
     ? ((await getOrgAccess(account.org_id))?.permissions ?? null)
     : null;
   const memberPoliciesEnabled = isStaff;
+  const isOwner = Boolean(
+    sidebarData.user.account?.access?.userRoles?.some(
+      ({ roleKey }) => roleKey === 'owner',
+    ),
+  );
+  // The API checks both again.
+  const canCreateWorkspace =
+    isOwner &&
+    (await enableWorkspaceCreation.run({ identify: { authUserId: authUser.id } }));
   const adminMenu: AdminMenuOptions = {
     basePath: `/${orgSlug}`,
     payments: paymentsEnabled,
@@ -180,6 +189,7 @@ export default async function Layout({
           can: adminPermissionCheck(adminPermissions),
         })}
         adminMenu={adminMenu}
+        canCreateWorkspace={canCreateWorkspace}
         subjectOptions={subjectOptions}
         teachingEnabled={teachingEnabled}
         currencyEstimatesEnabled={currencyEstimatesEnabled}

@@ -26,15 +26,15 @@ export function useWorkspaceNavigation({
   sections,
   supabase,
   profile,
-  isOwner,
+  canCreateWorkspace,
 }: {
   menu: AdminMenuOptions;
   /** The admin areas the person may open; only staff see them. */
   sections: AdminMenuSectionVM[] | null;
   supabase: SupabaseClient;
   profile: UserProfileVM;
-  /** Owners may create another workspace; the API enforces it. */
-  isOwner: boolean;
+  /** An owner with the feature flag on; the API enforces both. */
+  canCreateWorkspace: boolean;
 }): WorkspaceNavigation {
   const router = useRouter();
   const { id: profileId, orgId } = profile.ids;
@@ -70,7 +70,7 @@ export function useWorkspaceNavigation({
             },
           }
         : undefined,
-      createWorkspace: isOwner
+      createWorkspace: canCreateWorkspace
         ? async (input: CreateWorkspaceInput) => {
             const created = await api.post<CreateWorkspaceResult>(
               '/orgs/bootstrap',
@@ -82,8 +82,8 @@ export function useWorkspaceNavigation({
       open: (href: string) => router.push(href),
     };
   }, [
+    canCreateWorkspace,
     canStartMessages,
-    isOwner,
     isStaff,
     menu,
     orgId,

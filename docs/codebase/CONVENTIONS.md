@@ -159,7 +159,7 @@ Every page under `apps/web/app/(app)/[orgSlug]/admin` uses the components in
   SQL, access rules use `account_id = any(current_account_ids())` and record stamps use
   `current_account_id_in_org(org_id)`.
 - Workspaces are created by `POST /orgs/bootstrap`, for people who already own one (or
-  when none exists yet). The form collects what General settings holds plus the address
+  when none exists yet), while the `enable-workspace-creation` flag is on. The form collects what General settings holds plus the address
   and currency, and creation also adds the default subjects, Live Support and the first
   billing rules. Billing rules cannot be deleted, so they stay the last step: a failure
   before them removes the half-made workspace. A new top-level web route must be added to

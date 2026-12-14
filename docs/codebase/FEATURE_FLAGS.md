@@ -66,8 +66,9 @@ Mobile conversation screens are `apps/mobile/app/(app)/channel/[channelId].tsx`,
 
 These gate operations the API must refuse whatever screen calls it. Web and mobile screens for them read the same key, so a hidden page and a refused route always agree.
 
-| Flag key | Gated functionality | API enforcement |
-| -------- | ------------------- | --------------- |
+| Flag key                    | Gated functionality                                                                                                                                                                            | API enforcement                                                                                                             |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `enable-workspace-creation` | Owners creating another workspace from the logo menu. Evaluated per login (auth user id), not per profile. Switching between existing workspaces and creating the very first one are not gated | `onboarding.service.ts` (`POST /orgs/bootstrap`), with no local or preview override; web reads it in `[orgSlug]/layout.tsx` |
 
 ## Gaps Worth Knowing
 

@@ -16,6 +16,7 @@ const {
   mapOrgSubjectRowsToOptionsMock,
   buildAdminMenuSectionsMock,
   enableAssessmentsRunMock,
+  enableWorkspaceCreationRunMock,
   getOrgAccessMock,
   shouldRedirectToAuthResumeMock,
   resolveOrgDashboardPathMock,
@@ -36,6 +37,7 @@ const {
   mapOrgSubjectRowsToOptionsMock: vi.fn(),
   buildAdminMenuSectionsMock: vi.fn(),
   enableAssessmentsRunMock: vi.fn(),
+  enableWorkspaceCreationRunMock: vi.fn(),
   getOrgAccessMock: vi.fn(),
   shouldRedirectToAuthResumeMock: vi.fn(),
   resolveOrgDashboardPathMock: vi.fn(),
@@ -104,6 +106,9 @@ vi.mock('@iconicedu/web/flags', () => ({
   enableAssessments: {
     run: (...args: unknown[]) => enableAssessmentsRunMock(...args),
   },
+  enableWorkspaceCreation: {
+    run: (...args: unknown[]) => enableWorkspaceCreationRunMock(...args),
+  },
 }));
 
 vi.mock('@iconicedu/web/lib/admin/org-access.server', () => ({
@@ -147,6 +152,7 @@ describe('org layout persona flags', () => {
     mapOrgSubjectRowsToOptionsMock.mockReset();
     buildAdminMenuSectionsMock.mockReset();
     enableAssessmentsRunMock.mockReset();
+    enableWorkspaceCreationRunMock.mockReset();
     shouldRedirectToAuthResumeMock.mockReset();
     resolveOrgDashboardPathMock.mockReset();
     redirectMock.mockReset();
@@ -402,6 +408,38 @@ describe('org layout persona flags', () => {
     expect(shell?.props?.bookingEnabledForGuardian).toBe(false);
     expect(shell?.props?.classRequestsInBooking).toBe(false);
   });
+
+  it.each([
+    ['owner', true, true],
+    ['owner', false, false],
+    ['admin', true, false],
+  ])(
+    'lets a person with the %s role and the flag %s create workspaces: %s',
+    async (roleKey, flag, expected) => {
+      enableWorkspaceCreationRunMock.mockResolvedValue(flag);
+      loadSidebarContextMock.mockResolvedValue({
+        sidebarData: {
+          user: {
+            profile: { ids: { id: 'profile-1', orgId: 'org-1' } },
+            account: { access: { userRoles: [{ roleKey }] } },
+          },
+        },
+        onboardingStatus: null,
+      });
+      const element = await Layout({
+        children: null,
+        params: Promise.resolve({ orgSlug: 'iconic-academy' }),
+      });
+      const shell = (element as React.ReactElement<{ children: React.ReactElement }>)
+        .props.children as React.ReactElement<{ canCreateWorkspace: boolean }>;
+      expect(shell.props.canCreateWorkspace).toBe(expected);
+      if (roleKey === 'owner')
+        expect(enableWorkspaceCreationRunMock).toHaveBeenCalledWith({
+          identify: { authUserId: 'auth-1' },
+        });
+      else expect(enableWorkspaceCreationRunMock).not.toHaveBeenCalled();
+    },
+  );
 
   it('does not emit layout debug logs', async () => {
     const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => undefined);

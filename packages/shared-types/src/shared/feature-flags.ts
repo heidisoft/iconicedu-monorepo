@@ -23,6 +23,7 @@ export const platformFeatureFlagKeys = {
   enableMobileClassroomHeroHeader: 'enable-mobile-classroom-hero-header',
   enableMobileInstantSend: 'enable-mobile-instant-send',
   enableMobileAppTour: 'enable-mobile-app-tour',
+  enableWorkspaceCreation: 'enable-workspace-creation',
   mobileMinAppVersion: 'mobile-min-app-version',
 } as const;
 
