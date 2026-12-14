@@ -661,12 +661,13 @@ Browser (Playwright) and device (Maestro) flows drive the real booking screens a
 | A subject link for a subject nobody teaches is ignored                                                                                                       | ✓   |        |
 | Hold a prepaid Math time ($45.00 a lesson), see the payment choice, then release the hold                                                                    | ✓   | ✓      |
 | Confirm a pay-after English Language Arts booking (opt-in)                                                                                                   | ✓   | ✓      |
+| Move a booked lesson, then skip it, from Billing (opt-in, with the booking above)                                                                            | ✓   | ✓      |
 
 **Web.** Start local Supabase with the seed applied, then:
 
 ```bash
 pnpm --filter web test:e2e:booking
-BOOKING_E2E_CONFIRM=1 pnpm --filter web test:e2e:booking   # also confirm a booking
+BOOKING_E2E_CONFIRM=1 pnpm --filter web test:e2e:booking   # also confirm a booking, then move and skip a lesson
 ```
 
 The runner starts its own API (port 3101), web (3100) and a stand-in PostHog flag server (3102), so servers already running on 3000 and 3001 are left alone. It signs in as guardian1 with the seed password and refuses any non-local service.
@@ -675,10 +676,10 @@ The runner starts its own API (port 3101), web (3100) and a stand-in PostHog fla
 
 ```bash
 pnpm --filter mobile test:e2e:booking
-pnpm --filter mobile test:e2e:booking -- --confirm   # also confirm a booking
+pnpm --filter mobile test:e2e:booking -- --confirm   # also confirm a booking, then move and skip a lesson
 ```
 
-The flows sign the simulator in as guardian1 with the emailed code from the local mail sink, so they sign out whoever was signed in. Set `BOOKING_E2E_METRO_URL` if Metro is not on `http://127.0.0.1:8081`.
+The flows sign the simulator in as guardian1 with the emailed code from the local mail sink, so they sign out whoever was signed in. Set `BOOKING_E2E_METRO_URL` if Metro is not on `http://127.0.0.1:8081`. On a new simulator, open the app once and close the developer menu introduction first.
 
 Confirming writes a real booking, classroom and lessons to the seed. Each run books the next free time, so repeated runs keep working; `supabase db reset` clears them.
 

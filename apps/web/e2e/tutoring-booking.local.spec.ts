@@ -1,4 +1,4 @@
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, type Locator, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@supabase/ssr';
 
@@ -169,5 +169,70 @@ test.describe('tutoring booking on the local seed', () => {
     await confirm.click();
     await expect(page.getByText('Booking confirmed')).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText('Upcoming lessons')).toBeVisible();
+  });
+
+  test('moves a booked lesson as late as it can go, then skips it (#366)', async ({
+    guardian: page,
+  }) => {
+    test.skip(
+      process.env.BOOKING_E2E_CONFIRM !== '1',
+      'Moving and skipping change the seed; set BOOKING_E2E_CONFIRM=1',
+    );
+    const openLessons = async () => {
+      await page.goto(`/${ORG_SLUG}/billing`);
+      const section = page
+        .getByRole('region', { name: /^Upcoming lessons for .*English Language Arts/ })
+        .first();
+      await section.getByRole('button', { name: /^View upcoming lessons/ }).click({
+        timeout: 60_000,
+      });
+      await expect(
+        section.getByRole('button', { name: 'Review skip' }).first(),
+      ).toBeVisible({
+        timeout: 30_000,
+      });
+      return section;
+    };
+    const lesson = (section: Locator, time: string) =>
+      section
+        .locator('div')
+        .filter({ has: page.getByText(time, { exact: true }) })
+        .filter({ has: page.getByRole('button', { name: 'Review skip' }) });
+
+    let section = await openLessons();
+    const original = (await section
+      .locator('div', { has: page.getByRole('button', { name: 'Review skip' }) })
+      .first()
+      .locator('span')
+      .first()
+      .textContent())!;
+    await lesson(section, original)
+      .getByRole('button', { name: 'Find replacement times' })
+      .click();
+    const times = section
+      .getByRole('group', { name: 'Replacement times' })
+      .getByRole('button', { name: /\d{4}/ });
+    await expect(times.first()).toBeVisible({ timeout: 30_000 });
+    const moved = (await times.last().textContent())!;
+    await times.last().click();
+    await section.getByRole('button', { name: 'Confirm reschedule' }).click();
+    await expect(section.getByText('Lesson rescheduled.')).toBeVisible({
+      timeout: 30_000,
+    });
+
+    // Read it back from the API: the lesson is at its new time and can still be skipped.
+    section = await openLessons();
+    await expect(lesson(section, original)).toHaveCount(0);
+    await lesson(section, moved).getByRole('button', { name: 'Review skip' }).click();
+    await expect(
+      section.getByText('You will not be charged for this lesson.'),
+    ).toBeVisible({ timeout: 30_000 });
+    await section.getByRole('button', { name: 'Confirm skip' }).click();
+    await expect(section.getByText('Lesson skipped.', { exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
+
+    section = await openLessons();
+    await expect(lesson(section, moved)).toHaveCount(0);
   });
 });

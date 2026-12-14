@@ -29,6 +29,10 @@ name: Sign in as the seed guardian
     visible:
       id: '(auth-email-input|auth-home-screen)'
     timeout: 60000
+# A first sign-in shows the Home tour over the screen.
+- tapOn:
+    text: Skip tour
+    optional: true
 # A different person may already be signed in on this simulator: sign out first.
 - runFlow:
     when:
@@ -36,6 +40,10 @@ name: Sign in as the seed guardian
         id: auth-home-screen
     commands:
       - tapOn: Account.*
+      # Account has its own first-visit tour.
+      - tapOn:
+          text: Skip tour
+          optional: true
       - scrollUntilVisible:
           element: Sign out
           direction: DOWN
@@ -53,16 +61,9 @@ name: Sign in as the seed guardian
 - tapOn:
     id: auth-email-input
 - inputText: ${GUARDIAN_EMAIL}
-- hideKeyboard
-# Hiding the keyboard can submit the email already.
-- runFlow:
-    when:
-      visible:
-        id: auth-submit
-        enabled: true
-    commands:
-      - tapOn:
-          id: auth-submit
+# The keyboard's Done key sends the code. Hiding the keyboard instead can tap a
+# link behind it.
+- pressKey: Enter
 - extendedWaitUntil:
     visible:
       id: auth-otp-input
@@ -80,4 +81,8 @@ name: Sign in as the seed guardian
     timeout: 60000
 - tapOn:
     id: whats-new-dismiss
+    optional: true
+# A first sign-in shows the Home tour over the screen.
+- tapOn:
+    text: Skip tour
     optional: true

@@ -1,0 +1,64 @@
+appId: ${APP_ID}
+name: Move a booked lesson, then skip it (#366)
+---
+# Runs at the end of pay-after-confirm.yaml, so a pay-after class is booked. It
+# changes the local seed. Each lesson and replacement time is shown as a date
+# and time with seconds, like "1/5/2027, 4:00:00 PM".
+- runFlow: sign-in-guardian.yaml
+- tapOn: Account.*
+- tapOn:
+    text: Skip tour
+    optional: true
+- scrollUntilVisible:
+    element: ^Billing$
+    direction: DOWN
+    centerElement: true
+- tapOn: ^Billing$
+- extendedWaitUntil:
+    visible: Billing
+    timeout: 30000
+- scrollUntilVisible:
+    element: View upcoming lessons
+    direction: DOWN
+    centerElement: true
+    timeout: 60000
+- tapOn: View upcoming lessons
+- scrollUntilVisible:
+    element: Find replacement times
+    direction: DOWN
+    centerElement: true
+    timeout: 30000
+- tapOn: Find replacement times
+- scrollUntilVisible:
+    element: 'Moving the lesson on .*'
+    direction: DOWN
+    centerElement: true
+    timeout: 30000
+- tapOn:
+    text: '\d+/\d+/\d{4}, .*'
+    below: 'Moving the lesson on .*'
+- scrollUntilVisible:
+    element: Confirm reschedule
+    direction: DOWN
+    centerElement: true
+- tapOn: Confirm reschedule
+- scrollUntilVisible:
+    element: Lesson rescheduled.
+    direction: DOWN
+    timeout: 30000
+- scrollUntilVisible:
+    element: Review skip
+    direction: UP
+    centerElement: true
+    timeout: 30000
+- tapOn: Review skip
+- scrollUntilVisible:
+    element: You will not be charged for this lesson.
+    direction: DOWN
+    centerElement: true
+    timeout: 30000
+- tapOn: Confirm skip
+- scrollUntilVisible:
+    element: Lesson skipped.
+    direction: DOWN
+    timeout: 30000

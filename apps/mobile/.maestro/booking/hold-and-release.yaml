@@ -11,10 +11,7 @@ tags:
     timeout: 30000
 - tapOn: ${LEARNER}
 - tapOn: Find times
-- extendedWaitUntil:
-    visible:
-      id: booking-slot-0
-    timeout: 30000
+- runFlow: find-first-free-week.yaml
 - assertVisible: '.*\$45\.00 a lesson.*'
 - tapOn:
     id: booking-slot-0
