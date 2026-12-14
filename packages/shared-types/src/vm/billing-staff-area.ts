@@ -272,11 +272,6 @@ export interface BillingReportVM {
   rows: Array<Array<string | number | null>>;
 }
 
-export interface ResendBillingDocumentPayload {
-  /** A fresh key per staff click; a retried request with the same key sends nothing new. */
-  operationKey: string;
-}
-
 export interface ResendBillingDocumentResultVM {
   documentId: string;
   /** False when this key was already used or no guardian can receive the notice. */

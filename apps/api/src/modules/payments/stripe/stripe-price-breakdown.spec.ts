@@ -7,7 +7,7 @@ import {
 const breakdown = {
   discounts: [
     { label: 'Sibling discount', amountMinor: 500 },
-    { label: 'Trial price', amountMinor: 0 },
+    { label: 'Introductory offer', amountMinor: 0 },
   ],
   taxMinor: 900,
   taxLabel: 'GST',

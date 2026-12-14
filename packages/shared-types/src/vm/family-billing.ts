@@ -75,14 +75,6 @@ export interface FamilyPaymentQuoteVM {
 
 export type FamilyPaymentSelection = { payAll: true } | { itemIds: string[] };
 
-export interface StartFamilyPaymentPayload {
-  currency: string;
-  selection: FamilyPaymentSelection;
-  quoteVersion: string;
-  /** A path on the web app to return to after Stripe Checkout. */
-  returnPath: string;
-}
-
 export interface RecordExternalFamilyPaymentPayload {
   currency: string;
   selection: FamilyPaymentSelection;
@@ -203,18 +195,6 @@ export interface FamilyBillingSummaryVM {
   onlinePayments: boolean;
 }
 
-export interface StartCardSetupPayload {
-  currency: string;
-  returnPath: string;
-}
-
-export interface SetAutopayPayload {
-  currency: string;
-  enabled: boolean;
-  /** The consent text the guardian accepted, stored with the consent. */
-  consentText?: string;
-}
-
 /** Add credit now through Stripe Checkout; bounded by the organization's limits. */
 export interface AddFamilyCreditPayload {
   currency: string;
@@ -314,11 +294,6 @@ export interface FamilyPaymentExceptionVM {
 
 export interface FamilyPaymentExceptionsVM {
   exceptions: FamilyPaymentExceptionVM[];
-}
-
-export interface ReconcileFamilyPaymentPayload {
-  /** What staff did: refunded, kept as credit with the family, booked another time. */
-  note: string;
 }
 
 /** TASK-010: one recorded payment option switch for a classroom. */
@@ -452,10 +427,6 @@ export interface ReconciliationRunVM {
 export interface ReconciliationOverviewVM {
   runs: ReconciliationRunVM[];
   differences: ReconciliationDifferenceVM[];
-}
-
-export interface ResolveReconciliationDifferencePayload {
-  note: string;
 }
 
 /**

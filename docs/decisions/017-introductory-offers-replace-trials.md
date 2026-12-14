@@ -24,10 +24,9 @@ and each is a separate billing path to maintain.
 2. **Both payment options can carry it.** A free pay-after lesson is charged at zero and never
    appears on a bill. The academy funds the discount; the tutor's pay is unchanged.
 3. **One offer per organization, learner and subject**, of any type, enforced by the database.
-4. **Offers and trials exclude each other.** New offering and tutor terms cannot turn on both.
-   Trials are not shown in booking or staff settings, and a new trial hold, from a guardian or
-   staff, returns `409 trials_retired`. Trials already held or enrolled run as before. There is no
-   feature flag: tutoring billing had not reached production when trials were retired.
+4. **Trials are removed.** Every booking is a weekly class: the trial terms, the `kind` on holds
+   and enrollments, and the code for both are gone (migration `20261214120000`). No data is
+   converted and there is no feature flag, because tutoring billing had not reached production.
 5. **"Not a fit" guarantee.** From the end of the first lesson until the first paid lesson
    starts, a guardian can end the class and ask for that class's unused paid credit back.
    - Only credit the class releases is requested, never credit for the family's other classes.
@@ -48,6 +47,5 @@ and each is a separate billing path to maintain.
 
 - Families book once and keep the same tutor and time.
 - The academy pays the tutor for free lessons and loses card fees on guarantee refunds.
-- Nobody can book a new trial, including staff.
-- `trialEnabled` and `trialPriceMinor` are still stored but let nobody book. A later migration
-  removes them.
+- Nobody can book a trial, including staff. The migration stops if a trial hold or enrollment
+  exists, because one lesson cannot become a weekly class.

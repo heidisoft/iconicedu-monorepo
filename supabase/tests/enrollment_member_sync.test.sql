@@ -27,16 +27,16 @@ select space, org, 'one_on_one', 'active', 'Algebra' from ids;
 insert into public.tutoring_class_offerings (id, org_id, subject_id, effective_from, duration_minutes, base_minutes,
   default_payment_option, allowed_first_purchases, default_first_purchase, created_by_account_id, meeting_provider)
 select offering, org, subject, '2026-12-01', 60, 60, 'pay_after', array['first_lesson'], 'first_lesson', staff, 'zoom' from ids;
-insert into public.booking_holds (id, org_id, operation_key, kind, billing_family_id, learner_profile_id, tutor_profile_id,
+insert into public.booking_holds (id, org_id, operation_key, billing_family_id, learner_profile_id, tutor_profile_id,
   subject_id, offering_id, payment_option, weekday, tutor_local_time, tutor_timezone, currency, quote_version, quote,
   status, resolved_at, expires_at, created_by_kind, created_by_account_id)
-select hold, org, 'op-' || hold, 'recurring', family, learner, tutor, subject, offering, 'pay_after', 'TU', '17:00', 'UTC', 'USD',
+select hold, org, 'op-' || hold, family, learner, tutor, subject, offering, 'pay_after', 'TU', '17:00', 'UTC', 'USD',
        repeat('a', 64), '{}'::jsonb, 'confirmed', now(), now() + interval '20 minutes', 'guardian', staff from ids;
-insert into public.tutoring_enrollments (id, org_id, hold_id, kind, billing_family_id, learner_profile_id, tutor_profile_id,
+insert into public.tutoring_enrollments (id, org_id, hold_id, billing_family_id, learner_profile_id, tutor_profile_id,
   subject_id, offering_id, payment_option, billing_start_date, policy_snapshot, quote, paying_guardian_account_id,
   accepted_terms_version, confirmed_by_kind, confirmed_by_account_id, confirmation_method,
   provisioning_status, classroom_id, provisioned_at)
-select enrollment, org, hold, 'recurring', family, learner, tutor, subject, offering, 'pay_after', '2026-12-01', '{}', '{}',
+select enrollment, org, hold, family, learner, tutor, subject, offering, 'pay_after', '2026-12-01', '{}', '{}',
        staff, 'terms-v', 'guardian', staff, 'self_service', 'provisioned', space, now() from ids;
 
 -- A guardian linked to the learner in another family does not touch this classroom.

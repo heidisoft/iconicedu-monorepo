@@ -171,12 +171,10 @@ export class BookingSlotsService {
     `;
     const subjects = await this.prisma.$queryRaw<BookingOptionsVM['subjects']>`
       select subject.id as "subjectId", subject.subject as name,
-             offering.default_payment_option as "paymentOption",
-             case when offering.trial_enabled
-                  then coalesce(offering.trial_price_minor, 0)::int end as "trialPriceMinor"
+             offering.default_payment_option as "paymentOption"
         from public.org_subject_catalog subject
         join lateral (
-          select default_payment_option, trial_enabled, trial_price_minor
+          select default_payment_option
             from public.tutoring_class_offerings offering
            where offering.org_id = subject.org_id and offering.effective_from <= now()
              and (offering.subject_id = subject.id or offering.subject_id is null)
@@ -460,7 +458,6 @@ export class BookingSlotsService {
     for (const tutor of tutors) {
       const terms = tutorTerms.get(tutor.tutorProfileId)!;
       const paymentOption = terms.paymentOption;
-      const trialPriceMinor = terms.trialEnabled ? (terms.trialPriceMinor ?? 0) : null;
       const tutorSearchStart = new Date(
         Math.max(
           searchStart.getTime(),
@@ -563,7 +560,6 @@ export class BookingSlotsService {
           durationMinutes: offering.durationMinutes,
           currency: settings.currency,
           paymentOption,
-          trialPriceMinor,
           introductoryOffer: introductoryOffer?.offer.type ?? 'none',
           firstLessonPriceMinor: lessons[0]!.priceMinor,
           lessons,
@@ -575,7 +571,6 @@ export class BookingSlotsService {
             recurrenceTimezone: candidate.recurrenceTimezone,
             currency: settings.currency,
             paymentOption,
-            trialPriceMinor,
             introductoryOffer: introductoryOffer?.offer.type ?? 'none',
             durationMinutes: offering.durationMinutes,
             lessons,

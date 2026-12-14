@@ -35,12 +35,6 @@ export function legacyPaymentsApi(api: ApiClient, orgId: string) {
       api.get<{ payments: LegacyPaymentVM[] }>(base, { familyId }, NO_STORE),
     importLegacyPayments: (input: { csv: string; fileName?: string; apply: boolean }) =>
       api.post<LegacyImportVM>(`${base}/import`, input),
-    familyCreditHistory: (familyId: string, currency?: string) =>
-      api.get<FamilyCreditHistoryVM>(
-        `${base}/families/${id(familyId)}/credit-history`,
-        { currency },
-        NO_STORE,
-      ),
   };
 }
 

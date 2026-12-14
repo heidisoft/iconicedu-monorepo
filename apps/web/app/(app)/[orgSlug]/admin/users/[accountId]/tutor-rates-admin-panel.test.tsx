@@ -38,8 +38,6 @@ const pricing: TutorPricingWithBoundsVM = {
       },
       bookingTerms: {
         paymentOption: 'lesson_credit',
-        trialEnabled: true,
-        trialPriceMinor: 0,
         introductoryOffer: 'none',
         effectiveFrom: '2026-01-01',
         inherited: true,
@@ -188,28 +186,9 @@ describe('TutorRatesAdminPanel', () => {
         expect.objectContaining({
           subjectId: 'math',
           paymentOption: 'lesson_credit',
-          trialEnabled: false,
           introductoryOffer: 'first_recurring_lesson_free',
           reason: 'Tutor agreement',
         }),
-      ),
-    );
-  });
-
-  it('offers no trial and turns an old one off on save (ADR-017)', async () => {
-    const api = fakeApi();
-    render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
-    const section = (await screen.findByText('Booking terms')).closest(
-      'div.space-y-3',
-    ) as HTMLElement;
-    await userEvent.click(within(section).getByRole('button', { name: 'Change terms' }));
-    expect(within(section).queryByText(/trial/i)).not.toBeInTheDocument();
-    await userEvent.type(within(section).getByLabelText('Reason'), 'Agreed');
-    await userEvent.click(within(section).getByRole('button', { name: 'Save terms' }));
-    await waitFor(() =>
-      expect(api.setBookingTerms).toHaveBeenCalledWith(
-        'tutor-a',
-        expect.objectContaining({ trialEnabled: false }),
       ),
     );
   });

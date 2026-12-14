@@ -75,10 +75,6 @@ describe('confirmation blocker', () => {
       confirmationBlocker({ ...ready, firstLessonAt: '2027-02-03T10:00:00.000Z' }),
     ).toBe('notice_too_short');
   });
-  it('keeps a paid trial as credit when the learner already has a trial', () => {
-    expect(confirmationBlocker({ ...ready, trialTaken: true })).toBe('trial_used');
-    expect(confirmationBlocker({ ...ready, trialTaken: false })).toBeNull();
-  });
 });
 
 describe('BookingCheckoutService', () => {

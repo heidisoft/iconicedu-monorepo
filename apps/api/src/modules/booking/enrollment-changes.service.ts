@@ -428,7 +428,7 @@ export class EnrollmentChangesService {
   ) {
     const context = await readClassroomContext(db, orgId, enrollmentId, familyId);
     const closed = { context, guarantee: null };
-    if (context.kind !== 'recurring' || context.status !== 'active') return closed;
+    if (context.status !== 'active') return closed;
     const [row] = await db.$queryRaw<Array<{ lessons: BookingLessonVM[] | null }>>`
       select quote -> 'lessons' as lessons from public.tutoring_enrollments
        where org_id = ${orgId}::uuid and id = ${enrollmentId}::uuid
@@ -554,7 +554,6 @@ export class EnrollmentChangesService {
       change: input,
       today,
       status: context.status,
-      kind: context.kind,
       current,
       eligibleFamilyIds,
       newStartLocalDate,

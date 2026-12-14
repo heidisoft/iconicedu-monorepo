@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  adminActionPermissions,
   adminPermissionCheck,
-  classroomActionPermissions,
   firstAdminHref,
   permissionForAdminPath,
 } from '@iconicedu/web/lib/admin/admin-permissions';
@@ -37,11 +37,11 @@ describe('admin permissions', () => {
 
   it('reads each classroom action from its own permission', () => {
     expect(
-      classroomActionPermissions(
+      adminActionPermissions(
         adminPermissionCheck(['classrooms.view', 'classrooms.update']),
-      ),
+      ).classrooms,
     ).toEqual({ create: false, update: true, archive: false, schedule: false });
-    expect(classroomActionPermissions(adminPermissionCheck(null))).toEqual({
+    expect(adminActionPermissions(adminPermissionCheck(null)).classrooms).toEqual({
       create: true,
       update: true,
       archive: true,

@@ -44,12 +44,6 @@ export function isMonth(value: string | undefined): value is string {
   return Boolean(value && /^\d{4}-(0[1-9]|1[0-2])$/.test(value));
 }
 
-export function isDate(value: string | undefined): value is string {
-  return Boolean(
-    value && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)),
-  );
-}
-
 /** RFC 4180 CSV; cells that start like a formula are prefixed so spreadsheets don't run them. */
 export function toCsv(columns: string[], rows: Array<Array<string | number | null>>) {
   const cell = (value: string | number | null) => {

@@ -1,4 +1,15 @@
-import { readEffectiveLessonQuote } from './tutoring-pricing-reader';
+import { readEffectiveLessonQuotes } from './tutoring-pricing-reader';
+
+type Scope = Parameters<typeof readEffectiveLessonQuotes>[1];
+
+/** One date through the batch reader the API uses. */
+async function readEffectiveLessonQuote(
+  reader: Parameters<typeof readEffectiveLessonQuotes>[0],
+  { lessonDate, ...scope }: Scope & { lessonDate: string },
+) {
+  const quotes = await readEffectiveLessonQuotes(reader, scope, [lessonDate]);
+  return quotes.get(lessonDate) ?? null;
+}
 
 const request = {
   orgId: 'org-a',
@@ -10,7 +21,7 @@ const request = {
   lessonMinutes: 60,
 };
 
-describe('readEffectiveLessonQuote', () => {
+describe('readEffectiveLessonQuotes', () => {
   const effectiveFrom = new Date('2026-12-01T00:00:00Z');
 
   it('loads scoped rows and passes persisted values through the shared pricing rules', async () => {

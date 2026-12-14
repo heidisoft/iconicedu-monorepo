@@ -169,9 +169,3 @@ export function adminActionPermissions(
 /** Everything allowed: for components rendered without access (tests, the API fallback). */
 export const ALL_ADMIN_ACTIONS = adminActionPermissions(() => true);
 export const ALL_CLASSROOM_ACTIONS = ALL_ADMIN_ACTIONS.classrooms;
-
-export function classroomActionPermissions(
-  can: AdminPermissionCheck,
-): ClassroomActionPermissions {
-  return adminActionPermissions(can).classrooms;
-}

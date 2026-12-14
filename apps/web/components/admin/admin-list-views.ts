@@ -14,11 +14,6 @@ export function resolveListView<View extends string>(
     : fallback;
 }
 
-/** The list at `listPath` showing `view`; the `all` view is the bare path. */
-export function listViewHref(listPath: string, view: string): string {
-  return view === 'all' ? listPath : `${listPath}?view=${view}`;
-}
-
 /**
  * An editor link that remembers the list it came from. The view is always
  * written, even `all`, so "opened from All" differs from "opened by a direct link".

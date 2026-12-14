@@ -62,9 +62,6 @@ export interface ClassOfferingSubmission {
   /** Hosted meeting provider for classrooms booked under this offering. */
   meetingProvider: 'daily' | 'zoom';
   meetingMode?: 'video' | 'audio';
-  /** TASK-033: one trial lesson per learner and subject; free unless a price is set. */
-  trialEnabled?: boolean;
-  trialPriceMinor?: number;
   introductoryOffer?: 'none' | 'first_recurring_lesson_free' | 'first_week_free';
 }
 
@@ -189,15 +186,7 @@ export class BillingSettingsService {
         'A set number of lessons needs a lesson count, and only then',
       );
     }
-    if (input.trialPriceMinor !== undefined && !input.trialEnabled) {
-      throw new BadRequestException('A trial price needs trials turned on');
-    }
     const offer = input.introductoryOffer ?? 'none';
-    if (offer !== 'none' && input.trialEnabled) {
-      throw new BadRequestException(
-        'An introductory offer replaces trials. Turn trials off to offer it.',
-      );
-    }
     if (
       offer !== 'none' &&
       input.defaultPaymentOption === 'lesson_credit' &&
@@ -226,9 +215,6 @@ export class BillingSettingsService {
       firstPurchaseLessonCount: input.firstPurchaseLessonCount,
       meetingProvider: input.meetingProvider,
       meetingMode: input.meetingMode,
-      trialEnabled: input.trialEnabled ?? false,
-      trialPriceMinor:
-        input.trialPriceMinor === undefined ? null : BigInt(input.trialPriceMinor),
       introductoryOffer: input.introductoryOffer ?? 'none',
     };
     try {
@@ -261,7 +247,6 @@ export class BillingSettingsService {
             beforeValues: {},
             afterValues: {
               ...values,
-              trialPriceMinor: input.trialPriceMinor ?? null,
               allowedFirstPurchases: allowed,
               effectiveFrom: input.effectiveFrom,
             },

@@ -153,10 +153,10 @@ select throws_ok(
 ) from ids;
 
 -- Holds: the database excludes overlapping claims for the same tutor.
-insert into public.booking_holds (id, org_id, operation_key, kind, billing_family_id, learner_profile_id, tutor_profile_id,
+insert into public.booking_holds (id, org_id, operation_key, billing_family_id, learner_profile_id, tutor_profile_id,
   subject_id, offering_id, payment_option, first_purchase, weekday, tutor_local_time, tutor_timezone, currency,
   quote_version, quote, expires_at, created_by_kind, created_by_account_id)
-select gen_random_uuid(), org_a, 'hold-' || n, 'recurring', family_a, case n when 1 then learner else learner_two end, tutor,
+select gen_random_uuid(), org_a, 'hold-' || n, family_a, case n when 1 then learner else learner_two end, tutor,
   subject, offering, 'lesson_credit', 'first_lesson', 'TU', '17:00', 'UTC', 'USD', repeat('a', 64), '{}',
   now() + interval '20 minutes', 'staff', staff_a
 from ids, generate_series(1, 2) n;

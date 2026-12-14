@@ -174,9 +174,9 @@ describe('discounts and tax through the one price resolver (TEST-019, TEST-021)'
     expect(familyPayableMinor(untaxed)).toBe(4500);
   });
 
-  it('re-applies current discounts and tax to a booking quote, keeping its trial price', () => {
+  it('re-applies current discounts and tax to a booking quote, keeping its introductory offer', () => {
     const booked = { ...quote('2027-01-05').snapshot };
-    const trial = retaxSnapshot({
+    const offer = retaxSnapshot({
       ...booked,
       discountMinor: 3000,
       familySubtotalMinor: 2000,
@@ -192,7 +192,7 @@ describe('discounts and tax through the one price resolver (TEST-019, TEST-021)'
       ],
     } as object).snapshot;
     expect(withCurrentAdjustments(booked, {})).toBe(booked);
-    expect(withCurrentAdjustments(trial, current)).toMatchObject({
+    expect(withCurrentAdjustments(offer, current)).toMatchObject({
       discountMinor: 3500,
       familySubtotalMinor: 1500,
       taxMinor: 250,

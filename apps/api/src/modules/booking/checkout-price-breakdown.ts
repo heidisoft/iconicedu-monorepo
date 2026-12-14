@@ -11,7 +11,7 @@ const SCOPE_LABEL: Record<string, string> = {
 
 /**
  * What a booking checkout's lessons include, for Stripe's payment page
- * (ADR-009): each discount by label, the trial price as a discount, the tax,
+ * (ADR-009): each discount by label, an introductory offer, the tax,
  * and any family credit that reduced the charge. Read from the hold's private
  * pricing provenance, so the amounts are the ones the quote was built from.
  */
@@ -42,8 +42,8 @@ export function bookingCheckoutBreakdown(
         discount.discountMinor,
       );
     }
-    // A discount that is not a rule is the trial price (CON-009).
-    add('Trial price', snapshot.discountMinor - ruleMinor);
+    // A discount that is not a rule is the introductory offer (ADR-017).
+    add('Introductory offer', snapshot.discountMinor - ruleMinor);
     if (snapshot.taxMinor) taxLabel ??= snapshot.taxLabel ?? 'Tax';
   }
   const taxMinor = quote.lessons

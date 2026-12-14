@@ -51,8 +51,6 @@ export interface WeeklySlotVM {
   durationMinutes: number;
   currency: string;
   paymentOption: TutoringPaymentOption;
-  /** This tutor's trial price (0 = free), or null when this tutor offers no trial. */
-  trialPriceMinor: number | null;
   introductoryOffer?: TutoringIntroductoryOffer;
   firstLessonPriceMinor: number;
   lessons: BookingLessonVM[];
@@ -185,17 +183,9 @@ export interface BookingHoldVM {
   classroom: BookingClassroomVM | null;
 }
 
-export interface FamilyCreditBalanceVM {
-  currency: string;
-  paidAvailableMinor: number;
-  promoAvailableMinor: number;
-  reservedMinor: number;
-  usedMinor: number;
-}
-
 /** What a guardian can book (TASK-003): learners, and subjects open for booking. */
 export interface BookingOptionsVM {
-  /** The organization's billing currency, for showing trial prices. */
+  /** The organization's billing currency; null until billing is set up. */
   currency: string | null;
   learners: Array<{
     learnerProfileId: string;
@@ -211,9 +201,8 @@ export interface BookingOptionsVM {
     subjectId: string;
     name: string;
     paymentOption: TutoringPaymentOption;
-    /** TASK-033: the trial lesson's price (0 = free), or null when trials are not offered. */
-    trialPriceMinor: number | null;
-  }>; /**
+  }>;
+  /**
    * The organization's other active subjects: no tutor teaches them yet, so a
    * family asks for one with a class request from booking instead.
    */

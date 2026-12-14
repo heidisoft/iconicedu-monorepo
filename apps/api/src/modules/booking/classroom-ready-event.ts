@@ -22,7 +22,6 @@ export interface ClassroomReadyEventV1 {
   startAt: string;
   endAt: string;
   timezone: string;
-  recurring: boolean;
   actorProfileId: string;
   members: ParticipantRowInput[];
 }

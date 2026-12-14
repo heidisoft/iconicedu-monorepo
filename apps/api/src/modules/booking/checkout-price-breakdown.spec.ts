@@ -29,7 +29,7 @@ const lesson = (startAt: string, priceMinor: number, taxMinor?: number) => ({
 });
 
 describe('bookingCheckoutBreakdown (ADR-009)', () => {
-  it('sums discounts by label, the trial price, and tax over the covered lessons only', () => {
+  it('sums discounts by label, the introductory offer, and tax over the covered lessons only', () => {
     const breakdown = bookingCheckoutBreakdown(
       {
         lessons: [
@@ -83,7 +83,7 @@ describe('bookingCheckoutBreakdown (ADR-009)', () => {
     expect(breakdown).toEqual({
       discounts: [
         { label: 'Launch offer', amountMinor: 1_000 },
-        { label: 'Trial price', amountMinor: 1_000 },
+        { label: 'Introductory offer', amountMinor: 1_000 },
       ],
       taxMinor: 300,
       taxLabel: 'GST',

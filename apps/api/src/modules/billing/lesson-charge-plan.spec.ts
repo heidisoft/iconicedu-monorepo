@@ -43,10 +43,10 @@ describe('priceLessonCharge', () => {
     ).toMatchObject({ tutorPayMinor: 3000, marginMinor: 450, familyPriceMinor: 3450 });
   });
 
-  it('scales a booked discount, such as a free trial, with the minutes charged', () => {
-    const freeTrial = { ...snapshot, discountMinor: 4500, familySubtotalMinor: 0 };
-    expect(priceLessonCharge(freeTrial, 60)).toMatchObject({ familyPriceMinor: 0 });
-    expect(priceLessonCharge(freeTrial, 45)).toEqual({
+  it('scales a booked discount, such as a free first lesson, with the minutes charged', () => {
+    const freeLesson = { ...snapshot, discountMinor: 4500, familySubtotalMinor: 0 };
+    expect(priceLessonCharge(freeLesson, 60)).toMatchObject({ familyPriceMinor: 0 });
+    expect(priceLessonCharge(freeLesson, 45)).toEqual({
       familyPriceMinor: 0,
       tutorPayMinor: 3000,
       marginMinor: 500,

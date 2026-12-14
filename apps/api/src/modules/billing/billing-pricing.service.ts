@@ -56,8 +56,6 @@ export interface TutorBookingTermsSubmission {
   subjectId: string;
   effectiveFrom: string;
   paymentOption: 'lesson_credit' | 'pay_after';
-  trialEnabled: boolean;
-  trialPriceMinor?: number;
   introductoryOffer: 'none' | 'first_recurring_lesson_free' | 'first_week_free';
   reason: string;
 }
@@ -406,14 +404,6 @@ export class BillingPricingService {
   ) {
     const actorId = await this.requireBillingStaff(authUserId, orgId, 'billing.settings');
     const effectiveFrom = requirePricingDate(input.effectiveFrom);
-    if (!input.trialEnabled && input.trialPriceMinor !== undefined) {
-      throw new BadRequestException('A trial price needs trials turned on');
-    }
-    if (input.introductoryOffer !== 'none' && input.trialEnabled) {
-      throw new BadRequestException(
-        'An introductory offer replaces trials. Turn trials off to offer it.',
-      );
-    }
     const [qualified] = await this.prisma.$queryRaw<Array<{ qualified: boolean }>>`
       select exists (
         select 1 from public.org_subject_catalog subject
@@ -442,9 +432,6 @@ export class BillingPricingService {
             subjectId: input.subjectId,
             effectiveFrom,
             paymentOption: input.paymentOption,
-            trialEnabled: input.trialEnabled,
-            trialPriceMinor:
-              input.trialPriceMinor === undefined ? null : BigInt(input.trialPriceMinor),
             introductoryOffer: input.introductoryOffer,
             createdByAccountId: actorId,
           },
@@ -465,8 +452,6 @@ export class BillingPricingService {
               subjectId: input.subjectId,
               effectiveFrom: input.effectiveFrom,
               paymentOption: input.paymentOption,
-              trialEnabled: input.trialEnabled,
-              trialPriceMinor: input.trialPriceMinor ?? null,
               introductoryOffer: input.introductoryOffer,
             },
           },
@@ -631,9 +616,6 @@ export class BillingPricingService {
           paymentOption: (own?.paymentOption ?? fallback!.defaultPaymentOption) as
             | 'lesson_credit'
             | 'pay_after',
-          trialEnabled: source.trialEnabled,
-          trialPriceMinor:
-            source.trialPriceMinor === null ? null : Number(source.trialPriceMinor),
           introductoryOffer: source.introductoryOffer as
             | 'none'
             | 'first_recurring_lesson_free'

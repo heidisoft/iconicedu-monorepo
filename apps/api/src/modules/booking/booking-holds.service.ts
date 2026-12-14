@@ -102,8 +102,6 @@ export interface CreateHoldInput {
   recurrenceTimezone: string;
   billingFamilyId?: string;
   firstPurchase?: FirstCreditPurchaseOption;
-  /** Trials are retired (ADR-017): `trial` is accepted only to be refused clearly. */
-  kind?: 'recurring' | 'trial';
 }
 
 type HoldRow = Prisma.BookingHoldGetPayload<object>;
@@ -297,12 +295,6 @@ export class BookingHoldsService {
       where: { orgId_operationKey: { orgId, operationKey: input.operationKey } },
     });
     if (replay) return this.replayed(replay, learner.guardianAccountId);
-    // ADR-017: trials already held or enrolled still run; new ones are refused.
-    if (input.kind === 'trial')
-      throw new ConflictException({
-        code: 'trials_retired',
-        message: 'Trial lessons are no longer offered. Book the weekly class instead.',
-      });
 
     const now = new Date();
     const config = await readBookingConfiguration(this.prisma, {
@@ -522,9 +514,6 @@ export class BookingHoldsService {
             recurrenceTimezone: input.recurrenceTimezone,
             currency: settings.currency,
             paymentOption,
-            trialPriceMinor: tutorTerms.trialEnabled
-              ? (tutorTerms.trialPriceMinor ?? 0)
-              : null,
             introductoryOffer: introductory?.offer.type ?? 'none',
             durationMinutes: offering.durationMinutes,
             lessons,
@@ -566,7 +555,6 @@ export class BookingHoldsService {
             data: {
               orgId,
               operationKey: input.operationKey,
-              kind: 'recurring',
               billingFamilyId,
               learnerProfileId: input.learnerProfileId,
               tutorProfileId: tutor.tutorProfileId,
@@ -734,11 +722,6 @@ export class BookingHoldsService {
       );
     } catch (caught) {
       if (caught instanceof IntroductoryOfferUsedError) throw introductoryOfferUsed();
-      if (isUniqueViolation(caught))
-        throw new ConflictException({
-          code: 'trial_used',
-          message: 'This learner has already had a trial in this subject.',
-        });
       throw caught;
     }
   }
@@ -780,7 +763,7 @@ export class BookingHoldsService {
   ): Promise<BookingHoldVM> {
     let confirmed:
       | { hold: HoldRow; enrollmentId: string }
-      | { blocked: 'notice_too_short' | 'trial_used' };
+      | { blocked: 'notice_too_short' };
     try {
       confirmed = await this.prisma.$transaction(async (tx) => {
         const now = new Date();
@@ -854,23 +837,18 @@ export class BookingHoldsService {
             now,
             quote.policy.newClassNoticeDays ?? DEFAULT_NEW_CLASS_NOTICE_DAYS,
             hold.tutorTimezone ?? 'UTC',
-          ) ||
-          (await this.trialAlreadyTaken(tx, hold))
+          )
         ) {
-          const blocked = (await this.trialAlreadyTaken(tx, hold))
-            ? ('trial_used' as const)
-            : ('notice_too_short' as const);
           await tx.bookingHold.update({
             where: { id: holdId },
             data: { status: 'expired', resolvedAt: now },
           });
-          return { blocked };
+          return { blocked: 'notice_too_short' as const };
         }
         const enrollment = await tx.tutoringEnrollment.create({
           data: {
             orgId,
             holdId,
-            kind: hold.kind,
             billingFamilyId: hold.billingFamilyId,
             learnerProfileId: hold.learnerProfileId,
             tutorProfileId: hold.tutorProfileId,
@@ -943,26 +921,13 @@ export class BookingHoldsService {
       });
     } catch (caught) {
       if (caught instanceof IntroductoryOfferUsedError) throw introductoryOfferUsed();
-      if (isUniqueViolation(caught))
-        throw new ConflictException({
-          code: 'trial_used',
-          message: 'This learner has already had a trial in this subject.',
-        });
       throw caught;
     }
     if ('blocked' in confirmed)
-      throw new ConflictException(
-        confirmed.blocked === 'trial_used'
-          ? {
-              code: 'trial_used',
-              message: 'This learner has already had a trial in this subject.',
-            }
-          : {
-              code: 'notice_too_short',
-              message:
-                'That first lesson is now too soon for the tutor. Choose a time again.',
-            },
-      );
+      throw new ConflictException({
+        code: 'notice_too_short',
+        message: 'That first lesson is now too soon for the tutor. Choose a time again.',
+      });
     const classroom = await this.classrooms.provisionNow(
       orgId,
       confirmed.enrollmentId,
@@ -1219,16 +1184,8 @@ export class BookingHoldsService {
       });
       return hold;
     } catch (caught) {
-      // Two trials confirmed at the same instant: the one-trial index decides.
       const error =
-        caught instanceof IntroductoryOfferUsedError
-          ? introductoryOfferUsed()
-          : isUniqueViolation(caught)
-            ? new ConflictException({
-                code: 'trial_used',
-                message: 'This learner has already had a trial in this subject.',
-              })
-            : caught;
+        caught instanceof IntroductoryOfferUsedError ? introductoryOfferUsed() : caught;
       const code = rejectionCodeOf(error);
       if (code)
         this.funnel?.forUser(authUserId, BOOKING_FUNNEL_EVENTS.confirmationRejected, {
@@ -1345,19 +1302,10 @@ export class BookingHoldsService {
         });
         return { noticeTooShort: true as const };
       }
-      // A trial confirmed meanwhile for the same learner and subject wins.
-      if (await this.trialAlreadyTaken(tx, hold)) {
-        await tx.bookingHold.update({
-          where: { id: holdId },
-          data: { status: 'expired', resolvedAt: now },
-        });
-        return { trialUsed: true as const };
-      }
       const enrollment = await tx.tutoringEnrollment.create({
         data: {
           orgId,
           holdId,
-          kind: hold.kind,
           billingFamilyId: hold.billingFamilyId,
           learnerProfileId: hold.learnerProfileId,
           tutorProfileId: hold.tutorProfileId,
@@ -1422,12 +1370,6 @@ export class BookingHoldsService {
       throw new ConflictException({
         code: 'notice_too_short',
         message: 'That first lesson is now too soon for the tutor. Choose a time again.',
-      });
-    }
-    if ('trialUsed' in confirmed) {
-      throw new ConflictException({
-        code: 'trial_used',
-        message: 'This learner has already had a trial in this subject.',
       });
     }
     // One immediate attempt under the provisioning lease; the cron worker retries failures.
@@ -1504,26 +1446,6 @@ export class BookingHoldsService {
     };
   }
 
-  /** CON-009: one active trial per learner and subject, checked again at confirmation. */
-  private async trialAlreadyTaken(
-    tx: Prisma.TransactionClient,
-    hold: { orgId: string; kind: string; learnerProfileId: string; subjectId: string },
-  ) {
-    if (hold.kind !== 'trial') return false;
-    return Boolean(
-      await tx.tutoringEnrollment.findFirst({
-        where: {
-          orgId: hold.orgId,
-          kind: 'trial',
-          learnerProfileId: hold.learnerProfileId,
-          subjectId: hold.subjectId,
-          status: { not: 'withdrawn' },
-        },
-        select: { id: true },
-      }),
-    );
-  }
-
   private async replayed(hold: HoldRow, guardianAccountId: string) {
     if (hold.createdByAccountId !== guardianAccountId) {
       throw new ConflictException('Operation key already used');
@@ -1540,10 +1462,10 @@ export class BookingHoldsService {
     if (!enrollment) {
       const vm = toHoldVM(hold);
       if (hold.status === 'held' && hold.expiresAt > new Date()) return vm;
-      // TASK-006: a paid hold (weekly or trial) that lapsed kept the money as
+      // TASK-006: a paid hold that lapsed kept the money as
       // credit; the family is offered another time for the same learner and
-      // subject. Pay-after approvals (TASK-023) apply to weekly bookings only.
-      if (hold.paymentOption === 'pay_after' && hold.kind !== 'trial') {
+      // subject. A lapsed pay-after hold may have a staff approval (TASK-023).
+      if (hold.paymentOption === 'pay_after') {
         const approval = await this.prisma.billingAuditEvent.findFirst({
           where: {
             orgId: hold.orgId,

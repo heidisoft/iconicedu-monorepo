@@ -6,7 +6,6 @@
  */
 
 export type TutorPayTiming = 'on_delivery' | 'on_collection';
-export type ShortLessonPolicy = 'cover_up' | 'prorate';
 
 /** Earned: delivered and billable. Pending: awaiting confirmation, on hold, or a cover-up owed. */
 export type TutorEarningStatus = 'earned' | 'pending' | 'scheduled' | 'not_paid';

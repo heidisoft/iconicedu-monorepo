@@ -256,14 +256,6 @@ it('publishes the rate Stripe Tax calculates and says what changed (ADR-009)', a
   expect(screen.getByText('Stripe Tax')).toBeInTheDocument();
 });
 
-it('offers no trial on a class offering (ADR-017)', async () => {
-  const user = userEvent.setup();
-  render(<BillingSettingsEditor orgId="org-a" section="offerings" />);
-  await user.click(await screen.findByRole('button', { name: 'New offering' }));
-  expect(screen.getByText(/Once per\s+learner and subject/)).toBeInTheDocument();
-  expect(screen.queryByText(/trial/i)).not.toBeInTheDocument();
-});
-
 it('groups billing settings and picks currency and timezone from lists', async () => {
   get.mockImplementation(async (path: string) =>
     path.includes('/fx/')

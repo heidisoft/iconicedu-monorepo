@@ -5,8 +5,6 @@ import {
 
 const offering = {
   defaultPaymentOption: 'lesson_credit',
-  trialEnabled: true,
-  trialPriceMinor: 0n,
   introductoryOffer: 'none',
   effectiveFrom: new Date('2026-01-01'),
 } as never;
@@ -17,8 +15,6 @@ describe('tutor booking terms', () => {
       tutorBookingTerm: {
         findFirst: jest.fn().mockResolvedValue({
           paymentOption: 'pay_after',
-          trialEnabled: false,
-          trialPriceMinor: null,
           introductoryOffer: 'first_recurring_lesson_free',
           effectiveFrom: new Date('2026-12-01'),
         }),
@@ -34,7 +30,6 @@ describe('tutor booking terms', () => {
       }),
     ).resolves.toMatchObject({
       paymentOption: 'pay_after',
-      trialEnabled: false,
       inherited: false,
     });
   });
@@ -53,8 +48,6 @@ describe('tutor booking terms', () => {
       }),
     ).resolves.toMatchObject({
       paymentOption: 'lesson_credit',
-      trialEnabled: true,
-      trialPriceMinor: 0,
       inherited: true,
     });
   });
@@ -66,8 +59,6 @@ describe('tutor booking terms', () => {
           {
             tutorProfileId: 'tutor-b',
             paymentOption: 'pay_after',
-            trialEnabled: true,
-            trialPriceMinor: 1500n,
             introductoryOffer: 'none',
             effectiveFrom: new Date('2026-12-01'),
           },
@@ -84,7 +75,6 @@ describe('tutor booking terms', () => {
     expect(terms.get('tutor-a')).toMatchObject({ inherited: true });
     expect(terms.get('tutor-b')).toMatchObject({
       paymentOption: 'pay_after',
-      trialPriceMinor: 1500,
       inherited: false,
     });
   });
