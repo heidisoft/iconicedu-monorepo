@@ -17,6 +17,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type {
   AccountRow,
   ClassRequestIntent,
+  CreateWorkspaceInput,
   CreateWorkspaceResult,
   OrgRow,
   ProfileRow,
@@ -30,15 +31,15 @@ import {
   OTHER_SUBJECT_OPTION,
   STANDARD_SUBJECT_OPTIONS,
   selfSignupRoles,
-  WORKSPACE_NAME_MAX_LENGTH,
-  workspaceSlugError,
 } from '@iconicedu/shared-types';
+import { getLocalDate } from '@iconicedu/utils';
 import {
   decideSelfSignup,
   loadOrgMemberPolicies,
 } from '@iconicedu/api/lib/org/member-policies';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
+import { BillingSettingsService } from '@iconicedu/api/modules/billing/billing-settings.service';
 import { NotificationPreferencesService } from '@iconicedu/api/modules/notification-preferences/notification-preferences.service';
 
 type RoleChoice = 'parent' | 'educator' | 'student' | 'staff';
@@ -317,6 +318,7 @@ export class OnboardingService {
   constructor(
     private readonly notificationPreferencesService: NotificationPreferencesService,
     private readonly referralsService: ReferralsService,
+    private readonly billingSettingsService: BillingSettingsService,
   ) {}
 
   async getStatus(accessToken: string) {
@@ -929,23 +931,11 @@ export class OnboardingService {
     return { success: true, channelId };
   }
 
-  /** Creates a workspace with its owner, default subjects and support channel. */
+  /** Creates a workspace with its owner, subjects, support channel and billing rules. */
   async bootstrapOrg(
     accessToken: string,
-    body: { name?: unknown; slug?: unknown },
+    input: CreateWorkspaceInput,
   ): Promise<CreateWorkspaceResult> {
-    const orgName = typeof body?.name === 'string' ? body.name.trim() : '';
-    const orgSlug = typeof body?.slug === 'string' ? body.slug.trim().toLowerCase() : '';
-
-    if (!orgName) throw new BadRequestException('Enter a name for the workspace.');
-    if (orgName.length > WORKSPACE_NAME_MAX_LENGTH) {
-      throw new BadRequestException(
-        `The name must be ${WORKSPACE_NAME_MAX_LENGTH} characters or fewer.`,
-      );
-    }
-    const slugError = workspaceSlugError(orgSlug);
-    if (slugError) throw new BadRequestException(slugError);
-
     const { user, serviceSupabase } = await this.requireUser(accessToken);
     await this.assertMayCreateOrg(serviceSupabase, user.id);
     // Read before the new account exists, so the owner does not retype their details.
@@ -957,8 +947,13 @@ export class OnboardingService {
     const { data: org, error: orgInsertError } = await serviceSupabase
       .from('orgs')
       .insert({
-        name: orgName,
-        slug: orgSlug,
+        name: input.name,
+        slug: input.slug,
+        contact_email: input.contactEmail,
+        contact_phone: input.contactPhone,
+        website_url: input.websiteUrl,
+        address: input.address,
+        timezone: input.timezone,
         created_by: user.id,
         updated_by: user.id,
       })
@@ -1014,15 +1009,23 @@ export class OnboardingService {
       });
 
       const roles = await this.getUserRoles(serviceSupabase, account.id, org.id);
-      return {
-        success: true,
-        org,
-        onboarding: await this.resolveOnboardingDestinations(
-          serviceSupabase,
-          buildAuthOnboardingState(updatedAccount, roles),
-          updatedAccount.org_id,
-        ),
-      };
+      const onboarding = await this.resolveOnboardingDestinations(
+        serviceSupabase,
+        buildAuthOnboardingState(updatedAccount, roles),
+        updatedAccount.org_id,
+      );
+      // Last, because billing rules can never be deleted, so neither could the org.
+      await this.billingSettingsService.publishSettings(user.id, org.id, {
+        // Yesterday: there is one version a day, and today stays free for the owner's own.
+        effectiveFrom: getLocalDate(
+          new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
+          input.timezone,
+        )!,
+        currency: input.currency,
+        billingTimezone: input.timezone,
+        reason: 'Chosen when the workspace was created.',
+      });
+      return { success: true, org, onboarding };
     } catch (error) {
       await this.removeUnfinishedOrg(serviceSupabase, org.id);
       throw error;

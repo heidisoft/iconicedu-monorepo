@@ -117,11 +117,14 @@ export function WorkspaceMenu({
   areas,
   activePath,
   onCreate,
+  ownerEmail,
 }: {
   workspaces: SidebarOrganizationSwitchItemVM[];
   areas: AdminMenuSectionVM[];
   activePath?: string | null;
   onCreate?: (input: CreateWorkspaceInput) => Promise<void>;
+  /** Suggested as a new workspace's contact email. */
+  ownerEmail?: string | null;
 }) {
   const { setOpenMobile } = useSidebar();
   const [isCreateOpen, setIsCreateOpen] = React.useState(false);
@@ -220,6 +223,7 @@ export function WorkspaceMenu({
           open={isCreateOpen}
           onOpenChange={setIsCreateOpen}
           onCreate={onCreate}
+          ownerEmail={ownerEmail}
         />
       ) : null}
     </>
