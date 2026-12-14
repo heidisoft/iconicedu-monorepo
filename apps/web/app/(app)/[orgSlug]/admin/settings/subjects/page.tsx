@@ -31,10 +31,13 @@ export default async function AdminSubjectCatalogSettingsPage({
   return (
     <AdminPageShell title="Subjects" menu={<AdminAreaMenu area="settings" />}>
       <AdminPageHeading
-        title="Subject Catalogue"
-        description="Enable or disable subjects available to classrooms in this organisation."
+        title="Subjects"
+        description="What your organization teaches. Open a subject to set its tutor pay, family price and class offering."
       />
-      <SubjectCatalogSettingsDashboard orgId={org.id} />
+      <SubjectCatalogSettingsDashboard
+        orgId={org.id}
+        basePath={`/${orgSlug}/admin/settings/subjects`}
+      />
     </AdminPageShell>
   );
 }

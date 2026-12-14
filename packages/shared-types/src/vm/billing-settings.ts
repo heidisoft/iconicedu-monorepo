@@ -134,11 +134,24 @@ export interface ReceiptIdentityRowVM extends EffectiveRowVM {
   logoUrl: string | null;
 }
 
+/**
+ * What stops families booking a subject: `billing_rules` and `academy_margin` are
+ * organization-wide; `tutor` needs an active tutor who teaches it with one-to-one
+ * availability.
+ */
+export type SubjectSetupGap =
+  | 'billing_rules'
+  | 'academy_margin'
+  | 'default_rate'
+  | 'class_offering'
+  | 'tutor';
+
 export interface BillingSettingsOverviewVM {
   today: string;
   /** Currency of the settings in effect today, or null before any are published. */
   currency: string | null;
-  subjects: Array<{ id: string; name: string }>;
+  /** Active subjects; `missing` is empty once families can book it. */
+  subjects: Array<{ id: string; name: string; missing: SubjectSetupGap[] }>;
   families: Array<{ id: string; name: string }>;
   settings: BillingSettingsRowVM[];
   offerings: ClassOfferingRowVM[];

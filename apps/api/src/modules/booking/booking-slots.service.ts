@@ -37,7 +37,7 @@ import { resolveTutorCode } from './tutor-codes';
 import { fitsWeeklyCommitment } from './tutor-workload';
 import { findWeeklySlotCandidates, WEEKDAYS } from './weekly-slot-candidates';
 import { billingDatesOf, priceLessons, slotQuoteVersion } from './weekly-slot-pricing';
-import { subjectKeySql } from '@iconicedu/api/lib/subjects/subject-key-sql';
+import { bookableTutorExistsSql } from '@iconicedu/api/modules/billing/subject-setup';
 import { readTutorBookingTermsForTutors } from './tutor-booking-terms';
 import { applyIntroductoryOffer, mayUseIntroductoryOffer } from './introductory-offer';
 
@@ -183,25 +183,7 @@ export class BookingSlotsService {
            limit 1
         ) offering on true
        where subject.org_id = ${orgId}::uuid and subject.is_active and subject.deleted_at is null
-         and exists (
-           select 1
-             from public.educator_profile_subjects qualification
-             join public.educator_profiles tutor on tutor.org_id = qualification.org_id
-              and tutor.profile_id = qualification.profile_id and tutor.deleted_at is null
-             join public.profiles profile on profile.org_id = tutor.org_id
-              and profile.id = tutor.profile_id and profile.kind = 'educator'
-              and profile.deleted_at is null
-             join public.accounts account on account.org_id = profile.org_id
-              and account.id = profile.account_id and account.status = 'active'
-              and account.deleted_at is null
-             join public.educator_availabilities availability
-               on availability.org_id = tutor.org_id
-              and availability.profile_id = tutor.profile_id
-              and availability.deleted_at is null
-              and 'one-one' = any(availability.class_types)
-            where qualification.org_id = subject.org_id and qualification.deleted_at is null
-              and ${subjectKeySql('qualification.subject')} = subject.subject_key
-         )
+         and ${bookableTutorExistsSql()}
        order by subject.sort_order nulls last, subject.subject
     `;
     const catalog = await this.prisma.$queryRaw<BookingOptionsVM['requestableSubjects']>`
