@@ -97,6 +97,25 @@ export class OrgAccessController {
   }
 }
 
+/**
+ * The caller's own roles and permissions, by the workspace's URL slug: what the web
+ * middleware checks before rendering an admin page. Any org member may ask.
+ */
+@Controller('org-access/slug/:orgSlug')
+@UseGuards(AuthGuard)
+export class OrgAccessBySlugController {
+  constructor(private readonly roles: OrgRolesService) {}
+
+  @Get('me')
+  @Header('Cache-Control', 'no-store')
+  me(@Req() req: AuthenticatedRequest, @Param('orgSlug') orgSlug: string) {
+    if (!/^[a-z0-9][a-z0-9-]{0,62}$/i.test(orgSlug)) {
+      throw new BadRequestException('Unknown organization');
+    }
+    return this.roles.meBySlug(req.user.id, orgSlug);
+  }
+}
+
 /** Roles & permissions management (`roles.manage`). */
 @Controller('org-roles/:orgId')
 @UseGuards(AuthGuard)

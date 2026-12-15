@@ -126,6 +126,22 @@ export class OrgRolesService {
     return loadOrgAccess(authUserId, orgId);
   }
 
+  /**
+   * The caller's access in the workspace a web URL names. The web middleware asks
+   * this before it renders an admin page, when it knows only the slug.
+   */
+  async meBySlug(authUserId: string, orgSlug: string) {
+    const { data, error } = await createSupabaseServiceClient()
+      .from('orgs')
+      .select('id')
+      .eq('slug', orgSlug)
+      .is('deleted_at', null)
+      .maybeSingle<{ id: string }>();
+    if (error) fail('Could not load the organization');
+    if (!data) throw new NotFoundException('Organization not found');
+    return loadOrgAccess(authUserId, data.id);
+  }
+
   async overview(authUserId: string, orgId: string): Promise<OrgRolesOverviewResponse> {
     const actor = await requireOrgPermission(authUserId, orgId, 'roles.manage');
     const supabase = createSupabaseServiceClient();

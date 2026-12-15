@@ -260,8 +260,13 @@ Every page under `apps/web/app/(app)/[orgSlug]/admin` uses the components in
   `requireAdminAccount(authUserId, orgId, '<permission>')` (or `requireBillingStaff`).
   A new area also adds its path to `ADMIN_PATH_PERMISSIONS` in
   `apps/web/lib/admin/admin-permissions.ts`, a `layout.tsx` that calls
-  `requireAdminPermission`, and a permission check in its menu entries. Menus and
-  layouts only hide things; the API decides. Role changes go through
+  `requireAdminPermission`, and a permission check in its menu entries. The web
+  middleware (`apps/web/lib/admin/admin-route-gate.ts`) checks every `/<org>/admin…`
+  request against that map before the page renders (`GET /org-access/slug/:orgSlug/me`):
+  signed in without the permission gets a 403 with none of the page, and when access
+  cannot be checked a 503, never the page. Layouts check again but run after streaming
+  starts, so on their own they can only redirect a page already sent. Menus and layouts
+  only hide things; the API decides. Role changes go through
   `/org-roles/:orgId`; never write `user_roles` from the web.
 
 ### Native popup spacing

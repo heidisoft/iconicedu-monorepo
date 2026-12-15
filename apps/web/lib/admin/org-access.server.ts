@@ -3,7 +3,7 @@ import { notFound, redirect } from 'next/navigation';
 import type { OrgAccessVM, OrgPermissionKey } from '@iconicedu/shared-types';
 
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
-import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
+import { getRequestOrgBySlug } from '@iconicedu/web/lib/org/request-org.server';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 import {
   adminPermissionCheck,
@@ -45,17 +45,20 @@ export async function hasOrgPermission(
 
 /**
  * For an admin area's layout: sends people without `permission` to the first admin page
- * they may open, or home when there is none.
+ * they may open, or home when there is none (also when apps/api cannot answer). The
+ * middleware already refuses them with a 403 before the page renders; this is the
+ * second line.
  */
 export async function requireAdminPermission(
   orgSlug: string,
   permission: OrgPermissionKey,
 ): Promise<void> {
-  const supabase = await createSupabaseServerClient();
-  const org = await buildOrgBySlug(supabase, orgSlug);
+  const org = await getRequestOrgBySlug(orgSlug);
   if (!org) notFound();
   const access = await getOrgAccess(org.id);
-  const can = adminPermissionCheck(access?.permissions);
+  // Unanswered means unknown, not allowed: a page is never opened on a guess.
+  if (!access) redirect(`/${orgSlug}`);
+  const can = adminPermissionCheck(access.permissions);
   if (can(permission)) return;
   redirect(firstAdminHref(`/${orgSlug}`, can) ?? `/${orgSlug}`);
 }
