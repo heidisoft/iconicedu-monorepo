@@ -100,7 +100,7 @@ export async function resolveAccountAccess(
   account: { id: string; primary_role?: string | null },
   options: { includePrimaryRole?: boolean } = {},
 ): Promise<OrgAccessVM> {
-  const [roles, org, customRole, billing, builtinOverrides] = await Promise.all([
+  const [roles, org, customRole, builtinOverrides] = await Promise.all([
     loadAccountRoles(supabase, orgId, account.id),
     supabase
       .from('orgs')
@@ -118,18 +118,10 @@ export async function resolveAccountAccess(
           | { id: string; name: string; permissions: unknown }
           | Array<{ id: string; name: string; permissions: unknown }>;
       }>(),
-    supabase
-      .from('org_billing_staff')
-      .select('account_id, accounts!inner(status)')
-      .eq('org_id', orgId)
-      .eq('account_id', account.id)
-      .eq('accounts.status', 'active')
-      .maybeSingle(),
     loadBuiltinRoleOverrides(supabase, orgId),
   ]);
   if (org.error) fail('Could not load the organization');
   if (customRole.error) fail('Could not load the custom role');
-  if (billing.error) fail('Billing permission check failed');
 
   const primaryRole = account.primary_role;
   if (
@@ -165,7 +157,6 @@ export async function resolveAccountAccess(
         ? (activeCustomRole.permissions as string[])
         : null,
       builtinOverrides,
-      billingGranted: Boolean(billing.data),
     }),
   };
 }

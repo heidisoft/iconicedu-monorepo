@@ -145,78 +145,55 @@ export class OrgRolesService {
   async overview(authUserId: string, orgId: string): Promise<OrgRolesOverviewResponse> {
     const actor = await requireOrgPermission(authUserId, orgId, 'roles.manage');
     const supabase = createSupabaseServiceClient();
-    const viewerIsOwner = actor.roles.includes('owner');
 
-    const [
-      accounts,
-      profiles,
-      roles,
-      assignments,
-      billing,
-      customRoles,
-      org,
-      builtinOverrides,
-    ] = await Promise.all([
-      supabase
-        .from('accounts')
-        .select('id, email')
-        .eq('org_id', orgId)
-        .is('deleted_at', null)
-        .returns<Array<{ id: string; email: string | null }>>(),
-      supabase
-        .from('profiles')
-        .select('account_id, kind, display_name, first_name, last_name, created_at')
-        .eq('org_id', orgId)
-        .is('deleted_at', null)
-        .returns<
-          Array<{
-            account_id: string;
-            kind: string | null;
-            display_name: string | null;
-            first_name: string | null;
-            last_name: string | null;
-            created_at: string;
-          }>
-        >(),
-      supabase
-        .from('user_roles')
-        .select('account_id, role_key')
-        .eq('org_id', orgId)
-        .is('deleted_at', null)
-        .returns<Array<{ account_id: string; role_key: RoleKey }>>(),
-      supabase
-        .from('org_member_custom_roles')
-        .select('account_id, custom_role_id')
-        .eq('org_id', orgId)
-        .returns<Array<{ account_id: string; custom_role_id: string }>>(),
-      viewerIsOwner
-        ? supabase
-            .from('org_billing_staff')
-            .select('account_id')
-            .eq('org_id', orgId)
-            .returns<Array<{ account_id: string }>>()
-        : Promise.resolve({ data: [] as Array<{ account_id: string }>, error: null }),
-      supabase
-        .from('org_custom_roles')
-        .select(ROLE_SELECT)
-        .eq('org_id', orgId)
-        .order('name')
-        .returns<CustomRoleRow[]>(),
-      supabase
-        .from('orgs')
-        .select('primary_owner_account_id')
-        .eq('id', orgId)
-        .maybeSingle<{ primary_owner_account_id: string | null }>(),
-      loadBuiltinRoleOverrides(supabase, orgId),
-    ]);
-    for (const response of [
-      accounts,
-      profiles,
-      roles,
-      assignments,
-      billing,
-      customRoles,
-    ]) {
+    const [accounts, profiles, roles, assignments, customRoles, org, builtinOverrides] =
+      await Promise.all([
+        supabase
+          .from('accounts')
+          .select('id, email')
+          .eq('org_id', orgId)
+          .is('deleted_at', null)
+          .returns<Array<{ id: string; email: string | null }>>(),
+        supabase
+          .from('profiles')
+          .select('account_id, kind, display_name, first_name, last_name, created_at')
+          .eq('org_id', orgId)
+          .is('deleted_at', null)
+          .returns<
+            Array<{
+              account_id: string;
+              kind: string | null;
+              display_name: string | null;
+              first_name: string | null;
+              last_name: string | null;
+              created_at: string;
+            }>
+          >(),
+        supabase
+          .from('user_roles')
+          .select('account_id, role_key')
+          .eq('org_id', orgId)
+          .is('deleted_at', null)
+          .returns<Array<{ account_id: string; role_key: RoleKey }>>(),
+        supabase
+          .from('org_member_custom_roles')
+          .select('account_id, custom_role_id')
+          .eq('org_id', orgId)
+          .returns<Array<{ account_id: string; custom_role_id: string }>>(),
+        supabase
+          .from('org_custom_roles')
+          .select(ROLE_SELECT)
+          .eq('org_id', orgId)
+          .order('name')
+          .returns<CustomRoleRow[]>(),
+        supabase
+          .from('orgs')
+          .select('primary_owner_account_id')
+          .eq('id', orgId)
+          .maybeSingle<{ primary_owner_account_id: string | null }>(),
+        loadBuiltinRoleOverrides(supabase, orgId),
+      ]);
+    for (const response of [accounts, profiles, roles, assignments, customRoles]) {
       if (response.error) fail('Could not load roles');
     }
     if (org.error) fail('Could not load the organization');
@@ -242,7 +219,6 @@ export class OrgRolesService {
       memberCount.set(roleId, (memberCount.get(roleId) ?? 0) + 1),
     );
     const roleById = new Map((customRoles.data ?? []).map((row) => [row.id, row]));
-    const billingAccounts = new Set((billing.data ?? []).map((row) => row.account_id));
     const primaryOwnerAccountId = org.data?.primary_owner_account_id ?? null;
 
     const members: OrgRoleMemberVM[] = (accounts.data ?? []).map((account) => {
@@ -254,7 +230,6 @@ export class OrgRolesService {
         ? (customRoleByAccount.get(account.id) ?? null)
         : null;
       const customRole = customRoleId ? roleById.get(customRoleId) : undefined;
-      const billingGranted = billingAccounts.has(account.id);
       return {
         accountId: account.id,
         displayName: displayName({
@@ -269,12 +244,10 @@ export class OrgRolesService {
         isPrimaryOwner:
           memberRoles.includes('owner') && primaryOwnerAccountId === account.id,
         customRoleId,
-        billingGranted,
         permissions: resolveOrgPermissions({
           roles: memberRoles,
           customRolePermissions: customRole ? (customRole.permissions as string[]) : null,
           builtinOverrides,
-          billingGranted,
         }),
       };
     });

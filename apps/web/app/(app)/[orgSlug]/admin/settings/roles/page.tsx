@@ -34,7 +34,7 @@ export default async function AdminRolesSettingsPage({
         title="Roles & Permissions"
         description="Who runs the organization, what each role can do, and custom roles for staff."
       />
-      <RolesManagementDashboard orgId={org.id} showOrganizationGrants />
+      <RolesManagementDashboard orgId={org.id} />
     </AdminPageShell>
   );
 }

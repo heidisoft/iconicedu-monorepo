@@ -16,10 +16,8 @@ import { BillingPricingController } from './billing-pricing.controller';
 import { BillingPricingService } from './billing-pricing.service';
 import { BillingSettingsController } from './billing-settings.controller';
 import { BillingSettingsService } from './billing-settings.service';
-import { BillingStaffController } from './billing-staff.controller';
 import { BillingStaffAreaController } from './billing-staff-area.controller';
 import { BillingStaffAreaService } from './billing-staff-area.service';
-import { BillingStaffService } from './billing-staff.service';
 import { LessonBillingOutcomeController } from './lesson-billing-outcome.controller';
 import { LessonChargesService } from './lesson-charges.service';
 import { BillingDocumentsService } from './billing-documents.service';
@@ -69,7 +67,6 @@ import { TutorCancellationTermsService } from './tutor-cancellation-terms.servic
     JoinCoverageController,
     BillingAuditController,
     BillingPricingController,
-    BillingStaffController,
     BillingStaffAreaController,
     BillingSettingsController,
     LessonBillingOutcomeController,
@@ -92,7 +89,6 @@ import { TutorCancellationTermsService } from './tutor-cancellation-terms.servic
     PastDueService,
     JoinCoverageService,
     BillingPricingService,
-    BillingStaffService,
     BillingStaffAreaService,
     BillingSettingsService,
     LessonChargesService,

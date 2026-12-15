@@ -46,7 +46,6 @@ import {
   ADMIN_TABLE_HEAD_CLASS,
   ADMIN_TABLE_ROW_CLASS,
 } from '@iconicedu/web/components/admin/admin-table';
-import { OrganizationGrants } from './organization-grants';
 import { permissionLabel, ROLE_GROUPS, roleBadgeVariant, roleLabel } from './role-labels';
 
 const PAGE_SIZE = 25;
@@ -108,13 +107,9 @@ function matchesFilter(member: OrgRoleMemberVM, filter: RoleFilter) {
 
 export function RoleMembersPanel({
   overview,
-  orgId,
-  showOrganizationGrants,
   actions,
 }: {
   overview: OrgRolesOverviewResponse;
-  orgId: string;
-  showOrganizationGrants: boolean;
   actions: RoleMemberActions;
 }) {
   const [search, setSearch] = React.useState('');
@@ -261,8 +256,6 @@ export function RoleMembersPanel({
         <MemberRolesDialog
           member={open}
           overview={overview}
-          orgId={orgId}
-          showOrganizationGrants={showOrganizationGrants}
           actions={actions}
           onClose={() => setOpenAccountId(null)}
         />
@@ -316,15 +309,11 @@ function AccessSummary({
 function MemberRolesDialog({
   member,
   overview,
-  orgId,
-  showOrganizationGrants,
   actions,
   onClose,
 }: {
   member: OrgRoleMemberVM;
   overview: OrgRolesOverviewResponse;
-  orgId: string;
-  showOrganizationGrants: boolean;
   actions: RoleMemberActions;
   onClose: () => void;
 }) {
@@ -454,16 +443,6 @@ function MemberRolesDialog({
                 Make primary owner
               </Button>
             </div>
-          )}
-
-          {showOrganizationGrants && (
-            <OrganizationGrants
-              orgId={orgId}
-              accountId={member.accountId}
-              eligibleForBilling={member.roles.some(
-                (role) => role === 'owner' || role === 'admin' || role === 'staff',
-              )}
-            />
           )}
         </div>
 
