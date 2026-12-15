@@ -169,7 +169,7 @@ Every page under `apps/web/app/(app)/[orgSlug]/admin` uses the components in
   active channel that is public or that the person belongs to, so a private staff-only
   channel appears for its members with no sidebar change. **Direct messages** has a
   search that opens a conversation or starts one with anyone in the API's contact
-  directory, and staff with `classrooms.view` can search every classroom while the list
+  directory, for every role including students, and staff with `classrooms.view` can search every classroom while the list
   itself shows only those they belong to.
 - Home is `[orgSlug]/staff-home` for staff profiles and `[orgSlug]/member-home` for
   parents, students and tutors, behind `enable-refreshed-home`; with the flag off every

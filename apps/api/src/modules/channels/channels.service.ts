@@ -1,4 +1,4 @@
-import type { DirectMessageContact } from '@iconicedu/shared-types';
+import type { DirectMessageContact, OrgMemberPolicies } from '@iconicedu/shared-types';
 import { randomUUID } from 'crypto';
 import {
   BadRequestException,
@@ -183,28 +183,45 @@ export async function mayStartDirectMessage(
 ): Promise<boolean> {
   if (from.kind !== 'educator' && from.kind !== 'child') return true;
   const { messaging } = await loadOrgMemberPolicies(supabase, orgId);
-  if (from.kind === 'educator') {
-    return to.kind !== 'educator' || messaging.tutorDirectMessages;
+  if (!messagingRuleAllows(messaging, from.kind, to.kind)) return false;
+  if (
+    from.kind !== 'child' ||
+    to.kind !== 'guardian' ||
+    messaging.studentDirectMessages !== 'tutors_and_family'
+  ) {
+    return true;
   }
+  if (!from.account_id || !to.account_id) return false;
+  const { data, error } = await supabase
+    .from('family_links')
+    .select('id')
+    .eq('org_id', orgId)
+    .eq('guardian_account_id', to.account_id)
+    .eq('child_account_id', from.account_id)
+    .is('deleted_at', null)
+    .limit(1);
+  if (error) throw new InternalServerErrorException(error.message);
+  return Boolean(data?.length);
+}
+
+/**
+ * The messaging rules by kind of profile alone. Under `tutors_and_family` a student may
+ * message a parent only if it is their own, which the caller has to check.
+ */
+function messagingRuleAllows(
+  messaging: OrgMemberPolicies['messaging'],
+  from: string | null | undefined,
+  to: string | null | undefined,
+): boolean {
+  if (from === 'educator') return to !== 'educator' || messaging.tutorDirectMessages;
+  if (from !== 'child') return true;
   switch (messaging.studentDirectMessages) {
     case 'anyone':
       return true;
     case 'none':
       return false;
-    case 'tutors_and_family': {
-      if (to.kind === 'educator') return true;
-      if (to.kind !== 'guardian' || !from.account_id || !to.account_id) return false;
-      const { data, error } = await supabase
-        .from('family_links')
-        .select('id')
-        .eq('org_id', orgId)
-        .eq('guardian_account_id', to.account_id)
-        .eq('child_account_id', from.account_id)
-        .is('deleted_at', null)
-        .limit(1);
-      if (error) throw new InternalServerErrorException(error.message);
-      return Boolean(data?.length);
-    }
+    case 'tutors_and_family':
+      return to === 'educator' || to === 'guardian';
   }
 }
 
@@ -477,10 +494,11 @@ export class ChannelsService {
       orgId: string;
       profileId: string;
       /**
-       * Also list colleagues, for staff only. Opt-in because released mobile builds
-       * label every contact that is not a parent as a tutor.
+       * List everyone the person may message: colleagues for staff; class staff,
+       * students and family for the rest. Opt-in because released mobile builds label
+       * every contact that is not a parent as a tutor.
        */
-      includeStaff?: boolean;
+      includeAll?: boolean;
     },
   ): Promise<DirectMessageContact[]> {
     if (!isUUID(input.orgId) || !isUUID(input.profileId)) {
@@ -506,13 +524,22 @@ export class ChannelsService {
     )
       throw new ForbiddenException('Profile access denied');
     const staff = await hasRosterReadRole({ supabase: service, ...input });
-    const kinds = staff
-      ? ['guardian', 'educator', ...(input.includeStaff ? ['staff'] : [])]
-      : actor.kind === 'guardian'
-        ? ['educator']
-        : actor.kind === 'educator'
-          ? ['guardian']
-          : [];
+    // Staff profiles may message anyone. Others, even with a staff role, act as the
+    // tutor, parent or student they are, as starting the conversation will check.
+    const connections =
+      input.includeAll && actor.kind !== 'staff'
+        ? await this.loadMessageConnections(service, input.orgId, actor)
+        : null;
+    if (connections && !staff && !connections.ids.size) return [];
+    const kinds = connections
+      ? ['guardian', 'educator', 'staff', 'child']
+      : staff
+        ? ['guardian', 'educator', ...(input.includeAll ? ['staff'] : [])]
+        : actor.kind === 'guardian'
+          ? ['educator']
+          : actor.kind === 'educator'
+            ? ['guardian']
+            : [];
     if (!kinds.length) return [];
     const contacts: DirectMessageContact[] = [];
     // Page through the directory rather than silently truncating at PostgREST's limit.
@@ -545,7 +572,14 @@ export class ChannelsService {
           named
             .slice(start, start + 10)
             .map(async (candidate): Promise<DirectMessageContact | null> => {
-              if (!staff) {
+              if (connections) {
+                const needsConnection =
+                  !staff ||
+                  candidate.kind === 'child' ||
+                  resolveTutorContactPair(actor, candidate) !== null;
+                if (needsConnection && !connections.ids.has(candidate.id)) return null;
+                if (!connections.allows(candidate.kind)) return null;
+              } else if (!staff) {
                 const pair = resolveTutorContactPair(actor, candidate);
                 if (!pair) return null;
                 const { data: connected, error: connectionError } = await service.rpc(
@@ -578,6 +612,27 @@ export class ChannelsService {
     return contacts.sort(
       (a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
     );
+  }
+
+  /** People an active class or family connects, and what the messaging rules allow. */
+  private async loadMessageConnections(
+    service: ReturnType<typeof createSupabaseServiceClient>,
+    orgId: string,
+    actor: ProfileActorRow & { kind: string },
+  ): Promise<{ ids: Set<string>; allows: (kind: string) => boolean }> {
+    const [{ messaging }, { data, error }] = await Promise.all([
+      loadOrgMemberPolicies(service, orgId),
+      service.rpc('direct_message_connected_profile_ids', {
+        p_org_id: orgId,
+        p_profile_id: actor.id,
+      }),
+    ]);
+    if (error) throw new InternalServerErrorException(error.message);
+    return {
+      ids: new Set((data ?? []) as string[]),
+      // The parents connected to a student are always their own.
+      allows: (kind) => messagingRuleAllows(messaging, actor.kind, kind),
+    };
   }
 
   async getDirectMessages(

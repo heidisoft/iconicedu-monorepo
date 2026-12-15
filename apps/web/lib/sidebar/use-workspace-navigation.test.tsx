@@ -61,7 +61,7 @@ describe('useWorkspaceNavigation', () => {
     expect(get).toHaveBeenCalledWith('/channels/dm-contacts', {
       orgId: 'org-1',
       profileId: 'me',
-      includeStaff: true,
+      includeAll: true,
     });
   });
 
@@ -69,14 +69,13 @@ describe('useWorkspaceNavigation', () => {
     expect(setup('staff', { ...menu, permissions: [] }).canFindClassrooms).toBe(false);
   });
 
-  it('gives parents and tutors messages only, and students neither', () => {
-    for (const kind of ['guardian', 'educator']) {
+  it('gives parents, tutors and students messages only', () => {
+    for (const kind of ['guardian', 'educator', 'child']) {
       const workspace = setup(kind);
       expect(workspace.adminAreas).toEqual([]);
       expect(workspace.canFindClassrooms).toBe(false);
       expect(workspace.directMessages).toBeDefined();
     }
-    expect(setup('child').directMessages).toBeUndefined();
   });
 
   it('creates a workspace and opens it, only when allowed', async () => {

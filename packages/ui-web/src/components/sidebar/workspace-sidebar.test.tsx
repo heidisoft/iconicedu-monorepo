@@ -367,6 +367,19 @@ describe('sidebar settings, channels and search', () => {
     ).toBeInTheDocument();
   });
 
+  it('says so when there is no one to message', async () => {
+    const data = makeData();
+    data.collections.directMessages = [];
+    setup({
+      data,
+      directMessages: { loadContacts: vi.fn().mockResolvedValue([]), start: vi.fn() },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Start a conversation' }));
+    expect(
+      await screen.findByText('There is no one to message yet.'),
+    ).toBeInTheDocument();
+  });
+
   it('lists staff their own classrooms and finds the others by student', () => {
     const workspace = setup();
     expect(screen.getByText('Algebra')).toBeInTheDocument();

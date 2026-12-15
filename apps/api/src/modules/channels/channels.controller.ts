@@ -26,11 +26,11 @@ export class ChannelsController {
     @Req() req: AuthenticatedRequest,
     @Query('orgId') orgId: string,
     @Query('profileId') profileId: string,
-    @Query('includeStaff') includeStaff?: string,
+    @Query('includeAll') includeAll?: string,
   ) {
     return this.channelsService.getDirectMessageContacts(
       extractBearerToken(req.headers.authorization),
-      { orgId, profileId, includeStaff: includeStaff === 'true' },
+      { orgId, profileId, includeAll: includeAll === 'true' },
     );
   }
 
