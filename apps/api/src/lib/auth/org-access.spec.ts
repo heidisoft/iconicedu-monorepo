@@ -77,13 +77,12 @@ describe('loadOrgAccess', () => {
     expect(admin.permissions.filter(isBillingPermissionKey)).toEqual([]);
   });
 
-  it('adds billing from an owner grant, for admin roles only', async () => {
+  it('grants billing only through roles, never from the retired billing grant', async () => {
     tables.org_billing_staff!.push({ org_id: ORG, account_id: 'admin' });
     tables.org_billing_staff!.push({ org_id: ORG, account_id: 'tutor' });
-    // An owner's grant is full billing access.
     expect(
       (await loadOrgAccess('auth-admin', ORG)).permissions.filter(isBillingPermissionKey),
-    ).toEqual(BILLING_PERMISSION_KEYS);
+    ).toEqual([]);
     expect((await loadOrgAccess('auth-tutor', ORG)).permissions).toEqual([]);
   });
 

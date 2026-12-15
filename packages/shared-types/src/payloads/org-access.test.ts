@@ -168,18 +168,6 @@ describe('resolveOrgPermissions', () => {
     ).toEqual(['classrooms.view']);
   });
 
-  it('adds billing only for a granted admin role', () => {
-    expect(resolveOrgPermissions({ roles: ['educator'], billingGranted: true })).toEqual(
-      [],
-    );
-    // A billing grant is full billing access.
-    expect(
-      resolveOrgPermissions({ roles: ['staff'], billingGranted: true }).filter(
-        isBillingPermissionKey,
-      ),
-    ).toEqual(BILLING_PERMISSION_KEYS);
-  });
-
   it('lets a role carry part of billing', () => {
     expect(
       resolveOrgPermissions({

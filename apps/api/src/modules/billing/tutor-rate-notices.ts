@@ -25,7 +25,6 @@ export async function readBillingStaffProfileIds(
       profileId: string;
       roles: RoleKey[];
       customPermissions: string[] | null;
-      billingGranted: boolean;
     }>
   >`
     select account.id as "accountId", profile.id as "profileId", member.roles,
@@ -34,10 +33,7 @@ export async function readBillingStaffProfileIds(
               join public.org_custom_roles role
                 on role.org_id = assigned.org_id and role.id = assigned.custom_role_id
              where assigned.org_id = account.org_id and assigned.account_id = account.id
-             limit 1) as "customPermissions",
-           exists (select 1 from public.org_billing_staff billing
-                    where billing.org_id = account.org_id
-                      and billing.account_id = account.id) as "billingGranted"
+             limit 1) as "customPermissions"
       from public.accounts account
       join lateral (
         select array_agg(distinct role.role_key::text) as roles
@@ -70,7 +66,6 @@ export async function readBillingStaffProfileIds(
           roles: member.roles,
           customRolePermissions: member.customPermissions,
           builtinOverrides,
-          billingGranted: member.billingGranted,
         }).includes(permission),
     )
     .map((member) => member.profileId)

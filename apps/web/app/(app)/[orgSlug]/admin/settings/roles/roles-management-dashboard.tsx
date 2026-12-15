@@ -25,7 +25,6 @@ import { roleLabel } from './role-labels';
 
 type RolesManagementDashboardProps = {
   orgId: string;
-  showOrganizationGrants?: boolean;
 };
 
 const TAB_IDS = ['members', 'roles'] as const;
@@ -40,10 +39,7 @@ function errorMessage(error: unknown, fallback: string) {
  * Settings → Roles & permissions: who holds which role (members), and what each role
  * can do (built-in matrix and custom roles). apps/api enforces every rule shown here.
  */
-export function RolesManagementDashboard({
-  orgId,
-  showOrganizationGrants = false,
-}: RolesManagementDashboardProps) {
+export function RolesManagementDashboard({ orgId }: RolesManagementDashboardProps) {
   const api = React.useMemo(() => createApiClient(createSupabaseBrowserClient()), []);
   const base = `/org-roles/${encodeURIComponent(orgId)}`;
   const [overview, setOverview] = React.useState<OrgRolesOverviewResponse | null>(null);
@@ -197,12 +193,7 @@ export function RolesManagementDashboard({
         ]}
       />
       <TabsContent value="members" className="mt-0">
-        <RoleMembersPanel
-          overview={overview}
-          orgId={orgId}
-          showOrganizationGrants={showOrganizationGrants}
-          actions={actions}
-        />
+        <RoleMembersPanel overview={overview} actions={actions} />
       </TabsContent>
       <TabsContent value="roles" className="mt-0 flex flex-col gap-8">
         <RolesMatrix

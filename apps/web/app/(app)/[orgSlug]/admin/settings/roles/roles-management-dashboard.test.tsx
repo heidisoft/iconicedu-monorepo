@@ -47,7 +47,6 @@ function person(
     roles,
     isPrimaryOwner: false,
     customRoleId: null,
-    billingGranted: false,
     permissions: [],
     ...extra,
   };

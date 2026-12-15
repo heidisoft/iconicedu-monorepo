@@ -179,16 +179,16 @@ describe('OrgRolesService custom roles', () => {
     });
   });
 
-  it('shows billing grants to owners only', async () => {
+  it('limits what admins may change, and grants no billing outside roles', async () => {
+    // A leftover row in the retired billing-grant table gives nothing.
     tables.org_billing_staff!.push({ org_id: ORG, account_id: 'admin' });
     const asOwner = await service.overview('auth-owner', ORG);
     const asAdmin = await service.overview('auth-admin', ORG);
-    expect(asOwner.members.find((m) => m.accountId === 'admin')?.billingGranted).toBe(
-      true,
-    );
-    expect(asAdmin.members.find((m) => m.accountId === 'admin')?.billingGranted).toBe(
-      false,
-    );
+    expect(
+      asOwner.members
+        .find((m) => m.accountId === 'admin')
+        ?.permissions.some((key) => key.startsWith('billing.')),
+    ).toBe(false);
     expect(asAdmin.viewer).toMatchObject({
       canManageAdmins: false,
       canManageOwners: false,

@@ -16,7 +16,6 @@ const member = (id: string, roles: string[], extra = {}) => ({
   profileId: `profile-${id}`,
   roles,
   customPermissions: null,
-  billingGranted: false,
   ...extra,
 });
 /** The event JSON given to `enqueue_event_outbox`. */
@@ -36,7 +35,8 @@ describe('tutor rate notices', () => {
         member('closer', ['staff'], {
           customPermissions: ['billing.view', 'billing.close'],
         }),
-        member('granted', ['staff'], { customPermissions: [], billingGranted: true }),
+        // Staff with no billing in their role are not told.
+        member('plain', ['staff'], { customPermissions: [] }),
       ])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([rate])
@@ -49,7 +49,7 @@ describe('tutor rate notices', () => {
     );
     expect(queued(query)).toMatchObject({
       verb: 'billing.tutor_rate.submitted',
-      recipientProfileIds: ['profile-closer', 'profile-granted', 'profile-owner'],
+      recipientProfileIds: ['profile-closer', 'profile-owner'],
       tutorName: 'Sam Tutor',
       rateFor: 'Math',
     });

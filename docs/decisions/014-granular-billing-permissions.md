@@ -49,10 +49,13 @@ and month end, and the owner sets prices.
    screen shows billing cells as fixed to non-owners (`viewer.canChangeBilling`). Every role
    change is recorded in the organization audit log (ADR-013).
 
-3. **The per-person grant stays, as full billing access.** `org_billing_staff` now gives
-   every billing permission to someone in an admin role. The switch is labelled **Full
-   billing access**. Existing grants keep exactly the access they had, so no data migration
-   is needed.
+3. **Billing comes only from roles; the per-person grant is retired.** The **Full billing
+   access** switch (`org_billing_staff`) duplicated what roles already give, so it is gone
+   from Roles & permissions and from the API (`/billing/:orgId/staff`), and nothing reads
+   the table any more. Owners keep every billing permission. Anyone else gets billing from
+   the Admin or Staff set, or from a custom role, which an owner sets up. An admin who held
+   the grant loses billing until an owner adds it to the Admin set, or moves them to Staff
+   with a custom role. The table stays for now, unread; dropping it is a separate migration.
 
 4. **`billing.manage` is retired without an alias.** Saving a role always removed it, so no
    stored role ever held it. A leftover copy is dropped rather than read as full access.

@@ -583,19 +583,15 @@ export function builtinRolePermissions(
 /**
  * The permissions someone holds: the union over their roles. A custom role replaces
  * the Staff set; it never narrows Owner or Admin. An organization may change its
- * Admin and Staff sets. Billing comes from being an owner or from an owner's billing
- * grant to someone in an admin role.
+ * Admin and Staff sets. Billing comes from being an owner, or from a role an owner
+ * gave billing permissions (the Admin or Staff set, or a custom role).
  */
 export function resolveOrgPermissions(input: {
   roles: readonly RoleKey[];
   customRolePermissions?: readonly string[] | null;
   builtinOverrides?: BuiltinRoleOverrides | null;
-  billingGranted?: boolean;
 }): OrgPermissionKey[] {
   const granted = new Set<OrgPermissionKey>();
-  const hasAdminRole = input.roles.some((role) =>
-    (ORG_ADMIN_ROLE_KEYS as readonly RoleKey[]).includes(role),
-  );
 
   for (const role of input.roles) {
     if (role === 'staff' && input.customRolePermissions != null) {
@@ -607,10 +603,6 @@ export function resolveOrgPermissions(input: {
     builtinRolePermissions(role, input.builtinOverrides).forEach((key) =>
       granted.add(key),
     );
-  }
-  // An owner's billing grant is full billing access.
-  if (input.billingGranted && hasAdminRole) {
-    BILLING_PERMISSION_KEYS.forEach((key) => granted.add(key));
   }
   return ORG_PERMISSION_KEYS.filter((key) => granted.has(key));
 }
@@ -648,7 +640,6 @@ export type OrgRoleMemberVM = {
   roles: RoleKey[];
   isPrimaryOwner: boolean;
   customRoleId: string | null;
-  billingGranted: boolean;
   permissions: OrgPermissionKey[];
 };
 

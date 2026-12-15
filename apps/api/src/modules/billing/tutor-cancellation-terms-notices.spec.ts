@@ -27,7 +27,6 @@ describe('tutor cancellation terms notices', () => {
           profileId: 'profile-owner',
           roles: ['owner'],
           customPermissions: null,
-          billingGranted: false,
         },
       ])
       .mockResolvedValueOnce([])
