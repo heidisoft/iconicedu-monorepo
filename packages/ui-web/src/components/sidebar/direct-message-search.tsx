@@ -14,6 +14,7 @@ const CONTACT_KIND_LABELS: Record<DirectMessageContact['kind'], string> = {
   guardian: 'Parent',
   educator: 'Tutor',
   staff: 'Staff',
+  child: 'Student',
 };
 
 type ContactsState =
@@ -107,7 +108,11 @@ export function DirectMessageSearch({
       placeholder="Search people…"
       disabled={isStarting}
       emptyMessage={
-        state.status === 'ready' ? 'No one found.' : 'No conversations found.'
+        state.status !== 'ready'
+          ? 'No conversations found.'
+          : conversations.length || newContacts.length
+            ? 'No one found.'
+            : 'There is no one to message yet.'
       }
       groups={[
         {

@@ -226,8 +226,12 @@ out of the list until onboarding completes. Staff can discover those parent and
 tutor profiles; tutors and parents discover each other only while the existing
 `tutor_contact_has_active_class` policy connects them. This policy includes all
 linked children and keeps a contact eligible while any shared class remains active.
-Web adds `includeStaff=true` so staff can also find colleagues; it has no effect for
-other roles. Mobile does not send it, because released builds label every contact who
+Web adds `includeAll=true`, which gives staff their colleagues too, and gives tutors,
+parents and students everyone they may start a conversation with: the tutors and staff
+of their active classes, a tutor's students and their parents, and their own family
+(`direct_message_connected_profile_ids`), less whoever the organization's messaging
+rules exclude. Other families in a group class are never listed. As for everyone else,
+a student appears only once they have their own login. Mobile does not send it, because released builds label every contact who
 is not a parent as a tutor.
 
 Staff can open every classroom, so `GET /spaces/channels` marks each classroom with

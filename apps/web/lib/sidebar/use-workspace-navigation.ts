@@ -39,8 +39,6 @@ export function useWorkspaceNavigation({
   const router = useRouter();
   const { id: profileId, orgId } = profile.ids;
   const isStaff = profile.kind === 'staff';
-  // Students are messaged by others; they have no directory to start from.
-  const canStartMessages = profile.kind !== 'child';
 
   return React.useMemo(() => {
     const api = createApiClient(supabase);
@@ -48,28 +46,26 @@ export function useWorkspaceNavigation({
       adminAreas: isStaff ? (sections ?? []) : [],
       canFindClassrooms:
         isStaff && adminPermissionCheck(menu.permissions)('classrooms.view'),
-      directMessages: canStartMessages
-        ? {
-            loadContacts: () =>
-              api.get<DirectMessageContact[]>('/channels/dm-contacts', {
-                orgId,
-                profileId,
-                includeStaff: isStaff || undefined,
-              }),
-            start: async (contact: DirectMessageContact) => {
-              const result = await api.post<{ channelId: string } | null | undefined>(
-                '/channels/ensure-dm',
-                { orgId, profileId, otherProfileId: contact.id },
-              );
-              if (!result) {
-                throw new Error(`${contact.name} is no longer available for messaging.`);
-              }
-              router.push(`${menu.basePath}/dm/${result.channelId}`);
-              // The sidebar's list comes from the layout, which a push does not reload.
-              router.refresh();
-            },
+      directMessages: {
+        loadContacts: () =>
+          api.get<DirectMessageContact[]>('/channels/dm-contacts', {
+            orgId,
+            profileId,
+            includeAll: true,
+          }),
+        start: async (contact: DirectMessageContact) => {
+          const result = await api.post<{ channelId: string } | null | undefined>(
+            '/channels/ensure-dm',
+            { orgId, profileId, otherProfileId: contact.id },
+          );
+          if (!result) {
+            throw new Error(`${contact.name} is no longer available for messaging.`);
           }
-        : undefined,
+          router.push(`${menu.basePath}/dm/${result.channelId}`);
+          // The sidebar's list comes from the layout, which a push does not reload.
+          router.refresh();
+        },
+      },
       createWorkspace: canCreateWorkspace
         ? async (input: CreateWorkspaceInput) => {
             const created = await api.post<CreateWorkspaceResult>(
@@ -81,15 +77,5 @@ export function useWorkspaceNavigation({
         : undefined,
       open: (href: string) => router.push(href),
     };
-  }, [
-    canCreateWorkspace,
-    canStartMessages,
-    isStaff,
-    menu,
-    orgId,
-    profileId,
-    router,
-    sections,
-    supabase,
-  ]);
+  }, [canCreateWorkspace, isStaff, menu, orgId, profileId, router, sections, supabase]);
 }
