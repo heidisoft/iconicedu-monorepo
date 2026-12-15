@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 
 import { getAdminActions } from '@iconicedu/web/lib/admin/org-access.server';
-import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
-import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
+import { getActiveParticipantProfiles } from '@iconicedu/web/lib/admin/participants';
+import { getRequestOrgBySlug } from '@iconicedu/web/lib/org/request-org.server';
 import { ChannelForm } from '@iconicedu/web/app/(app)/[orgSlug]/admin/channels/channel-form';
 import {
   AdminPageHeading,
@@ -30,10 +30,14 @@ export default async function NewChannelPage({
   // The list this page was opened from: highlighted in the menu, and where Back and Save return.
   const listView = resolveChannelView((await searchParams).from);
   const listHref = channelListHref(orgSlug, listView);
-  const org = await buildOrgBySlug(await createSupabaseServerClient(), orgSlug);
+  const org = await getRequestOrgBySlug(orgSlug);
   if (!org) notFound();
+  const [actions, participantOptions] = await Promise.all([
+    getAdminActions(org.id),
+    getActiveParticipantProfiles(org.id),
+  ]);
   // People who may only look at channels go back to the list.
-  if (!(await getAdminActions(org.id)).channels.create) redirect(listHref);
+  if (!actions.channels.create) redirect(listHref);
 
   return (
     <AdminPageShell
@@ -51,6 +55,7 @@ export default async function NewChannelPage({
         backHref={listHref}
         createDefaults={channelCreateDefaults(listView)}
         mode="create"
+        participantOptions={participantOptions}
       />
     </AdminPageShell>
   );

@@ -135,3 +135,9 @@ it('starts a new channel as what its list shows', () => {
   // A classroom's own channel is made with the classroom.
   expect(channelCreateDefaults('classrooms').purpose).toBe('general');
 });
+
+it('uses the participants loaded with the page instead of fetching them', () => {
+  const fetchMock = vi.spyOn(globalThis, 'fetch');
+  render(<ChannelForm orgSlug="iconic-academy" mode="create" participantOptions={[]} />);
+  expect(fetchMock).not.toHaveBeenCalled();
+});

@@ -41,6 +41,8 @@ import type { UserProfileVM } from '@iconicedu/shared-types';
 import {
   CHANNEL_VIEWS,
   channelEditHref,
+  channelListDefaults,
+  channelListQuery,
   type ChannelViewId,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/channels/channel-views';
 import {
@@ -70,6 +72,8 @@ type ChannelsDashboardProps = {
   view?: ChannelViewId;
   /** The channel actions the caller may take; buttons for the rest are hidden. */
   actions?: ChannelActionPermissions;
+  /** The view's first page, loaded with the page so rows show without waiting. */
+  initialPage?: ListPage<AdminChannelListRow> | null;
 };
 
 export function ChannelsDashboard({
@@ -77,29 +81,13 @@ export function ChannelsDashboard({
   orgId,
   view = 'all',
   actions = ALL_ADMIN_ACTIONS.channels,
+  initialPage = null,
 }: ChannelsDashboardProps) {
   const preset = CHANNEL_VIEWS[view];
   // Each view keeps its own saved filters; stable so the saved state restores once.
-  const listDefaults = React.useMemo(
-    () => ({
-      search: '',
-      pageIndex: 1,
-      typeFilter: preset.kind as string,
-      purposeFilter: preset.purpose as string,
-      statusFilter: preset.status as string,
-      participantFilter: 'all',
-    }),
-    [preset],
-  );
+  const listDefaults = React.useMemo(() => channelListDefaults(view), [view]);
   const {
-    state: {
-      search,
-      pageIndex,
-      typeFilter,
-      purposeFilter,
-      statusFilter,
-      participantFilter,
-    },
+    state: filters,
     setFilter,
     hasChanges,
     resetFilters,
@@ -110,6 +98,14 @@ export function ChannelsDashboard({
     view === 'all' ? `channels:${orgSlug}` : `channels:${orgSlug}:${view}`,
     listDefaults,
   );
+  const {
+    search,
+    pageIndex,
+    typeFilter,
+    purposeFilter,
+    statusFilter,
+    participantFilter,
+  } = filters;
   const setSearch = (value: string) => setFilter('search', value);
   const setTypeFilter = (value: string) => setFilter('typeFilter', value);
   const setPurposeFilter = (value: string) => setFilter('purposeFilter', value);
@@ -119,14 +115,7 @@ export function ChannelsDashboard({
 
   const [participantOptions, setParticipantOptions] = React.useState<UserProfileVM[]>([]);
 
-  const query = new URLSearchParams({
-    page: String(pageIndex),
-    ...(debouncedSearch ? { search: debouncedSearch } : {}),
-    ...(typeFilter !== 'all' ? { kind: typeFilter } : {}),
-    ...(purposeFilter !== 'all' ? { purpose: purposeFilter } : {}),
-    ...(statusFilter !== 'all' ? { status: statusFilter } : {}),
-    ...(participantFilter !== 'all' ? { participantId: participantFilter } : {}),
-  }).toString();
+  const query = channelListQuery({ ...filters, search: debouncedSearch });
   const {
     rows,
     total,
@@ -140,6 +129,10 @@ export function ChannelsDashboard({
     enabled: ready,
     errorMessage: 'Failed to load channels',
     loadPage: loadChannelPage,
+    initialPage: initialPage && {
+      query: channelListQuery(listDefaults),
+      page: initialPage,
+    },
   });
 
   // Everyone in the org, for the participant filter: loaded the first time the

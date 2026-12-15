@@ -47,6 +47,55 @@ describe('useAdminListPage', () => {
     expect(fetchMock).toHaveBeenCalledWith(`${ENDPOINT}?page=1`);
   });
 
+  it('shows the server-loaded page at once without fetching it again', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(respond(['b']));
+    const initialPage = {
+      query: 'page=1',
+      page: { rows: ['server'], total: 1, pageCount: 1 },
+    };
+    const { result, rerender } = renderHook(
+      ({ enabled, query }) =>
+        useAdminListPage<string>({
+          endpoint: ENDPOINT,
+          query,
+          enabled,
+          errorMessage: 'x',
+          initialPage,
+        }),
+      { initialProps: { enabled: false, query: 'page=1' } },
+    );
+    expect(result.current.rows).toEqual(['server']);
+    expect(result.current.loading).toBe(false);
+
+    rerender({ enabled: true, query: 'page=1' });
+    await act(async () => {});
+    expect(result.current.rows).toEqual(['server']);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Another query fetches as usual.
+    rerender({ enabled: true, query: 'page=2' });
+    await waitFor(() => expect(result.current.rows).toEqual(['b']));
+    expect(fetchMock).toHaveBeenCalledWith(`${ENDPOINT}?page=2`);
+  });
+
+  it('fetches when saved filters ask for another page than the server loaded', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(respond(['saved']));
+    const { result } = renderHook(() =>
+      useAdminListPage<string>({
+        endpoint: ENDPOINT,
+        query: 'page=3',
+        enabled: true,
+        errorMessage: 'x',
+        initialPage: {
+          query: 'page=1',
+          page: { rows: ['server'], total: 1, pageCount: 1 },
+        },
+      }),
+    );
+    await waitFor(() => expect(result.current.rows).toEqual(['saved']));
+    expect(fetchMock).toHaveBeenCalledWith(`${ENDPOINT}?page=3`);
+  });
+
   it('shows a page seen before at once, then refreshes it', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(respond(['first']));
     const first = renderHook(() =>
