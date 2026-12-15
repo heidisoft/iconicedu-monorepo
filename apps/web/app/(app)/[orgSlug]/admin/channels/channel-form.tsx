@@ -151,6 +151,8 @@ type ChannelFormProps = {
   channelId?: string;
   /** The list to return to on Cancel or after saving; defaults to all channels. */
   backHref?: string;
+  /** Everyone who can be added, loaded with the page; fetched here when absent. */
+  participantOptions?: UserProfileVM[];
 };
 
 export function ChannelForm({
@@ -160,6 +162,7 @@ export function ChannelForm({
   createDefaults,
   channelId,
   backHref,
+  participantOptions: loadedParticipantOptions,
 }: ChannelFormProps) {
   const router = useRouter();
   const backUrl = backHref ?? `/${orgSlug}/admin/channels`;
@@ -171,16 +174,19 @@ export function ChannelForm({
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [submitError, setSubmitError] = React.useState<string | null>(null);
   const [isSubmitted, setIsSubmitted] = React.useState(false);
-  const [participantOptions, setParticipantOptions] = React.useState<UserProfileVM[]>([]);
+  const [participantOptions, setParticipantOptions] = React.useState<UserProfileVM[]>(
+    loadedParticipantOptions ?? [],
+  );
 
   React.useEffect(() => {
+    if (loadedParticipantOptions) return;
     void fetch('/api/admin/channels/participants')
       .then((res) => res.json())
       .then((payload: { data?: UserProfileVM[] }) =>
         setParticipantOptions(payload.data ?? []),
       )
       .catch(() => setParticipantOptions([]));
-  }, []);
+  }, [loadedParticipantOptions]);
 
   const basicsInvalid = isSubmitted && !formState.topic.trim();
 

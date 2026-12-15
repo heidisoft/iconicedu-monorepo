@@ -43,7 +43,14 @@ export type ChannelDetail = {
   capabilities: ChannelCapabilityVM[];
 };
 
-export async function getChannelDetail(channelId: string): Promise<ChannelDetail> {
+/**
+ * One channel for the admin editor. `knownProfiles` are profiles the caller already
+ * loaded (everyone who can be added, say): members among them are not looked up again.
+ */
+export async function getChannelDetail(
+  channelId: string,
+  knownProfiles: readonly UserProfileVM[] = [],
+): Promise<ChannelDetail> {
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },
@@ -86,9 +93,15 @@ export async function getChannelDetail(channelId: string): Promise<ChannelDetail
     throw new Error(capabilitiesResponse.error.message);
   }
 
+  const knownById = new Map(knownProfiles.map((profile) => [profile.ids.id, profile]));
+  // The editor only names and pictures members, so the rest skip notification settings.
   const participantProfiles = await Promise.all(
-    (membersResponse.data ?? []).map((row) =>
-      buildUserProfileById(supabase, row.profile_id),
+    (membersResponse.data ?? []).map(
+      (row) =>
+        knownById.get(row.profile_id) ??
+        buildUserProfileById(supabase, row.profile_id, {
+          includeNotificationPreferences: false,
+        }),
     ),
   );
   const participants = participantProfiles.filter((profile): profile is UserProfileVM =>

@@ -63,6 +63,7 @@ export function useAdminListPage<Row>({
   enabled,
   errorMessage,
   loadPage,
+  initialPage,
 }: {
   /** e.g. `/api/admin/spaces/list`, or an `apps/api` path with `loadPage`. */
   endpoint: string;
@@ -73,22 +74,49 @@ export function useAdminListPage<Row>({
   errorMessage: string;
   /** How to fetch a page, e.g. through the `apps/api` client; keep it stable. */
   loadPage?: ListPageLoader<Row>;
+  /**
+   * A page the server already loaded, with the query it answers. It shows on the
+   * first render and stands in for the first request when that request asks for
+   * the same query.
+   */
+  initialPage?: { query: string; page: ListPage<Row> } | null;
 }) {
   const key = `${endpoint}?${query}`;
+  // Used once: later visits to the same query fetch afresh. Kept out of `pageCache`
+  // until the browser runs, because the module cache is shared on the server.
+  const serverPage = React.useRef(
+    initialPage
+      ? { key: `${endpoint}?${initialPage.query}`, page: initialPage.page }
+      : null,
+  );
+  const serverPageFor = (forKey: string) =>
+    serverPage.current?.key === forKey ? serverPage.current.page : undefined;
   const [page, setPage] = React.useState<ListPage<Row>>(
     () =>
+      serverPageFor(key) ??
       (pageCache.get(key) as ListPage<Row> | undefined) ?? {
         rows: [],
         total: 0,
         pageCount: 1,
       },
   );
-  const [loading, setLoading] = React.useState(!pageCache.has(key));
+  const [loading, setLoading] = React.useState(
+    () => !serverPageFor(key) && !pageCache.has(key),
+  );
   const [error, setError] = React.useState<string | null>(null);
   const latestRequest = React.useRef(0);
 
   const load = React.useCallback(async () => {
     const requestId = ++latestRequest.current;
+    const fromServer = serverPage.current;
+    serverPage.current = null;
+    if (fromServer?.key === key) {
+      remember(key, fromServer.page as ListPage<unknown>);
+      setPage(fromServer.page);
+      setLoading(false);
+      setError(null);
+      return;
+    }
     const cached = pageCache.get(key) as ListPage<Row> | undefined;
     if (cached) {
       setPage(cached);

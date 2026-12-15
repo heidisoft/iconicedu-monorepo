@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 
 import { getAdminActions } from '@iconicedu/web/lib/admin/org-access.server';
-import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
-import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
+import { getActiveParticipantProfiles } from '@iconicedu/web/lib/admin/participants';
+import { getRequestOrgBySlug } from '@iconicedu/web/lib/org/request-org.server';
 
 import { Pencil } from 'lucide-react';
 import { Badge } from '@iconicedu/ui-web';
@@ -35,7 +35,15 @@ export default async function AdminChannelEditPage({
   const { orgSlug, channelId } = await params;
   const { from } = await searchParams;
 
-  const detail = await getChannelDetail(channelId).catch(() => null);
+  const org = await getRequestOrgBySlug(orgSlug);
+  if (!org) notFound();
+  // Everyone who can be added doubles as the members' profiles, so the channel's
+  // members are not looked up one by one.
+  const [actions, participantOptions] = await Promise.all([
+    getAdminActions(org.id),
+    getActiveParticipantProfiles(org.id),
+  ]);
+  const detail = await getChannelDetail(channelId, participantOptions).catch(() => null);
   if (!detail) notFound();
 
   // The list this page was opened from (or the channel's type, for a direct link):
@@ -43,9 +51,7 @@ export default async function AdminChannelEditPage({
   const listView = channelEditorListView(from, detail.basics.kind);
   const listHref = channelListHref(orgSlug, listView);
   // People who may only look at channels go back to the list.
-  const org = await buildOrgBySlug(await createSupabaseServerClient(), orgSlug);
-  if (!org) notFound();
-  if (!(await getAdminActions(org.id)).channels.update) redirect(listHref);
+  if (!actions.channels.update) redirect(listHref);
 
   return (
     <AdminPageShell
@@ -68,6 +74,7 @@ export default async function AdminChannelEditPage({
         mode="edit"
         initialData={detail}
         channelId={channelId}
+        participantOptions={participantOptions}
       />
     </AdminPageShell>
   );

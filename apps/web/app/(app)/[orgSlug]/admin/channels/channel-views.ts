@@ -174,3 +174,43 @@ export function channelEditHref(
 ): string {
   return editorHref(`/${orgSlug}/admin/channels/${encodeURIComponent(channelId)}`, from);
 }
+
+/** The Channels list's filters: a view's defaults, or what the admin chose. */
+export type ChannelListFilters = {
+  search: string;
+  pageIndex: number;
+  typeFilter: string;
+  purposeFilter: string;
+  statusFilter: string;
+  participantFilter: string;
+};
+
+/** The filters a view opens with. */
+export function channelListDefaults(view: ChannelViewId): ChannelListFilters {
+  const preset: ChannelViewConfig = CHANNEL_VIEWS[view];
+  return {
+    search: '',
+    pageIndex: 1,
+    typeFilter: preset.kind,
+    purposeFilter: preset.purpose,
+    statusFilter: preset.status,
+    participantFilter: 'all',
+  };
+}
+
+/**
+ * The `apps/api` query for one page of the list. The server builds it for a view's
+ * first page and the browser for what the admin chose, so the two always match.
+ */
+export function channelListQuery(filters: ChannelListFilters): string {
+  return new URLSearchParams({
+    page: String(filters.pageIndex),
+    ...(filters.search ? { search: filters.search } : {}),
+    ...(filters.typeFilter !== 'all' ? { kind: filters.typeFilter } : {}),
+    ...(filters.purposeFilter !== 'all' ? { purpose: filters.purposeFilter } : {}),
+    ...(filters.statusFilter !== 'all' ? { status: filters.statusFilter } : {}),
+    ...(filters.participantFilter !== 'all'
+      ? { participantId: filters.participantFilter }
+      : {}),
+  }).toString();
+}
