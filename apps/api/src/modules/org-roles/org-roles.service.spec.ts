@@ -46,7 +46,9 @@ beforeEach(() => {
     accounts: [],
     profiles: [],
     user_roles: [],
-    orgs: [{ id: ORG, primary_owner_account_id: 'primary' }],
+    orgs: [
+      { id: ORG, slug: 'acme', primary_owner_account_id: 'primary', deleted_at: null },
+    ],
     org_member_custom_roles: [],
     org_custom_roles: [],
     org_billing_staff: [],
@@ -324,5 +326,26 @@ describe('OrgRolesService billing in roles', () => {
     ).rejects.toThrow('Only owners can give or take away billing permissions.');
     await service.assignRole('auth-owner', ORG, 'parent', 'staff');
     expect(activeRoles('parent')).toContain('staff');
+  });
+});
+
+describe('OrgRolesService access by workspace slug', () => {
+  it("returns the caller's roles and permissions in the workspace the slug names", async () => {
+    const owner = await service.meBySlug('auth-owner', 'acme');
+    expect(owner.orgId).toBe(ORG);
+    expect(owner.permissions).toContain('roles.manage');
+
+    const staff = await service.meBySlug('auth-staff', 'acme');
+    expect(staff.roles).toEqual(['staff']);
+    expect(staff.permissions).not.toContain('roles.manage');
+  });
+
+  it('refuses people outside the workspace and unknown workspaces', async () => {
+    await expect(service.meBySlug('auth-stranger', 'acme')).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    await expect(service.meBySlug('auth-owner', 'nope')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
   });
 });
