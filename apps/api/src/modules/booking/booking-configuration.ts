@@ -5,20 +5,21 @@ import { newClassNoticeDaysOf } from './booking-notice';
 
 type ConfigurationReader = Pick<
   PrismaClient,
-  'orgBillingSetting' | 'tutoringClassOffering'
+  'orgBillingSetting' | 'tutoringClassOffering' | 'orgClassroomDefaults'
 >;
 
 /**
- * Tenant billing settings and the class offering in effect on a date. A subject's
- * own offering wins over the organization-wide one. Returns null until staff
- * have published both, and while the offering names no meeting provider, so
- * nothing is quoted or booked from code defaults.
+ * Tenant billing settings and the class offering in effect on a date, with the
+ * meeting a booked classroom uses (Settings → Classrooms). A subject's own offering
+ * wins over the organization-wide one. Returns null until staff have published
+ * both and picked a default meeting provider, so nothing is quoted or booked from
+ * code defaults.
  */
 export async function readBookingConfiguration(
   reader: ConfigurationReader,
   scope: { orgId: string; subjectId: string; onDate: Date },
 ) {
-  const [settings, offerings] = await Promise.all([
+  const [settings, offerings, classroom] = await Promise.all([
     reader.orgBillingSetting.findFirst({
       where: { orgId: scope.orgId, effectiveFrom: { lte: scope.onDate } },
       orderBy: { effectiveFrom: 'desc' },
@@ -31,6 +32,10 @@ export async function readBookingConfiguration(
       },
       orderBy: { effectiveFrom: 'desc' },
     }),
+    reader.orgClassroomDefaults.findUnique({
+      where: { orgId: scope.orgId },
+      select: { meetingProvider: true, meetingMode: true },
+    }),
   ]);
   const offering =
     offerings.find((row) => row.subjectId === scope.subjectId) ??
@@ -38,11 +43,15 @@ export async function readBookingConfiguration(
   if (
     !settings ||
     !offering ||
-    !offering.meetingProvider ||
+    !classroom?.meetingProvider ||
     !isValidTimezone(settings.billingTimezone)
   )
     return null;
-  return { settings, offering };
+  const meeting = {
+    meetingProvider: classroom.meetingProvider,
+    meetingMode: classroom.meetingMode === 'audio' ? 'audio' : 'video',
+  };
+  return { settings, offering, meeting };
 }
 
 export type BookingConfiguration = NonNullable<
@@ -51,7 +60,7 @@ export type BookingConfiguration = NonNullable<
 
 /** The policy copied onto an enrollment at booking, so later setting changes never rewrite it. */
 export function policySnapshotOf(
-  { settings, offering }: BookingConfiguration,
+  { settings, offering, meeting }: BookingConfiguration,
   /** The tutor's approved terms (ADR-020), or null for the offering's. */
   tutorTerms: TutorCancellationTermsValues | null = null,
 ) {
@@ -80,7 +89,7 @@ export function policySnapshotOf(
     /** Tutor notice for the first lesson, rechecked when the booking is confirmed (TASK-040). */
     newClassNoticeDays: newClassNoticeDaysOf({ settings, offering }),
     /** The hosted meeting the booked classroom uses (see classroomLiveSessionConfig). */
-    meetingProvider: offering.meetingProvider,
-    meetingMode: offering.meetingMode,
+    meetingProvider: meeting.meetingProvider,
+    meetingMode: meeting.meetingMode,
   };
 }

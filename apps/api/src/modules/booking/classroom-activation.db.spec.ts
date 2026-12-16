@@ -257,8 +257,10 @@ async function seed(tx: Prisma.TransactionClient) {
   await tx.$executeRaw`insert into public.educator_profiles (profile_id, org_id) values (${ids.tutor}::uuid, ${ids.org}::uuid)`;
   await tx.$executeRaw`insert into public.org_subject_catalog (id, org_id, subject, subject_key) values (${ids.subject}::uuid, ${ids.org}::uuid, 'Algebra', 'algebra')`;
   await tx.$executeRaw`insert into public.tutoring_class_offerings (org_id, subject_id, effective_from, duration_minutes, base_minutes,
-      default_payment_option, allowed_first_purchases, default_first_purchase, meeting_provider, created_by_account_id)
-    values (${ids.org}::uuid, ${ids.subject}::uuid, '2026-01-01', 60, 60, 'lesson_credit', array['first_lesson'], 'first_lesson', 'daily', ${ids.staff}::uuid)`;
+      default_payment_option, allowed_first_purchases, default_first_purchase, created_by_account_id)
+    values (${ids.org}::uuid, ${ids.subject}::uuid, '2026-01-01', 60, 60, 'lesson_credit', array['first_lesson'], 'first_lesson', ${ids.staff}::uuid)`;
+  await tx.$executeRaw`insert into public.org_classroom_defaults (org_id, meeting_provider)
+    values (${ids.org}::uuid, 'daily')`;
   await tx.$executeRaw`insert into public.tutoring_pricing_settings (org_id, subject_id, kind, currency, effective_from, amount)
     values (${ids.org}::uuid, ${ids.subject}::uuid, 'subject_rate', 'USD', '2026-01-01', 4000)`;
   await tx.$executeRaw`insert into public.tutoring_pricing_settings (org_id, kind, currency, effective_from, amount, margin_unit)

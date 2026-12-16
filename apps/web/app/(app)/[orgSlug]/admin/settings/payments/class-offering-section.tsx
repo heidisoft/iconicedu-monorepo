@@ -38,8 +38,6 @@ const FIRST_PURCHASE_LABELS: Record<string, string> = {
   lesson_count: 'Set number of lessons',
 };
 
-const MEETING_PROVIDER_LABELS: Record<string, string> = { daily: 'Daily', zoom: 'Zoom' };
-
 /**
  * The class offering for all subjects (`subjectId` null, in Payments settings) or for
  * one subject, on its page. A subject without its own uses the all-subjects one.
@@ -108,13 +106,6 @@ export function ClassOfferingSection({
                 ? 'First week free'
                 : muted('None'),
         },
-        {
-          header: 'Meetings',
-          cell: (row) =>
-            row.meetingProvider
-              ? MEETING_PROVIDER_LABELS[row.meetingProvider]
-              : muted('Default'),
-        },
       ]}
       onSubmit={(fields) => {
         const allowed = ([] as string[]).concat(fields['allowedFirstPurchases[]'] ?? []);
@@ -129,7 +120,6 @@ export function ClassOfferingSection({
           firstPurchaseLessonCount: allowed.includes('lesson_count')
             ? optionalInt(text(fields, 'firstPurchaseLessonCount'))
             : undefined,
-          meetingProvider: text(fields, 'meetingProvider'),
           introductoryOffer: text(fields, 'introductoryOffer') || 'none',
           cancellationCutoffHours: optionalInt(text(fields, 'cancellationCutoffHours')),
           lateCancellationBillable: text(fields, 'lateCancellationBillable') === 'true',
@@ -149,16 +139,10 @@ export function ClassOfferingSection({
         const allowed = seed?.allowedFirstPurchases ?? ['first_lesson', 'rest_of_month'];
         return (
           <>
-            <Group legend="Lessons">
-              <Select
-                label="Meeting provider"
-                name="meetingProvider"
-                defaultValue={seed?.meetingProvider ?? 'daily'}
-                options={[
-                  { value: 'daily', label: 'Daily' },
-                  { value: 'zoom', label: 'Zoom' },
-                ]}
-              />
+            <Group
+              legend="Lessons"
+              description="Lessons meet on the default provider under Settings → Classrooms."
+            >
               <Select
                 label="Lesson length"
                 name="durationMinutes"

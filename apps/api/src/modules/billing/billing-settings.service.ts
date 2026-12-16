@@ -59,9 +59,6 @@ export interface ClassOfferingSubmission {
   >;
   defaultFirstPurchase: ClassOfferingSubmission['allowedFirstPurchases'][number];
   firstPurchaseLessonCount?: number;
-  /** Hosted meeting provider for classrooms booked under this offering. */
-  meetingProvider: 'daily' | 'zoom';
-  meetingMode?: 'video' | 'audio';
   introductoryOffer?: 'none' | 'first_recurring_lesson_free' | 'first_week_free';
 }
 
@@ -213,8 +210,6 @@ export class BillingSettingsService {
       defaultPaymentOption: input.defaultPaymentOption,
       defaultFirstPurchase: input.defaultFirstPurchase,
       firstPurchaseLessonCount: input.firstPurchaseLessonCount,
-      meetingProvider: input.meetingProvider,
-      meetingMode: input.meetingMode,
       introductoryOffer: input.introductoryOffer ?? 'none',
     };
     try {

@@ -1314,16 +1314,21 @@ ON CONFLICT DO NOTHING;
 INSERT INTO public.tutoring_class_offerings (
   id, org_id, subject_id, effective_from, duration_minutes, base_minutes, booking_horizon_weeks,
   min_notice_hours, new_class_notice_days, default_payment_option, allowed_first_purchases,
-  default_first_purchase, meeting_provider, created_by_account_id
+  default_first_purchase, created_by_account_id
 ) VALUES
   ('b3000000-0000-0000-0000-000000000001', '6d121c93-6deb-4130-8fb0-fb449999d21b', NULL,
    '2026-01-01', 60, 60, 8, 24, 2, 'lesson_credit',
-   '{first_lesson,rest_of_month,this_and_next_month}', 'rest_of_month', 'zoom',
+   '{first_lesson,rest_of_month,this_and_next_month}', 'rest_of_month',
    'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c'),
   ('b3000000-0000-0000-0000-000000000002', '6d121c93-6deb-4130-8fb0-fb449999d21b', '3d320137-d9a4-4242-b007-250508d6253c',
    '2026-01-01', 60, 60, 8, 24, 2, 'pay_after',
-   '{first_lesson}', 'first_lesson', 'zoom',
+   '{first_lesson}', 'first_lesson',
    'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c')
+ON CONFLICT DO NOTHING;
+
+-- Classroom defaults (Settings → Classrooms): booked classrooms meet on Zoom.
+INSERT INTO public.org_classroom_defaults (org_id, meeting_provider, updated_by)
+VALUES ('6d121c93-6deb-4130-8fb0-fb449999d21b', 'zoom', 'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c')
 ON CONFLICT DO NOTHING;
 
 -- Prices: $40 per lesson for each bookable subject plus a fixed $5 margin.

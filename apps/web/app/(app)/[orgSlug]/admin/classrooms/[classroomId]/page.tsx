@@ -5,6 +5,7 @@ import { Badge } from '@iconicedu/ui-web';
 
 import { getDashboardAccountContext } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
 import { getClassroomActions } from '@iconicedu/web/lib/admin/org-access.server';
+import { loadClassroomDefaults } from '@iconicedu/web/lib/admin/classroom-defaults.server';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { getActiveParticipantProfiles } from '@iconicedu/web/lib/admin/participants';
 import { getLearningSpaceDetail } from '@iconicedu/web/lib/admin/learning-space-detail';
@@ -44,19 +45,25 @@ export default async function EditClassroomPage({
   // People who may only look at classrooms go back to the list.
   if (!actions.update) redirect(listHref);
 
-  const [detail, participantOptions, subjectCatalogResponse, profileResponse] =
-    await Promise.all([
-      getLearningSpaceDetail(classroomId).catch(() => null),
-      getActiveParticipantProfiles(org.id),
-      listActiveOrgSubjectCatalog(supabase, org.id),
-      supabase
-        .from('profiles')
-        .select('timezone')
-        .eq('account_id', account.id)
-        .is('deleted_at', null)
-        .limit(1)
-        .maybeSingle<{ timezone: string | null }>(),
-    ]);
+  const [
+    detail,
+    participantOptions,
+    subjectCatalogResponse,
+    profileResponse,
+    classroomDefaults,
+  ] = await Promise.all([
+    getLearningSpaceDetail(classroomId).catch(() => null),
+    getActiveParticipantProfiles(org.id),
+    listActiveOrgSubjectCatalog(supabase, org.id),
+    supabase
+      .from('profiles')
+      .select('timezone')
+      .eq('account_id', account.id)
+      .is('deleted_at', null)
+      .limit(1)
+      .maybeSingle<{ timezone: string | null }>(),
+    loadClassroomDefaults(org.id),
+  ]);
 
   if (!detail) notFound();
 
@@ -88,6 +95,7 @@ export default async function EditClassroomPage({
         mode="edit"
         initialData={detail}
         canEditSchedule={actions.schedule}
+        classroomDefaults={classroomDefaults}
       />
     </AdminPageShell>
   );

@@ -19,6 +19,7 @@ export const ADMIN_PATH_PERMISSIONS: ReadonlyArray<{
   { path: 'tools', permission: 'settings.tools' },
   { path: 'settings/general', permission: 'settings.general' },
   { path: 'settings/subjects', permission: 'settings.subjects' },
+  { path: 'settings/classrooms', permission: 'settings.general' },
   { path: 'settings/messaging', permission: 'settings.messaging' },
   { path: 'settings/signup', permission: 'settings.signup' },
   { path: 'settings/audit', permission: 'audit.view' },
@@ -35,6 +36,7 @@ const LANDING_ORDER = [
   'assessments',
   'settings/general',
   'settings/subjects',
+  'settings/classrooms',
   'settings/messaging',
   'settings/roles',
   'settings/payments',
@@ -53,6 +55,7 @@ export const MEMBER_POLICY_PATHS: ReadonlySet<string> = new Set([
 export const SETTINGS_LANDING_ORDER = [
   'settings/general',
   'settings/subjects',
+  'settings/classrooms',
   'settings/messaging',
   'settings/signup',
   'settings/roles',

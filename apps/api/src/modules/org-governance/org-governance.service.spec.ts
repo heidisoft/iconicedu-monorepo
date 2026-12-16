@@ -254,4 +254,18 @@ describe('describeAuditEvent', () => {
       ),
     ).toBe('something.new');
   });
+
+  it('names a change to the classroom defaults', () => {
+    expect(
+      describeAuditEvent(
+        {
+          action: 'classroom_defaults.updated',
+          target_type: 'classroom_defaults',
+          target_id: 'org',
+          details: {},
+        },
+        new Map(),
+      ),
+    ).toBe('Changed the classroom defaults');
+  });
 });

@@ -117,8 +117,6 @@ class PublishClassOfferingDto
   @IsIn(FIRST_PURCHASES)
   defaultFirstPurchase!: ClassOfferingSubmission['defaultFirstPurchase'];
   @IsOptional() @IsInt() @Min(1) @Max(52) firstPurchaseLessonCount?: number;
-  @IsIn(['daily', 'zoom']) meetingProvider!: 'daily' | 'zoom';
-  @IsOptional() @IsIn(['video', 'audio']) meetingMode?: 'video' | 'audio';
   @IsOptional()
   @IsIn(['none', 'first_recurring_lesson_free', 'first_week_free'])
   introductoryOffer?: 'none' | 'first_recurring_lesson_free' | 'first_week_free';

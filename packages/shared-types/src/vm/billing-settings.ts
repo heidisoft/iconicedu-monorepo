@@ -64,7 +64,6 @@ export interface ClassOfferingRowVM extends EffectiveRowVM {
   allowedFirstPurchases: string[];
   defaultFirstPurchase: string;
   firstPurchaseLessonCount: number | null;
-  meetingProvider: 'daily' | 'zoom' | null;
   introductoryOffer?: 'none' | 'first_recurring_lesson_free' | 'first_week_free';
 }
 
@@ -144,6 +143,8 @@ export type SubjectSetupGap =
   | 'academy_margin'
   | 'default_rate'
   | 'class_offering'
+  /** No default meeting provider under Settings → Classrooms. */
+  | 'meeting_provider'
   | 'tutor';
 
 export interface BillingSettingsOverviewVM {

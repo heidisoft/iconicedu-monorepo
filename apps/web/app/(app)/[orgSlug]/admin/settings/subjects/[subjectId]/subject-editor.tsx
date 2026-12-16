@@ -187,6 +187,10 @@ function SetupChecklist({
       label: 'Set a class offering, here or for all subjects',
       href: '#class-offering',
     },
+    meeting_provider: {
+      label: 'Choose a default meeting provider for classrooms',
+      href: `${admin}/settings/classrooms`,
+    },
     tutor: {
       label: 'Add an active tutor who teaches it and has one-to-one availability',
       href: `${admin}/users/tutors`,

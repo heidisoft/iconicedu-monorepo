@@ -28,7 +28,6 @@ const offering: ClassOfferingSubmission = {
   defaultPaymentOption: 'lesson_credit',
   allowedFirstPurchases: ['first_lesson', 'rest_of_month'],
   defaultFirstPurchase: 'rest_of_month',
-  meetingProvider: 'daily',
 };
 
 describe('BillingSettingsService', () => {

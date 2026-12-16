@@ -23,7 +23,7 @@ import type {
   LiveSessionProviderVM,
 } from '@iconicedu/shared-types';
 
-import { ADMIN_LIVE_SESSION_PROVIDER_OPTIONS } from '@iconicedu/web/lib/admin/live-session-config-options';
+import { adminLiveSessionProviderOptions } from '@iconicedu/web/lib/admin/live-session-config-options';
 import {
   shouldShowLiveSessionJoinUrlField,
   withNextLiveSessionProvider,
@@ -39,6 +39,8 @@ type LiveSessionSettingsSectionProps = {
   joinUrlInputId: string;
   value: ChannelLiveSessionConfigVM;
   onChange: (next: ChannelLiveSessionConfigVM) => void;
+  /** Providers Settings → Classrooms allows; every provider when not given. */
+  allowedProviders?: readonly LiveSessionProviderVM[] | null;
 };
 
 export function LiveSessionSettingsSection({
@@ -49,6 +51,7 @@ export function LiveSessionSettingsSection({
   joinUrlInputId,
   value,
   onChange,
+  allowedProviders,
 }: LiveSessionSettingsSectionProps) {
   return (
     <FieldSet>
@@ -86,11 +89,13 @@ export function LiveSessionSettingsSection({
               </SelectTrigger>
               <SelectContent>
                 <SelectGroup>
-                  {ADMIN_LIVE_SESSION_PROVIDER_OPTIONS.map((provider) => (
-                    <SelectItem key={provider.value} value={provider.value}>
-                      {provider.label}
-                    </SelectItem>
-                  ))}
+                  {adminLiveSessionProviderOptions(allowedProviders, value.provider).map(
+                    (provider) => (
+                      <SelectItem key={provider.value} value={provider.value}>
+                        {provider.label}
+                      </SelectItem>
+                    ),
+                  )}
                 </SelectGroup>
               </SelectContent>
             </Select>

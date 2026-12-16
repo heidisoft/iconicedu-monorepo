@@ -100,6 +100,8 @@ export function describeAuditEvent(
         : 'Changed the messaging rules';
     case 'message.moderated':
       return 'Deleted someone else’s message';
+    case 'classroom_defaults.updated':
+      return 'Changed the classroom defaults';
     default:
       return row.action;
   }

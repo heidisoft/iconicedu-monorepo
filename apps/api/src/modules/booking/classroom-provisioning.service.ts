@@ -25,6 +25,7 @@ import {
   type ClassroomReadyEventV1,
 } from './classroom-ready-event';
 import {
+  classroomAppearanceOf,
   classroomLiveSessionConfig,
   PROVISIONING_LEASE_SECONDS,
   provisioningRetryDelayMs,
@@ -77,6 +78,8 @@ interface ProvisioningContext {
   learner: ParticipantRowInput;
   guardians: ParticipantRowInput[];
   liveSession: ChannelLiveSessionConfigVM;
+  /** Colour and icon from Settings → Classrooms. */
+  appearance: ReturnType<typeof classroomAppearanceOf>;
   firstLesson: BookingIntervalVM;
   skippedForClosure: BookingIntervalVM[];
   weekday: string;
@@ -390,7 +393,7 @@ export class ClassroomProvisioningService {
         kind: 'one_on_one',
         status: 'active',
         title: context.title,
-        icon_key: null,
+        icon_key: context.appearance.iconKey,
         subject: context.subject,
         description: null,
         ...audit,
@@ -402,7 +405,7 @@ export class ClassroomProvisioningService {
         org_id: orgId,
         kind: 'channel',
         topic: context.title,
-        icon_key: null,
+        icon_key: context.appearance.iconKey,
         description: null,
         visibility: 'private',
         purpose: 'learning-space',
@@ -410,8 +413,11 @@ export class ClassroomProvisioningService {
         posting_policy_kind: 'members-only',
         allow_threads: true,
         allow_reactions: true,
-        ui_theme_key: null,
-        ui_defaults: CLASSROOM_CHANNEL_UI_DEFAULTS,
+        ui_theme_key: context.appearance.themeKey,
+        ui_defaults: {
+          ...CLASSROOM_CHANNEL_UI_DEFAULTS,
+          themeKey: context.appearance.themeKey,
+        },
         live_session_config: context.liveSession,
         primary_entity_kind: 'learning_space',
         primary_entity_id: learningSpaceId,
@@ -511,7 +517,7 @@ export class ClassroomProvisioningService {
         createdBy: actorProfileId,
         title: context.title,
         description: null,
-        themeKey: null,
+        themeKey: context.appearance.themeKey,
         participants: members,
         schedules: [classroomScheduleOf(context, existingScheduleId)],
         removedScheduleIds: [],
@@ -587,18 +593,29 @@ export class ClassroomProvisioningService {
     const firstLesson = quote.lessons[0];
     if (!firstLesson) throw new Error('The booking has no lessons to schedule');
 
-    // The meeting chosen when the family booked; older snapshots fall back to the offering.
+    // The meeting chosen when the family booked. Snapshots from before booking kept it
+    // fall back to the offering's retired column, then to today's classroom defaults.
     const policy = enrollment.policySnapshot as {
       meetingProvider?: string | null;
       meetingMode?: string | null;
     } | null;
+    const [legacyOffering, classroomDefaults] = await Promise.all([
+      policy?.meetingProvider
+        ? null
+        : this.prisma.tutoringClassOffering.findFirst({
+            where: { orgId: enrollment.orgId, id: enrollment.offeringId },
+            select: { meetingProvider: true, meetingMode: true },
+          }),
+      this.prisma.orgClassroomDefaults.findUnique({ where: { orgId: enrollment.orgId } }),
+    ]);
     const meeting = policy?.meetingProvider
       ? policy
-      : await this.prisma.tutoringClassOffering.findFirst({
-          where: { orgId: enrollment.orgId, id: enrollment.offeringId },
-          select: { meetingProvider: true, meetingMode: true },
-        });
+      : legacyOffering?.meetingProvider
+        ? legacyOffering
+        : classroomDefaults;
     const liveSession = classroomLiveSessionConfig(meeting ?? {});
+    // How a new classroom looks (Settings → Classrooms).
+    const appearance = classroomAppearanceOf(classroomDefaults);
 
     const [{ tutor, learner, guardians }, subjects] = await Promise.all([
       readClassroomPeople(this.prisma, enrollment),
@@ -618,6 +635,7 @@ export class ClassroomProvisioningService {
       learner,
       guardians,
       liveSession,
+      appearance,
       firstLesson,
       skippedForClosure: quote.skippedForClosure ?? [],
       weekday: hold.weekday,

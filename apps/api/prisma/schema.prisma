@@ -379,6 +379,21 @@ model LiveSessionAdmission {
   @@map("live_session_admissions")
 }
 
+/// How a new classroom starts (Admin → Settings → Classrooms).
+model OrgClassroomDefaults {
+  orgId                String   @id @map("org_id") @db.Uuid
+  liveSessionsEnabled  Boolean  @default(true) @map("live_sessions_enabled")
+  liveSessionProviders String[] @default(["daily", "zoom"]) @map("live_session_providers")
+  meetingProvider      String?  @map("meeting_provider")
+  meetingMode          String   @default("video") @map("meeting_mode")
+  themeKey             String   @default("teal") @map("theme_key")
+  iconKey              String   @default("sparkles") @map("icon_key")
+  updatedBy            String?  @map("updated_by") @db.Uuid
+  updatedAt            DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@map("org_classroom_defaults")
+}
+
 model OrgBillingStaff {
   orgId     String @map("org_id") @db.Uuid
   accountId String @map("account_id") @db.Uuid

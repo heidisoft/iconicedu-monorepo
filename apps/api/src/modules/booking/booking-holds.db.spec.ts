@@ -234,11 +234,14 @@ describeDb('booking holds (database)', () => {
         bookingHorizonWeeks: 4,
         newClassNoticeDays: 0,
         defaultPaymentOption: 'pay_after',
-        meetingProvider: 'zoom',
         allowedFirstPurchases: ['first_lesson'],
         defaultFirstPurchase: 'first_lesson',
         createdByAccountId: staff,
       },
+    });
+    // Booked classrooms meet on the academy's default provider (Settings → Classrooms).
+    await prisma.orgClassroomDefaults.create({
+      data: { orgId: org, meetingProvider: 'zoom' },
     });
     await prisma.tutoringPricingSetting.createMany({
       data: [
@@ -1502,9 +1505,22 @@ describeDb('booking holds (database)', () => {
       const none = await slots.options(ids.guardianUsers[0]!, ids.org);
       expect(none.subjects).toEqual([]);
       expect(await missing(ids.subject)).toEqual(['tutor']);
+      // Without a default meeting provider no subject is bookable either.
+      await prisma.$executeRaw`update public.educator_availabilities
+        set class_types = array['one-one'] where org_id = ${ids.org}::uuid`;
+      await prisma.orgClassroomDefaults.update({
+        where: { orgId: ids.org },
+        data: { meetingProvider: null },
+      });
+      expect((await slots.options(ids.guardianUsers[0]!, ids.org)).subjects).toEqual([]);
+      expect(await missing(ids.subject)).toEqual(['meeting_provider']);
     } finally {
       await prisma.$executeRaw`update public.educator_availabilities
         set class_types = array['one-one'] where org_id = ${ids.org}::uuid`;
+      await prisma.orgClassroomDefaults.update({
+        where: { orgId: ids.org },
+        data: { meetingProvider: 'zoom' },
+      });
       await prisma.$executeRaw`delete from public.org_subject_catalog where id = ${untaught}::uuid`;
     }
   });

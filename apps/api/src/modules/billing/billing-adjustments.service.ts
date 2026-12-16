@@ -287,6 +287,7 @@ export class BillingAdjustmentsService {
       subjects,
       families,
       issuerDefaults,
+      classroomDefaults,
     ] = await Promise.all([
       this.prisma.orgBillingSetting.findMany({ where: { orgId } }),
       this.prisma.tutoringClassOffering.findMany({ where: { orgId } }),
@@ -332,6 +333,10 @@ export class BillingAdjustmentsService {
             from public.orgs
            where id = ${orgId}::uuid and deleted_at is null
         `,
+      this.prisma.orgClassroomDefaults.findUnique({
+        where: { orgId },
+        select: { meetingProvider: true },
+      }),
     ]);
     const settingRows = currentAndScheduled(
       settings.map((row) => ({
@@ -382,7 +387,6 @@ export class BillingAdjustmentsService {
         allowedFirstPurchases: row.allowedFirstPurchases,
         defaultFirstPurchase: row.defaultFirstPurchase,
         firstPurchaseLessonCount: row.firstPurchaseLessonCount,
-        meetingProvider: row.meetingProvider as 'daily' | 'zoom' | null,
         introductoryOffer: row.introductoryOffer as
           | 'none'
           | 'first_recurring_lesson_free'
@@ -415,12 +419,16 @@ export class BillingAdjustmentsService {
       offerings: offeringRows,
       pricingDefaults: pricingDefaultRows,
     };
+    const hasDefaultMeetingProvider = Boolean(classroomDefaults?.meetingProvider);
     return {
       today,
       ...setup,
       subjects: subjects.map(({ hasBookableTutor, ...subject }) => ({
         ...subject,
-        missing: subjectSetupGaps(setup, { id: subject.id, hasBookableTutor }),
+        missing: subjectSetupGaps(
+          { ...setup, hasDefaultMeetingProvider },
+          { id: subject.id, hasBookableTutor },
+        ),
       })),
       families,
       rateBounds: currentAndScheduled(

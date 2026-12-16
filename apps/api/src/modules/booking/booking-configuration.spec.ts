@@ -1,6 +1,6 @@
 import { readBookingConfiguration } from './booking-configuration';
 
-function readerWith(offering: Record<string, unknown>) {
+function readerWith(classroom: Record<string, unknown> | null) {
   return {
     orgBillingSetting: {
       findFirst: jest
@@ -8,9 +8,10 @@ function readerWith(offering: Record<string, unknown>) {
         .mockResolvedValue({ id: 'settings-a', billingTimezone: 'UTC' }),
     },
     tutoringClassOffering: {
-      findMany: jest
-        .fn()
-        .mockResolvedValue([{ id: 'offering-a', subjectId: null, ...offering }]),
+      findMany: jest.fn().mockResolvedValue([{ id: 'offering-a', subjectId: null }]),
+    },
+    orgClassroomDefaults: {
+      findUnique: jest.fn().mockResolvedValue(classroom),
     },
   } as never;
 }
@@ -18,15 +19,28 @@ function readerWith(offering: Record<string, unknown>) {
 const scope = { orgId: 'org-a', subjectId: 'subject-a', onDate: new Date('2027-01-05') };
 
 describe('readBookingConfiguration', () => {
-  it('is not bookable while the offering names no meeting provider', async () => {
+  it('is not bookable before Settings → Classrooms is saved', async () => {
+    await expect(readBookingConfiguration(readerWith(null), scope)).resolves.toBeNull();
+  });
+
+  it('is not bookable while the classroom defaults name no meeting provider', async () => {
     await expect(
-      readBookingConfiguration(readerWith({ meetingProvider: null }), scope),
+      readBookingConfiguration(
+        readerWith({ meetingProvider: null, meetingMode: 'video' }),
+        scope,
+      ),
     ).resolves.toBeNull();
   });
 
-  it('is bookable once the offering names one', async () => {
+  it('meets on the default provider once the academy names one', async () => {
     await expect(
-      readBookingConfiguration(readerWith({ meetingProvider: 'zoom' }), scope),
-    ).resolves.toMatchObject({ offering: { meetingProvider: 'zoom' } });
+      readBookingConfiguration(
+        readerWith({ meetingProvider: 'zoom', meetingMode: 'audio' }),
+        scope,
+      ),
+    ).resolves.toMatchObject({
+      offering: { id: 'offering-a' },
+      meeting: { meetingProvider: 'zoom', meetingMode: 'audio' },
+    });
   });
 });
