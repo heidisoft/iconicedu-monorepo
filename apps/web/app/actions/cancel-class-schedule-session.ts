@@ -13,6 +13,8 @@ export type CancelClassScheduleSessionActionInput = {
   occurrenceKey: string;
   reason?: string | null;
   suppressNotifications?: boolean;
+  /** Omitted for just this session. */
+  scope?: 'occurrence' | 'thisAndFollowing' | 'all';
 };
 
 export type CancelClassScheduleSessionActionResult = {
@@ -61,6 +63,7 @@ export async function cancelClassScheduleSessionAction(
       occurrenceKey: input.occurrenceKey ?? null,
       reason,
       suppressNotifications: input.suppressNotifications === true,
+      scope: input.scope ?? 'occurrence',
     },
   );
 

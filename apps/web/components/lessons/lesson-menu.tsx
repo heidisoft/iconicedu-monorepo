@@ -1,0 +1,255 @@
+'use client';
+
+import * as React from 'react';
+import Link from 'next/link';
+import {
+  CalendarClock,
+  CalendarCog,
+  CalendarDays,
+  MoreHorizontal,
+  XCircle,
+} from 'lucide-react';
+import {
+  LESSON_CHANGE_COPY,
+  type MyLessonVM,
+  type StaffSessionVM,
+} from '@iconicedu/shared-types';
+import {
+  Button,
+  CancelSessionDialog,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  EditSessionDialog,
+  toast,
+} from '@iconicedu/ui-web';
+import type { LessonsApi } from '@iconicedu/web/lib/lessons/lessons.api';
+import {
+  cancelStaffSession,
+  editStaffSession,
+} from '@iconicedu/web/lib/lessons/staff-session-changes';
+import { LessonChangeDialog, type LessonChangeMode } from './lesson-change-dialog';
+
+type Changed = (message: string) => void | Promise<void>;
+
+const ICON = 'size-4';
+
+/** The ⋯ button and its items: the changes first, then links. */
+function MenuShell({
+  label,
+  onOpen,
+  changes,
+  calendarHref,
+  editScheduleHref,
+}: {
+  label: string;
+  onOpen?: () => void;
+  changes: React.ReactNode;
+  calendarHref: string;
+  /** Undefined while it is being read; null when there is none to offer. */
+  editScheduleHref?: string | null;
+}) {
+  return (
+    <DropdownMenu onOpenChange={(open) => open && onOpen?.()}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          className="shrink-0"
+          aria-label={`More for ${label}`}
+        >
+          <MoreHorizontal aria-hidden className={ICON} />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        {changes}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem asChild>
+          <Link href={calendarHref}>
+            <CalendarDays className={ICON} />
+            Open in calendar
+          </Link>
+        </DropdownMenuItem>
+        {editScheduleHref ? (
+          <DropdownMenuItem asChild>
+            <Link href={editScheduleHref}>
+              <CalendarCog className={ICON} />
+              Edit full schedule
+            </Link>
+          </DropdownMenuItem>
+        ) : editScheduleHref === undefined ? (
+          <DropdownMenuItem disabled>
+            <CalendarCog className={ICON} />
+            Edit full schedule
+          </DropdownMenuItem>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** For the lesson's own family or tutor. */
+export function MyLessonMenu({
+  lesson,
+  ops,
+  calendarHref,
+  editScheduleHref,
+  onChanged,
+}: {
+  lesson: MyLessonVM;
+  ops: LessonsApi;
+  calendarHref: string;
+  /** Null unless they may also manage schedules as staff. */
+  editScheduleHref: string | null;
+  onChanged: Changed;
+}) {
+  const [mode, setMode] = React.useState<LessonChangeMode | null>(null);
+  const tutorMoved = lesson.role === 'family' && !!lesson.freeAfterTutorMove;
+  return (
+    <>
+      <MenuShell
+        label={lesson.classroomTitle ?? 'this lesson'}
+        calendarHref={calendarHref}
+        editScheduleHref={editScheduleHref}
+        changes={
+          <>
+            <DropdownMenuItem
+              disabled={!lesson.canReschedule}
+              onSelect={() => setMode('reschedule')}
+            >
+              <CalendarClock className={ICON} />
+              <span className="flex flex-col">
+                {tutorMoved ? 'Pick another time' : 'Reschedule'}
+                {lesson.canReschedule ? null : (
+                  <span className="text-xs">{LESSON_CHANGE_COPY.movedOnce}</span>
+                )}
+              </span>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              variant="destructive"
+              disabled={!lesson.canCancel}
+              onSelect={() => setMode('cancel')}
+            >
+              <XCircle className={ICON} />
+              {tutorMoved ? 'Cancel free' : 'Cancel lesson'}
+            </DropdownMenuItem>
+          </>
+        }
+      />
+      <LessonChangeDialog
+        lesson={lesson}
+        mode={mode}
+        ops={ops}
+        onOpenChange={(open) => !open && setMode(null)}
+        onChanged={onChanged}
+      />
+    </>
+  );
+}
+
+/** For staff who manage schedules, on any session. */
+export function StaffSessionMenu({
+  orgSlug,
+  scheduleId,
+  occurrenceKey,
+  api,
+  calendarHref,
+  onChanged,
+}: {
+  orgSlug: string;
+  scheduleId: string;
+  occurrenceKey: string;
+  api: LessonsApi;
+  calendarHref: string;
+  onChanged: Changed;
+}) {
+  const [mode, setMode] = React.useState<'edit' | 'cancel' | null>(null);
+  const [session, setSession] = React.useState<StaffSessionVM | null>(null);
+  const reading = React.useRef<Promise<StaffSessionVM> | null>(null);
+  const target = { orgSlug, scheduleId, occurrenceKey };
+
+  // Read when the menu opens, so its windows are ready, and again after a change.
+  const read = () => {
+    const request = api.staffSession(scheduleId, occurrenceKey);
+    reading.current = request;
+    setSession(null);
+    request.then(setSession, () => setSession(null));
+    return request;
+  };
+  const explain = (error: unknown, fallback: string) =>
+    toast.error(error instanceof Error && error.message ? error.message : fallback);
+
+  const editable = session && {
+    ...session,
+    id: `${scheduleId}-${occurrenceKey}`,
+    originalStartAt: session.occurrenceKey,
+  };
+
+  return (
+    <>
+      <MenuShell
+        label={session?.title ?? 'this session'}
+        onOpen={() => void read().catch(() => undefined)}
+        calendarHref={calendarHref}
+        editScheduleHref={
+          session
+            ? session.classroomId && `/${orgSlug}/admin/classrooms/${session.classroomId}`
+            : undefined
+        }
+        changes={
+          <>
+            <DropdownMenuItem
+              onSelect={() => {
+                setMode('edit');
+                (reading.current ?? read()).catch((error: unknown) => {
+                  setMode(null);
+                  explain(error, 'Could not load this session. Try again.');
+                });
+              }}
+            >
+              <CalendarClock className={ICON} />
+              Reschedule
+            </DropdownMenuItem>
+            <DropdownMenuItem variant="destructive" onSelect={() => setMode('cancel')}>
+              <XCircle className={ICON} />
+              Cancel session
+            </DropdownMenuItem>
+          </>
+        }
+      />
+      <EditSessionDialog
+        session={editable}
+        open={mode === 'edit'}
+        onOpenChange={(open) => !open && setMode(null)}
+        loadBooking={async () => (await (reading.current ?? read())).booking}
+        onSave={async (input) => {
+          try {
+            const saved = await editStaffSession(target, input);
+            if (saved.confirm) return saved.confirm;
+            await onChanged(saved.message);
+          } catch (error) {
+            explain(error, 'Unable to update this session.');
+            throw error;
+          }
+        }}
+      />
+      <CancelSessionDialog
+        open={mode === 'cancel'}
+        session={editable}
+        onOpenChange={(open) => !open && setMode(null)}
+        loadBooking={async () => (await read()).booking}
+        onConfirm={async (input) => {
+          try {
+            const { message } = await cancelStaffSession(target, input, api.staffCancel);
+            await onChanged(message);
+          } catch (error) {
+            explain(error, 'Unable to cancel this session.');
+            throw error;
+          }
+        }}
+      />
+    </>
+  );
+}

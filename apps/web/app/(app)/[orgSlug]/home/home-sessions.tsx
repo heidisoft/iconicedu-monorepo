@@ -108,10 +108,9 @@ function SessionRow({
         {entry.people ? (
           <p className="mt-0.5 text-xs text-muted-foreground">{entry.people}</p>
         ) : null}
-        {/* Reschedule and Cancel, for a parent or tutor who may change this lesson. */}
         {cancelled ? null : (
           <div className="mt-2 empty:hidden">
-            <LessonActionsSlot lessonRef={session.lessonRef ?? null} layout="card" />
+            <LessonActionsSlot lessonRef={session.lessonRef ?? null} layout="notice" />
           </div>
         )}
       </div>
@@ -142,6 +141,14 @@ function SessionRow({
           Join
         </Button>
       ) : null}
+      {/* Reschedule, cancel and links, for anyone who may change this session. */}
+      {cancelled || session.isLive ? null : (
+        <LessonActionsSlot
+          lessonRef={session.lessonRef ?? null}
+          layout="menu"
+          startAt={entry.startAt}
+        />
+      )}
     </li>
   );
 }

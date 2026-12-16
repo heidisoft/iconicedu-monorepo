@@ -22,6 +22,38 @@ export interface CancelLessonPayload {
   cancelledBy: LessonCancelledBy;
   reason: string;
   operationKey: string;
+  /** Whether staff were told the family is charged; refused when it no longer holds. */
+  expectedBillable?: boolean;
+}
+
+/**
+ * One calendar session as staff change it, from a session tile or the calendar
+ * (`GET /booking/:orgId/admin/sessions/:scheduleId`).
+ */
+export interface StaffSessionVM {
+  scheduleId: string;
+  /** The session's original start: it identifies the session even after a move. */
+  occurrenceKey: string;
+  title: string;
+  startAt: string;
+  endAt: string;
+  /** When the session would end at its original time; differs from `endAt` once moved. */
+  originalEndAt: string;
+  timezone: string;
+  classroomId: string | null;
+  recurring: boolean;
+  /** Weekly on one day: "this and following" and "all" edits are possible. */
+  simpleWeekly: boolean;
+  /** Set for a booked lesson: cancelling it must say who cancelled. */
+  booking: StaffSessionBookingVM | null;
+}
+
+export interface StaffSessionBookingVM {
+  enrollmentId: string;
+  /** Cancelling a booked lesson also needs `billing.operate`. */
+  canCancel: boolean;
+  /** What happens if the family cancelled; null when the viewer can't cancel it. */
+  familyCancellation: { billable: boolean; coveredByAllowance: boolean } | null;
 }
 
 export interface CorrectAttendancePayload {
@@ -245,6 +277,19 @@ export const LESSON_CHANGE_COPY = {
     'Choose a time your tutor is free. You can do this once, and the usual cancellation terms apply to the new time.',
   familyMoveTerms:
     'Choose a time your tutor is free. Everyone in the classroom is told about the new time.',
+  /** Staff cancelling a booked lesson: what each answer to "Who cancelled?" means. */
+  staffTutorCancelled:
+    'The family isn’t charged, and any credit set aside for this lesson goes back to them.',
+  staffFamilyCancelled: (family: { billable: boolean; coveredByAllowance: boolean }) =>
+    family.billable
+      ? 'It’s a late cancellation, so the family is still charged for this lesson.'
+      : family.coveredByAllowance
+        ? 'It’s a late cancellation, but it uses one of the family’s free ones this month. They aren’t charged.'
+        : 'The family isn’t charged, and any credit set aside for this lesson goes back to them.',
+  staffCannotCancel:
+    'This is a booked lesson, so cancelling it affects the family’s billing. Ask someone who can manage billing to cancel it.',
+  staffBookedSeries:
+    'This is a booked class, so only single lessons change here. To change its weekly time, pause it or end it, go to Billing → Classroom tools, which also moves the family’s lesson credit.',
   noTimes:
     'There are no free times to move this lesson to. You can keep it or cancel it.',
   movedOnce: 'This lesson has already been moved once.',

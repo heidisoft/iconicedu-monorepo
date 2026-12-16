@@ -11,9 +11,11 @@ import {
   IntroductoryGuaranteeController,
   LessonChangesController,
   MyLessonsController,
+  StaffSessionsController,
   TutorLessonChangesController,
 } from './lesson-changes.controller';
 import { LessonChangesService } from './lesson-changes.service';
+import { StaffSessionsService } from './staff-sessions.service';
 import { BookingCheckoutService } from './booking-checkout.service';
 import { BookingAdminService } from './booking-admin.service';
 import { BookingConflictModule } from './booking-conflict.module';
@@ -46,6 +48,7 @@ import { TutorBookingService } from './tutor-booking.service';
     FamilyLessonChangesController,
     IntroductoryGuaranteeController,
     MyLessonsController,
+    StaffSessionsController,
     TutorLessonChangesController,
   ],
   providers: [
@@ -61,6 +64,7 @@ import { TutorBookingService } from './tutor-booking.service';
     LessonChangesService,
     EnrollmentChangesService,
     PastDueEnforcementService,
+    StaffSessionsService,
   ],
 })
 export class BookingModule {}

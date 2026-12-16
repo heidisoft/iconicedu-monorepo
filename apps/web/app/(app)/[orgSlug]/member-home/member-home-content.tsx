@@ -21,6 +21,7 @@ export function MemberHomeContent({
   profile,
   metrics,
   isOrgAdmin,
+  canManageSessions = false,
   now = new Date(),
 }: {
   orgId: string;
@@ -29,6 +30,8 @@ export function MemberHomeContent({
   metrics: DashboardHomeInfographicMetrics;
   /** Also holds an admin role, so the completion totals cover the academy. */
   isOrgAdmin: boolean;
+  /** Their admin role may also manage schedules. */
+  canManageSessions?: boolean;
   now?: Date;
 }) {
   const viewer = memberViewer(profile?.kind);
@@ -49,6 +52,7 @@ export function MemberHomeContent({
       orgSlug={orgSlug}
       profileId={profile?.ids.id}
       viewer={viewer}
+      canManageSessions={canManageSessions}
       timezone={timezone}
       heading={homeHeading(
         now,

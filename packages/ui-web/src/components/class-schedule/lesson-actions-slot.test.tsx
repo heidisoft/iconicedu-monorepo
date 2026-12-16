@@ -40,7 +40,7 @@ describe('lesson refs', () => {
 
 describe('LessonActionsSlot', () => {
   it('renders nothing without a provider', () => {
-    const { container } = render(<LessonActionsSlot lessonRef="a|1" layout="card" />);
+    const { container } = render(<LessonActionsSlot lessonRef="a|1" layout="menu" />);
     expect(container).toBeEmptyDOMElement();
   });
 

@@ -164,7 +164,7 @@ export class SchedulesController {
   @UseGuards(AuthGuard)
   cancelSession(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
     const dto = parseCancelSessionDto(body);
-    return this.schedulesService.cancelScheduleSession(
+    return this.schedulesService.cancelUnbookedSession(
       extractBearerToken(req.headers.authorization),
       dto,
     );
@@ -174,7 +174,7 @@ export class SchedulesController {
   @UseGuards(AuthGuard)
   rescheduleSession(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
     const dto = parseRescheduleSessionDto(body);
-    return this.schedulesService.rescheduleScheduleSession(
+    return this.schedulesService.rescheduleFromCalendar(
       extractBearerToken(req.headers.authorization),
       dto,
     );
@@ -184,7 +184,7 @@ export class SchedulesController {
   @UseGuards(AuthGuard)
   splitSession(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
     const dto = parseSplitRecurringSessionDto(body);
-    return this.schedulesService.splitRecurringSeries(
+    return this.schedulesService.splitFromCalendar(
       extractBearerToken(req.headers.authorization),
       dto,
     );

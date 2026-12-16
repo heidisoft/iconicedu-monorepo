@@ -1,5 +1,7 @@
 import type {
+  CancelLessonPayload,
   LessonChangeResultVM,
+  StaffSessionVM,
   TutorCancelLessonPayload,
   TutorRescheduleCheckVM,
   TutorRescheduleLessonPayload,
@@ -11,7 +13,8 @@ type ApiClient = Parameters<typeof familyBillingApi>[0];
 /**
  * Lesson changes wherever a lesson is shown (calendar, classroom, Billing): the
  * family's calls from Billing, plus the classroom tutor's own
- * (`booking/:orgId/tutor/enrollments/:enrollmentId/lessons`).
+ * (`booking/:orgId/tutor/enrollments/:enrollmentId/lessons`) and what staff need to
+ * change any session (`booking/:orgId/admin`).
  */
 export function lessonsApi(api: ApiClient, orgId: string) {
   const tutorLessons = (enrollmentId: string) =>
@@ -34,6 +37,15 @@ export function lessonsApi(api: ApiClient, orgId: string) {
       api.post<LessonChangeResultVM>(`${tutorLessons(enrollmentId)}/cancel`, input),
     tutorReschedule: (enrollmentId: string, input: TutorRescheduleLessonPayload) =>
       api.post<LessonChangeResultVM>(`${tutorLessons(enrollmentId)}/reschedule`, input),
+    staffSession: (scheduleId: string, occurrenceKey: string) =>
+      api.get<StaffSessionVM>(
+        `/booking/${encodeURIComponent(orgId)}/admin/sessions/${encodeURIComponent(scheduleId)}?occurrenceKey=${encodeURIComponent(occurrenceKey)}`,
+      ),
+    staffCancel: (enrollmentId: string, input: CancelLessonPayload) =>
+      api.post<LessonChangeResultVM>(
+        `/booking/${encodeURIComponent(orgId)}/admin/enrollments/${encodeURIComponent(enrollmentId)}/lessons/cancel`,
+        input,
+      ),
   };
 }
 

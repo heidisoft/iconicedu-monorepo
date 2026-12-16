@@ -132,13 +132,13 @@ describe('MemberHome', () => {
         item('D', 150, { lessonRef: 'ref-mine', status: 'cancelled' }),
       ],
     });
-    // The next session has the larger block; later ones a row of small buttons.
+    // The next session has the larger block; later ones their ⋯ menu.
     expect(
       nextCard('Math A').getByRole('button', { name: 'Reschedule (dialog)' }),
     ).toBeTruthy();
     const rest = within(screen.getByRole('region', { name: 'After that' }));
     // Only B: C is someone else's lesson and D is already cancelled.
-    expect(rest.getAllByRole('button', { name: 'Reschedule (card)' })).toHaveLength(1);
+    expect(rest.getAllByRole('button', { name: 'Reschedule (menu)' })).toHaveLength(1);
   });
 
   it('gives students no lesson changes', () => {

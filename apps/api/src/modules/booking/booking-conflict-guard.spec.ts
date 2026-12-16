@@ -154,4 +154,37 @@ describe('BookingConflictGuard', () => {
     ).resolves.toBe('written');
     expect(write).toHaveBeenCalledTimes(1);
   });
+
+  it('refuses a booked lesson, and lets any other session through', async () => {
+    const prisma = { $queryRaw: jest.fn() };
+    const guard = new BookingConflictGuard(prisma as unknown as PrismaService);
+    prisma.$queryRaw.mockResolvedValueOnce([{ id: 'enrollment-a' }]);
+    const error = await guard
+      .refuseBookedSession('org-a', 'schedule-a')
+      .catch((caught) => caught);
+    expect(error).toBeInstanceOf(ConflictException);
+    expect(error.getResponse()).toMatchObject({ code: 'booked_session' });
+    prisma.$queryRaw.mockResolvedValueOnce([]);
+    await expect(
+      guard.refuseBookedSession('org-a', 'schedule-a'),
+    ).resolves.toBeUndefined();
+  });
+
+  it('refuses a series change on a booked class and says where to make it', async () => {
+    const prisma = {
+      $queryRaw: jest.fn().mockResolvedValueOnce([{ id: 'enrollment-a' }]),
+    };
+    const guard = new BookingConflictGuard(prisma as unknown as PrismaService);
+    const error = await guard
+      .refuseBookedSeries('org-a', 'schedule-a')
+      .catch((caught) => caught);
+    expect(error.getResponse()).toMatchObject({
+      code: 'booked_series',
+      message: expect.stringContaining('Classroom tools'),
+    });
+    prisma.$queryRaw.mockResolvedValueOnce([]);
+    await expect(
+      guard.refuseBookedSeries('org-a', 'schedule-a'),
+    ).resolves.toBeUndefined();
+  });
 });

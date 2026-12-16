@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@iconicedu/ui-web';
 import { cn } from '@iconicedu/ui-web/lib/utils';
+import { MyLessonActionsProvider } from '@iconicedu/web/components/lessons/my-lesson-actions-provider';
 
 import { InviteUserDialog } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/invite-dialog';
 import type {
@@ -57,7 +58,13 @@ export type StaffHomeProps = {
   attentionIncomplete: boolean;
   setup: StaffHomeSetupStep[];
   shortcuts: StaffHomeShortcut[];
-  permissions: { invite: boolean; createClassroom: boolean; viewAttendance: boolean };
+  permissions: {
+    invite: boolean;
+    createClassroom: boolean;
+    viewAttendance: boolean;
+    manageSessions: boolean;
+  };
+  timezone: string | null;
 };
 
 const ATTENTION_ICONS: Record<StaffHomeAttentionRow['kind'], LucideIcon> = {
@@ -93,6 +100,7 @@ export function StaffHome({
   setup,
   shortcuts,
   permissions,
+  timezone,
 }: StaffHomeProps) {
   const calendarHref = `/${orgSlug}/class-schedule`;
   const admin = `/${orgSlug}/admin`;
@@ -191,12 +199,19 @@ export function StaffHome({
               Open calendar
             </Link>
           </div>
-          <HomeSessions
+          <MyLessonActionsProvider
             orgId={orgId}
-            profileId={profileId}
-            days={days}
-            emptyDescription="Sessions appear here once a classroom has a schedule."
-          />
+            orgSlug={orgSlug}
+            canManageSessions={permissions.manageSessions}
+            timeZone={timezone}
+          >
+            <HomeSessions
+              orgId={orgId}
+              profileId={profileId}
+              days={days}
+              emptyDescription="Sessions appear here once a classroom has a schedule."
+            />
+          </MyLessonActionsProvider>
           {hiddenSessionCount > 0 ? (
             <p className="mt-4 text-sm text-muted-foreground">
               {plural(hiddenSessionCount, 'more session')} by the end of next week.
