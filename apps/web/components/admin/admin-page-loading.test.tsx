@@ -75,6 +75,27 @@ describe('AdminPageLoading', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Loading…');
     expect(screen.queryByRole('navigation')).toBeNull();
   });
+
+  it.each([
+    'list',
+    'editor',
+    'profile-editor',
+    'form',
+    'overview',
+    'table',
+    'filters',
+    'tabs',
+    'stats',
+    'tiles',
+    'settings',
+    'detail',
+  ] as const)('draws a %s page inside the one announced region', (variant) => {
+    renderInAdmin(<AdminPageLoading label="Loading…" variant={variant} />);
+
+    expect(
+      screen.getByRole('status').querySelectorAll('[data-slot="skeleton"]').length,
+    ).toBeGreaterThan(2);
+  });
 });
 
 describe('PageLoading', () => {

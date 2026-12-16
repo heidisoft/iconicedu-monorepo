@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 import { createAssessmentApiClient } from '@iconicedu/web/lib/assessments/api';
 import type { AssessmentSessionVM, AssessmentNextItemVM } from '@iconicedu/shared-types';
+import { QuestionSkeleton } from '@iconicedu/web/components/assessments/assessment-skeletons';
 import { QuestionPlayer } from '@iconicedu/web/components/assessments/question-player';
 
 export default function TakeAssessmentPage() {
@@ -22,13 +23,7 @@ export default function TakeAssessmentPage() {
       .finally(() => setLoading(false));
   }, [deliveryId]);
 
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <p className="text-muted-foreground">Loading assessment…</p>
-      </div>
-    );
-  }
+  if (loading) return <QuestionSkeleton />;
 
   if (error || !session) {
     return (

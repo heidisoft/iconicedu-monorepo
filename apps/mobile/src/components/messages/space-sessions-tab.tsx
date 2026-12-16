@@ -1,13 +1,7 @@
 import React, { useCallback, useMemo, useState, useEffect, useRef } from 'react';
-import {
-  View,
-  Text,
-  TouchableOpacity,
-  StyleSheet,
-  ScrollView,
-  ActivityIndicator,
-} from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
 import { CalendarDays, ChevronDown, CheckCircle2 } from 'lucide-react-native';
+import { SessionHistorySkeleton } from '@/components/skeletons';
 import { useTheme } from '@/providers/theme-provider';
 import type { AppColors } from '@/lib/theme';
 import type {
@@ -546,9 +540,8 @@ export function SpaceSessionsTab({
 
   if (isLoading) {
     return (
-      <View style={[s.emptyState, underHeader && { paddingTop: contentInsetTop }]}>
-        <ActivityIndicator size="large" color={colors.teal} />
-        <Text style={s.emptySubtitle}>Loading sessions…</Text>
+      <View style={{ flex: 1, paddingTop: underHeader ? contentInsetTop : 0 }}>
+        <SessionHistorySkeleton tabs />
       </View>
     );
   }

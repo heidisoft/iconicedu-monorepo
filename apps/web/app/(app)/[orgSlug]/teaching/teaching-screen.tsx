@@ -47,6 +47,11 @@ import {
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 import { CancellationTermsPanel } from './cancellation-terms-panel';
 import {
+  AvailabilitySkeleton,
+  AwayTimesSkeleton,
+  RatesSkeleton,
+} from './teaching-skeletons';
+import {
   ActionStatus,
   useStaffAction,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/use-staff-action';
@@ -187,7 +192,9 @@ export function AvailabilityPanel({ api }: { api: TutorBookingApi }) {
             )}
           </div>
         </>
-      ) : null}
+      ) : error ? null : (
+        <AvailabilitySkeleton />
+      )}
     </section>
   );
 }
@@ -460,7 +467,9 @@ export function AwayTimesPanel({ api }: { api: TutorBookingApi }) {
         </ul>
       ) : periods ? (
         <p className="text-sm text-muted-foreground">No upcoming away times.</p>
-      ) : null}
+      ) : error ? null : (
+        <AwayTimesSkeleton />
+      )}
     </section>
   );
 }
@@ -633,40 +642,44 @@ export function RatesPanel({ api }: { api: TutorBookingApi }) {
       </div>
       <ActionStatus error={error || formError} notice={notice} />
       <CurrencyEstimateNote currency={pricing?.currency} />
-      <RateSection
-        icon={BookOpen}
-        title="Subjects"
-        count={pricing?.subjects.length}
-        empty={
-          pricing && !pricing.subjects.length
-            ? {
-                title: 'No subjects yet',
-                description: 'You have no subjects set up for booking yet.',
+      {pricing || error ? (
+        <RateSection
+          icon={BookOpen}
+          title="Subjects"
+          count={pricing?.subjects.length}
+          empty={
+            pricing && !pricing.subjects.length
+              ? {
+                  title: 'No subjects yet',
+                  description: 'You have no subjects set up for booking yet.',
+                }
+              : null
+          }
+        >
+          {pricing?.subjects.map((subject) => (
+            <RateRow
+              key={subject.subjectId}
+              id={subject.subjectId}
+              title={subject.subject}
+              rates={subject}
+              fallback={subject.defaultRate}
+              fallbackLabel="Academy default"
+              currentLabel="Your rate"
+              {...rowProps(`subject:${subject.subjectId}`, subject.rateBounds)}
+              onSubmit={(event) =>
+                void submit(
+                  event,
+                  (input) => api.submitRate({ ...input, subjectId: subject.subjectId }),
+                  'Tutor rate update',
+                  subject.rateBounds,
+                )
               }
-            : null
-        }
-      >
-        {pricing?.subjects.map((subject) => (
-          <RateRow
-            key={subject.subjectId}
-            id={subject.subjectId}
-            title={subject.subject}
-            rates={subject}
-            fallback={subject.defaultRate}
-            fallbackLabel="Academy default"
-            currentLabel="Your rate"
-            {...rowProps(`subject:${subject.subjectId}`, subject.rateBounds)}
-            onSubmit={(event) =>
-              void submit(
-                event,
-                (input) => api.submitRate({ ...input, subjectId: subject.subjectId }),
-                'Tutor rate update',
-                subject.rateBounds,
-              )
-            }
-          />
-        ))}
-      </RateSection>
+            />
+          ))}
+        </RateSection>
+      ) : (
+        <RatesSkeleton />
+      )}
 
       {classrooms ? (
         <RateSection

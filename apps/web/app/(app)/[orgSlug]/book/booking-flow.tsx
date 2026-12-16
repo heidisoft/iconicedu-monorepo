@@ -62,6 +62,7 @@ import {
   weeklyLabel,
 } from '@iconicedu/web/lib/booking/booking.api';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
+import { BookingSkeleton } from './booking-skeleton';
 import { LearnerGradePicker } from './learner-grade-picker';
 
 type BookingApi = ReturnType<typeof bookingApi>;
@@ -624,17 +625,7 @@ export function BookingFlow({
       </Card>
     );
 
-  if (!options)
-    return (
-      <Card>
-        <CardContent className="flex flex-col gap-2 py-6 text-sm text-muted-foreground">
-          <p role="status" className="flex items-center gap-2">
-            <Loader2 className="size-4 animate-spin" />
-            Loading...
-          </p>
-        </CardContent>
-      </Card>
-    );
+  if (!options) return <BookingSkeleton />;
 
   if (!options.learners.length)
     return (

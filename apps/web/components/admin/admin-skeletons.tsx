@@ -174,6 +174,109 @@ export function AdminTableRowsSkeleton({
   );
 }
 
+/** Where a column drops out on narrower screens, as the real tables scroll. */
+function tableColumnClass(index: number) {
+  if (index < 2) return undefined;
+  return index === 2 ? 'hidden sm:block' : 'hidden lg:block';
+}
+
+/** A data table: optional toolbar, column names, then plain text rows. */
+export function AdminTableSkeleton({
+  rows = 6,
+  columns = 4,
+  toolbar = true,
+}: {
+  rows?: number;
+  columns?: number;
+  toolbar?: boolean;
+}) {
+  const cells = Array.from({ length: columns });
+  return (
+    <div className="overflow-hidden rounded-xl border bg-card">
+      {toolbar && (
+        <div className="flex items-center justify-between gap-3 border-b bg-muted/30 px-6 py-4">
+          <Skeleton className="h-9 w-64 max-w-full rounded-lg" />
+          <Skeleton className="hidden h-9 w-24 rounded-lg sm:block" />
+        </div>
+      )}
+      {Array.from({ length: rows + 1 }).map((_, row) => (
+        <div
+          key={row}
+          className={cn(
+            'flex items-center gap-6 border-b px-6 last:border-b-0',
+            row === 0 ? 'py-3' : 'py-4',
+          )}
+        >
+          {cells.map((_, column) => (
+            <div key={column} className={cn('min-w-0 flex-1', tableColumnClass(column))}>
+              <Skeleton
+                className={cn(
+                  'max-w-full rounded-md',
+                  row === 0 ? 'h-3 w-16' : 'h-4',
+                  row > 0 && (column === 0 ? 'w-36' : 'w-20'),
+                )}
+              />
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Amounts in tiles, three across, for the billing overview. */
+export function AdminStatsSkeleton({ tiles = 6 }: { tiles?: number }) {
+  return (
+    <div className="grid gap-3 sm:grid-cols-3">
+      {Array.from({ length: tiles }).map((_, index) => (
+        <div
+          key={index}
+          className="flex flex-col gap-2 rounded-2xl border border-border/60 bg-card/70 p-4 sm:p-5"
+        >
+          <Skeleton className="h-4 w-28 max-w-full rounded-md" />
+          <Skeleton className="h-7 w-24 max-w-full rounded-lg" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Linked summary cards, such as one per background job. */
+export function AdminTilesSkeleton({ tiles = 6 }: { tiles?: number }) {
+  return (
+    <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      {Array.from({ length: tiles }).map((_, index) => (
+        <div key={index} className="flex flex-col gap-3 rounded-xl border bg-card p-5">
+          <Skeleton className="h-4 w-32 max-w-full rounded-md" />
+          <Skeleton className="h-3 w-full rounded-md" />
+          <Skeleton className="h-2 w-full rounded-full" />
+          <div className="flex justify-between gap-4">
+            <Skeleton className="h-3 w-16 rounded-md" />
+            <Skeleton className="h-3 w-28 rounded-md" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** A settings card: each row names a rule and has its control on the right. */
+export function AdminSettingRowsSkeleton({ rows = 3 }: { rows?: number }) {
+  return (
+    <div className={cn(USER_SETTINGS_CARD_CLASS, 'divide-y p-0')}>
+      {Array.from({ length: rows }).map((_, index) => (
+        <div key={index} className="flex items-center justify-between gap-6 p-4 sm:p-5">
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <Skeleton className="h-4 w-40 max-w-full rounded-md" />
+            <Skeleton className="h-3 w-80 max-w-full rounded-md" />
+          </div>
+          <Skeleton className="h-6 w-11 shrink-0 rounded-full" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** A card of label-and-input pairs. */
 export function AdminFieldsCardSkeleton({ fields = 4 }: { fields?: number }) {
   return (

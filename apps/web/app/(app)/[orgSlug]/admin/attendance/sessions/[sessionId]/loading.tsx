@@ -5,7 +5,8 @@ export default function Loading() {
     <AdminPageLoading
       title="Session attendance detail"
       area="classrooms"
-      variant="form"
+      variant="detail"
+      columns={5}
     />
   );
 }

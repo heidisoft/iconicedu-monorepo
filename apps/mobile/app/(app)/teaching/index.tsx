@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   ScrollView,
   Switch,
   Text,
@@ -29,6 +28,12 @@ import {
   type TutorRateVersionVM,
   type TutorSubjectRateVM,
 } from '@iconicedu/shared-types';
+import {
+  AvailabilitySkeleton,
+  AwayTimesSkeleton,
+  CancellationTermsSkeleton,
+  RatesSkeleton,
+} from '@/components/skeletons';
 import { ApiError } from '@/lib/api/http-client';
 import {
   createTutorAway,
@@ -154,7 +159,7 @@ export function AvailabilitySection({ orgId, s }: { orgId: string; s: Styles }) 
         {message(calendar.error, 'Could not load your calendar.')}
       </Text>
     ) : (
-      <ActivityIndicator />
+      <AvailabilitySkeleton />
     );
   }
   const data = calendar.data!;
@@ -460,7 +465,7 @@ export function AwaySection({ orgId, s }: { orgId: string; s: Styles }) {
           </View>
         ))
       ) : periods.isLoading ? (
-        <ActivityIndicator />
+        <AwayTimesSkeleton />
       ) : (
         <Text style={s.muted}>No upcoming away times.</Text>
       )}
@@ -672,7 +677,7 @@ export function RatesSection({ orgId, s }: { orgId: string; s: Styles }) {
       <Text style={s.error}>{message(rates.error, 'Could not load your rates.')}</Text>
     );
   }
-  if (!rates.data) return <ActivityIndicator />;
+  if (!rates.data) return <RatesSkeleton />;
   const { currency, subjects, classrooms = [] } = rates.data;
   return (
     <View style={{ gap: 12 }}>
@@ -769,7 +774,7 @@ export function CancellationTermsSection({ orgId, s }: { orgId: string; s: Style
       </Text>
     );
   }
-  if (!terms.data) return <ActivityIndicator />;
+  if (!terms.data) return <CancellationTermsSkeleton />;
   return <CancellationTermsForm orgId={orgId} initial={terms.data} s={s} />;
 }
 

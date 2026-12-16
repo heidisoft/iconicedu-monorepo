@@ -133,15 +133,24 @@ Every page under `apps/web/app/(app)/[orgSlug]/admin` uses the components in
   tab with an error and mark it.
 - Every admin route that loads data has a `loading.tsx` that renders
   `AdminPageLoading` (`components/admin/admin-page-loading.tsx`) with its title,
-  area and a skeleton variant (`list`, `editor`, `profile-editor`, `form`,
+  area and the skeleton variant closest to the page (`list`, `table`, `filters`,
+  `tabs`, `stats`, `tiles`, `settings`, `detail`, `editor`, `profile-editor`, `form`,
   `overview`). It keeps the area's real side menu, which reads `?view=`/`?from=`
   so the right item stays highlighted. Lists loaded in the browser show
   `AdminLoadingBar` while fetching, `AdminRowsSkeleton` (or
   `AdminTableRowsSkeleton` inside a table) on the first load, and dim existing
   rows on a refresh (`ADMIN_LIST_REFRESHING_CLASS`), never a spinner over
-  the card. Other app pages fall back to `PageLoading`
-  (`components/page-loading.tsx`), which keeps the sidebar and shows a neutral or
-  chat-shaped skeleton.
+  the card.
+- A member page that loads data has its own skeleton, kept beside it (for example
+  `billing/billing-skeleton.tsx`) and wrapped in `LoadingRegion` so the wait is
+  announced once. Use the same skeleton in `loading.tsx`, the `Suspense` fallback and
+  the component's own first load, with the page's responsive classes, so nothing
+  jumps between them. Hide it when the load fails. A new page without one falls back
+  to `PageLoading` (`components/page-loading.tsx`), which keeps the sidebar and shows
+  a neutral or chat-shaped skeleton.
+- Mobile screens do the same with `apps/mobile/src/components/skeletons`: build from
+  `PulseBox` inside `SkeletonRegion`, reuse the screen's card styles, and keep widths
+  flexible so tablets fit. Keep spinners for buttons and for loading more rows.
 - The logo is the workspace menu (`WorkspaceMenu` in ui-web): the person's workspaces,
   **Create workspace** for owners, then the Administration areas, which are not in the
   sidebar itself. There is one row per area, built by

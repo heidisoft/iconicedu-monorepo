@@ -1,12 +1,5 @@
 import React, { useMemo } from 'react';
-import {
-  ActivityIndicator,
-  RefreshControl,
-  ScrollView,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { RefreshControl, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
@@ -15,6 +8,7 @@ import type {
   TutorEarningLessonVM,
   TutorEarningsPeriodVM,
 } from '@iconicedu/shared-types';
+import { EarningsSkeleton } from '@/components/skeletons';
 import { fetchMyTutorEarnings } from '@/lib/api/tutor-earnings';
 import { formatMinor } from '@/lib/billing/billing-format';
 import { makeBillingStyles } from '@/lib/billing/billing-screen-styles';
@@ -203,9 +197,7 @@ export default function TutorEarningsScreen() {
           />
         }
       >
-        {earnings.isPending && (
-          <ActivityIndicator accessibilityLabel="Loading earnings" />
-        )}
+        {earnings.isPending && <EarningsSkeleton />}
         {earnings.isError && (
           <Text style={s.error} accessibilityRole="alert">
             Could not load your earnings.
