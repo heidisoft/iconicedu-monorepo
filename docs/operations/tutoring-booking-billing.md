@@ -311,6 +311,8 @@ Billing staff can do everything a guardian does in **Book a class**, from **Admi
 | Confirm pay after lessons     | `POST /holds/:holdId/confirm-pay-after`                 | Needs the paying guardian and a note of how and when they agreed to the terms read to them.                                |
 | Release                       | `POST /holds/:holdId/release`                           |                                                                                                                            |
 
+Times appear as soon as the family, learner and subject are chosen, and update with every change; there is no search button. A family's only learner is chosen for them. The 7 days shown start today, and staff step through weeks or pick a date. Times are shown in the guardian's saved timezone (`timezone` on each family in `GET /billing/:orgId/lookups`), or the staff member's own when the family has none. **Show more tutors** continues a search with `afterTutorProfileId`. While a time is held, **Finish booking…** reopens it. If names can't be loaded, the form takes pasted ids with a **Find times** button.
+
 Staff never take card details over the phone (DEP-010). Every staff action writes a billing audit event.
 
 ## Pay Before Join (TASK-032)

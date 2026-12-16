@@ -12,6 +12,8 @@ export interface BillingLookupFamily extends BillingLookupOption {
   guardians: BillingLookupOption[];
   /** Learners linked to the family, by child profile id. */
   learners: BillingLookupOption[];
+  /** A guardian's saved timezone; null when none has one. */
+  timezone: string | null;
 }
 
 export interface BillingLookupsVM {

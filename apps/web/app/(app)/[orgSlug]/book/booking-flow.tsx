@@ -55,6 +55,7 @@ import {
 import {
   FIRST_PURCHASE_LABELS,
   addWeeks,
+  weekDateLabel,
   bookingApi,
   lessonDateLabel,
   searchStartOf,
@@ -1708,16 +1709,6 @@ const BOOKING_TIME_GROUPS = [
     },
   },
 ] as const;
-
-function weekDateLabel(weekStart: string, dayOffset: number) {
-  const date = new Date(`${weekStart}T12:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + dayOffset);
-  return date.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  });
-}
 
 function displayTimeLabel(localTime: string) {
   const [hours, minutes] = localTime.split(':').map(Number) as [number, number];

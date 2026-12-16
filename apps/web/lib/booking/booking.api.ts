@@ -134,6 +134,17 @@ export function searchStartOf(now: Date, timezone: string) {
   return getLocalDate(now.toISOString(), timezone) ?? now.toISOString().slice(0, 10);
 }
 
+/** A day of the 7 from `weekStart`, e.g. "Jan 5". */
+export function weekDateLabel(weekStart: string, dayOffset: number) {
+  const date = new Date(`${weekStart}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + dayOffset);
+  return date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
 export function addWeeks(weekStart: string, weeks: number) {
   const day = new Date(`${weekStart}T00:00:00Z`);
   day.setUTCDate(day.getUTCDate() + weeks * 7);

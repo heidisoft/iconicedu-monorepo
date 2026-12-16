@@ -20,7 +20,13 @@ it('groups guardians and learners under their family', async () => {
       { id: 'family-2', name: 'Chen' },
     ],
     [
-      { familyId: 'family-1', id: 'guardian-1', name: 'Ana Rivera' },
+      { familyId: 'family-1', id: 'guardian-1', name: 'Ana Rivera', timezone: null },
+      {
+        familyId: 'family-1',
+        id: 'guardian-2',
+        name: 'Ben Rivera',
+        timezone: 'Australia/Sydney',
+      },
       { familyId: 'missing', id: 'guardian-x', name: 'Elsewhere' },
     ],
     [{ familyId: 'family-1', id: 'learner-1', name: 'Leo Rivera' }],
@@ -42,10 +48,14 @@ it('groups guardians and learners under their family', async () => {
       {
         id: 'family-1',
         name: 'Rivera',
-        guardians: [{ id: 'guardian-1', name: 'Ana Rivera' }],
+        guardians: [
+          { id: 'guardian-1', name: 'Ana Rivera' },
+          { id: 'guardian-2', name: 'Ben Rivera' },
+        ],
+        timezone: 'Australia/Sydney',
         learners: [{ id: 'learner-1', name: 'Leo Rivera' }],
       },
-      { id: 'family-2', name: 'Chen', guardians: [], learners: [] },
+      { id: 'family-2', name: 'Chen', guardians: [], learners: [], timezone: null },
     ],
     tutors: [{ id: 'tutor-1', name: 'Priya' }],
     classrooms: [{ id: 'space-1', name: 'Leo · Maths' }],

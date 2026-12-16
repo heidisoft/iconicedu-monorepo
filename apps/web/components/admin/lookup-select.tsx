@@ -44,8 +44,16 @@ export function billingLookupsSource(orgId: string): LookupsSource {
  * they are unavailable; forms then fall back to plain ID inputs.
  */
 export function useBillingLookups(source: LookupsSource): BillingLookupsVM | null {
+  return useBillingLookupsState(source).lookups;
+}
+
+/** As above, telling "still loading" from "unavailable". */
+export function useBillingLookupsState(source: LookupsSource) {
   const load = source.lookups;
-  const [lookups, setLookups] = React.useState<BillingLookupsVM | null>(null);
+  const [state, setState] = React.useState<{
+    lookups: BillingLookupsVM | null;
+    loading: boolean;
+  }>({ lookups: null, loading: Boolean(load) });
   React.useEffect(() => {
     if (!load) return;
     let pending = cache.get(load);
@@ -62,13 +70,13 @@ export function useBillingLookups(source: LookupsSource): BillingLookupsVM | nul
     }
     let cancelled = false;
     void pending.then((value) => {
-      if (!cancelled) setLookups(value);
+      if (!cancelled) setState({ lookups: value, loading: false });
     });
     return () => {
       cancelled = true;
     };
   }, [load]);
-  return lookups;
+  return state;
 }
 
 const toOptions = (

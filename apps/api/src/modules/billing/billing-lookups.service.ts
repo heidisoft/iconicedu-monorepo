@@ -8,6 +8,7 @@ const LIMIT = 2000;
 
 type Row = { id: string; name: string };
 type LinkRow = { familyId: string; id: string; name: string };
+type GuardianRow = LinkRow & { timezone: string | null };
 type EnrollmentRow = LinkRow;
 
 /** A person's name as staff know it: display name, else first and last name. */
@@ -42,9 +43,9 @@ export class BillingLookupsService {
            limit ${LIMIT}
         `,
         this.prisma.$queryRaw<
-          LinkRow[]
+          GuardianRow[]
         >`select distinct link.family_id::text as "familyId", link.guardian_account_id::text as id,
-                  ${PERSON_NAME} as name
+                  ${PERSON_NAME} as name, nullif(btrim(p.timezone), '') as timezone
              from public.family_links link
              join public.profiles p
                on p.account_id = link.guardian_account_id and p.org_id = link.org_id
@@ -91,10 +92,17 @@ export class BillingLookupsService {
       ]);
 
     const byFamily = new Map<string, BillingLookupFamily>(
-      families.map((family) => [family.id, { ...family, guardians: [], learners: [] }]),
+      families.map((family) => [
+        family.id,
+        { ...family, guardians: [], learners: [], timezone: null },
+      ]),
     );
-    for (const row of guardians)
-      byFamily.get(row.familyId)?.guardians.push({ id: row.id, name: row.name });
+    for (const row of guardians) {
+      const family = byFamily.get(row.familyId);
+      if (!family) continue;
+      family.guardians.push({ id: row.id, name: row.name });
+      family.timezone ??= row.timezone;
+    }
     for (const row of learners)
       byFamily.get(row.familyId)?.learners.push({ id: row.id, name: row.name });
 
