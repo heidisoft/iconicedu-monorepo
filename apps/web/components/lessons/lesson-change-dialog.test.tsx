@@ -191,7 +191,7 @@ describe('LessonActions for the tutor', () => {
     ).toBeDisabled();
   });
 
-  it('tells the family a lesson their tutor moved outside their hours is free to cancel', async () => {
+  it('lets the family pick another time or cancel free after their tutor moved it', async () => {
     const api = ops({
       previewSkip: vi.fn().mockResolvedValue({
         cutoffAt: KEY,
@@ -206,16 +206,25 @@ describe('LessonActions for the tutor', () => {
     });
     render(
       <LessonActions
-        lesson={tutorLesson({ role: 'family', moved: true, canReschedule: false })}
+        lesson={tutorLesson({ role: 'family', moved: true, freeAfterTutorMove: true })}
         ops={api}
         layout="card"
         onChanged={vi.fn()}
       />,
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(
+      screen.getByText(LESSON_CHANGE_COPY.familyTutorMoved(true)),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel free' }));
     expect(
       await screen.findByText(LESSON_CHANGE_COPY.familyFreeAfterMove),
     ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Keep lesson' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Pick another time' }));
+    expect(
+      await screen.findByRole('dialog', { name: 'Pick another time' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Keep this time' })).toBeInTheDocument();
   });
 
   it('says when there is no free time, and keeps a moved lesson from moving again', async () => {

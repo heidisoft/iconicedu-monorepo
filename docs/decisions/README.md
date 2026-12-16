@@ -45,6 +45,7 @@ ADRs are written when a decision is made and are **never deleted** — if a deci
 | [018](018-notice-before-class-price-increases.md)             | Families get notice before the price of their class goes up                                      | Accepted |
 | [019](019-late-cancel-allowance-with-tutor-share.md)          | Families get a late-cancel allowance, and the tutor is still paid a share                        | Accepted |
 | [020](020-tutor-set-cancellation-terms.md)                    | Tutors set their cancellation terms, and the academy approves them                               | Accepted |
+| [021](021-lesson-moves-need-no-approval.md)                   | Lesson moves need no approval; a family can answer a tutor's move                                | Accepted |
 
 ## Creating a new ADR
 

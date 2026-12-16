@@ -1137,7 +1137,7 @@ describeDb('lesson changes through billing (database)', () => {
       expect(await tx.creditRefundRequest.count({ where: { orgId: ids.org } })).toBe(0);
     }));
 
-  it('returns the credit of a late family cancellation when the tutor moved the lesson outside their hours', () =>
+  it('returns the credit of a late family cancellation after any move by the tutor', () =>
     inRollback(async (service, tx, ids, scoped) => {
       await tx.$executeRaw`update public.tutoring_enrollments
         set policy_snapshot = policy_snapshot
@@ -1172,14 +1172,14 @@ describeDb('lesson changes through billing (database)', () => {
           scheduleId: ids.schedule,
           occurrenceKey: FIRST,
           kind: 'makeup',
-          policySnapshot: { outsideAvailability: true },
+          movedBy: 'tutor',
           scheduledStartAt: FIRST,
           scheduledEndAt: minutesAfter(FIRST, 60),
           replacementStartAt: movedTo,
           replacementEndAt: minutesAfter(movedTo, 60),
           reason: 'Spec tutor move',
           actorAccountId: ids.staff,
-          operationKey: 'tutor-outside-move',
+          operationKey: 'tutor-move-1',
           // Before the cancellation, which the database dates with the real clock.
           createdAt: new Date('2026-01-01T00:00:00.000Z'),
         },
@@ -1213,6 +1213,124 @@ describeDb('lesson changes through billing (database)', () => {
         paid_reserved: 0,
         recognized: 0,
       });
+    }));
+
+  it('lets the family answer a tutor’s move once, on the same credit, and announces both moves', () =>
+    inRollback(async (service, tx, ids, scoped) => {
+      const account = await fundLesson(tx, ids, FIRST);
+      const { authId, recurrence, changes } = await familyChanges(
+        tx,
+        ids,
+        scoped,
+        service,
+        minutesAfter(FIRST, -60 * 48),
+      );
+      const tutorAuth = randomUUID();
+      await tx.$executeRaw`insert into auth.users (id) values (${tutorAuth}::uuid)`;
+      await tx.$executeRaw`update public.accounts set auth_user_id = ${tutorAuth}::uuid, status = 'active'
+        where id = ${ids.tutorAccount}::uuid`;
+      await tx.$executeRaw`update public.profiles set timezone = 'UTC' where id = ${ids.tutor}::uuid`;
+      await tx.$executeRaw`insert into public.educator_availabilities (org_id, profile_id, class_types, availability)
+        values (${ids.org}::uuid, ${ids.tutor}::uuid, array['one-one'], '{"Tue":[17],"Wed":[17]}'::jsonb)`;
+      jest
+        .spyOn(supabaseService, 'createSupabaseServiceClient')
+        .mockReturnValue({} as never);
+      // The lesson is wherever its override on the calendar says.
+      const overrides = () => tx.$queryRaw<Array<{ id: string; startAt: string }>>`
+        select id, patch ->> 'startAt' as "startAt"
+          from public.class_schedule_recurrence_overrides
+         where recurrence_id = ${recurrence}::uuid`;
+      changes.listOccurrences = async () => {
+        const [override] = await overrides();
+        const startAt = override ? new Date(override.startAt) : FIRST;
+        return [
+          {
+            scheduleId: ids.schedule,
+            occurrenceKey: FIRST,
+            startAt,
+            endAt: minutesAfter(startAt, 60),
+          },
+        ];
+      };
+      const occurrenceKey = FIRST.toISOString();
+      const tutorMove = (startAt: Date, operationKey: string) =>
+        changes.confirmTutorReschedule(tutorAuth, ids.org, ids.enrollment, {
+          occurrenceKey,
+          startAt: startAt.toISOString(),
+          reason: 'Conference',
+          operationKey,
+          expectedOutsideAvailability: true,
+        });
+      await tutorMove(minutesAfter(FIRST, 90), 'tutor-move-1');
+      const [first] = await overrides();
+      await expect(tutorMove(minutesAfter(FIRST, 180), 'tutor-move-2')).rejects.toThrow(
+        'already been moved once',
+      );
+
+      const family = [authId, ids.org, ids.family, ids.enrollment] as const;
+      const options = (
+        await changes.listFamilyRescheduleOptions(...family, occurrenceKey)
+      ).map((option) => option.startAt);
+      expect(options).not.toContain(occurrenceKey);
+      const picked = minutesAfter(FIRST, 24 * 60);
+      expect(options).toContain(picked.toISOString());
+      await changes.confirmFamilyReschedule(...family, {
+        occurrenceKey,
+        startAt: picked.toISOString(),
+        operationKey: 'family-answer-1',
+      });
+      await expect(
+        changes.confirmFamilyReschedule(...family, {
+          occurrenceKey,
+          startAt: minutesAfter(picked, 7 * 24 * 60).toISOString(),
+          operationKey: 'family-answer-2',
+        }),
+      ).rejects.toThrow('already has a make-up');
+
+      const after = await overrides();
+      expect(after).toEqual([{ id: expect.any(String), startAt: picked.toISOString() }]);
+      const announced = await tx.$queryRaw<Array<{ id: string }>>`
+        select source_id as id from public.event_outbox
+         where org_id = ${ids.org}::uuid and event_kind = 'session_reschedule'`;
+      expect(announced.map((event) => event.id).sort()).toEqual(
+        [first!.id, after[0]!.id].sort(),
+      );
+      expect(
+        await tx.tutoringLessonChange.findMany({
+          where: { enrollmentId: ids.enrollment },
+          select: { movedBy: true },
+          orderBy: { createdAt: 'asc' },
+        }),
+      ).toEqual([{ movedBy: 'tutor' }, { movedBy: 'family' }]);
+      expect(await readBalances(tx, account.id)).toMatchObject({
+        paid_available: 0,
+        paid_reserved: 4500,
+      });
+    }));
+
+  it('keeps one move by the tutor and one by anyone else per lesson', () =>
+    inRollback(async (_service, tx, ids) => {
+      const move = (movedBy: string | null, key: string) => tx.$executeRaw`
+        insert into public.tutoring_lesson_changes
+          (org_id, enrollment_id, schedule_id, occurrence_key, kind, moved_by,
+           scheduled_start_at, scheduled_end_at, replacement_start_at, replacement_end_at,
+           reason, actor_account_id, operation_key)
+        values (${ids.org}::uuid, ${ids.enrollment}::uuid, ${ids.schedule}::uuid, ${FIRST},
+                'makeup', ${movedBy}, ${FIRST}, ${minutesAfter(FIRST, 60)},
+                ${minutesAfter(FIRST, 120)}, ${minutesAfter(FIRST, 180)},
+                'Spec move', ${ids.staff}::uuid, ${key})`;
+      const refused = async (movedBy: string | null, key: string) => {
+        await tx.$executeRaw`savepoint second_move`;
+        await expect(move(movedBy, key)).rejects.toThrow();
+        await tx.$executeRaw`rollback to savepoint second_move`;
+      };
+      await move('tutor', 'spec-move-tutor-1');
+      await refused('tutor', 'spec-move-tutor-2');
+      await move('family', 'spec-move-family-1');
+      await refused('family', 'spec-move-family-2');
+      await refused('staff', 'spec-move-staff-1');
+      await refused(null, 'spec-move-older-1');
+      await refused('nobody', 'spec-move-unknown');
     }));
 
   it('retains a moved lesson reservation and consumes it exactly once after teaching', () =>

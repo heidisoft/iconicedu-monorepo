@@ -6,7 +6,6 @@ import { CalendarDays, Sparkles } from 'lucide-react';
 import {
   formatCalendarDate,
   LATE_CANCEL_ALLOWANCE_COPY,
-  LESSON_CHANGE_COPY,
   type FamilyMakeUpVM,
   type MyLessonVM,
 } from '@iconicedu/shared-types';
@@ -218,11 +217,6 @@ export function FamilyUpcomingLessons({
                             .filter(Boolean)
                             .join(' · ')}
                         </span>
-                        {lesson.freeAfterTutorMove ? (
-                          <span className="text-xs text-muted-foreground">
-                            {LESSON_CHANGE_COPY.familyFreeAfterMove}
-                          </span>
-                        ) : null}
                       </div>
                       <LessonActions
                         lesson={lesson}
