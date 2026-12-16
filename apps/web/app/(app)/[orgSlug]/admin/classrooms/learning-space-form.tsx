@@ -51,6 +51,7 @@ import type { RecurrenceFormData } from '@iconicedu/ui-web/lib/recurrence-types'
 import type {
   ChannelLiveSessionConfigVM,
   ChannelUiDefaultsVM,
+  ClassroomDefaults,
   LearningSpaceCreatePayload,
   ThemeKey,
   UserProfileVM,
@@ -63,6 +64,7 @@ import {
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/classrooms/learning-space-form-dialog.utils';
 import { LiveSessionSettingsSection } from '@iconicedu/web/components/admin/live-session-settings-section';
 import { DEFAULT_ADMIN_LIVE_SESSION_CONFIG } from '@iconicedu/web/lib/admin/live-session-config';
+import { newClassroomStartingValues } from '@iconicedu/web/lib/admin/classroom-defaults';
 import { mergeSubjectOptions } from '@iconicedu/web/lib/subjects/utils';
 import type { LearningSpaceDetail } from '@iconicedu/web/lib/admin/learning-space-detail';
 
@@ -92,9 +94,9 @@ const mapParticipantsToPayload = (selected: UserProfileVM[]) =>
     themeKey: participant.ui?.themeKey ?? null,
   }));
 
-function createDefaultUiDefaults(): ChannelUiDefaultsVM {
+function createDefaultUiDefaults(themeKey: ThemeKey = 'teal'): ChannelUiDefaultsVM {
   return {
-    themeKey: 'teal',
+    themeKey,
     defaultRightPanelOpen: false,
     defaultRightPanelKey: 'channel_info',
     infoPanel: {
@@ -134,6 +136,11 @@ type LearningSpaceFormProps = {
    * (`classrooms.schedule`): the schedule is shown but cannot be changed.
    */
   canEditSchedule?: boolean;
+  /**
+   * Settings → Classrooms: a new classroom starts with its icon, colour and live
+   * session, and the editor offers only its providers.
+   */
+  classroomDefaults?: ClassroomDefaults | null;
 };
 
 export function LearningSpaceForm({
@@ -145,26 +152,27 @@ export function LearningSpaceForm({
   initialData,
   backHref,
   canEditSchedule = true,
+  classroomDefaults,
 }: LearningSpaceFormProps) {
   const router = useRouter();
   const createdClassroomId = React.useRef<string | undefined>(undefined);
   const backUrl = backHref ?? `/${orgSlug}/admin/classrooms`;
   const [tab, changeTab] = useAdminEditorTab(CLASSROOM_TAB_IDS, 'basics');
 
-  const initialState = React.useMemo<FormState>(
-    () => ({
+  const initialState = React.useMemo<FormState>(() => {
+    const start = newClassroomStartingValues(classroomDefaults);
+    return {
       kind: KIND_OPTIONS[0].value,
       title: '',
       subject: '',
       description: '',
-      iconKey: DEFAULT_LEARNING_SPACE_ICON_KEY,
-      uiDefaults: createDefaultUiDefaults(),
+      iconKey: start.iconKey,
+      uiDefaults: createDefaultUiDefaults(start.themeKey),
       participants: [],
       schedules: [],
-      liveSession: { ...DEFAULT_ADMIN_LIVE_SESSION_CONFIG },
-    }),
-    [],
-  );
+      liveSession: start.liveSession,
+    };
+  }, [classroomDefaults]);
 
   const [formState, setFormState] = React.useState<FormState>(() => {
     if (mode === 'edit' && initialData) {
@@ -507,6 +515,7 @@ export function LearningSpaceForm({
               joinUrlInputId="ls-live-session-join-url"
               value={formState.liveSession}
               onChange={(nextLiveSession) => update({ liveSession: nextLiveSession })}
+              allowedProviders={classroomDefaults?.liveSessionProviders}
             />
           </AdminEditorCard>
           <AdminEditorCard>

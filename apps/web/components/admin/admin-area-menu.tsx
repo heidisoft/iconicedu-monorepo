@@ -17,6 +17,7 @@ import {
   ListTree,
   MessageSquare,
   Rss,
+  School,
   Send,
   Settings,
   ShieldCheck,
@@ -135,6 +136,16 @@ export function buildAdminAreaGroups(
                 label: 'Subjects',
                 href: `${admin}/settings/subjects`,
                 icon: BookOpen,
+              },
+            ]
+          : []),
+        ...(can('settings.general')
+          ? [
+              {
+                id: 'classrooms',
+                label: 'Classrooms',
+                href: `${admin}/settings/classrooms`,
+                icon: School,
               },
             ]
           : []),

@@ -43,7 +43,13 @@ const row = { effectiveFrom: '2026-12-01', current: true, currency: 'AUD' };
 const overview: BillingSettingsOverviewVM = {
   today: '2026-12-14',
   currency: 'AUD',
-  subjects: [{ id: 'maths', name: 'Maths', missing: ['default_rate', 'tutor'] }],
+  subjects: [
+    {
+      id: 'maths',
+      name: 'Maths',
+      missing: ['default_rate', 'meeting_provider', 'tutor'],
+    },
+  ],
   families: [],
   settings: [],
   offerings: [],
@@ -135,8 +141,12 @@ it('lists what still stops families booking, with where to fix each', async () =
   );
   expect(card.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
     '#tutor-pay',
+    '/i/admin/settings/classrooms',
     '/i/admin/users/tutors',
   ]);
+  expect(
+    card.getByRole('link', { name: 'Choose a default meeting provider for classrooms' }),
+  ).toBeVisible();
 });
 
 it('shows inherited settings as inherited, and does not copy them into a new one', async () => {

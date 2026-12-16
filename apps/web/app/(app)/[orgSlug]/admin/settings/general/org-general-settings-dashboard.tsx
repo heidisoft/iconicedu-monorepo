@@ -3,14 +3,7 @@
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import type { OrgProfileInput, OrgProfileVM } from '@iconicedu/shared-types';
-import {
-  Avatar,
-  AvatarFallback,
-  Badge,
-  Button,
-  Label,
-  Textarea,
-} from '@iconicedu/ui-web';
+import { Avatar, AvatarFallback, Badge, Button, Textarea } from '@iconicedu/ui-web';
 import {
   InputGroup,
   InputGroupAddon,
@@ -22,6 +15,11 @@ import {
   AdminNativeSelect,
   AdminSubmitButton,
 } from '@iconicedu/web/components/admin/admin-form';
+import {
+  ADMIN_SETTINGS_CARD_CLASS,
+  AdminSettingsCard,
+  AdminSettingsRow,
+} from '@iconicedu/web/components/admin/admin-settings-card';
 import { AdminFieldsCardSkeleton } from '@iconicedu/web/components/admin/admin-skeletons';
 import { timezoneOptionsWith } from '@iconicedu/web/components/admin/option-lists';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
@@ -31,8 +29,6 @@ type Load =
   | { kind: 'loading' }
   | { kind: 'ready'; profile: OrgProfileVM }
   | { kind: 'error'; message: string };
-
-const CARD_CLASS = 'rounded-2xl border border-border/60 bg-card';
 
 const errorText = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback;
@@ -59,52 +55,6 @@ function localTime(timezone: string | null) {
   } catch {
     return null;
   }
-}
-
-/** A card of settings rows with a title. */
-function SettingsCard({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className={CARD_CLASS} aria-label={title}>
-      <header className="border-b border-border/60 px-5 py-4 sm:px-6">
-        <h2 className="text-base font-semibold tracking-tight">{title}</h2>
-        <p className="text-muted-foreground mt-0.5 text-sm">{description}</p>
-      </header>
-      <div className="divide-y divide-border/60">{children}</div>
-    </section>
-  );
-}
-
-/** One setting: its label and help on the left, the control on the right. */
-function SettingsRow({
-  id,
-  label,
-  hint,
-  children,
-}: {
-  id: string;
-  label: string;
-  hint?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="grid gap-2 px-5 py-4 sm:grid-cols-3 sm:gap-6 sm:px-6">
-      <div className="min-w-0">
-        <Label htmlFor={id} className="text-sm font-medium">
-          {label}
-        </Label>
-        {hint ? <p className="text-muted-foreground mt-1 text-xs">{hint}</p> : null}
-      </div>
-      <div className="min-w-0 sm:col-span-2">{children}</div>
-    </div>
-  );
 }
 
 function IconInput({
@@ -217,7 +167,7 @@ export function OrgGeneralSettingsDashboard({ orgId }: { orgId: string }) {
       }}
       onSubmit={(event) => void submit(event)}
     >
-      <div className={`${CARD_CLASS} flex items-center gap-4 p-5 sm:p-6`}>
+      <div className={`${ADMIN_SETTINGS_CARD_CLASS} flex items-center gap-4 p-5 sm:p-6`}>
         <Avatar className="size-12 rounded-2xl">
           <AvatarFallback className="rounded-2xl bg-primary/15 text-lg font-semibold text-primary">
             {initials(profile.name)}
@@ -244,11 +194,11 @@ export function OrgGeneralSettingsDashboard({ orgId }: { orgId: string }) {
         </div>
       </div>
 
-      <SettingsCard
+      <AdminSettingsCard
         title="Organization"
         description="How your organization appears across the app."
       >
-        <SettingsRow
+        <AdminSettingsRow
           id="org-name"
           label="Name"
           hint="Shown in the sidebar, emails and invitations."
@@ -262,8 +212,8 @@ export function OrgGeneralSettingsDashboard({ orgId }: { orgId: string }) {
               defaultValue={profile.name}
             />
           </InputGroup>
-        </SettingsRow>
-        <SettingsRow
+        </AdminSettingsRow>
+        <AdminSettingsRow
           id="org-timezone"
           label="Timezone"
           hint="The timezone you work in. Billing keeps its own timezone."
@@ -280,14 +230,14 @@ export function OrgGeneralSettingsDashboard({ orgId }: { orgId: string }) {
               </option>
             ))}
           </AdminNativeSelect>
-        </SettingsRow>
-      </SettingsCard>
+        </AdminSettingsRow>
+      </AdminSettingsCard>
 
-      <SettingsCard
+      <AdminSettingsCard
         title="Contact"
         description="How families and staff reach you. Leave a field empty to keep it private."
       >
-        <SettingsRow id="org-email" label="Contact email">
+        <AdminSettingsRow id="org-email" label="Contact email">
           <IconInput
             icon={Mail}
             id="org-email"
@@ -297,8 +247,8 @@ export function OrgGeneralSettingsDashboard({ orgId }: { orgId: string }) {
             placeholder="hello@example.com"
             defaultValue={profile.contactEmail ?? ''}
           />
-        </SettingsRow>
-        <SettingsRow id="org-phone" label="Phone">
+        </AdminSettingsRow>
+        <AdminSettingsRow id="org-phone" label="Phone">
           <IconInput
             icon={Phone}
             id="org-phone"
@@ -308,8 +258,8 @@ export function OrgGeneralSettingsDashboard({ orgId }: { orgId: string }) {
             placeholder="+1 555 010 0000"
             defaultValue={profile.contactPhone ?? ''}
           />
-        </SettingsRow>
-        <SettingsRow
+        </AdminSettingsRow>
+        <AdminSettingsRow
           id="org-website"
           label="Website"
           hint="We add https:// if you leave it out."
@@ -324,8 +274,8 @@ export function OrgGeneralSettingsDashboard({ orgId }: { orgId: string }) {
             placeholder="example.com"
             defaultValue={profile.websiteUrl ?? ''}
           />
-        </SettingsRow>
-        <SettingsRow id="org-address" label="Address">
+        </AdminSettingsRow>
+        <AdminSettingsRow id="org-address" label="Address">
           <div className="relative">
             <MapPin
               className="text-muted-foreground pointer-events-none absolute top-3 left-3 size-4"
@@ -341,8 +291,8 @@ export function OrgGeneralSettingsDashboard({ orgId }: { orgId: string }) {
               defaultValue={profile.address ?? ''}
             />
           </div>
-        </SettingsRow>
-      </SettingsCard>
+        </AdminSettingsRow>
+      </AdminSettingsCard>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">

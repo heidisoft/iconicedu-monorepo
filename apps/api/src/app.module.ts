@@ -10,6 +10,7 @@ import { AuthModule } from '@iconicedu/api/modules/auth/auth.module';
 import { ChannelsModule } from '@iconicedu/api/modules/channels/channels.module';
 import { OrgRolesModule } from '@iconicedu/api/modules/org-roles/org-roles.module';
 import { OrgGovernanceModule } from '@iconicedu/api/modules/org-governance/org-governance.module';
+import { ClassroomDefaultsModule } from '@iconicedu/api/modules/classroom-defaults/classroom-defaults.module';
 import { LiveSessionsModule } from '@iconicedu/api/modules/live-sessions/live-sessions.module';
 import { MessagesModule } from '@iconicedu/api/modules/messages/messages.module';
 import { AiAssistModule } from '@iconicedu/api/modules/ai-assist/ai-assist.module';
@@ -59,6 +60,7 @@ import { RequestLoggingInterceptor } from '@iconicedu/api/observability/request-
     ChannelsModule,
     OrgRolesModule,
     OrgGovernanceModule,
+    ClassroomDefaultsModule,
     LiveSessionsModule,
     MessagesModule,
     AiAssistModule,

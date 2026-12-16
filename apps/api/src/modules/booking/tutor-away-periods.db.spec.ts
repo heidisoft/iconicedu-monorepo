@@ -154,11 +154,14 @@ describeDb('tutor away periods (database)', () => {
         bookingHorizonWeeks: 4,
         newClassNoticeDays: 0,
         defaultPaymentOption: 'pay_after',
-        meetingProvider: 'zoom',
         allowedFirstPurchases: ['first_lesson'],
         defaultFirstPurchase: 'first_lesson',
         createdByAccountId: staff,
       },
+    });
+    // Booked classrooms meet on the academy's default provider (Settings → Classrooms).
+    await prisma.orgClassroomDefaults.create({
+      data: { orgId: org, meetingProvider: 'zoom' },
     });
     await prisma.tutoringPricingSetting.createMany({
       data: [

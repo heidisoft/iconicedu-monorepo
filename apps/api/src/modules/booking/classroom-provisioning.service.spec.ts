@@ -203,6 +203,14 @@ describe('ClassroomProvisioningService', () => {
           .fn()
           .mockResolvedValue({ meetingProvider: 'daily', meetingMode: 'audio' }),
       },
+      orgClassroomDefaults: {
+        findUnique: jest.fn().mockResolvedValue({
+          meetingProvider: 'daily',
+          meetingMode: 'video',
+          themeKey: 'violet',
+          iconKey: 'calculator',
+        }),
+      },
       bookingHold: {
         findUniqueOrThrow: jest.fn().mockResolvedValue({
           weekday: 'TU',
@@ -282,6 +290,13 @@ describe('ClassroomProvisioningService', () => {
       id: learningSpaceId,
       kind: 'one_on_one',
       title: 'Algebra with Ms Tutor',
+      // Colour and icon come from Settings → Classrooms.
+      icon_key: 'calculator',
+    });
+    expect(mockUpserts[1]!.rows[0]).toMatchObject({
+      icon_key: 'calculator',
+      ui_theme_key: 'violet',
+      ui_defaults: expect.objectContaining({ themeKey: 'violet' }),
     });
     expect(mockUpserts[1]!.rows[0]!.live_session_config).toEqual({
       enabled: true,
@@ -304,6 +319,7 @@ describe('ClassroomProvisioningService', () => {
       'guardian',
     ]);
     expect(actor).toBe('guardian-z');
+    expect(dto.themeKey).toBe('violet');
     // The schedule takes over the hold's time and is announced through the outbox.
     expect(options).toEqual({ ignoreHoldIds: ['hold-a'], publishActivity: false });
     expect(tx.$executeRaw.mock.calls[0]![0].join('')).toContain('set active = false');
@@ -355,6 +371,19 @@ describe('ClassroomProvisioningService', () => {
     expect(mockUpserts[1]!.rows[0]!.live_session_config).toMatchObject({
       provider: 'daily',
       mode: 'audio',
+    });
+  });
+
+  it('uses the academy default when neither the snapshot nor the offering names a provider', async () => {
+    const { service, prisma } = setup({ policySnapshot: {} as never });
+    prisma.tutoringClassOffering.findFirst.mockResolvedValue({
+      meetingProvider: null,
+      meetingMode: 'video',
+    });
+    await service.provisionNow('org-a', 'enrollment-a', 'worker');
+    expect(mockUpserts[1]!.rows[0]!.live_session_config).toMatchObject({
+      provider: 'daily',
+      mode: 'video',
     });
   });
 

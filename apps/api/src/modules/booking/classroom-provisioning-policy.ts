@@ -1,4 +1,9 @@
-import type { ChannelLiveSessionConfigVM } from '@iconicedu/shared-types';
+import {
+  normalizeClassroomDefaults,
+  type ChannelLiveSessionConfigVM,
+  type LearningSpaceIconKey,
+  type ThemeKey,
+} from '@iconicedu/shared-types';
 
 const MINUTE_MS = 60_000;
 
@@ -16,6 +21,17 @@ export function provisioningRetryDelayMs(attempts: number) {
 }
 
 export const CLASSROOM_MEETING_PROVIDERS = ['daily', 'zoom'] as const;
+
+/**
+ * The colour and icon a booked classroom starts with: the organization's classroom
+ * defaults (Settings → Classrooms), or the platform's before any are saved.
+ */
+export function classroomAppearanceOf(
+  defaults: { themeKey?: string | null; iconKey?: string | null } | null,
+): { themeKey: ThemeKey; iconKey: LearningSpaceIconKey } {
+  const { themeKey, iconKey } = normalizeClassroomDefaults(defaults);
+  return { themeKey, iconKey };
+}
 export type ClassroomMeetingProvider = (typeof CLASSROOM_MEETING_PROVIDERS)[number];
 
 /**

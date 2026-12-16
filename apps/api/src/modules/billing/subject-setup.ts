@@ -32,7 +32,10 @@ export function bookableTutorExistsSql(): Prisma.Sql {
 type SetupFacts = Pick<
   BillingSettingsOverviewVM,
   'currency' | 'settings' | 'offerings' | 'pricingDefaults'
->;
+> & {
+  /** Whether Settings → Classrooms names the provider booked classrooms meet on. */
+  hasDefaultMeetingProvider: boolean;
+};
 
 /**
  * What still stops families booking a subject today, in the order to fix it. Follows
@@ -59,7 +62,8 @@ export function subjectSetupGaps(
       'default_rate',
       !prices.some((row) => row.kind === 'subject_rate' && row.subjectId === subject.id),
     ],
-    ['class_offering', !offering?.meetingProvider],
+    ['class_offering', !offering],
+    ['meeting_provider', !facts.hasDefaultMeetingProvider],
     ['tutor', !subject.hasBookableTutor],
   ];
   return gaps.filter(([, missing]) => missing).map(([gap]) => gap);

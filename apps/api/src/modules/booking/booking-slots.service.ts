@@ -178,12 +178,15 @@ export class BookingSlotsService {
             from public.tutoring_class_offerings offering
            where offering.org_id = subject.org_id and offering.effective_from <= now()
              and (offering.subject_id = subject.id or offering.subject_id is null)
-             and offering.meeting_provider is not null
            order by (offering.subject_id is null), offering.effective_from desc
            limit 1
         ) offering on true
        where subject.org_id = ${orgId}::uuid and subject.is_active and subject.deleted_at is null
          and ${bookableTutorExistsSql()}
+         -- Booked classrooms need a default meeting provider (Settings → Classrooms).
+         and exists (select 1 from public.org_classroom_defaults classroom
+                      where classroom.org_id = subject.org_id
+                        and classroom.meeting_provider is not null)
        order by subject.sort_order nulls last, subject.subject
     `;
     const catalog = await this.prisma.$queryRaw<BookingOptionsVM['requestableSubjects']>`

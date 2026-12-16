@@ -15,7 +15,8 @@ export type OrgAuditAction =
   | 'builtin_role.reset'
   | 'primary_owner.transferred'
   | 'member_policies.updated'
-  | 'message.moderated';
+  | 'message.moderated'
+  | 'classroom_defaults.updated';
 
 export type OrgAuditEventInput = {
   orgId: string;

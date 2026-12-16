@@ -20,7 +20,6 @@ const offering = (subjectId: string | null, extra = {}) =>
   ({
     ...row,
     subjectId,
-    meetingProvider: 'daily',
     ...extra,
   }) as Facts['offerings'][number];
 
@@ -29,6 +28,7 @@ const ready: Facts = {
   settings: [{ ...row, billingTimezone: 'UTC' } as Facts['settings'][number]],
   offerings: [offering(null)],
   pricingDefaults: [price('organization_margin', null), price('subject_rate', 'maths')],
+  hasDefaultMeetingProvider: true,
 };
 const maths = { id: 'maths', hasBookableTutor: true };
 
@@ -40,7 +40,13 @@ describe('subjectSetupGaps', () => {
   it('lists everything a new organization still needs, in the order to fix it', () => {
     expect(
       subjectSetupGaps(
-        { currency: null, settings: [], offerings: [], pricingDefaults: [] },
+        {
+          currency: null,
+          settings: [],
+          offerings: [],
+          pricingDefaults: [],
+          hasDefaultMeetingProvider: false,
+        },
         { id: 'maths', hasBookableTutor: false },
       ),
     ).toEqual([
@@ -48,6 +54,7 @@ describe('subjectSetupGaps', () => {
       'academy_margin',
       'default_rate',
       'class_offering',
+      'meeting_provider',
       'tutor',
     ]);
   });
@@ -74,11 +81,26 @@ describe('subjectSetupGaps', () => {
       ).toEqual(['default_rate']);
   });
 
-  it("uses the subject's own offering before the all-subjects one", () => {
-    const offerings = [offering(null), offering('maths', { meetingProvider: null })];
+  it('needs an offering for the subject, its own or the all-subjects one', () => {
+    const offerings = [offering('art')];
     expect(subjectSetupGaps({ ...ready, offerings }, maths)).toEqual(['class_offering']);
-    expect(subjectSetupGaps({ ...ready, offerings }, { ...maths, id: 'art' })).toEqual([
-      'default_rate',
-    ]);
+    expect(subjectSetupGaps({ ...ready, offerings: [offering('maths')] }, maths)).toEqual(
+      [],
+    );
+    expect(
+      subjectSetupGaps(
+        { ...ready, offerings: [offering('art', { current: false })] },
+        {
+          ...maths,
+          id: 'art',
+        },
+      ),
+    ).toEqual(['default_rate', 'class_offering']);
+  });
+
+  it('needs a default meeting provider under Settings → Classrooms', () => {
+    expect(
+      subjectSetupGaps({ ...ready, hasDefaultMeetingProvider: false }, maths),
+    ).toEqual(['meeting_provider']);
   });
 });
