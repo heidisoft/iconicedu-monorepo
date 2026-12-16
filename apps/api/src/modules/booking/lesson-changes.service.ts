@@ -395,6 +395,23 @@ export class LessonChangesService {
     };
   }
 
+  /** Whether the family would be charged if they cancelled this lesson now, for staff to see. */
+  async previewFamilyCancellation(
+    orgId: string,
+    enrollmentId: string,
+    lesson: { occurrenceKey: Date; startAt: Date },
+  ) {
+    const context = await readClassroomContext(this.prisma, orgId, enrollmentId);
+    const { decision } = await this.judgeFamilyCancellation(
+      this.prisma,
+      context,
+      lesson,
+      this.now(),
+      false,
+    );
+    return { billable: decision.billable, coveredByAllowance: decision.covered };
+  }
+
   /** The allowance fields of a forgiven cancellation, with the tutor's share. */
   private async allowanceRecord(
     tx: Tx,
@@ -908,6 +925,13 @@ export class LessonChangesService {
                 freeAfterTutorMove: false,
               };
         const { decision } = judged;
+        if (
+          input.expectedBillable !== undefined &&
+          input.expectedBillable !== decision.billable
+        )
+          throw new ConflictException(
+            'Whether the family is charged has changed. Check it and cancel again.',
+          );
         const row = await tx.tutoringLessonChange.create({
           data: {
             orgId,

@@ -1,12 +1,14 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { expandRecurringEvents } from '@iconicedu/live-sessions-core';
+import { LESSON_CHANGE_COPY } from '@iconicedu/shared-types';
 import type {
   BookingIntervalVM,
   ClassScheduleVM,
   WeekdayVM,
 } from '@iconicedu/shared-types';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
+import { findBookedEnrollment } from './booked-session';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const VALID_WEEKDAYS = new Set<string>(['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU']);
@@ -170,6 +172,32 @@ export interface GuardedScheduleWrite<T> {
 @Injectable()
 export class BookingConflictGuard {
   constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * A booked lesson is cancelled as the family or the tutor, which decides whether
+   * the family is charged. Taking it off the calendar alone would skip that.
+   */
+  async refuseBookedSession(orgId: string, scheduleId: string) {
+    if (await findBookedEnrollment(this.prisma, orgId, scheduleId))
+      throw new ConflictException({
+        code: 'booked_session',
+        message:
+          'This is a booked lesson. Say whether the family or the tutor cancelled.',
+      });
+  }
+
+  /**
+   * The family's lesson credit is set aside for each lesson by its original start.
+   * Moving the weekly time on the calendar alone would leave it on lessons that no
+   * longer exist; the classroom change in Billing moves it along.
+   */
+  async refuseBookedSeries(orgId: string, scheduleId: string) {
+    if (await findBookedEnrollment(this.prisma, orgId, scheduleId))
+      throw new ConflictException({
+        code: 'booked_series',
+        message: LESSON_CHANGE_COPY.staffBookedSeries,
+      });
+  }
 
   async runScheduleWrite<T>(input: GuardedScheduleWrite<T>): Promise<T> {
     const profileIds = [...new Set(input.profileIds.filter(Boolean))];

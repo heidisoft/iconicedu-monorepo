@@ -27,6 +27,7 @@ export function LearningSpaceShell({
   showAiSuggestedReplies = false,
   enableMessagePinning = false,
   canModerateMessages,
+  canManageSessions = false,
   enableMessageSearch = false,
   enableScheduledSend = false,
   enableMessageMarkUnread = false,
@@ -58,6 +59,8 @@ export function LearningSpaceShell({
   showAiSuggestedReplies?: boolean;
   enableMessagePinning?: boolean;
   canModerateMessages?: boolean;
+  /** Staff with `classrooms.schedule`. */
+  canManageSessions?: boolean;
   enableMessageSearch?: boolean;
   enableScheduledSend?: boolean;
   enableMessageMarkUnread?: boolean;
@@ -96,10 +99,12 @@ export function LearningSpaceShell({
     isHidden: boolean;
   }) => Promise<void>;
 }) {
-  // Reschedule and Cancel on the classroom's Sessions for its family and tutor.
+  // The ⋯ menu on the classroom's Sessions, for its family, its tutor and staff.
   return (
     <MyLessonActionsProvider
       orgId={channel.ids.orgId}
+      orgSlug={orgSlug}
+      canManageSessions={canManageSessions}
       timeZone={currentUserProfile?.prefs?.timezone ?? null}
     >
       <MessagesShellClient

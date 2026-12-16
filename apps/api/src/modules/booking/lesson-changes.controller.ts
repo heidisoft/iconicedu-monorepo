@@ -50,6 +50,7 @@ import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 import { EnrollmentChangesService } from './enrollment-changes.service';
 import { LessonChangesService } from './lesson-changes.service';
 import { PastDueEnforcementService } from './past-due-enforcement.service';
+import { StaffSessionsService } from './staff-sessions.service';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const INSTANT = /T.*(?:Z|[+-]\d{2}:\d{2})$/;
@@ -341,6 +342,25 @@ class CancelLessonDto implements CancelLessonPayload {
   @IsIn(LESSON_CANCELLED_BY) cancelledBy!: LessonCancelledBy;
   @IsString() @Length(3, 1000) reason!: string;
   @IsString() @Length(8, 200) @Matches(OPERATION_KEY) operationKey!: string;
+  @IsOptional() @IsBoolean() expectedBillable?: boolean;
+}
+
+/** One calendar session as staff change it from a tile or the calendar (`classrooms.schedule`). */
+@Controller('booking/:orgId/admin/sessions/:scheduleId')
+@UseGuards(AuthGuard)
+export class StaffSessionsController {
+  constructor(private readonly sessions: StaffSessionsService) {}
+
+  @Get()
+  @Header('Cache-Control', 'no-store')
+  read(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('scheduleId', ParseUUIDPipe) scheduleId: string,
+    @Query() query: FamilySkipQuery,
+  ) {
+    return this.sessions.read(req.user.id, orgId, scheduleId, query.occurrenceKey);
+  }
 }
 
 class CorrectAttendanceDto implements CorrectAttendancePayload {

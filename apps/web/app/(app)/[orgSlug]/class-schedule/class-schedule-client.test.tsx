@@ -117,6 +117,8 @@ describe('ClassScheduleClient', () => {
     ); // The viewer's own lessons get Reschedule and Cancel in their details.
     expect(lessonActionsProviderMock).toHaveBeenCalledWith({
       orgId: 'org-1',
+      orgSlug: 'iconic-academy',
+      canManageSessions: false,
       timeZone: 'America/New_York',
     });
   });

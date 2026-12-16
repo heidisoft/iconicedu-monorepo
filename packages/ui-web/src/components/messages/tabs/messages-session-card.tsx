@@ -73,6 +73,7 @@ export function SessionCard({
   openClassroomChat,
 }: SessionCardProps) {
   const { isLive, isPast, isDisabled } = getSessionCardState(session);
+  const canChange = !isPast && !isDisabled && !isLive && session.status !== 'cancelled';
   const messagesState = useOptionalMessagesState();
   const joinLiveSession = joinLiveSessionOverride ?? messagesState?.joinLiveSession;
   const [isJoinPending, setIsJoinPending] = useState(false);
@@ -247,8 +248,8 @@ export function SessionCard({
           {session.variant === 'exception' && session.reason ? (
             <p className="text-xs text-muted-foreground">{session.reason}</p>
           ) : null}
-          {!isPast && !isDisabled && !isLive && session.status !== 'cancelled' ? (
-            <LessonActionsSlot lessonRef={session.lessonRef ?? null} layout="card" />
+          {canChange ? (
+            <LessonActionsSlot lessonRef={session.lessonRef ?? null} layout="notice" />
           ) : null}
         </div>
 
@@ -287,6 +288,13 @@ export function SessionCard({
               Recording
             </Button>
           )}
+          {canChange ? (
+            <LessonActionsSlot
+              lessonRef={session.lessonRef ?? null}
+              layout="menu"
+              startAt={session.startAt}
+            />
+          ) : null}
         </div>
       </div>
       <ExternalLiveSessionJoinDialog

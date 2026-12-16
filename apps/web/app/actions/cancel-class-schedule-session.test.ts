@@ -79,6 +79,7 @@ describe('cancelClassScheduleSessionAction', () => {
       occurrenceKey: '2026-03-21T10:00:00.000Z',
       reason: 'Tutor unavailable',
       suppressNotifications: false,
+      scope: 'occurrence',
     });
     expect(revalidatePathMock).toHaveBeenCalledWith('/iconic-academy/class-schedule');
     expect(result).toEqual({
@@ -106,6 +107,7 @@ describe('cancelClassScheduleSessionAction', () => {
       occurrenceKey: '2026-03-21T10:00:00.000Z',
       reason: null,
       suppressNotifications: false,
+      scope: 'occurrence',
     });
     expect(revalidatePathMock).toHaveBeenCalledWith('/iconic-academy/class-schedule');
     expect(result).toEqual({
@@ -144,7 +146,22 @@ describe('cancelClassScheduleSessionAction', () => {
       occurrenceKey: '2026-03-21T10:00:00.000Z',
       reason: null,
       suppressNotifications: true,
+      scope: 'occurrence',
     });
+  });
+
+  it('tells the API when later sessions are cancelled too', async () => {
+    apiPostMock.mockResolvedValue({ mode: 'recurring' });
+    await cancelClassScheduleSessionAction({
+      orgSlug: 'iconic-academy',
+      scheduleId: 'schedule-1',
+      occurrenceKey: '2026-03-21T10:00:00.000Z',
+      scope: 'thisAndFollowing',
+    });
+    expect(apiPostMock).toHaveBeenCalledWith(
+      '/schedules/session/cancel',
+      expect.objectContaining({ scope: 'thisAndFollowing' }),
+    );
   });
 
   it('surfaces the API archived-classroom rejection and does not revalidate', async () => {

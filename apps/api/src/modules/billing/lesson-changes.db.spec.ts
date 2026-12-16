@@ -22,6 +22,8 @@ import { BillingPricingService } from './billing-pricing.service';
 import { LessonChargesService } from './lesson-charges.service';
 import { BookingFunnel } from '../booking/booking-funnel';
 import { LessonChangesService } from '../booking/lesson-changes.service';
+import { findBookedEnrollment } from '../booking/booked-session';
+import { StaffSessionsService } from '../booking/staff-sessions.service';
 import { EnrollmentChangesService } from '../booking/enrollment-changes.service';
 import { CreditRefundsService } from './credit-refunds.service';
 import { approveTutorRateWithAudit } from './tutor-rate-approval';
@@ -32,6 +34,7 @@ import * as billingStaff from './require-billing-staff';
 import { readApprovedCancellationTerms } from './tutor-cancellation-terms';
 import { TutorCancellationTermsService } from './tutor-cancellation-terms.service';
 import * as supabaseService from '@iconicedu/api/lib/supabase/service';
+import * as orgAccess from '@iconicedu/api/lib/auth/org-access';
 
 const databaseUrl = process.env.LEDGER_TEST_DATABASE_URL;
 const describeDb = databaseUrl ? describe : describe.skip;
@@ -1616,6 +1619,66 @@ describeDb('lesson changes through billing (database)', () => {
           },
         ],
       ]);
+    }));
+
+  it('tells staff what cancelling a booked session means, and holds them to it', () =>
+    inRollback(async (service, tx, ids, scoped) => {
+      await fundLesson(tx, ids, FIRST);
+      // An hour before: late, so the family would be charged.
+      const { changes, recurrence } = await familyChanges(
+        tx,
+        ids,
+        scoped,
+        service,
+        minutesAfter(FIRST, -60),
+      );
+      const permission = jest
+        .spyOn(orgAccess, 'requireOrgPermission')
+        .mockResolvedValue({ permissions: ['classrooms.schedule'] } as never);
+      const sessions = new StaffSessionsService(scoped, changes);
+      sessions.listOccurrences = changes.listOccurrences;
+      const read = () =>
+        sessions.read('staff', ids.org, ids.schedule, FIRST.toISOString());
+
+      await expect(read()).resolves.toMatchObject({
+        occurrenceKey: FIRST.toISOString(),
+        originalEndAt: minutesAfter(FIRST, 60).toISOString(),
+        recurring: true,
+        booking: {
+          enrollmentId: ids.enrollment,
+          canCancel: false,
+          familyCancellation: null,
+        },
+      });
+      expect(permission).toHaveBeenCalledWith('staff', ids.org, 'classrooms.schedule');
+      expect(await findBookedEnrollment(tx, ids.org, recurrence)).toBe(ids.enrollment);
+
+      permission.mockResolvedValue({
+        permissions: ['classrooms.schedule', 'billing.operate'],
+      } as never);
+      const { booking } = await read();
+      expect(booking).toMatchObject({ canCancel: true });
+      const billable = booking!.familyCancellation!.billable;
+
+      jest.spyOn(billingStaff, 'requireBillingStaff').mockResolvedValue(ids.staff);
+      await expect(
+        changes.cancel('staff', 'token', ids.org, ids.enrollment, {
+          occurrenceKey: FIRST.toISOString(),
+          cancelledBy: 'family',
+          reason: 'Family is away',
+          operationKey: 'staff-cancel-stale',
+          expectedBillable: !billable,
+        }),
+      ).rejects.toThrow('Whether the family is charged has changed');
+      expect(await tx.tutoringLessonChange.count({ where: { orgId: ids.org } })).toBe(0);
+
+      await tx.tutoringEnrollment.update({
+        where: { id: ids.enrollment },
+        data: { status: 'withdrawn' },
+      });
+      await expect(read()).resolves.toMatchObject({ booking: null });
+      sessions.listOccurrences = async () => [];
+      await expect(read()).rejects.toThrow('no longer on the calendar');
     }));
 
   it('bills a make-up once in place of its cancelled lesson', () =>

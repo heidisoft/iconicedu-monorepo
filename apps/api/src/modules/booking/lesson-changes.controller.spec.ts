@@ -8,6 +8,7 @@ import {
   FamilyLessonChangesController,
   FamilySkipQuery,
   IntroductoryGuaranteeController,
+  StaffSessionsController,
 } from './lesson-changes.controller';
 
 const req = { user: { id: 'session-user' } } as AuthenticatedRequest;
@@ -109,6 +110,24 @@ describe('family lesson routes (#366)', () => {
       'session-user',
       ...scope,
       'not-a-fit-1',
+    );
+  });
+});
+
+describe('staff session route', () => {
+  it('needs a signed-in user and reads as them', () => {
+    expect(Reflect.getMetadata(GUARDS_METADATA, StaffSessionsController)).toEqual([
+      AuthGuard,
+    ]);
+    const sessions = { read: jest.fn() };
+    void new StaffSessionsController(sessions as never).read(req, 'org-a', 'schedule-a', {
+      occurrenceKey: key,
+    });
+    expect(sessions.read).toHaveBeenCalledWith(
+      'session-user',
+      'org-a',
+      'schedule-a',
+      key,
     );
   });
 });

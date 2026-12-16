@@ -7,6 +7,7 @@ import {
 import { buildDashboardHomeInfographicMetrics } from '../../../lib/dashboard/home-infographic-metrics';
 import { MemberHomeContent } from './member-home/member-home-content';
 import { StaffHomeContent } from './staff-home/staff-home-content';
+import { hasOrgPermission } from '@iconicedu/web/lib/admin/org-access.server';
 import { getUserRoles } from '@iconicedu/web/lib/profile/queries/roles.query';
 
 // An org admin is a role grant (owner/admin/staff), not a profile kind — mirror
@@ -49,6 +50,10 @@ export async function HomePageContent({ orgSlug }: { orgSlug: string }) {
       profile={currentUserProfile}
       metrics={metrics}
       isOrgAdmin={isOrgAdminView}
+      canManageSessions={
+        isOrgAdminView &&
+        (await hasOrgPermission(account.org_id, 'classrooms.schedule')) === true
+      }
     />
   );
 }

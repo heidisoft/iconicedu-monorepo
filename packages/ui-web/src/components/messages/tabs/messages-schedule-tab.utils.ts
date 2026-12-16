@@ -182,6 +182,7 @@ export interface ClassSession {
   isCompleted?: boolean;
   /** True when a participant filed a dispute against this occurrence. */
   isDisputed?: boolean;
+  startAt?: string;
   endAt: string;
   /** `${scheduleId}|${epochMs}` of the lesson's original start; see LessonActionsSlot. */
   lessonRef?: string | null;
@@ -737,6 +738,7 @@ export function toMonthGroups(
         isPast: new Date(schedule.endAt).getTime() < nowMs,
         isCompleted: isDisplayScheduleCompleted(schedule, { ...options, now }),
         isDisputed: isDisplayScheduleDisputed(schedule, options.disputedLookup),
+        startAt: schedule.startAt,
         endAt: schedule.endAt,
         lessonRef: lessonRefOf(schedule),
         status: schedule.status,

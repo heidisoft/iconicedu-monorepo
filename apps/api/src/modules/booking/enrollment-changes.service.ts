@@ -754,20 +754,24 @@ export class EnrollmentChangesService {
         const newStartAt =
           input.kind === 'time' ? new Date(input.newStartAt!) : first.startAt;
         const newEndAt = input.kind === 'time' ? new Date(input.newEndAt!) : first.endAt;
-        const split = await this.schedules.splitRecurringSeries(accessToken, {
-          orgId: context.orgId,
-          scheduleId: first.scheduleId,
-          occurrenceKey: first.occurrenceKey.toISOString(),
-          newStartAt: newStartAt.toISOString(),
-          newEndAt: newEndAt.toISOString(),
-          timezone: null,
-          byWeekday: [weekdayOf(localDateOf(newStartAt, planned.scheduleTimezone))],
-          reason,
-          suppressNotifications: false,
-          // Later one-off moves and cancellations belonged to the old pattern;
-          // the preview lists every lesson from the date.
-          confirmDropFutureOverrides: true,
-        });
+        const split = await this.schedules.splitRecurringSeries(
+          accessToken,
+          {
+            orgId: context.orgId,
+            scheduleId: first.scheduleId,
+            occurrenceKey: first.occurrenceKey.toISOString(),
+            newStartAt: newStartAt.toISOString(),
+            newEndAt: newEndAt.toISOString(),
+            timezone: null,
+            byWeekday: [weekdayOf(localDateOf(newStartAt, planned.scheduleTimezone))],
+            reason,
+            suppressNotifications: false,
+            // Later one-off moves and cancellations belonged to the old pattern;
+            // the preview lists every lesson from the date.
+            confirmDropFutureOverrides: true,
+          },
+          { forEnrollmentChange: true },
+        );
         if (!('newScheduleId' in split))
           throw new ConflictException('The schedule could not be split; try again.');
         if (input.kind === 'tutor')

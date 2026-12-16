@@ -39,6 +39,12 @@ jest.mock('@iconicedu/api/lib/auth/org-access', () => ({
   }),
 }));
 
+function serviceOn(now: string, ...deps: ConstructorParameters<typeof SchedulesService>) {
+  const service = new SchedulesService(...deps);
+  service.now = () => new Date(now);
+  return service;
+}
+
 describe('SchedulesService authorization', () => {
   const createSupabaseServiceClientMock = jest.mocked(createSupabaseServiceClient);
   const createSupabaseSessionClientMock = jest.mocked(createSupabaseSessionClient);
@@ -1118,6 +1124,48 @@ describe('SchedulesService authorization', () => {
     ]);
   });
 
+  it('leaves the calendar alone when staff cancel or skip a booked lesson there', async () => {
+    const mainClient = { from: jest.fn() };
+    createSupabaseSessionClientMock.mockReturnValue({
+      auth: {
+        getUser: jest.fn(async () => ({
+          data: { user: { id: 'auth-user-1' } },
+          error: null,
+        })),
+      },
+      from: mainClient.from,
+    } as never);
+    createSupabaseServiceClientMock
+      .mockReturnValueOnce(
+        makeSingleResult({
+          id: 'account-1',
+          active_profile_id: 'profile-staff',
+        }) as never,
+      )
+      .mockReturnValueOnce(makeSingleResult([{ role_key: 'staff' }]) as never);
+    const refuseBookedSession = jest.fn().mockRejectedValue(new Error('booked'));
+    const service = new SchedulesService(undefined, { refuseBookedSession } as never);
+    const cancel = jest.spyOn(service, 'cancelScheduleSession');
+
+    await expect(
+      service.cancelUnbookedSession('token-1', {
+        orgId: 'org-1',
+        scheduleId: 'schedule-1',
+        occurrenceKey: '2026-03-21T14:00:00.000Z',
+      }),
+    ).rejects.toThrow('booked');
+    expect(cancel).not.toHaveBeenCalled();
+    await expect(
+      service.createException('token-1', {
+        orgId: 'org-1',
+        scheduleId: 'recurrence-1',
+        date: '2026-03-21',
+      }),
+    ).rejects.toThrow('booked');
+    expect(refuseBookedSession).toHaveBeenLastCalledWith('org-1', 'recurrence-1');
+    expect(mainClient.from).not.toHaveBeenCalled();
+  });
+
   it('publishes a schedule-created activity when a new learning-space schedule is added', async () => {
     createSupabaseSessionClientMock.mockReturnValue({
       auth: {
@@ -1966,7 +2014,7 @@ describe('SchedulesService authorization', () => {
       const reconcileNextReminderJobForSchedule = jest.fn(async () => ({
         action: 'inserted',
       }));
-      const service = new SchedulesService({
+      const service = serviceOn('2026-09-10T00:00:00.000Z', {
         reconcileNextReminderJobForSchedule,
       } as never);
 
@@ -1990,7 +2038,7 @@ describe('SchedulesService authorization', () => {
       });
 
       expect(rpcMock).toHaveBeenCalledWith(
-        'split_class_schedule_recurrence',
+        'split_class_schedule_series',
         expect.objectContaining({
           p_org_id: 'org-1',
           p_schedule_id: 'schedule-1',
@@ -2058,7 +2106,7 @@ describe('SchedulesService authorization', () => {
       const mainClient = makeSplitClient({ scheduleRow, recurrenceRow, rpcMock });
       createSupabaseServiceClientMock.mockReturnValueOnce(mainClient as never);
 
-      const service = new SchedulesService();
+      const service = serviceOn('2026-09-10T00:00:00.000Z');
 
       await expect(
         service.splitRecurringSeries('token-1', {
@@ -2092,7 +2140,7 @@ describe('SchedulesService authorization', () => {
       const mainClient = makeSplitClient({ scheduleRow, recurrenceRow, rpcMock });
       createSupabaseServiceClientMock.mockReturnValueOnce(mainClient as never);
 
-      const service = new SchedulesService();
+      const service = serviceOn('2026-09-10T00:00:00.000Z');
 
       const result = await service.splitRecurringSeries('token-1', {
         orgId: 'org-1',
@@ -2130,7 +2178,7 @@ describe('SchedulesService authorization', () => {
       const mainClient = makeSplitClient({ scheduleRow, recurrenceRow, rpcMock });
       createSupabaseServiceClientMock.mockReturnValueOnce(mainClient as never);
 
-      const service = new SchedulesService();
+      const service = serviceOn('2026-09-10T00:00:00.000Z');
 
       await expect(
         service.splitRecurringSeries('token-1', {
@@ -2164,7 +2212,7 @@ describe('SchedulesService authorization', () => {
       const mainClient = makeSplitClient({ scheduleRow, recurrenceRow, rpcMock });
       createSupabaseServiceClientMock.mockReturnValueOnce(mainClient as never);
 
-      const service = new SchedulesService();
+      const service = serviceOn('2026-09-10T00:00:00.000Z');
 
       await expect(
         service.splitRecurringSeries('token-1', {
@@ -2183,42 +2231,7 @@ describe('SchedulesService authorization', () => {
       expect(rpcMock).not.toHaveBeenCalled();
     });
 
-    it('rejects splitting a recurrence limited by an occurrence count', async () => {
-      mockActor();
-      const recurrenceRow = {
-        id: 'recurrence-1',
-        frequency: 'weekly',
-        timezone: 'UTC',
-        until: null,
-        count: 10,
-        byday: ['WE'],
-        exceptions: [],
-        overrides: [],
-      };
-      const rpcMock = jest.fn();
-      const mainClient = makeSplitClient({ scheduleRow, recurrenceRow, rpcMock });
-      createSupabaseServiceClientMock.mockReturnValueOnce(mainClient as never);
-
-      const service = new SchedulesService();
-
-      await expect(
-        service.splitRecurringSeries('token-1', {
-          orgId: 'org-1',
-          scheduleId: 'schedule-1',
-          occurrenceKey: '2026-09-23T09:10:00.000Z',
-          newStartAt: '2026-09-29T14:00:00.000Z',
-          newEndAt: '2026-09-29T15:00:00.000Z',
-          timezone: null,
-          byWeekday: ['TU'],
-          reason: null,
-          suppressNotifications: false,
-          confirmDropFutureOverrides: false,
-        }),
-      ).rejects.toThrow(BadRequestException);
-      expect(rpcMock).not.toHaveBeenCalled();
-    });
-
-    it('rejects a new anchor date that falls before the occurrence being split', async () => {
+    it('rejects a new day on or before an earlier session of the series', async () => {
       mockActor();
       const recurrenceRow = {
         id: 'recurrence-1',
@@ -2233,19 +2246,17 @@ describe('SchedulesService authorization', () => {
       const mainClient = makeSplitClient({ scheduleRow, recurrenceRow, rpcMock });
       createSupabaseServiceClientMock.mockReturnValueOnce(mainClient as never);
 
-      const service = new SchedulesService();
+      const service = serviceOn('2026-09-10T00:00:00.000Z');
 
-      // Splitting at the 2026-09-23 (Wed) occurrence, but picking a Tuesday
-      // that falls a day earlier (2026-09-22) would let the new series start
-      // generating occurrences before the old series' retained prefix ends —
-      // exactly the overlap the split is supposed to avoid.
+      // The session before 2026-09-23 (Wed) is on the 16th, so the new series can't
+      // start then. Earlier in the same week is fine (schedules.series-edit.db.spec.ts).
       await expect(
         service.splitRecurringSeries('token-1', {
           orgId: 'org-1',
           scheduleId: 'schedule-1',
           occurrenceKey: '2026-09-23T09:10:00.000Z',
-          newStartAt: '2026-09-22T14:00:00.000Z',
-          newEndAt: '2026-09-22T15:00:00.000Z',
+          newStartAt: '2026-09-15T14:00:00.000Z',
+          newEndAt: '2026-09-15T15:00:00.000Z',
           timezone: null,
           byWeekday: ['TU'],
           reason: null,
@@ -2271,7 +2282,7 @@ describe('SchedulesService authorization', () => {
       const mainClient = makeSplitClient({ scheduleRow, recurrenceRow, rpcMock });
       createSupabaseServiceClientMock.mockReturnValueOnce(mainClient as never);
 
-      const service = new SchedulesService();
+      const service = serviceOn('2026-09-10T00:00:00.000Z');
       await service.splitRecurringSeries('token-1', {
         orgId: 'org-1',
         scheduleId: 'schedule-1',
@@ -2317,7 +2328,7 @@ describe('SchedulesService authorization', () => {
       const reconcileNextReminderJobForSchedule = jest.fn(async () => {
         throw new Error('transient reconcile failure');
       });
-      const service = new SchedulesService({
+      const service = serviceOn('2026-09-10T00:00:00.000Z', {
         reconcileNextReminderJobForSchedule,
       } as never);
 
@@ -2381,7 +2392,7 @@ describe('SchedulesService authorization', () => {
       };
       createSupabaseServiceClientMock.mockReturnValueOnce(mainClient as never);
 
-      const service = new SchedulesService();
+      const service = serviceOn('2026-09-10T00:00:00.000Z');
 
       await expect(
         service.splitRecurringSeries('token-1', {
@@ -2469,191 +2480,122 @@ describe('SchedulesService authorization', () => {
       };
     }
 
+    const input = {
+      orgId: 'org-1',
+      scheduleId: 'schedule-1',
+      occurrenceKey: '2026-09-16T09:10:00.000Z',
+      startAt: '2026-09-15T14:00:00.000Z',
+      endAt: '2026-09-15T15:00:00.000Z',
+      timezone: 'UTC',
+      reason: null,
+      suppressNotifications: false,
+      scope: 'all' as const,
+      byWeekday: ['TU'],
+      confirmDropFutureOverrides: false,
+    };
+    const recurrenceRow = {
+      id: 'recurrence-1',
+      frequency: 'weekly',
+      timezone: 'UTC',
+      until: null,
+      byday: ['WE'],
+      exceptions: [],
+      overrides: [
+        { occurrence_key: '2026-09-09T09:10:00+00:00', patch: { reason: 'past' } },
+        { occurrence_key: '2026-09-23T09:10:00+00:00', patch: { reason: 'coming' } },
+      ],
+    };
+
     it('requires confirmation before dropping future overrides when the weekday changes', async () => {
       mockActor();
-      const operations: Array<{ table: string; action: string; payload?: unknown }> = [];
-      const mainClient = makeAllScopeClient({
-        recurrenceRow: {
-          id: 'recurrence-1',
-          frequency: 'weekly',
-          timezone: 'UTC',
-          until: null,
-          byday: ['WE'],
-          exceptions: [],
-          overrides: [{ occurrence_key: '2030-04-01T09:10:00.000Z', patch: {} }],
-        },
-        operations,
-      });
-      createSupabaseServiceClientMock.mockReturnValueOnce(mainClient as never);
-
-      const service = new SchedulesService();
-      const result = await service.rescheduleScheduleSession('token-1', {
-        orgId: 'org-1',
-        scheduleId: 'schedule-1',
-        occurrenceKey: null,
-        startAt: '2030-04-02T14:00:00.000Z',
-        endAt: '2030-04-02T15:00:00.000Z',
-        timezone: 'UTC',
-        reason: null,
-        suppressNotifications: false,
-        scope: 'all',
-        byWeekday: ['TU'],
-        confirmDropFutureOverrides: false,
-      });
-
-      expect(result).toEqual({
+      const rpcMock = jest.fn();
+      createSupabaseServiceClientMock.mockReturnValueOnce(
+        makeAllScopeClient({ recurrenceRow, operations: [], rpcMock }) as never,
+      );
+      await expect(
+        serviceOn('2026-09-10T00:00:00.000Z').rescheduleScheduleSession('token-1', input),
+      ).resolves.toEqual({
         requiresConfirmation: true,
         futureOverrideCount: 1,
         futureExceptionCount: 0,
       });
-      expect(
-        operations.some((op) => op.table === 'class_schedules' && op.action === 'update'),
-      ).toBe(false);
+      expect(rpcMock).not.toHaveBeenCalled();
     });
 
-    it('applies the whole-series rule change once confirmed, dropping only future overrides, via the atomic RPC', async () => {
+    it('changes only the sessions to come, in one RPC, and names the first one that moved', async () => {
       mockActor();
       const operations: Array<{ table: string; action: string; payload?: unknown }> = [];
-      const rpcMock = jest.fn(async () => ({ data: null, error: null }));
-      const mainClient = makeAllScopeClient({
-        recurrenceRow: {
-          id: 'recurrence-1',
-          frequency: 'weekly',
-          timezone: 'UTC',
-          until: null,
-          byday: ['WE'],
-          exceptions: [],
-          overrides: [
-            {
-              occurrence_key: '2020-01-01T09:10:00.000Z',
-              patch: { reason: 'past, kept' },
-            },
-            {
-              occurrence_key: '2030-04-01T09:10:00.000Z',
-              patch: { reason: 'future, dropped' },
-            },
-          ],
-        },
-        operations,
-        rpcMock,
-      });
-      createSupabaseServiceClientMock.mockReturnValueOnce(mainClient as never);
+      const rpcMock = jest.fn(async () => ({ data: 'new-schedule-1', error: null }));
+      createSupabaseServiceClientMock.mockReturnValueOnce(
+        makeAllScopeClient({ recurrenceRow, operations, rpcMock }) as never,
+      );
+      const reconcileNextReminderJobForSchedule = jest.fn(async () => ({}));
 
-      const reconcileNextReminderJobForSchedule = jest.fn(async () => ({
-        action: 'inserted',
-      }));
-      const service = new SchedulesService({
-        reconcileNextReminderJobForSchedule,
-      } as never);
+      await expect(
+        serviceOn('2026-09-10T00:00:00.000Z', {
+          reconcileNextReminderJobForSchedule,
+        } as never).rescheduleScheduleSession('token-1', {
+          ...input,
+          confirmDropFutureOverrides: true,
+        }),
+      ).resolves.toEqual({ success: true, mode: 'recurring' });
 
-      const result = await service.rescheduleScheduleSession('token-1', {
-        orgId: 'org-1',
-        scheduleId: 'schedule-1',
-        occurrenceKey: null,
-        startAt: '2030-04-02T14:00:00.000Z',
-        endAt: '2030-04-02T15:00:00.000Z',
-        timezone: 'UTC',
-        reason: null,
-        suppressNotifications: false,
-        scope: 'all',
-        byWeekday: ['TU'],
-        confirmDropFutureOverrides: true,
-      });
-
-      expect(result).toEqual({ success: true, mode: 'recurring' });
-      // All four table writes happen inside one RPC call, not as separate
-      // unwrapped statements — the schedule/recurrence/exceptions/overrides
-      // fix (see rescheduleEntireRecurringSeries) must never drift back to
-      // one-write-per-table.
-      expect(
-        operations.some(
-          (op) =>
-            (op.table === 'class_schedules' ||
-              op.table === 'class_schedule_recurrence' ||
-              op.table === 'class_schedule_recurrence_overrides') &&
-            op.action !== 'select',
-        ),
-      ).toBe(false);
+      // Never one unwrapped write per table: they must not half-apply.
+      expect(operations).toEqual([]);
+      expect(rpcMock).toHaveBeenCalledTimes(1);
       expect(rpcMock).toHaveBeenCalledWith(
-        'update_class_schedule_recurrence_rule',
+        'split_class_schedule_series',
         expect.objectContaining({
-          p_org_id: 'org-1',
-          p_schedule_id: 'schedule-1',
-          p_recurrence_id: 'recurrence-1',
-          // The schedule's own calendar DATE (2026-09-02) is preserved —
-          // only the time-of-day changes — so expandRecurringEvents's
-          // start_at-as-floor logic never hides prior occurrences.
-          p_new_start_at: '2026-09-02T14:00:00.000Z',
-          p_new_end_at: '2026-09-02T15:00:00.000Z',
+          p_old_until: '2026-09-15T23:59:00.000Z',
+          p_new_start_at: '2026-09-15T14:00:00.000Z',
+          p_new_end_at: '2026-09-15T15:00:00.000Z',
           p_new_byday: ['TU'],
-          p_kept_exceptions: [],
-          p_kept_overrides: [
-            {
-              occurrenceKey: '2020-01-01T09:10:00.000Z',
-              patch: { reason: 'past, kept' },
-              suppressNotifications: false,
-            },
-          ],
-          p_actor_profile_id: 'profile-staff',
+          p_kept_overrides: [expect.objectContaining({ patch: { reason: 'past' } })],
+          p_new_overrides: [],
         }),
       );
-      expect(reconcileNextReminderJobForSchedule).toHaveBeenCalledWith({
-        orgId: 'org-1',
-        scheduleId: 'schedule-1',
-      });
+      expect(publishActivityEventMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          eventType: 'class.session.rescheduled',
+          payload: expect.objectContaining({
+            rescheduledFromStartAt: '2026-09-16T09:10:00.000Z',
+            rescheduledToStartAt: '2026-09-15T14:00:00.000Z',
+          }),
+        }),
+      );
+      for (const scheduleId of ['schedule-1', 'new-schedule-1'])
+        expect(reconcileNextReminderJobForSchedule).toHaveBeenCalledWith({
+          orgId: 'org-1',
+          scheduleId,
+        });
+    });
+  });
+
+  describe('booked classes', () => {
+    it('refuses series edits from the calendar before reading or writing anything', async () => {
+      const refuseBookedSeries = jest.fn().mockRejectedValue(new Error('booked'));
+      const service = new SchedulesService(undefined, { refuseBookedSeries } as never);
+      jest.spyOn(service as never, 'requireOrgActor').mockResolvedValue({} as never);
+      const target = { orgId: 'org-1', scheduleId: 'schedule-1' };
+      await expect(
+        service.rescheduleFromCalendar('token-1', { ...target, scope: 'all' } as never),
+      ).rejects.toThrow('booked');
+      await expect(service.splitFromCalendar('token-1', target as never)).rejects.toThrow(
+        'booked',
+      );
+      expect(refuseBookedSeries).toHaveBeenCalledTimes(2);
+      expect(createSupabaseServiceClientMock).not.toHaveBeenCalled();
     });
 
-    it("interprets the schedule's existing start_at in the OLD timezone, not a simultaneously-changed new one", async () => {
-      mockActor();
-      const operations: Array<{ table: string; action: string; payload?: unknown }> = [];
-      // scheduleRow.start_at is 09:10 UTC — shifting by Honolulu's fixed -10:00
-      // offset crosses into the previous local day, so getting this wrong
-      // (using the new timezone to read an old, UTC-anchored timestamp) is
-      // observable as an off-by-one-day p_new_start_at/p_new_end_at below.
-      const rpcMock = jest.fn(async () => ({ data: null, error: null }));
-      const mainClient = makeAllScopeClient({
-        recurrenceRow: {
-          id: 'recurrence-1',
-          frequency: 'weekly',
-          timezone: 'UTC',
-          until: null,
-          byday: ['WE'],
-          exceptions: [],
-          overrides: [],
-        },
-        operations,
-        rpcMock,
-      });
-      createSupabaseServiceClientMock.mockReturnValueOnce(mainClient as never);
-
-      const service = new SchedulesService();
-      const result = await service.rescheduleScheduleSession('token-1', {
-        orgId: 'org-1',
-        scheduleId: 'schedule-1',
-        occurrenceKey: null,
-        startAt: '2026-09-02T22:00:00.000Z',
-        endAt: '2026-09-02T23:00:00.000Z',
-        timezone: 'Pacific/Honolulu',
-        reason: null,
-        suppressNotifications: false,
-        scope: 'all',
-        byWeekday: ['WE'],
-        confirmDropFutureOverrides: false,
-      });
-
-      expect(result).toEqual({ success: true, mode: 'recurring' });
-      expect(rpcMock).toHaveBeenCalledWith(
-        'update_class_schedule_recurrence_rule',
-        expect.objectContaining({
-          // Correct: calendar date stays 2026-09-02 (from the old UTC
-          // schedule), only the time-of-day and timezone change. A version
-          // that reinterpreted start_at using Honolulu (new tz) first would
-          // compute 2026-09-01 instead — one day off.
-          p_new_start_at: '2026-09-02T22:00:00.000Z',
-          p_new_end_at: '2026-09-02T23:00:00.000Z',
-          p_new_timezone: 'Pacific/Honolulu',
-        }),
-      );
+    it('still moves one booked lesson from the calendar', async () => {
+      const refuseBookedSeries = jest.fn();
+      const service = new SchedulesService(undefined, { refuseBookedSeries } as never);
+      const move = jest
+        .spyOn(service, 'rescheduleScheduleSession')
+        .mockResolvedValue({ success: true, mode: 'recurring' });
+      await service.rescheduleFromCalendar('token-1', { scope: 'occurrence' } as never);
+      expect(move).toHaveBeenCalled();
+      expect(refuseBookedSeries).not.toHaveBeenCalled();
     });
   });
 });

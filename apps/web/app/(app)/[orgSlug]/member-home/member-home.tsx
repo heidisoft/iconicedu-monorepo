@@ -42,6 +42,8 @@ export type MemberHomeProps = {
   orgSlug: string;
   profileId?: string;
   viewer: MemberViewer;
+  /** Their admin role may also manage schedules. */
+  canManageSessions?: boolean;
   timezone: string | null;
   heading: { greeting: string; today: string };
   next: HomeSession | null;
@@ -88,6 +90,7 @@ export function MemberHome({
   orgSlug,
   profileId,
   viewer,
+  canManageSessions = false,
   timezone,
   heading,
   next,
@@ -227,9 +230,14 @@ export function MemberHome({
     </div>
   );
   // Parents and tutors can reschedule or cancel their own lessons from Home.
-  if (viewer !== 'parent' && viewer !== 'tutor') return content;
+  if (viewer === 'student' && !canManageSessions) return content;
   return (
-    <MyLessonActionsProvider orgId={orgId} timeZone={timezone}>
+    <MyLessonActionsProvider
+      orgId={orgId}
+      orgSlug={orgSlug}
+      canManageSessions={canManageSessions}
+      timeZone={timezone}
+    >
       {content}
     </MyLessonActionsProvider>
   );

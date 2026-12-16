@@ -83,7 +83,9 @@ export async function StaffHomeContent({
         invite: can('users.invite'),
         createClassroom: can('classrooms.create'),
         viewAttendance: can('classrooms.attendance'),
+        manageSessions: can('classrooms.schedule'),
       }}
+      timezone={timezone}
     />
   );
 }

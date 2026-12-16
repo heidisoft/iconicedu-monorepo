@@ -19,6 +19,28 @@ vi.mock('@iconicedu/web/app/(app)/[orgSlug]/admin/users/invite-dialog', () => ({
   InviteUserDialog: () => <button type="button">Invite Users</button>,
 }));
 
+// Stands in for the menu: names each session it is asked for.
+const provider = vi.fn();
+vi.mock('@iconicedu/web/components/lessons/my-lesson-actions-provider', async () => {
+  const { LessonActionsProvider } = await import('@iconicedu/ui-web');
+  return {
+    MyLessonActionsProvider: ({ children, ...props }: { children: React.ReactNode }) => {
+      provider(props);
+      return (
+        <LessonActionsProvider
+          render={({ lessonRef, layout }) =>
+            layout === 'menu' ? (
+              <button type="button">{`More ${lessonRef}`}</button>
+            ) : null
+          }
+        >
+          {children}
+        </LessonActionsProvider>
+      );
+    },
+  };
+});
+
 const session = (id: string, extra = {}) => ({
   session: { id, label: `Math ${id}`, status: 'scheduled', isLive: false, ...extra },
   channelId: 'channel-1',
@@ -61,13 +83,42 @@ const props = (overrides: Partial<StaffHomeProps> = {}): StaffHomeProps => ({
   attentionIncomplete: false,
   setup: [],
   shortcuts: [],
-  permissions: { invite: true, createClassroom: true, viewAttendance: true },
+  permissions: {
+    invite: true,
+    createClassroom: true,
+    viewAttendance: true,
+    manageSessions: true,
+  },
   ...overrides,
 });
 
 describe('StaffHome', () => {
   beforeEach(() => {
     joinSession.mockReset().mockResolvedValue(undefined);
+  });
+
+  it('gives each session that is still on a menu, not live or cancelled ones', () => {
+    render(
+      <StaffHome
+        {...props({
+          days: [
+            day(
+              'Today',
+              true,
+              session('A', { lessonRef: 'a' }),
+              session('B', { lessonRef: 'b', status: 'cancelled' }),
+              session('C', { lessonRef: 'c', isLive: true }),
+            ),
+          ] as never,
+        })}
+      />,
+    );
+    expect(
+      screen.getAllByRole('button', { name: /^More / }).map((b) => b.textContent),
+    ).toEqual(['More a']);
+    expect(provider).toHaveBeenCalledWith(
+      expect.objectContaining({ orgSlug: 'i', canManageSessions: true }),
+    );
   });
 
   it('links each total and each waiting item to its page', () => {

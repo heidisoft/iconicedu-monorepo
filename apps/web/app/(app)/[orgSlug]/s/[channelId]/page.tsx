@@ -136,6 +136,7 @@ export default async function Page({
         showAiSuggestedReplies={showAiSuggestedReplies}
         enableMessagePinning={showMessagePinning}
         canModerateMessages={orgAccess?.permissions.includes('messages.moderate')}
+        canManageSessions={orgAccess?.permissions.includes('classrooms.schedule')}
         enableMessageSearch={showMessageSearch}
         enableScheduledSend={showScheduledSend}
         enableMessageMarkUnread={markUnreadEnabled}

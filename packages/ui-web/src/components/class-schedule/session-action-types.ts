@@ -1,13 +1,25 @@
+import type { LessonCancelledBy } from '@iconicedu/shared-types';
+
 export type CancelSessionActionInput = {
   reason?: string | null;
+  /** Omitted for just this session. Never set for a booked lesson. */
+  scope?: EditSessionScope;
+  /** Set for a booked lesson: it is cancelled through its booking, not just the calendar. */
+  booking?: {
+    enrollmentId: string;
+    cancelledBy: LessonCancelledBy;
+    operationKey: string;
+    /** What staff were told about the family's charge. */
+    expectedBillable?: boolean;
+  };
 };
 
-/** `'occurrence'` (default) moves just this one occurrence — today's behavior.
- * `'thisAndFollowing'` splits the series: this occurrence and every later one
- * move to a new day/time, history before it is untouched. `'all'` rewrites the
- * whole series' day/time in place. Both series-wide scopes derive the new
- * weekday from `date` and are only offered for a simple weekly, single-weekday
- * recurrence. */
+/**
+ * What a change covers, as in Google Calendar. `'occurrence'` (default): this session.
+ * `'thisAndFollowing'`: it and every later one. `'all'`: every session still to come;
+ * past ones keep their time, because attendance and charges belong to it. The
+ * series-wide scopes take the new weekday from `date` and need a weekly, one-day series.
+ */
 export type EditSessionScope = 'occurrence' | 'thisAndFollowing' | 'all';
 
 export type EditSessionActionInput = {
@@ -17,15 +29,13 @@ export type EditSessionActionInput = {
   timezone: string;
   reason?: string | null;
   scope?: EditSessionScope;
-  /** `scope: 'all'` only — set after the caller has been warned that a
-   * weekday change will drop future per-occurrence overrides/cancellations
-   * that no longer apply, and confirmed they want to proceed anyway. */
+  /** Series-wide scopes: the person was told which one-off changes the new day
+   * drops, and wants to go ahead. */
   confirmDropFutureOverrides?: boolean;
 };
 
-/** Returned instead of completing the edit when `scope: 'all'` would drop
- * existing future overrides/cancellations — the caller should show the counts
- * and let the user resubmit with `confirmDropFutureOverrides: true`. */
+/** Returned instead of completing a series-wide edit that would drop later moved or
+ * cancelled sessions: show the counts, then resubmit with `confirmDropFutureOverrides`. */
 export type EditSessionOutcome = {
   requiresConfirmation: true;
   futureOverrideCount: number;
