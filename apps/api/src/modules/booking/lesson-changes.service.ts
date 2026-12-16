@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -17,7 +18,13 @@ import type {
   FamilySkipPreviewVM,
   FamilyUpcomingLessonVM,
   LessonChangeResultVM,
+  LessonChangeRole,
+  MyLessonVM,
+  MyLessonsVM,
   ScheduleMakeUpPayload,
+  TutorCancelLessonPayload,
+  TutorRescheduleCheckVM,
+  TutorRescheduleLessonPayload,
 } from '@iconicedu/shared-types';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import {
@@ -50,6 +57,8 @@ import { bookingLockKeys, takeBookingLocks } from './booking-conflict-guard';
 import {
   DEFAULT_FAMILY_MOVE_NOTICE_HOURS,
   familyRescheduleCandidates,
+  isWithinWeeklyHours,
+  tutorMoveRefusal,
 } from './family-reschedule-options';
 import { parseAvailability } from './tutor-availability-reader';
 import { isValidTimezone } from '@iconicedu/utils';
@@ -69,7 +78,9 @@ import {
 } from './lesson-change-policy';
 
 type Tx = Prisma.TransactionClient;
-type ChangeActor = { kind: 'guardian' | 'staff'; id: string };
+type ChangeActor = { kind: 'guardian' | 'staff' | 'tutor'; id: string };
+
+const MY_LESSONS_DAYS = 60;
 
 const REQUEST_SOURCE = 'booking-api';
 const MAX_MAKEUP_MINUTES = 6 * 60;
@@ -238,7 +249,12 @@ export class LessonChangesService {
     now: Date,
     lock: boolean,
   ) {
-    const policy = cancellationPolicyOf(context.policySnapshot);
+    const booked = cancellationPolicyOf(context.policySnapshot);
+    const freeAfterTutorMove = await this.isFreeAfterTutorMove(db, context, lesson);
+    // Free until it starts: a cutoff of no hours, so nothing is late or uses the allowance.
+    const policy = freeAfterTutorMove
+      ? { ...booked, cancellationCutoffHours: 0 }
+      : booked;
     const judge = (allowanceUsed?: number) =>
       classifyCancellation({
         cancelledBy: 'family',
@@ -249,7 +265,7 @@ export class LessonChangesService {
       });
     const plain = judge();
     if (plain.cancellation !== 'family_late' || !policy.lateCancelAllowancePerMonth)
-      return { policy, decision: plain, allowance: null };
+      return { policy, decision: plain, allowance: null, freeAfterTutorMove };
     const { orgId, enrollmentId } = context;
     if (lock)
       await db.$queryRaw`
@@ -262,7 +278,8 @@ export class LessonChangesService {
       where: { orgId, enrollmentId, allowanceMonth: month },
     });
     const decision = judge(used);
-    if (!decision.covered) return { policy, decision, allowance: null };
+    if (!decision.covered)
+      return { policy, decision, allowance: null, freeAfterTutorMove };
     // A lesson is made up once: cancelling the make-up itself earns no other.
     const madeUp = await db.tutoringLessonChange.findFirst({
       where: {
@@ -276,6 +293,7 @@ export class LessonChangesService {
     return {
       policy,
       decision,
+      freeAfterTutorMove,
       allowance: {
         month,
         number: used + 1,
@@ -285,6 +303,27 @@ export class LessonChangesService {
           : addCalendarDays(lessonDate, policy.lateCancelMakeUpDays),
       },
     };
+  }
+
+  /**
+   * True while a lesson is at a time its tutor chose outside their weekly hours.
+   * The family never agreed to teaching then, so they may cancel it free.
+   */
+  private async isFreeAfterTutorMove(
+    db: Pick<Tx, 'tutoringLessonChange'>,
+    context: ClassroomContext,
+    lesson: { occurrenceKey: Date; startAt: Date },
+  ) {
+    const move = await db.tutoringLessonChange.findFirst({
+      where: {
+        orgId: context.orgId,
+        enrollmentId: context.enrollmentId,
+        occurrenceKey: lesson.occurrenceKey,
+        kind: 'makeup',
+      },
+      select: { policySnapshot: true, replacementStartAt: true },
+    });
+    return isOutsideHoursMove(move, lesson.startAt);
   }
 
   /**
@@ -412,6 +451,33 @@ export class LessonChangesService {
     original: { startAt: Date; endAt: Date; makeUpBy?: string },
   ) {
     const { orgId } = context;
+    const hours = await this.tutorWeeklyHours(db, context);
+    if (!hours) return [];
+    const candidates = familyRescheduleCandidates({
+      original,
+      now: this.now(),
+      noticeHours: moveNoticeHours(context),
+      timezone: hours.timezone,
+      availability: hours.availability,
+      ...(original.makeUpBy
+        ? { makeUp: { by: original.makeUpBy, timezone: context.timezone } }
+        : {}),
+    });
+    const conflicts = new Set(
+      await findOccupancyConflicts(db, {
+        orgId,
+        tutorProfileId: context.tutorProfileId,
+        learnerProfileId: context.learnerProfileId,
+        classroomScheduleIds: [],
+        proposed: candidates,
+      }),
+    );
+    return candidates.filter((candidate) => !conflicts.has(candidate));
+  }
+
+  /** The tutor's published weekly hours; null when they have none to book. */
+  private async tutorWeeklyHours(db: Pick<Tx, '$queryRaw'>, context: ClassroomContext) {
+    const { orgId } = context;
     const [tutor] = await db.$queryRaw<
       Array<{ timezone: string; availability: unknown }>
     >`
@@ -427,31 +493,47 @@ export class LessonChangesService {
          and profile.deleted_at is null and account.deleted_at is null and account.status = 'active'
     `;
     const availability = parseAvailability(tutor?.availability);
-    if (!tutor || !availability || !isValidTimezone(tutor.timezone)) return [];
-    const notice = context.policySnapshot.familyMoveNoticeHours;
-    const candidates = familyRescheduleCandidates({
+    if (!tutor || !availability || !isValidTimezone(tutor.timezone)) return null;
+    return { timezone: tutor.timezone, availability };
+  }
+
+  /**
+   * A time the tutor picked for one lesson. Their weekly hours don't limit it;
+   * notice, the move window and anything already booked, held, away or closed do.
+   */
+  private async checkTutorMove(
+    db: Tx,
+    context: ClassroomContext,
+    original: ScheduledOccurrence,
+    startAt: Date,
+  ): Promise<TutorRescheduleCheckVM> {
+    const duration = original.endAt.getTime() - original.startAt.getTime();
+    const endAt = new Date(startAt.getTime() + duration);
+    const proposed = { startAt: startAt.toISOString(), endAt: endAt.toISOString() };
+    const hours = await this.tutorWeeklyHours(db, context);
+    const outsideAvailability =
+      !hours ||
+      !isWithinWeeklyHours({ startAt, endAt }, hours.timezone, hours.availability);
+    const refusal = tutorMoveRefusal({
       original,
+      startAt,
       now: this.now(),
-      noticeHours:
-        typeof notice === 'number' && Number.isFinite(notice)
-          ? notice
-          : DEFAULT_FAMILY_MOVE_NOTICE_HOURS,
-      timezone: tutor.timezone,
-      availability,
-      ...(original.makeUpBy
-        ? { makeUp: { by: original.makeUpBy, timezone: context.timezone } }
-        : {}),
+      noticeHours: moveNoticeHours(context),
     });
-    const conflicts = new Set(
-      await findOccupancyConflicts(db, {
-        orgId,
-        tutorProfileId: context.tutorProfileId,
-        learnerProfileId: context.learnerProfileId,
-        classroomScheduleIds: [],
-        proposed: candidates,
-      }),
-    );
-    return candidates.filter((candidate) => !conflicts.has(candidate));
+    if (refusal) return { ...proposed, refusal, outsideAvailability };
+    const conflicts = await findOccupancyConflicts(db, {
+      orgId: context.orgId,
+      tutorProfileId: context.tutorProfileId,
+      learnerProfileId: context.learnerProfileId,
+      classroomScheduleIds: [],
+      moving: original,
+      proposed: [proposed],
+    });
+    return {
+      ...proposed,
+      refusal: conflicts.length ? TUTOR_MOVE_BUSY : null,
+      outsideAvailability,
+    };
   }
 
   async confirmFamilyReschedule(
@@ -514,27 +596,7 @@ export class LessonChangesService {
       );
       if (!replacement)
         throw new ConflictException('This replacement time is no longer available');
-      const patch = JSON.stringify({ ...replacement, reason });
-      const updated = await tx.$executeRaw`
-        insert into public.class_schedule_recurrence_overrides
-          (org_id, recurrence_id, occurrence_key, patch, suppress_notifications)
-        select recurrence.org_id, recurrence.id, ${key}, ${patch}::jsonb, false
-          from public.class_schedule_recurrence recurrence
-          join public.class_schedules schedule
-            on schedule.org_id = recurrence.org_id and schedule.id = recurrence.schedule_id
-         where recurrence.org_id = ${orgId}::uuid and schedule.id = ${original.scheduleId}::uuid
-           and schedule.source_learning_space_id = ${context.classroomId}::uuid
-           and schedule.source_kind = 'class_session'
-           and recurrence.deleted_at is null and schedule.deleted_at is null
-        on conflict (org_id, recurrence_id, occurrence_key) where deleted_at is null
-        do update set patch = excluded.patch, suppress_notifications = false
-      `;
-      if (updated !== 1) throw new ConflictException('The recurring schedule changed');
-      if (key.getTime() <= now.getTime())
-        await this.announceOnCalendar(tx, 'session_reschedule', context, {
-          ...original,
-          startAt: requestedStart,
-        });
+      await this.moveOnCalendar(tx, context, original, key, replacement, reason, now);
       let reservedAgainMinor = 0;
       if (original.makeUpBy) {
         // The lesson was off the calendar: put it back at its new time, on the same credit.
@@ -637,13 +699,8 @@ export class LessonChangesService {
     const now = this.now();
     if (lesson.startAt.getTime() <= now.getTime())
       throw new ConflictException('This lesson has already started');
-    const { decision, allowance } = await this.judgeFamilyCancellation(
-      this.prisma,
-      context,
-      lesson,
-      now,
-      false,
-    );
+    const { decision, allowance, freeAfterTutorMove } =
+      await this.judgeFamilyCancellation(this.prisma, context, lesson, now, false);
     const reservedMinor = reservation
       ? reservation.paidMinor + reservation.promoMinor
       : 0;
@@ -655,6 +712,7 @@ export class LessonChangesService {
       estimatedCreditReturnMinor: decision.billable ? 0 : reservedMinor,
       cutoffAt: decision.cutoffAt.toISOString(),
       currency: context.currency,
+      ...(freeAfterTutorMove ? { freeAfterTutorMove } : {}),
     };
   }
 
@@ -704,30 +762,7 @@ export class LessonChangesService {
         input.expectedUsesAllowance !== decision.covered
       )
         throw new ConflictException('The cancellation terms changed. Review them again.');
-      const inserted = await tx.$executeRaw`
-        insert into public.class_schedule_recurrence_exceptions
-          (org_id, recurrence_id, occurrence_key, reason, suppress_notifications)
-        select recurrence.org_id, recurrence.id, ${key}, ${reason}, false
-          from public.class_schedule_recurrence recurrence
-          join public.class_schedules schedule
-            on schedule.id = recurrence.schedule_id and schedule.org_id = recurrence.org_id
-         where recurrence.org_id = ${orgId}::uuid and schedule.id = ${lesson.scheduleId}::uuid
-           and schedule.source_learning_space_id = ${context.classroomId}::uuid
-           and schedule.source_kind = 'class_session'
-           and recurrence.deleted_at is null and schedule.deleted_at is null
-      `;
-      if (inserted !== 1) throw new ConflictException('The recurring schedule changed');
-      await tx.$executeRaw`
-        delete from public.class_schedule_recurrence_overrides override
-        using public.class_schedule_recurrence recurrence
-        where override.recurrence_id = recurrence.id
-          and override.org_id = ${orgId}::uuid
-          and recurrence.org_id = override.org_id
-          and recurrence.schedule_id = ${lesson.scheduleId}::uuid
-          and recurrence.deleted_at is null
-          and override.occurrence_key = ${key}
-      `;
-      await this.announceCancellation(tx, context, lesson);
+      await this.skipOnCalendar(tx, context, lesson, reason);
       const row = await tx.tutoringLessonChange.create({
         data: {
           orgId,
@@ -741,6 +776,7 @@ export class LessonChangesService {
             cutoffAt: decision.cutoffAt.toISOString(),
             cancelledAt: now.toISOString(),
             cancelledBy: 'family',
+            ...(judged.freeAfterTutorMove ? { freeAfterTutorMove: true } : {}),
           },
           scheduledStartAt: lesson.startAt,
           scheduledEndAt: lesson.endAt,
@@ -859,6 +895,7 @@ export class LessonChangesService {
                   policy,
                 }),
                 allowance: null,
+                freeAfterTutorMove: false,
               };
         const { decision } = judged;
         const row = await tx.tutoringLessonChange.create({
@@ -870,10 +907,11 @@ export class LessonChangesService {
             kind: 'cancellation',
             cancellation: decision.cancellation,
             policySnapshot: {
-              ...policy,
+              ...judged.policy,
               cutoffAt: decision.cutoffAt.toISOString(),
               cancelledAt: now.toISOString(),
               cancelledBy: input.cancelledBy,
+              ...(judged.freeAfterTutorMove ? { freeAfterTutorMove: true } : {}),
             },
             scheduledStartAt: occurrence.startAt,
             scheduledEndAt: occurrence.endAt,
@@ -1117,6 +1155,375 @@ export class LessonChangesService {
     return { ...(await this.result(change, context)), billingStatus };
   }
 
+  /**
+   * The upcoming lessons the signed-in person may change, across their booked
+   * classrooms: as a guardian with billing permission in the paying family, or
+   * as the classroom's tutor. Billing, the calendar and the classroom read it.
+   */
+  async listMyLessons(authUserId: string, orgId: string): Promise<MyLessonsVM> {
+    const now = this.now();
+    const until = new Date(now.getTime() + MY_LESSONS_DAYS * 24 * 60 * 60_000);
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        enrollmentId: string;
+        familyId: string;
+        role: LessonChangeRole;
+        status: string;
+        subject: string | null;
+        learnerName: string | null;
+        tutorName: string | null;
+      }>
+    >`
+      with me as (
+        select account.id from public.accounts account
+         where account.org_id = ${orgId}::uuid and account.auth_user_id = ${authUserId}::uuid
+           and account.status = 'active' and account.deleted_at is null
+      ),
+      my_families as (
+        select link.family_id from public.family_links link
+          join me on me.id = link.guardian_account_id
+          join public.families family on family.org_id = link.org_id
+           and family.id = link.family_id and family.deleted_at is null
+         where link.org_id = ${orgId}::uuid and link.deleted_at is null
+           and (link.permissions_scope is null or 'billing' = any(link.permissions_scope))
+           and link.child_account_id <> link.guardian_account_id
+           and exists (
+             select 1 from public.profiles guardian_profile
+              where guardian_profile.org_id = link.org_id
+                and guardian_profile.account_id = link.guardian_account_id
+                and guardian_profile.kind = 'guardian' and guardian_profile.deleted_at is null
+           )
+      ),
+      my_tutor_profiles as (
+        select profile.id from public.profiles profile
+          join me on me.id = profile.account_id
+         where profile.org_id = ${orgId}::uuid and profile.kind = 'educator'
+           and profile.deleted_at is null
+      )
+      select enrollment.id as "enrollmentId", enrollment.billing_family_id as "familyId",
+             case when enrollment.tutor_profile_id in (select id from my_tutor_profiles)
+                  then 'tutor' else 'family' end as role,
+             enrollment.status, space.subject,
+             learner.display_name as "learnerName", tutor.display_name as "tutorName"
+        from public.tutoring_enrollments enrollment
+        left join public.learning_spaces space
+          on space.org_id = enrollment.org_id and space.id = enrollment.classroom_id
+        left join public.profiles learner
+          on learner.org_id = enrollment.org_id and learner.id = enrollment.learner_profile_id
+        left join public.profiles tutor
+          on tutor.org_id = enrollment.org_id and tutor.id = enrollment.tutor_profile_id
+       where enrollment.org_id = ${orgId}::uuid
+         and enrollment.classroom_id is not null
+         and enrollment.status in ('active', 'paused')
+         and (enrollment.billing_family_id in (select family_id from my_families)
+              or enrollment.tutor_profile_id in (select id from my_tutor_profiles))
+    `;
+    const lessons = (
+      await Promise.all(
+        rows.map(async (row) => {
+          const context = await readClassroomContext(
+            this.prisma,
+            orgId,
+            row.enrollmentId,
+          );
+          const [occurrences, moves] = await Promise.all([
+            this.listOccurrences(orgId, context.scheduleIds, now, until),
+            this.prisma.tutoringLessonChange.findMany({
+              where: { orgId, enrollmentId: row.enrollmentId, kind: 'makeup' },
+              select: {
+                occurrenceKey: true,
+                policySnapshot: true,
+                replacementStartAt: true,
+              },
+            }),
+          ]);
+          const moved = new Map(
+            moves.map((move) => [move.occurrenceKey.getTime(), move]),
+          );
+          return occurrences
+            .filter((lesson) => lesson.startAt > now && lesson.startAt < until)
+            .map(
+              (lesson): MyLessonVM => ({
+                role: row.role,
+                enrollmentId: row.enrollmentId,
+                familyId: row.familyId,
+                classroomId: context.classroomId,
+                classroomTitle: context.classroomTitle,
+                learnerName: row.learnerName,
+                tutorName: row.tutorName,
+                subject: row.subject,
+                scheduleId: lesson.scheduleId,
+                occurrenceKey: lesson.occurrenceKey.toISOString(),
+                startAt: lesson.startAt.toISOString(),
+                endAt: lesson.endAt.toISOString(),
+                moved:
+                  moved.has(lesson.occurrenceKey.getTime()) ||
+                  lesson.startAt.getTime() !== lesson.occurrenceKey.getTime(),
+                canReschedule:
+                  row.status === 'active' && !moved.has(lesson.occurrenceKey.getTime()),
+                canCancel: true,
+                ...(isOutsideHoursMove(
+                  moved.get(lesson.occurrenceKey.getTime()) ?? null,
+                  lesson.startAt,
+                )
+                  ? { freeAfterTutorMove: true }
+                  : {}),
+              }),
+            );
+        }),
+      )
+    )
+      .flat()
+      .sort((left, right) => left.startAt.localeCompare(right.startAt));
+    return { lessons, until: until.toISOString() };
+  }
+
+  /** Free times the classroom's tutor may move one lesson to: free for them and the learner. */
+  async listTutorRescheduleOptions(
+    authUserId: string,
+    orgId: string,
+    enrollmentId: string,
+    occurrence: string,
+  ) {
+    const key = parseInstant(occurrence, 'occurrenceKey');
+    await requireTutorForEnrollment(this.prisma, authUserId, orgId, enrollmentId);
+    const context = await readClassroomContext(this.prisma, orgId, enrollmentId);
+    if (context.status !== 'active') return [];
+    const moved = await this.prisma.tutoringLessonChange.findFirst({
+      where: { orgId, enrollmentId, occurrenceKey: key, kind: 'makeup' },
+      select: { id: true },
+    });
+    if (moved) return [];
+    const original = await findClassroomOccurrence(context, key, this.listOccurrences);
+    if (!original) throw new NotFoundException('Scheduled lesson not found');
+    return this.familyRescheduleOptions(this.prisma, context, original);
+  }
+
+  /** Whether the tutor can move one lesson to a time they picked, before they confirm. */
+  async checkTutorReschedule(
+    authUserId: string,
+    orgId: string,
+    enrollmentId: string,
+    occurrence: string,
+    start: string,
+  ): Promise<TutorRescheduleCheckVM> {
+    const key = parseInstant(occurrence, 'occurrenceKey');
+    const startAt = parseInstant(start, 'startAt');
+    await requireTutorForEnrollment(this.prisma, authUserId, orgId, enrollmentId);
+    const context = await readClassroomContext(this.prisma, orgId, enrollmentId);
+    if (context.status !== 'active')
+      throw new NotFoundException('Recurring classroom booking not found');
+    const moved = await this.prisma.tutoringLessonChange.findFirst({
+      where: { orgId, enrollmentId, occurrenceKey: key, kind: 'makeup' },
+      select: { id: true },
+    });
+    if (moved) throw new ConflictException(LESSON_MOVED_ONCE);
+    const original = await findClassroomOccurrence(context, key, this.listOccurrences);
+    if (!original) throw new NotFoundException('Scheduled lesson not found');
+    return this.checkTutorMove(this.prisma, context, original, startAt);
+  }
+
+  /**
+   * The tutor cancels one lesson. A tutor cancellation is never charged to the
+   * family: the billing evaluation releases any credit set aside for it.
+   */
+  async confirmTutorCancel(
+    authUserId: string,
+    orgId: string,
+    enrollmentId: string,
+    input: TutorCancelLessonPayload,
+  ): Promise<LessonChangeResultVM> {
+    const key = parseInstant(input.occurrenceKey, 'occurrenceKey');
+    const reason = tutorReason(input.reason);
+    const { row, context, recorded } = await this.prisma.$transaction(async (tx) => {
+      await lockLesson(tx, orgId, enrollmentId, key);
+      const actor = await requireTutorForEnrollment(tx, authUserId, orgId, enrollmentId);
+      const context = await readClassroomContext(tx, orgId, enrollmentId);
+      const replay = await tx.tutoringLessonChange.findUnique({
+        where: { orgId_operationKey: { orgId, operationKey: input.operationKey } },
+      });
+      if (replay) {
+        if (
+          replay.actorAccountId !== actor ||
+          replay.kind !== 'cancellation' ||
+          replay.enrollmentId !== enrollmentId ||
+          replay.occurrenceKey.getTime() !== key.getTime()
+        )
+          throw new ConflictException('That operation key belongs to another change');
+        return { row: replay, context, recorded: null };
+      }
+      if (!['active', 'paused'].includes(context.status))
+        throw new NotFoundException('Recurring classroom booking not found');
+      const lesson = await findClassroomOccurrence(context, key, this.listOccurrences);
+      if (!lesson) throw new NotFoundException('Scheduled lesson not found');
+      const now = this.now();
+      if (lesson.startAt.getTime() <= now.getTime())
+        throw new ConflictException('This lesson has already started');
+      const policy = cancellationPolicyOf(context.policySnapshot);
+      const decision = classifyCancellation({
+        cancelledBy: 'tutor',
+        lessonStartAt: lesson.startAt,
+        now,
+        policy,
+      });
+      await this.skipOnCalendar(tx, context, lesson, reason);
+      const row = await tx.tutoringLessonChange.create({
+        data: {
+          orgId,
+          enrollmentId,
+          occurrenceKey: key,
+          scheduleId: lesson.scheduleId,
+          kind: 'cancellation',
+          cancellation: decision.cancellation,
+          policySnapshot: {
+            ...policy,
+            cutoffAt: decision.cutoffAt.toISOString(),
+            cancelledAt: now.toISOString(),
+            cancelledBy: 'tutor',
+          },
+          scheduledStartAt: lesson.startAt,
+          scheduledEndAt: lesson.endAt,
+          reason,
+          actorAccountId: actor,
+          operationKey: input.operationKey,
+        },
+      });
+      await this.audit(
+        tx,
+        orgId,
+        { kind: 'tutor', id: actor },
+        'lesson_cancelled',
+        row.id,
+        reason,
+        {
+          enrollmentId,
+          occurrenceKey: key.toISOString(),
+          cancellation: decision.cancellation,
+          billable: decision.billable,
+          cutoffAt: decision.cutoffAt.toISOString(),
+        },
+      );
+      await this.markForBilling(tx, orgId, enrollmentId, lesson.scheduleId, key);
+      return { row, context, recorded: decision };
+    });
+    if (recorded)
+      this.funnel.forUser(authUserId, BOOKING_FUNNEL_EVENTS.lessonCancelled, {
+        orgId,
+        enrollmentId,
+        by: 'tutor',
+        ...cancellationMetrics(recorded),
+      });
+    const billingStatus = await this.evaluate(orgId, enrollmentId, row.scheduleId, key);
+    return { ...(await this.result(row, context)), billingStatus };
+  }
+
+  /**
+   * The tutor moves one lesson to a time nothing else takes. It may be outside
+   * their weekly hours once they were told so; the family may then cancel free.
+   */
+  async confirmTutorReschedule(
+    authUserId: string,
+    orgId: string,
+    enrollmentId: string,
+    input: TutorRescheduleLessonPayload,
+  ): Promise<LessonChangeResultVM> {
+    const key = parseInstant(input.occurrenceKey, 'occurrenceKey');
+    const requestedStart = parseInstant(input.startAt, 'startAt');
+    const reason = tutorReason(input.reason);
+    const { row, context, recorded } = await this.prisma.$transaction(async (tx) => {
+      await lockLesson(tx, orgId, enrollmentId, key);
+      const actor = await requireTutorForEnrollment(tx, authUserId, orgId, enrollmentId);
+      const context = await readClassroomContext(tx, orgId, enrollmentId);
+      const replay = await tx.tutoringLessonChange.findUnique({
+        where: { orgId_operationKey: { orgId, operationKey: input.operationKey } },
+      });
+      if (replay) {
+        if (
+          replay.actorAccountId !== actor ||
+          replay.kind !== 'makeup' ||
+          replay.enrollmentId !== enrollmentId ||
+          replay.occurrenceKey.getTime() !== key.getTime() ||
+          replay.replacementStartAt?.getTime() !== requestedStart.getTime()
+        )
+          throw new ConflictException('That operation key belongs to another change');
+        return { row: replay, context, recorded: false };
+      }
+      if (context.status !== 'active')
+        throw new NotFoundException('Recurring classroom booking not found');
+      const moved = await tx.tutoringLessonChange.findFirst({
+        where: { orgId, enrollmentId, occurrenceKey: key, kind: 'makeup' },
+        select: { id: true },
+      });
+      if (moved) throw new ConflictException(LESSON_MOVED_ONCE);
+      const now = this.now();
+      const original = await findClassroomOccurrence(context, key, this.listOccurrences);
+      if (!original) throw new NotFoundException('Scheduled lesson not found');
+      await takeBookingLocks(
+        tx,
+        bookingLockKeys(orgId, {
+          tutorProfileIds: [context.tutorProfileId],
+          learnerProfileIds: [context.learnerProfileId],
+        }),
+      );
+      const check = await this.checkTutorMove(tx, context, original, requestedStart);
+      if (check.refusal) throw new ConflictException(check.refusal);
+      const { outsideAvailability } = check;
+      if (outsideAvailability && !input.expectedOutsideAvailability)
+        throw new ConflictException(
+          'This time is outside your weekly hours now. Check it again.',
+        );
+      const replacement = { startAt: check.startAt, endAt: check.endAt };
+      await this.moveOnCalendar(tx, context, original, key, replacement, reason, now);
+      const row = await tx.tutoringLessonChange.create({
+        data: {
+          orgId,
+          enrollmentId,
+          scheduleId: original.scheduleId,
+          occurrenceKey: key,
+          kind: 'makeup',
+          policySnapshot: {
+            ...cancellationPolicyOf(context.policySnapshot),
+            outsideAvailability,
+          },
+          scheduledStartAt: original.startAt,
+          scheduledEndAt: original.endAt,
+          replacementStartAt: requestedStart,
+          replacementEndAt: new Date(replacement.endAt),
+          reason,
+          actorAccountId: actor,
+          operationKey: input.operationKey,
+        },
+      });
+      await this.audit(
+        tx,
+        orgId,
+        { kind: 'tutor', id: actor },
+        'lesson_makeup_scheduled',
+        row.id,
+        reason,
+        {
+          enrollmentId,
+          occurrenceKey: key.toISOString(),
+          replacementStartAt: replacement.startAt,
+          replacementEndAt: replacement.endAt,
+          outsideAvailability,
+        },
+      );
+      await this.markForBilling(tx, orgId, enrollmentId, original.scheduleId, key);
+      return { row, context, recorded: true };
+    });
+    if (recorded)
+      this.funnel.forUser(authUserId, BOOKING_FUNNEL_EVENTS.lessonMoved, {
+        orgId,
+        enrollmentId,
+        by: 'tutor',
+        makeUp: false,
+        usedAllowance: false,
+      });
+    const billingStatus = await this.evaluate(orgId, enrollmentId, row.scheduleId, key);
+    return { ...(await this.result(row, context)), billingStatus };
+  }
+
   private async originalLesson(context: ClassroomContext, occurrenceKey: Date) {
     const scheduled = await findClassroomOccurrence(
       context,
@@ -1211,6 +1618,78 @@ export class LessonChangesService {
         requestSource: REQUEST_SOURCE,
       });
     return amount;
+  }
+
+  /**
+   * Takes one lesson off the classroom calendar (an exception on its weekly
+   * schedule) and drops any earlier move of it, inside the caller's transaction.
+   */
+  private async skipOnCalendar(
+    tx: Tx,
+    context: ClassroomContext,
+    lesson: ScheduledOccurrence,
+    reason: string,
+  ) {
+    const { orgId } = context;
+    const key = lesson.occurrenceKey;
+    const inserted = await tx.$executeRaw`
+      insert into public.class_schedule_recurrence_exceptions
+        (org_id, recurrence_id, occurrence_key, reason, suppress_notifications)
+      select recurrence.org_id, recurrence.id, ${key}, ${reason}, false
+        from public.class_schedule_recurrence recurrence
+        join public.class_schedules schedule
+          on schedule.id = recurrence.schedule_id and schedule.org_id = recurrence.org_id
+       where recurrence.org_id = ${orgId}::uuid and schedule.id = ${lesson.scheduleId}::uuid
+         and schedule.source_learning_space_id = ${context.classroomId}::uuid
+         and schedule.source_kind = 'class_session'
+         and recurrence.deleted_at is null and schedule.deleted_at is null
+    `;
+    if (inserted !== 1) throw new ConflictException('The recurring schedule changed');
+    await tx.$executeRaw`
+      delete from public.class_schedule_recurrence_overrides override
+      using public.class_schedule_recurrence recurrence
+      where override.recurrence_id = recurrence.id
+        and override.org_id = ${orgId}::uuid
+        and recurrence.org_id = override.org_id
+        and recurrence.schedule_id = ${lesson.scheduleId}::uuid
+        and recurrence.deleted_at is null
+        and override.occurrence_key = ${key}
+    `;
+    await this.announceCancellation(tx, context, lesson);
+  }
+
+  /** Moves one lesson of the classroom's weekly schedule (an override), in the caller's transaction. */
+  private async moveOnCalendar(
+    tx: Tx,
+    context: ClassroomContext,
+    original: { scheduleId: string; occurrenceKey: Date; startAt: Date },
+    key: Date,
+    replacement: { startAt: string; endAt: string },
+    reason: string,
+    now: Date,
+  ) {
+    const { orgId } = context;
+    const patch = JSON.stringify({ ...replacement, reason });
+    const updated = await tx.$executeRaw`
+      insert into public.class_schedule_recurrence_overrides
+        (org_id, recurrence_id, occurrence_key, patch, suppress_notifications)
+      select recurrence.org_id, recurrence.id, ${key}, ${patch}::jsonb, false
+        from public.class_schedule_recurrence recurrence
+        join public.class_schedules schedule
+          on schedule.org_id = recurrence.org_id and schedule.id = recurrence.schedule_id
+       where recurrence.org_id = ${orgId}::uuid and schedule.id = ${original.scheduleId}::uuid
+         and schedule.source_learning_space_id = ${context.classroomId}::uuid
+         and schedule.source_kind = 'class_session'
+         and recurrence.deleted_at is null and schedule.deleted_at is null
+      on conflict (org_id, recurrence_id, occurrence_key) where deleted_at is null
+      do update set patch = excluded.patch, suppress_notifications = false
+    `;
+    if (updated !== 1) throw new ConflictException('The recurring schedule changed');
+    if (key.getTime() <= now.getTime())
+      await this.announceOnCalendar(tx, 'session_reschedule', context, {
+        ...original,
+        startAt: new Date(replacement.startAt),
+      });
   }
 
   private async cancelOnCalendar(
@@ -1418,6 +1897,65 @@ function allowanceAudit(row: {
         tutorShareMinor: Number(row.tutorShareMinor ?? 0),
       }
     : {};
+}
+
+const LESSON_MOVED_ONCE = 'This lesson has already been moved once.';
+const TUTOR_MOVE_BUSY =
+  'You or the student already have something then, or the organization is closed. Choose another time.';
+
+function moveNoticeHours(context: ClassroomContext) {
+  const notice = context.policySnapshot.familyMoveNoticeHours;
+  return typeof notice === 'number' && Number.isFinite(notice)
+    ? notice
+    : DEFAULT_FAMILY_MOVE_NOTICE_HOURS;
+}
+
+/** True when this move put the lesson where it is now, outside the tutor's weekly hours. */
+function isOutsideHoursMove(
+  move: { policySnapshot: Prisma.JsonValue; replacementStartAt: Date | null } | null,
+  startAt: Date,
+) {
+  const snapshot = (move?.policySnapshot ?? {}) as Record<string, unknown>;
+  return (
+    snapshot.outsideAvailability === true &&
+    move?.replacementStartAt?.getTime() === startAt.getTime()
+  );
+}
+
+/** A tutor says why: the family sees it with the change. */
+function tutorReason(value: string) {
+  const reason = value?.trim() ?? '';
+  if (reason.length < 3) throw new BadRequestException('Say why the lesson is changing');
+  if (reason.length > 500) throw new BadRequestException('Reason is too long');
+  return reason;
+}
+
+/**
+ * Resolves the caller as the booked classroom's own tutor (active account,
+ * educator profile), before anything about the booking is read.
+ */
+async function requireTutorForEnrollment(
+  db: Pick<Tx, '$queryRaw'>,
+  authUserId: string,
+  orgId: string,
+  enrollmentId: string,
+) {
+  const [tutor] = await db.$queryRaw<Array<{ accountId: string }>>`
+    select account.id as "accountId"
+      from public.tutoring_enrollments enrollment
+      join public.profiles profile
+        on profile.org_id = enrollment.org_id and profile.id = enrollment.tutor_profile_id
+      join public.accounts account
+        on account.org_id = profile.org_id and account.id = profile.account_id
+     where enrollment.org_id = ${orgId}::uuid and enrollment.id = ${enrollmentId}::uuid
+       and account.auth_user_id = ${authUserId}::uuid
+       and account.status = 'active' and account.deleted_at is null
+       and profile.kind = 'educator' and profile.deleted_at is null
+     limit 1
+  `;
+  if (!tutor)
+    throw new ForbiddenException('Only the classroom’s tutor can change this lesson');
+  return tutor.accountId;
 }
 
 /** One change at a time per lesson. */

@@ -1,15 +1,17 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AUTOPAY_CONSENT_TEXT,
   type FamilyBillingAccountVM,
   type FamilyBillingSummaryVM,
+  type MyLessonVM,
 } from '@iconicedu/shared-types';
 
 import { FamilyBillingScreen } from '@iconicedu/web/app/(app)/[orgSlug]/billing/family-billing-screen';
 import { ApiHttpError } from '@iconicedu/web/lib/api/http-client';
+import { formatLessonMoment } from '@iconicedu/web/lib/lessons/lesson-format';
 import type { familyBillingApi } from '@iconicedu/web/lib/billing/family-billing.api';
 
 const { replaceMock, searchParams } = vi.hoisted(() => ({
@@ -102,9 +104,33 @@ function fakeApi(overrides: Partial<Api> = {}): Api {
     refunds: vi.fn().mockResolvedValue({ refunds: [] }),
     requestRefund: vi.fn().mockResolvedValue({}),
     makeUps: vi.fn().mockResolvedValue([]),
+    myLessons: vi.fn().mockResolvedValue({ lessons: [], until: '' }),
     introductoryGuarantee: vi.fn().mockResolvedValue({ available: false }),
     ...overrides,
   } as Api;
+}
+
+const KEY = '2027-01-10T15:00:00.000Z';
+
+function lesson(overrides: Partial<MyLessonVM> = {}): MyLessonVM {
+  return {
+    role: 'family',
+    enrollmentId: 'enrollment-1',
+    familyId: 'family-1',
+    classroomId: 'room-1',
+    classroomTitle: 'Algebra with Sam',
+    learnerName: 'Maya',
+    tutorName: 'Sam',
+    subject: 'Math',
+    scheduleId: 'schedule-1',
+    occurrenceKey: KEY,
+    startAt: KEY,
+    endAt: '2027-01-10T16:00:00.000Z',
+    moved: false,
+    canReschedule: true,
+    canCancel: true,
+    ...overrides,
+  };
 }
 
 function renderScreen(api: Api, navigate = vi.fn()) {
@@ -143,13 +169,45 @@ describe('FamilyBillingScreen', () => {
     );
   });
 
+  it('lists upcoming lessons by day with Reschedule and Cancel', async () => {
+    const api = fakeApi({
+      myLessons: vi.fn().mockResolvedValue({
+        lessons: [
+          lesson(),
+          lesson({ familyId: 'other-family', classroomTitle: 'Not this family' }),
+          lesson({ role: 'tutor', classroomTitle: 'Taught by me' }),
+          lesson({
+            occurrenceKey: '2027-01-17T15:00:00.000Z',
+            startAt: '2027-01-18T15:00:00.000Z',
+            endAt: '2027-01-18T16:00:00.000Z',
+            moved: true,
+            canReschedule: false,
+          }),
+        ],
+        until: '2027-03-01T00:00:00.000Z',
+      }),
+    });
+    renderScreen(api);
+    const card = await screen.findByRole('region', { name: 'Upcoming lessons' });
+    expect(
+      await within(card).findAllByRole('group', { name: 'Change Algebra with Sam' }),
+    ).toHaveLength(2);
+    expect(within(card).queryByText('Not this family')).not.toBeInTheDocument();
+    expect(within(card).queryByText('Taught by me')).not.toBeInTheDocument();
+    expect(within(card).getByText('Moved')).toBeInTheDocument();
+    expect(within(card).getAllByText('Maya · with Sam')).toHaveLength(2);
+    const [, moved] = within(card).getAllByRole('button', { name: 'Reschedule' });
+    expect(moved).toBeDisabled();
+    expect(within(card).getByRole('link', { name: 'Calendar' })).toHaveAttribute(
+      'href',
+      '/iconic/class-schedule',
+    );
+  });
+
   it('moves a lesson only after the guardian confirms the replacement time', async () => {
-    const occurrenceKey = '2027-01-10T15:00:00.000Z';
     const startAt = '2027-01-11T16:00:00.000Z';
     const api = fakeApi({
-      upcomingLessons: vi
-        .fn()
-        .mockResolvedValue([{ occurrenceKey, startAt: occurrenceKey }]),
+      myLessons: vi.fn().mockResolvedValue({ lessons: [lesson()], until: '' }),
       rescheduleOptions: vi
         .fn()
         .mockResolvedValue([{ startAt, endAt: '2027-01-11T17:00:00.000Z' }]),
@@ -159,24 +217,20 @@ describe('FamilyBillingScreen', () => {
       confirmReschedule: vi.fn().mockResolvedValue({}),
     });
     renderScreen(api);
+    await userEvent.click(await screen.findByRole('button', { name: 'Reschedule' }));
+    const dialog = await screen.findByRole('dialog');
     await userEvent.click(
-      await screen.findByRole('button', {
-        name: 'View upcoming lessons for Algebra with Sam',
-      }),
-    );
-    await userEvent.click(
-      await screen.findByRole('button', { name: 'Find replacement times' }),
-    );
-    await userEvent.click(
-      await screen.findByRole('button', { name: new Date(startAt).toLocaleString() }),
+      await within(dialog).findByRole('button', { name: formatLessonMoment(startAt) }),
     );
     expect(api.confirmReschedule).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole('button', { name: 'Confirm reschedule' }));
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Confirm new time' }),
+    );
     expect(await screen.findByText('Lesson rescheduled.')).toBeTruthy();
     expect(api.confirmReschedule).toHaveBeenCalledWith(
       'family-1',
       'enrollment-1',
-      expect.objectContaining({ occurrenceKey, startAt }),
+      expect.objectContaining({ occurrenceKey: KEY, startAt }),
     );
   });
 
@@ -186,35 +240,33 @@ describe('FamilyBillingScreen', () => {
   ])(
     'explains a late move before any time is picked (ADR-020)',
     async (preview, text, offered) => {
-      const occurrenceKey = '2027-01-10T15:00:00.000Z';
       const startAt = '2027-01-11T16:00:00.000Z';
       const api = fakeApi({
-        upcomingLessons: vi
-          .fn()
-          .mockResolvedValue([{ occurrenceKey, startAt: occurrenceKey }]),
+        myLessons: vi.fn().mockResolvedValue({ lessons: [lesson()], until: '' }),
         rescheduleOptions: vi
           .fn()
           .mockResolvedValue([{ startAt, endAt: '2027-01-11T17:00:00.000Z' }]),
-        previewMove: vi.fn().mockResolvedValue({ ...preview, cutoffAt: occurrenceKey }),
+        previewMove: vi.fn().mockResolvedValue({ ...preview, cutoffAt: KEY }),
         confirmReschedule: vi.fn().mockResolvedValue({}),
       });
       renderScreen(api);
-      await userEvent.click(
-        await screen.findByRole('button', { name: /View upcoming lessons/ }),
-      );
-      await userEvent.click(
-        await screen.findByRole('button', { name: 'Find replacement times' }),
-      );
-      expect(await screen.findByText(text)).toBeInTheDocument();
-      const time = screen.queryByRole('button', {
-        name: new Date(startAt).toLocaleString(),
+      await userEvent.click(await screen.findByRole('button', { name: 'Reschedule' }));
+      const dialog = await screen.findByRole('dialog');
+      expect(await within(dialog).findByText(text)).toBeInTheDocument();
+      const time = within(dialog).queryByRole('button', {
+        name: formatLessonMoment(startAt),
       });
       if (!offered) {
         expect(time).not.toBeInTheDocument();
+        expect(
+          within(dialog).getByRole('button', { name: 'Confirm new time' }),
+        ).toBeDisabled();
         return;
       }
       await userEvent.click(time!);
-      await userEvent.click(screen.getByRole('button', { name: 'Confirm reschedule' }));
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Confirm new time' }),
+      );
       expect(api.confirmReschedule).toHaveBeenCalledWith(
         'family-1',
         'enrollment-1',
@@ -223,8 +275,7 @@ describe('FamilyBillingScreen', () => {
     },
   );
 
-  it('shows the new balance after a skip returns credit (#366)', async () => {
-    const occurrenceKey = '2027-01-10T15:00:00.000Z';
+  it('shows the new balance after a cancel returns credit (#366)', async () => {
     const balance = (availableCreditMinor: number) =>
       summary({ accounts: [account({ availableCreditMinor, promoCreditMinor: 0 })] });
     const api = fakeApi({
@@ -232,9 +283,7 @@ describe('FamilyBillingScreen', () => {
         .fn()
         .mockResolvedValueOnce(balance(1_000))
         .mockResolvedValue(balance(5_500)),
-      upcomingLessons: vi
-        .fn()
-        .mockResolvedValue([{ occurrenceKey, startAt: occurrenceKey }]),
+      myLessons: vi.fn().mockResolvedValue({ lessons: [lesson()], until: '' }),
       previewSkip: vi.fn().mockResolvedValue({
         billable: false,
         coveredByAllowance: false,
@@ -248,22 +297,33 @@ describe('FamilyBillingScreen', () => {
     });
     renderScreen(api);
     expect(await screen.findByText('$10.00')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: /View upcoming lessons/ }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Review skip' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Confirm skip' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(
+      await within(dialog).findByRole('button', { name: 'Cancel lesson' }),
+    );
     expect(await screen.findByText('$55.00')).toBeInTheDocument();
     expect(screen.getByText('$45.00 returned to your credit.')).toBeInTheDocument();
   });
 
-  it('says a forgiven late skip is free and lets the family rebook it (#370)', async () => {
-    const occurrenceKey = '2027-01-10T15:00:00.000Z';
+  it('says a forgiven late cancel is free and lets the family rebook it (#370)', async () => {
     const startAt = '2027-01-18T16:00:00.000Z';
+    const makeUp = {
+      occurrenceKey: KEY,
+      startAt: KEY,
+      endAt: '2027-01-10T16:00:00.000Z',
+      makeUpBy: '2027-01-24',
+    };
     const api = fakeApi({
-      upcomingLessons: vi
+      myLessons: vi
         .fn()
-        .mockResolvedValue([
-          { occurrenceKey, startAt: occurrenceKey, endAt: '2027-01-10T16:00:00.000Z' },
-        ]),
+        .mockResolvedValueOnce({ lessons: [lesson()], until: '' })
+        .mockResolvedValue({ lessons: [], until: '' }),
+      makeUps: vi
+        .fn()
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([makeUp])
+        .mockResolvedValue([]),
       previewSkip: vi.fn().mockResolvedValue({
         billable: false,
         coveredByAllowance: true,
@@ -275,22 +335,15 @@ describe('FamilyBillingScreen', () => {
       rescheduleOptions: vi
         .fn()
         .mockResolvedValue([{ startAt, endAt: '2027-01-18T17:00:00.000Z' }]),
-      previewMove: vi
-        .fn()
-        .mockResolvedValue({ allowed: true, usesAllowance: false, cutoffAt: '' }),
       confirmReschedule: vi.fn().mockResolvedValue({}),
     });
     renderScreen(api);
-    await userEvent.click(
-      await screen.findByRole('button', {
-        name: 'View upcoming lessons for Algebra with Sam',
-      }),
-    );
-    await userEvent.click(await screen.findByRole('button', { name: 'Review skip' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    let dialog = await screen.findByRole('dialog');
     expect(
-      await screen.findByText(/this one is on us.*make-up time until Jan 24/),
+      await within(dialog).findByText(/this one is on us.*make-up time until Jan 24/),
     ).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Confirm skip' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel lesson' }));
     expect(await screen.findByText(/If you don’t, nothing is charged/)).toBeTruthy();
     expect(api.confirmSkip).toHaveBeenCalledWith(
       'family-1',
@@ -298,25 +351,35 @@ describe('FamilyBillingScreen', () => {
       expect.objectContaining({ expectedUsesAllowance: true }),
     );
     await userEvent.click(screen.getByRole('button', { name: 'Choose a make-up time' }));
+    dialog = await screen.findByRole('dialog');
     await userEvent.click(
-      await screen.findByRole('button', { name: new Date(startAt).toLocaleString() }),
+      await within(dialog).findByRole('button', { name: formatLessonMoment(startAt) }),
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Confirm reschedule' }));
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Confirm new time' }),
+    );
     expect(await screen.findByText('Lesson rescheduled.')).toBeTruthy();
-    expect(
-      screen.queryByRole('button', { name: 'Choose a make-up time' }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByText(new Date(startAt).toLocaleString())).toBeInTheDocument();
+    expect(api.confirmReschedule).toHaveBeenCalledWith(
+      'family-1',
+      'enrollment-1',
+      expect.objectContaining({
+        occurrenceKey: KEY,
+        startAt,
+        expectedUsesAllowance: false,
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Choose a make-up time' }),
+      ).not.toBeInTheDocument(),
+    );
   });
 
   it.each([true, false])(
-    'shows the skip consequence and posted credit (billable: %s)',
+    'shows the cancel consequence and posted credit (billable: %s)',
     async (billable) => {
-      const occurrenceKey = '2027-01-10T15:00:00.000Z';
       const api = fakeApi({
-        upcomingLessons: vi
-          .fn()
-          .mockResolvedValue([{ occurrenceKey, startAt: occurrenceKey }]),
+        myLessons: vi.fn().mockResolvedValue({ lessons: [lesson()], until: '' }),
         previewSkip: vi.fn().mockResolvedValue({
           billable,
           estimatedCreditReturnMinor: 4000,
@@ -328,31 +391,29 @@ describe('FamilyBillingScreen', () => {
         }),
       });
       renderScreen(api);
-      await userEvent.click(
-        await screen.findByRole('button', {
-          name: 'View upcoming lessons for Algebra with Sam',
-        }),
-      );
-      await userEvent.click(await screen.findByRole('button', { name: 'Review skip' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+      const dialog = await screen.findByRole('dialog');
       expect(
-        await screen.findByText(
+        await within(dialog).findByText(
           billable
             ? 'This lesson will still be charged.'
             : 'Estimated credit returned: $40.00.',
         ),
       ).toBeTruthy();
       expect(api.confirmSkip).not.toHaveBeenCalled();
-      await userEvent.click(screen.getByRole('button', { name: 'Confirm skip' }));
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Cancel lesson' }),
+      );
       expect(
         await screen.findByText(
-          billable ? 'Lesson skipped.' : '$45.00 returned to your credit.',
+          billable ? 'Lesson cancelled.' : '$45.00 returned to your credit.',
         ),
       ).toBeTruthy();
       expect(api.confirmSkip).toHaveBeenCalledWith(
         'family-1',
         'enrollment-1',
         expect.objectContaining({
-          occurrenceKey,
+          occurrenceKey: KEY,
           expectedBillable: billable,
         }),
       );
@@ -455,7 +516,7 @@ describe('FamilyBillingScreen', () => {
     ).toBeTruthy();
     // Skipping and moving lessons changes billing, so it is theirs too (#366).
     expect(
-      screen.queryByRole('button', { name: /View upcoming lessons/ }),
+      screen.queryByRole('region', { name: 'Upcoming lessons' }),
     ).not.toBeInTheDocument();
   });
 

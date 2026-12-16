@@ -17,6 +17,7 @@ import type {
   FamilyRefundRequestVM,
   FamilyStatementVM,
   MyBillingFamiliesVM,
+  MyLessonsVM,
   SetAutoReloadPayload,
 } from '@iconicedu/shared-types';
 
@@ -43,6 +44,9 @@ export function familyBillingApi(api: ApiClient, orgId: string) {
   const lessons = (familyId: string, enrollmentId: string) =>
     `${enrollment(familyId, enrollmentId)}/lessons`;
   return {
+    /** Upcoming lessons the signed-in person may change, in every family and classroom. */
+    myLessons: () =>
+      api.get<MyLessonsVM>(`/booking/${encodeURIComponent(orgId)}/my-lessons`),
     introductoryGuarantee: (familyId: string, enrollmentId: string) =>
       api.get<IntroductoryGuaranteeVM>(`${enrollment(familyId, enrollmentId)}/guarantee`),
     useIntroductoryGuarantee: (

@@ -39,6 +39,8 @@ import {
   type EnrollmentChangeKind,
   type LessonCancelledBy,
   type ScheduleMakeUpPayload,
+  type TutorCancelLessonPayload,
+  type TutorRescheduleLessonPayload,
 } from '@iconicedu/shared-types';
 import {
   extractBearerToken,
@@ -73,6 +75,99 @@ export class ConfirmFamilyRescheduleDto
   @IsString() @Length(8, 200) @Matches(OPERATION_KEY) operationKey!: string;
   @IsISO8601({ strict: true }) @Matches(INSTANT) startAt!: string;
   @IsOptional() @IsBoolean() expectedUsesAllowance?: boolean;
+}
+
+export class TutorCancelLessonDto
+  extends FamilySkipQuery
+  implements TutorCancelLessonPayload
+{
+  @IsString() @Length(8, 200) @Matches(OPERATION_KEY) operationKey!: string;
+  @IsString() @Length(3, 500) reason!: string;
+}
+
+export class TutorRescheduleLessonDto
+  extends TutorCancelLessonDto
+  implements TutorRescheduleLessonPayload
+{
+  @IsISO8601({ strict: true }) @Matches(INSTANT) startAt!: string;
+  @IsOptional() @IsBoolean() expectedOutsideAvailability?: boolean;
+}
+
+export class TutorRescheduleCheckQuery extends FamilySkipQuery {
+  @IsISO8601({ strict: true }) @Matches(INSTANT) startAt!: string;
+}
+
+/** The signed-in person's upcoming lessons they may change, as a family or as the tutor. */
+@Controller('booking/:orgId/my-lessons')
+@UseGuards(AuthGuard)
+export class MyLessonsController {
+  constructor(private readonly lessons: LessonChangesService) {}
+
+  @Get()
+  @Header('Cache-Control', 'no-store')
+  list(@Req() req: AuthenticatedRequest, @Param('orgId', ParseUUIDPipe) orgId: string) {
+    return this.lessons.listMyLessons(req.user.id, orgId);
+  }
+}
+
+/** The classroom's tutor cancels or moves one lesson; the family is never charged for it. */
+@Controller('booking/:orgId/tutor/enrollments/:enrollmentId/lessons')
+@UseGuards(AuthGuard)
+export class TutorLessonChangesController {
+  constructor(private readonly lessons: LessonChangesService) {}
+
+  @Get('reschedule-options')
+  @Header('Cache-Control', 'no-store')
+  rescheduleOptions(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
+    @Query() query: FamilySkipQuery,
+  ) {
+    return this.lessons.listTutorRescheduleOptions(
+      req.user.id,
+      orgId,
+      enrollmentId,
+      query.occurrenceKey,
+    );
+  }
+
+  @Get('reschedule-check')
+  @Header('Cache-Control', 'no-store')
+  rescheduleCheck(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
+    @Query() query: TutorRescheduleCheckQuery,
+  ) {
+    return this.lessons.checkTutorReschedule(
+      req.user.id,
+      orgId,
+      enrollmentId,
+      query.occurrenceKey,
+      query.startAt,
+    );
+  }
+
+  @Post('cancel')
+  cancel(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
+    @Body() body: TutorCancelLessonDto,
+  ) {
+    return this.lessons.confirmTutorCancel(req.user.id, orgId, enrollmentId, body);
+  }
+
+  @Post('reschedule')
+  reschedule(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
+    @Body() body: TutorRescheduleLessonDto,
+  ) {
+    return this.lessons.confirmTutorReschedule(req.user.id, orgId, enrollmentId, body);
+  }
 }
 
 class UseIntroductoryGuaranteeDto {

@@ -11,7 +11,6 @@ import {
   enableMessageTypeComposer,
   enableMobileAppleSignIn,
   enableMobileGoogleSignIn,
-  enableRefreshedHome,
   getFlagsProviderData,
   isVercelFlagsSdkConfigured,
   webFlags,
@@ -137,23 +136,6 @@ describe('web flags', () => {
       flagKey: 'enable-channel-communications',
       distinctId: 'profile-1',
     });
-  });
-
-  it('keeps the redesigned Home off until PostHog turns it on, except in local development', async () => {
-    const { decide } = enableRefreshedHome as unknown as {
-      decide: (input: { entities?: { profileId?: string | null } }) => Promise<boolean>;
-    };
-    evaluatePosthogBooleanFlag.mockResolvedValueOnce(false);
-    await expect(decide({ entities: { profileId: 'profile-1' } })).resolves.toBe(false);
-    expect(evaluatePosthogBooleanFlag).toHaveBeenCalledWith({
-      flagKey: 'enable-refreshed-home',
-      distinctId: 'profile-1',
-    });
-
-    vi.stubEnv('NODE_ENV', 'development');
-    await expect(decide({ entities: {} })).resolves.toBe(true);
-    vi.unstubAllEnvs();
-    expect(evaluatePosthogBooleanFlag).toHaveBeenCalledTimes(1);
   });
 
   it('builds provider data for flag discovery', async () => {

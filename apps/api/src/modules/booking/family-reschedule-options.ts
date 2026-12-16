@@ -4,6 +4,9 @@ import { lessonsFitTutorAvailability } from './weekly-slot-candidates';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
+const QUARTER_HOUR_MS = HOUR_MS / 4;
+/** A lesson moves at most this far from its time, either way. */
+const MOVE_WINDOW_MS = 14 * DAY_MS;
 
 /** Platform default, matching the column default on `tutoring_class_offerings`. */
 export const DEFAULT_FAMILY_MOVE_NOTICE_HOURS = 24;
@@ -23,13 +26,13 @@ export function familyRescheduleCandidates(input: {
   const { makeUp } = input;
   if (duration <= 0 || (!makeUp && originalStart <= input.now.getTime())) return [];
   const from = Math.max(
-    originalStart - 14 * DAY_MS,
+    originalStart - MOVE_WINDOW_MS,
     input.now.getTime() + Math.max(0, input.noticeHours) * HOUR_MS,
   );
   // A day past the make-up date covers timezones; each option's own date decides below.
   const to = makeUp
     ? Date.parse(`${makeUp.by}T00:00:00Z`) + 2 * DAY_MS
-    : originalStart + 14 * DAY_MS;
+    : originalStart + MOVE_WINDOW_MS;
   if (from > to) return [];
   const firstDay = getLocalDate(new Date(from).toISOString(), input.timezone);
   const lastDay = getLocalDate(new Date(to).toISOString(), input.timezone);
@@ -73,4 +76,49 @@ export function familyRescheduleCandidates(input: {
   return options.sort(
     (left, right) => Date.parse(left.startAt) - Date.parse(right.startAt),
   );
+}
+
+/** True when every clock hour the lesson touches is one the tutor marked available. */
+export function isWithinWeeklyHours(
+  lesson: { startAt: Date; endAt: Date },
+  timezone: string,
+  availability: DayAvailability,
+) {
+  const end = lesson.endAt.getTime();
+  // Quarter-hour steps meet every local clock hour, in any timezone and across DST.
+  const isOpen = (instant: number) => {
+    const iso = new Date(instant).toISOString();
+    const date = getLocalDate(iso, timezone);
+    const time = getLocalTime(iso, timezone);
+    if (!date || !time) return false;
+    const weekday = DAY_KEYS[(new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7]!;
+    return availability[weekday].includes(Number(time.slice(0, 2)));
+  };
+  for (let at = lesson.startAt.getTime(); at < end; at += QUARTER_HOUR_MS)
+    if (!isOpen(at)) return false;
+  return isOpen(end - 1);
+}
+
+/**
+ * Why a tutor can't move a lesson to a time they picked, apart from anyone being
+ * busy then; null when they can. Their weekly hours are not a reason.
+ */
+export function tutorMoveRefusal(input: {
+  original: { startAt: Date };
+  startAt: Date;
+  now: Date;
+  noticeHours: number;
+}): string | null {
+  const start = input.startAt.getTime();
+  const originalStart = input.original.startAt.getTime();
+  const now = input.now.getTime();
+  if (originalStart <= now) return 'This lesson has already started';
+  if (start <= now) return 'Choose a time in the future.';
+  if (start === originalStart) return 'The lesson is already at this time.';
+  const notice = Math.max(0, input.noticeHours);
+  if (start < now + notice * HOUR_MS)
+    return `Choose a time at least ${notice} ${notice === 1 ? 'hour' : 'hours'} from now.`;
+  if (Math.abs(start - originalStart) > MOVE_WINDOW_MS)
+    return 'Choose a time within 14 days of the lesson.';
+  return null;
 }

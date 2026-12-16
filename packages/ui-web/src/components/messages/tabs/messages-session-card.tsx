@@ -8,6 +8,7 @@ import { Badge } from '@iconicedu/ui-web/ui/badge';
 import { useOptionalMessagesState } from '@iconicedu/ui-web/components/messages/context/messages-state-provider';
 import { ExternalLiveSessionJoinDialog } from '@iconicedu/ui-web/components/messages/external-live-session-join-dialog';
 import { useExternalLiveSessionJoinDialog } from '@iconicedu/ui-web/components/messages/use-external-live-session-join-dialog';
+import { LessonActionsSlot } from '@iconicedu/ui-web/components/class-schedule/lesson-actions-slot';
 import type { ClassSession } from './messages-schedule-tab.utils';
 
 interface SessionCardProps {
@@ -245,6 +246,9 @@ export function SessionCard({
           ) : null}
           {session.variant === 'exception' && session.reason ? (
             <p className="text-xs text-muted-foreground">{session.reason}</p>
+          ) : null}
+          {!isPast && !isDisabled && !isLive && session.status !== 'cancelled' ? (
+            <LessonActionsSlot lessonRef={session.lessonRef ?? null} layout="card" />
           ) : null}
         </div>
 

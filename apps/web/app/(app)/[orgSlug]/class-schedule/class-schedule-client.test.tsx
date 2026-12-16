@@ -72,6 +72,21 @@ function createSchedule(): ClassScheduleVM {
   };
 }
 
+const lessonActionsProviderMock = vi.fn();
+
+vi.mock('@iconicedu/web/components/lessons/my-lesson-actions-provider', () => ({
+  MyLessonActionsProvider: ({
+    children,
+    ...props
+  }: {
+    children: React.ReactNode;
+    orgId: string;
+  }) => {
+    lessonActionsProviderMock(props);
+    return <>{children}</>;
+  },
+}));
+
 describe('ClassScheduleClient', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -86,6 +101,7 @@ describe('ClassScheduleClient', () => {
     render(
       <ClassScheduleClient
         events={[createSchedule()]}
+        orgId="org-1"
         orgSlug="iconic-academy"
         canCancelSessions={false}
         canEditSessions={false}
@@ -98,13 +114,18 @@ describe('ClassScheduleClient', () => {
         view: 'week',
       }),
       undefined,
-    );
+    ); // The viewer's own lessons get Reschedule and Cancel in their details.
+    expect(lessonActionsProviderMock).toHaveBeenCalledWith({
+      orgId: 'org-1',
+      timeZone: 'America/New_York',
+    });
   });
 
   it('passes the full schedule editor link when session editing is allowed', () => {
     render(
       <ClassScheduleClient
         events={[createSchedule()]}
+        orgId="org-1"
         orgSlug="iconic-academy"
         canCancelSessions
         canEditSessions
@@ -129,6 +150,7 @@ describe('ClassScheduleClient', () => {
     render(
       <ClassScheduleClient
         events={[createSchedule()]}
+        orgId="org-1"
         orgSlug="iconic-academy"
         canCancelSessions={false}
         canEditSessions={false}

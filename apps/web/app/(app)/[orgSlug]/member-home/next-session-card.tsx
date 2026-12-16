@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Loader2, MessageSquareText, Video } from 'lucide-react';
-import { Button } from '@iconicedu/ui-web';
+import { Button, LessonActionsSlot } from '@iconicedu/ui-web';
 
 import type { HomeSession } from '@iconicedu/web/app/(app)/[orgSlug]/home/home-model';
 import { useJoinHomeSession } from '@iconicedu/web/app/(app)/[orgSlug]/home/use-join-home-session';
@@ -99,6 +99,9 @@ export function NextSessionCard({
             Open classroom
           </Link>
         </Button>
+        <div className="mt-1 empty:hidden">
+          <LessonActionsSlot lessonRef={item.session.lessonRef ?? null} layout="dialog" />
+        </div>
       </div>
       {dialog}
     </section>

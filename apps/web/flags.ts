@@ -372,25 +372,6 @@ export const enableSessionCompletionReports = flag<
   },
 });
 
-export const enableRefreshedHome = flag<boolean, { profileId?: string | null }>({
-  key: 'enable-refreshed-home',
-  description:
-    'Shows the redesigned Home: the next session first for parents, students and tutors, and a work queue for staff.',
-  options: [
-    { label: 'Off', value: false },
-    { label: 'On', value: true },
-  ],
-  defaultValue: false,
-  async decide({ entities }) {
-    // On for local development (`next dev`); every deployment asks PostHog.
-    if (process.env.NODE_ENV === 'development') return true;
-    return evaluateWebBooleanFlag({
-      flagKey: 'enable-refreshed-home',
-      profileId: entities?.profileId,
-    });
-  },
-});
-
 /** Per login, not per profile: a person has a profile in each of their workspaces. */
 export const enableWorkspaceCreation = flag<boolean, { authUserId?: string | null }>({
   key: platformFeatureFlagKeys.enableWorkspaceCreation,
@@ -428,7 +409,6 @@ export const webFlags = {
   enableMessageSendReliability,
   enableSessionCompletionReports,
   enableThreadReplyFocus,
-  enableRefreshedHome,
   enableWorkspaceCreation,
 } as const;
 

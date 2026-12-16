@@ -12,6 +12,7 @@ import type {
 import { ScheduleDisplayTimeZoneProvider } from '@iconicedu/ui-web/components/shared/schedule-display-timezone-context';
 import type { DisplayClassScheduleVM } from '@iconicedu/ui-web/lib/class-schedule-utils';
 import { toScheduleDisplayDate } from '@iconicedu/ui-web/lib/schedule-display-timezone';
+import { MyLessonActionsProvider } from '@iconicedu/web/components/lessons/my-lesson-actions-provider';
 import { cancelClassScheduleSessionAction } from '@iconicedu/web/app/actions/cancel-class-schedule-session';
 import { updateClassScheduleSessionAction } from '@iconicedu/web/app/actions/update-class-schedule-session';
 import { splitClassScheduleSessionAction } from '@iconicedu/web/app/actions/split-class-schedule-session';
@@ -24,6 +25,7 @@ import {
 
 type ClassScheduleClientProps = {
   events: ClassScheduleVM[];
+  orgId: string;
   orgSlug: string;
   canCancelSessions: boolean;
   canEditSessions: boolean;
@@ -32,6 +34,7 @@ type ClassScheduleClientProps = {
 
 export function ClassScheduleClient({
   events,
+  orgId,
   orgSlug,
   canCancelSessions,
   canEditSessions,
@@ -165,21 +168,23 @@ export function ClassScheduleClient({
 
   return (
     <ScheduleDisplayTimeZoneProvider timezone={timezone}>
-      <div className="flex flex-col h-[calc(100vh-3.5rem)]">
-        <DashboardHeader title="Calendar" />
-        <ClassScheduleContainer
-          currentDate={currentDate}
-          view={view}
-          onViewChange={setView}
-          onDateSelect={setCurrentDate}
-          events={scheduleEvents}
-          canCancelSessions={canCancelSessions}
-          canEditSessions={canEditSessions}
-          editFullScheduleHref={canEditSessions ? `/${orgSlug}/admin/classrooms` : null}
-          onCancelSession={handleCancelSession}
-          onEditSession={handleEditSession}
-        />
-      </div>
+      <MyLessonActionsProvider orgId={orgId} timeZone={timezone}>
+        <div className="flex flex-col h-[calc(100vh-3.5rem)]">
+          <DashboardHeader title="Calendar" />
+          <ClassScheduleContainer
+            currentDate={currentDate}
+            view={view}
+            onViewChange={setView}
+            onDateSelect={setCurrentDate}
+            events={scheduleEvents}
+            canCancelSessions={canCancelSessions}
+            canEditSessions={canEditSessions}
+            editFullScheduleHref={canEditSessions ? `/${orgSlug}/admin/classrooms` : null}
+            onCancelSession={handleCancelSession}
+            onEditSession={handleEditSession}
+          />
+        </div>
+      </MyLessonActionsProvider>
     </ScheduleDisplayTimeZoneProvider>
   );
 }

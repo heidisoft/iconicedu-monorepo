@@ -35,6 +35,7 @@ import type {
   MemberViewer,
 } from './member-home-model';
 import { NextSessionCard } from './next-session-card';
+import { MyLessonActionsProvider } from '@iconicedu/web/components/lessons/my-lesson-actions-provider';
 
 export type MemberHomeProps = {
   orgId: string;
@@ -100,7 +101,7 @@ export function MemberHome({
   activeStudents,
   shortcuts,
 }: MemberHomeProps) {
-  return (
+  const content = (
     <div className="mx-auto flex w-full max-w-[80rem] flex-col gap-4">
       <HomeAutoRefresh />
       <HomeHeading {...heading} />
@@ -224,6 +225,13 @@ export function MemberHome({
         </div>
       </div>
     </div>
+  );
+  // Parents and tutors can reschedule or cancel their own lessons from Home.
+  if (viewer !== 'parent' && viewer !== 'tutor') return content;
+  return (
+    <MyLessonActionsProvider orgId={orgId} timeZone={timezone}>
+      {content}
+    </MyLessonActionsProvider>
   );
 }
 

@@ -75,6 +75,7 @@ export default async function ClassSchedulePage({
     <ClassScheduleClient
       events={events}
       timezone={currentUserProfile?.prefs.timezone ?? null}
+      orgId={account.org_id}
       orgSlug={orgSlug}
       canCancelSessions={canManageSessions}
       canEditSessions={canManageSessions}
