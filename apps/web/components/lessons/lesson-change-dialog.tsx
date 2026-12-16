@@ -65,6 +65,7 @@ export type ChangeableLesson = Pick<
   | 'endAt'
   | 'classroomTitle'
   | 'learnerName'
+  | 'freeAfterTutorMove'
 > & {
   /** A forgiven late cancellation to rebook by this date (#370). */
   makeUpBy?: string;
@@ -107,6 +108,7 @@ export function LessonChangeDialog({
 }) {
   const open = mode !== null;
   const tutor = lesson.role === 'tutor';
+  const tutorMoved = !tutor && !!lesson.freeAfterTutorMove;
   const timeZone = useLessonTimeZone();
   const [loaded, setLoaded] = React.useState<Loaded>({ kind: 'loading' });
   const [selected, setSelected] = React.useState<string | null>(null);
@@ -254,7 +256,9 @@ export function LessonChangeDialog({
       ? 'Cancel this lesson?'
       : mode === 'makeup'
         ? 'Choose a make-up time'
-        : 'Reschedule this lesson';
+        : tutorMoved
+          ? 'Pick another time'
+          : 'Reschedule this lesson';
   const who = [lesson.classroomTitle, lesson.learnerName].filter(Boolean).join(' · ');
 
   return (
@@ -284,6 +288,7 @@ export function LessonChangeDialog({
           <RescheduleChoice
             tutor={tutor}
             makeUp={mode === 'makeup'}
+            tutorMoved={tutorMoved}
             preview={loaded.preview}
             options={loaded.options}
             selected={selected}
@@ -323,7 +328,9 @@ export function LessonChangeDialog({
               ? 'Keep lesson'
               : mode === 'makeup'
                 ? 'Not now'
-                : 'Keep original time'}
+                : tutorMoved
+                  ? 'Keep this time'
+                  : 'Keep original time'}
           </Button>
           <Button
             variant={mode === 'cancel' ? 'destructive' : 'default'}
@@ -377,6 +384,7 @@ function CancelTerms({
 function RescheduleChoice({
   tutor,
   makeUp,
+  tutorMoved,
   preview,
   options,
   selected,
@@ -386,6 +394,8 @@ function RescheduleChoice({
 }: {
   tutor: boolean;
   makeUp: boolean;
+  /** The family is answering a time their tutor chose. */
+  tutorMoved: boolean;
   preview?: FamilyMovePreviewVM;
   options: Option[];
   selected: string | null;
@@ -410,7 +420,9 @@ function RescheduleChoice({
             ? LESSON_CHANGE_COPY.tutorMoveTerms
             : makeUp
               ? null
-              : LESSON_CHANGE_COPY.familyMoveTerms;
+              : tutorMoved
+                ? LESSON_CHANGE_COPY.familyRepickTerms
+                : LESSON_CHANGE_COPY.familyMoveTerms;
   return (
     <div className="flex flex-col gap-3">
       {note ? <p className="text-sm text-muted-foreground">{note}</p> : null}
@@ -472,6 +484,11 @@ function RescheduleChoice({
           <span className="font-medium">
             {formatLessonMoment(selected, now, timeZone)}
           </span>
+          {tutor ? (
+            <span className="mt-1 block text-muted-foreground">
+              {LESSON_CHANGE_COPY.tutorFamilyChoice}
+            </span>
+          ) : null}
         </p>
       ) : null}
     </div>

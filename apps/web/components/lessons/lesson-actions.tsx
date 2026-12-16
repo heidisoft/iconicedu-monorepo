@@ -30,6 +30,8 @@ export function LessonActions({
   const [mode, setMode] = React.useState<LessonChangeMode | null>(null);
   const label = lesson.classroomTitle ?? 'lesson';
   const dialog = layout === 'dialog';
+  // The tutor chose this time, not the family: say so, with what they can do.
+  const tutorMoved = lesson.role === 'family' && !!lesson.freeAfterTutorMove;
   return (
     <>
       <div
@@ -38,9 +40,14 @@ export function LessonActions({
         className={cn(
           'flex flex-wrap items-center gap-2',
           dialog && 'flex-col items-stretch',
+          tutorMoved && 'w-full',
         )}
       >
-        {dialog ? (
+        {tutorMoved ? (
+          <p className="w-full rounded-xl bg-info/10 px-3 py-2 text-xs text-foreground">
+            {LESSON_CHANGE_COPY.familyTutorMoved(lesson.canReschedule)}
+          </p>
+        ) : dialog ? (
           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             {lesson.role === 'tutor' ? 'Change this lesson' : 'Can’t make it?'}
           </p>
@@ -55,7 +62,7 @@ export function LessonActions({
             onClick={() => setMode('reschedule')}
           >
             <CalendarClock className="size-3.5" />
-            Reschedule
+            {tutorMoved ? 'Pick another time' : 'Reschedule'}
           </Button>
           <Button
             size="sm"
@@ -65,7 +72,7 @@ export function LessonActions({
             onClick={() => setMode('cancel')}
           >
             <XCircle className="size-3.5" />
-            Cancel
+            {tutorMoved ? 'Cancel free' : 'Cancel'}
           </Button>
         </div>
         {!lesson.canReschedule && dialog ? (

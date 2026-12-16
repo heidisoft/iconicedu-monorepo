@@ -50,7 +50,7 @@ export interface FamilySkipPreviewVM {
   makeUpBy: string | null;
   estimatedCreditReturnMinor: number;
   currency: string;
-  /** The tutor moved this lesson outside their weekly hours: free to cancel until it starts. */
+  /** The tutor moved this lesson: free to cancel until it starts. */
   freeAfterTutorMove?: boolean;
 }
 
@@ -182,10 +182,10 @@ export interface MyLessonVM {
   endAt: string;
   /** True when the lesson was moved from its weekly time. */
   moved: boolean;
-  /** Each lesson moves once; a moved lesson can still be cancelled. */
+  /** A lesson moves once, and once more by the family when the tutor moved it. */
   canReschedule: boolean;
   canCancel: boolean;
-  /** The tutor moved it outside their weekly hours: the family may cancel it free until it starts. */
+  /** It is where the tutor moved it: the family may pick another time once, or cancel free until it starts. */
   freeAfterTutorMove?: boolean;
 }
 
@@ -218,7 +218,7 @@ export interface TutorRescheduleCheckVM {
   endAt: string;
   /** Why the time can't be used; null when it can. */
   refusal: string | null;
-  /** Outside the tutor's weekly hours: allowed, and the family may then cancel free. */
+  /** Outside the tutor's weekly hours: allowed once the tutor was told. */
   outsideAvailability: boolean;
 }
 
@@ -230,10 +230,19 @@ export const LESSON_CHANGE_COPY = {
     'These times are in your weekly hours and free for you and the student. Everyone in the classroom is told about the new time.',
   tutorNoTimes:
     'There are no free times in your weekly hours to move this lesson to. You can pick another time, keep it or cancel it.',
-  tutorOutsideHours:
-    'This is outside your weekly hours. You can still use it. The family can then cancel this lesson free until it starts.',
+  tutorOutsideHours: 'This is outside your weekly hours. You can still use it.',
+  /** Shown to the tutor with the new time, whatever its hours. */
+  tutorFamilyChoice:
+    'If it doesn’t suit the family, they can pick another time once or cancel free until the lesson starts.',
+  /** `canPick` is false when the class is paused. */
+  familyTutorMoved: (canPick: boolean) =>
+    canPick
+      ? 'Your tutor moved this lesson. If the new time doesn’t suit you, pick another time or cancel free until it starts.'
+      : 'Your tutor moved this lesson. If the new time doesn’t suit you, cancel free until it starts.',
   familyFreeAfterMove:
-    'Your tutor moved this lesson outside their usual hours, so you can cancel it free until it starts.',
+    'Your tutor moved this lesson, so you can cancel it free until it starts.',
+  familyRepickTerms:
+    'Choose a time your tutor is free. You can do this once, and the usual cancellation terms apply to the new time.',
   familyMoveTerms:
     'Choose a time your tutor is free. Everyone in the classroom is told about the new time.',
   noTimes:

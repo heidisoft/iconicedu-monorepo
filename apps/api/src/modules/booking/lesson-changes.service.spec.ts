@@ -494,6 +494,7 @@ describe('tutor lesson changes and my lessons', () => {
       );
       expect(changes.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
+          movedBy: 'tutor',
           policySnapshot: expect.objectContaining({ outsideAvailability: false }),
         }),
       });
@@ -563,9 +564,11 @@ describe('tutor lesson changes and my lessons', () => {
     ['2027-01-12T20:30:00.000Z', '2027-01-12T21:30:00.000Z', false],
     // Since moved elsewhere: the usual terms apply again.
     ['2027-01-12T20:30:00.000Z', '2027-01-12T22:00:00.000Z', true],
+    // The family chose this time themselves.
+    ['2027-01-12T20:30:00.000Z', '2027-01-12T21:30:00.000Z', true, 'family'],
   ])(
     'lets the family cancel free only while the lesson is where the tutor moved it (%s, %s)',
-    async (at, startAt, billable) => {
+    async (at, startAt, billable, movedBy = 'tutor') => {
       const { service, query, changes } = setup();
       service.now = () => new Date(at);
       service.listOccurrences = async () => [
@@ -581,7 +584,7 @@ describe('tutor lesson changes and my lessons', () => {
         .mockResolvedValueOnce([context])
         .mockResolvedValueOnce([{ id: 'schedule' }]);
       changes.findFirst.mockResolvedValue({
-        policySnapshot: { outsideAvailability: true },
+        movedBy,
         replacementStartAt: new Date('2027-01-12T21:30:00.000Z'),
       });
       const preview = await service.previewSkip('user', 'org', 'family', 'lesson', key);
@@ -593,6 +596,130 @@ describe('tutor lesson changes and my lessons', () => {
       expect(preview.freeAfterTutorMove).toBe(billable ? undefined : true);
     },
   );
+
+  describe('answering a tutor’s move', () => {
+    beforeEach(() => {
+      jest.spyOn(lessonContext, 'findOccupancyConflicts').mockResolvedValue([]);
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    // Moved by the tutor from Sunday 15:00 to Monday 15:30.
+    const movedTo = '2027-01-11T15:30:00.000Z';
+    const tutorMove = {
+      movedBy: 'tutor',
+      scheduledStartAt: new Date(key),
+      scheduledEndAt: new Date('2027-01-10T16:00:00.000Z'),
+      replacementStartAt: new Date(movedTo),
+    };
+    function familyReads(setupResult: ReturnType<typeof setup>) {
+      const { service, query, changes } = setupResult;
+      service.listOccurrences = async () => [
+        {
+          scheduleId: 'schedule',
+          occurrenceKey: new Date(key),
+          startAt: new Date(movedTo),
+          endAt: new Date('2027-01-11T16:30:00.000Z'),
+        },
+      ];
+      changes.findFirst.mockResolvedValue(tutorMove);
+      query
+        .mockResolvedValueOnce([{ accountId: 'guardian' }])
+        .mockResolvedValueOnce([context])
+        .mockResolvedValueOnce([{ id: 'schedule' }])
+        .mockImplementation(async (sql: TemplateStringsArray) =>
+          sql.join('').includes('educator_availabilities')
+            ? [{ timezone: 'UTC', availability: { Sun: [15, 16], Mon: [15, 16] } }]
+            : [],
+        );
+    }
+    const pick = (startAt: string) => ({
+      occurrenceKey: key,
+      startAt,
+      operationKey: 'family-answer-1',
+    });
+
+    it('lets the family pick another time, as a new calendar entry so everyone is told', async () => {
+      const all = setup();
+      familyReads(all);
+      await all.service.confirmFamilyReschedule(
+        'user',
+        'org',
+        'family',
+        'lesson',
+        pick('2027-01-11T16:00:00.000Z'),
+      );
+      expect(all.changes.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          movedBy: 'family',
+          scheduledStartAt: new Date(movedTo),
+          replacementStartAt: new Date('2027-01-11T16:00:00.000Z'),
+        }),
+      });
+      const calendar = all.execute.mock.calls
+        .map(([sql]) => sql.join(''))
+        .filter((sql) => sql.includes('recurrence_overrides'));
+      expect(calendar).toHaveLength(2);
+      expect(calendar[0]).toContain('delete from');
+      expect(calendar[1]).toContain('insert into');
+    });
+
+    it('never offers the time the tutor moved away from', async () => {
+      const all = setup();
+      familyReads(all);
+      const options = await all.service.listFamilyRescheduleOptions(
+        'user',
+        'org',
+        'family',
+        'lesson',
+        key,
+      );
+      const starts = options.map((option) => option.startAt);
+      expect(starts).not.toContain(key);
+      expect(starts).toContain('2027-01-10T16:00:00.000Z');
+    });
+
+    it('offers nothing once the family has answered', async () => {
+      const all = setup();
+      familyReads(all);
+      all.changes.findFirst.mockResolvedValue({ ...tutorMove, movedBy: 'family' });
+      await expect(
+        all.service.listFamilyRescheduleOptions('user', 'org', 'family', 'lesson', key),
+      ).resolves.toEqual([]);
+    });
+
+    it.each([
+      ['family', 'active', true],
+      ['family', 'paused', false],
+      ['tutor', 'active', false],
+    ])(
+      'tells the %s of an %s class whether it can move again: %s',
+      async (role, status, can) => {
+        const { service, query, changes } = setup();
+        service.listOccurrences = async () => [
+          {
+            scheduleId: 'schedule',
+            occurrenceKey: new Date(key),
+            startAt: new Date(movedTo),
+            endAt: new Date('2027-01-11T16:30:00.000Z'),
+          },
+        ];
+        query
+          .mockResolvedValueOnce([
+            { enrollmentId: 'lesson', familyId: 'family', role, status },
+          ])
+          .mockResolvedValueOnce([context])
+          .mockResolvedValueOnce([{ id: 'schedule' }]);
+        changes.findMany.mockResolvedValueOnce([
+          { ...tutorMove, occurrenceKey: new Date(key) },
+        ]);
+        const { lessons } = await service.listMyLessons('user', 'org');
+        expect(lessons[0]).toMatchObject({
+          canReschedule: can,
+          freeAfterTutorMove: true,
+        });
+      },
+    );
+  });
 
   it('lists upcoming lessons with the caller’s role and what they may change', async () => {
     const { service, query, changes } = setup();

@@ -158,12 +158,9 @@ export class LessonChangesService {
     if (context.status !== 'active') return [];
     const original = await this.familyLesson(this.prisma, context, key);
     if (!original) throw new NotFoundException('Scheduled lesson not found');
-    const moved = await this.prisma.tutoringLessonChange.findFirst({
-      where: { orgId, enrollmentId, occurrenceKey: key, kind: 'makeup' },
-      select: { id: true },
-    });
-    if (moved) return [];
-    return this.familyRescheduleOptions(this.prisma, context, original);
+    const move = await this.latestMove(this.prisma, context, key);
+    if (!familyCanMove(move, original.startAt)) return [];
+    return this.familyRescheduleOptions(this.prisma, context, original, move);
   }
 
   /** Forgiven late cancellations the family can still rebook (#370). */
@@ -250,7 +247,11 @@ export class LessonChangesService {
     lock: boolean,
   ) {
     const booked = cancellationPolicyOf(context.policySnapshot);
-    const freeAfterTutorMove = await this.isFreeAfterTutorMove(db, context, lesson);
+    // The family never agreed to a time their tutor chose, so cancelling it is free.
+    const freeAfterTutorMove = isWhereTutorMovedIt(
+      await this.latestMove(db, context, lesson.occurrenceKey),
+      lesson.startAt,
+    );
     // Free until it starts: a cutoff of no hours, so nothing is late or uses the allowance.
     const policy = freeAfterTutorMove
       ? { ...booked, cancellationCutoffHours: 0 }
@@ -306,24 +307,23 @@ export class LessonChangesService {
   }
 
   /**
-   * True while a lesson is at a time its tutor chose outside their weekly hours.
-   * The family never agreed to teaching then, so they may cancel it free.
+   * The lesson's newest move: at most one by its tutor, then one by the family.
    */
-  private async isFreeAfterTutorMove(
+  private latestMove(
     db: Pick<Tx, 'tutoringLessonChange'>,
-    context: ClassroomContext,
-    lesson: { occurrenceKey: Date; startAt: Date },
-  ) {
-    const move = await db.tutoringLessonChange.findFirst({
+    context: Pick<ClassroomContext, 'orgId' | 'enrollmentId'>,
+    occurrenceKey: Date,
+  ): Promise<LessonMove | null> {
+    return db.tutoringLessonChange.findFirst({
       where: {
         orgId: context.orgId,
         enrollmentId: context.enrollmentId,
-        occurrenceKey: lesson.occurrenceKey,
+        occurrenceKey,
         kind: 'makeup',
       },
-      select: { policySnapshot: true, replacementStartAt: true },
+      orderBy: { createdAt: 'desc' },
+      select: LESSON_MOVE,
     });
-    return isOutsideHoursMove(move, lesson.startAt);
   }
 
   /**
@@ -448,7 +448,9 @@ export class LessonChangesService {
   private async familyRescheduleOptions(
     db: Tx,
     context: ClassroomContext,
-    original: { startAt: Date; endAt: Date; makeUpBy?: string },
+    original: ScheduledOccurrence & { makeUpBy?: string },
+    /** The tutor's move the family is answering, if any. */
+    tutorMove?: LessonMove | null,
   ) {
     const { orgId } = context;
     const hours = await this.tutorWeeklyHours(db, context);
@@ -462,13 +464,20 @@ export class LessonChangesService {
       ...(original.makeUpBy
         ? { makeUp: { by: original.makeUpBy, timezone: context.timezone } }
         : {}),
-    });
+      // Free on the calendar now, but the tutor moved the lesson because they can't teach then.
+    }).filter(
+      (candidate) =>
+        !tutorMove ||
+        Date.parse(candidate.startAt) >= tutorMove.scheduledEndAt.getTime() ||
+        Date.parse(candidate.endAt) <= tutorMove.scheduledStartAt.getTime(),
+    );
     const conflicts = new Set(
       await findOccupancyConflicts(db, {
         orgId,
         tutorProfileId: context.tutorProfileId,
         learnerProfileId: context.learnerProfileId,
         classroomScheduleIds: [],
+        ...(tutorMove ? { moving: original } : {}),
         proposed: candidates,
       }),
     );
@@ -569,15 +578,15 @@ export class LessonChangesService {
       if (context.status !== 'active') {
         throw new NotFoundException('Recurring classroom booking not found');
       }
-      const moved = await tx.tutoringLessonChange.findFirst({
-        where: { orgId, enrollmentId, occurrenceKey: key, kind: 'makeup' },
-        select: { id: true },
-      });
-      if (moved) throw new ConflictException('This lesson already has a make-up');
+      const earlier = await this.latestMove(tx, context, key);
+      if (earlier && earlier.movedBy !== 'tutor')
+        throw new ConflictException('This lesson already has a make-up');
       // Judged before the booking locks, so the class is locked first as everywhere else.
       const now = this.now();
       const original = await this.familyLesson(tx, context, key);
       if (!original) throw new NotFoundException('Scheduled lesson not found');
+      if (!familyCanMove(earlier, original.startAt))
+        throw new ConflictException('This lesson already has a make-up');
       const move = await this.judgeFamilyMove(tx, context, original, now, true);
       if (!move.allowed)
         throw new ConflictException(LATE_CANCEL_ALLOWANCE_COPY.moveRefused);
@@ -590,7 +599,7 @@ export class LessonChangesService {
           learnerProfileIds: [context.learnerProfileId],
         }),
       );
-      const options = await this.familyRescheduleOptions(tx, context, original);
+      const options = await this.familyRescheduleOptions(tx, context, original, earlier);
       const replacement = options.find(
         (option) => Date.parse(option.startAt) === requestedStart.getTime(),
       );
@@ -623,6 +632,7 @@ export class LessonChangesService {
           scheduleId: original.scheduleId,
           occurrenceKey: key,
           kind: 'makeup',
+          movedBy: 'family',
           policySnapshot: { ...cancellationPolicyOf(context.policySnapshot) },
           scheduledStartAt: original.startAt,
           scheduledEndAt: original.endAt,
@@ -1085,6 +1095,7 @@ export class LessonChangesService {
             scheduleId: original.scheduleId,
             occurrenceKey,
             kind: 'makeup',
+            movedBy: 'staff',
             policySnapshot: cancellationPolicyOf(
               context.policySnapshot,
             ) as unknown as Prisma.InputJsonValue,
@@ -1230,11 +1241,9 @@ export class LessonChangesService {
             this.listOccurrences(orgId, context.scheduleIds, now, until),
             this.prisma.tutoringLessonChange.findMany({
               where: { orgId, enrollmentId: row.enrollmentId, kind: 'makeup' },
-              select: {
-                occurrenceKey: true,
-                policySnapshot: true,
-                replacementStartAt: true,
-              },
+              // Oldest first, so the map below keeps each lesson's newest move.
+              orderBy: { createdAt: 'asc' },
+              select: { ...LESSON_MOVE, occurrenceKey: true },
             }),
           ]);
           const moved = new Map(
@@ -1242,8 +1251,9 @@ export class LessonChangesService {
           );
           return occurrences
             .filter((lesson) => lesson.startAt > now && lesson.startAt < until)
-            .map(
-              (lesson): MyLessonVM => ({
+            .map((lesson): MyLessonVM => {
+              const move = moved.get(lesson.occurrenceKey.getTime()) ?? null;
+              return {
                 role: row.role,
                 enrollmentId: row.enrollmentId,
                 familyId: row.familyId,
@@ -1257,19 +1267,16 @@ export class LessonChangesService {
                 startAt: lesson.startAt.toISOString(),
                 endAt: lesson.endAt.toISOString(),
                 moved:
-                  moved.has(lesson.occurrenceKey.getTime()) ||
-                  lesson.startAt.getTime() !== lesson.occurrenceKey.getTime(),
+                  !!move || lesson.startAt.getTime() !== lesson.occurrenceKey.getTime(),
                 canReschedule:
-                  row.status === 'active' && !moved.has(lesson.occurrenceKey.getTime()),
+                  row.status === 'active' &&
+                  (row.role === 'family' ? familyCanMove(move, lesson.startAt) : !move),
                 canCancel: true,
-                ...(isOutsideHoursMove(
-                  moved.get(lesson.occurrenceKey.getTime()) ?? null,
-                  lesson.startAt,
-                )
+                ...(isWhereTutorMovedIt(move, lesson.startAt)
                   ? { freeAfterTutorMove: true }
                   : {}),
-              }),
-            );
+              };
+            });
         }),
       )
     )
@@ -1419,7 +1426,8 @@ export class LessonChangesService {
 
   /**
    * The tutor moves one lesson to a time nothing else takes. It may be outside
-   * their weekly hours once they were told so; the family may then cancel free.
+   * their weekly hours once they were told so. No one approves it: the family may
+   * pick another time once, or cancel free until the lesson starts.
    */
   async confirmTutorReschedule(
     authUserId: string,
@@ -1481,6 +1489,7 @@ export class LessonChangesService {
           scheduleId: original.scheduleId,
           occurrenceKey: key,
           kind: 'makeup',
+          movedBy: 'tutor',
           policySnapshot: {
             ...cancellationPolicyOf(context.policySnapshot),
             outsideAvailability,
@@ -1645,17 +1654,22 @@ export class LessonChangesService {
          and recurrence.deleted_at is null and schedule.deleted_at is null
     `;
     if (inserted !== 1) throw new ConflictException('The recurring schedule changed');
-    await tx.$executeRaw`
+    await this.dropOverride(tx, orgId, lesson.scheduleId, key);
+    await this.announceCancellation(tx, context, lesson);
+  }
+
+  /** Forgets an earlier move of one lesson on the calendar. */
+  private dropOverride(tx: Tx, orgId: string, scheduleId: string, key: Date) {
+    return tx.$executeRaw`
       delete from public.class_schedule_recurrence_overrides override
       using public.class_schedule_recurrence recurrence
       where override.recurrence_id = recurrence.id
         and override.org_id = ${orgId}::uuid
         and recurrence.org_id = override.org_id
-        and recurrence.schedule_id = ${lesson.scheduleId}::uuid
+        and recurrence.schedule_id = ${scheduleId}::uuid
         and recurrence.deleted_at is null
         and override.occurrence_key = ${key}
     `;
-    await this.announceCancellation(tx, context, lesson);
   }
 
   /** Moves one lesson of the classroom's weekly schedule (an override), in the caller's transaction. */
@@ -1670,6 +1684,10 @@ export class LessonChangesService {
   ) {
     const { orgId } = context;
     const patch = JSON.stringify({ ...replacement, reason });
+    // A moved lesson gets a new override: notices are sent once per override, so
+    // reusing it would leave everyone with only the first move's notice.
+    if (original.startAt.getTime() !== key.getTime())
+      await this.dropOverride(tx, orgId, original.scheduleId, key);
     const updated = await tx.$executeRaw`
       insert into public.class_schedule_recurrence_overrides
         (org_id, recurrence_id, occurrence_key, patch, suppress_notifications)
@@ -1910,16 +1928,24 @@ function moveNoticeHours(context: ClassroomContext) {
     : DEFAULT_FAMILY_MOVE_NOTICE_HOURS;
 }
 
-/** True when this move put the lesson where it is now, outside the tutor's weekly hours. */
-function isOutsideHoursMove(
-  move: { policySnapshot: Prisma.JsonValue; replacementStartAt: Date | null } | null,
-  startAt: Date,
-) {
-  const snapshot = (move?.policySnapshot ?? {}) as Record<string, unknown>;
+const LESSON_MOVE = {
+  movedBy: true,
+  scheduledStartAt: true,
+  scheduledEndAt: true,
+  replacementStartAt: true,
+} as const;
+type LessonMove = Prisma.TutoringLessonChangeGetPayload<{ select: typeof LESSON_MOVE }>;
+
+/** True when the tutor put the lesson where it is now. */
+function isWhereTutorMovedIt(move: LessonMove | null, startAt: Date) {
   return (
-    snapshot.outsideAvailability === true &&
-    move?.replacementStartAt?.getTime() === startAt.getTime()
+    move?.movedBy === 'tutor' && move.replacementStartAt?.getTime() === startAt.getTime()
   );
+}
+
+/** A lesson moves once; the family may also answer the tutor's move with one of their own. */
+function familyCanMove(move: LessonMove | null, startAt: Date) {
+  return !move || isWhereTutorMovedIt(move, startAt);
 }
 
 /** A tutor says why: the family sees it with the change. */

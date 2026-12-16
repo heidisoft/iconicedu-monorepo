@@ -768,6 +768,8 @@ model TutoringLessonChange {
   tutorShareMinor     BigInt?   @map("tutor_share_minor")
   tutorShareCurrency  String?   @map("tutor_share_currency")
   tutorShareOn        DateTime? @map("tutor_share_on") @db.Date
+  /// Who made a move: family, tutor or staff. Null on cancellations and older moves.
+  movedBy             String?   @map("moved_by")
 
   @@unique([orgId, operationKey])
   @@unique([orgId, id])
