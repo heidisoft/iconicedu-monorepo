@@ -29,10 +29,27 @@ export function parseMajorToMinor(value: string, currency: string): number | nul
 }
 
 /** Monday of the week containing `date`, as YYYY-MM-DD. */
-export function weekStartOf(date: Date) {
+/**
+ * Where a booking search starts: `date`'s day on this device, as YYYY-MM-DD. A
+ * search covers the 7 days from there, so it never opens on a week that is mostly over.
+ */
+export function searchStartOf(date: Date) {
   const day = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
-  day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7));
   return day.toISOString().slice(0, 10);
+}
+
+/** "Dec 15 – Dec 21": the 7 days a search starting on `start` covers. */
+export function sevenDaysLabel(start: string) {
+  const label = (offset: number) => {
+    const day = new Date(`${start}T12:00:00Z`);
+    day.setUTCDate(day.getUTCDate() + offset);
+    return day.toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'UTC',
+    });
+  };
+  return `${label(0)} – ${label(6)}`;
 }
 
 export function addWeeks(weekStart: string, weeks: number) {

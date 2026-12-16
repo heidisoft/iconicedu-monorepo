@@ -55,7 +55,7 @@ import {
 import { formatMinor } from '@iconicedu/web/lib/billing/family-billing.api';
 import {
   lessonDateLabel,
-  weekStartOf,
+  searchStartOf,
   weeklyLabel,
 } from '@iconicedu/web/lib/booking/booking.api';
 import { ActionStatus, useStaffAction } from './use-staff-action';
@@ -121,7 +121,9 @@ export function StaffBookingPanel({ ops }: { ops: BillingOperationsApi }) {
       subjectId: field(event, 'subjectId'),
       displayTimezone: field(event, 'displayTimezone') || browserTimezone,
     };
-    const weekStart = field(event, 'weekStart') || weekStartOf(new Date());
+    // The 7 days from this date; today in the family's timezone unless staff pick one.
+    const weekStart =
+      field(event, 'weekStart') || searchStartOf(new Date(), next.displayTimezone);
     setHold(undefined);
     setHeldSlotKey(undefined);
     setSearching(true);
@@ -272,7 +274,11 @@ export function StaffBookingPanel({ ops }: { ops: BillingOperationsApi }) {
               label="Tutor"
               options={lookupOptions.tutors(lookups)}
             />
-            <AdminField id={`${fid}-find-weekStart`} label="Week of">
+            <AdminField
+              id={`${fid}-find-weekStart`}
+              label="Starting"
+              description="Shows the 7 days from this date. Leave empty for today."
+            >
               <Input id={`${fid}-find-weekStart`} type="date" name="weekStart" />
             </AdminField>
             <AdminField

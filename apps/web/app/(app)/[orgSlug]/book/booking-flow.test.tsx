@@ -9,7 +9,7 @@ import { ApiHttpError } from '@iconicedu/web/lib/api/http-client';
 import type { bookingApi } from '@iconicedu/web/lib/booking/booking.api';
 import {
   addWeeks,
-  weekStartOf,
+  searchStartOf,
   weeklyLabel,
 } from '@iconicedu/web/lib/booking/booking.api';
 
@@ -327,7 +327,7 @@ describe('BookingFlow', () => {
     );
   });
 
-  it('opens the first week with times when this week is empty, and says so', async () => {
+  it('opens the first 7 days with times when these are empty, and says so', async () => {
     const searchSlots = vi
       .fn()
       .mockImplementationOnce(async (query: { weekStart: string }) => ({
@@ -365,9 +365,40 @@ describe('BookingFlow', () => {
       expect.objectContaining({ weekStart: nextWeek }),
     );
     expect(screen.getByRole('status')).toHaveTextContent(
-      /Nothing was open the week of .*, so here is the first week with times/,
+      /Nothing was open .* – .*, so here are the first 7 days with times/,
     );
-    expect(screen.queryByText('No open times this week.')).toBeNull();
+    expect(screen.queryByText('No open times in these 7 days.')).toBeNull();
+  });
+
+  it('shows the 7 days from today, with today as the first column', async () => {
+    const searchSlots = vi.fn(async (query: { weekStart: string }) => ({
+      status: 'ready',
+      weekStart: query.weekStart,
+      displayTimezone: 'UTC',
+      slots: [slot],
+      nextTutorCursor: null,
+    }));
+    render(
+      <BookingFlow
+        orgId="org-1"
+        orgSlug="iconic"
+        api={fakeApi({ searchSlots } as unknown as Partial<Api>)}
+        timezone="UTC"
+      />,
+    );
+    await selectSubject('Algebra');
+    const grid = await screen.findByRole('grid', {
+      name: 'Available weekly times in UTC',
+    });
+    const today = new Date();
+    expect(searchSlots.mock.calls[0]![0].weekStart).toBe(
+      today.toISOString().slice(0, 10),
+    );
+    const firstColumn = within(grid).getAllByRole('columnheader')[0]!;
+    expect(firstColumn).toHaveTextContent(
+      today.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }),
+    );
+    expect(screen.getByText(/^Next 7 days · /)).toBeTruthy();
   });
 
   it('offers the next opening when the family moves to an empty week', async () => {
@@ -388,14 +419,14 @@ describe('BookingFlow', () => {
       />,
     );
     await selectSubject('Algebra');
-    // Earlier weeks are in the past, so the week starts at this one.
-    expect(await screen.findByRole('button', { name: 'Previous week' })).toBeDisabled();
+    // The search starts today, so there is nothing earlier to show.
+    expect(await screen.findByRole('button', { name: 'Previous 7 days' })).toBeDisabled();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Next week' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Next 7 days' }));
 
-    expect(await screen.findByText('No open times this week.')).toBeTruthy();
+    expect(await screen.findByText('No open times in these 7 days.')).toBeTruthy();
     expect(await screen.findByText(/No openings in the next few months/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Previous week' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Previous 7 days' })).toBeEnabled();
   });
 
   it('lists times day by day on a phone instead of the week grid', async () => {
@@ -1113,14 +1144,17 @@ describe('BookingFlow', () => {
     expect(screen.getByText(/No Algebra tutor has an opening/)).toBeTruthy();
     // Going back keeps the subject and its times.
     await userEvent.click(screen.getByRole('button', { name: 'Back to times' }));
-    expect(screen.getByText('No open times this week.')).toBeTruthy();
+    expect(screen.getByText('No open times in these 7 days.')).toBeTruthy();
   });
 });
 
 describe('booking helpers', () => {
-  it('labels weekly times and walks weeks from Monday', () => {
+  it('labels weekly times and walks 7 days at a time from today', () => {
     expect(weeklyLabel('TU', '17:00')).toBe('Every Tuesday at 5:00 PM');
-    expect(weekStartOf(new Date(2027, 0, 7))).toBe('2027-01-04');
-    expect(addWeeks('2027-01-04', 1)).toBe('2027-01-11');
+    // Sunday evening in New York is already Monday in Sydney.
+    const sundayEvening = new Date('2027-01-10T23:00:00Z');
+    expect(searchStartOf(sundayEvening, 'America/New_York')).toBe('2027-01-10');
+    expect(searchStartOf(sundayEvening, 'Australia/Sydney')).toBe('2027-01-11');
+    expect(addWeeks('2027-01-10', 1)).toBe('2027-01-17');
   });
 });

@@ -8,6 +8,7 @@ import type {
   WeekdayVM,
   WeeklySlotSearchVM,
 } from '@iconicedu/shared-types';
+import { getLocalDate } from '@iconicedu/utils';
 
 type ApiClient = {
   get<T>(path: string, params?: Record<string, string | undefined>): Promise<T>;
@@ -125,12 +126,12 @@ export function lessonDateLabel(startAt: string, timezone: string) {
   });
 }
 
-/** Monday of the week containing `date`, as YYYY-MM-DD. */
-export function weekStartOf(date: Date) {
-  const day = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
-  const offset = (day.getUTCDay() + 6) % 7;
-  day.setUTCDate(day.getUTCDate() - offset);
-  return day.toISOString().slice(0, 10);
+/**
+ * Where a booking search starts: today in `timezone`, as YYYY-MM-DD. A search covers
+ * the 7 days from there, so the first one never opens on a week that is mostly over.
+ */
+export function searchStartOf(now: Date, timezone: string) {
+  return getLocalDate(now.toISOString(), timezone) ?? now.toISOString().slice(0, 10);
 }
 
 export function addWeeks(weekStart: string, weeks: number) {

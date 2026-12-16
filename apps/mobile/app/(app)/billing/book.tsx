@@ -42,7 +42,8 @@ import {
   formatMinor,
   operationKey,
   webReturnPath,
-  weekStartOf,
+  searchStartOf,
+  sevenDaysLabel,
   weeklyLabel,
 } from '@/lib/billing/billing-format';
 import { makeBillingStyles } from '@/lib/billing/billing-screen-styles';
@@ -50,7 +51,7 @@ import { useFamilyView } from '@/providers/family-view-provider';
 import { useTheme } from '@/providers/theme-provider';
 
 const GRADE_OPTIONS = optionsForCountry('global');
-/** How far ahead an empty week looks for the first week with times (same as web). */
+/** How far ahead empty days look for the first 7 days with times (same as web). */
 const WEEKS_AHEAD = 16;
 
 function messageOf(error: unknown, fallback: string) {
@@ -95,7 +96,8 @@ export default function BookScreen() {
     ? selectedSubjectId
     : undefined;
   const [chosenTutorId, setChosenTutorId] = useState<string>();
-  const [weekStart, setWeekStart] = useState(() => weekStartOf(new Date()));
+  // The first of the 7 days searched: today, then a week later for each step on.
+  const [weekStart, setWeekStart] = useState(() => searchStartOf(new Date()));
   const [slots, setSlots] = useState<WeeklySlotSearchVM>();
   // The empty week "Find times" started from, when a later week is shown instead.
   const [skippedWeek, setSkippedWeek] = useState<string>();
@@ -952,16 +954,19 @@ export default function BookScreen() {
                   <View style={s.row}>
                     <TouchableOpacity
                       accessibilityRole="button"
-                      disabled={busy || weekStart <= weekStartOf(new Date())}
+                      disabled={busy || weekStart <= searchStartOf(new Date())}
                       onPress={() => void find(addWeeks(weekStart, -1))}
                       style={[
                         s.secondaryButton,
-                        weekStart <= weekStartOf(new Date()) && s.disabled,
+                        weekStart <= searchStartOf(new Date()) && s.disabled,
                       ]}
                     >
                       <Text style={s.secondaryButtonText}>Earlier</Text>
                     </TouchableOpacity>
-                    <Text style={s.muted}>Week of {weekStart}</Text>
+                    <Text style={s.muted}>
+                      {weekStart === searchStartOf(new Date()) ? 'Next 7 days · ' : ''}
+                      {sevenDaysLabel(weekStart)}
+                    </Text>
                     <TouchableOpacity
                       accessibilityRole="button"
                       disabled={busy}
@@ -973,13 +978,14 @@ export default function BookScreen() {
                   </View>
                   {skippedWeek && slots.slots.length > 0 && (
                     <Text accessibilityLiveRegion="polite" style={s.muted}>
-                      Nothing was open the week of {skippedWeek}, so here is the first
-                      week with times.
+                      Nothing was open {sevenDaysLabel(skippedWeek)}, so here are the
+                      first 7 days with times.
                     </Text>
                   )}
                   {slots.slots.length === 0 && lookAhead === 'searching' && (
                     <Text accessibilityLiveRegion="polite" style={s.body}>
-                      No times are free this week. Looking for the first week with times…
+                      No times are free in these 7 days. Looking for the first days with
+                      times…
                     </Text>
                   )}
                   {slots.slots.length === 0 && lookAhead !== 'searching' && (
@@ -987,7 +993,7 @@ export default function BookScreen() {
                       <Text style={s.body}>
                         {lookAhead === 'none'
                           ? 'No times are free in the next few months. Request this class and our team will find a tutor.'
-                          : 'No times are free this week. Try another week, or request this class and our team will find a tutor.'}
+                          : 'No times are free in these 7 days. Try later days, or request this class and our team will find a tutor.'}
                       </Text>
                       <TouchableOpacity
                         accessibilityRole="button"
