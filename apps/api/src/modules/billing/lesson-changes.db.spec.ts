@@ -1137,6 +1137,84 @@ describeDb('lesson changes through billing (database)', () => {
       expect(await tx.creditRefundRequest.count({ where: { orgId: ids.org } })).toBe(0);
     }));
 
+  it('returns the credit of a late family cancellation when the tutor moved the lesson outside their hours', () =>
+    inRollback(async (service, tx, ids, scoped) => {
+      await tx.$executeRaw`update public.tutoring_enrollments
+        set policy_snapshot = policy_snapshot
+          || '{"cancellationCutoffHours":24,"lateCancellationBillable":true,"lateCancelAllowancePerMonth":1}'::jsonb
+        where id = ${ids.enrollment}::uuid`;
+      const account = await fundLesson(tx, ids, FIRST);
+      const movedTo = minutesAfter(FIRST, 60 * 30);
+      const { authId, changes } = await familyChanges(
+        tx,
+        ids,
+        scoped,
+        service,
+        minutesAfter(movedTo, -60),
+      );
+      changes.listOccurrences = async () => [
+        {
+          scheduleId: ids.schedule,
+          occurrenceKey: FIRST,
+          startAt: movedTo,
+          endAt: minutesAfter(movedTo, 60),
+        },
+      ];
+      const scope = [authId, ids.org, ids.family, ids.enrollment] as const;
+      // An hour before, the usual terms would use the month's free late cancellation.
+      await expect(
+        changes.previewSkip(...scope, FIRST.toISOString()),
+      ).resolves.toMatchObject({ cancellation: 'family_late', coveredByAllowance: true });
+      await tx.tutoringLessonChange.create({
+        data: {
+          orgId: ids.org,
+          enrollmentId: ids.enrollment,
+          scheduleId: ids.schedule,
+          occurrenceKey: FIRST,
+          kind: 'makeup',
+          policySnapshot: { outsideAvailability: true },
+          scheduledStartAt: FIRST,
+          scheduledEndAt: minutesAfter(FIRST, 60),
+          replacementStartAt: movedTo,
+          replacementEndAt: minutesAfter(movedTo, 60),
+          reason: 'Spec tutor move',
+          actorAccountId: ids.staff,
+          operationKey: 'tutor-outside-move',
+          // Before the cancellation, which the database dates with the real clock.
+          createdAt: new Date('2026-01-01T00:00:00.000Z'),
+        },
+      });
+      await expect(
+        changes.previewSkip(...scope, FIRST.toISOString()),
+      ).resolves.toMatchObject({
+        billable: false,
+        coveredByAllowance: false,
+        freeAfterTutorMove: true,
+        estimatedCreditReturnMinor: 4500,
+      });
+      const skipped = await changes.confirmSkip(...scope, {
+        occurrenceKey: FIRST.toISOString(),
+        operationKey: 'skip-after-tutor-move',
+        expectedBillable: false,
+        expectedUsesAllowance: false,
+      });
+      expect(skipped).toMatchObject({
+        cancellation: 'family_on_time',
+        billable: false,
+        creditReturnedMinor: 4500,
+      });
+      expect(
+        await tx.tutoringLessonChange.count({
+          where: { enrollmentId: ids.enrollment, allowanceMonth: { not: null } },
+        }),
+      ).toBe(0);
+      expect(await readBalances(tx, account.id)).toMatchObject({
+        paid_available: 4500,
+        paid_reserved: 0,
+        recognized: 0,
+      });
+    }));
+
   it('retains a moved lesson reservation and consumes it exactly once after teaching', () =>
     inRollback(async (service, tx, ids, scoped) => {
       const account = await fundLesson(tx, ids, FIRST);

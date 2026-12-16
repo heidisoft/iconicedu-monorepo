@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { CalendarX2, Loader2, MessageSquareText, Video } from 'lucide-react';
-import { Badge, Button } from '@iconicedu/ui-web';
+import { Badge, Button, LessonActionsSlot } from '@iconicedu/ui-web';
 import { EmptyStateCard } from '@iconicedu/ui-web/components/empty/empty-state-card';
 import { cn } from '@iconicedu/ui-web/lib/utils';
 
@@ -108,6 +108,12 @@ function SessionRow({
         {entry.people ? (
           <p className="mt-0.5 text-xs text-muted-foreground">{entry.people}</p>
         ) : null}
+        {/* Reschedule and Cancel, for a parent or tutor who may change this lesson. */}
+        {cancelled ? null : (
+          <div className="mt-2 empty:hidden">
+            <LessonActionsSlot lessonRef={session.lessonRef ?? null} layout="card" />
+          </div>
+        )}
       </div>
       <Button
         asChild

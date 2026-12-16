@@ -12,6 +12,7 @@ import type {
 } from '@iconicedu/shared-types';
 import { LearningSpaceInfoPanel } from '@iconicedu/ui-web';
 import { MessagesShellClient } from '@iconicedu/web/app/(app)/[orgSlug]/messages/messages-shell-client';
+import { MyLessonActionsProvider } from '@iconicedu/web/components/lessons/my-lesson-actions-provider';
 import type { MessageSendRejection } from '@iconicedu/web/lib/messages/message-send-rejection';
 
 export function LearningSpaceShell({
@@ -95,42 +96,48 @@ export function LearningSpaceShell({
     isHidden: boolean;
   }) => Promise<void>;
 }) {
+  // Reschedule and Cancel on the classroom's Sessions for its family and tutor.
   return (
-    <MessagesShellClient
-      orgSlug={orgSlug}
-      channel={channel}
-      currentUserId={currentUserId}
-      currentUserProfile={currentUserProfile}
-      readOnly={readOnly}
-      showCreateMessageTypeButton={showCreateMessageTypeButton}
-      showAiRefine={showAiRefine}
-      showAiSuggestedReplies={showAiSuggestedReplies}
-      enableMessagePinning={enableMessagePinning}
-      canModerateMessages={canModerateMessages}
-      enableMessageSearch={enableMessageSearch}
-      enableScheduledSend={enableScheduledSend}
-      enableMessageMarkUnread={enableMessageMarkUnread}
-      enableMessageReplyReference={enableMessageReplyReference}
-      enableNotificationConversationControls={enableNotificationConversationControls}
-      enableThreadReplyFocus={enableThreadReplyFocus}
-      focusThreadId={focusThreadId}
-      focusReplyId={focusReplyId}
-      enableMessageSendReliability={enableMessageSendReliability}
-      enableMessageAudience={enableMessageAudience}
-      enableStaffMessageReview={enableStaffMessageReview}
-      panelRegistry={{
-        channel_info: (props) => (
-          <LearningSpaceInfoPanel {...props} learningSpace={learningSpace} />
-        ),
-      }}
-      sendTextMessage={sendTextMessage}
-      sendFileMessage={sendFileMessage}
-      sendFilesMessage={sendFilesMessage}
-      editTextMessage={editTextMessage}
-      toggleReaction={toggleReaction}
-      toggleSavedMessage={toggleSavedMessage}
-      deleteMessage={deleteMessage}
-      toggleHiddenMessage={toggleHiddenMessage}
-    />
+    <MyLessonActionsProvider
+      orgId={channel.ids.orgId}
+      timeZone={currentUserProfile?.prefs?.timezone ?? null}
+    >
+      <MessagesShellClient
+        orgSlug={orgSlug}
+        channel={channel}
+        currentUserId={currentUserId}
+        currentUserProfile={currentUserProfile}
+        readOnly={readOnly}
+        showCreateMessageTypeButton={showCreateMessageTypeButton}
+        showAiRefine={showAiRefine}
+        showAiSuggestedReplies={showAiSuggestedReplies}
+        enableMessagePinning={enableMessagePinning}
+        canModerateMessages={canModerateMessages}
+        enableMessageSearch={enableMessageSearch}
+        enableScheduledSend={enableScheduledSend}
+        enableMessageMarkUnread={enableMessageMarkUnread}
+        enableMessageReplyReference={enableMessageReplyReference}
+        enableNotificationConversationControls={enableNotificationConversationControls}
+        enableThreadReplyFocus={enableThreadReplyFocus}
+        focusThreadId={focusThreadId}
+        focusReplyId={focusReplyId}
+        enableMessageSendReliability={enableMessageSendReliability}
+        enableMessageAudience={enableMessageAudience}
+        enableStaffMessageReview={enableStaffMessageReview}
+        panelRegistry={{
+          channel_info: (props) => (
+            <LearningSpaceInfoPanel {...props} learningSpace={learningSpace} />
+          ),
+        }}
+        sendTextMessage={sendTextMessage}
+        sendFileMessage={sendFileMessage}
+        sendFilesMessage={sendFilesMessage}
+        editTextMessage={editTextMessage}
+        toggleReaction={toggleReaction}
+        toggleSavedMessage={toggleSavedMessage}
+        deleteMessage={deleteMessage}
+        toggleHiddenMessage={toggleHiddenMessage}
+      />
+    </MyLessonActionsProvider>
   );
 }

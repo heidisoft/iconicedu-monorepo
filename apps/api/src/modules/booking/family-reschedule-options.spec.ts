@@ -1,5 +1,8 @@
 import { EMPTY_DAY_AVAILABILITY } from '@iconicedu/shared-types';
-import { familyRescheduleCandidates } from './family-reschedule-options';
+import {
+  familyRescheduleCandidates,
+  isWithinWeeklyHours,
+} from './family-reschedule-options';
 
 const input = {
   original: {
@@ -53,4 +56,26 @@ it('does not offer replacements once the original lesson has started', () => {
   expect(familyRescheduleCandidates({ ...input, now: input.original.startAt })).toEqual(
     [],
   );
+});
+
+it.each([
+  // Mondays 22:00 to midnight and Tuesdays until 1:00, in New York.
+  ['half past, inside', '2027-03-16T02:30:00Z', '2027-03-16T03:30:00Z', true],
+  [
+    'across midnight into open hours',
+    '2027-03-16T03:30:00Z',
+    '2027-03-16T04:30:00Z',
+    true,
+  ],
+  ['ending as the hours end', '2027-03-16T04:00:00Z', '2027-03-16T05:00:00Z', true],
+  ['running past the end', '2027-03-16T04:15:00Z', '2027-03-16T05:15:00Z', false],
+  ['starting before they open', '2027-03-16T01:45:00Z', '2027-03-16T02:45:00Z', false],
+])('judges weekly hours by each hour touched: %s', (_name, startAt, endAt, inside) => {
+  expect(
+    isWithinWeeklyHours(
+      { startAt: new Date(startAt), endAt: new Date(endAt) },
+      'America/New_York',
+      { ...EMPTY_DAY_AVAILABILITY, Mon: [22, 23], Tue: [0] },
+    ),
+  ).toBe(inside);
 });

@@ -1,5 +1,6 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { BookingFunnel } from './booking-funnel';
+import * as lessonContext from './lesson-change-context';
 import { LessonChangesService } from './lesson-changes.service';
 
 describe('guardian skip preview', () => {
@@ -261,5 +262,370 @@ describe('guardian skip preview', () => {
       'family',
     );
     expect(occurrences).not.toHaveBeenCalled();
+  });
+});
+
+describe('tutor lesson changes and my lessons', () => {
+  const key = '2027-01-10T15:00:00.000Z';
+  const now = new Date('2027-01-08T15:00:00.000Z');
+
+  function setup() {
+    const query = jest.fn();
+    const execute = jest.fn().mockResolvedValue(1);
+    const audit = jest.fn();
+    const captureForUser = jest.fn();
+    const evaluate = jest.fn().mockResolvedValue({ status: 'not_billable' });
+    const tx = {
+      $queryRaw: query,
+      $executeRaw: execute,
+      tutoringLessonChange: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
+        create: jest.fn(async ({ data }) => ({
+          reservedAgainMinor: 0n,
+          replacementStartAt: null,
+          allowanceMonth: null,
+          ...data,
+          id: 'change',
+        })),
+      },
+      billingAuditEvent: { create: audit },
+      lessonBillingState: { findUnique: jest.fn().mockResolvedValue(null) },
+    };
+    const service = new LessonChangesService(
+      { ...tx, $transaction: jest.fn((run) => run(tx)) } as never,
+      {} as never,
+      { evaluate } as never,
+      new BookingFunnel({ captureForUser } as never),
+    );
+    service.now = () => now;
+    const occurrences = jest.fn().mockResolvedValue([
+      {
+        scheduleId: 'schedule',
+        occurrenceKey: new Date(key),
+        startAt: new Date(key),
+        endAt: new Date('2027-01-10T16:00:00.000Z'),
+      },
+    ]);
+    service.listOccurrences = occurrences;
+    return {
+      service,
+      query,
+      execute,
+      audit,
+      captureForUser,
+      evaluate,
+      changes: tx.tutoringLessonChange,
+    };
+  }
+
+  const context = {
+    orgId: 'org',
+    enrollmentId: 'lesson',
+    classroomId: 'classroom',
+    classroomTitle: 'Math with Ada',
+    status: 'active',
+    timezone: 'UTC',
+    tutorProfileId: 'tutor-profile',
+    learnerProfileId: 'student',
+    policySnapshot: { cancellationCutoffHours: 24, lateCancellationBillable: true },
+  };
+
+  it('refuses anyone but the classroom tutor before reading the booking', async () => {
+    const { service, query, execute } = setup();
+    query.mockResolvedValueOnce([]);
+    await expect(
+      service.confirmTutorCancel('user', 'org', 'lesson', {
+        occurrenceKey: key,
+        reason: 'Unwell',
+        operationKey: 'tutor-cancel-1',
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledTimes(1); // Only the lesson lock.
+  });
+
+  it('asks the tutor to say why', async () => {
+    const { service, query } = setup();
+    await expect(
+      service.confirmTutorCancel('user', 'org', 'lesson', {
+        occurrenceKey: key,
+        reason: '  ',
+        operationKey: 'tutor-cancel-2',
+      }),
+    ).rejects.toThrow('Say why the lesson is changing');
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it('cancels as the tutor: off the calendar, never billable, audited as the tutor', async () => {
+    const { service, query, execute, audit, captureForUser, changes } = setup();
+    query
+      .mockResolvedValueOnce([{ accountId: 'tutor-account' }])
+      .mockResolvedValueOnce([context])
+      .mockResolvedValueOnce([{ id: 'schedule' }])
+      .mockResolvedValue([]);
+    // Inside the late-cancel window: a family would be charged, the tutor's cancel is not.
+    service.now = () => new Date('2027-01-10T10:00:00.000Z');
+    const result = await service.confirmTutorCancel('user', 'org', 'lesson', {
+      occurrenceKey: key,
+      reason: ' Unwell ',
+      operationKey: 'tutor-cancel-3',
+    });
+    expect(result).toMatchObject({
+      kind: 'cancellation',
+      cancellation: 'tutor',
+      billable: false,
+    });
+    expect(changes.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        reason: 'Unwell',
+        actorAccountId: 'tutor-account',
+        policySnapshot: expect.objectContaining({ cancelledBy: 'tutor' }),
+      }),
+    });
+    const calendar = execute.mock.calls.map(([sql]) => sql.join(''));
+    expect(
+      calendar.some((sql) => sql.includes('class_schedule_recurrence_exceptions')),
+    ).toBe(true);
+    expect(audit).toHaveBeenCalledWith({
+      data: expect.objectContaining({ actorKind: 'tutor', actorId: 'tutor-account' }),
+    });
+    expect(captureForUser).toHaveBeenCalledWith(
+      'user',
+      'booking lesson cancelled',
+      expect.objectContaining({ by: 'tutor', charged: false }),
+    );
+  });
+
+  it('refuses a second move of the same lesson', async () => {
+    const { service, query, changes, execute } = setup();
+    query
+      .mockResolvedValueOnce([{ accountId: 'tutor-account' }])
+      .mockResolvedValueOnce([context])
+      .mockResolvedValueOnce([{ id: 'schedule' }]);
+    changes.findFirst.mockResolvedValueOnce({ id: 'earlier-move' });
+    await expect(
+      service.confirmTutorReschedule('user', 'org', 'lesson', {
+        occurrenceKey: key,
+        startAt: '2027-01-11T15:00:00.000Z',
+        reason: 'Conference',
+        operationKey: 'tutor-move-1',
+      }),
+    ).rejects.toThrow('already been moved once');
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  describe('moving to any time', () => {
+    const busy = jest.spyOn(lessonContext, 'findOccupancyConflicts');
+    beforeEach(() => busy.mockReset().mockResolvedValue([]));
+    afterAll(() => busy.mockRestore());
+
+    // Weekly hours: Mondays 15:00 to 17:00, UTC.
+    const hours = { timezone: 'UTC', availability: { Mon: [15, 16] } };
+    function tutorReads(query: jest.Mock) {
+      query
+        .mockResolvedValueOnce([{ accountId: 'tutor-account' }])
+        .mockResolvedValueOnce([context])
+        .mockResolvedValueOnce([{ id: 'schedule' }])
+        .mockImplementation(async (sql: TemplateStringsArray) =>
+          sql.join('').includes('educator_availabilities') ? [hours] : [],
+        );
+    }
+    const move = (startAt: string, expectedOutsideAvailability?: boolean) => ({
+      occurrenceKey: key,
+      startAt,
+      reason: 'Conference',
+      operationKey: 'tutor-move-2',
+      ...(expectedOutsideAvailability === undefined
+        ? {}
+        : { expectedOutsideAvailability }),
+    });
+    const overrides = (execute: jest.Mock) =>
+      execute.mock.calls.filter(([sql]) => sql.join('').includes('recurrence_overrides'));
+
+    it('moves outside the weekly hours once the tutor was told, and records it', async () => {
+      const { service, query, execute, changes } = setup();
+      tutorReads(query);
+      await service.confirmTutorReschedule(
+        'user',
+        'org',
+        'lesson',
+        move('2027-01-12T21:30:00.000Z', true),
+      );
+      expect(overrides(execute)).toHaveLength(1);
+      expect(changes.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          replacementEndAt: new Date('2027-01-12T22:30:00.000Z'),
+          policySnapshot: expect.objectContaining({ outsideAvailability: true }),
+        }),
+      });
+      // The lesson's own time doesn't block moving it by half an hour.
+      expect(busy).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          moving: expect.objectContaining({ startAt: new Date(key) }),
+        }),
+      );
+    });
+
+    it('asks again when the tutor was not told the time is outside their hours', async () => {
+      const { service, query, execute } = setup();
+      tutorReads(query);
+      await expect(
+        service.confirmTutorReschedule(
+          'user',
+          'org',
+          'lesson',
+          move('2027-01-12T21:30:00.000Z'),
+        ),
+      ).rejects.toThrow('outside your weekly hours');
+      expect(overrides(execute)).toHaveLength(0);
+    });
+
+    it('records a half-hour start inside the weekly hours as an ordinary move', async () => {
+      const { service, query, changes } = setup();
+      tutorReads(query);
+      await service.confirmTutorReschedule(
+        'user',
+        'org',
+        'lesson',
+        move('2027-01-11T15:30:00.000Z'),
+      );
+      expect(changes.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          policySnapshot: expect.objectContaining({ outsideAvailability: false }),
+        }),
+      });
+    });
+
+    it.each([
+      ['2027-01-09T10:00:00.000Z', 'at least 24 hours'],
+      ['2027-01-07T10:00:00.000Z', 'in the future'],
+      ['2027-01-25T15:00:00.000Z', 'within 14 days'],
+      [key, 'already at this time'],
+    ])('refuses %s: %s', async (startAt, why) => {
+      const { service, query, execute } = setup();
+      tutorReads(query);
+      await expect(
+        service.confirmTutorReschedule('user', 'org', 'lesson', move(startAt, true)),
+      ).rejects.toThrow(why);
+      expect(overrides(execute)).toHaveLength(0);
+    });
+
+    it('still refuses a time someone is busy, held, away or closed', async () => {
+      const { service, query, execute } = setup();
+      tutorReads(query);
+      busy.mockResolvedValue([{ startAt: key, endAt: key }]);
+      await expect(
+        service.confirmTutorReschedule(
+          'user',
+          'org',
+          'lesson',
+          move('2027-01-12T21:30:00.000Z', true),
+        ),
+      ).rejects.toThrow('already have something then');
+      expect(overrides(execute)).toHaveLength(0);
+    });
+
+    it('tells the tutor about a picked time before they confirm', async () => {
+      const { service, query, execute } = setup();
+      tutorReads(query);
+      await expect(
+        service.checkTutorReschedule(
+          'user',
+          'org',
+          'lesson',
+          key,
+          '2027-01-12T21:30:00.000Z',
+        ),
+      ).resolves.toEqual({
+        startAt: '2027-01-12T21:30:00.000Z',
+        endAt: '2027-01-12T22:30:00.000Z',
+        refusal: null,
+        outsideAvailability: true,
+      });
+      expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('refuses anyone but the tutor a check, before reading the booking', async () => {
+      const { service, query } = setup();
+      query.mockResolvedValueOnce([]);
+      await expect(
+        service.checkTutorReschedule('user', 'org', 'lesson', key, key),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(query).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it.each([
+    // An hour before: late under the 24-hour policy, but free after the tutor's move.
+    ['2027-01-12T20:30:00.000Z', '2027-01-12T21:30:00.000Z', false],
+    // Since moved elsewhere: the usual terms apply again.
+    ['2027-01-12T20:30:00.000Z', '2027-01-12T22:00:00.000Z', true],
+  ])(
+    'lets the family cancel free only while the lesson is where the tutor moved it (%s, %s)',
+    async (at, startAt, billable) => {
+      const { service, query, changes } = setup();
+      service.now = () => new Date(at);
+      service.listOccurrences = async () => [
+        {
+          scheduleId: 'schedule',
+          occurrenceKey: new Date(key),
+          startAt: new Date(startAt),
+          endAt: new Date(Date.parse(startAt) + 3_600_000),
+        },
+      ];
+      query
+        .mockResolvedValueOnce([{ accountId: 'guardian' }])
+        .mockResolvedValueOnce([context])
+        .mockResolvedValueOnce([{ id: 'schedule' }]);
+      changes.findFirst.mockResolvedValue({
+        policySnapshot: { outsideAvailability: true },
+        replacementStartAt: new Date('2027-01-12T21:30:00.000Z'),
+      });
+      const preview = await service.previewSkip('user', 'org', 'family', 'lesson', key);
+      expect(preview).toMatchObject({
+        billable,
+        coveredByAllowance: false,
+        cancellation: billable ? 'family_late' : 'family_on_time',
+      });
+      expect(preview.freeAfterTutorMove).toBe(billable ? undefined : true);
+    },
+  );
+
+  it('lists upcoming lessons with the caller’s role and what they may change', async () => {
+    const { service, query, changes } = setup();
+    query
+      .mockResolvedValueOnce([
+        {
+          enrollmentId: 'lesson',
+          familyId: 'family',
+          role: 'tutor',
+          status: 'active',
+          subject: 'Math',
+          learnerName: 'Kayla',
+          tutorName: 'Ada',
+        },
+      ])
+      .mockResolvedValueOnce([context])
+      .mockResolvedValueOnce([{ id: 'schedule' }]);
+    changes.findMany.mockResolvedValueOnce([{ occurrenceKey: new Date(key) }]);
+    const mine = await service.listMyLessons('user', 'org');
+    expect(mine.until).toBe('2027-03-09T15:00:00.000Z');
+    expect(mine.lessons).toEqual([
+      expect.objectContaining({
+        role: 'tutor',
+        familyId: 'family',
+        classroomId: 'classroom',
+        classroomTitle: 'Math with Ada',
+        learnerName: 'Kayla',
+        scheduleId: 'schedule',
+        occurrenceKey: key,
+        moved: true,
+        canReschedule: false,
+        canCancel: true,
+      }),
+    ]);
   });
 });

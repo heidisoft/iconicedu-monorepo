@@ -10,6 +10,8 @@ import {
   FamilyLessonChangesController,
   IntroductoryGuaranteeController,
   LessonChangesController,
+  MyLessonsController,
+  TutorLessonChangesController,
 } from './lesson-changes.controller';
 import { LessonChangesService } from './lesson-changes.service';
 import { BookingCheckoutService } from './booking-checkout.service';
@@ -43,6 +45,8 @@ import { TutorBookingService } from './tutor-booking.service';
     LessonChangesController,
     FamilyLessonChangesController,
     IntroductoryGuaranteeController,
+    MyLessonsController,
+    TutorLessonChangesController,
   ],
   providers: [
     BookingFunnel,

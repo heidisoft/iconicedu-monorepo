@@ -17,6 +17,23 @@ vi.mock('@iconicedu/web/app/(app)/[orgSlug]/_shared/use-join-upcoming-session', 
   }),
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+// Stands in for the lesson list: only lesson `ref-mine` belongs to the viewer.
+vi.mock('@iconicedu/web/components/lessons/my-lesson-actions-provider', async () => {
+  const { LessonActionsProvider } = await import('@iconicedu/ui-web');
+  return {
+    MyLessonActionsProvider: ({ children }: { children: React.ReactNode }) => (
+      <LessonActionsProvider
+        render={({ lessonRef, layout }) =>
+          lessonRef === 'ref-mine' ? (
+            <button type="button">{`Reschedule (${layout})`}</button>
+          ) : null
+        }
+      >
+        {children}
+      </LessonActionsProvider>
+    ),
+  };
+});
 
 const NOW = new Date('2026-12-14T15:00:00Z');
 const inMinutes = (minutes: number) =>
@@ -104,6 +121,29 @@ describe('MemberHome', () => {
     const rest = within(screen.getByRole('region', { name: 'After that' }));
     expect(rest.getByText('Cancelled')).toBeTruthy();
     expect(rest.queryByText('Math B')).toBeNull();
+  });
+
+  it('offers parents and tutors Reschedule and Cancel on their own lessons', () => {
+    renderHome({
+      items: [
+        item('A', 30, { lessonRef: 'ref-mine' }),
+        item('B', 90, { lessonRef: 'ref-mine' }),
+        item('C', 120, { lessonRef: 'ref-other' }),
+        item('D', 150, { lessonRef: 'ref-mine', status: 'cancelled' }),
+      ],
+    });
+    // The next session has the larger block; later ones a row of small buttons.
+    expect(
+      nextCard('Math A').getByRole('button', { name: 'Reschedule (dialog)' }),
+    ).toBeTruthy();
+    const rest = within(screen.getByRole('region', { name: 'After that' }));
+    // Only B: C is someone else's lesson and D is already cancelled.
+    expect(rest.getAllByRole('button', { name: 'Reschedule (card)' })).toHaveLength(1);
+  });
+
+  it('gives students no lesson changes', () => {
+    renderHome({ kind: 'child', items: [item('A', 30, { lessonRef: 'ref-mine' })] });
+    expect(screen.queryByRole('button', { name: /^Reschedule/ })).toBeNull();
   });
 
   it('changes to “Happening now” while the page is open', () => {

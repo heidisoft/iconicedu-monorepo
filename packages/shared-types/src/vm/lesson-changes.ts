@@ -50,6 +50,8 @@ export interface FamilySkipPreviewVM {
   makeUpBy: string | null;
   estimatedCreditReturnMinor: number;
   currency: string;
+  /** The tutor moved this lesson outside their weekly hours: free to cancel until it starts. */
+  freeAfterTutorMove?: boolean;
 }
 
 export interface ConfirmFamilySkipPayload {
@@ -153,6 +155,91 @@ export interface FamilyMovePreviewVM {
   usesAllowance: boolean;
   cutoffAt: string;
 }
+
+/** Who is changing a booked lesson: the paying family or the class's tutor. */
+export type LessonChangeRole = 'family' | 'tutor';
+
+/**
+ * One upcoming lesson of a booked classroom that the signed-in person may change
+ * (`GET /booking/:orgId/my-lessons`). Families reach it from Billing, the calendar
+ * and the classroom; tutors from the calendar and the classroom.
+ */
+export interface MyLessonVM {
+  role: LessonChangeRole;
+  enrollmentId: string;
+  /** The billing family; family actions are scoped to it. */
+  familyId: string;
+  classroomId: string;
+  classroomTitle: string | null;
+  learnerName: string | null;
+  tutorName: string | null;
+  subject: string | null;
+  /** The classroom schedule the lesson belongs to, as the calendar shows it. */
+  scheduleId: string;
+  /** The lesson's original start: it identifies the lesson even after a move. */
+  occurrenceKey: string;
+  startAt: string;
+  endAt: string;
+  /** True when the lesson was moved from its weekly time. */
+  moved: boolean;
+  /** Each lesson moves once; a moved lesson can still be cancelled. */
+  canReschedule: boolean;
+  canCancel: boolean;
+  /** The tutor moved it outside their weekly hours: the family may cancel it free until it starts. */
+  freeAfterTutorMove?: boolean;
+}
+
+export interface MyLessonsVM {
+  lessons: MyLessonVM[];
+  /** The window searched: today until this instant. */
+  until: string;
+}
+
+/** A tutor cancelling one lesson: never charged to the family (TASK-014). */
+export interface TutorCancelLessonPayload {
+  occurrenceKey: string;
+  reason: string;
+  operationKey: string;
+}
+
+/** A tutor moving one lesson: to a time from `reschedule-options`, or another they picked. */
+export interface TutorRescheduleLessonPayload {
+  occurrenceKey: string;
+  startAt: string;
+  reason: string;
+  operationKey: string;
+  /** What the tutor was told; the move is refused when it no longer holds. Absent means false. */
+  expectedOutsideAvailability?: boolean;
+}
+
+/** Whether the tutor can move a lesson to a time they picked (`reschedule-check`). */
+export interface TutorRescheduleCheckVM {
+  startAt: string;
+  endAt: string;
+  /** Why the time can't be used; null when it can. */
+  refusal: string | null;
+  /** Outside the tutor's weekly hours: allowed, and the family may then cancel free. */
+  outsideAvailability: boolean;
+}
+
+/** Wording for lesson changes, shared by web and mobile. */
+export const LESSON_CHANGE_COPY = {
+  tutorCancelTerms:
+    'The family isn’t charged for a lesson you cancel, and any credit set aside for it goes back to them. Everyone in the classroom is told.',
+  tutorMoveTerms:
+    'These times are in your weekly hours and free for you and the student. Everyone in the classroom is told about the new time.',
+  tutorNoTimes:
+    'There are no free times in your weekly hours to move this lesson to. You can pick another time, keep it or cancel it.',
+  tutorOutsideHours:
+    'This is outside your weekly hours. You can still use it. The family can then cancel this lesson free until it starts.',
+  familyFreeAfterMove:
+    'Your tutor moved this lesson outside their usual hours, so you can cancel it free until it starts.',
+  familyMoveTerms:
+    'Choose a time your tutor is free. Everyone in the classroom is told about the new time.',
+  noTimes:
+    'There are no free times to move this lesson to. You can keep it or cancel it.',
+  movedOnce: 'This lesson has already been moved once.',
+} as const;
 
 export interface LessonChangeResultVM {
   /** Credit returned by the settled skip, when available. */

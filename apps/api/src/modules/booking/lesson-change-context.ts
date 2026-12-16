@@ -133,7 +133,7 @@ export async function readReservationsFrom(
  * The proposed lessons that clash with the tutor's or learner's other
  * schedules, availability blocks, booking holds or organization closures
  * (the same occupancy booking reads). The classroom's own schedules are left
- * out: the change replaces them.
+ * out: the change replaces them. `moving` leaves out a single lesson instead.
  */
 export async function findOccupancyConflicts(
   prisma: Parameters<typeof readBookingOccupancy>[0],
@@ -143,6 +143,8 @@ export async function findOccupancyConflicts(
     learnerProfileId: string;
     classroomScheduleIds: readonly string[];
     proposed: readonly Interval[];
+    /** The one lesson being moved: its own time is free to overlap. */
+    moving?: { scheduleId: string; startAt: Date };
   },
 ): Promise<Interval[]> {
   if (!input.proposed.length) return [];
@@ -157,13 +159,23 @@ export async function findOccupancyConflicts(
   });
   const view = occupancy.forTutor(input.tutorProfileId);
   const own = new Set(input.classroomScheduleIds);
+  const { moving } = input;
   const scheduled = expandRecurringEvents(
     view.occupiedSchedules.filter((schedule) => !own.has(schedule.ids.id)),
     new Date(from.getTime() - DAY_MS),
     to,
     'UTC',
   )
-    .filter((event) => event.status !== 'cancelled')
+    .filter(
+      (event) =>
+        event.status !== 'cancelled' &&
+        // Expanded lessons are named `<schedule id>__<original start>`.
+        !(
+          moving &&
+          event.ids.id.split('__')[0] === moving.scheduleId &&
+          Date.parse(event.startAt) === moving.startAt.getTime()
+        ),
+    )
     .map((event) => ({ startAt: event.startAt, endAt: event.endAt }));
   return conflictsOf(input.proposed, [
     ...scheduled,

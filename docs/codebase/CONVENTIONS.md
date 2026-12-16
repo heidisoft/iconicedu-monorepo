@@ -172,9 +172,9 @@ Every page under `apps/web/app/(app)/[orgSlug]/admin` uses the components in
   directory, for every role including students, and staff with `classrooms.view` can search every classroom while the list
   itself shows only those they belong to.
 - Home is `[orgSlug]/staff-home` for staff profiles and `[orgSlug]/member-home` for
-  parents, students and tutors, behind `enable-refreshed-home`; with the flag off every
-  profile gets the older shared page. Both use `[orgSlug]/home` for the session list,
-  which can join a session from 24 hours before it starts, whatever the calendar day. A
+  parents, students and tutors. Both use `[orgSlug]/home` for the session list,
+  which can join a session from 24 hours before it starts, whatever the calendar day. Parents
+  and tutors can reschedule or cancel their own booked lessons there. A
   parent sees only their own children's names in a group session. The staff totals and
   **Needs attention** list come from `GET /orgs/:orgId/staff-home`, which counts only what
   the caller's permissions cover. To add an item, add its kind in shared-types, its check

@@ -6,6 +6,10 @@ import { Separator } from '@iconicedu/ui-web/ui/separator';
 import { EventDetailsHeader } from '@iconicedu/ui-web/components/class-schedule/event-details-header';
 import { EventDetailsInfo } from '@iconicedu/ui-web/components/class-schedule/event-details-info';
 import { EventActions } from '@iconicedu/ui-web/components/class-schedule/event-actions';
+import {
+  LessonActionsSlot,
+  lessonRefOf,
+} from '@iconicedu/ui-web/components/class-schedule/lesson-actions-slot';
 import type {
   CancelSessionActionInput,
   EditSessionActionInput,
@@ -48,6 +52,13 @@ export function EventDialog({
         <EventDetailsHeader event={event} />
         <div className="px-4 space-y-3">
           <EventDetailsInfo event={event} />
+          {event.status !== 'cancelled' && !event.uiState?.disabled ? (
+            <LessonActionsSlot
+              lessonRef={lessonRefOf(event)}
+              layout="dialog"
+              onDone={() => onOpenChange(false)}
+            />
+          ) : null}
           <Separator />
           <EventActions
             event={event}

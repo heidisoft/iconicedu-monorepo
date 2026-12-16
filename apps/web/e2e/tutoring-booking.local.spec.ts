@@ -178,61 +178,54 @@ test.describe('tutoring booking on the local seed', () => {
       process.env.BOOKING_E2E_CONFIRM !== '1',
       'Moving and skipping change the seed; set BOOKING_E2E_CONFIRM=1',
     );
+    const ELA = /^Change .*English Language Arts/;
     const openLessons = async () => {
       await page.goto(`/${ORG_SLUG}/billing`);
-      const section = page
-        .getByRole('region', { name: /^Upcoming lessons for .*English Language Arts/ })
-        .first();
-      await section.getByRole('button', { name: /^View upcoming lessons/ }).click({
+      const card = page.getByRole('region', { name: 'Upcoming lessons' });
+      await expect(card.getByRole('group', { name: ELA }).first()).toBeVisible({
         timeout: 60_000,
       });
-      await expect(
-        section.getByRole('button', { name: 'Review skip' }).first(),
-      ).toBeVisible({
-        timeout: 30_000,
-      });
-      return section;
+      return card;
     };
-    const lesson = (section: Locator, time: string) =>
-      section
-        .locator('div')
-        .filter({ has: page.getByText(time, { exact: true }) })
-        .filter({ has: page.getByRole('button', { name: 'Review skip' }) });
+    // A lesson row: its time, title, and Reschedule and Cancel.
+    const movedLessons = (card: Locator) =>
+      card
+        .getByRole('listitem')
+        .filter({ has: page.getByRole('group', { name: ELA }) })
+        .filter({ has: page.getByText('Moved', { exact: true }) });
 
-    let section = await openLessons();
-    const original = (await section
-      .locator('div', { has: page.getByRole('button', { name: 'Review skip' }) })
+    let card = await openLessons();
+    const before = await movedLessons(card).count();
+    await card
+      .getByRole('group', { name: ELA })
       .first()
-      .locator('span')
-      .first()
-      .textContent())!;
-    await lesson(section, original)
-      .getByRole('button', { name: 'Find replacement times' })
+      .getByRole('button', { name: 'Reschedule' })
       .click();
-    const times = section
+    let dialog = page.getByRole('dialog');
+    const times = dialog
       .getByRole('group', { name: 'Replacement times' })
-      .getByRole('button', { name: /\d{4}/ });
+      .getByRole('button');
     await expect(times.first()).toBeVisible({ timeout: 30_000 });
-    const moved = (await times.last().textContent())!;
     await times.last().click();
-    await section.getByRole('button', { name: 'Confirm reschedule' }).click();
-    await expect(section.getByText('Lesson rescheduled.')).toBeVisible({
-      timeout: 30_000,
-    });
+    await dialog.getByRole('button', { name: 'Confirm new time' }).click();
+    await expect(card.getByText('Lesson rescheduled.')).toBeVisible({ timeout: 30_000 });
 
-    // Read it back from the API: the lesson is at its new time and can still be skipped.
-    section = await openLessons();
-    await expect(lesson(section, original)).toHaveCount(0);
-    await lesson(section, moved).getByRole('button', { name: 'Review skip' }).click();
+    // Read it back from the API: the lesson shows as moved and can still be cancelled.
+    card = await openLessons();
+    await expect(movedLessons(card)).toHaveCount(before + 1);
+    await movedLessons(card).last().getByRole('button', { name: 'Cancel' }).click();
+    dialog = page.getByRole('dialog');
     await expect(
-      section.getByText('You will not be charged for this lesson.'),
-    ).toBeVisible({ timeout: 30_000 });
-    await section.getByRole('button', { name: 'Confirm skip' }).click();
-    await expect(section.getByText('Lesson skipped.', { exact: true })).toBeVisible({
+      dialog.getByText('You will not be charged for this lesson.'),
+    ).toBeVisible({
+      timeout: 30_000,
+    });
+    await dialog.getByRole('button', { name: 'Cancel lesson' }).click();
+    await expect(card.getByText('Lesson cancelled.', { exact: true })).toBeVisible({
       timeout: 30_000,
     });
 
-    section = await openLessons();
-    await expect(lesson(section, moved)).toHaveCount(0);
+    card = await openLessons();
+    await expect(movedLessons(card)).toHaveCount(before);
   });
 });

@@ -6,6 +6,7 @@ import {
   MoneyEstimate,
 } from '@iconicedu/web/components/billing/currency-estimate';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { CalendarClock, CreditCard, PiggyBank, Receipt } from 'lucide-react';
 import {
   AUTOPAY_CONSENT_TEXT,
   LESSON_CREDIT_EXPLAINER,
@@ -41,7 +42,8 @@ import { ApiHttpError, createApiClient } from '@iconicedu/web/lib/api/http-clien
 import { CreditHistoryCard } from './credit-history-card';
 import { AddCreditCard, AutoReloadCard } from './family-credit-cards';
 import { FamilyStatementCard } from './family-statement-card';
-import { FamilyLessonSkip } from './family-lesson-skip';
+import { FamilyUpcomingLessons } from './family-upcoming-lessons';
+import { LessonTimeZoneProvider } from '@iconicedu/web/components/lessons/lesson-timezone';
 import { IntroductoryGuarantee } from './introductory-guarantee';
 import {
   DOCUMENT_KIND_LABELS,
@@ -60,6 +62,8 @@ type FamilyBillingApi = ReturnType<typeof familyBillingApi>;
 type FamilyBillingScreenProps = {
   orgId: string;
   orgSlug: string;
+  /** The viewer's display timezone, for lesson times. */
+  timezone?: string | null;
   /** Replaceable in tests. */
   api?: FamilyBillingApi;
   /** Leaves the app for Stripe. Replaceable in tests. */
@@ -102,6 +106,7 @@ function formatDate(date: string) {
 export function FamilyBillingScreen({
   orgId,
   orgSlug,
+  timezone = null,
   api: injectedApi,
   navigate = (url) => window.location.assign(url),
 }: FamilyBillingScreenProps) {
@@ -218,6 +223,19 @@ export function FamilyBillingScreen({
 
   const { summary, familyId, refunds, families } = state;
   const manageable = families.filter((family) => family.canManageBilling);
+  const upcoming = summary.classrooms.length ? (
+    <LessonTimeZoneProvider key={familyId} timeZone={timezone}>
+      <FamilyUpcomingLessons
+        api={api}
+        familyId={familyId}
+        classrooms={summary.classrooms.filter(
+          (classroom) => classroom.status === 'active',
+        )}
+        calendarHref={`/${orgSlug}/class-schedule`}
+        refreshBilling={() => load(familyId)}
+      />
+    </LessonTimeZoneProvider>
+  ) : null;
 
   const pay = (account: FamilyBillingAccountVM, selection: FamilyPaymentSelection) =>
     run(
@@ -237,12 +255,18 @@ export function FamilyBillingScreen({
   return (
     <div className="flex flex-col gap-6">
       {manageable.length > 1 ? (
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Family">
+        <div
+          className="flex w-fit flex-wrap gap-1 rounded-full bg-muted p-1"
+          role="group"
+          aria-label="Family"
+        >
           {manageable.map((family) => (
             <Button
               key={family.familyId}
               size="sm"
-              variant={family.familyId === familyId ? 'default' : 'outline'}
+              variant={family.familyId === familyId ? 'default' : 'ghost'}
+              aria-pressed={family.familyId === familyId}
+              className="rounded-full"
               onClick={() => void load(family.familyId)}
             >
               {family.displayName ?? 'Family'}
@@ -272,22 +296,11 @@ export function FamilyBillingScreen({
             refreshBilling={() => load(familyId)}
           />
         ))}
-      {families.some(
-        (family) => family.familyId === familyId && family.canManageBilling,
-      ) &&
-        summary.classrooms.map((classroom) => (
-          <FamilyLessonSkip
-            key={`${familyId}:${classroom.enrollmentId}`}
-            api={api}
-            familyId={familyId}
-            enrollmentId={classroom.enrollmentId}
-            title={classroom.classroomTitle ?? 'Classroom'}
-            refreshBilling={() => load(familyId)}
-          />
-        ))}
-      {summary.accounts.map((account) => (
+      {summary.accounts.length === 0 ? upcoming : null}
+      {summary.accounts.map((account, index) => (
         <AccountSection
           key={account.currency}
+          upcoming={index === 0 ? upcoming : null}
           account={account}
           summary={summary}
           refunds={refunds.filter((refund) => refund.currency === account.currency)}
@@ -386,6 +399,7 @@ export function FamilyBillingScreen({
 }
 
 function AccountSection({
+  upcoming,
   account,
   summary,
   refunds,
@@ -400,6 +414,8 @@ function AccountSection({
   onRemoveCard,
   onRefund,
 }: {
+  /** The family's upcoming lessons, at the top of the first account. */
+  upcoming?: React.ReactNode;
   account: FamilyBillingAccountVM;
   summary: FamilyBillingSummaryVM;
   refunds: FamilyRefundRequestVM[];
@@ -460,7 +476,9 @@ function AccountSection({
       <div className="grid gap-4 sm:grid-cols-3">
         <Card>
           <CardHeader>
-            <CardDescription>Due now</CardDescription>
+            <TileLabel icon={Receipt} tone="bg-accent-peach text-accent-peach-foreground">
+              Due now
+            </TileLabel>
             <CardTitle className="text-2xl">{money(account.totalDueMinor)}</CardTitle>
             <MoneyEstimate
               amountMinor={account.totalDueMinor}
@@ -470,7 +488,9 @@ function AccountSection({
         </Card>
         <Card>
           <CardHeader>
-            <CardDescription>Credit available</CardDescription>
+            <TileLabel icon={PiggyBank} tone="bg-accent-lime text-accent-lime-foreground">
+              Credit available
+            </TileLabel>
             <CardTitle className="text-2xl">
               {money(account.availableCreditMinor + account.promoCreditMinor)}
             </CardTitle>
@@ -518,7 +538,12 @@ function AccountSection({
         </Card>
         <Card>
           <CardHeader>
-            <CardDescription>Next payment date</CardDescription>
+            <TileLabel
+              icon={CalendarClock}
+              tone="bg-accent-periwinkle text-accent-periwinkle-foreground"
+            >
+              Next payment date
+            </TileLabel>
             <CardTitle className="text-2xl">
               {nextDue ? formatDate(nextDue) : '—'}
             </CardTitle>
@@ -527,328 +552,372 @@ function AccountSection({
       </div>
       <CurrencyEstimateNote currency={account.currency} />
 
-      {summary.onlinePayments && account.creditLimits ? (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <AddCreditCard account={account} busy={busy} onAddCredit={onAddCredit} />
-          <AutoReloadCard
-            account={account}
-            busy={busy}
-            onSaveCard={onSaveCard}
-            onSave={onAutoReload}
-          />
-        </div>
-      ) : null}
-
-      {classrooms.some((classroom) => classroom.paymentOption === 'lesson_credit') ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>{LESSON_CREDIT_EXPLAINER.title}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-              {LESSON_CREDIT_EXPLAINER.points.map((point) => (
-                <li key={point}>{point}</li>
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
-      ) : null}
-
-      {account.openItems.length ? (
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between gap-4">
-            <div>
-              <CardTitle>What is due</CardTitle>
-              <CardDescription>
-                Amounts owed for lessons already taken are paid first.
-              </CardDescription>
-            </div>
-            {summary.onlinePayments ? (
-              <Button onClick={() => onPay({ payAll: true })} disabled={busy !== null}>
-                {busy === 'pay:all' ? <Loader2 className="size-4 animate-spin" /> : null}
-                Pay all due · {money(account.totalDueMinor)}
-              </Button>
-            ) : null}
-          </CardHeader>
-          {summary.onlinePayments &&
-          preselected.length > 0 &&
-          preselected.length < account.openItems.length ? (
-            <CardContent className="pb-0">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={busy !== null}
-                onClick={() => onPay({ itemIds: preselected.map((item) => item.id) })}
-              >
-                Pay the items from your notice · {money(preselectedMinor)}
-              </Button>
-            </CardContent>
-          ) : null}
-          <CardContent className="flex flex-col gap-2">
-            <Button
-              variant="link"
-              className="self-start px-0"
-              aria-expanded={showBreakdown}
-              onClick={() => setShowBreakdown((open) => !open)}
-            >
-              {showBreakdown ? 'Hide breakdown' : 'Show breakdown'}
-            </Button>
-            {showBreakdown ? (
-              <ul className="flex flex-col divide-y rounded-md border">
-                {account.openItems.map((item) => (
-                  <li
-                    key={item.id}
-                    data-preselected={preselectedItemIds.includes(item.id) || undefined}
-                    className={`flex items-center justify-between gap-4 px-3 py-2 text-sm ${
-                      preselectedItemIds.includes(item.id) ? 'bg-muted' : ''
-                    }`}
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="flex min-w-0 flex-col gap-6">
+          {upcoming}
+          {account.openItems.length ? (
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between gap-4">
+                <div>
+                  <CardTitle>What is due</CardTitle>
+                  <CardDescription>
+                    Amounts owed for lessons already taken are paid first.
+                  </CardDescription>
+                </div>
+                {summary.onlinePayments ? (
+                  <Button
+                    onClick={() => onPay({ payAll: true })}
+                    disabled={busy !== null}
                   >
-                    <div>
-                      <p className="font-medium">{item.description}</p>
-                      <p className="text-xs text-muted-foreground">
-                        Due {formatDate(item.dueDate)}
-                      </p>
+                    {busy === 'pay:all' ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : null}
+                    Pay all due · {money(account.totalDueMinor)}
+                  </Button>
+                ) : null}
+              </CardHeader>
+              {summary.onlinePayments &&
+              preselected.length > 0 &&
+              preselected.length < account.openItems.length ? (
+                <CardContent className="pb-0">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy !== null}
+                    onClick={() => onPay({ itemIds: preselected.map((item) => item.id) })}
+                  >
+                    Pay the items from your notice · {money(preselectedMinor)}
+                  </Button>
+                </CardContent>
+              ) : null}
+              <CardContent className="flex flex-col gap-2">
+                <Button
+                  variant="link"
+                  className="self-start px-0"
+                  aria-expanded={showBreakdown}
+                  onClick={() => setShowBreakdown((open) => !open)}
+                >
+                  {showBreakdown ? 'Hide breakdown' : 'Show breakdown'}
+                </Button>
+                {showBreakdown ? (
+                  <ul className="flex flex-col divide-y rounded-md border">
+                    {account.openItems.map((item) => (
+                      <li
+                        key={item.id}
+                        data-preselected={
+                          preselectedItemIds.includes(item.id) || undefined
+                        }
+                        className={`flex items-center justify-between gap-4 px-3 py-2 text-sm ${
+                          preselectedItemIds.includes(item.id) ? 'bg-muted' : ''
+                        }`}
+                      >
+                        <div>
+                          <p className="font-medium">{item.description}</p>
+                          <p className="text-xs text-muted-foreground">
+                            Due {formatDate(item.dueDate)}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <span>{money(item.outstandingMinor)}</span>
+                          {summary.onlinePayments && item.kind === 'document' ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={busy !== null}
+                              onClick={() => onPay({ itemIds: [item.id] })}
+                            >
+                              Pay
+                            </Button>
+                          ) : null}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {!summary.onlinePayments ? (
+                  <p className="text-sm text-muted-foreground">
+                    Your organization takes payment directly. Contact them to pay.
+                  </p>
+                ) : null}
+              </CardContent>
+            </Card>
+          ) : null}
+
+          {learners.map((learner) => (
+            <Card key={learner || 'learner'}>
+              <CardHeader>
+                <CardTitle>{learner || 'Classes'}</CardTitle>
+              </CardHeader>
+              <CardContent className="grid gap-3 sm:grid-cols-2">
+                {classrooms
+                  .filter((classroom) => (classroom.learnerName ?? '') === learner)
+                  .map((classroom) => (
+                    <ClassroomCard
+                      key={classroom.enrollmentId}
+                      classroom={classroom}
+                      highlighted={
+                        Boolean(highlightClassroomId) &&
+                        classroom.classroomId === highlightClassroomId
+                      }
+                      openItemIds={account.openItems
+                        .filter((item) => classroom.openDocumentIds?.includes(item.id))
+                        .map((item) => item.id)}
+                      canPay={summary.onlinePayments && busy === null}
+                      onPay={onPay}
+                    />
+                  ))}
+              </CardContent>
+            </Card>
+          ))}
+
+          <Card>
+            <CardHeader>
+              <CardTitle>History</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <Tabs defaultValue="documents">
+                <TabsList>
+                  <TabsTrigger value="documents">Bills and top-ups</TabsTrigger>
+                  <TabsTrigger value="payments">Payments</TabsTrigger>
+                  <TabsTrigger value="refunds">Refunds</TabsTrigger>
+                </TabsList>
+                <TabsContent value="documents">
+                  <HistoryList
+                    empty="No bills or top-ups yet."
+                    rows={account.documents.map((document) => ({
+                      id: document.id,
+                      title: `${DOCUMENT_KIND_LABELS[document.kind]} #${document.number ?? '—'}`,
+                      detail: document.dueDate
+                        ? `Due ${formatDate(document.dueDate)}`
+                        : '',
+                      amount: money(
+                        document.kind === 'credit_note'
+                          ? -document.subtotalMinor
+                          : document.totalDueMinor,
+                      ),
+                      status: document.status === 'issued' ? 'Open' : document.status,
+                    }))}
+                  />
+                </TabsContent>
+                <TabsContent value="payments">
+                  <HistoryList
+                    empty="No payments yet."
+                    rows={account.payments.map((payment) => ({
+                      id: payment.id,
+                      title: PAYMENT_ORIGIN_LABELS[payment.origin] ?? 'Payment',
+                      detail: formatDate(payment.paidAt ?? payment.createdAt),
+                      amount: money(payment.amountMinor),
+                      status: PAYMENT_STATUS_LABELS[payment.status],
+                    }))}
+                  />
+                </TabsContent>
+                <TabsContent value="refunds">
+                  <HistoryList
+                    empty="No refunds."
+                    rows={refunds.map((refund) => ({
+                      id: refund.id,
+                      title: 'Refund of unused credit',
+                      detail: formatDate(refund.createdAt),
+                      amount: money(refund.amountMinor),
+                      status: REFUND_STATUS_LABELS[refund.status],
+                    }))}
+                  />
+                </TabsContent>
+              </Tabs>
+            </CardContent>
+          </Card>
+        </div>
+        <aside className="flex flex-col gap-6" aria-label="Credit and payment">
+          {summary.onlinePayments ? (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <CreditCard className="size-4 text-muted-foreground" />
+                  Saved card and autopay
+                </CardTitle>
+                <CardDescription>
+                  Autopay charges your saved card on each due date. You can turn it off at
+                  any time.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-3 text-sm">
+                {card ? (
+                  <>
+                    <div className="flex items-center justify-between gap-4">
+                      <span>
+                        {(card.brand ?? 'Card').toUpperCase()} ending{' '}
+                        {card.last4 ?? '····'}
+                        {card.expMonth && card.expYear
+                          ? ` · expires ${String(card.expMonth).padStart(2, '0')}/${card.expYear}`
+                          : ''}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy !== null}
+                        onClick={() => onRemoveCard(card.id)}
+                      >
+                        Remove card
+                      </Button>
                     </div>
-                    <div className="flex items-center gap-3">
-                      <span>{money(item.outstandingMinor)}</span>
-                      {summary.onlinePayments && item.kind === 'document' ? (
+                    {card.autopayPaused ? (
+                      <Badge variant="destructive" className="self-start">
+                        Autopay paused after failed charges
+                      </Badge>
+                    ) : null}
+                    {card.autopay && !card.autopayPaused ? (
+                      <div className="flex items-center gap-2">
+                        <Switch
+                          id={`autopay-${account.currency}`}
+                          checked
+                          disabled={busy !== null}
+                          onCheckedChange={(checked) => !checked && onAutopay(false)}
+                        />
+                        <Label htmlFor={`autopay-${account.currency}`}>
+                          Autopay is on
+                        </Label>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col gap-2">
+                        <div className="flex items-start gap-2">
+                          <Checkbox
+                            id={`consent-${account.currency}`}
+                            checked={consent}
+                            onCheckedChange={(checked) => setConsent(checked === true)}
+                          />
+                          <Label
+                            htmlFor={`consent-${account.currency}`}
+                            className="font-normal leading-snug"
+                          >
+                            {AUTOPAY_CONSENT_TEXT}
+                          </Label>
+                        </div>
                         <Button
                           size="sm"
-                          variant="outline"
-                          disabled={busy !== null}
-                          onClick={() => onPay({ itemIds: [item.id] })}
+                          className="self-start"
+                          disabled={!consent || busy !== null}
+                          onClick={() => onAutopay(true)}
                         >
-                          Pay
+                          {card.autopayPaused
+                            ? 'Turn autopay back on'
+                            : 'Turn on autopay'}
                         </Button>
-                      ) : null}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            {!summary.onlinePayments ? (
-              <p className="text-sm text-muted-foreground">
-                Your organization takes payment directly. Contact them to pay.
-              </p>
-            ) : null}
-          </CardContent>
-        </Card>
-      ) : null}
-
-      {learners.map((learner) => (
-        <Card key={learner || 'learner'}>
-          <CardHeader>
-            <CardTitle>{learner || 'Classes'}</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-3 sm:grid-cols-2">
-            {classrooms
-              .filter((classroom) => (classroom.learnerName ?? '') === learner)
-              .map((classroom) => (
-                <ClassroomCard
-                  key={classroom.enrollmentId}
-                  classroom={classroom}
-                  highlighted={
-                    Boolean(highlightClassroomId) &&
-                    classroom.classroomId === highlightClassroomId
-                  }
-                  openItemIds={account.openItems
-                    .filter((item) => classroom.openDocumentIds?.includes(item.id))
-                    .map((item) => item.id)}
-                  canPay={summary.onlinePayments && busy === null}
-                  onPay={onPay}
-                />
-              ))}
-          </CardContent>
-        </Card>
-      ))}
-
-      {summary.onlinePayments ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Saved card and autopay</CardTitle>
-            <CardDescription>
-              Autopay charges your saved card on each due date. You can turn it off at any
-              time.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3 text-sm">
-            {card ? (
-              <>
-                <div className="flex items-center justify-between gap-4">
-                  <span>
-                    {(card.brand ?? 'Card').toUpperCase()} ending {card.last4 ?? '····'}
-                    {card.expMonth && card.expYear
-                      ? ` · expires ${String(card.expMonth).padStart(2, '0')}/${card.expYear}`
-                      : ''}
-                  </span>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busy !== null}
-                    onClick={() => onRemoveCard(card.id)}
-                  >
-                    Remove card
-                  </Button>
-                </div>
-                {card.autopayPaused ? (
-                  <Badge variant="destructive" className="self-start">
-                    Autopay paused after failed charges
-                  </Badge>
-                ) : null}
-                {card.autopay && !card.autopayPaused ? (
-                  <div className="flex items-center gap-2">
-                    <Switch
-                      id={`autopay-${account.currency}`}
-                      checked
-                      disabled={busy !== null}
-                      onCheckedChange={(checked) => !checked && onAutopay(false)}
-                    />
-                    <Label htmlFor={`autopay-${account.currency}`}>Autopay is on</Label>
-                  </div>
+                      </div>
+                    )}
+                  </>
                 ) : (
-                  <div className="flex flex-col gap-2">
-                    <div className="flex items-start gap-2">
-                      <Checkbox
-                        id={`consent-${account.currency}`}
-                        checked={consent}
-                        onCheckedChange={(checked) => setConsent(checked === true)}
-                      />
-                      <Label
-                        htmlFor={`consent-${account.currency}`}
-                        className="font-normal leading-snug"
-                      >
-                        {AUTOPAY_CONSENT_TEXT}
-                      </Label>
-                    </div>
-                    <Button
-                      size="sm"
-                      className="self-start"
-                      disabled={!consent || busy !== null}
-                      onClick={() => onAutopay(true)}
-                    >
-                      {card.autopayPaused ? 'Turn autopay back on' : 'Turn on autopay'}
-                    </Button>
-                  </div>
+                  <Button
+                    variant="outline"
+                    className="self-start"
+                    disabled={busy !== null}
+                    onClick={onSaveCard}
+                  >
+                    Save a card
+                  </Button>
                 )}
-              </>
-            ) : (
-              <Button
-                variant="outline"
-                className="self-start"
-                disabled={busy !== null}
-                onClick={onSaveCard}
-              >
-                Save a card
-              </Button>
-            )}
-          </CardContent>
-        </Card>
-      ) : null}
+              </CardContent>
+            </Card>
+          ) : null}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>History</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <Tabs defaultValue="documents">
-            <TabsList>
-              <TabsTrigger value="documents">Bills and top-ups</TabsTrigger>
-              <TabsTrigger value="payments">Payments</TabsTrigger>
-              <TabsTrigger value="refunds">Refunds</TabsTrigger>
-            </TabsList>
-            <TabsContent value="documents">
-              <HistoryList
-                empty="No bills or top-ups yet."
-                rows={account.documents.map((document) => ({
-                  id: document.id,
-                  title: `${DOCUMENT_KIND_LABELS[document.kind]} #${document.number ?? '—'}`,
-                  detail: document.dueDate ? `Due ${formatDate(document.dueDate)}` : '',
-                  amount: money(
-                    document.kind === 'credit_note'
-                      ? -document.subtotalMinor
-                      : document.totalDueMinor,
-                  ),
-                  status: document.status === 'issued' ? 'Open' : document.status,
-                }))}
-              />
-            </TabsContent>
-            <TabsContent value="payments">
-              <HistoryList
-                empty="No payments yet."
-                rows={account.payments.map((payment) => ({
-                  id: payment.id,
-                  title: PAYMENT_ORIGIN_LABELS[payment.origin] ?? 'Payment',
-                  detail: formatDate(payment.paidAt ?? payment.createdAt),
-                  amount: money(payment.amountMinor),
-                  status: PAYMENT_STATUS_LABELS[payment.status],
-                }))}
-              />
-            </TabsContent>
-            <TabsContent value="refunds">
-              <HistoryList
-                empty="No refunds."
-                rows={refunds.map((refund) => ({
-                  id: refund.id,
-                  title: 'Refund of unused credit',
-                  detail: formatDate(refund.createdAt),
-                  amount: money(refund.amountMinor),
-                  status: REFUND_STATUS_LABELS[refund.status],
-                }))}
-              />
-            </TabsContent>
-          </Tabs>
-        </CardContent>
-      </Card>
-
-      {account.availableCreditMinor > 0 ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Request a refund of unused credit</CardTitle>
-            <CardDescription>
-              Up to {money(account.availableCreditMinor)} of paid credit can be refunded.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            <div className="flex flex-col gap-1">
-              <Label htmlFor={`refund-${account.currency}`}>Amount</Label>
-              <Input
-                id={`refund-${account.currency}`}
-                inputMode="decimal"
-                value={refundAmount}
-                onChange={(event) => setRefundAmount(event.target.value)}
+          {summary.onlinePayments && account.creditLimits ? (
+            <div className="flex flex-col gap-6">
+              <AddCreditCard account={account} busy={busy} onAddCredit={onAddCredit} />
+              <AutoReloadCard
+                account={account}
+                busy={busy}
+                onSaveCard={onSaveCard}
+                onSave={onAutoReload}
               />
             </div>
-            <div className="flex flex-col gap-1">
-              <Label htmlFor={`refund-reason-${account.currency}`}>
-                Reason (optional)
-              </Label>
-              <Textarea
-                id={`refund-reason-${account.currency}`}
-                maxLength={1000}
-                value={refundReason}
-                onChange={(event) => setRefundReason(event.target.value)}
-              />
-            </div>
-            <Button
-              variant="outline"
-              className="self-start"
-              disabled={
-                busy !== null ||
-                !refundMinor ||
-                refundMinor > account.availableCreditMinor
-              }
-              onClick={() => {
-                onRefund(refundMinor!, refundReason.trim());
-                setRefundAmount('');
-                setRefundReason('');
-              }}
-            >
-              Request refund
-            </Button>
-          </CardContent>
-        </Card>
-      ) : null}
+          ) : null}
+
+          {classrooms.some((classroom) => classroom.paymentOption === 'lesson_credit') ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>{LESSON_CREDIT_EXPLAINER.title}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+                  {LESSON_CREDIT_EXPLAINER.points.map((point) => (
+                    <li key={point}>{point}</li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+          ) : null}
+
+          {account.availableCreditMinor > 0 ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>Request a refund of unused credit</CardTitle>
+                <CardDescription>
+                  Up to {money(account.availableCreditMinor)} of paid credit can be
+                  refunded.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-3">
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor={`refund-${account.currency}`}>Amount</Label>
+                  <Input
+                    id={`refund-${account.currency}`}
+                    inputMode="decimal"
+                    value={refundAmount}
+                    onChange={(event) => setRefundAmount(event.target.value)}
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor={`refund-reason-${account.currency}`}>
+                    Reason (optional)
+                  </Label>
+                  <Textarea
+                    id={`refund-reason-${account.currency}`}
+                    maxLength={1000}
+                    value={refundReason}
+                    onChange={(event) => setRefundReason(event.target.value)}
+                  />
+                </div>
+                <Button
+                  variant="outline"
+                  className="self-start"
+                  disabled={
+                    busy !== null ||
+                    !refundMinor ||
+                    refundMinor > account.availableCreditMinor
+                  }
+                  onClick={() => {
+                    onRefund(refundMinor!, refundReason.trim());
+                    setRefundAmount('');
+                    setRefundReason('');
+                  }}
+                >
+                  Request refund
+                </Button>
+              </CardContent>
+            </Card>
+          ) : null}
+        </aside>
+      </div>
     </section>
+  );
+}
+
+/** A summary tile's label, with an icon in one of the accent tones. */
+function TileLabel({
+  icon: Icon,
+  tone,
+  children,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  tone: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <CardDescription className="flex items-center gap-2">
+      <span className={`flex size-7 items-center justify-center rounded-full ${tone}`}>
+        <Icon className="size-3.5" />
+      </span>
+      {children}
+    </CardDescription>
   );
 }
 
