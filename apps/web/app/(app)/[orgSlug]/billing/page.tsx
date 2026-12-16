@@ -9,6 +9,7 @@ import {
 } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
+import { FamilyBillingSkeleton } from './billing-skeleton';
 import { FamilyBillingScreen } from './family-billing-screen';
 
 export const metadata: Metadata = {
@@ -33,7 +34,7 @@ export default async function FamilyBillingPage({
     <div className="flex flex-1 flex-col">
       <DashboardHeader title="Billing" />
       <main className="flex flex-1 flex-col gap-6 p-4 lg:p-6">
-        <Suspense>
+        <Suspense fallback={<FamilyBillingSkeleton />}>
           <FamilyBillingScreen
             orgId={org.id}
             orgSlug={org.slug ?? orgSlug}

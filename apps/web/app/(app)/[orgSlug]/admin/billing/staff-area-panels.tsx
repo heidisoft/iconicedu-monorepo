@@ -12,7 +12,11 @@ import {
   ADMIN_TABLE_HEAD_CLASS,
   ADMIN_TABLE_ROW_CLASS,
 } from '@iconicedu/web/components/admin/admin-table';
-import { AdminLoadingBar } from '@iconicedu/web/components/admin/admin-skeletons';
+import {
+  AdminLoadingBar,
+  AdminStatsSkeleton,
+  LoadingRegion,
+} from '@iconicedu/web/components/admin/admin-skeletons';
 import { FilterDropdown } from '@iconicedu/web/components/admin/admin-filter-bar';
 import { AdminTableCard } from '@iconicedu/web/components/admin/admin-table-card';
 import {
@@ -156,6 +160,11 @@ export function OverviewPanel({ ops }: PanelProps) {
             <Stat label="Next top-ups" value={overview.nextTopUpDate ?? 'Not set up'} />
           </div>
         </>
+      )}
+      {!overview && !error && (
+        <LoadingRegion label="Loading overview…">
+          <AdminStatsSkeleton />
+        </LoadingRegion>
       )}
     </Section>
   );

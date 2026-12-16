@@ -11,6 +11,7 @@ import {
   ActionStatus,
   useStaffAction,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/use-staff-action';
+import { CancellationTermsSkeleton } from './teaching-skeletons';
 
 /** ADR-020: the tutor proposes their cancellation terms; the academy approves them. */
 export function CancellationTermsPanel({
@@ -131,7 +132,9 @@ export function CancellationTermsPanel({
             </Button>
           </form>
         </>
-      ) : null}
+      ) : error ? null : (
+        <CancellationTermsSkeleton />
+      )}
     </section>
   );
 }

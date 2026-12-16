@@ -23,6 +23,10 @@ import {
 import { cn } from '@iconicedu/ui-web/lib/utils';
 import { Plus, Trash2 } from 'lucide-react';
 import { AdminEditorPanel } from '@iconicedu/web/components/admin/admin-editor-tabs';
+import {
+  AdminTableSkeleton,
+  LoadingRegion,
+} from '@iconicedu/web/components/admin/admin-skeletons';
 import { AdminRowActions } from '@iconicedu/web/components/admin/admin-row-actions';
 import {
   ADMIN_TABLE_CLASS,
@@ -160,7 +164,9 @@ export function ManualFxRatesCard({ orgId }: { orgId: string }) {
       }
     >
       {load.kind === 'loading' ? (
-        <p className="text-muted-foreground text-sm">Loading rates…</p>
+        <LoadingRegion label="Loading rates…">
+          <AdminTableSkeleton rows={3} columns={4} toolbar={false} />
+        </LoadingRegion>
       ) : load.kind === 'error' ? (
         <p role="alert" className="text-sm">
           {load.message}

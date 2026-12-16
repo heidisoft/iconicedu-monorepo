@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { View, FlatList, ActivityIndicator, Text, StyleSheet } from 'react-native';
+import { View, FlatList, Text, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SearchBar, ListItem, EmptyState, Separator, Chip } from '@iconicedu/ui-native';
 import { BookOpenCheck } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { ClassListSkeleton } from '@/components/skeletons';
 import { useAccount } from '@/hooks/use-account';
 import { useLearningSpaces } from '@/hooks/use-learning-spaces';
 import { LearningSpaceIconBadge } from '@/lib/learning-space-icons';
@@ -32,7 +33,6 @@ function makeStyles(C: AppColors) {
       paddingTop: 8,
       paddingBottom: 32,
     },
-    loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   });
 }
 
@@ -67,9 +67,7 @@ export default function SpacesListScreen() {
       </View>
 
       {isLoading ? (
-        <View style={s.loading}>
-          <ActivityIndicator size="large" color={colors.teal} />
-        </View>
+        <ClassListSkeleton />
       ) : (
         <FlatList
           data={filteredSpaces}

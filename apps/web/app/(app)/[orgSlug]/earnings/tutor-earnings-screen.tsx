@@ -22,6 +22,7 @@ import {
   type TutorEarningsApi,
 } from '@iconicedu/web/lib/billing/tutor-earnings.api';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
+import { EarningsSkeleton } from './earnings-skeleton';
 
 /**
  * TASK-031: a tutor's estimated pay for this month and next (or the month a
@@ -61,8 +62,7 @@ export function TutorEarningsScreen({
         {error}
       </p>
     );
-  if (!earnings)
-    return <p className="text-sm text-muted-foreground">Loading earnings…</p>;
+  if (!earnings) return <EarningsSkeleton />;
 
   return (
     <div className="flex flex-col gap-8">

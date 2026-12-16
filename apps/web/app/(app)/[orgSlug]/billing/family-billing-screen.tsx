@@ -39,6 +39,7 @@ import {
   toast,
 } from '@iconicedu/ui-web';
 import { ApiHttpError, createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { FamilyBillingSkeleton } from './billing-skeleton';
 import { CreditHistoryCard } from './credit-history-card';
 import { AddCreditCard, AutoReloadCard } from './family-credit-cards';
 import { FamilyStatementCard } from './family-statement-card';
@@ -184,15 +185,7 @@ export function FamilyBillingScreen({
     [],
   );
 
-  if (state.kind === 'loading')
-    return (
-      <Card>
-        <CardContent className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" />
-          Loading billing...
-        </CardContent>
-      </Card>
-    );
+  if (state.kind === 'loading') return <FamilyBillingSkeleton />;
   if (state.kind === 'unavailable' || state.kind === 'no_family')
     return (
       <Card>

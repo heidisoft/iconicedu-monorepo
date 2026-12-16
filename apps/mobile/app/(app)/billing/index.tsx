@@ -1,12 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import {
-  ActivityIndicator,
-  RefreshControl,
-  ScrollView,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { RefreshControl, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -18,6 +11,7 @@ import {
   type FamilyBillingAccountVM,
   type SetAutoReloadPayload,
 } from '@iconicedu/shared-types';
+import { BillingSkeleton } from '@/components/skeletons';
 import { FamilyCreditPanel } from '@/components/billing/family-credit-panel';
 import { FamilyLessonSkip } from '@/components/billing/family-lesson-skip';
 import { IntroductoryGuarantee } from '@/components/billing/introductory-guarantee';
@@ -315,9 +309,7 @@ export default function BillingScreen() {
         }
       >
         {(families.isPending || summary.isPending) &&
-          Boolean(familyId || families.isPending) && (
-            <ActivityIndicator accessibilityLabel="Loading billing" />
-          )}
+          Boolean(familyId || families.isPending) && <BillingSkeleton />}
         {!families.isPending && familyList.length === 0 && (
           <View style={s.card}>
             <Text style={s.body}>Billing appears here once you book a class.</Text>

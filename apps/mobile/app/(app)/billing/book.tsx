@@ -1,12 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  ScrollView,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -22,6 +15,7 @@ import {
   type WeeklySlotSearchVM,
   type WeeklySlotVM,
 } from '@iconicedu/shared-types';
+import { BookingSkeleton } from '@/components/skeletons';
 import { useBillingFamilies } from '@/hooks/use-billing-families';
 import {
   acceptPayAfter,
@@ -426,7 +420,7 @@ export default function BookScreen() {
           </TouchableOpacity>
         )}
         {(families.isPending || options.isPending) && families.data !== null && (
-          <ActivityIndicator accessibilityLabel="Loading" />
+          <BookingSkeleton />
         )}
         {(isViewingAsChild || families.data === null) && (
           <Text style={s.body}>Booking is not available for your organization yet.</Text>

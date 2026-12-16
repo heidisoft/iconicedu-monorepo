@@ -43,6 +43,10 @@ import {
 } from '@iconicedu/ui-web';
 import { FileUp, Plus } from 'lucide-react';
 import { AdminEditorPanel } from '@iconicedu/web/components/admin/admin-editor-tabs';
+import {
+  AdminTableSkeleton,
+  LoadingRegion,
+} from '@iconicedu/web/components/admin/admin-skeletons';
 import { currencyOptions } from '@iconicedu/utils';
 import {
   AdminField,
@@ -269,7 +273,9 @@ export function LegacyPaymentsPanel({ ops }: { ops: BillingOperationsApi }) {
       {dialog === null && <ActionStatus error={error} notice={notice} />}
 
       {payments === null ? (
-        <p className="text-sm text-muted-foreground">Loading recorded payments…</p>
+        <LoadingRegion label="Loading recorded payments…">
+          <AdminTableSkeleton rows={4} columns={6} toolbar={false} />
+        </LoadingRegion>
       ) : payments.length === 0 ? (
         <div className="rounded-xl border border-dashed bg-card px-6 py-10 text-center">
           <p className="font-medium">No legacy payments recorded yet</p>

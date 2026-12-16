@@ -17,8 +17,8 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-  Loader2,
 } from '@iconicedu/ui-web';
+import { LoadingRegion } from '@iconicedu/web/components/admin/admin-skeletons';
 import { LessonActions } from '@iconicedu/web/components/lessons/lesson-actions';
 import {
   LessonChangeDialog,
@@ -27,6 +27,7 @@ import {
 import type { familyBillingApi } from '@iconicedu/web/lib/billing/family-billing.api';
 import { formatLessonTime, groupByDay } from '@iconicedu/web/lib/lessons/lesson-format';
 import { useLessonTimeZone } from '@iconicedu/web/components/lessons/lesson-timezone';
+import { LessonRowsSkeleton } from './billing-skeleton';
 
 type FamilyBillingApi = ReturnType<typeof familyBillingApi>;
 
@@ -166,10 +167,9 @@ export function FamilyUpcomingLessons({
         })}
 
         {lessons === null ? (
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" />
-            Loading lessons…
-          </p>
+          <LoadingRegion label="Loading lessons…" className="gap-3">
+            <LessonRowsSkeleton />
+          </LoadingRegion>
         ) : failed ? (
           <div className="flex items-center justify-between gap-4 text-sm">
             <span className="text-muted-foreground">Could not load your lessons.</span>
