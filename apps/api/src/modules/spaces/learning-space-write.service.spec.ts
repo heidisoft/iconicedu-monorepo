@@ -1,4 +1,8 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import {
   createFakeSupabase,
@@ -20,7 +24,9 @@ const SPACE = '55555555-5555-4555-8555-555555555555';
 
 let tables: FakeTables;
 const replace = jest.fn(async () => ({ scheduleIds: ['schedule-1'] }));
+const assertCanChange = jest.fn(async () => undefined);
 const service = new LearningSpaceWriteService({
+  assertSchedulesCanChange: assertCanChange,
   replaceSchedulesForLearningSpaceAs: replace,
 } as unknown as SchedulesService);
 
@@ -220,6 +226,20 @@ describe('LearningSpaceWriteService.update', () => {
       expect.objectContaining({ learningSpaceId: SPACE, channelId: 'channel-1' }),
       'profile-staff',
     );
+  });
+
+  it('saves nothing when the schedules can’t change', async () => {
+    staffMember('staff');
+    assertCanChange.mockRejectedValueOnce(new ConflictException('Booked class'));
+    await expect(
+      service.update(
+        'auth-staff',
+        SPACE,
+        parseLearningSpaceWriteInput(request(), { requireSchedules: false }),
+      ),
+    ).rejects.toThrow('Booked class');
+    expect(tables.learning_spaces![0]).toMatchObject({ title: 'Old' });
+    expect(replace).not.toHaveBeenCalled();
   });
 
   it('refuses a classroom from another organization', async () => {

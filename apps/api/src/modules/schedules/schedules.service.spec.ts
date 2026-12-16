@@ -2640,13 +2640,27 @@ function makeReplaceSchedulesClient(input: {
             return {
               data:
                 classSchedulesSelectCount === 1
-                  ? input.previousSchedules
+                  ? input.previousSchedules.map((row) => ({
+                      start_at: '2030-03-06T10:00:00.000Z',
+                      end_at: '2030-03-06T11:00:00.000Z',
+                      timezone: 'America/New_York',
+                      ...(row as object),
+                    }))
                   : input.cascadeSchedules,
               error: null,
             };
           }
           if (table === 'class_schedule_recurrence') {
-            return { data: input.cascadeRecurrences ?? [], error: null };
+            return {
+              data: (input.cascadeRecurrences ?? []).map((row) => ({
+                frequency: 'weekly',
+                interval: 1,
+                count: null,
+                byday: ['WE'],
+                ...(row as object),
+              })),
+              error: null,
+            };
           }
           if (table === 'class_session_completions') {
             return { data: input.sessionCompletionRows ?? [], error: null };

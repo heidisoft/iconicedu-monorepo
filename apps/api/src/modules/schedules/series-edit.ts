@@ -43,10 +43,10 @@ const WEEKDAYS = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
 export const shiftDate = (date: string, days: number) =>
   toDateKey(addDays(parseDateKey(date), days));
 
-const localDate = (instant: string, timezone: string) =>
+export const localDate = (instant: string, timezone: string) =>
   getLocalDate(instant, timezone) ?? instant.slice(0, 10);
 
-const instantOf = (date: string, time: string, timezone: string) =>
+export const instantOf = (date: string, time: string, timezone: string) =>
   toUtcFromLocal(date, time, timezone) ?? `${date}T${time}:00.000Z`;
 
 /** Days between two sessions of the series. */

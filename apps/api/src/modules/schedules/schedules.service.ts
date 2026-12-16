@@ -36,6 +36,15 @@ import {
   type SeriesOverride,
   type WeeklySeries,
 } from './series-edit';
+import {
+  keepsEverySession,
+  planScheduleRemoval,
+  planScheduleUpdate,
+  sameMove,
+  type SavedSchedule,
+  type ScheduleUpdatePlan,
+  type SeriesEnd,
+} from './schedule-editor-plan';
 import type {
   CancelSessionDto,
   DeleteSchedulesDto,
@@ -482,165 +491,98 @@ export class SchedulesService {
     const { ignoreHoldIds, publishActivity = true } = options;
     const supabase = createSupabaseServiceClient();
     const now = new Date().toISOString();
-
-    const existing = await this.loadExistingSchedulesForSync(
+    const { updates, inserts, removals } = await this.planSchedulesForLearningSpace(
       supabase,
-      dto.orgId,
-      dto.learningSpaceId,
-    );
-    const existingIds = new Set(existing.scheduleIds);
-
-    // Partition the incoming list: a schedule carrying an `id` that matches a
-    // currently-existing row is updated in place; everything else is a fresh
-    // insert. A client-supplied id is never trusted on its own — it only ever
-    // takes effect if it matches a row we just loaded for this exact org +
-    // learning space, so a stale/foreign/cross-tenant id degrades safely into
-    // "treat as insert" rather than updating the wrong row.
-    const seenExistingIds = new Set<string>();
-    const toUpdate: Array<{ existingScheduleId: string; schedule: ScheduleRowInput }> =
-      [];
-    const toInsert: ScheduleRowInput[] = [];
-    for (const schedule of dto.schedules) {
-      if (
-        schedule.id &&
-        existingIds.has(schedule.id) &&
-        !seenExistingIds.has(schedule.id)
-      ) {
-        seenExistingIds.add(schedule.id);
-        toUpdate.push({ existingScheduleId: schedule.id, schedule });
-      } else {
-        toInsert.push(schedule);
-      }
-    }
-
-    // Anything existing that wasn't matched by an incoming `id` is being removed.
-    // `dto.removedScheduleIds` is unioned in as defense-in-depth (it's normally
-    // already implied by "not referenced above") — an id `toUpdate` claimed always
-    // wins over a stale removal instruction for the same id.
-    const toRemoveIds = existing.scheduleIds
-      .filter((id) => !seenExistingIds.has(id))
-      .concat(dto.removedScheduleIds.filter((id) => existingIds.has(id)));
-    const uniqueToRemoveIds = [...new Set(toRemoveIds)].filter(
-      (id) => !seenExistingIds.has(id),
+      dto,
     );
 
     const scheduleIds: string[] = [];
     const insertedForActivity: InsertedScheduleActivityInput[] = [];
-    const updatedForActivity: Array<{
-      scheduleId: string;
-      schedule: ScheduleRowInput;
-      previousUntil: string | null;
-    }> = [];
+    const endedForActivity: Array<InsertedScheduleActivityInput & { until: string }> = [];
+    const written = [
+      ...updates.flatMap(({ saved, plan }) =>
+        plan.schedule ? [{ id: saved.id, schedule: plan.schedule }] : [],
+      ),
+      ...inserts.map((schedule, index) => ({ id: `proposed-${index}`, schedule })),
+    ];
 
     await this.guardScheduleWrite({
       orgId: dto.orgId,
       profileIds: SchedulesService.bookedProfileIds(dto.participants),
-      proposed: dto.schedules.map((schedule, index) =>
-        proposedSchedule({
-          id: schedule.id ?? `proposed-${index}`,
-          orgId: dto.orgId,
-          startAt: schedule.startAt,
-          endAt: schedule.endAt,
-          timezone: schedule.timezone,
-          recurrence: schedule.recurrence,
-        }),
+      proposed: written.map(({ id, schedule }) =>
+        proposedSchedule({ ...schedule, id, orgId: dto.orgId }),
       ),
       ignoreHoldIds: ignoreHoldIds ?? [],
       write: async () => {
         // Remove first: cancel-before-hard-delete ordering for the FK on reminder_jobs
         // (see cascadeDeleteSchedules) needs the removed set settled before we touch
         // anything else, and keeps this step self-contained/easy to reason about.
-        if (uniqueToRemoveIds.length) {
+        const deletedIds = removals
+          .filter(({ end }) => !end)
+          .map(({ saved }) => saved.id);
+        if (deletedIds.length) {
           await this.cascadeDeleteSchedules(
             supabase,
             dto.orgId,
-            uniqueToRemoveIds,
+            deletedIds,
             actorProfileId,
           );
         }
-
-        for (const { existingScheduleId, schedule } of toUpdate) {
-          scheduleIds.push(existingScheduleId);
-          const previousUntil =
-            existing.recurrenceUntilByScheduleId.get(existingScheduleId) ?? null;
-          await this.updateScheduleInPlace(
-            supabase,
-            dto,
-            existingScheduleId,
-            existing.recurrenceIdByScheduleId.get(existingScheduleId) ?? null,
-            schedule,
-            actorProfileId,
-            now,
-          );
-          updatedForActivity.push({
-            scheduleId: existingScheduleId,
-            schedule,
-            previousUntil,
-          });
+        for (const { saved, end } of removals) {
+          if (!end) continue;
+          await this.endSeries(supabase, dto.orgId, saved.id, end, actorProfileId);
+          endedForActivity.push(SchedulesService.endedActivity(saved, end.until));
         }
 
-        for (const schedule of toInsert) {
-          const scheduleId = randomUUID();
-          scheduleIds.push(scheduleId);
-
-          const { error: scheduleError } = await supabase.from('class_schedules').insert({
-            id: scheduleId,
-            org_id: dto.orgId,
-            title: dto.title,
-            description: dto.description,
-            location: null,
-            meeting_link: null,
-            start_at: schedule.startAt,
-            end_at: schedule.endAt,
-            timezone: schedule.timezone,
-            status: 'scheduled',
-            visibility: 'class-members',
-            theme_key: dto.themeKey ?? null,
-            source_kind: 'class_session',
-            source_learning_space_id: dto.learningSpaceId,
-            source_channel_id: dto.channelId,
-            created_at: now,
-            created_by: dto.createdBy,
-            updated_at: now,
-            updated_by: dto.createdBy,
-          });
-
-          if (scheduleError) {
-            throw new InternalServerErrorException(scheduleError.message);
-          }
-
-          await this.insertScheduleParticipants(
-            supabase,
-            dto.orgId,
-            scheduleId,
-            dto.participants,
-            dto.createdBy,
-            now,
-          );
-
-          if (schedule.recurrence) {
-            await this.insertScheduleRecurrence(
+        for (const { saved, plan } of updates) {
+          if (plan.kind === 'inPlace') {
+            scheduleIds.push(saved.id);
+            await this.updateScheduleInPlace(
               supabase,
-              dto.orgId,
-              scheduleId,
-              schedule,
-              dto.createdBy,
+              dto,
+              saved,
+              plan,
+              actorProfileId,
               now,
             );
+            const until = plan.schedule.recurrence?.until ?? null;
+            if (until && until !== (saved.recurrence?.until ?? null))
+              endedForActivity.push({
+                scheduleId: saved.id,
+                schedule: plan.schedule,
+                until,
+              });
+            continue;
           }
+          const newId = await this.cutSchedule(
+            supabase,
+            dto,
+            saved,
+            plan,
+            actorProfileId,
+            now,
+          );
+          if (newId && plan.schedule) {
+            scheduleIds.push(newId);
+            insertedForActivity.push({ scheduleId: newId, schedule: plan.schedule });
+          }
+          if (plan.end)
+            endedForActivity.push(SchedulesService.endedActivity(saved, plan.end.until));
+        }
 
+        for (const schedule of inserts) {
+          const scheduleId = await this.insertSchedule(supabase, dto, schedule, now);
+          scheduleIds.push(scheduleId);
           insertedForActivity.push({ scheduleId, schedule });
         }
       },
     });
 
     if (publishActivity) {
-      await this.publishScheduleSyncActivities({
-        supabase,
-        dto,
-        inserted: insertedForActivity,
-        updated: updatedForActivity,
-      });
+      for (const inserted of insertedForActivity)
+        await this.publishScheduleActivity(supabase, dto, inserted, 'created');
+      for (const ended of endedForActivity)
+        await this.publishScheduleActivity(supabase, dto, ended, 'ended');
     }
 
     // Reconcile reminders once, after all writes commit — reads the current
@@ -655,6 +597,83 @@ export class SchedulesService {
     );
 
     return { scheduleIds };
+  }
+
+  /**
+   * Refuses, as saving would, a schedule change that can't be made. For callers that
+   * save other things first, so a refusal doesn't leave half of the edit behind.
+   */
+  async assertSchedulesCanChange(dto: ReplaceSchedulesDto): Promise<void> {
+    await this.planSchedulesForLearningSpace(createSupabaseServiceClient(), dto);
+  }
+
+  /**
+   * Decides what happens to each schedule: a schedule carrying an `id` that matches
+   * an existing row updates it; everything else is a fresh insert. A client-supplied
+   * id is never trusted on its own — it only ever takes effect if it matches a row we
+   * just loaded for this exact org + learning space, so a stale/foreign/cross-tenant
+   * id degrades safely into "treat as insert" rather than updating the wrong row.
+   * Any existing schedule without a match is removed, which covers
+   * `dto.removedScheduleIds`.
+   */
+  private async planSchedulesForLearningSpace(
+    supabase: SupabaseServiceClient,
+    dto: ReplaceSchedulesDto,
+  ) {
+    const existing = await this.loadExistingSchedulesForSync(
+      supabase,
+      dto.orgId,
+      dto.learningSpaceId,
+    );
+    const unmatched = new Map(existing.map((saved) => [saved.id, saved]));
+    const matched: Array<{ saved: SavedSchedule; next: ScheduleRowInput }> = [];
+    const inserts: ScheduleRowInput[] = [];
+    for (const next of dto.schedules) {
+      const saved = next.id ? unmatched.get(next.id) : undefined;
+      if (saved) {
+        unmatched.delete(saved.id);
+        matched.push({ saved, next });
+      } else {
+        inserts.push(next);
+      }
+    }
+    const removed = [...unmatched.values()];
+
+    const now = this.now();
+    if (
+      removed.length ||
+      matched.some(({ saved, next }) => !keepsEverySession(saved, next, now))
+    )
+      await this.bookingConflictGuard?.refuseBookedClassroom(
+        dto.orgId,
+        dto.learningSpaceId,
+      );
+
+    const attended = await this.schedulesWithAttendance(
+      supabase,
+      dto.orgId,
+      matched.filter(({ saved }) => !saved.recurrence).map(({ saved }) => saved.id),
+    );
+    return {
+      inserts,
+      removals: removed.map((saved) => ({ saved, end: planScheduleRemoval(saved, now) })),
+      updates: matched.map(({ saved, next }) => ({
+        saved,
+        plan: planScheduleUpdate(saved, next, {
+          now,
+          hasAttendance: attended.has(saved.id),
+        }),
+      })),
+    };
+  }
+
+  private static endedActivity(saved: SavedSchedule, until: string) {
+    const { id: scheduleId, startAt, endAt, timezone } = saved;
+    return {
+      scheduleId,
+      schedule: { id: scheduleId, startAt, endAt, timezone, recurrence: null },
+      until,
+    };
   }
 
   async deleteSchedulesForLearningSpace(
@@ -722,15 +741,7 @@ export class SchedulesService {
         actor.profileId,
       );
     } else {
-      const { error } = await supabase.rpc('end_class_schedule_series', {
-        p_org_id: dto.orgId,
-        p_schedule_id: dto.scheduleId,
-        p_until: cut.until,
-        p_from: cut.from,
-        p_actor_profile_id: actor.profileId,
-        p_now: new Date().toISOString(),
-      });
-      if (error) throw new InternalServerErrorException(error.message);
+      await this.endSeries(supabase, dto.orgId, dto.scheduleId, cut, actor.profileId);
     }
 
     // Already cancelled: telling people must not turn it into a failure.
@@ -754,6 +765,24 @@ export class SchedulesService {
       );
     }
     return { success: true, mode: 'recurring' };
+  }
+
+  private async endSeries(
+    supabase: SupabaseServiceClient,
+    orgId: string,
+    scheduleId: string,
+    end: Pick<SeriesEnd, 'until' | 'from'>,
+    actorProfileId: string | null,
+  ) {
+    const { error } = await supabase.rpc('end_class_schedule_series', {
+      p_org_id: orgId,
+      p_schedule_id: scheduleId,
+      p_until: end.until,
+      p_from: end.from,
+      p_actor_profile_id: actorProfileId,
+      p_now: new Date().toISOString(),
+    });
+    if (error) throw new InternalServerErrorException(error.message);
   }
 
   async cancelScheduleSession(
@@ -1879,20 +1908,10 @@ export class SchedulesService {
       throw new InternalServerErrorException(cancelJobsError.message);
     }
 
-    const { data: completionRows, error: completionsError } = await supabase
-      .from('class_session_completions')
-      .select('schedule_id')
-      .eq('org_id', orgId)
-      .in('schedule_id', scheduleIds)
-      .is('deleted_at', null)
-      .returns<Array<{ schedule_id: string }>>();
-
-    if (completionsError) {
-      throw new InternalServerErrorException(completionsError.message);
-    }
-
-    const referencedScheduleIds = new Set(
-      (completionRows ?? []).map((row) => row.schedule_id),
+    const referencedScheduleIds = await this.schedulesWithAttendance(
+      supabase,
+      orgId,
+      scheduleIds,
     );
     const softDeleteScheduleIds = scheduleIds.filter((id) =>
       referencedScheduleIds.has(id),
@@ -1969,99 +1988,140 @@ export class SchedulesService {
     }
   }
 
-  /**
-   * The ground truth the in-place sync needs to partition an incoming schedule
-   * list into update/insert/remove: which schedule ids currently exist for this
-   * learning space, and — for ones that carry an active recurrence — its row id
-   * (to update in place) and current `until` (to detect a newly-added end date
-   * for activity publishing, same as the old signature-matching heuristic did).
-   */
+  private async schedulesWithAttendance(
+    supabase: SupabaseServiceClient,
+    orgId: string,
+    scheduleIds: string[],
+  ): Promise<Set<string>> {
+    if (!scheduleIds.length) return new Set();
+    const { data, error } = await supabase
+      .from('class_session_completions')
+      .select('schedule_id')
+      .eq('org_id', orgId)
+      .in('schedule_id', scheduleIds)
+      .is('deleted_at', null)
+      .returns<Array<{ schedule_id: string }>>();
+    if (error) throw new InternalServerErrorException(error.message);
+    return new Set((data ?? []).map((row) => row.schedule_id));
+  }
+
+  /** The classroom's schedules as they are saved, to compare the edited ones with. */
   private async loadExistingSchedulesForSync(
     supabase: SupabaseServiceClient,
     orgId: string,
     learningSpaceId: string,
-  ) {
+  ): Promise<SavedSchedule[]> {
     const { data: scheduleRows, error: scheduleError } = await supabase
       .from('class_schedules')
-      .select('id')
+      .select('id, start_at, end_at, timezone')
       .eq('org_id', orgId)
       .eq('source_learning_space_id', learningSpaceId)
       .eq('source_kind', 'class_session')
       .is('deleted_at', null)
-      .returns<Array<{ id: string }>>();
+      .returns<
+        Array<{ id: string; start_at: string; end_at: string; timezone: string | null }>
+      >();
+    if (scheduleError) throw new InternalServerErrorException(scheduleError.message);
+    if (!scheduleRows?.length) return [];
 
-    if (scheduleError) {
-      throw new InternalServerErrorException(scheduleError.message);
-    }
+    const { data: recurrenceRows, error: recurrenceError } = await supabase
+      .from('class_schedule_recurrence')
+      .select('id, schedule_id, frequency, interval, count, until, timezone, byday')
+      .eq('org_id', orgId)
+      .in(
+        'schedule_id',
+        scheduleRows.map((row) => row.id),
+      )
+      .is('deleted_at', null)
+      .returns<
+        Array<{
+          id: string;
+          schedule_id: string;
+          frequency: string;
+          interval: number | null;
+          count: number | null;
+          until: string | null;
+          timezone: string | null;
+          byday: string[] | null;
+        }>
+      >();
+    if (recurrenceError) throw new InternalServerErrorException(recurrenceError.message);
 
-    const scheduleIds = (scheduleRows ?? []).map((row) => row.id);
-    const recurrenceIdByScheduleId = new Map<string, string>();
-    const recurrenceUntilByScheduleId = new Map<string, string | null>();
-
-    if (scheduleIds.length) {
-      const { data: recurrenceRows, error: recurrenceError } = await supabase
-        .from('class_schedule_recurrence')
-        .select('id, schedule_id, until')
-        .eq('org_id', orgId)
-        .in('schedule_id', scheduleIds)
-        .is('deleted_at', null)
-        .returns<Array<{ id: string; schedule_id: string; until: string | null }>>();
-
-      if (recurrenceError) {
-        throw new InternalServerErrorException(recurrenceError.message);
-      }
-
-      for (const row of recurrenceRows ?? []) {
-        recurrenceIdByScheduleId.set(row.schedule_id, row.id);
-        recurrenceUntilByScheduleId.set(row.schedule_id, row.until ?? null);
-      }
-    }
-
-    return { scheduleIds, recurrenceIdByScheduleId, recurrenceUntilByScheduleId };
+    const oneOffs = await this.loadOneOffChanges(
+      supabase,
+      orgId,
+      (recurrenceRows ?? []).map((row) => row.id),
+    );
+    const recurrences = new Map(
+      (recurrenceRows ?? []).map((row) => [row.schedule_id, row]),
+    );
+    return scheduleRows.map((row) => {
+      const recurrence = recurrences.get(row.id);
+      return {
+        id: row.id,
+        startAt: row.start_at,
+        endAt: row.end_at,
+        // As the calendar reads it.
+        timezone: row.timezone ?? recurrence?.timezone ?? 'UTC',
+        recurrenceId: recurrence?.id ?? null,
+        recurrence: recurrence
+          ? {
+              frequency: recurrence.frequency,
+              interval: recurrence.interval,
+              count: recurrence.count,
+              until: recurrence.until,
+              byday: recurrence.byday,
+              exceptions: oneOffs.exceptions.filter(
+                ({ recurrence_id }) => recurrence_id === recurrence.id,
+              ),
+              overrides: oneOffs.overrides.filter(
+                ({ recurrence_id }) => recurrence_id === recurrence.id,
+              ),
+            }
+          : null,
+      };
+    });
   }
 
-  private async publishScheduleSyncActivities(input: {
-    supabase: SupabaseServiceClient;
-    dto: ReplaceSchedulesDto;
-    inserted: InsertedScheduleActivityInput[];
-    updated: Array<{
-      scheduleId: string;
-      schedule: ScheduleRowInput;
-      previousUntil: string | null;
-    }>;
-  }) {
-    for (const insertedSchedule of input.inserted) {
-      await this.publishScheduleActivity(
-        input.supabase,
-        input.dto,
-        insertedSchedule,
-        'created',
-      );
-    }
-
-    for (const updatedSchedule of input.updated) {
-      const nextUntil = updatedSchedule.schedule.recurrence?.until ?? null;
-      if (
-        nextUntil &&
-        (!updatedSchedule.previousUntil || nextUntil !== updatedSchedule.previousUntil)
-      ) {
-        await this.publishScheduleActivity(
-          input.supabase,
-          input.dto,
-          { scheduleId: updatedSchedule.scheduleId, schedule: updatedSchedule.schedule },
-          'ended',
-        );
-      }
-    }
+  private async loadOneOffChanges(
+    supabase: SupabaseServiceClient,
+    orgId: string,
+    recurrenceIds: string[],
+  ) {
+    type Row = { id: string; recurrence_id: string };
+    if (!recurrenceIds.length)
+      return {
+        exceptions: [] as Array<Row & SeriesException>,
+        overrides: [] as Array<Row & SeriesOverride>,
+      };
+    const [exceptions, overrides] = await Promise.all([
+      supabase
+        .from('class_schedule_recurrence_exceptions')
+        .select('id, recurrence_id, occurrence_key, reason, suppress_notifications')
+        .eq('org_id', orgId)
+        .in('recurrence_id', recurrenceIds)
+        .is('deleted_at', null)
+        .returns<Array<Row & SeriesException>>(),
+      supabase
+        .from('class_schedule_recurrence_overrides')
+        .select('id, recurrence_id, occurrence_key, patch, suppress_notifications')
+        .eq('org_id', orgId)
+        .in('recurrence_id', recurrenceIds)
+        .is('deleted_at', null)
+        .returns<Array<Row & SeriesOverride>>(),
+    ]);
+    const error = exceptions.error ?? overrides.error;
+    if (error) throw new InternalServerErrorException(error.message);
+    return { exceptions: exceptions.data ?? [], overrides: overrides.data ?? [] };
   }
 
   private async publishScheduleActivity(
     supabase: SupabaseServiceClient,
     dto: ReplaceSchedulesDto,
-    inserted: InsertedScheduleActivityInput,
+    inserted: InsertedScheduleActivityInput & { until?: string },
     kind: 'created' | 'ended',
   ) {
-    const recurrenceUntil = inserted.schedule.recurrence?.until ?? null;
+    const recurrenceUntil = inserted.until ?? inserted.schedule.recurrence?.until ?? null;
 
     await publishActivityEvent({
       supabase,
@@ -2094,9 +2154,118 @@ export class SchedulesService {
           kind: participant.kind,
         })),
       },
-      dedupeKey: `class.schedule.${kind}:${dto.orgId}:${inserted.scheduleId}`,
+      // A series can be given another end later, which is news again.
+      dedupeKey:
+        `class.schedule.${kind}:${dto.orgId}:${inserted.scheduleId}` +
+        (inserted.until ? `:${inserted.until}` : ''),
       createdBy: dto.createdBy,
     });
+  }
+
+  private async insertSchedule(
+    supabase: SupabaseServiceClient,
+    dto: ReplaceSchedulesDto,
+    schedule: ScheduleRowInput,
+    now: string,
+  ): Promise<string> {
+    const scheduleId = randomUUID();
+    const { error } = await supabase.from('class_schedules').insert({
+      id: scheduleId,
+      org_id: dto.orgId,
+      title: dto.title,
+      description: dto.description,
+      location: null,
+      meeting_link: null,
+      start_at: schedule.startAt,
+      end_at: schedule.endAt,
+      timezone: schedule.timezone,
+      status: 'scheduled',
+      visibility: 'class-members',
+      theme_key: dto.themeKey ?? null,
+      source_kind: 'class_session',
+      source_learning_space_id: dto.learningSpaceId,
+      source_channel_id: dto.channelId,
+      created_at: now,
+      created_by: dto.createdBy,
+      updated_at: now,
+      updated_by: dto.createdBy,
+    });
+    if (error) throw new InternalServerErrorException(error.message);
+
+    await this.insertScheduleParticipants(
+      supabase,
+      dto.orgId,
+      scheduleId,
+      dto.participants,
+      dto.createdBy,
+      now,
+    );
+    if (schedule.recurrence)
+      await this.insertScheduleRecurrence(
+        supabase,
+        dto.orgId,
+        scheduleId,
+        schedule,
+        dto.createdBy,
+        now,
+      );
+    return scheduleId;
+  }
+
+  /**
+   * Ends the saved schedule before its next session and writes the edited one from
+   * there. Returns the new schedule's id, or null when it has no coming session.
+   */
+  private async cutSchedule(
+    supabase: SupabaseServiceClient,
+    dto: ReplaceSchedulesDto,
+    saved: SavedSchedule,
+    plan: Extract<ScheduleUpdatePlan, { kind: 'cut' }>,
+    actorProfileId: string,
+    now: string,
+  ): Promise<string | null> {
+    const { end, schedule } = plan;
+    if (!end || !schedule?.recurrence) {
+      if (end) await this.endSeries(supabase, dto.orgId, saved.id, end, actorProfileId);
+      return schedule ? this.insertSchedule(supabase, dto, schedule, now) : null;
+    }
+
+    // One transaction, and it doesn't announce the carried changes again.
+    const { data: newId, error } = await supabase.rpc('split_class_schedule_series', {
+      p_org_id: dto.orgId,
+      p_schedule_id: saved.id,
+      p_old_until: end.until,
+      p_kept_exceptions: toRpcExceptions(end.keptExceptions),
+      p_kept_overrides: toRpcOverrides(end.keptOverrides),
+      p_new_start_at: schedule.startAt,
+      p_new_end_at: schedule.endAt,
+      p_new_timezone: schedule.timezone,
+      p_new_byday: schedule.recurrence.byday,
+      p_new_count: schedule.recurrence.count,
+      p_new_exceptions: toRpcExceptions(plan.carriedExceptions),
+      p_new_overrides: toRpcOverrides(plan.carriedOverrides),
+      p_actor_profile_id: actorProfileId,
+      p_now: now,
+    });
+    if (error) throw new InternalServerErrorException(error.message);
+
+    // The split copies the old rule and people; the editor may have changed both.
+    const { data: recurrence, error: recurrenceError } = await supabase
+      .from('class_schedule_recurrence')
+      .select('id')
+      .eq('org_id', dto.orgId)
+      .eq('schedule_id', newId as string)
+      .single<{ id: string }>();
+    if (recurrenceError) throw new InternalServerErrorException(recurrenceError.message);
+    await this.updateScheduleInPlace(
+      supabase,
+      dto,
+      { id: newId as string, recurrenceId: recurrence.id },
+      { ...plan, schedule, rekey: false },
+      actorProfileId,
+      now,
+    );
+    return newId as string;
   }
 
   private async insertScheduleParticipants(
@@ -2173,7 +2342,7 @@ export class SchedulesService {
       throw new InternalServerErrorException(recurrenceError.message);
     }
 
-    await this.replaceRecurrenceExceptionsAndOverrides(
+    await this.insertOneOffChanges(
       supabase,
       orgId,
       recurrenceId,
@@ -2229,7 +2398,7 @@ export class SchedulesService {
       throw new InternalServerErrorException(recurrenceError.message);
     }
 
-    await this.replaceRecurrenceExceptionsAndOverrides(
+    await this.syncOneOffChanges(
       supabase,
       orgId,
       recurrenceId,
@@ -2240,10 +2409,12 @@ export class SchedulesService {
     );
   }
 
-  /** Shared by insert and update: replaces every exception/override row for a
-   * recurrence id with the incoming set. Safe to delete-then-reinsert since
-   * nothing outside these two tables references exception/override row ids. */
-  private async replaceRecurrenceExceptionsAndOverrides(
+  /**
+   * Makes a recurrence's cancelled and moved sessions match the edited ones, writing
+   * only what differs: the family is told about every row that is written, and a row
+   * remembers whether they were to be told at all.
+   */
+  private async syncOneOffChanges(
     supabase: SupabaseServiceClient,
     orgId: string,
     recurrenceId: string,
@@ -2252,24 +2423,73 @@ export class SchedulesService {
     actorProfileId: string,
     now: string,
   ) {
-    const { error: deleteExceptionsError } = await supabase
-      .from('class_schedule_recurrence_exceptions')
-      .delete()
-      .eq('org_id', orgId)
-      .eq('recurrence_id', recurrenceId);
-    if (deleteExceptionsError) {
-      throw new InternalServerErrorException(deleteExceptionsError.message);
-    }
+    const saved = await this.loadOneOffChanges(supabase, orgId, [recurrenceId]);
+    const diff = <
+      Row extends { id: string; occurrence_key: string },
+      Next extends { occurrenceKey: string },
+    >(
+      rows: Row[],
+      wanted: Next[],
+      same: (row: Row, next: Next) => boolean,
+    ) => {
+      const stale = new Map(rows.map((row) => [Date.parse(row.occurrence_key), row]));
+      const added = wanted.filter((next) => {
+        const key = Date.parse(next.occurrenceKey);
+        const row = stale.get(key);
+        if (!row || !same(row, next)) return true;
+        stale.delete(key);
+        return false;
+      });
+      return { added, staleIds: [...stale.values()].map((row) => row.id) };
+    };
+    const reasonOf = (value: unknown) =>
+      (typeof value === 'string' && value.trim()) || null;
+    const cancelled = diff(
+      saved.exceptions,
+      exceptions,
+      (row, next) => reasonOf(row.reason) === reasonOf(next.reason),
+    );
+    const moved = diff(
+      saved.overrides,
+      overrides,
+      (row, next) =>
+        sameMove(row.patch, next.patch) &&
+        reasonOf(row.patch?.reason ?? row.patch?.description) ===
+          reasonOf(next.patch.reason),
+    );
 
-    const { error: deleteOverridesError } = await supabase
-      .from('class_schedule_recurrence_overrides')
-      .delete()
-      .eq('org_id', orgId)
-      .eq('recurrence_id', recurrenceId);
-    if (deleteOverridesError) {
-      throw new InternalServerErrorException(deleteOverridesError.message);
+    for (const [table, staleIds] of [
+      ['class_schedule_recurrence_exceptions', cancelled.staleIds],
+      ['class_schedule_recurrence_overrides', moved.staleIds],
+    ] as const) {
+      if (!staleIds.length) continue;
+      const { error } = await supabase
+        .from(table)
+        .delete()
+        .eq('org_id', orgId)
+        .in('id', staleIds);
+      if (error) throw new InternalServerErrorException(error.message);
     }
+    await this.insertOneOffChanges(
+      supabase,
+      orgId,
+      recurrenceId,
+      cancelled.added,
+      moved.added,
+      actorProfileId,
+      now,
+    );
+  }
 
+  private async insertOneOffChanges(
+    supabase: SupabaseServiceClient,
+    orgId: string,
+    recurrenceId: string,
+    exceptions: RecurrenceExceptionInput[],
+    overrides: RecurrenceOverrideInput[],
+    actorProfileId: string,
+    now: string,
+  ) {
     if (exceptions.length) {
       const exceptionRows = exceptions.map((e) => ({
         id: randomUUID(),
@@ -2318,12 +2538,31 @@ export class SchedulesService {
   private async updateScheduleInPlace(
     supabase: SupabaseServiceClient,
     dto: ReplaceSchedulesDto,
-    existingScheduleId: string,
-    existingRecurrenceId: string | null,
-    schedule: ScheduleRowInput,
+    saved: Pick<SavedSchedule, 'id' | 'recurrenceId'>,
+    plan: Omit<Extract<ScheduleUpdatePlan, { kind: 'inPlace' }>, 'kind'>,
     actorProfileId: string,
     now: string,
   ) {
+    const { id: existingScheduleId, recurrenceId: existingRecurrenceId } = saved;
+    const { schedule } = plan;
+    if (plan.rekey && schedule.recurrence && existingRecurrenceId) {
+      // Moves the carried changes to the new time without announcing them again.
+      const { error } = await supabase.rpc('update_class_schedule_series', {
+        p_org_id: dto.orgId,
+        p_schedule_id: existingScheduleId,
+        p_recurrence_id: existingRecurrenceId,
+        p_new_start_at: schedule.startAt,
+        p_new_end_at: schedule.endAt,
+        p_new_timezone: schedule.timezone,
+        p_new_byday: schedule.recurrence.byday,
+        p_kept_exceptions: toRpcExceptions(plan.carriedExceptions),
+        p_kept_overrides: toRpcOverrides(plan.carriedOverrides),
+        p_actor_profile_id: actorProfileId,
+        p_now: now,
+      });
+      if (error) throw new InternalServerErrorException(error.message);
+    }
+
     const { error: updateError } = await supabase
       .from('class_schedules')
       .update({

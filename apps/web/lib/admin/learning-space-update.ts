@@ -84,6 +84,8 @@ type NormalizedIncomingSchedule = {
   /** Position in the original incoming `nextSchedules` array — lets callers align
    * pairing results back onto the raw payload without relying on object identity. */
   index: number;
+  /** The saved schedule the form edited, when it named one. */
+  id: string | null;
   startAt: string;
   endAt: string;
   timezone: string | null;
@@ -132,6 +134,7 @@ export type LearningSpaceScheduleDiffPlan = {
 };
 
 type SchedulePairingReason =
+  | 'same_id'
   | 'exact_structural'
   | 'fallback_nearest_same_timezone'
   | 'fallback_nearest_any_timezone';
@@ -300,6 +303,7 @@ function normalizeIncomingSchedulesForCompare(
     return {
       ...buildLearningSpaceScheduleHashBundleFromCanonical(canonical),
       index,
+      id: schedule.id ?? null,
       startAt: canonical.startAt,
       endAt: canonical.endAt,
       timezone: canonical.timezone,
@@ -330,6 +334,20 @@ function pairSchedulesForCompare(
       return candidate.index < currentBest.index ? candidate : currentBest;
     });
   };
+
+  // The form says which schedule each entry edits. The guesses below are for entries
+  // without a saved id, such as one removed and added again.
+  for (let nextIndex = 0; nextIndex < remainingNext.length; ) {
+    const nextItem = remainingNext[nextIndex]!;
+    const index = remainingPrevious.findIndex((item) => item.id === nextItem.id);
+    if (index === -1) {
+      nextIndex += 1;
+      continue;
+    }
+    const matched = remainingPrevious.splice(index, 1)[0]!;
+    pairs.push({ previous: matched, next: nextItem, reason: 'same_id' });
+    remainingNext.splice(nextIndex, 1);
+  }
 
   // Pass 1: exact structural signature match.
   for (let nextIndex = 0; nextIndex < remainingNext.length; ) {

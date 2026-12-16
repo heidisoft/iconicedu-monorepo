@@ -290,6 +290,8 @@ export const LESSON_CHANGE_COPY = {
     'This is a booked lesson, so cancelling it affects the family’s billing. Ask someone who can manage billing to cancel it.',
   staffBookedSeries:
     'This is a booked class, so only single lessons change here. To change its weekly time, pause it or end it, go to Billing → Classroom tools, which also moves the family’s lesson credit.',
+  editorBookedClass:
+    'This is a booked class, so its schedule can’t change here. Nothing was saved. To move or cancel one lesson, use the calendar. To change the weekly time, pause it or end it, go to Billing → Classroom tools, which also moves the family’s lesson credit.',
   noTimes:
     'There are no free times to move this lesson to. You can keep it or cancel it.',
   movedOnce: 'This lesson has already been moved once.',

@@ -171,6 +171,20 @@ export class LearningSpaceWriteService {
     const actor = await this.actorProfileId(supabase, orgId, access.accountId);
     const channelId = await this.primaryChannelId(supabase, orgId, learningSpaceId);
     await this.assertParticipantsInOrg(supabase, input);
+    const schedules = input.schedules && {
+      orgId,
+      learningSpaceId,
+      channelId,
+      createdBy: actor,
+      title: input.basics.title,
+      description: input.basics.description,
+      themeKey: input.channel.themeKey,
+      participants: input.scheduleParticipants,
+      schedules: input.schedules.rows,
+      removedScheduleIds: input.schedules.removedScheduleIds,
+    };
+    // Schedules are saved last, so a refusal must come before anything is.
+    if (schedules) await this.schedules.assertSchedulesCanChange(schedules);
     const now = new Date().toISOString();
     const audit = {
       created_at: now,
@@ -240,24 +254,9 @@ export class LearningSpaceWriteService {
     );
     await this.insertMembers(supabase, input, { learningSpaceId, channelId, audit, now });
 
-    let scheduleIds: string[] = [];
-    if (input.schedules) {
-      ({ scheduleIds } = await this.schedules.replaceSchedulesForLearningSpaceAs(
-        {
-          orgId,
-          learningSpaceId,
-          channelId,
-          createdBy: actor,
-          title: input.basics.title,
-          description: input.basics.description,
-          themeKey: input.channel.themeKey,
-          participants: input.scheduleParticipants,
-          schedules: input.schedules.rows,
-          removedScheduleIds: input.schedules.removedScheduleIds,
-        },
-        actor,
-      ));
-    }
+    const { scheduleIds } = schedules
+      ? await this.schedules.replaceSchedulesForLearningSpaceAs(schedules, actor)
+      : { scheduleIds: [] };
     return { learningSpaceId, channelId, scheduleIds };
   }
 
