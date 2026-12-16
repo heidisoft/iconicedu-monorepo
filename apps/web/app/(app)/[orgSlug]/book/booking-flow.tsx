@@ -57,7 +57,7 @@ import {
   addWeeks,
   bookingApi,
   lessonDateLabel,
-  weekStartOf,
+  searchStartOf,
   weeklyLabel,
 } from '@iconicedu/web/lib/booking/booking.api';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
@@ -128,7 +128,10 @@ export function BookingFlow({
   const [optionsRetry, setOptionsRetry] = React.useState(0);
   const [learnerId, setLearnerId] = React.useState('');
   const [subjectId, setSubjectId] = React.useState('');
-  const [weekStart, setWeekStart] = React.useState(() => weekStartOf(new Date()));
+  // The first day of the 7 days searched: today, then a week later for each step on.
+  const [weekStart, setWeekStart] = React.useState(() =>
+    searchStartOf(new Date(), timezone),
+  );
   const [codeOpen, setCodeOpen] = React.useState(false);
   const [code, setCode] = React.useState('');
   const [tutor, setTutor] = React.useState<TutorCodeLookupVM | null>(null);
@@ -346,7 +349,7 @@ export function BookingFlow({
       week?: string;
       after?: string;
       tutorCode?: string;
-      /** When this week is empty, open the first later week that has times. */
+      /** When these 7 days are empty, open the first later 7 days that have times. */
       skipEmptyWeek?: boolean;
     } = {},
   ) =>
@@ -1176,21 +1179,22 @@ function SlotResults({
     .reduce((count, group) => count + group.availableCellCount, 0);
   const lateNight = allGroups.find((group) => group.lateNight);
   // Late-night times are rarely wanted for a lesson; they stay one click away, and
-  // show straight away when they are the only times this week.
+  // show straight away when they are the only times in these 7 days.
   const timeGroups = allGroups.filter(
     (group) => !group.lateNight || showLateNight || daytimeCount === 0,
   );
-  const thisWeek = weekStartOf(new Date());
+  const today = searchStartOf(new Date(), timezone);
+  const days = daysFrom(search.weekStart);
   const weekRange = `${weekDateLabel(search.weekStart, 0)} – ${weekDateLabel(search.weekStart, 6)}`;
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1" role="group" aria-label="Week">
+        <div className="flex items-center gap-1" role="group" aria-label="Days shown">
           <Button
             size="icon"
             variant="outline"
-            aria-label="Previous week"
-            disabled={busy !== null || search.weekStart <= thisWeek}
+            aria-label="Previous 7 days"
+            disabled={busy !== null || search.weekStart <= today}
             onClick={() => onWeek(-1)}
           >
             <ChevronLeft className="size-4" />
@@ -1199,13 +1203,13 @@ function SlotResults({
             className="min-w-36 text-center text-sm font-semibold tabular-nums"
             aria-live="polite"
           >
-            {search.weekStart === thisWeek ? 'This week · ' : ''}
+            {search.weekStart === today ? 'Next 7 days · ' : ''}
             {weekRange}
           </p>
           <Button
             size="icon"
             variant="outline"
-            aria-label="Next week"
+            aria-label="Next 7 days"
             disabled={busy !== null}
             onClick={() => onWeek(1)}
           >
@@ -1238,16 +1242,16 @@ function SlotResults({
       </p>
       {skippedWeek && slots.length ? (
         <p role="status" className="rounded-lg bg-muted px-3 py-2 text-sm">
-          Nothing was open the week of {weekDateLabel(skippedWeek, 0)}, so here is the
-          first week with times.
+          Nothing was open {weekDateLabel(skippedWeek, 0)} –{' '}
+          {weekDateLabel(skippedWeek, 6)}, so here are the first 7 days with times.
         </p>
       ) : null}
       {!slots.length ? (
         <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
           <p>
             {tutorCodeUsed
-              ? 'This tutor has no open times this week.'
-              : 'No open times this week.'}
+              ? 'This tutor has no open times in these 7 days.'
+              : 'No open times in these 7 days.'}
           </p>
           {nextAvailabilityLoading ? (
             <p role="status" className="flex items-center gap-2 text-xs">
@@ -1287,7 +1291,7 @@ function SlotResults({
           aria-label={`Available weekly times in ${search.displayTimezone}`}
           className="flex flex-col divide-y rounded-lg border"
         >
-          {BOOKING_WEEKDAYS.map((day, index) => {
+          {days.map((day, index) => {
             const dayTimes = timeGroups
               .flatMap((group) => group.times)
               .filter((time) => slotsByDayAndTime.has(`${day.key}:${time}`));
@@ -1334,9 +1338,9 @@ function SlotResults({
             className="min-w-[52.5rem]"
           >
             <div role="row" className="grid grid-cols-7 border-b bg-muted/40">
-              {BOOKING_WEEKDAYS.map((day, index) => {
+              {days.map((day, index) => {
                 const dayDate = addDays(search.weekStart, index);
-                const isPast = dayDate < isoToday();
+                const isPast = dayDate < today;
                 return (
                   <div
                     key={day.key}
@@ -1380,7 +1384,7 @@ function SlotResults({
                     role="row"
                     className="grid grid-cols-7 border-b last:border-b-0"
                   >
-                    {BOOKING_WEEKDAYS.map((day, index) => {
+                    {days.map((day, index) => {
                       const cellSlots = slotsByDayAndTime.get(`${day.key}:${time}`) ?? [];
                       return (
                         <div
@@ -1650,11 +1654,10 @@ function addDays(isoDate: string, days: number) {
   return date.toISOString().slice(0, 10);
 }
 
-function isoToday() {
-  const now = new Date();
-  return new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()))
-    .toISOString()
-    .slice(0, 10);
+/** The 7 weekdays from `start` (YYYY-MM-DD) in date order, so today comes first. */
+function daysFrom(start: string) {
+  const first = (new Date(`${start}T00:00:00Z`).getUTCDay() + 6) % 7;
+  return BOOKING_WEEKDAYS.map((_, index) => BOOKING_WEEKDAYS[(first + index) % 7]!);
 }
 
 const BOOKING_WEEKDAYS = [

@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import BillingScreen from './index';
 import BookScreen from './book';
-import { addWeeks, weekStartOf } from '@/lib/billing/billing-format';
+import { addWeeks, searchStartOf, sevenDaysLabel } from '@/lib/billing/billing-format';
 
 const mockOpenBrowser = jest.fn(async (_url: string) => ({ type: 'dismiss' }));
 jest.mock('expo-web-browser', () => ({
@@ -1001,7 +1001,7 @@ it('asks which subject before requesting "Something else"', async () => {
   );
 });
 
-describe('when this week has no free times', () => {
+describe('when the next 7 days have no free times', () => {
   const times = {
     tutor: { profileId: 'tutor-1', displayName: 'Sam' },
     weekday: 'MO',
@@ -1049,8 +1049,8 @@ describe('when this week has no free times', () => {
     });
   });
 
-  it('opens the first week with times and says which week it skipped', async () => {
-    const thisWeek = weekStartOf(new Date());
+  it('opens the first 7 days with times and says which days it skipped', async () => {
+    const thisWeek = searchStartOf(new Date());
     mockApi.searchBookingSlots.mockImplementation(
       async (_org: string, query: { weekStart: string; afterTutorProfileId?: string }) =>
         // Two weeks out, only tutors on the second page have times.
@@ -1065,9 +1065,9 @@ describe('when this week has no free times', () => {
     fireEvent.press(screen.getByText('Find times'));
 
     expect(await screen.findByText('Mondays at 5:00 PM')).toBeTruthy();
-    expect(screen.getByText(`Week of ${addWeeks(thisWeek, 2)}`)).toBeTruthy();
+    expect(screen.getByText(sevenDaysLabel(addWeeks(thisWeek, 2)))).toBeTruthy();
     expect(
-      screen.getByText(new RegExp(`Nothing was open the week of ${thisWeek}`)),
+      screen.getByText(new RegExp(`Nothing was open ${sevenDaysLabel(thisWeek)}`)),
     ).toBeTruthy();
 
     // Another subject starts from this week again, not from the week it skipped to.
@@ -1080,7 +1080,9 @@ describe('when this week has no free times', () => {
     // Moving to an empty week by hand stays there.
     mockApi.searchBookingSlots.mockClear();
     fireEvent.press(screen.getByText('Later'));
-    expect(await screen.findByText(/No times are free this week\. Try/)).toBeTruthy();
+    expect(
+      await screen.findByText(/No times are free in these 7 days\. Try/),
+    ).toBeTruthy();
     expect(weeksSearched()).toEqual([addWeeks(thisWeek, 3)]);
     expect(screen.queryByText(/Nothing was open/)).toBeNull();
   });
@@ -1096,21 +1098,24 @@ describe('when this week has no free times', () => {
       await screen.findByText(/No times are free in the next few months/),
     ).toBeTruthy();
     expect(screen.getByText('Request this class')).toBeTruthy();
-    expect(screen.getByText(`Week of ${weekStartOf(new Date())}`)).toBeTruthy();
+    // The search starts today, so it covers the next 7 days whatever the weekday.
+    expect(
+      screen.getByText(`Next 7 days · ${sevenDaysLabel(searchStartOf(new Date()))}`),
+    ).toBeTruthy();
     expect(mockApi.searchBookingSlots).toHaveBeenCalledTimes(17);
   });
 
   it('drops the search when the family chooses another subject', async () => {
     let finish: (value: unknown) => void = () => undefined;
     mockApi.searchBookingSlots
-      .mockResolvedValueOnce(week(weekStartOf(new Date())))
+      .mockResolvedValueOnce(week(searchStartOf(new Date())))
       .mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
     renderWithQuery(<BookScreen />);
     fireEvent.press(await screen.findByText('Math'));
     fireEvent.press(screen.getByText('Find times'));
-    expect(await screen.findByText(/Looking for the first week with times/)).toBeTruthy();
+    expect(await screen.findByText(/Looking for the first days with times/)).toBeTruthy();
     fireEvent.press(screen.getByText('Science'));
-    await act(async () => finish(week(addWeeks(weekStartOf(new Date()), 1), [times])));
+    await act(async () => finish(week(addWeeks(searchStartOf(new Date()), 1), [times])));
     expect(screen.queryByText('Mondays at 5:00 PM')).toBeNull();
     expect(mockApi.searchBookingSlots).toHaveBeenCalledTimes(2);
   });
