@@ -199,6 +199,23 @@ export class BookingConflictGuard {
       });
   }
 
+  /** As above, for the classroom editor, which saves all of a classroom's schedules. */
+  async refuseBookedClassroom(orgId: string, learningSpaceId: string) {
+    const booked = await this.prisma.tutoringEnrollment.findFirst({
+      where: {
+        orgId,
+        classroomId: learningSpaceId,
+        status: { in: ['active', 'paused'] },
+      },
+      select: { id: true },
+    });
+    if (booked)
+      throw new ConflictException({
+        code: 'booked_series',
+        message: LESSON_CHANGE_COPY.editorBookedClass,
+      });
+  }
+
   async runScheduleWrite<T>(input: GuardedScheduleWrite<T>): Promise<T> {
     const profileIds = [...new Set(input.profileIds.filter(Boolean))];
     return this.prisma.$transaction(

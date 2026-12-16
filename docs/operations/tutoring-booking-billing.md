@@ -355,6 +355,15 @@ When only the time changes, later cancelled and moved sessions stay as they are 
 
 On a booked class, staff change one lesson at a time on the calendar. `POST /schedules/session/split`, and `POST /schedules/session/reschedule` with `scope: 'all'`, return `409 booked_series`: credit is set aside for each lesson by its original start, so the weekly time, a pause or an end goes through **Classroom tools** below, which moves the credit too.
 
+**What saving the classroom editor covers.** The editor shows a schedule from its first session, but saving it never changes sessions already held, for the same reason:
+
+- **The past stays the same** (an end date, a cancelled or restored session, a new title or member, a class that hasn't started): the schedule is updated in place.
+- **The past would change** (a new time, day, length, timezone or repeat): the saved schedule ends before its next session, and the edited one starts from its first coming session under a new id. Both show in the editor afterwards. A total number of sessions includes those already held.
+- **A schedule is taken off:** it ends before its next session if it has started. One that hasn't started, or has finished, is removed.
+- **A single session** with attendance stays, and the edited one is added. Without attendance it simply moves. Making it repeat keeps it as the first session.
+
+Cancelled and moved sessions that still have a session on their date are kept and aren't announced again. Later ones that don't are dropped. Two edits are refused with `400`: one that only affects past sessions, and a new time for a class on several days every few weeks, which can't change partway through a cycle (end it and add a new schedule). On a booked class, any change to its lessons is refused with `409 booked_series` before anything in the form is saved; other details can still be edited. The planning is in `apps/api/src/modules/schedules/schedule-editor-plan.ts`, tested by `schedules.editor.db.spec.ts`.
+
 **Tutor changes.** The classroom's tutor can cancel or move one of its lessons from **Home**, the **Calendar** and the classroom's **Sessions**, giving a reason the family sees (3–500 characters). The routes resolve the caller as the enrollment's tutor (active account, educator profile) before reading the booking, so anyone else gets `403`:
 
 | Action          | Route                                                                                           | Behaviour                                                                                                                                                                                                                                         |

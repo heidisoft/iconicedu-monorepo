@@ -48,6 +48,7 @@ export function mapSchedulesToPayload(
 
     return [
       {
+        id: schedule.id,
         startDate,
         startTime: schedule.startTime,
         endTime: schedule.endTime,

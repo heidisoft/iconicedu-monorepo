@@ -46,6 +46,8 @@ export type LearningSpaceScheduleOverridePayload = {
 };
 
 export type LearningSpaceSchedulePayload = {
+  /** The saved schedule this edits; left out for a new one. */
+  id?: string | null;
   startDate: ISODateTime;
   startTime: string;
   endTime: string;
