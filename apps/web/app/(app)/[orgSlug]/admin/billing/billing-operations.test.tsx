@@ -303,7 +303,7 @@ it('holds a time for a family and sends them the payment link', async () => {
   });
   const user = userEvent.setup();
   render(<StaffBookingPanel ops={ops} />);
-  await user.type(screen.getByLabelText('Family'), 'family-a');
+  await user.type(await screen.findByRole('textbox', { name: 'Family' }), 'family-a');
   await user.type(screen.getByLabelText('Learner'), 'learner-a');
   await user.type(screen.getByLabelText('Subject'), 'subject-a');
   await user.click(screen.getByRole('button', { name: 'Find times' }));
@@ -381,7 +381,7 @@ it('lists free times in a table and reopens the hold from its row', async () => 
   const user = userEvent.setup();
   render(<StaffBookingPanel ops={ops} />);
   expect(screen.getByText('Find a time')).toBeTruthy();
-  await user.type(screen.getByLabelText('Family'), 'family-a');
+  await user.type(await screen.findByRole('textbox', { name: 'Family' }), 'family-a');
   await user.type(screen.getByLabelText('Learner'), 'learner-a');
   await user.type(screen.getByLabelText('Subject'), 'subject-a');
   await user.click(screen.getByRole('button', { name: 'Find times' }));
@@ -467,7 +467,7 @@ it("books a family from their credit when it covers today's lessons", async () =
   });
   const user = userEvent.setup();
   render(<StaffBookingPanel ops={ops} />);
-  await user.type(screen.getByLabelText('Family'), 'family-a');
+  await user.type(await screen.findByRole('textbox', { name: 'Family' }), 'family-a');
   await user.type(screen.getByLabelText('Learner'), 'learner-a');
   await user.type(screen.getByLabelText('Subject'), 'subject-a');
   await user.click(screen.getByRole('button', { name: 'Find times' }));

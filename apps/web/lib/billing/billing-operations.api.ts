@@ -236,6 +236,8 @@ export function billingOperationsApi(api: ApiClient, orgId: string) {
       weekStart: string;
       displayTimezone: string;
       tutorProfileId?: string;
+      /** `nextTutorCursor` of the search this one continues. */
+      afterTutorProfileId?: string;
     }) => api.get<WeeklySlotSearchVM>(`${admin}/slots`, input, NO_STORE),
     holdForFamily: (input: StaffHoldInput) =>
       api.post<BookingHoldVM>(`${admin}/holds`, input),
