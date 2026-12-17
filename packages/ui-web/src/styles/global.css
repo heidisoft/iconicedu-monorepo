@@ -61,6 +61,9 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
+  --color-data-1: var(--data-1);
+  --color-data-2: var(--data-2);
+  --color-data-3: var(--data-3);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -144,6 +147,10 @@
   --chart-3: #8fc9a6;
   --chart-4: #dcea7e;
   --chart-5: #f0774d;
+  /* Report series, in this order: checked to stay apart for colour-blind readers. */
+  --data-1: #2f7d4a;
+  --data-2: #3f6cc4;
+  --data-3: #f0774d;
   --radius: 0.625rem;
   --sidebar: #ffffff;
   --sidebar-foreground: #1f2a26;
@@ -209,6 +216,9 @@
   --chart-3: #8fc9a6;
   --chart-4: #dcea7e;
   --chart-5: #f0774d;
+  --data-1: #4fa36f;
+  --data-2: #6f8fd8;
+  --data-3: #e0683f;
   --sidebar: #1d221b;
   --sidebar-foreground: #f3f5f0;
   --sidebar-primary: #6fae8a;

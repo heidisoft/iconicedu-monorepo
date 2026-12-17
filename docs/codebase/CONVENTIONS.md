@@ -278,6 +278,29 @@ Every page under `apps/web/app/(app)/[orgSlug]/admin` uses the components in
   only hide things; the API decides. Role changes go through
   `/org-roles/:orgId`; never write `user_roles` from the web.
 
+### Admin reports
+
+Reports live at `/<org>/admin/reports/<report>` (ADR-022). The API decides what a report
+contains and returns one `ReportVM` (metrics, charts, tables); the web has one generic view
+for all of them. To add a report:
+
+1. Add its id to `REPORT_IDS` and its permission to `REPORT_PERMISSIONS`
+   (`packages/shared-types/src/vm/reports.ts`), and the `reports.*` key with its label to
+   `payloads/org-access.ts`. If it shows money, also add the key to
+   `OWNER_GRANTED_PERMISSION_KEYS`.
+2. Load rows in `apps/api/src/modules/reports/report-data.ts`, always filtered by
+   organization, and build the report in a pure function so it can be tested without a
+   database. Wire it into `reports.service.ts`.
+3. List it in `admin/reports/report-sections.ts` and describe its shape in
+   `report-skeleton.tsx`.
+
+Charts use `stacked` for parts of a total over time, `columns` to compare two amounts,
+`line` for a count of distinct people, `bars` for categories, and `heatmap` for weekday by
+hour. Use at most three series: they take `--data-1` to `--data-3` in that order, which were
+checked for color blindness together. Every chart over time has a table view. Amounts are
+always in one currency; never add currencies together. Days follow the organization's
+billing timezone.
+
 ### Native popup spacing
 
 Keep existing section layouts when adding mobile editing. Standalone page-sheet

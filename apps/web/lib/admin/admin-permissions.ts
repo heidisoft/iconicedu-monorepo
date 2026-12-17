@@ -1,4 +1,8 @@
-import type { OrgPermissionKey } from '@iconicedu/shared-types';
+import {
+  REPORT_IDS,
+  REPORT_PERMISSIONS,
+  type OrgPermissionKey,
+} from '@iconicedu/shared-types';
 
 /**
  * Which permission each admin page needs (see packages/shared-types org-access.ts).
@@ -16,6 +20,11 @@ export const ADMIN_PATH_PERMISSIONS: ReadonlyArray<{
   { path: 'assessments', permission: 'assessments.view' },
   { path: 'activity', permission: 'activity.view' },
   { path: 'billing', permission: 'billing.view' },
+  { path: 'reports', permission: 'reports.view' },
+  ...REPORT_IDS.filter((id) => id !== 'overview').map((id) => ({
+    path: `reports/${id}`,
+    permission: REPORT_PERMISSIONS[id],
+  })),
   { path: 'tools', permission: 'settings.tools' },
   { path: 'settings/general', permission: 'settings.general' },
   { path: 'settings/subjects', permission: 'settings.subjects' },
@@ -43,6 +52,7 @@ const LANDING_ORDER = [
   'activity',
   'tools',
   'settings/activity',
+  'reports',
 ] as const;
 
 /** Pages for member policies. */

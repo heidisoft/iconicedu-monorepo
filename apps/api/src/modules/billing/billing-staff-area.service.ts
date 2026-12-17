@@ -1061,8 +1061,11 @@ export class BillingStaffAreaService {
     return queue.sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
   }
 
-  /** Issued documents and owed lessons with money outstanding, with their due dates. */
-  private async outstandingRows(db: Db, orgId: string) {
+  /**
+   * Issued documents and owed lessons with money outstanding, with their due dates.
+   * Checks no permission: the caller must.
+   */
+  async outstandingRows(db: Db, orgId: string) {
     return db.$queryRaw<
       Array<{
         kind: string;

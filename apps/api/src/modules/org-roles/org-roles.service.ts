@@ -10,7 +10,7 @@ import {
   BUILTIN_ROLE_PERMISSIONS,
   EDITABLE_BUILTIN_ROLE_KEYS,
   builtinRolePermissions,
-  isBillingPermissionKey,
+  isOwnerGrantedPermissionKey,
   normalizeCustomRolePermissions,
   resolveOrgPermissions,
   type BuiltinRoleOverrides,
@@ -90,17 +90,18 @@ function canManageAdmins(actor: OrgAccessVM) {
   return actor.roles.includes('owner');
 }
 
-/** Billing permissions are an owner's to give or take away, in any role. */
+/** Billing and finance report permissions are an owner's to give or take away, in any role. */
 function canChangeBilling(actor: OrgAccessVM) {
   return actor.roles.includes('owner');
 }
 
-/** The billing permissions in a permission list, in catalogue order. */
-function billingKeys(permissions: unknown): string[] {
-  return normalizeCustomRolePermissions(permissions).filter(isBillingPermissionKey);
+/** The permissions only owners may change in a permission list, in catalogue order. */
+function ownerGrantedKeys(permissions: unknown): string[] {
+  return normalizeCustomRolePermissions(permissions).filter(isOwnerGrantedPermissionKey);
 }
 
-const BILLING_OWNER_ONLY = 'Only owners can give or take away billing permissions.';
+const BILLING_OWNER_ONLY =
+  'Only owners can give or take away billing and finance report permissions.';
 
 /** Changing what every admin or staff member may do is an owner's decision. */
 function canEditBuiltinRoles(actor: OrgAccessVM) {
@@ -408,8 +409,8 @@ export class OrgRolesService {
       ]);
       const staffDefault = await this.staffDefaultPermissions(supabase, orgId);
       if (
-        billingKeys(current ?? staffDefault).join() !==
-        billingKeys(next ?? staffDefault).join()
+        ownerGrantedKeys(current ?? staffDefault).join() !==
+        ownerGrantedKeys(next ?? staffDefault).join()
       ) {
         throw new ForbiddenException(BILLING_OWNER_ONLY);
       }
@@ -470,7 +471,7 @@ export class OrgRolesService {
     input: OrgCustomRoleInput,
   ): Promise<OrgCustomRoleVM> {
     const actor = await this.requireCustomRoles(authUserId, orgId);
-    if (!canChangeBilling(actor) && billingKeys(input.permissions).length) {
+    if (!canChangeBilling(actor) && ownerGrantedKeys(input.permissions).length) {
       throw new ForbiddenException(BILLING_OWNER_ONLY);
     }
     const supabase = createSupabaseServiceClient();
@@ -510,7 +511,9 @@ export class OrgRolesService {
     if (!canChangeBilling(actor)) {
       const before = await this.customRolePermissions(supabase, orgId, roleId);
       if (before === null) throw new NotFoundException('Role not found');
-      if (billingKeys(before).join() !== billingKeys(input.permissions).join()) {
+      if (
+        ownerGrantedKeys(before).join() !== ownerGrantedKeys(input.permissions).join()
+      ) {
         throw new ForbiddenException(BILLING_OWNER_ONLY);
       }
     }
@@ -555,7 +558,7 @@ export class OrgRolesService {
     const supabase = createSupabaseServiceClient();
     if (!canChangeBilling(actor)) {
       const before = await this.customRolePermissions(supabase, orgId, roleId);
-      if (before && billingKeys(before).length) {
+      if (before && ownerGrantedKeys(before).length) {
         throw new ForbiddenException(BILLING_OWNER_ONLY);
       }
     }
@@ -760,7 +763,7 @@ export class OrgRolesService {
     const staff =
       (await this.memberCustomRolePermissions(supabase, orgId, accountId)) ??
       (await this.staffDefaultPermissions(supabase, orgId));
-    if (billingKeys(staff).length) throw new ForbiddenException(BILLING_OWNER_ONLY);
+    if (ownerGrantedKeys(staff).length) throw new ForbiddenException(BILLING_OWNER_ONLY);
   }
 
   private requireCustomRoles(authUserId: string, orgId: string) {

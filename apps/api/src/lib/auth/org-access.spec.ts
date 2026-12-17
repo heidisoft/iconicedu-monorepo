@@ -1,4 +1,7 @@
-import { BILLING_PERMISSION_KEYS, isBillingPermissionKey } from '@iconicedu/shared-types';
+import {
+  BILLING_PERMISSION_KEYS,
+  isOwnerGrantedPermissionKey,
+} from '@iconicedu/shared-types';
 import { ForbiddenException } from '@nestjs/common';
 import { loadOrgAccess, requireOrgPermission } from './org-access';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
@@ -68,20 +71,25 @@ describe('loadOrgAccess', () => {
       'messages.review',
       'support.answer',
       'sessions.host',
+      'reports.view',
+      'reports.sessions',
+      'reports.people',
     ]);
     expect((await loadOrgAccess('auth-owner', ORG)).permissions).toEqual(
       expect.arrayContaining([...BILLING_PERMISSION_KEYS]),
     );
     const admin = await loadOrgAccess('auth-admin', ORG);
     expect(admin.permissions).toContain('roles.manage');
-    expect(admin.permissions.filter(isBillingPermissionKey)).toEqual([]);
+    expect(admin.permissions.filter(isOwnerGrantedPermissionKey)).toEqual([]);
   });
 
   it('grants billing only through roles, never from the retired billing grant', async () => {
     tables.org_billing_staff!.push({ org_id: ORG, account_id: 'admin' });
     tables.org_billing_staff!.push({ org_id: ORG, account_id: 'tutor' });
     expect(
-      (await loadOrgAccess('auth-admin', ORG)).permissions.filter(isBillingPermissionKey),
+      (await loadOrgAccess('auth-admin', ORG)).permissions.filter(
+        isOwnerGrantedPermissionKey,
+      ),
     ).toEqual([]);
     expect((await loadOrgAccess('auth-tutor', ORG)).permissions).toEqual([]);
   });

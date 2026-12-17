@@ -87,6 +87,22 @@ it('lists only the billing sections the person may use', () => {
   expect(resolveBillingSection('reports', can)).toBe('reports');
 });
 
+it('lists only the reports the person may open, and learning only with assessments', () => {
+  const ids = (
+    permissions: AdminMenuOptions['permissions'],
+    extra: Partial<AdminMenuOptions> = {},
+  ) =>
+    buildAdminAreaGroups('reports', { ...OPTIONS, ...extra, permissions }).flatMap(
+      ({ items }) => items.map(({ id }) => id),
+    );
+  expect(ids(['reports.view', 'reports.sessions'])).toEqual(['overview', 'sessions']);
+  expect(ids(['reports.view', 'reports.learning'])).toEqual(['overview']);
+  expect(ids(['reports.view', 'reports.learning'], { assessments: true })).toEqual([
+    'overview',
+    'learning',
+  ]);
+});
+
 it('marks the link for the current page, preferring the longest matching path', () => {
   pathname.mockReturnValue('/i/admin/users/families');
   renderMenu('users');

@@ -3,6 +3,9 @@
 **Date:** 2026-12-12
 **Status:** Proposed
 
+Extended by [ADR-022](022-reports-have-their-own-permissions.md): the owner-only rule also
+covers the finance report.
+
 Partly supersedes [ADR-010](010-org-roles-and-permissions.md): billing may now be part of
 a role.
 

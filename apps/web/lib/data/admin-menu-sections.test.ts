@@ -10,6 +10,7 @@ describe('buildAdminMenuSections', () => {
       ['Users', '/iconic-academy/admin/users'],
       ['Classrooms', '/iconic-academy/admin/classrooms'],
       ['Channels', '/iconic-academy/admin/channels'],
+      ['Reports', '/iconic-academy/admin/reports'],
       ['Settings', '/iconic-academy/admin/settings/general'],
       ['System', '/iconic-academy/admin/activity'],
     ]);
@@ -49,6 +50,18 @@ describe('buildAdminMenuSections', () => {
     expect(sections.find(({ title }) => title === 'Billing')?.url).toBe(
       '/iconic-academy/admin/billing',
     );
+  });
+
+  it('lists reports for people whose role opens them', () => {
+    const titles = (permissions: string[]) =>
+      buildAdminMenuSections('/i', {
+        can: adminPermissionCheck(permissions as never),
+      }).map(({ title, url }) => [title, url]);
+    // A role can be for reports and nothing else.
+    expect(titles(['reports.view', 'reports.people'])).toEqual([
+      ['Reports', '/i/admin/reports'],
+    ]);
+    expect(titles(['billing.view'])).toEqual([]);
   });
 
   it('shows only the areas the person may use', () => {
@@ -96,6 +109,6 @@ describe('buildAdminMenuSections', () => {
     ]);
     expect(titles([])).toEqual([]);
     // Unknown access (the API could not answer) shows every area.
-    expect(titles(null)).toHaveLength(7);
+    expect(titles(null)).toHaveLength(8);
   });
 });

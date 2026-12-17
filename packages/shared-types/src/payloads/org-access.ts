@@ -47,6 +47,14 @@ export const ORG_PERMISSION_KEYS = [
   'sessions.host',
   'audit.view',
   'roles.manage',
+  'reports.view',
+  'reports.sessions',
+  'reports.people',
+  'reports.enrollments',
+  'reports.tutors',
+  'reports.learning',
+  'reports.finance',
+  'reports.export',
   'billing.view',
   'billing.operate',
   'billing.refund',
@@ -197,6 +205,42 @@ export const ORG_PERMISSION_DETAILS: Record<
     label: 'Roles & permissions',
     description: 'Assign roles and manage custom roles.',
   },
+  'reports.view': {
+    label: 'View reports',
+    description:
+      'Open Reports and its overview: totals for sessions, students and tutors, without names or money.',
+  },
+  'reports.sessions': {
+    label: 'Sessions & attendance report',
+    description:
+      'Completed, unconfirmed and disputed sessions, teaching hours, attendance and busy times, by classroom.',
+  },
+  'reports.people': {
+    label: 'Students & families report',
+    description:
+      'Sign-ups, active and returning students, and each student’s recent activity.',
+  },
+  'reports.enrollments': {
+    label: 'Bookings & enrollments report',
+    description: 'New and ended enrollments, booking outcomes, and cancelled lessons.',
+  },
+  'reports.tutors': {
+    label: 'Tutors report',
+    description: 'Each tutor’s sessions, hours, students and ratings. Shows no pay.',
+  },
+  'reports.learning': {
+    label: 'Learning report',
+    description: 'Assessment completion, scores, and the skills students find hardest.',
+  },
+  'reports.finance': {
+    label: 'Finance report',
+    description:
+      'Money collected, lesson revenue, tutor cost, margin, refunds and unpaid balances. Only owners can give this.',
+  },
+  'reports.export': {
+    label: 'Export reports',
+    description: 'Download the tables of any report they can open as CSV files.',
+  },
   'billing.view': {
     label: 'View billing',
     description:
@@ -298,6 +342,21 @@ export const ORG_PERMISSION_AREAS = [
   { id: 'audit', label: 'Audit log', permissions: ['audit.view'] },
   { id: 'roles', label: 'Roles & permissions', permissions: ['roles.manage'] },
   {
+    id: 'reports',
+    label: 'Reports',
+    view: 'reports.view',
+    permissions: [
+      'reports.view',
+      'reports.sessions',
+      'reports.people',
+      'reports.enrollments',
+      'reports.tutors',
+      'reports.learning',
+      'reports.finance',
+      'reports.export',
+    ],
+  },
+  {
     id: 'billing',
     label: 'Billing',
     view: 'billing.view',
@@ -355,6 +414,7 @@ export const ORG_PERMISSION_SECTIONS: ReadonlyArray<{
     label: 'Activity & audit',
     permissions: ['activity.view', 'audit.view'],
   },
+  { id: 'reports', label: 'Reports', permissions: areaPermissions('reports') },
   { id: 'billing', label: 'Billing', permissions: areaPermissions('billing') },
 ];
 
@@ -406,17 +466,25 @@ export const DATABASE_CHECKED_PERMISSION_KEYS = [
   'sessions.host',
 ] as const satisfies readonly OrgPermissionKey[];
 
-/** Billing permissions: only owners may add them to a role or take them away. */
 export const BILLING_PERMISSION_KEYS = areaPermissions('billing');
 
-export function isBillingPermissionKey(value: unknown): boolean {
-  return (BILLING_PERMISSION_KEYS as readonly unknown[]).includes(value);
+/**
+ * Permissions that show or move money: only owners may add them to a role or take
+ * them away. The finance report is one, so it can't be used to see around billing.
+ */
+export const OWNER_GRANTED_PERMISSION_KEYS: readonly OrgPermissionKey[] = [
+  'reports.finance',
+  ...BILLING_PERMISSION_KEYS,
+];
+
+export function isOwnerGrantedPermissionKey(value: unknown): boolean {
+  return (OWNER_GRANTED_PERMISSION_KEYS as readonly unknown[]).includes(value);
 }
 
 /**
  * What a custom role, or an organization's Admin or Staff role, may switch on.
- * Roles & permissions stays fixed so owners keep control; billing keys are
- * switchable, but only by owners (`isBillingPermissionKey`).
+ * Roles & permissions stays fixed so owners keep control; billing keys and
+ * the finance report are switchable, but only by owners (`isOwnerGrantedPermissionKey`).
  */
 export const CUSTOM_ROLE_PERMISSION_KEYS = ORG_PERMISSION_KEYS.filter(
   (key): key is Exclude<OrgPermissionKey, 'roles.manage'> => key !== 'roles.manage',
@@ -467,7 +535,9 @@ export const ORG_ROLE_DETAILS: Record<RoleKey, { label: string; description: str
   },
 };
 
-const NON_BILLING = ORG_PERMISSION_KEYS.filter((key) => !isBillingPermissionKey(key));
+const NON_FINANCIAL = ORG_PERMISSION_KEYS.filter(
+  (key) => !isOwnerGrantedPermissionKey(key),
+);
 
 /** Built-in permission sets. */
 export const BUILTIN_ROLE_PERMISSIONS: Record<RoleKey, readonly OrgPermissionKey[]> = {
@@ -475,7 +545,9 @@ export const BUILTIN_ROLE_PERMISSIONS: Record<RoleKey, readonly OrgPermissionKey
   // Admins never read conversations they weren't in, or answered support questions,
   // before these were permissions, so the defaults keep it that way; an organization
   // can tick them for its Admin role.
-  admin: NON_BILLING.filter((key) => key !== 'messages.view' && key !== 'support.answer'),
+  admin: NON_FINANCIAL.filter(
+    (key) => key !== 'messages.view' && key !== 'support.answer',
+  ),
   staff: [
     ...areaPermissions('users'),
     ...areaPermissions('classrooms'),
@@ -490,6 +562,10 @@ export const BUILTIN_ROLE_PERMISSIONS: Record<RoleKey, readonly OrgPermissionKey
     'messages.review',
     'support.answer',
     'sessions.host',
+    // Reports over what Staff can already look up one by one.
+    'reports.view',
+    'reports.sessions',
+    'reports.people',
   ],
   educator: [],
   guardian: [],

@@ -5,7 +5,7 @@ import {
   BUILTIN_ROLE_PERMISSIONS,
   CUSTOM_ROLE_PERMISSION_KEYS,
   ORG_PERMISSION_SECTIONS,
-  isBillingPermissionKey,
+  isOwnerGrantedPermissionKey,
   ORG_PERMISSION_DETAILS,
   ORG_ROLE_DETAILS,
   normalizeCustomRolePermissions,
@@ -98,7 +98,7 @@ export function startingPermissions(
   const current = builtinRoles.find((role) => role.roleKey === start);
   return normalizeCustomRolePermissions(
     current?.permissions ?? BUILTIN_ROLE_PERMISSIONS[start],
-  ).filter((key) => withBilling || !isBillingPermissionKey(key));
+  ).filter((key) => withBilling || !isOwnerGrantedPermissionKey(key));
 }
 
 function isCustomKey(
@@ -165,7 +165,7 @@ const columnName = (column: Column) =>
  * One grid of permissions by role, grouped by admin area. Owner always holds
  * everything. Owners may change what Admin and Staff can do; each custom role is a
  * column of checkboxes. Ticks save straight away. Roles & permissions is never
- * switchable; billing permissions are, but only by owners (the API checks).
+ * switchable; billing and the finance report are, but only by owners (the API checks).
  */
 export function RolesMatrix({
   roles,
@@ -179,7 +179,7 @@ export function RolesMatrix({
   roles: OrgCustomRoleVM[];
   builtinRoles?: OrgBuiltinRoleVM[];
   canEditBuiltinRoles?: boolean;
-  /** Owners alone may tick or untick billing permissions. */
+  /** Owners alone may tick or untick billing and finance report permissions. */
   canChangeBilling?: boolean;
   onSave: SaveCustomRole;
   onDelete: (roleId: string) => Promise<boolean>;
@@ -254,7 +254,7 @@ export function RolesMatrix({
     const label = `${permissionLabel(permission)} for ${name}`;
     if (
       column.kind !== 'owner' &&
-      isBillingPermissionKey(permission) &&
+      isOwnerGrantedPermissionKey(permission) &&
       !canChangeBilling
     ) {
       return <FixedCell has={has} />;
@@ -612,13 +612,15 @@ function CustomRoleDialog({
           {ORG_PERMISSION_SECTIONS.map((section) => {
             const switchable = section.permissions.filter(isCustomKey);
             if (!switchable.length) return null;
-            const locked = section.id === 'billing' && !canChangeBilling;
+            const isLocked = (permission: OrgPermissionKey) =>
+              isOwnerGrantedPermissionKey(permission) && !canChangeBilling;
+            const allLocked = switchable.every(isLocked);
             return (
               <FieldSet key={section.id} className="gap-2">
                 <FieldLegend variant="label">{section.label}</FieldLegend>
-                {locked && (
+                {allLocked && (
                   <p className="-mt-1 text-xs text-muted-foreground">
-                    Only owners can change billing permissions.
+                    Only owners can change {section.label.toLowerCase()} permissions.
                   </p>
                 )}
                 {switchable.map((permission) => {
@@ -634,7 +636,7 @@ function CustomRoleDialog({
                       <Checkbox
                         id={id}
                         checked={permissions.includes(permission)}
-                        disabled={locked}
+                        disabled={isLocked(permission)}
                         onCheckedChange={(checked) =>
                           toggle(permission, checked === true)
                         }

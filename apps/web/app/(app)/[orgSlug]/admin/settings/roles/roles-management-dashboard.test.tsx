@@ -217,8 +217,10 @@ describe('RolesManagementDashboard', () => {
       at(row) > at(section) && at(row) < at(next);
     expect(between('Roles & permissions', 'Users & families', 'Classrooms')).toBe(true);
     expect(between('Host live sessions', 'Classrooms', 'Channels')).toBe(true);
-    expect(between('Audit log', 'Activity & audit', 'Billing')).toBe(true);
-    expect(between('Job activity', 'Activity & audit', 'Billing')).toBe(true);
+    expect(between('View reports', 'Reports', 'Billing')).toBe(true);
+    expect(between('Finance report', 'Reports', 'Billing')).toBe(true);
+    expect(between('Audit log', 'Activity & audit', 'Reports')).toBe(true);
+    expect(between('Job activity', 'Activity & audit', 'Reports')).toBe(true);
   });
 
   it('saves a custom role as you tick and keeps owner-only cells locked', async () => {
@@ -298,6 +300,37 @@ describe('RolesManagementDashboard', () => {
         name: 'Finance',
         description: null,
         permissions: ['billing.view', 'billing.refund'],
+      }),
+    );
+  });
+
+  it('lets a role manager tick reports, but leaves the finance report to owners', async () => {
+    const role = {
+      id: 'role-1',
+      name: 'Coordinator',
+      description: null,
+      permissions: ['classrooms.view'],
+      memberCount: 1,
+      updatedAt: '2026-12-01T00:00:00Z',
+    } satisfies OrgRolesOverviewResponse['customRoles'][number];
+    api.get.mockResolvedValue({ ...overview(), customRoles: [role] });
+    api.patch.mockResolvedValue({});
+    const user = userEvent.setup();
+    render(<RolesManagementDashboard orgId={ORG_ID} />);
+    await user.click(await screen.findByRole('tab', { name: 'Roles' }));
+    const table = screen.getByRole('table', { name: 'Role permissions' });
+    expect(
+      within(table).queryByRole('checkbox', { name: 'Finance report for Coordinator' }),
+    ).toBeNull();
+    await user.click(
+      within(table).getByRole('checkbox', { name: 'Tutors report for Coordinator' }),
+    );
+    // Any report also opens the Reports area.
+    await waitFor(() =>
+      expect(api.patch).toHaveBeenCalledWith('/org-roles/org-1/custom-roles/role-1', {
+        name: 'Coordinator',
+        description: null,
+        permissions: ['classrooms.view', 'reports.view', 'reports.tutors'],
       }),
     );
   });
