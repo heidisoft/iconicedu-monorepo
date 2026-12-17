@@ -15,6 +15,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import {
+  AUTOPAY_CONSENT_TEXT,
   classRequestSubjectFields,
   LATE_CANCEL_ALLOWANCE_COPY,
   LESSON_CREDIT_SAFETY_COPY,
@@ -62,6 +63,7 @@ import {
   weeklyLabel,
 } from '@iconicedu/web/lib/booking/booking.api';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
+import { asksForCard, BookingCardOffer } from './booking-card-offer';
 import { BookingSkeleton } from './booking-skeleton';
 import { LearnerGradePicker } from './learner-grade-picker';
 
@@ -84,6 +86,20 @@ function errorMessage(error: unknown, fallback: string) {
 
 function newOperationKey() {
   return `web-hold:${crypto.randomUUID()}`;
+}
+
+function openLocation() {
+  window.dispatchEvent(
+    new CustomEvent('iconicedu:open-user-settings', { detail: { tab: 'location' } }),
+  );
+}
+
+function openAddStudent() {
+  window.dispatchEvent(
+    new CustomEvent('iconicedu:open-user-settings', {
+      detail: { tab: 'family', action: 'add-child' },
+    }),
+  );
 }
 
 function formatBillDate(date: string) {
@@ -113,6 +129,7 @@ export function BookingFlow({
   const searchParams = useSearchParams();
   const returnedHold = searchParams.get('hold');
   const checkoutReturn = searchParams.get('checkout');
+  const cardReturn = searchParams.get('card');
   const fromSignup = searchParams.get('from') === 'signup';
   // Explore Classes sends a guardian here with the subject they chose.
   const requestedSubjectId = searchParams.get('subject');
@@ -123,6 +140,9 @@ export function BookingFlow({
   );
   const homePath = `/${orgSlug}`;
   const bookPath = `${homePath}/book${fromSignup ? '?from=signup' : ''}`;
+
+  const holdPath = (holdId: string) =>
+    `${bookPath}${fromSignup ? '&' : '?'}hold=${encodeURIComponent(holdId)}`;
 
   const [options, setOptions] = React.useState<BookingOptionsVM | null>(null);
   const [unavailable, setUnavailable] = React.useState(false);
@@ -152,9 +172,12 @@ export function BookingFlow({
   const availabilitySectionRef = React.useRef<HTMLDivElement | null>(null);
   const lastNavigatedAvailability = React.useRef<string | null>(null);
   const [hold, setHold] = React.useState<BookingHoldVM | null>(null);
+  // The hold made in this visit: already on screen, so its link is not read again.
+  const madeHold = React.useRef<string | null>(null);
   const [heldSlot, setHeldSlot] = React.useState<WeeklySlotVM | null>(null);
   const [previousSlot, setPreviousSlot] = React.useState<WeeklySlotVM | null>(null);
   const [acceptedTerms, setAcceptedTerms] = React.useState(false);
+  const [autopay, setAutopay] = React.useState(false);
   const [busy, setBusy] = React.useState<string | null>(null);
   // A finished step the family reopened with "Change"; null follows the natural order.
   const [editing, setEditing] = React.useState<'student' | 'subject' | null>(null);
@@ -266,7 +289,7 @@ export function BookingFlow({
 
   // Back from Stripe, or reopening a booking whose payment is being confirmed.
   React.useEffect(() => {
-    if (!returnedHold) return;
+    if (!returnedHold || returnedHold === madeHold.current) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const read = async () => {
@@ -275,10 +298,7 @@ export function BookingFlow({
         if (cancelled) return;
         setHold(next);
         setPreviousSlot(null);
-        if (
-          (checkoutReturn === 'success' && next.status === 'held') ||
-          (next.status === 'confirmed' && next.classroom?.status === 'setting_up')
-        )
+        if (checkoutReturn === 'success' && next.status === 'held')
           timer = setTimeout(() => void read(), pollMs);
       } catch (error) {
         if (!cancelled) toast.error(errorMessage(error, 'Could not load the booking.'));
@@ -291,10 +311,20 @@ export function BookingFlow({
     };
   }, [api, returnedHold, checkoutReturn, pollMs]);
 
+  // Back from saving a card after the booking was confirmed.
+  React.useEffect(() => {
+    if (cardReturn === 'saved')
+      toast.success("Your card is saved. You haven't been charged.", {
+        id: 'booking-card',
+      });
+    else if (cardReturn === 'cancelled')
+      toast.info('Your class is booked. No card was added; you can add one in Billing.', {
+        id: 'booking-card',
+      });
+  }, [cardReturn]);
+
   const pendingClassroomHoldId =
-    !returnedHold &&
-    hold?.status === 'confirmed' &&
-    hold.classroom?.status === 'setting_up'
+    hold?.status === 'confirmed' && hold.classroom?.status === 'setting_up'
       ? hold.holdId
       : null;
   React.useEffect(() => {
@@ -496,6 +526,10 @@ export function BookingFlow({
           recurrenceTimezone: slot.recurrenceTimezone,
           firstPurchase,
         });
+        // Refreshing, or going Back from Stripe, reopens this held time. Without it
+        // the family starts over and finds their own time taken by their hold.
+        madeHold.current = next.holdId;
+        window.history.replaceState(null, '', holdPath(next.holdId));
         setHold(next);
         setHeldSlot(slot);
         setPreviousSlot(null);
@@ -553,6 +587,37 @@ export function BookingFlow({
       </Card>
     );
 
+  /**
+   * The booking already stands, so a card or autopay problem is only reported.
+   * Adding a card leaves for Stripe and comes back to this booking.
+   */
+  const finishBooking = async (confirmed: BookingHoldVM, withCard: boolean) => {
+    const offer = hold?.cardOffer;
+    try {
+      if (offer && !offer.savedCard && withCard) {
+        const { url } = await api.addCard(offer.familyId, {
+          currency: confirmed.currency,
+          returnPath: holdPath(confirmed.holdId),
+          ...(autopay ? { autopayConsentText: AUTOPAY_CONSENT_TEXT } : {}),
+        });
+        navigate(url);
+        return;
+      }
+      if (offer?.savedCard && !offer.autopay && autopay) {
+        await api.turnOnAutopay(offer.familyId, {
+          currency: confirmed.currency,
+          consentText: AUTOPAY_CONSENT_TEXT,
+        });
+        toast.success('Automatic payments are on.');
+      }
+    } catch {
+      toast.error(
+        'Your class is booked, but we could not set up your card. You can do it in Billing.',
+      );
+    }
+    setHold(confirmed);
+  };
+
   const holdStepProps = hold
     ? {
         hold,
@@ -564,18 +629,23 @@ export function BookingFlow({
         fromSignup,
         acceptedTerms,
         onAcceptTerms: setAcceptedTerms,
+        autopay,
+        onAutopayChange: setAutopay,
         onChangePurchase: (option: FirstCreditPurchaseOption) =>
           heldSlot && holdSlot(heldSlot, option),
         onBack: backToTimes,
-        onConfirmPayAfter: () =>
+        onConfirmPayAfter: (withCard: boolean) =>
           run(
             'confirm',
             async () => {
-              setHold(await api.acceptPayAfter(hold.holdId, hold.payAfterTerms!.version));
+              await finishBooking(
+                await api.acceptPayAfter(hold.holdId, hold.payAfterTerms!.version),
+                withCard,
+              );
             },
             recoverHeldTime,
           ),
-        onPay: () =>
+        onPay: (withCard: boolean) =>
           run(
             'checkout',
             async () => {
@@ -584,12 +654,15 @@ export function BookingFlow({
               );
               // Credit already covers it: no payment page, the booking confirms now.
               if (chosen && chosen.chargeTodayMinor === 0) {
-                setHold(await api.confirmWithCredit(hold.holdId));
+                await finishBooking(await api.confirmWithCredit(hold.holdId), withCard);
                 return;
               }
               const { url } = await api.startCheckout(hold.holdId, {
                 quoteVersion: hold.quoteVersion,
                 returnPath: bookPath,
+                ...(autopay && hold.cardOffer && !hold.cardOffer.autopay
+                  ? { autopayConsentText: AUTOPAY_CONSENT_TEXT }
+                  : {}),
               });
               navigate(url);
             },
@@ -630,11 +703,15 @@ export function BookingFlow({
   if (!options.learners.length)
     return (
       <Card>
-        <CardContent className="flex flex-col py-6 text-sm text-muted-foreground">
+        <CardContent className="flex flex-col items-start gap-3 py-6 text-sm text-muted-foreground">
           <p>
-            Add a learner to your family before booking. Only a guardian who manages
+            Who is the class for? Add a student to see times. Only a guardian who manages
             billing can book.
           </p>
+          <Button onClick={openAddStudent}>
+            <UserPlus className="size-4" />
+            Add a student
+          </Button>
         </CardContent>
       </Card>
     );
@@ -771,13 +848,7 @@ export function BookingFlow({
               type="button"
               variant="ghost"
               className="h-auto min-h-12 justify-start gap-2 rounded-xl border border-dashed px-2"
-              onClick={() =>
-                window.dispatchEvent(
-                  new CustomEvent('iconicedu:open-user-settings', {
-                    detail: { tab: 'family', action: 'add-child' },
-                  }),
-                )
-              }
+              onClick={openAddStudent}
             >
               <span className="flex size-8 items-center justify-center rounded-lg bg-muted">
                 <UserPlus className="size-5" />
@@ -1768,6 +1839,8 @@ function HoldStep({
   fromSignup,
   acceptedTerms,
   onAcceptTerms,
+  autopay,
+  onAutopayChange,
   onChangePurchase,
   onBack,
   onConfirmPayAfter,
@@ -1783,10 +1856,13 @@ function HoldStep({
   fromSignup: boolean;
   acceptedTerms: boolean;
   onAcceptTerms: (accepted: boolean) => void;
+  autopay: boolean;
+  onAutopayChange: (autopay: boolean) => void;
   onChangePurchase: (option: FirstCreditPurchaseOption) => void;
   onBack: () => void;
-  onConfirmPayAfter: () => void;
-  onPay: () => void;
+  /** `withCard`: go on to save a card once the booking is confirmed. */
+  onConfirmPayAfter: (withCard: boolean) => void;
+  onPay: (withCard: boolean) => void;
   /** Shown as the last booking step, under the earlier choices, not as its own card. */
   embedded?: boolean;
 }) {
@@ -1816,9 +1892,14 @@ function HoldStep({
               </Button>
             )}
             {fromSignup && (
-              <Button asChild variant="outline">
-                <Link href={homePath}>Continue to home</Link>
-              </Button>
+              <>
+                <Button variant="outline" onClick={openLocation}>
+                  Add your city and region
+                </Button>
+                <Button asChild variant="outline">
+                  <Link href={homePath}>Continue to home</Link>
+                </Button>
+              </>
             )}
           </div>
         </CardContent>
@@ -1862,6 +1943,25 @@ function HoldStep({
     minute: '2-digit',
     timeZone: timezone,
   });
+
+  const dueTodayMinor =
+    hold.paymentOption === 'lesson_credit' ? (selected?.chargeTodayMinor ?? 0) : 0;
+  const addCard = asksForCard(hold, dueTodayMinor);
+  const cardOffer = (
+    <BookingCardOffer
+      hold={hold}
+      dueTodayMinor={dueTodayMinor}
+      autopay={autopay}
+      disabled={busy !== null}
+      onAutopayChange={onAutopayChange}
+    />
+  );
+  const bookWithoutCard = (blocked: boolean, onClick: () => void) =>
+    addCard ? (
+      <Button variant="ghost" disabled={blocked} onClick={onClick}>
+        Book without a card
+      </Button>
+    ) : null;
 
   const intro = `${slot ? `Matched with ${slot.tutor.displayName}. ` : ''}Complete the booking to keep this weekly time.`;
   const details = (
@@ -1950,12 +2050,20 @@ function HoldStep({
           </RadioGroup>
           {selected ? (
             <div className="flex flex-col gap-1">
-              <Button disabled={busy !== null} onClick={onPay} className="self-start">
-                {busy === 'checkout' ? <Loader2 className="size-4 animate-spin" /> : null}
-                {selected.chargeTodayMinor === 0
-                  ? 'Book using your credit'
-                  : `Add ${money(selected.chargeTodayMinor)} credit and book`}
-              </Button>
+              {cardOffer}
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button disabled={busy !== null} onClick={() => onPay(addCard)}>
+                  {busy === 'checkout' ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : null}
+                  {selected.chargeTodayMinor > 0
+                    ? `Add ${money(selected.chargeTodayMinor)} credit and book`
+                    : addCard
+                      ? 'Book using your credit and add a card'
+                      : 'Book using your credit'}
+                </Button>
+                {bookWithoutCard(busy !== null, () => onPay(false))}
+              </div>
               <span className="text-xs text-muted-foreground">
                 {selected.chargeTodayMinor === 0
                   ? `Nothing to pay today: ${money(selected.availableCreditAppliedMinor)} of your credit covers these lessons.`
@@ -2026,14 +2134,19 @@ function HoldStep({
               I agree to pay monthly for the lessons above on these terms.
             </Label>
           </div>
-          <Button
-            className="self-start"
-            disabled={!acceptedTerms || busy !== null}
-            onClick={onConfirmPayAfter}
-          >
-            {busy === 'confirm' ? <Loader2 className="size-4 animate-spin" /> : null}
-            Confirm booking · nothing to pay today
-          </Button>
+          {cardOffer}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              disabled={!acceptedTerms || busy !== null}
+              onClick={() => onConfirmPayAfter(addCard)}
+            >
+              {busy === 'confirm' ? <Loader2 className="size-4 animate-spin" /> : null}
+              {addCard ? 'Add card and book' : 'Confirm booking'} · nothing to pay today
+            </Button>
+            {bookWithoutCard(!acceptedTerms || busy !== null, () =>
+              onConfirmPayAfter(false),
+            )}
+          </div>
         </>
       ) : null}
     </>

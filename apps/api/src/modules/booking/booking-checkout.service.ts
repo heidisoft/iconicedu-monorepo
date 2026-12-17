@@ -1,5 +1,7 @@
 import type { BookingCheckoutExceptionsVM } from '@iconicedu/shared-types';
 import { adaptivePricingEnabled } from '@iconicedu/api/modules/billing/adaptive-pricing';
+import { acceptedAutopayConsent } from '@iconicedu/api/modules/billing/autopay-consent';
+import { ensureBillingAccount } from '@iconicedu/api/modules/billing/credit-ledger.repository';
 import {
   BadRequestException,
   ConflictException,
@@ -126,12 +128,64 @@ export class BookingCheckoutService implements OnModuleInit {
     return method?.stripeCustomerId ?? undefined;
   }
 
+  /**
+   * A pending card carrying the guardian's autopay consent. The paid checkout
+   * activates both; a payment that never happens leaves a row nothing charges.
+   */
+  private async prepareCard(input: {
+    orgId: string;
+    familyId: string;
+    currency: string;
+    stripeAccountId: string;
+    customerId?: string;
+    email?: string;
+    consentedByAccountId: string;
+    consentText: string;
+  }) {
+    const account = await this.prisma.$transaction((tx) =>
+      ensureBillingAccount(tx, {
+        orgId: input.orgId,
+        familyId: input.familyId,
+        currency: input.currency,
+      }),
+    );
+    const customerId =
+      input.customerId ??
+      (await this.stripe.gateway!.ensureCustomer({
+        accountId: input.stripeAccountId,
+        billingAccountId: account.id,
+        email: input.email,
+      }));
+    const method = await this.prisma.familyPaymentMethod.create({
+      data: {
+        orgId: input.orgId,
+        billingAccountId: account.id,
+        currency: account.currency,
+        provider: 'stripe',
+        stripeAccountId: input.stripeAccountId,
+        stripeCustomerId: customerId,
+        autopayConsentedByAccountId: input.consentedByAccountId,
+        autopayConsentedAt: new Date(),
+        autopayConsentText: input.consentText,
+      },
+      select: { id: true },
+    });
+    return { methodId: method.id, customerId };
+  }
+
   async start(
     authUserId: string,
     orgId: string,
     holdId: string,
-    input: { quoteVersion: string; returnPath: string },
+    input: {
+      quoteVersion: string;
+      returnPath: string;
+      autopayConsentText?: string;
+      /** The signed-in guardian's email, to fill in at Stripe. */
+      payerEmail?: string;
+    },
   ) {
+    const autopayConsent = acceptedAutopayConsent(input.autopayConsentText);
     const stripeAccountId = await this.payments.requireStripeCheckoutAccount(orgId);
     const gateway = this.stripe.gateway;
     const origin = webOrigin();
@@ -148,7 +202,41 @@ export class BookingCheckoutService implements OnModuleInit {
       quoteVersion: input.quoteVersion,
       stripeAccountId,
     });
-    if (attempt.stripeSessionId) {
+    let replacesSessionId: string | undefined;
+    const savingCard = attempt.stripeSessionId
+      ? await this.prisma.familyPaymentMethod.findFirst({
+          where: {
+            orgId,
+            stripeSetupSessionId: attempt.stripeSessionId,
+            status: 'pending',
+          },
+          select: { id: true },
+        })
+      : null;
+    if (attempt.stripeSessionId && Boolean(savingCard) !== Boolean(autopayConsent)) {
+      // The autopay choice changed since the page opened. That page would save (or
+      // not save) the card against the family's choice, so a new one replaces it.
+      const closed = await gateway.expireCheckoutSession({
+        accountId: stripeAccountId,
+        sessionId: attempt.stripeSessionId,
+      });
+      if (!closed)
+        throw new ConflictException({
+          code: 'checkout_closed',
+          message: 'This payment page has closed. Choose a time again.',
+        });
+      if (savingCard)
+        await this.prisma.familyPaymentMethod.update({
+          where: { id: savingCard.id },
+          data: {
+            status: 'removed',
+            autopayConsentedByAccountId: null,
+            autopayConsentedAt: null,
+            autopayConsentText: null,
+          },
+        });
+      replacesSessionId = attempt.stripeSessionId;
+    } else if (attempt.stripeSessionId) {
       // A repeated click returns the same payment page while it is still open.
       const url = await gateway.openCheckoutSessionUrl({
         accountId: stripeAccountId,
@@ -175,14 +263,28 @@ export class BookingCheckoutService implements OnModuleInit {
       Number(row.amountMinor),
       provider?.applicationFeeBasisPoints ?? 0,
     );
-    const customerId = await this.savedCustomerId({
+    const savedCustomerId = await this.savedCustomerId({
       orgId,
       familyId: hold.billingFamilyId,
       currency: hold.currency,
       stripeAccountId,
     });
+    const saving = autopayConsent
+      ? await this.prepareCard({
+          orgId,
+          familyId: hold.billingFamilyId,
+          currency: hold.currency,
+          stripeAccountId,
+          customerId: savedCustomerId,
+          email: input.payerEmail,
+          consentedByAccountId: row.payerAccountId,
+          consentText: autopayConsent,
+        })
+      : null;
+    const customerId = saving?.customerId ?? savedCustomerId;
     const session = await gateway.createBookingCheckoutSession({
       customerId,
+      ...(customerId ? {} : { customerEmail: input.payerEmail }),
       attemptId: row.id,
       accountId: stripeAccountId,
       amountMinor: Number(row.amountMinor),
@@ -193,13 +295,21 @@ export class BookingCheckoutService implements OnModuleInit {
       applicationFeeMinor,
       breakdown: holdCheckoutBreakdown(hold),
       adaptivePricing,
+      ...(saving ? { saveCardMethodId: saving.methodId } : {}),
+      ...(replacesSessionId ? { replacesSessionId } : {}),
     });
+    if (saving)
+      await this.prisma.familyPaymentMethod.update({
+        where: { id: saving.methodId },
+        data: { stripeSetupSessionId: session.id },
+      });
     await attachBookingCheckoutSession(this.prisma, {
       orgId,
       attemptId: row.id,
       stripeAccountId,
       stripeSessionId: session.id,
       applicationFeeMinor,
+      ...(replacesSessionId ? { replacesSessionId } : {}),
     });
     this.funnel?.forUser(authUserId, BOOKING_FUNNEL_EVENTS.checkoutStarted, {
       orgId,

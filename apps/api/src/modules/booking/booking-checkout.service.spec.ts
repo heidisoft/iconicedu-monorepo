@@ -1,4 +1,5 @@
 import { ConflictException, ServiceUnavailableException } from '@nestjs/common';
+import { AUTOPAY_CONSENT_TEXT } from '@iconicedu/shared-types';
 import { PaidCheckoutObservers } from '@iconicedu/api/modules/payments/paid-checkout-observers';
 import type { PaymentProvidersService } from '@iconicedu/api/modules/payments/payment-providers.service';
 import type { StripePaymentProvider } from '@iconicedu/api/modules/payments/stripe/stripe-payment-provider';
@@ -16,6 +17,9 @@ jest.mock('@iconicedu/api/modules/billing/require-billing-staff', () => ({
 jest.mock('./booking-checkout.repository', () => ({
   prepareBookingCheckout: jest.fn(),
   attachBookingCheckoutSession: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock('@iconicedu/api/modules/billing/credit-ledger.repository', () => ({
+  ensureBillingAccount: jest.fn().mockResolvedValue({ id: 'account-1', currency: 'USD' }),
 }));
 jest.mock('./booking-checkout-settlement', () => ({
   ...jest.requireActual('./booking-checkout-settlement'),
@@ -81,6 +85,8 @@ describe('BookingCheckoutService', () => {
   const gateway = {
     createBookingCheckoutSession: jest.fn(),
     openCheckoutSessionUrl: jest.fn(),
+    expireCheckoutSession: jest.fn(),
+    ensureCustomer: jest.fn(),
   };
   const prisma = {
     bookingCheckoutAttempt: {
@@ -92,7 +98,8 @@ describe('BookingCheckoutService', () => {
     orgPaymentProvider: { findUnique: jest.fn() },
     orgBillingSetting: { findFirst: jest.fn().mockResolvedValue(null) },
     familyBillingAccount: { findUnique: jest.fn() },
-    familyPaymentMethod: { findFirst: jest.fn() },
+    familyPaymentMethod: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
+    $transaction: jest.fn((run: (tx: unknown) => unknown) => run({})),
   };
   const payments = { requireStripeCheckoutAccount: jest.fn() };
   const classrooms = { provisionNow: jest.fn() };
@@ -115,9 +122,12 @@ describe('BookingCheckoutService', () => {
     payments.requireStripeCheckoutAccount.mockResolvedValue('acct_org');
     prisma.bookingCheckoutAttempt.findUniqueOrThrow.mockResolvedValue({
       id: 'attempt-1',
+      payerAccountId: 'guardian-1',
       amountMinor: 4500n,
       currency: 'USD',
     });
+    prisma.familyPaymentMethod.create.mockResolvedValue({ id: 'method-1' });
+    gateway.ensureCustomer.mockResolvedValue('cus_new');
     prisma.bookingHold.findUniqueOrThrow.mockResolvedValue({
       expiresAt: minutes(20),
       billingFamilyId: 'family-1',
@@ -274,9 +284,15 @@ describe('BookingCheckoutService', () => {
       id: 'cs_1',
       url: 'https://x',
     });
-    await service().start('user-1', 'org-1', 'hold-1', input);
+    await service().start('user-1', 'org-1', 'hold-1', {
+      ...input,
+      payerEmail: 'parent@example.invalid',
+    });
     expect(gateway.createBookingCheckoutSession).toHaveBeenCalledWith(
-      expect.objectContaining({ customerId: undefined }),
+      expect.objectContaining({
+        customerId: undefined,
+        customerEmail: 'parent@example.invalid',
+      }),
     );
   });
 
@@ -319,6 +335,92 @@ describe('BookingCheckoutService', () => {
       service().start('user-1', 'org-1', 'hold-1', input),
     ).rejects.toBeInstanceOf(ConflictException);
     expect(gateway.createBookingCheckoutSession).not.toHaveBeenCalled();
+  });
+
+  describe('autopay accepted with the booking payment', () => {
+    const accepted = { ...input, autopayConsentText: AUTOPAY_CONSENT_TEXT };
+    const opened = (stripeSessionId: string | null) =>
+      repository.prepareBookingCheckout.mockResolvedValue({
+        id: 'attempt-1',
+        stripeSessionId,
+      });
+
+    beforeEach(() =>
+      gateway.createBookingCheckoutSession.mockResolvedValue({
+        id: 'cs_2',
+        url: 'https://checkout.stripe.test/cs_2',
+      }),
+    );
+
+    it('saves the card with the payment, recording who accepted which terms', async () => {
+      opened(null);
+      await service().start('user-1', 'org-1', 'hold-1', accepted);
+      expect(prisma.familyPaymentMethod.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            stripeCustomerId: 'cus_new',
+            autopayConsentedByAccountId: 'guardian-1',
+            autopayConsentText: AUTOPAY_CONSENT_TEXT,
+          }),
+        }),
+      );
+      expect(gateway.createBookingCheckoutSession).toHaveBeenCalledWith(
+        expect.objectContaining({ customerId: 'cus_new', saveCardMethodId: 'method-1' }),
+      );
+      expect(prisma.familyPaymentMethod.update).toHaveBeenCalledWith({
+        where: { id: 'method-1' },
+        data: { stripeSetupSessionId: 'cs_2' },
+      });
+    });
+
+    it('refuses other wording before starting a payment', async () => {
+      await expect(
+        service().start('user-1', 'org-1', 'hold-1', {
+          ...input,
+          autopayConsentText: 'ok',
+        }),
+      ).rejects.toThrow('terms have changed');
+      expect(repository.prepareBookingCheckout).not.toHaveBeenCalled();
+    });
+
+    it('replaces the open page when autopay is added after it was opened', async () => {
+      opened('cs_1');
+      gateway.expireCheckoutSession.mockResolvedValue(true);
+      await expect(
+        service().start('user-1', 'org-1', 'hold-1', accepted),
+      ).resolves.toEqual({ url: 'https://checkout.stripe.test/cs_2' });
+      expect(gateway.expireCheckoutSession).toHaveBeenCalledWith({
+        accountId: 'acct_org',
+        sessionId: 'cs_1',
+      });
+      expect(repository.attachBookingCheckoutSession).toHaveBeenCalledWith(
+        prisma,
+        expect.objectContaining({ stripeSessionId: 'cs_2', replacesSessionId: 'cs_1' }),
+      );
+    });
+
+    it('drops the consent and the page when autopay is unticked again', async () => {
+      opened('cs_1');
+      prisma.familyPaymentMethod.findFirst.mockResolvedValueOnce({ id: 'method-0' });
+      gateway.expireCheckoutSession.mockResolvedValue(true);
+      await service().start('user-1', 'org-1', 'hold-1', input);
+      expect(prisma.familyPaymentMethod.update).toHaveBeenCalledWith({
+        where: { id: 'method-0' },
+        data: expect.objectContaining({ status: 'removed', autopayConsentedAt: null }),
+      });
+      expect(gateway.createBookingCheckoutSession).toHaveBeenCalledWith(
+        expect.not.objectContaining({ saveCardMethodId: expect.anything() }),
+      );
+    });
+
+    it('never opens a second payment when the first page was already paid', async () => {
+      opened('cs_1');
+      gateway.expireCheckoutSession.mockResolvedValue(false);
+      await expect(
+        service().start('user-1', 'org-1', 'hold-1', accepted),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(gateway.createBookingCheckoutSession).not.toHaveBeenCalled();
+    });
   });
 
   it('refuses return paths off the web app before touching Stripe', async () => {

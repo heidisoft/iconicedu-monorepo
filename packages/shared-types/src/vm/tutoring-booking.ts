@@ -159,6 +159,14 @@ export interface BookingClassroomVM {
   channelId?: string;
 }
 
+/** The family's card as booking shows it; null when the academy takes no online payments. */
+export interface BookingCardOfferVM {
+  /** The billing family the card is saved for. */
+  familyId: string;
+  savedCard: { brand: string | null; last4: string | null } | null;
+  autopay: boolean;
+}
+
 export interface BookingHoldVM {
   holdId: string;
   approvedRebooking?: { learnerProfileId: string; subjectId: string };
@@ -181,6 +189,8 @@ export interface BookingHoldVM {
   lessonCreditTerms?: LessonCreditTermsVM | null;
   enrollmentId: string | null;
   classroom: BookingClassroomVM | null;
+  /** Only when a guardian creates or opens the hold: whether to ask for a card or offer autopay. */
+  cardOffer?: BookingCardOfferVM | null;
 }
 
 /** What a guardian can book (TASK-003): learners, and subjects open for booking. */

@@ -184,6 +184,20 @@ export const startAddFamilyCredit = (
   input: AddFamilyCreditPayload,
 ) => apiPost<{ url: string }>(`${family(orgId, familyId)}/credit`, input);
 
+/** Autopay for bills on the saved card; returns the updated billing summary. */
+export const setFamilyAutopay = (
+  orgId: string,
+  familyId: string,
+  input: { currency: string; enabled: boolean; consentText?: string },
+) => apiPut<FamilyBillingSummaryVM>(`${family(orgId, familyId)}/autopay`, input);
+
+/** Stripe's page to save a card; nothing is charged. Consent also turns autopay on. */
+export const startFamilyCardSetup = (
+  orgId: string,
+  familyId: string,
+  input: { currency: string; returnPath: string; autopayConsentText?: string },
+) => apiPost<{ url: string }>(`${family(orgId, familyId)}/card`, input);
+
 /** Auto-reload amounts and consent; returns the updated billing summary. */
 export const setFamilyAutoReload = (
   orgId: string,
@@ -264,7 +278,7 @@ export const confirmBookingWithCredit = (orgId: string, holdId: string) =>
 export const startBookingCheckout = (
   orgId: string,
   holdId: string,
-  input: { quoteVersion: string; returnPath: string },
+  input: { quoteVersion: string; returnPath: string; autopayConsentText?: string },
 ) =>
   apiPost<{ url: string }>(
     `${booking(orgId)}/holds/${encodeURIComponent(holdId)}/checkout`,

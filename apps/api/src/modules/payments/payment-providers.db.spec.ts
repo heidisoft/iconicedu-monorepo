@@ -39,6 +39,12 @@ class FakeStripe implements StripeConnectGateway {
   createBookingCheckoutSession(): never {
     throw new Error('not used');
   }
+  expireCheckoutSession(): never {
+    throw new Error('not used');
+  }
+  readPaymentCard(): never {
+    throw new Error('not used');
+  }
   openCheckoutSessionUrl(): never {
     throw new Error('not used');
   }

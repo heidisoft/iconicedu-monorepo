@@ -1,11 +1,19 @@
 import type Stripe from 'stripe';
-import { paidBookingCheckout, StripeSdkConnectGateway } from './stripe-connect.gateway';
+import {
+  paidBookingCheckout,
+  savedPaymentMethodEvent,
+  StripeSdkConnectGateway,
+} from './stripe-connect.gateway';
 
 const mockCreate = jest.fn();
 const mockRefund = jest.fn();
+const mockRetrieve = jest.fn();
+const mockExpire = jest.fn();
 jest.mock('stripe', () =>
   jest.fn(() => ({
-    checkout: { sessions: { create: mockCreate } },
+    checkout: {
+      sessions: { create: mockCreate, retrieve: mockRetrieve, expire: mockExpire },
+    },
     refunds: { create: mockRefund },
   })),
 );
@@ -32,6 +40,8 @@ function input(minutes: number) {
 beforeEach(() => {
   mockCreate.mockReset();
   mockRefund.mockReset();
+  mockRetrieve.mockReset();
+  mockExpire.mockReset();
 });
 
 it('charges the platform fee on the direct charge only when there is one', async () => {
@@ -117,10 +127,15 @@ it('lets Checkout create the customer for a first-time payer', async () => {
     id: 'cs_fixture',
     url: 'https://checkout.example.invalid',
   });
-  await gateway.createBookingCheckoutSession({ ...input(40), customerId: undefined });
+  await gateway.createBookingCheckoutSession({
+    ...input(40),
+    customerId: undefined,
+    customerEmail: 'parent@example.invalid',
+  });
   const params = mockCreate.mock.calls[0]![0] as Record<string, unknown>;
   expect(params.customer).toBeUndefined();
   expect(params.customer_creation).toBe('always');
+  expect(params.customer_email).toBe('parent@example.invalid');
 });
 
 it('rejects a hold expiry shorter than Stripe supports before calling Stripe', async () => {
@@ -183,4 +198,96 @@ it('turns on Adaptive Pricing only when the organization offers it', async () =>
   expect(booking!.adaptive_pricing).toEqual({ enabled: true });
   expect(plain!.adaptive_pricing).toBeUndefined();
   expect(family!.adaptive_pricing).toEqual({ enabled: true });
+});
+
+it('saves the card for later charges only when the family accepted autopay', async () => {
+  mockCreate.mockResolvedValue({
+    id: 'cs_fixture',
+    url: 'https://checkout.example.invalid',
+  });
+  await gateway.createBookingCheckoutSession(input(40));
+  await gateway.createBookingCheckoutSession({
+    ...input(40),
+    applicationFeeMinor: 112,
+    adaptivePricing: true,
+    saveCardMethodId: 'method-a',
+    replacesSessionId: 'cs_old',
+  });
+  const [plain, saving] = mockCreate.mock.calls;
+  expect(JSON.stringify(plain)).not.toContain('setup_future_usage');
+  expect(saving![0]).toMatchObject({
+    allowed_payment_method_types: ['card'],
+    payment_intent_data: {
+      application_fee_amount: 112,
+      setup_future_usage: 'off_session',
+    },
+    adaptive_pricing: { enabled: false },
+    metadata: {
+      booking_checkout_attempt_id: 'attempt-a',
+      family_payment_method_id: 'method-a',
+    },
+  });
+  expect(saving![1]).toMatchObject({
+    idempotencyKey: 'booking-checkout:attempt-a:method-a:cs_old',
+  });
+});
+
+it('tells the family that saving a card charges nothing', async () => {
+  mockCreate.mockResolvedValue({
+    id: 'cs_setup',
+    url: 'https://checkout.example.invalid',
+  });
+  await gateway.createSetupSession({
+    methodId: 'method-a',
+    accountId: 'acct_fixture',
+    customerId: 'cus_fixture',
+    currency: 'USD',
+    successUrl: 'https://academy.example.invalid/success',
+    cancelUrl: 'https://academy.example.invalid/cancel',
+  });
+  expect(mockCreate.mock.calls[0]![0]).toMatchObject({
+    mode: 'setup',
+    custom_text: { submit: { message: expect.stringContaining("won't be charged") } },
+  });
+});
+
+it('closes a payment page once, and reports one already paid', async () => {
+  const page = { accountId: 'acct_fixture', sessionId: 'cs_fixture' };
+  mockRetrieve.mockResolvedValueOnce({ status: 'open' });
+  await expect(gateway.expireCheckoutSession(page)).resolves.toBe(true);
+  mockRetrieve.mockResolvedValueOnce({ status: 'expired' });
+  await expect(gateway.expireCheckoutSession(page)).resolves.toBe(true);
+  mockRetrieve.mockResolvedValueOnce({ status: 'complete' });
+  await expect(gateway.expireCheckoutSession(page)).resolves.toBe(false);
+  expect(mockExpire).toHaveBeenCalledTimes(1);
+  // Paid between the read and the request.
+  mockRetrieve
+    .mockResolvedValueOnce({ status: 'open' })
+    .mockResolvedValueOnce({ status: 'complete' });
+  mockExpire.mockRejectedValueOnce(new Error('not open'));
+  await expect(gateway.expireCheckoutSession(page)).resolves.toBe(false);
+});
+
+it('reads a saved card from a paid booking session, never from an unpaid one', () => {
+  const methodId = '00000000-0000-4000-8000-000000000002';
+  const callback = (payment_status: string) =>
+    ({
+      type: 'checkout.session.completed',
+      account: 'acct_fixture',
+      data: {
+        object: {
+          id: 'cs_fixture',
+          mode: 'payment',
+          payment_status,
+          payment_intent: 'pi_fixture',
+          metadata: { family_payment_method_id: methodId },
+        },
+      },
+    }) as unknown as Stripe.Event;
+  expect(savedPaymentMethodEvent(callback('paid'))).toEqual({
+    methodId,
+    setupSessionId: 'cs_fixture',
+    paymentIntentId: 'pi_fixture',
+  });
+  expect(savedPaymentMethodEvent(callback('unpaid'))).toBeUndefined();
 });

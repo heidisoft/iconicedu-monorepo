@@ -1583,6 +1583,55 @@ describeDb('booking holds (database)', () => {
     ).rejects.toThrow(ForbiddenException);
   });
 
+  it('asks for a card only when the academy takes card payments, and not once one is saved', async () => {
+    const [slot] = await slotFor(0);
+    const guardian = ids.guardianUsers[0]!;
+    const hold = await holds.create(guardian, ids.org, holdInput(0, slot!));
+    expect(hold.cardOffer).toBeNull();
+    await prisma.$executeRaw`insert into public.org_payment_providers (org_id, provider, status, external_account_id, charges_enabled)
+      values (${ids.org}::uuid, 'stripe', 'active', 'acct_offer', true)
+      on conflict (org_id, provider) do update
+        set status = 'active', external_account_id = 'acct_offer', charges_enabled = true`;
+    const offer = async () => (await holds.get(guardian, ids.org, hold.holdId)).cardOffer;
+    await expect(offer()).resolves.toEqual({
+      familyId: ids.families[0],
+      savedCard: null,
+      autopay: false,
+    });
+    const account = await prisma.familyBillingAccount.upsert({
+      where: {
+        orgId_familyId_currency: {
+          orgId: ids.org,
+          familyId: ids.families[0]!,
+          currency: hold.currency,
+        },
+      },
+      create: { orgId: ids.org, familyId: ids.families[0]!, currency: hold.currency },
+      update: {},
+    });
+    const card = await prisma.familyPaymentMethod.create({
+      data: {
+        orgId: ids.org,
+        billingAccountId: account.id,
+        currency: hold.currency,
+        provider: 'stripe',
+        stripeAccountId: 'acct_offer',
+        stripeCustomerId: 'cus_offer',
+        stripePaymentMethodId: 'pm_offer',
+        status: 'active',
+        cardBrand: 'visa',
+        cardLast4: '4242',
+      },
+    });
+    await expect(offer()).resolves.toMatchObject({
+      savedCard: { brand: 'visa', last4: '4242' },
+      autopay: false,
+    });
+    await prisma.familyPaymentMethod.delete({ where: { id: card.id } });
+    await prisma.orgPaymentProvider.deleteMany({ where: { orgId: ids.org } });
+    await holds.release(guardian, ids.org, hold.holdId);
+  });
+
   it('refuses another family’s guardian access to a hold', async () => {
     const [slot] = await slotFor(0);
     const hold = await holds.create(ids.guardianUsers[0]!, ids.org, holdInput(0, slot!));

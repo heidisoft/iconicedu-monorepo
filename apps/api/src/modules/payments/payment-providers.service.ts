@@ -25,6 +25,7 @@ import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { ManualPaymentProvider } from './manual-payment-provider';
 import { describePaymentProvider, type PaymentProviderRecord } from './payment-provider';
 import type {
+  SavedPaymentMethodEvent,
   StripeConnectAccount,
   StripeConnectEvent,
   StripeConnectGateway,
@@ -713,16 +714,7 @@ export class PaymentProvidersService {
         recordFamilyPaymentResult(tx, accountId, familyPayment),
       );
     } else if (event.accountId && event.savedPaymentMethod) {
-      const card = await gateway.readSetupResult({
-        accountId: event.accountId,
-        setupIntentId: event.savedPaymentMethod.setupIntentId,
-      });
-      await recordSavedPaymentMethod(
-        this.prisma,
-        event.accountId,
-        event.savedPaymentMethod,
-        card,
-      );
+      await this.saveCard(event.accountId, event.savedPaymentMethod);
     } else if (event.accountId && event.type === 'account.updated') {
       const known = await this.prisma.orgPaymentProvider.findFirst({
         where: { provider: 'stripe', externalAccountId: event.accountId },
@@ -736,18 +728,38 @@ export class PaymentProvidersService {
       await this.markStripeDisconnected(event.accountId);
     }
 
+    // A booking payment can save its card too. The booking settles first and
+    // whatever happens to the card; a failure then leaves the event unprocessed,
+    // so Stripe sends it again (recording and settling are safe to repeat).
+    if (event.accountId && event.paidBookingCheckout && event.savedPaymentMethod) {
+      await this.paidCheckouts?.notify(event.paidBookingCheckout.attemptId);
+      await this.saveCard(event.accountId, event.savedPaymentMethod);
+    }
+
     await this.prisma.paymentProviderEvent.update({
       where: { provider_eventId: { provider: 'stripe', eventId: event.id } },
       data: { processedAt: new Date() },
     });
     // The payment is recorded; settling it (credit, booking) is the observers' job.
-    if (event.accountId && event.paidBookingCheckout)
+    if (event.accountId && event.paidBookingCheckout && !event.savedPaymentMethod)
       await this.paidCheckouts?.notify(event.paidBookingCheckout.attemptId);
     if (event.accountId && event.refundUpdate)
       await this.refundUpdates?.notify(event.refundUpdate);
     if (event.accountId && event.familyPayment)
       await this.familyPayments?.notify(event.familyPayment);
     return { duplicate: false };
+  }
+
+  private async saveCard(accountId: string, saved: SavedPaymentMethodEvent) {
+    const gateway = this.requireStripe();
+    const card =
+      'setupIntentId' in saved
+        ? await gateway.readSetupResult({ accountId, setupIntentId: saved.setupIntentId })
+        : await gateway.readPaymentCard({
+            accountId,
+            paymentIntentId: saved.paymentIntentId,
+          });
+    await recordSavedPaymentMethod(this.prisma, accountId, saved, card);
   }
 
   private async syncStripeAccount(account: StripeConnectAccount, actor: Actor) {

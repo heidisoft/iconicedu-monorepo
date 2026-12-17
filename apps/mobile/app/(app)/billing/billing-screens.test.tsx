@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import BillingScreen from './index';
 import BookScreen from './book';
+import { AUTOPAY_CONSENT_TEXT } from '@iconicedu/shared-types';
 import { addWeeks, searchStartOf, sevenDaysLabel } from '@/lib/billing/billing-format';
 
 const mockOpenBrowser = jest.fn(async (_url: string) => ({ type: 'dismiss' }));
@@ -66,6 +67,8 @@ const mockApi = {
   releaseBookingHold: jest.fn(),
   fetchBookingHold: jest.fn(),
   acceptPayAfter: jest.fn(),
+  startFamilyCardSetup: jest.fn(),
+  setFamilyAutopay: jest.fn(),
   startBookingCheckout: jest.fn(),
   confirmBookingWithCredit: jest.fn(),
   fetchBookableTutors: jest.fn(),
@@ -104,6 +107,8 @@ jest.mock('@/lib/api/billing', () => ({
   releaseBookingHold: (...args: unknown[]) => mockApi.releaseBookingHold(...args),
   fetchBookingHold: (...args: unknown[]) => mockApi.fetchBookingHold(...args),
   acceptPayAfter: (...args: unknown[]) => mockApi.acceptPayAfter(...args),
+  startFamilyCardSetup: (...args: unknown[]) => mockApi.startFamilyCardSetup(...args),
+  setFamilyAutopay: (...args: unknown[]) => mockApi.setFamilyAutopay(...args),
   startBookingCheckout: (...args: unknown[]) => mockApi.startBookingCheckout(...args),
   confirmBookingWithCredit: (...args: unknown[]) =>
     mockApi.confirmBookingWithCredit(...args),
@@ -651,6 +656,8 @@ it('books on pay-after terms only once the guardian agrees', async () => {
     expect(mockApi.acceptPayAfter).toHaveBeenCalledWith('org-1', 'hold-1', 'terms-3'),
   );
   expect(await screen.findByText('Booked')).toBeTruthy();
+  fireEvent.press(screen.getByText('Add your city and region'));
+  expect(mockPush).toHaveBeenCalledWith('/(app)/settings/location');
   fireEvent.press(screen.getByText('Open classroom'));
   expect(mockReplace).toHaveBeenCalledWith({
     pathname: '/(app)/spaces/[channelId]',
@@ -666,6 +673,160 @@ it('books on pay-after terms only once the guardian agrees', async () => {
       operationKey: expect.stringMatching(/^hold:/),
     }),
   );
+});
+
+/** Holds a pay-after time with this card state and opens its review. */
+async function holdPayAfter(overrides: Record<string, unknown>) {
+  mockApi.fetchBookingOptions.mockResolvedValue({
+    currency: 'USD',
+    learners: [
+      { learnerProfileId: 'learner-1', displayName: 'Ana', gradeRequired: false },
+    ],
+    subjects: [{ subjectId: 'subject-1', name: 'Maths', paymentOption: 'pay_after' }],
+  });
+  const lesson = {
+    startAt: '2026-12-14T17:00:00Z',
+    endAt: '2026-12-14T18:00:00Z',
+    billingDate: '2026-12-14',
+    priceMinor: 4500,
+  };
+  mockApi.searchBookingSlots.mockResolvedValue({
+    status: 'ready',
+    weekStart: '2026-12-14',
+    displayTimezone: 'UTC',
+    nextTutorCursor: null,
+    slots: [
+      {
+        tutor: { profileId: 'tutor-1', displayName: 'Sam' },
+        weekday: 'MO',
+        tutorLocalTime: '17:00',
+        tutorTimezone: 'UTC',
+        displayWeekday: 'MO',
+        displayLocalTime: '17:00',
+        recurrenceWeekday: 'MO',
+        recurrenceLocalTime: '17:00',
+        recurrenceTimezone: 'UTC',
+        displayTimeVaries: false,
+        durationMinutes: 60,
+        currency: 'USD',
+        paymentOption: 'pay_after',
+        firstLessonPriceMinor: 4500,
+        lessons: [lesson],
+        skippedForClosure: [],
+        quoteVersion: 'q'.repeat(64),
+      },
+    ],
+  });
+  const hold = {
+    holdId: 'hold-1',
+    status: 'held',
+    expiresAt: '2026-12-14T12:00:00Z',
+    paymentOption: 'pay_after',
+    currency: 'USD',
+    quoteVersion: 'q'.repeat(64),
+    lessons: [lesson],
+    firstPurchaseOptions: [],
+    selectedFirstPurchase: null,
+    payAfterEstimate: null,
+    payAfterTerms: {
+      version: 'terms-3',
+      documentVersion: 'doc-1',
+      cancellationCutoffHours: 24,
+      lateCancellationBillable: true,
+      noShowBillable: true,
+      completionCutoffDays: 2,
+      dueWindowDays: 7,
+      gracePeriodDays: 3,
+      estimate: {
+        firstBillEstimateMinor: 9000,
+        firstBillMonth: '2026-12',
+        firstBillIssueDate: '2027-01-03',
+        firstBillDueDate: '2027-01-10',
+      },
+    },
+    enrollmentId: null,
+    classroom: null,
+    ...overrides,
+  };
+  mockApi.createBookingHold.mockResolvedValue(hold);
+  mockApi.acceptPayAfter.mockResolvedValue({
+    ...hold,
+    status: 'confirmed',
+    classroom: { status: 'setting_up', classroomId: null },
+  });
+
+  renderWithQuery(<BookScreen />);
+  fireEvent.press(await screen.findByText('Ana'));
+  fireEvent.press(screen.getByText('Maths'));
+  fireEvent.press(screen.getByText('Find times'));
+  fireEvent.press(await screen.findByText('Mondays at 5:00 PM'));
+}
+
+describe('asking for a card on a pay-after booking', () => {
+  const noCard = { familyId: 'family-1', savedCard: null, autopay: false };
+  const autopayBox = () => screen.getByLabelText(/Pay my bills automatically/);
+
+  it('says trials and today are free, and opens the card page after booking', async () => {
+    mockApi.startFamilyCardSetup.mockResolvedValue({ url: 'https://stripe.test/card' });
+    await holdPayAfter({
+      cardOffer: noCard,
+      introductoryOffer: {
+        type: 'first_recurring_lesson_free',
+        lessonStartAt: '2026-12-14T17:00:00Z',
+        discountMinor: 4500,
+      },
+    });
+    expect(
+      await screen.findByText(
+        "You won't be charged today. Your free trial lesson won't be charged.",
+      ),
+    ).toBeTruthy();
+    fireEvent.press(screen.getByText('I agree to the pay-after terms'));
+    fireEvent.press(autopayBox());
+    fireEvent.press(screen.getByText('Add card and book'));
+    await waitFor(() =>
+      expect(mockOpenBrowser).toHaveBeenCalledWith('https://stripe.test/card'),
+    );
+    expect(mockApi.startFamilyCardSetup).toHaveBeenCalledWith('org-1', 'family-1', {
+      currency: 'USD',
+      returnPath: '/iconic-academy/book?hold=hold-1',
+      autopayConsentText: AUTOPAY_CONSENT_TEXT,
+    });
+    expect(await screen.findByText('Booked')).toBeTruthy();
+  });
+
+  it('books without a card, and keeps the booking if the card page fails', async () => {
+    mockApi.startFamilyCardSetup.mockRejectedValue(new Error('offline'));
+    await holdPayAfter({ cardOffer: noCard });
+    fireEvent.press(await screen.findByText('I agree to the pay-after terms'));
+    fireEvent.press(screen.getByText('Book without a card'));
+    expect(await screen.findByText('Booked')).toBeTruthy();
+    expect(mockApi.startFamilyCardSetup).not.toHaveBeenCalled();
+    screen.unmount();
+
+    await holdPayAfter({ cardOffer: noCard });
+    fireEvent.press(await screen.findByText('I agree to the pay-after terms'));
+    fireEvent.press(screen.getByText('Add card and book'));
+    expect(await screen.findByText('Booked')).toBeTruthy();
+    expect(screen.getByText(/Your class is booked, but we could not/)).toBeTruthy();
+  });
+
+  it('turns autopay on for a saved card without asking for another', async () => {
+    mockApi.setFamilyAutopay.mockResolvedValue({});
+    await holdPayAfter({
+      cardOffer: { ...noCard, savedCard: { brand: 'visa', last4: '4242' } },
+    });
+    fireEvent.press(await screen.findByText('I agree to the pay-after terms'));
+    expect(screen.queryByText('Book without a card')).toBeNull();
+    fireEvent.press(autopayBox());
+    fireEvent.press(screen.getByText('Confirm booking'));
+    expect(await screen.findByText('Booked')).toBeTruthy();
+    expect(mockApi.setFamilyAutopay).toHaveBeenCalledWith('org-1', 'family-1', {
+      currency: 'USD',
+      enabled: true,
+      consentText: AUTOPAY_CONSENT_TEXT,
+    });
+  });
 });
 
 it('books with credit and shows checkout protections', async () => {

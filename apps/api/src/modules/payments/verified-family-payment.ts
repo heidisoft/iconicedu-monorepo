@@ -57,7 +57,11 @@ export async function recordFamilyPaymentResult(
     throw new Error('Verified Stripe payment does not match a family payment');
 }
 
-/** Activates a saved card once its setup session completes; the previous card stops being used. */
+/**
+ * Activates a saved card once its session completes, with any autopay consent
+ * given alongside it. The previous card stops being used, and its consent ends
+ * with it, as when a card is removed.
+ */
 export async function recordSavedPaymentMethod(
   prisma: Pick<PrismaClient, '$transaction'>,
   accountId: string,
@@ -66,9 +70,15 @@ export async function recordSavedPaymentMethod(
 ) {
   await prisma.$transaction(async (tx) => {
     const [method] = await tx.$queryRaw<
-      Array<{ orgId: string; billingAccountId: string; status: string }>
+      Array<{
+        orgId: string;
+        billingAccountId: string;
+        status: string;
+        consentedBy: string | null;
+      }>
     >`
-      select org_id as "orgId", billing_account_id as "billingAccountId", status
+      select org_id as "orgId", billing_account_id as "billingAccountId", status,
+             autopay_consented_by_account_id as "consentedBy"
         from public.family_payment_methods
        where id = ${event.methodId}::uuid and stripe_account_id = ${accountId}
          and stripe_setup_session_id = ${event.setupSessionId}
@@ -77,7 +87,9 @@ export async function recordSavedPaymentMethod(
     if (!method) throw new Error('Saved card does not match a setup request');
     if (method.status !== 'pending') return;
     await tx.$executeRaw`
-      update public.family_payment_methods set status = 'removed'
+      update public.family_payment_methods
+         set status = 'removed', autopay_consented_at = null,
+             autopay_consented_by_account_id = null, autopay_consent_text = null
        where org_id = ${method.orgId}::uuid and billing_account_id = ${method.billingAccountId}::uuid
          and status = 'active' and id <> ${event.methodId}::uuid
     `;
@@ -88,5 +100,20 @@ export async function recordSavedPaymentMethod(
              card_exp_month = ${card.expMonth}, card_exp_year = ${card.expYear}
        where id = ${event.methodId}::uuid
     `;
+    // Consent given with the card takes effect now that the card can be charged.
+    if (method.consentedBy)
+      await tx.billingAuditEvent.create({
+        data: {
+          orgId: method.orgId,
+          actorKind: 'guardian',
+          actorId: method.consentedBy,
+          action: 'autopay_enabled',
+          targetId: event.methodId,
+          reason: 'Guardian turned on autopay while adding a card',
+          requestSource: 'stripe-webhook',
+          beforeValues: { autopay: false },
+          afterValues: { autopay: true },
+        },
+      });
   });
 }

@@ -111,6 +111,8 @@ class StartCheckoutDto {
   @Matches(/^[0-9a-f]{64}$/) quoteVersion!: string;
   /** Web app path to return to after paying or cancelling. */
   @IsString() @Length(1, 300) returnPath!: string;
+  /** The autopay terms the guardian accepted; the payment then saves its card. */
+  @IsOptional() @IsString() @Length(1, 1000) autopayConsentText?: string;
 }
 
 class ActivationProjectionQuery {
@@ -265,7 +267,10 @@ export class BookingController {
     @Param('holdId', ParseUUIDPipe) holdId: string,
     @Body() body: StartCheckoutDto,
   ) {
-    return this.checkouts.start(req.user.id, orgId, holdId, body);
+    return this.checkouts.start(req.user.id, orgId, holdId, {
+      ...body,
+      payerEmail: req.user.email,
+    });
   }
 }
 

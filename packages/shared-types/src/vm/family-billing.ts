@@ -246,6 +246,44 @@ export function autoReloadConsentText(input: {
 export const AUTOPAY_CONSENT_TEXT =
   'I authorize this organization to charge my saved card for top-ups and bills on their due date. I can turn this off at any time.';
 
+/**
+ * Asking for a card when a booking costs nothing today. The card is only saved:
+ * a charge needs autopay consent, so this wording must stay true without it.
+ */
+export const BOOKING_CARD_COPY = {
+  title: 'Add a card for later',
+  noChargeToday: "You won't be charged today.",
+  freeLessons: (count: number) =>
+    count === 1
+      ? "Your free trial lesson won't be charged."
+      : `Your ${count} free trial lessons won't be charged.`,
+  onlyWithAutopay:
+    'Stripe keeps your card safe. We never charge it on its own unless you turn on automatic payments.',
+  autopayLabel: 'Pay my bills automatically (optional)',
+} as const;
+
+/**
+ * What autopay charges next, for showing it ahead of time: everything due on the
+ * earliest due date, or everything already due. Null when nothing is owed.
+ * `today` is YYYY-MM-DD. The API decides the real charge when it runs.
+ */
+export function nextAutopayCharge(
+  openItems: FamilyOpenItemVM[],
+  today: string,
+): { amountMinor: number; dueDate: string; dueNow: boolean } | null {
+  if (!openItems.length) return null;
+  const dueDate = openItems.map((item) => item.dueDate).sort()[0]!;
+  const dueNow = dueDate <= today;
+  const until = dueNow ? today : dueDate;
+  return {
+    amountMinor: openItems
+      .filter((item) => item.dueDate <= until)
+      .reduce((total, item) => total + item.outstandingMinor, 0),
+    dueDate,
+    dueNow,
+  };
+}
+
 export interface MyBillingFamilyVM {
   familyId: string;
   displayName: string | null;
