@@ -45,6 +45,7 @@ import { addPersonaAction } from '@iconicedu/web/app/actions/add-persona';
 import { switchActivePersonaAction } from '@iconicedu/web/app/actions/switch-active-persona';
 import { switchFamilyViewAction } from '@iconicedu/web/app/actions/switch-family-view';
 import { determineOnboardingStep } from '@iconicedu/web/lib/onboarding/determineOnboardingStep';
+import { useDetectedTimezone } from '@iconicedu/web/lib/onboarding/use-detected-timezone';
 import { onboardingCompletionDestination } from '@iconicedu/web/lib/onboarding/completion-destination';
 import {
   markDirectMessageChannelRead,
@@ -526,6 +527,28 @@ export function SidebarShell({
 
     setSidebarData((prev) => applyInboxUnreadCount(prev, payload?.unreadCount ?? 0));
   }, [sidebarData.user.account?.ids?.orgId, sidebarData.user.profile.ids.orgId]);
+
+  const saveDetectedTimezone = React.useCallback(
+    async (profileId: string, timezone: string) => {
+      await createApiClient(supabase).put(`/profiles/${profileId}`, { timezone });
+      setSidebarData((prev) =>
+        prev.user.profile.ids.id === profileId
+          ? {
+              ...prev,
+              user: {
+                ...prev.user,
+                profile: {
+                  ...prev.user.profile,
+                  prefs: { ...prev.user.profile.prefs, timezone },
+                },
+              },
+            }
+          : prev,
+      );
+    },
+    [supabase],
+  );
+  useDetectedTimezone(sidebarProfile, saveDetectedTimezone);
 
   const computedOnboardingStep = React.useMemo(
     () => determineOnboardingStep(sidebarProfile, sidebarAccount),
