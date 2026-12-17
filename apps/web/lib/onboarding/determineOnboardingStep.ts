@@ -25,8 +25,12 @@ export function determineOnboardingStep(
     return 'preferences-timezone';
   }
 
+  // Parents see open times first; the booking confirmation asks for their location.
   const location = profile.location;
-  if (!location?.city?.trim() || !location.region?.trim()) {
+  if (
+    profile.kind !== 'guardian' &&
+    (!location?.city?.trim() || !location.region?.trim())
+  ) {
     return 'location';
   }
 
