@@ -50,6 +50,10 @@ import {
   type UserViewId,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/user-views';
 import {
+  reportGroups,
+  reportHref,
+} from '@iconicedu/web/app/(app)/[orgSlug]/admin/reports/report-sections';
+import {
   BILLING_SECTIONS,
   paymentSettingsPath,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/settings/payments/payment-settings-sections';
@@ -68,6 +72,8 @@ export type AdminMenuOptions = {
   billingOperations: boolean;
   /** Sign-up rules and the organization audit log. */
   memberPolicies?: boolean;
+  /** The assessment platform, for its report. */
+  assessments?: boolean;
   /** The caller's admin permissions; null or omitted shows every page (the API decides). */
   permissions?: readonly OrgPermissionKey[] | null;
 };
@@ -96,7 +102,8 @@ export type AdminArea =
   | 'system'
   | 'users'
   | 'classrooms'
-  | 'channels';
+  | 'channels'
+  | 'reports';
 
 const AREA_LABELS: Record<AdminArea, string> = {
   settings: 'Settings',
@@ -106,6 +113,7 @@ const AREA_LABELS: Record<AdminArea, string> = {
   users: 'Users',
   classrooms: 'Classrooms',
   channels: 'Channels',
+  reports: 'Reports',
 };
 
 /** Each admin area's menu; pages outside an area's menu show a back link instead. */
@@ -214,6 +222,18 @@ export function buildAdminAreaGroups(
           })),
         }),
       );
+    case 'reports':
+      return reportGroups(adminPermissionCheck(options.permissions), {
+        assessments: options.assessments ?? false,
+      }).map(({ label, reports }) => ({
+        label,
+        items: reports.map(({ id, label: name, icon }) => ({
+          id,
+          label: name,
+          icon,
+          href: reportHref(options.basePath, id),
+        })),
+      }));
     case 'assessments':
       return [
         {

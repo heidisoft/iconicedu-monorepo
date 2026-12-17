@@ -146,7 +146,6 @@ export default async function Layout({
         },
       }
     : sidebarData;
-  const includeReports = false;
   // Admin menus follow the person's role permissions (Settings → Roles & permissions).
   // The sidebar shows admin links to staff profiles only, so only they need asking.
   const isStaff = familyViewResolution.effectiveProfile.kind === 'staff';
@@ -168,6 +167,7 @@ export default async function Layout({
     payments: paymentsEnabled,
     billingOperations: billingOperationsEnabled,
     memberPolicies: memberPoliciesEnabled,
+    assessments: assessmentsEnabled,
     permissions: adminPermissions,
   };
 
@@ -181,7 +181,6 @@ export default async function Layout({
         isPersonaSwitchEnabled
         isPersonaAddEnabled
         adminSections={buildAdminMenuSections(`/${orgSlug}`, {
-          includeReports,
           includeAssessments: assessmentsEnabled,
           includeBillingOperations: billingOperationsEnabled,
           includePaymentSettings: paymentsEnabled,

@@ -11,6 +11,7 @@ import type {
 import {
   Activity,
   CalendarCheck,
+  ChartColumn,
   Check,
   ChevronsUpDown,
   ClipboardList,
@@ -51,6 +52,7 @@ const AREA_ICONS: Record<
   system: Activity,
   assessments: ClipboardList,
   billing: Landmark,
+  reports: ChartColumn,
 };
 
 /** What the app supplies for the menu under the logo and the sidebar's searches. */

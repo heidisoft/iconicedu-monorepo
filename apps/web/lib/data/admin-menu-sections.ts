@@ -15,7 +15,6 @@ import {
 export function buildAdminMenuSections(
   basePath: string,
   options: {
-    includeReports?: boolean;
     includeAssessments?: boolean;
     /** Staff billing operations (review, refunds, exceptions); needs tutoring booking on. */
     includeBillingOperations?: boolean;
@@ -76,6 +75,9 @@ export function buildAdminMenuSections(
           },
         ]
       : []),
+    ...(can('reports.view')
+      ? [{ title: 'Reports', iconKey: 'reports' as const, url: `${admin}/reports` }]
+      : []),
     ...(settingsUrl
       ? [
           {
@@ -98,7 +100,5 @@ export function buildAdminMenuSections(
       : []),
   ];
 
-  return options.includeReports === false
-    ? sections.filter((section) => section.title !== 'Reports')
-    : sections;
+  return sections;
 }

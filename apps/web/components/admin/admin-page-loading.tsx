@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { DashboardHeader, Skeleton } from '@iconicedu/ui-web';
 
 import type { AdminArea } from './admin-area-menu';
@@ -47,6 +48,7 @@ export function AdminPageLoading({
   variant = 'list',
   columns,
   label,
+  children,
 }: {
   title?: string;
   /** The area whose side menu to keep; omit for the generic skeleton menu. */
@@ -56,6 +58,8 @@ export function AdminPageLoading({
   columns?: number;
   /** What screen readers hear, e.g. "Loading classrooms…". */
   label?: string;
+  /** The page's own skeleton, instead of a variant. */
+  children?: ReactNode;
 }) {
   return (
     <div className="flex min-w-0 flex-1 flex-col">
@@ -67,7 +71,8 @@ export function AdminPageLoading({
             label={label ?? (title ? `Loading ${title.toLowerCase()}…` : undefined)}
             className="gap-6"
           >
-            {variant === 'list' && (
+            {children}
+            {!children && variant === 'list' && (
               <>
                 <AdminHeadingSkeleton actions />
                 <AdminListSkeleton />

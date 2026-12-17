@@ -3,7 +3,7 @@ import {
   areaPermissions,
   BILLING_PERMISSION_KEYS,
   BUILTIN_ROLE_PERMISSIONS,
-  isBillingPermissionKey,
+  isOwnerGrantedPermissionKey,
   CUSTOM_ROLE_PERMISSION_KEYS,
   ORG_PERMISSION_AREAS,
   ORG_PERMISSION_KEYS,
@@ -30,13 +30,31 @@ describe('permission catalogue', () => {
     expect(CUSTOM_ROLE_PERMISSION_KEYS).toEqual(
       expect.arrayContaining([...BILLING_PERMISSION_KEYS]),
     );
-    expect(isBillingPermissionKey('billing.refund')).toBe(true);
-    expect(isBillingPermissionKey('users.view')).toBe(false);
+    expect(isOwnerGrantedPermissionKey('billing.refund')).toBe(true);
+    expect(isOwnerGrantedPermissionKey('users.view')).toBe(false);
   });
 
   it('makes each billing action need billing view', () => {
     expect(requiredViewPermission('billing.refund')).toBe('billing.view');
     expect(requiredViewPermission('billing.settings')).toBe('billing.view');
+  });
+
+  it('treats the finance report like billing: an owner’s to give, off for Admin and Staff', () => {
+    expect(isOwnerGrantedPermissionKey('reports.finance')).toBe(true);
+    expect(isOwnerGrantedPermissionKey('reports.sessions')).toBe(false);
+    expect(BUILTIN_ROLE_PERMISSIONS.admin).toEqual(
+      expect.arrayContaining(['reports.view', 'reports.learning', 'reports.export']),
+    );
+    expect(BUILTIN_ROLE_PERMISSIONS.admin).not.toContain('reports.finance');
+    expect(BUILTIN_ROLE_PERMISSIONS.staff).not.toContain('reports.export');
+  });
+
+  it('makes each report need the view permission', () => {
+    expect(requiredViewPermission('reports.tutors')).toBe('reports.view');
+    expect(normalizeCustomRolePermissions(['reports.tutors'])).toEqual([
+      'reports.view',
+      'reports.tutors',
+    ]);
   });
 
   it('makes each classroom action need classroom view', () => {
@@ -126,6 +144,9 @@ describe('resolveOrgPermissions', () => {
       'messages.review',
       'support.answer',
       'sessions.host',
+      'reports.view',
+      'reports.sessions',
+      'reports.people',
     ]);
   });
 
@@ -176,7 +197,7 @@ describe('resolveOrgPermissions', () => {
       }),
     ).toEqual(['billing.view', 'billing.refund']);
     expect(
-      resolveOrgPermissions({ roles: ['admin'] }).filter(isBillingPermissionKey),
+      resolveOrgPermissions({ roles: ['admin'] }).filter(isOwnerGrantedPermissionKey),
     ).toEqual([]);
   });
 });

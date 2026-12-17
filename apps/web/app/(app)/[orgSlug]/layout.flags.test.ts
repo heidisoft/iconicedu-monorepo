@@ -222,7 +222,6 @@ describe('org layout persona flags', () => {
     expect(buildAdminMenuSectionsMock).toHaveBeenCalledWith(
       '/iconic-academy',
       expect.objectContaining({
-        includeReports: false,
         includeAssessments: false,
         includeBillingOperations: true,
         includePaymentSettings: true,

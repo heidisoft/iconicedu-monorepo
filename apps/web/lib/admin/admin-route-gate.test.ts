@@ -41,6 +41,13 @@ describe('adminRouteRequirement', () => {
     );
   });
 
+  it('asks for each report’s own permission', () => {
+    const permission = (path: string) => adminRouteRequirement(path)?.permission;
+    expect(permission('/i/admin/reports')).toBe('reports.view');
+    expect(permission('/i/admin/reports/finance')).toBe('reports.finance');
+    expect(permission('/i/admin/reports/people')).toBe('reports.people');
+  });
+
   it('needs only the admin area for the admin landing page', () => {
     expect(adminRouteRequirement('/i/admin')).toEqual({ orgSlug: 'i', permission: null });
   });

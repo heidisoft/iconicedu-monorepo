@@ -85,4 +85,4 @@ These gate operations the API must refuse whatever screen calls it. Web and mobi
 
 ### Tutoring enrollment and billing exemption
 
-flag-exempt: Tutoring booking, introductory offers, lesson-credit protections, family billing, payment provider settings, Stripe Tax, and member policies are generally available under their organization permissions and configuration checks.
+flag-exempt: Tutoring booking, introductory offers, lesson-credit protections, family billing, payment provider settings, Stripe Tax, member policies, and admin reports are generally available under their organization permissions and configuration checks.
