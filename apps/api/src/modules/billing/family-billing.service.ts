@@ -8,6 +8,7 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { adaptivePricingEnabled } from './adaptive-pricing';
+import { acceptedAutopayConsent } from './autopay-consent';
 import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { getLocalDate } from '@iconicedu/utils';
@@ -456,14 +457,28 @@ export class FamilyBillingService implements OnModuleInit {
     return { url: session.url };
   }
 
-  /** Opens a Stripe setup page to save a card for autopay (TASK-013). */
+  /**
+   * Opens a Stripe setup page to save a card for autopay (TASK-013). Consent sent
+   * with it turns autopay on once the card is saved.
+   */
   async startCardSetup(
     authUserId: string,
     orgId: string,
     familyId: string,
-    input: { currency: string; returnPath: string },
+    input: {
+      currency: string;
+      returnPath: string;
+      autopayConsentText?: string;
+      /** The signed-in guardian's email, to fill in at Stripe. */
+      payerEmail?: string;
+    },
   ) {
-    await requireGuardianForFamily(this.prisma, { authUserId, orgId, familyId });
+    const guardianId = await requireGuardianForFamily(this.prisma, {
+      authUserId,
+      orgId,
+      familyId,
+    });
+    const consentText = acceptedAutopayConsent(input.autopayConsentText);
     const stripeAccountId = await this.payments.requireStripeCheckoutAccount(orgId);
     const gateway = this.stripe.gateway;
     const origin = webOrigin();
@@ -484,6 +499,7 @@ export class FamilyBillingService implements OnModuleInit {
       (await gateway.ensureCustomer({
         accountId: stripeAccountId,
         billingAccountId: account.id,
+        email: input.payerEmail,
       }));
     const method = await this.prisma.familyPaymentMethod.create({
       data: {
@@ -493,6 +509,13 @@ export class FamilyBillingService implements OnModuleInit {
         provider: 'stripe',
         stripeAccountId,
         stripeCustomerId: customerId,
+        ...(consentText
+          ? {
+              autopayConsentedByAccountId: guardianId,
+              autopayConsentedAt: new Date(),
+              autopayConsentText: consentText,
+            }
+          : {}),
       },
     });
     const session = await gateway.createSetupSession({
@@ -527,7 +550,7 @@ export class FamilyBillingService implements OnModuleInit {
       where: { orgId, billingAccountId: account.id, status: 'active' },
     });
     if (!method) throw new ConflictException('Save a card before turning on autopay.');
-    const consentText = input.consentText?.trim();
+    const consentText = input.enabled ? acceptedAutopayConsent(input.consentText) : null;
     if (input.enabled && !consentText)
       throw new BadRequestException('Autopay needs the consent the family accepted.');
     await this.prisma.$transaction(async (tx) => {
@@ -537,7 +560,7 @@ export class FamilyBillingService implements OnModuleInit {
           ? {
               autopayConsentedByAccountId: guardianId,
               autopayConsentedAt: new Date(),
-              autopayConsentText: consentText!.slice(0, 1000),
+              autopayConsentText: consentText,
             }
           : {
               autopayConsentedByAccountId: null,

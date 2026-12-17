@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as WebBrowser from 'expo-web-browser';
 import { ChevronLeft } from 'lucide-react-native';
 import {
+  AUTOPAY_CONSENT_TEXT,
   classRequestSubjectFields,
   LATE_CANCEL_ALLOWANCE_COPY,
   LESSON_CREDIT_SAFETY_COPY,
@@ -15,6 +16,7 @@ import {
   type WeeklySlotSearchVM,
   type WeeklySlotVM,
 } from '@iconicedu/shared-types';
+import { asksForCard, BookingCardOffer } from '@/components/billing/booking-card-offer';
 import { BookingSkeleton } from '@/components/skeletons';
 import { useBillingFamilies } from '@/hooks/use-billing-families';
 import {
@@ -26,8 +28,10 @@ import {
   fetchBookingOptions,
   releaseBookingHold,
   searchBookingSlots,
+  setFamilyAutopay,
   setLearnerGrade,
   startBookingCheckout,
+  startFamilyCardSetup,
 } from '@/lib/api/billing';
 import { ApiError } from '@/lib/api/http-client';
 import { submitClassRequest } from '@/lib/api/queries';
@@ -103,6 +107,7 @@ export default function BookScreen() {
   const [previousSlot, setPreviousSlot] = useState<WeeklySlotVM>();
   const [checkoutOpened, setCheckoutOpened] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
+  const [autopay, setAutopay] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   // A class nobody can book yet: the family asks the team for it from here.
@@ -320,18 +325,53 @@ export default function BookScreen() {
       () => recover(slot),
     );
 
-  const pay = () =>
+  /**
+   * The booking already stands, so a card or autopay problem is only reported.
+   * Stripe's card page opens in the browser, like payment.
+   */
+  const finishBooking = async (confirmed: BookingHoldVM, withCard: boolean) => {
+    const offer = hold?.cardOffer;
+    try {
+      if (offer && !offer.savedCard && withCard && orgSlug) {
+        const { url } = await startFamilyCardSetup(orgId, offer.familyId, {
+          currency: confirmed.currency,
+          returnPath: `${webReturnPath(orgSlug, 'book')}?hold=${encodeURIComponent(confirmed.holdId)}`,
+          ...(autopay ? { autopayConsentText: AUTOPAY_CONSENT_TEXT } : {}),
+        });
+        await WebBrowser.openBrowserAsync(url);
+      } else if (offer?.savedCard && !offer.autopay && autopay) {
+        await setFamilyAutopay(orgId, offer.familyId, {
+          currency: confirmed.currency,
+          enabled: true,
+          consentText: AUTOPAY_CONSENT_TEXT,
+        });
+      }
+    } catch {
+      setProblem(
+        'Your class is booked, but we could not set up your card. You can do it in Billing.',
+      );
+    }
+    setHold(confirmed);
+  };
+
+  const pay = (withCard: boolean) =>
     act(
       async () => {
         if (!hold) return;
         if (coveredByCredit) {
-          setHold(await confirmBookingWithCredit(orgId, hold.holdId));
+          await finishBooking(
+            await confirmBookingWithCredit(orgId, hold.holdId),
+            withCard,
+          );
           return;
         }
         if (!orgSlug) return;
         const { url } = await startBookingCheckout(orgId, hold.holdId, {
           quoteVersion: hold.quoteVersion,
           returnPath: `${webReturnPath(orgSlug, 'book')}${fromSignup ? '?from=signup' : ''}`,
+          ...(autopay && hold.cardOffer && !hold.cardOffer.autopay
+            ? { autopayConsentText: AUTOPAY_CONSENT_TEXT }
+            : {}),
         });
         await WebBrowser.openBrowserAsync(url);
         setCheckoutOpened(true);
@@ -341,11 +381,14 @@ export default function BookScreen() {
       () => recover(heldSlot),
     );
 
-  const confirmPayAfter = () =>
+  const confirmPayAfter = (withCard: boolean) =>
     act(
       async () => {
         if (!hold?.payAfterTerms) return;
-        setHold(await acceptPayAfter(orgId, hold.holdId, hold.payAfterTerms.version));
+        await finishBooking(
+          await acceptPayAfter(orgId, hold.holdId, hold.payAfterTerms.version),
+          withCard,
+        );
       },
       'Could not confirm the booking.',
       () => recover(heldSlot),
@@ -380,6 +423,34 @@ export default function BookScreen() {
     (option) => option.option === hold.selectedFirstPurchase,
   );
   const coveredByCredit = selectedPurchase?.chargeTodayMinor === 0;
+
+  const dueTodayMinor =
+    hold?.paymentOption === 'lesson_credit'
+      ? (selectedPurchase?.chargeTodayMinor ?? 0)
+      : 0;
+  const addCard = Boolean(hold && orgSlug && asksForCard(hold, dueTodayMinor));
+  const cardOffer = hold ? (
+    <BookingCardOffer
+      hold={hold}
+      dueTodayMinor={dueTodayMinor}
+      autopay={autopay}
+      disabled={busy}
+      onAutopayChange={setAutopay}
+      s={s}
+    />
+  ) : null;
+  const bookWithoutCard = (blocked: boolean, onPress: () => void) =>
+    addCard ? (
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityState={{ disabled: blocked }}
+        disabled={blocked}
+        onPress={onPress}
+        style={[s.secondaryButton, blocked && s.disabled]}
+      >
+        <Text style={s.secondaryButtonText}>Book without a card</Text>
+      </TouchableOpacity>
+    ) : null;
 
   // The family lands in the new classroom as soon as it is ready.
   const readyChannelId =
@@ -510,13 +581,22 @@ export default function BookScreen() {
                   </TouchableOpacity>
                 )}
                 {fromSignup && (
-                  <TouchableOpacity
-                    accessibilityRole="button"
-                    onPress={goHome}
-                    style={s.secondaryButton}
-                  >
-                    <Text style={s.secondaryButtonText}>Continue to home</Text>
-                  </TouchableOpacity>
+                  <>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      onPress={() => router.push('/(app)/settings/location')}
+                      style={s.secondaryButton}
+                    >
+                      <Text style={s.secondaryButtonText}>Add your city and region</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      onPress={goHome}
+                      style={s.secondaryButton}
+                    >
+                      <Text style={s.secondaryButtonText}>Continue to home</Text>
+                    </TouchableOpacity>
+                  </>
                 )}
               </>
             )}
@@ -557,22 +637,28 @@ export default function BookScreen() {
                       ? `Nothing to pay today: ${formatMinor(selectedPurchase.availableCreditAppliedMinor, hold.currency)} of your credit covers ${selectedPurchase.lessonCount} lesson(s).`
                       : `Charged today ${formatMinor(selectedPurchase.chargeTodayMinor, hold.currency)} for ${selectedPurchase.lessonCount} lesson(s).`}
                   </Text>
+                  {cardOffer}
                   <TouchableOpacity
                     accessibilityRole="button"
                     accessibilityState={{
                       disabled: busy || (!coveredByCredit && !orgSlug),
                     }}
                     disabled={busy || (!coveredByCredit && !orgSlug)}
-                    onPress={() => void pay()}
+                    onPress={() => void pay(addCard)}
                     style={[
                       s.button,
                       (busy || (!coveredByCredit && !orgSlug)) && s.disabled,
                     ]}
                   >
                     <Text style={s.buttonText}>
-                      {coveredByCredit ? 'Book using your credit' : 'Pay in browser'}
+                      {!coveredByCredit
+                        ? 'Pay in browser'
+                        : addCard
+                          ? 'Book using your credit and add a card'
+                          : 'Book using your credit'}
                     </Text>
                   </TouchableOpacity>
+                  {bookWithoutCard(busy, () => void pay(false))}
                   {!coveredByCredit && (
                     <TouchableOpacity
                       accessibilityRole="button"
@@ -620,15 +706,22 @@ export default function BookScreen() {
                       {termsAccepted ? '✓ ' : ''}I agree to the pay-after terms
                     </Text>
                   </TouchableOpacity>
+                  {cardOffer}
                   <TouchableOpacity
                     accessibilityRole="button"
                     accessibilityState={{ disabled: busy || !termsAccepted }}
                     disabled={busy || !termsAccepted}
-                    onPress={() => void confirmPayAfter()}
+                    onPress={() => void confirmPayAfter(addCard)}
                     style={[s.button, (busy || !termsAccepted) && s.disabled]}
                   >
-                    <Text style={s.buttonText}>Confirm booking</Text>
+                    <Text style={s.buttonText}>
+                      {addCard ? 'Add card and book' : 'Confirm booking'}
+                    </Text>
                   </TouchableOpacity>
+                  {bookWithoutCard(
+                    busy || !termsAccepted,
+                    () => void confirmPayAfter(false),
+                  )}
                 </>
               )}
             {hold.status !== 'confirmed' && (

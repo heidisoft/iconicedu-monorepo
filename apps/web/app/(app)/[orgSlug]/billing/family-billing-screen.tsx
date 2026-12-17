@@ -6,7 +6,7 @@ import {
   MoneyEstimate,
 } from '@iconicedu/web/components/billing/currency-estimate';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { CalendarClock, CreditCard, PiggyBank, Receipt } from 'lucide-react';
+import { CalendarClock, PiggyBank, Receipt } from 'lucide-react';
 import {
   AUTOPAY_CONSENT_TEXT,
   LESSON_CREDIT_EXPLAINER,
@@ -26,11 +26,9 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-  Checkbox,
   Input,
   Label,
   Loader2,
-  Switch,
   Tabs,
   TabsContent,
   TabsList,
@@ -41,7 +39,8 @@ import {
 import { ApiHttpError, createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { FamilyBillingSkeleton } from './billing-skeleton';
 import { CreditHistoryCard } from './credit-history-card';
-import { AddCreditCard, AutoReloadCard } from './family-credit-cards';
+import { AutomaticPaymentsCard } from './automatic-payments-card';
+import { AddCreditCard } from './family-credit-cards';
 import { FamilyStatementCard } from './family-statement-card';
 import { FamilyUpcomingLessons } from './family-upcoming-lessons';
 import { LessonTimeZoneProvider } from '@iconicedu/web/components/lessons/lesson-timezone';
@@ -100,9 +99,9 @@ function formatDate(date: string) {
 
 /**
  * The family Billing screen (TASK-022, REQ-011): what is due now, credit on
- * hand and the next payment date at the top; Pay all due as the main action
- * with a breakdown; each classroom; the saved card and autopay; history and
- * refunds of unused credit. Every amount comes from the API.
+ * hand and the next payment date at the top, then automatic payments and the
+ * saved card; Pay all due with a breakdown; each classroom; history and refunds
+ * of unused credit. Every amount comes from the API.
  */
 export function FamilyBillingScreen({
   orgId,
@@ -163,7 +162,8 @@ export function FamilyBillingScreen({
   React.useEffect(() => {
     if (returned === 'success')
       toast.success('Payment received. It can take a moment to show.');
-    else if (returned === 'saved') toast.success('Card saved');
+    else if (returned === 'saved')
+      toast.success('Card saved. You can now turn on automatic payments.');
     if (returned) router.replace(billingPath);
     void load(linkedFamily);
     // Runs once per return from Stripe.
@@ -432,7 +432,6 @@ function AccountSection({
     0,
   );
   const [showBreakdown, setShowBreakdown] = React.useState(preselected.length > 0);
-  const [consent, setConsent] = React.useState(false);
   const [refundAmount, setRefundAmount] = React.useState('');
   const [refundReason, setRefundReason] = React.useState('');
   const nextDue = account.openItems[0]?.dueDate ?? null;
@@ -459,7 +458,6 @@ function AccountSection({
     ...new Set(classrooms.map((classroom) => classroom.learnerName ?? '')),
   ];
   const refundMinor = parseMajorToMinor(refundAmount, account.currency);
-  const card = account.savedCard;
 
   return (
     <section
@@ -544,6 +542,17 @@ function AccountSection({
         </Card>
       </div>
       <CurrencyEstimateNote currency={account.currency} />
+
+      {summary.onlinePayments ? (
+        <AutomaticPaymentsCard
+          account={account}
+          busy={busy}
+          onSaveCard={onSaveCard}
+          onRemoveCard={onRemoveCard}
+          onAutopay={onAutopay}
+          onAutoReload={onAutoReload}
+        />
+      ) : null}
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="flex min-w-0 flex-col gap-6">
@@ -721,107 +730,8 @@ function AccountSection({
           </Card>
         </div>
         <aside className="flex flex-col gap-6" aria-label="Credit and payment">
-          {summary.onlinePayments ? (
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <CreditCard className="size-4 text-muted-foreground" />
-                  Saved card and autopay
-                </CardTitle>
-                <CardDescription>
-                  Autopay charges your saved card on each due date. You can turn it off at
-                  any time.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-3 text-sm">
-                {card ? (
-                  <>
-                    <div className="flex items-center justify-between gap-4">
-                      <span>
-                        {(card.brand ?? 'Card').toUpperCase()} ending{' '}
-                        {card.last4 ?? '····'}
-                        {card.expMonth && card.expYear
-                          ? ` · expires ${String(card.expMonth).padStart(2, '0')}/${card.expYear}`
-                          : ''}
-                      </span>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={busy !== null}
-                        onClick={() => onRemoveCard(card.id)}
-                      >
-                        Remove card
-                      </Button>
-                    </div>
-                    {card.autopayPaused ? (
-                      <Badge variant="destructive" className="self-start">
-                        Autopay paused after failed charges
-                      </Badge>
-                    ) : null}
-                    {card.autopay && !card.autopayPaused ? (
-                      <div className="flex items-center gap-2">
-                        <Switch
-                          id={`autopay-${account.currency}`}
-                          checked
-                          disabled={busy !== null}
-                          onCheckedChange={(checked) => !checked && onAutopay(false)}
-                        />
-                        <Label htmlFor={`autopay-${account.currency}`}>
-                          Autopay is on
-                        </Label>
-                      </div>
-                    ) : (
-                      <div className="flex flex-col gap-2">
-                        <div className="flex items-start gap-2">
-                          <Checkbox
-                            id={`consent-${account.currency}`}
-                            checked={consent}
-                            onCheckedChange={(checked) => setConsent(checked === true)}
-                          />
-                          <Label
-                            htmlFor={`consent-${account.currency}`}
-                            className="font-normal leading-snug"
-                          >
-                            {AUTOPAY_CONSENT_TEXT}
-                          </Label>
-                        </div>
-                        <Button
-                          size="sm"
-                          className="self-start"
-                          disabled={!consent || busy !== null}
-                          onClick={() => onAutopay(true)}
-                        >
-                          {card.autopayPaused
-                            ? 'Turn autopay back on'
-                            : 'Turn on autopay'}
-                        </Button>
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <Button
-                    variant="outline"
-                    className="self-start"
-                    disabled={busy !== null}
-                    onClick={onSaveCard}
-                  >
-                    Save a card
-                  </Button>
-                )}
-              </CardContent>
-            </Card>
-          ) : null}
-
           {summary.onlinePayments && account.creditLimits ? (
-            <div className="flex flex-col gap-6">
-              <AddCreditCard account={account} busy={busy} onAddCredit={onAddCredit} />
-              <AutoReloadCard
-                account={account}
-                busy={busy}
-                onSaveCard={onSaveCard}
-                onSave={onAutoReload}
-              />
-            </div>
+            <AddCreditCard account={account} busy={busy} onAddCredit={onAddCredit} />
           ) : null}
 
           {classrooms.some((classroom) => classroom.paymentOption === 'lesson_credit') ? (

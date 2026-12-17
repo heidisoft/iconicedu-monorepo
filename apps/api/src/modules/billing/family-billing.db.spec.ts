@@ -10,7 +10,7 @@
  * ledger invariants are forced to run. Stripe and the schedule are fakes.
  */
 import { randomUUID } from 'node:crypto';
-import { autoReloadConsentText } from '@iconicedu/shared-types';
+import { AUTOPAY_CONSENT_TEXT, autoReloadConsentText } from '@iconicedu/shared-types';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { FamilyPaymentObservers } from '@iconicedu/api/modules/payments/paid-checkout-observers';
@@ -31,6 +31,7 @@ import { readUpcomingCreditLessons } from './upcoming-lessons.reader';
 import { sendCardExpiryReminders } from './family-billing-notices';
 import { readFamilyStatement } from './family-statement';
 import { readFamilyPastDue } from './past-due';
+import { recordSavedPaymentMethod } from '@iconicedu/api/modules/payments/verified-family-payment';
 import { PastDueService } from './past-due.service';
 
 jest.mock('./require-billing-staff', () => ({
@@ -55,6 +56,8 @@ describeDb('family billing (database)', () => {
   let prisma: PrismaClient;
   const gateway = {
     createFamilyCheckoutSession: jest.fn(),
+    createSetupSession: jest.fn(),
+    ensureCustomer: jest.fn().mockResolvedValue('cus_family'),
     openCheckoutSessionUrl: jest.fn(),
     chargeSavedMethod: jest.fn(),
     detachPaymentMethod: jest.fn().mockResolvedValue(undefined),
@@ -832,11 +835,20 @@ describeDb('family billing (database)', () => {
         autopayPaused: true,
       });
 
+      // Only the wording shown in the apps counts as consent.
+      await expect(
+        billing.setAutopay(ids.guardianAuth, ids.org, ids.family, {
+          currency: 'USD',
+          enabled: true,
+          consentText: 'I agree again',
+        }),
+      ).rejects.toThrow('terms have changed');
+
       // Re-consenting resumes it, and a successful charge settles the bill.
       await billing.setAutopay(ids.guardianAuth, ids.org, ids.family, {
         currency: 'USD',
         enabled: true,
-        consentText: 'I agree again',
+        consentText: AUTOPAY_CONSENT_TEXT,
       });
       // Consent given after the failures, on the sweep's clock.
       await tx.$executeRaw`update public.family_payment_methods set autopay_consented_at = ${day(3)}
@@ -853,6 +865,85 @@ describeDb('family billing (database)', () => {
       await expect(
         tx.billingDocument.findUniqueOrThrow({ where: { id: bill.id } }),
       ).resolves.toMatchObject({ status: 'paid' });
+    }));
+
+  it('turns autopay on only once the card accepted with it is saved, replacing the old card', () =>
+    inRollback('pay_after', async ({ billing }, tx, ids) => {
+      const account = await ensureBillingAccount(tx, {
+        orgId: ids.org,
+        familyId: ids.family,
+        currency: 'USD',
+      });
+      const old = await tx.familyPaymentMethod.create({
+        data: {
+          orgId: ids.org,
+          billingAccountId: account.id,
+          currency: 'USD',
+          provider: 'stripe',
+          stripeAccountId: 'acct_org',
+          stripeCustomerId: 'cus_family',
+          stripePaymentMethodId: 'pm_old',
+          status: 'active',
+          autopayConsentedByAccountId: ids.guardian,
+          autopayConsentedAt: new Date('2027-01-01T00:00:00Z'),
+          autopayConsentText: AUTOPAY_CONSENT_TEXT,
+        },
+      });
+      gateway.createSetupSession.mockResolvedValue({
+        id: `cs_${ids.org}`,
+        url: 'https://checkout.stripe.test/setup',
+      });
+      const request = { currency: 'USD', returnPath: '/iconic/book' };
+      await expect(
+        billing.startCardSetup(ids.guardianAuth, ids.org, ids.family, {
+          ...request,
+          autopayConsentText: 'yes',
+        }),
+      ).rejects.toThrow('terms have changed');
+      await billing.startCardSetup(ids.guardianAuth, ids.org, ids.family, {
+        ...request,
+        autopayConsentText: AUTOPAY_CONSENT_TEXT,
+      });
+      const pending = await tx.familyPaymentMethod.findFirstOrThrow({
+        where: { orgId: ids.org, status: 'pending' },
+      });
+      expect(pending).toMatchObject({
+        autopayConsentedByAccountId: ids.guardian,
+        autopayConsentText: AUTOPAY_CONSENT_TEXT,
+      });
+
+      const saved = {
+        methodId: pending.id,
+        setupSessionId: `cs_${ids.org}`,
+        setupIntentId: 'seti_1',
+      };
+      const card = {
+        paymentMethodId: 'pm_new',
+        brand: 'visa',
+        last4: '4242',
+        expMonth: 12,
+        expYear: 2030,
+      };
+      const db = {
+        $transaction: (run: (inner: Prisma.TransactionClient) => unknown) => run(tx),
+      } as unknown as PrismaService;
+      // Stripe can send the same event twice.
+      await recordSavedPaymentMethod(db, 'acct_org', saved, card);
+      await recordSavedPaymentMethod(db, 'acct_org', saved, card);
+
+      await expect(
+        tx.familyPaymentMethod.findUniqueOrThrow({ where: { id: old.id } }),
+      ).resolves.toMatchObject({ status: 'removed', autopayConsentedAt: null });
+      const summary = await billing.summary(ids.guardianAuth, ids.org, ids.family);
+      expect(summary.accounts[0]!.savedCard).toMatchObject({
+        last4: '4242',
+        autopay: true,
+      });
+      await expect(
+        tx.billingAuditEvent.count({
+          where: { orgId: ids.org, action: 'autopay_enabled', targetId: pending.id },
+        }),
+      ).resolves.toBe(1);
     }));
 
   it('adds credit through checkout and auto-reloads within the weekly maximum, pausing after failures', () =>

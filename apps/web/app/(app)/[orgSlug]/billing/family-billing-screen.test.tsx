@@ -541,7 +541,10 @@ describe('FamilyBillingScreen', () => {
       setAutopay: vi.fn().mockResolvedValue(withCard),
     });
     renderScreen(api);
-    const turnOn = await screen.findByRole('button', { name: 'Turn on autopay' });
+    await userEvent.click(
+      await screen.findByRole('switch', { name: 'Autopay for bills' }),
+    );
+    const turnOn = screen.getByRole('button', { name: 'Turn on autopay' });
     expect(screen.getByText('VISA ending 4242 · expires 04/2030')).toBeTruthy();
     expect((turnOn as HTMLButtonElement).disabled).toBe(true);
     await userEvent.click(screen.getByRole('checkbox'));

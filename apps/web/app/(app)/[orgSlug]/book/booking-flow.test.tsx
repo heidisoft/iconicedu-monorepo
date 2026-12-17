@@ -2,6 +2,7 @@ import React from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AUTOPAY_CONSENT_TEXT } from '@iconicedu/shared-types';
 import type { BookingHoldVM, WeeklySlotVM } from '@iconicedu/shared-types';
 
 import { BookingFlow } from '@iconicedu/web/app/(app)/[orgSlug]/book/booking-flow';
@@ -156,6 +157,8 @@ function fakeApi(overrides: Partial<Api> = {}): Api {
     releaseHold: vi.fn().mockResolvedValue({}),
     acceptPayAfter: vi.fn(),
     confirmWithCredit: vi.fn(),
+    addCard: vi.fn().mockResolvedValue({ url: 'https://checkout.stripe.test/card' }),
+    turnOnAutopay: vi.fn().mockResolvedValue({}),
     startCheckout: vi
       .fn()
       .mockResolvedValue({ url: 'https://checkout.stripe.test/hold' }),
@@ -189,6 +192,7 @@ describe('BookingFlow', () => {
   beforeEach(() => {
     replaceMock.mockReset();
     searchParams.value = new URLSearchParams();
+    window.history.replaceState(null, '', '/');
   });
 
   it('explains a free first week on a pay-after booking', async () => {
@@ -858,6 +862,205 @@ describe('BookingFlow', () => {
     expect(api.confirmWithCredit).toHaveBeenCalledWith('hold-1');
     expect(api.startCheckout).not.toHaveBeenCalled();
     expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('asks a new parent for their city and region once the booking is confirmed', async () => {
+    searchParams.value = new URLSearchParams('from=signup&hold=hold-1');
+    const opened = vi.fn();
+    window.addEventListener('iconicedu:open-user-settings', opened);
+    const api = fakeApi({
+      getHold: vi.fn().mockResolvedValue(
+        creditHold({
+          status: 'confirmed',
+          classroom: { status: 'ready', classroomId: 'space-a', channelId: 'channel-a' },
+        }),
+      ),
+    });
+    render(<BookingFlow orgId="org-1" orgSlug="iconic" api={api} timezone="UTC" />);
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Add your city and region' }),
+    );
+    expect(opened).toHaveBeenCalledWith(
+      expect.objectContaining({ detail: { tab: 'location' } }),
+    );
+    window.removeEventListener('iconicedu:open-user-settings', opened);
+  });
+
+  it('keeps the held time in the address, so a refresh or Back returns to it', async () => {
+    searchParams.value = new URLSearchParams('from=signup');
+    const api = fakeApi();
+    await chooseTime(api);
+    await screen.findByRole('button', { name: /credit and book/ });
+    expect(`${window.location.pathname}${window.location.search}`).toBe(
+      '/iconic/book?from=signup&hold=hold-1',
+    );
+    // Already on screen: the link is not read again.
+    expect(api.getHold).not.toHaveBeenCalled();
+  });
+
+  it('lets a guardian with no student add one from here', async () => {
+    const opened = vi.fn();
+    window.addEventListener('iconicedu:open-user-settings', opened);
+    render(
+      <BookingFlow
+        orgId="org-1"
+        orgSlug="iconic"
+        api={fakeApi({
+          options: vi.fn().mockResolvedValue({
+            learners: [],
+            currency: 'USD',
+            subjects: [],
+            requestableSubjects: [],
+          }),
+        })}
+        timezone="UTC"
+      />,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a student' }));
+    expect((opened.mock.calls[0]![0] as CustomEvent).detail).toEqual({
+      tab: 'family',
+      action: 'add-child',
+    });
+    window.removeEventListener('iconicedu:open-user-settings', opened);
+  });
+
+  describe('asking for a card and offering autopay', () => {
+    const noCard = { familyId: 'family-1', savedCard: null, autopay: false };
+    const agree = () =>
+      userEvent.click(
+        screen.getByRole('checkbox', { name: /I agree to pay monthly for the lessons/ }),
+      );
+    const tickAutopay = () =>
+      userEvent.click(
+        screen.getByRole('checkbox', { name: 'Pay my bills automatically (optional)' }),
+      );
+    const payAfterApi = (held: Partial<BookingHoldVM>, overrides: Partial<Api> = {}) =>
+      fakeApi({
+        createHold: vi.fn().mockResolvedValue({ ...payAfterHold, ...held }),
+        acceptPayAfter: vi.fn().mockResolvedValue({
+          ...payAfterHold,
+          status: 'confirmed',
+          enrollmentId: 'e-1',
+          classroom: { status: 'setting_up', classroomId: null },
+        }),
+        ...overrides,
+      });
+
+    it('asks for a card on a pay-after booking with free trials, saying nothing is charged', async () => {
+      const api = payAfterApi({
+        cardOffer: noCard,
+        introductoryOffer: {
+          type: 'first_week_free',
+          lessonStartAt: slot.lessons[0]!.startAt,
+          discountMinor: 9000,
+          freeLessonCount: 2,
+        },
+      });
+      const navigate = await chooseTime(api);
+      expect(
+        await screen.findByText(
+          "You won't be charged today. Your 2 free trial lessons won't be charged.",
+        ),
+      ).toBeTruthy();
+      await agree();
+      await userEvent.click(screen.getByRole('button', { name: /^Add card and book/ }));
+      await waitFor(() =>
+        expect(navigate).toHaveBeenCalledWith('https://checkout.stripe.test/card'),
+      );
+      expect(api.acceptPayAfter).toHaveBeenCalledTimes(1);
+      // No consent was given, so none is sent.
+      expect(api.addCard).toHaveBeenCalledWith('family-1', {
+        currency: 'USD',
+        returnPath: '/iconic/book?hold=hold-1',
+      });
+    });
+
+    it('sends the autopay terms with the card only when the family ticks them', async () => {
+      const api = payAfterApi({ cardOffer: noCard });
+      await chooseTime(api);
+      await screen.findByText(AUTOPAY_CONSENT_TEXT);
+      await agree();
+      await tickAutopay();
+      await userEvent.click(screen.getByRole('button', { name: /^Add card and book/ }));
+      await waitFor(() =>
+        expect(api.addCard).toHaveBeenCalledWith(
+          'family-1',
+          expect.objectContaining({ autopayConsentText: AUTOPAY_CONSENT_TEXT }),
+        ),
+      );
+    });
+
+    it('lets the family book without a card', async () => {
+      const api = payAfterApi({ cardOffer: noCard });
+      await chooseTime(api);
+      await screen.findByText('Add a card for later');
+      await agree();
+      await userEvent.click(screen.getByRole('button', { name: 'Book without a card' }));
+      expect(await screen.findByText('Booking confirmed')).toBeTruthy();
+      expect(api.addCard).not.toHaveBeenCalled();
+    });
+
+    it('keeps the booking when the card page cannot open', async () => {
+      const api = payAfterApi(
+        { cardOffer: noCard },
+        { addCard: vi.fn().mockRejectedValue(new ApiHttpError(409, 'No')) },
+      );
+      await chooseTime(api);
+      await screen.findByText('Add a card for later');
+      await agree();
+      await userEvent.click(screen.getByRole('button', { name: /^Add card and book/ }));
+      expect(await screen.findByText('Booking confirmed')).toBeTruthy();
+      expect(api.releaseHold).not.toHaveBeenCalled();
+    });
+
+    it('turns autopay on for a card already saved, without asking for another', async () => {
+      const api = payAfterApi({
+        cardOffer: { ...noCard, savedCard: { brand: 'visa', last4: '4242' } },
+      });
+      const navigate = await chooseTime(api);
+      await screen.findByText(/Uses your card ending 4242/);
+      expect(screen.queryByText('Add a card for later')).toBeNull();
+      await agree();
+      await tickAutopay();
+      await userEvent.click(screen.getByRole('button', { name: /^Confirm booking/ }));
+      expect(await screen.findByText('Booking confirmed')).toBeTruthy();
+      expect(api.turnOnAutopay).toHaveBeenCalledWith('family-1', {
+        currency: 'USD',
+        consentText: AUTOPAY_CONSENT_TEXT,
+      });
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('saves the card with the payment when credit is bought, and only offers it once', async () => {
+      const api = fakeApi({
+        createHold: vi.fn().mockResolvedValue(creditHold({ cardOffer: noCard })),
+      });
+      await chooseTime(api);
+      await screen.findByText(/This saves the card you pay with/);
+      expect(screen.queryByText('Add a card for later')).toBeNull();
+      await tickAutopay();
+      await userEvent.click(screen.getByRole('button', { name: /credit and book/ }));
+      await waitFor(() =>
+        expect(api.startCheckout).toHaveBeenCalledWith('hold-1', {
+          quoteVersion: 'h'.repeat(64),
+          returnPath: '/iconic/book',
+          autopayConsentText: AUTOPAY_CONSENT_TEXT,
+        }),
+      );
+    });
+
+    it('offers nothing when autopay is already on', async () => {
+      const api = payAfterApi({
+        cardOffer: {
+          familyId: 'family-1',
+          savedCard: { brand: 'visa', last4: '4242' },
+          autopay: true,
+        },
+      });
+      await chooseTime(api);
+      await screen.findByText('Nothing to pay today');
+      expect(screen.queryByText(AUTOPAY_CONSENT_TEXT)).toBeNull();
+    });
   });
 
   it('does not add a redundant skip link when booking options cannot load', async () => {

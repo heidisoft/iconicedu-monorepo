@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
   Optional,
+  Logger,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type {
@@ -42,6 +43,7 @@ import {
   type BookingConfiguration,
 } from './booking-configuration';
 import { readTutorBookingTerms } from './tutor-booking-terms';
+import { readBookingCardOffer } from './booking-card-offer';
 import { bookingLockKeys, takeBookingLocks } from './booking-conflict-guard';
 import { BOOKING_FUNNEL_EVENTS, BookingFunnel, rejectionCodeOf } from './booking-funnel';
 import {
@@ -214,6 +216,8 @@ export function toHoldVM(
 
 @Injectable()
 export class BookingHoldsService {
+  private readonly logger = new Logger(BookingHoldsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly classrooms: ClassroomProvisioningService,
@@ -234,7 +238,7 @@ export class BookingHoldsService {
         firstPurchase: hold.selectedFirstPurchase,
         lessonCount: hold.lessons.length,
       });
-      return hold;
+      return this.withCardOffer(orgId, hold);
     } catch (error) {
       const code = rejectionCodeOf(error);
       if (code)
@@ -952,7 +956,19 @@ export class BookingHoldsService {
 
   async get(authUserId: string, orgId: string, holdId: string): Promise<BookingHoldVM> {
     const hold = await this.findAuthorized(authUserId, orgId, holdId);
-    return this.withClassroom(hold);
+    return this.withCardOffer(orgId, await this.withClassroom(hold));
+  }
+
+  /** A held time also says whether to ask for a card; failing to read it never blocks booking. */
+  private async withCardOffer(orgId: string, vm: BookingHoldVM): Promise<BookingHoldVM> {
+    if (vm.status !== 'held') return vm;
+    const cardOffer = await readBookingCardOffer(this.prisma, orgId, vm.holdId).catch(
+      (error: unknown) => {
+        this.logger.warn(`Reading the card offer failed: ${String(error)}`);
+        return null;
+      },
+    );
+    return { ...vm, cardOffer };
   }
 
   async release(

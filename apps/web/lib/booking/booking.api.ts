@@ -83,11 +83,26 @@ export function bookingApi(api: ApiClient, orgId: string) {
       ),
     startCheckout: (
       holdId: string,
-      input: { quoteVersion: string; returnPath: string },
+      input: { quoteVersion: string; returnPath: string; autopayConsentText?: string },
     ) =>
       api.post<{ url: string }>(
         `${base(orgId)}/holds/${encodeURIComponent(holdId)}/checkout`,
         input,
+      ),
+    /** Stripe's page to save a card; nothing is charged. Consent also turns autopay on. */
+    addCard: (
+      familyId: string,
+      input: { currency: string; returnPath: string; autopayConsentText?: string },
+    ) =>
+      api.post<{ url: string }>(
+        `/billing/${encodeURIComponent(orgId)}/families/${encodeURIComponent(familyId)}/billing/card`,
+        input,
+      ),
+    /** Turns autopay on for the card the family already saved. */
+    turnOnAutopay: (familyId: string, input: { currency: string; consentText: string }) =>
+      api.put<unknown>(
+        `/billing/${encodeURIComponent(orgId)}/families/${encodeURIComponent(familyId)}/billing/autopay`,
+        { ...input, enabled: true },
       ),
   };
 }

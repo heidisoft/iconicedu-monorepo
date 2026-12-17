@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import Stripe from 'stripe';
 import { formatMinorPlain } from '@iconicedu/utils';
 import {
@@ -92,6 +93,8 @@ export interface BookingCheckoutSessionInput {
   accountId: string;
   /** The family's Stripe customer on the organization's account; created by Checkout when absent. */
   customerId?: string;
+  /** Fills in a first-time payer's email, so they don't type it again. */
+  customerEmail?: string;
   amountMinor: number;
   currency: string;
   successUrl: string;
@@ -103,6 +106,13 @@ export interface BookingCheckoutSessionInput {
   breakdown?: StripePriceBreakdown;
   /** Let Stripe show and charge the family's local currency (Adaptive Pricing). */
   adaptivePricing?: boolean;
+  /**
+   * The pending card row this payment also saves for autopay. Set only with the
+   * guardian's consent; the paid session then reports the card as saved.
+   */
+  saveCardMethodId?: string;
+  /** The expired session this one replaces, so Stripe does not replay it. */
+  replacesSessionId?: string;
 }
 
 /** What the platform needs to know about an organization's connected account. */
@@ -139,12 +149,11 @@ export type FamilyPaymentEvent =
     }
   | { outcome: 'failed'; paymentId: string; paymentIntentId: string; reason: string };
 
-/** A setup session finished: the family saved a payment method. */
-export interface SavedPaymentMethodEvent {
+/** A setup session, or a booking payment that also saves the card, finished. */
+export type SavedPaymentMethodEvent = {
   methodId: string;
   setupSessionId: string;
-  setupIntentId: string;
-}
+} & ({ setupIntentId: string } | { paymentIntentId: string });
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -213,13 +222,18 @@ export function savedPaymentMethodEvent(
   if (!event.account || event.type !== 'checkout.session.completed') return;
   const session = event.data.object;
   const methodId = session.metadata?.family_payment_method_id;
+  if (!methodId || !UUID.test(methodId)) return;
   if (
-    session.mode !== 'setup' ||
-    !methodId ||
-    !UUID.test(methodId) ||
-    typeof session.setup_intent !== 'string'
+    session.mode === 'payment' &&
+    session.payment_status === 'paid' &&
+    typeof session.payment_intent === 'string'
   )
-    return;
+    return {
+      methodId,
+      setupSessionId: session.id,
+      paymentIntentId: session.payment_intent,
+    };
+  if (session.mode !== 'setup' || typeof session.setup_intent !== 'string') return;
   return { methodId, setupSessionId: session.id, setupIntentId: session.setup_intent };
 }
 
@@ -462,6 +476,14 @@ export interface StripeConnectGateway {
     sessionId: string;
   }): Promise<string | null>;
   /**
+   * Closes a payment page so a different one can replace it. False when it was
+   * already paid, so the caller must not open another.
+   */
+  expireCheckoutSession(input: {
+    accountId: string;
+    sessionId: string;
+  }): Promise<boolean>;
+  /**
    * Refunds part or all of a payment on the organization's account. The
    * idempotency key makes a retried call return the same refund.
    */
@@ -485,6 +507,7 @@ export interface StripeConnectGateway {
     accountId: string;
     billingAccountId: string;
     name?: string;
+    email?: string;
   }): Promise<string>;
   /** Checkout in setup mode: saves a card for autopay without charging it (TASK-007, TASK-013). */
   createSetupSession(input: {
@@ -498,6 +521,11 @@ export interface StripeConnectGateway {
   readSetupResult(input: {
     accountId: string;
     setupIntentId: string;
+  }): Promise<SavedCard>;
+  /** The card a booking payment used, when the family agreed to save it. */
+  readPaymentCard(input: {
+    accountId: string;
+    paymentIntentId: string;
   }): Promise<SavedCard>;
   /** An automatic charge of a saved card, off session (TASK-013). */
   chargeSavedMethod(input: {
@@ -895,12 +923,21 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
         'Booking expiry is outside the Stripe Checkout session window',
       );
     }
+    const paymentIntentData = {
+      ...(!direct && input.applicationFeeMinor
+        ? { application_fee_amount: input.applicationFeeMinor }
+        : {}),
+      ...(input.saveCardMethodId ? { setup_future_usage: 'off_session' as const } : {}),
+    };
     const session = await stripe.checkout.sessions.create(
       {
         mode: 'payment',
         // Cards (with Apple Pay and Google Pay) and Link (ADR-008). Bank debits
         // settle days later and stay off until DEP-011 sets their risk limits.
-        allowed_payment_method_types: ['card', 'link'],
+        // A payment that saves the card takes cards only, like card setup.
+        allowed_payment_method_types: input.saveCardMethodId
+          ? ['card']
+          : ['card', 'link'],
         ...(input.customerId
           ? {
               customer: input.customerId,
@@ -910,17 +947,28 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
                 allow_redisplay_filters: ['always' as const, 'limited' as const],
               },
             }
-          : { customer_creation: 'always' as const }),
-        ...(!direct && input.applicationFeeMinor
-          ? { payment_intent_data: { application_fee_amount: input.applicationFeeMinor } }
+          : {
+              customer_creation: 'always' as const,
+              ...(input.customerEmail ? { customer_email: input.customerEmail } : {}),
+            }),
+        ...(Object.keys(paymentIntentData).length
+          ? { payment_intent_data: paymentIntentData }
           : {}),
-        ...(input.adaptivePricing ? { adaptive_pricing: { enabled: true } } : {}),
+        // Autopay charges the billing currency, so the saved card is set up in it.
+        ...(input.saveCardMethodId
+          ? { adaptive_pricing: { enabled: false } }
+          : input.adaptivePricing
+            ? { adaptive_pricing: { enabled: true } }
+            : {}),
         expires_at: expiresAt,
         success_url: input.successUrl,
         cancel_url: input.cancelUrl,
         client_reference_id: input.attemptId,
         metadata: {
           booking_checkout_attempt_id: input.attemptId,
+          ...(input.saveCardMethodId
+            ? { family_payment_method_id: input.saveCardMethodId }
+            : {}),
           ...priceBreakdownMetadata(input.breakdown),
         },
         line_items: [
@@ -939,7 +987,14 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
       },
       {
         ...account,
-        idempotencyKey: `booking-checkout:${input.attemptId}`,
+        idempotencyKey: [
+          'booking-checkout',
+          input.attemptId,
+          input.saveCardMethodId,
+          input.replacesSessionId,
+        ]
+          .filter(Boolean)
+          .join(':'),
       },
     );
     if (!session.url) throw new Error('Stripe returned no booking checkout URL');
@@ -952,6 +1007,27 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
       ...account,
     });
     return session.status === 'open' ? session.url : null;
+  }
+
+  async expireCheckoutSession(input: { accountId: string; sessionId: string }) {
+    const { stripe, account } = await this.on(input.accountId);
+    const read = async () =>
+      (
+        await stripe.checkout.sessions.retrieve(input.sessionId, undefined, {
+          ...account,
+        })
+      ).status;
+    const status = await read();
+    if (status !== 'open') return status === 'expired';
+    try {
+      await stripe.checkout.sessions.expire(input.sessionId, undefined, { ...account });
+      return true;
+    } catch (error) {
+      // It was paid or lapsed between the read and the request.
+      const latest = await read();
+      if (latest === 'open') throw error;
+      return latest === 'expired';
+    }
   }
 
   async createRefund(input: {
@@ -1164,16 +1240,29 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
     accountId: string;
     billingAccountId: string;
     name?: string;
+    email?: string;
   }) {
     const { stripe, account } = await this.on(input.accountId);
     const customer = await stripe.customers.create(
       {
         ...(input.name ? { name: input.name } : {}),
+        ...(input.email ? { email: input.email } : {}),
         metadata: { billing_account_id: input.billingAccountId },
       },
       {
         ...account,
-        idempotencyKey: `family-customer:${input.accountId}:${input.billingAccountId}`,
+        // Stripe refuses a key reused with other details, so it varies by email;
+        // hashed, because keys should not hold personal data.
+        idempotencyKey: [
+          'family-customer',
+          input.accountId,
+          input.billingAccountId,
+          input.email
+            ? createHash('sha256').update(input.email).digest('hex').slice(0, 16)
+            : undefined,
+        ]
+          .filter(Boolean)
+          .join(':'),
       },
     );
     return customer.id;
@@ -1199,6 +1288,11 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
         client_reference_id: input.methodId,
         metadata: { family_payment_method_id: input.methodId },
         setup_intent_data: { metadata: { family_payment_method_id: input.methodId } },
+        custom_text: {
+          submit: {
+            message: "You won't be charged today. This only saves your card.",
+          },
+        },
       },
       {
         ...account,
@@ -1216,16 +1310,17 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
       { expand: ['payment_method'] },
       { ...account },
     );
-    const method = intent.payment_method;
-    if (intent.status !== 'succeeded' || !method || typeof method === 'string')
-      throw new Error('The payment method was not saved');
-    return {
-      paymentMethodId: method.id,
-      brand: method.card?.brand ?? null,
-      last4: method.card?.last4 ?? null,
-      expMonth: method.card?.exp_month ?? null,
-      expYear: method.card?.exp_year ?? null,
-    };
+    return savedCardOf(intent);
+  }
+
+  async readPaymentCard(input: { accountId: string; paymentIntentId: string }) {
+    const { stripe, account } = await this.on(input.accountId);
+    const intent = await stripe.paymentIntents.retrieve(
+      input.paymentIntentId,
+      { expand: ['payment_method'] },
+      { ...account },
+    );
+    return savedCardOf(intent);
   }
 
   async chargeSavedMethod(input: {
@@ -1305,6 +1400,22 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
       ),
     );
   }
+}
+
+function savedCardOf(intent: {
+  status: string;
+  payment_method: string | Stripe.PaymentMethod | null;
+}): SavedCard {
+  const method = intent.payment_method;
+  if (intent.status !== 'succeeded' || !method || typeof method === 'string')
+    throw new Error('The payment method was not saved');
+  return {
+    paymentMethodId: method.id,
+    brand: method.card?.brand ?? null,
+    last4: method.card?.last4 ?? null,
+    expMonth: method.card?.exp_month ?? null,
+    expYear: method.card?.exp_year ?? null,
+  };
 }
 
 /** A verified Stripe event reduced to what the platform acts on. */

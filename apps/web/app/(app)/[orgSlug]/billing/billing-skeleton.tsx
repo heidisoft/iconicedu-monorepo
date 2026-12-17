@@ -22,7 +22,7 @@ export function LessonRowsSkeleton({ rows = 3 }: { rows?: number }) {
   );
 }
 
-/** Family billing: three amounts, then lessons beside the card and autopay. */
+/** Family billing: three amounts, automatic payments, then lessons beside adding credit. */
 export function FamilyBillingSkeleton() {
   return (
     <LoadingRegion label="Loading billing…" className="gap-6">
@@ -37,6 +37,22 @@ export function FamilyBillingSkeleton() {
           </Card>
         ))}
       </div>
+      <Card>
+        <CardHeader>
+          <Skeleton className="h-5 w-44 rounded-md" />
+        </CardHeader>
+        <CardContent className="grid gap-4 lg:grid-cols-2">
+          {Array.from({ length: 2 }).map((_, index) => (
+            <div key={index} className="flex flex-col gap-3 rounded-xl border p-4">
+              <div className="flex items-center justify-between gap-3">
+                <Skeleton className="h-4 w-36 rounded-md" />
+                <Skeleton className="h-5 w-9 rounded-full" />
+              </div>
+              <Skeleton className="h-4 w-56 max-w-full rounded-md" />
+            </div>
+          ))}
+        </CardContent>
+      </Card>
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <Card>
           <CardHeader>

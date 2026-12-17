@@ -59,6 +59,8 @@ class ExternalPaymentDto extends SelectionDto {
 class CardSetupDto {
   @Matches(/^[A-Za-z]{3}$/) currency!: string;
   @IsString() @MaxLength(300) returnPath!: string;
+  /** The autopay terms the guardian accepted; absent saves the card only. */
+  @IsOptional() @IsString() @MaxLength(1000) autopayConsentText?: string;
 }
 
 class AutopayDto {
@@ -165,7 +167,10 @@ export class FamilyBillingController {
     @Param('familyId', ParseUUIDPipe) familyId: string,
     @Body() body: CardSetupDto,
   ) {
-    return this.billing.startCardSetup(req.user.id, orgId, familyId, body);
+    return this.billing.startCardSetup(req.user.id, orgId, familyId, {
+      ...body,
+      payerEmail: req.user.email,
+    });
   }
 
   @Put('autopay')

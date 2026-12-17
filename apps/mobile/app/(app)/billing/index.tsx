@@ -6,12 +6,15 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as WebBrowser from 'expo-web-browser';
 import { ChevronLeft } from 'lucide-react-native';
 import {
+  AUTOPAY_CONSENT_TEXT,
   LESSON_CREDIT_EXPLAINER,
   LESSON_CREDIT_SAFETY_COPY,
   type FamilyBillingAccountVM,
+  type FamilyBillingSummaryVM,
   type SetAutoReloadPayload,
 } from '@iconicedu/shared-types';
 import { BillingSkeleton } from '@/components/skeletons';
+import { AutopayCard } from '@/components/billing/autopay-card';
 import { FamilyCreditPanel } from '@/components/billing/family-credit-panel';
 import { FamilyLessonSkip } from '@/components/billing/family-lesson-skip';
 import { IntroductoryGuarantee } from '@/components/billing/introductory-guarantee';
@@ -21,6 +24,7 @@ import {
   fetchFamilyCreditHistory,
   quoteFamilyItems,
   quoteFamilyPayAll,
+  setFamilyAutopay,
   setFamilyAutoReload,
   startAddFamilyCredit,
   startFamilyItemsPayment,
@@ -102,13 +106,6 @@ function AccountCard({
           <Text style={s.secondaryButtonText}>Request refund on web</Text>
         </TouchableOpacity>
       )}
-      {account.savedCard?.autopay && (
-        <Text style={s.muted}>
-          Autopay is on
-          {account.savedCard.last4 ? ` (card ending ${account.savedCard.last4})` : ''}
-          {account.savedCard.autopayPaused ? ', but paused after failed charges' : ''}.
-        </Text>
-      )}
       {account.openItems.map((item) => (
         <View key={item.id} style={s.row}>
           <Text style={[s.body, { flex: 1 }]}>{item.description}</Text>
@@ -136,9 +133,9 @@ function AccountCard({
 
 /**
  * Family Billing (TASK-020 on mobile): what is owed, credit, bills and
- * payments, adding credit and auto-reload. Paying and adding credit open
- * Stripe Checkout in the browser (DEP-005); saving a card, autopay and refunds
- * are managed on the web Billing page.
+ * payments, adding credit, autopay and auto-reload. Paying and adding credit
+ * open Stripe Checkout in the browser (DEP-005); saving a card and refunds are
+ * managed on the web Billing page.
  */
 export default function BillingScreen() {
   const router = useRouter();
@@ -250,19 +247,16 @@ export default function BillingScreen() {
     [familyId, orgId, orgSlug, refresh],
   );
 
-  const saveAutoReload = useCallback(
-    async (input: SetAutoReloadPayload) => {
-      if (!familyId) return;
+  const saveAutomatic = useCallback(
+    async (save: () => Promise<FamilyBillingSummaryVM>, failure: string) => {
       setBusy(true);
       setProblem('');
       try {
-        const next = await setFamilyAutoReload(orgId, familyId, input);
+        const next = await save();
         queryClient.setQueryData(['family-billing-summary', orgId, familyId], next);
       } catch (error) {
         setProblem(
-          error instanceof ApiError && error.status < 500
-            ? error.message
-            : 'Could not save auto-reload. Try again.',
+          error instanceof ApiError && error.status < 500 ? error.message : failure,
         );
       } finally {
         setBusy(false);
@@ -270,6 +264,23 @@ export default function BillingScreen() {
     },
     [familyId, orgId, queryClient],
   );
+
+  const saveAutoReload = (input: SetAutoReloadPayload) =>
+    saveAutomatic(
+      () => setFamilyAutoReload(orgId, familyId!, input),
+      'Could not save auto-reload. Try again.',
+    );
+
+  const saveAutopay = (currency: string, enabled: boolean) =>
+    saveAutomatic(
+      () =>
+        setFamilyAutopay(orgId, familyId!, {
+          currency,
+          enabled,
+          consentText: enabled ? AUTOPAY_CONSENT_TEXT : undefined,
+        }),
+      'Could not change autopay. Try again.',
+    );
 
   const openWebBilling = useCallback(() => {
     if (!orgSlug) return;
@@ -376,15 +387,23 @@ export default function BillingScreen() {
           orgSlug &&
           selectedFamily?.canManageBilling &&
           data.accounts.map((acct) => (
-            <FamilyCreditPanel
-              key={`credit-${acct.currency}`}
-              account={acct}
-              busy={busy}
-              onAddCredit={(amountMinor) => void addCredit(acct.currency, amountMinor)}
-              onSaveAutoReload={(input) => void saveAutoReload(input)}
-              onSaveCardOnWeb={openWebBilling}
-              s={s}
-            />
+            <React.Fragment key={`credit-${acct.currency}`}>
+              <AutopayCard
+                account={acct}
+                busy={busy}
+                onSetAutopay={(enabled) => void saveAutopay(acct.currency, enabled)}
+                onSaveCardOnWeb={openWebBilling}
+                s={s}
+              />
+              <FamilyCreditPanel
+                account={acct}
+                busy={busy}
+                onAddCredit={(amountMinor) => void addCredit(acct.currency, amountMinor)}
+                onSaveAutoReload={(input) => void saveAutoReload(input)}
+                onSaveCardOnWeb={openWebBilling}
+                s={s}
+              />
+            </React.Fragment>
           ))}
         {data?.accounts.map((acct) => {
           const noticeItems = acct.openItems.filter((item) =>
@@ -602,9 +621,7 @@ export default function BillingScreen() {
             onPress={openWebBilling}
             style={s.secondaryButton}
           >
-            <Text style={s.secondaryButtonText}>
-              Card, autopay and refunds on the web
-            </Text>
+            <Text style={s.secondaryButtonText}>Card and refunds on the web</Text>
           </TouchableOpacity>
         )}
       </ScrollView>
