@@ -123,6 +123,8 @@ export interface TutorPricingWithBoundsVM extends TutorPricingVM {
   familyPrice?: FamilyPriceVersionsVM;
   /** Staff only (ADR-026 step 2): a pay currency starting from a later month. */
   upcomingPayCurrency?: { currency: string; effectiveMonth: string } | null;
+  /** Staff only (ADR-026 step 2c): the tutor's latest pay request. */
+  payRequest?: TutorPayRequestVM | null;
   /** @deprecated The first subject's policy, for older apps. Read `rateBounds` on each subject and classroom. */
   bounds: TutorRateBoundsVM | null;
 }
@@ -327,5 +329,49 @@ export interface PublishPayFxRatePayload {
   month: string;
   /** Pay units per one billing unit, e.g. "300.25". */
   rate: string;
+  reason: string;
+}
+
+/** ADR-026 step 2c: what a tutor asked to be paid at sign-up, and what staff decided. */
+export type TutorPayRequestStatus = 'pending' | 'approved' | 'declined' | 'replaced';
+
+export interface TutorPayRequestVM {
+  id: string;
+  tutorProfileId: string;
+  tutorDisplayName: string | null;
+  currency: string;
+  /** Per hour, in `currency` minor units. */
+  hourlyRateMinor: number;
+  note: string | null;
+  status: TutorPayRequestStatus;
+  createdAt: string;
+  decidedAt: string | null;
+  decisionReason: string | null;
+  /** What staff approved, which can differ from what was asked. */
+  approvedCurrency: string | null;
+  approvedHourlyRateMinor: number | null;
+  /** YYYY-MM */
+  approvedEffectiveMonth: string | null;
+  /** The organization's billing currency, so a screen can show whether a family price is needed. */
+  billingCurrency: string;
+}
+
+export interface SubmitTutorPayRequestPayload {
+  currency: string;
+  /** Per hour, in `currency` minor units. */
+  hourlyRateMinor: number;
+  note?: string;
+}
+
+export interface ApproveTutorPayRequestPayload {
+  currency: string;
+  /** Per hour, in `currency` minor units. Each subject's rate is this for its base lesson length. */
+  hourlyRateMinor: number;
+  /** YYYY-MM; this month or later. */
+  effectiveMonth: string;
+  reason: string;
+}
+
+export interface DeclineTutorPayRequestPayload {
   reason: string;
 }

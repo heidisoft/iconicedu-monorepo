@@ -123,3 +123,68 @@ export function currencyOptionsWith(
   if (!code || options.some((option) => option.value === code)) return options;
   return [{ value: code, label: code }, ...options];
 }
+
+/** Countries whose currency isn't simply their code's first two letters plus one (ISO 4217). */
+const COUNTRY_CURRENCY: Record<string, string> = {
+  AT: 'EUR',
+  BE: 'EUR',
+  CY: 'EUR',
+  DE: 'EUR',
+  EE: 'EUR',
+  ES: 'EUR',
+  FI: 'EUR',
+  FR: 'EUR',
+  GR: 'EUR',
+  HR: 'EUR',
+  IE: 'EUR',
+  IT: 'EUR',
+  LT: 'EUR',
+  LU: 'EUR',
+  LV: 'EUR',
+  MT: 'EUR',
+  NL: 'EUR',
+  PT: 'EUR',
+  SI: 'EUR',
+  SK: 'EUR',
+  AE: 'AED',
+  CH: 'CHF',
+  CN: 'CNY',
+  GB: 'GBP',
+  HK: 'HKD',
+  JP: 'JPY',
+  KR: 'KRW',
+  LI: 'CHF',
+  MC: 'EUR',
+  MV: 'MVR',
+  NP: 'NPR',
+  PK: 'PKR',
+  QA: 'QAR',
+  SA: 'SAR',
+  ZA: 'ZAR',
+};
+
+/**
+ * The currency people in a country are usually paid in, as a default for a
+ * picker (ADR-026 step 2c): LK → LKR, US → USD, DE → EUR. Null when unknown.
+ */
+export function currencyForCountry(
+  countryCode: string | null | undefined,
+): string | null {
+  const country = countryCode?.trim().toUpperCase();
+  if (!country || !/^[A-Z]{2}$/.test(country)) return null;
+  const mapped = COUNTRY_CURRENCY[country];
+  if (mapped) return mapped;
+  const guess = supportedCurrencyCodes().find((code) => code.startsWith(country));
+  return guess ?? null;
+}
+
+/** A decimal amount typed in a currency's major units as minor units; null when it isn't one. */
+export function majorToMinor(value: string, currency: string): number | null {
+  const digits = currencyMinorDigits(currency);
+  const text = value.trim().replace(/,/g, '');
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(text);
+  if (!match || (match[2]?.length ?? 0) > digits) return null;
+  const minor =
+    Number(match[1]) * 10 ** digits + Number((match[2] ?? '').padEnd(digits, '0') || 0);
+  return Number.isSafeInteger(minor) ? minor : null;
+}

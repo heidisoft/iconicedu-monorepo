@@ -103,6 +103,7 @@ export * from './message-audience-policy';
 export {
   convertMinor,
   currencyDisplayName,
+  currencyForCountry,
   currencyMinorDigits,
   currencyOptions,
   currencyOptionsWith,
@@ -110,6 +111,7 @@ export {
   formatMinorMoney,
   formatMinorPlain,
   isCurrencyCode,
+  majorToMinor,
   minorToMajor,
   supportedCurrencyCodes,
 } from './currency';

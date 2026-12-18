@@ -45,6 +45,7 @@ import {
 } from './tutor-rate-bounds';
 import { parsePricingDate, readEffectiveLessonQuotes } from './tutoring-pricing-reader';
 import { subjectKeySql } from '@iconicedu/api/lib/subjects/subject-key-sql';
+import { readLatestPayRequest } from './tutor-pay-requests.service';
 import {
   cachedFxLookup,
   monthOf,
@@ -418,7 +419,10 @@ export class BillingPricingService {
       requestedCurrency,
       asOf,
     );
-    return this.withFamilyPrices(orgId, tutorProfileId, pricing);
+    return {
+      ...(await this.withFamilyPrices(orgId, tutorProfileId, pricing)),
+      payRequest: await readLatestPayRequest(this.prisma, orgId, tutorProfileId),
+    };
   }
 
   /**

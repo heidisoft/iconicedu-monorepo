@@ -9,6 +9,7 @@ import type {
   EducatorProfileVM,
   GradeLevel,
 } from '@iconicedu/shared-types';
+import { currencyForCountry, currencyOptions, majorToMinor } from '@iconicedu/utils';
 import { Button } from '@iconicedu/ui-web/ui/button';
 import { Input } from '@iconicedu/ui-web/ui/input';
 import { Textarea } from '@iconicedu/ui-web/ui/textarea';
@@ -115,6 +116,11 @@ export function EducatorProfileTab({
   const [videoValue, setVideoValue] = React.useState(
     educatorProfile.featuredVideoIntroUrl ?? '',
   );
+  // ADR-026 step 2c: sign-up asks what the tutor expects to be paid, in their own currency.
+  const [payCurrency, setPayCurrency] = React.useState(
+    () => currencyForCountry(educatorCountryCode) ?? '',
+  );
+  const [payRate, setPayRate] = React.useState('');
   const toggleSelection = React.useCallback(
     <T,>(value: T, setter: React.Dispatch<React.SetStateAction<T[]>>) => {
       setter((prev) =>
@@ -249,6 +255,15 @@ export function EducatorProfileTab({
       return;
     }
 
+    const payRateMinor =
+      isEducatorOnboarding && payCurrency ? majorToMinor(payRate, payCurrency) : null;
+    if (isEducatorOnboarding && (!payCurrency || !payRateMinor)) {
+      setErrorMessage(
+        'Choose the currency you are paid in and your expected hourly rate.',
+      );
+      return;
+    }
+
     setErrorMessage(null);
     setIsSaving(true);
 
@@ -279,6 +294,9 @@ export function EducatorProfileTab({
         certifications: stringToList(certificationsValue),
         ageGroups: selectedAgeGroups,
         curriculumTags: selectedCurriculumTags,
+        ...(isEducatorOnboarding && payRateMinor
+          ? { payRequest: { currency: payCurrency, hourlyRateMinor: payRateMinor } }
+          : {}),
       });
       markSaved({
         headline: headlineValue,
@@ -314,6 +332,9 @@ export function EducatorProfileTab({
     selectedSubjects,
     selectedGrades,
     markSaved,
+    isEducatorOnboarding,
+    payCurrency,
+    payRate,
   ]);
 
   return (
@@ -514,6 +535,51 @@ export function EducatorProfileTab({
               placeholder="Video intro URL"
             />
           </div>
+          {isEducatorOnboarding ? (
+            <fieldset
+              className="space-y-3 sm:col-span-2"
+              aria-describedby="settings-educator-pay-hint"
+            >
+              <legend className="text-sm font-medium">Your pay</legend>
+              <p
+                id="settings-educator-pay-hint"
+                className="text-xs text-muted-foreground"
+              >
+                What you expect to earn for an hour of teaching. The academy confirms your
+                rate with you before your first lesson.
+              </p>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="settings-educator-pay-currency">Paid in</Label>
+                  <select
+                    id="settings-educator-pay-currency"
+                    value={payCurrency}
+                    onChange={(event) => setPayCurrency(event.target.value)}
+                    className="bg-input/30 border-input focus-visible:border-ring focus-visible:ring-ring/50 h-9 w-full min-w-0 rounded-4xl border px-3 text-base outline-none focus-visible:ring-[3px] md:text-sm"
+                  >
+                    <option value="">Choose a currency</option>
+                    {currencyOptions().map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="settings-educator-pay-rate">Expected hourly rate</Label>
+                  <Input
+                    id="settings-educator-pay-rate"
+                    inputMode="decimal"
+                    value={payRate}
+                    onChange={(event) => setPayRate(event.target.value)}
+                    placeholder={
+                      payCurrency ? `e.g. 2000 ${payCurrency}` : 'Amount per hour'
+                    }
+                  />
+                </div>
+              </div>
+            </fieldset>
+          ) : null}
         </div>
       </UserSettingsTabSection>
       <UserSettingsTabSection

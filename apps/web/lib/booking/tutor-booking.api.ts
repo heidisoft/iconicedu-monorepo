@@ -1,5 +1,8 @@
 import type {
+  ApproveTutorPayRequestPayload,
   DayAvailability,
+  SubmitTutorPayRequestPayload,
+  TutorPayRequestVM,
   PendingTutorCancellationTermsVM,
   PendingTutorRateVM,
   PublishTutorFamilyPricePayload,
@@ -26,6 +29,9 @@ type ApiClient = {
 
 const tutorBase = (orgId: string) => `/booking/${encodeURIComponent(orgId)}/tutor`;
 const pricingBase = (orgId: string) => `/billing/${encodeURIComponent(orgId)}/pricing`;
+
+const payRequestsBase = (orgId: string) =>
+  `/billing/${encodeURIComponent(orgId)}/tutor-pay-requests`;
 
 const cancellationTermsBase = (orgId: string) =>
   `/billing/${encodeURIComponent(orgId)}/tutor-cancellation-terms`;
@@ -190,3 +196,28 @@ export function tutorRateApprovalsApi(api: ApiClient, orgId: string) {
 }
 
 export type TutorRateApprovalsApi = ReturnType<typeof tutorRateApprovalsApi>;
+
+/** ADR-026 step 2c: the pay a tutor asks for at sign-up, and staff review of it. */
+export function tutorPayRequestsApi(api: ApiClient, orgId: string) {
+  return {
+    own: () => api.get<TutorPayRequestVM | null>(`${payRequestsBase(orgId)}/self`),
+    submit: (input: SubmitTutorPayRequestPayload) =>
+      api.post<TutorPayRequestVM>(`${payRequestsBase(orgId)}/self`, input),
+    listPending: () => api.get<TutorPayRequestVM[]>(`${payRequestsBase(orgId)}/pending`),
+    approve: (id: string, input: ApproveTutorPayRequestPayload) =>
+      api.post<{
+        request: TutorPayRequestVM;
+        rates: Array<{ subjectId: string; subject: string; amount: number }>;
+        needsFamilyPrice: boolean;
+      }>(`${payRequestsBase(orgId)}/${encodeURIComponent(id)}/approve`, input),
+    decline: (id: string, reason: string) =>
+      api.post<TutorPayRequestVM>(
+        `${payRequestsBase(orgId)}/${encodeURIComponent(id)}/decline`,
+        {
+          reason,
+        },
+      ),
+  };
+}
+
+export type TutorPayRequestsApi = ReturnType<typeof tutorPayRequestsApi>;

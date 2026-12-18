@@ -1,5 +1,6 @@
 import { renderBillingSectionPage } from '../billing-section-page';
 import { TutorCancellationTermsPanel } from '../tutor-cancellation-terms-panel';
+import { TutorPayRequestsPanel } from '../tutor-pay-requests-panel';
 
 export default async function TutorRatesPage({
   params,
@@ -10,6 +11,11 @@ export default async function TutorRatesPage({
     (await params).orgSlug,
     'tutor-rates',
     false,
-    (orgId) => <TutorCancellationTermsPanel orgId={orgId} />,
+    (orgId) => (
+      <>
+        <TutorPayRequestsPanel orgId={orgId} />
+        <TutorCancellationTermsPanel orgId={orgId} />
+      </>
+    ),
   );
 }

@@ -348,6 +348,34 @@ export const BILLING_NOTICE_SPECS: Record<BillingNoticeVerbVM, BillingNoticeSpec
       `You asked for ${amountOr(n, 'a new rate')} per lesson. ${n.declineReason ? `Reason: ${n.declineReason} ` : ''}Your current rate stays the same, and you can ask again.`,
     action: 'View rates',
   },
+  'billing.tutor_pay_request.submitted': {
+    mandatory: false,
+    tone: 'info',
+    importance: 'important',
+    headline: (n) =>
+      `${n.tutorName ?? 'A new tutor'} asked to be paid ${amountOr(n, 'a rate')} an hour`,
+    summary: () =>
+      'Approve it to set their pay currency and a rate in each subject they teach, or decline it with a reason.',
+    action: 'Review pay',
+  },
+  'billing.tutor_pay_request.approved': {
+    mandatory: false,
+    tone: 'success',
+    importance: 'important',
+    headline: (n) => `Your pay of ${amountOr(n, 'the agreed rate')} an hour was approved`,
+    summary: (n) =>
+      `It applies to your lessons from ${n.effectiveFrom ?? 'the date shown'}. Your rates are on the Rates tab.`,
+    action: 'View rates',
+  },
+  'billing.tutor_pay_request.declined': {
+    mandatory: false,
+    tone: 'warning',
+    importance: 'important',
+    headline: () => 'Your pay request wasn’t approved',
+    summary: (n) =>
+      `You asked for ${amountOr(n, 'a rate')} an hour. ${n.declineReason ? `Reason: ${n.declineReason} ` : ''}The academy will set your rate with you.`,
+    action: 'View rates',
+  },
   'billing.cancellation_terms.submitted': {
     mandatory: false,
     tone: 'info',

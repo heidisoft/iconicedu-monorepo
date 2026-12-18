@@ -51,6 +51,8 @@ import {
 import { TutorEarningsService } from './tutor-earnings.service';
 import { TutorCancellationTermsController } from './tutor-cancellation-terms.controller';
 import { TutorCancellationTermsService } from './tutor-cancellation-terms.service';
+import { TutorPayRequestsController } from './tutor-pay-requests.controller';
+import { TutorPayRequestsService } from './tutor-pay-requests.service';
 
 @Module({
   imports: [AuthModule, PaymentProvidersModule, FxModule],
@@ -58,6 +60,7 @@ import { TutorCancellationTermsService } from './tutor-cancellation-terms.servic
     MyTutorEarningsController,
     StaffTutorEarningsController,
     TutorCancellationTermsController,
+    TutorPayRequestsController,
     LegacyPaymentsController,
     FamilyCreditHistoryController,
     BillingAdjustmentsController,
@@ -84,6 +87,7 @@ import { TutorCancellationTermsService } from './tutor-cancellation-terms.servic
     BillingLookupsService,
     TutorEarningsService,
     TutorCancellationTermsService,
+    TutorPayRequestsService,
     LegacyPaymentsService,
     BillingAdjustmentsService,
     StripeTaxRateService,
