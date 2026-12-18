@@ -30,6 +30,7 @@ import {
   LESSON_CANCELLED_BY,
   type ApplyEnrollmentChangePayload,
   type BookExtraLessonPayload,
+  type StaffBookExtraLessonPayload,
   type AttendanceCorrection,
   type CancelLessonPayload,
   type ConfirmFamilySkipPayload,
@@ -74,6 +75,13 @@ export class ConfirmFamilySkipDto
 export class BookExtraLessonDto implements BookExtraLessonPayload {
   @IsISO8601({ strict: true }) @Matches(INSTANT) startAt!: string;
   @IsString() @Length(8, 200) @Matches(OPERATION_KEY) operationKey!: string;
+}
+
+class StaffBookExtraLessonDto
+  extends BookExtraLessonDto
+  implements StaffBookExtraLessonPayload
+{
+  @IsString() @Length(3, 1000) reason!: string;
 }
 
 export class ConfirmFamilyRescheduleDto
@@ -379,6 +387,33 @@ export class FamilyExtraLessonsController {
     @Body() body: BookExtraLessonDto,
   ) {
     return this.extra.book(req.user.id, orgId, familyId, enrollmentId, body);
+  }
+}
+
+/** ADR-025: billing staff book an extra lesson for the family. */
+@Controller('booking/:orgId/admin/enrollments/:enrollmentId/extra-lessons')
+@UseGuards(AuthGuard)
+export class StaffExtraLessonsController {
+  constructor(private readonly extra: ExtraLessonsService) {}
+
+  @Get('options')
+  @Header('Cache-Control', 'no-store')
+  options(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
+  ) {
+    return this.extra.staffOptions(req.user.id, orgId, enrollmentId);
+  }
+
+  @Post()
+  book(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
+    @Body() body: StaffBookExtraLessonDto,
+  ) {
+    return this.extra.staffBook(req.user.id, orgId, enrollmentId, body);
   }
 }
 

@@ -8,6 +8,7 @@ import { EnrollmentChangesService } from './enrollment-changes.service';
 import { PastDueEnforcementService } from './past-due-enforcement.service';
 import {
   FamilyExtraLessonsController,
+  StaffExtraLessonsController,
   FamilyLessonChangesController,
   IntroductoryGuaranteeController,
   LessonChangesController,
@@ -49,6 +50,7 @@ import { TutorBookingService } from './tutor-booking.service';
     LessonChangesController,
     FamilyLessonChangesController,
     FamilyExtraLessonsController,
+    StaffExtraLessonsController,
     IntroductoryGuaranteeController,
     MyLessonsController,
     StaffSessionsController,

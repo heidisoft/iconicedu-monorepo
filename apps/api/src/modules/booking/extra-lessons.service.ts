@@ -5,10 +5,15 @@ import type {
   BookExtraLessonPayload,
   ExtraLessonOptionsVM,
   ExtraLessonResultVM,
+  StaffBookExtraLessonPayload,
 } from '@iconicedu/shared-types';
 import { getLocalDate, getLocalTime, toUtcFromLocal } from '@iconicedu/utils';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
-import { enqueueProfileBillingNotice } from '@iconicedu/api/modules/billing/billing-notice-event';
+import {
+  enqueueBillingNotice,
+  enqueueProfileBillingNotice,
+} from '@iconicedu/api/modules/billing/billing-notice-event';
+import { requireBillingStaff } from '@iconicedu/api/modules/billing/require-billing-staff';
 import {
   postLedgerOperation,
   readBalances,
@@ -34,6 +39,13 @@ type Db = Pick<Tx, '$queryRaw' | 'orgClosure'>;
 
 const WEEKDAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'] as const;
 const REQUEST_SOURCE = 'extra-lessons';
+/** Staff agree a time with the tutor, so they only need the lesson to be this far ahead. */
+export const STAFF_EXTRA_LESSON_LEAD_HOURS = 1;
+
+/** Who is booking: the family from Billing, or staff for them (ADR-025). */
+type Booker =
+  | { kind: 'family'; authUserId: string; familyId: string }
+  | { kind: 'staff'; staffId: string; reason: string };
 
 /** The classroom's current weekly schedule: an extra lesson copies its look and length. */
 interface WeeklySchedule {
@@ -82,7 +94,7 @@ async function readClassEnd(db: Db, context: ClassroomContext) {
 }
 
 /**
- * ADR-025: a family books one more lesson on a weekly class. The lesson is one
+ * ADR-025: a family, or staff for them, books one more lesson on a weekly class. The lesson is one
  * more date on the classroom calendar (its own schedule, a weekly rule with a
  * count of 1), so completion, charging, reminders, cancelling, moving and tutor
  * pay all treat it like any other lesson of the class.
@@ -110,12 +122,30 @@ export class ExtraLessonsService {
       enrollmentId,
       familyId,
     );
+    return this.describe(context, 'family');
+  }
+
+  /** The same times for staff, who need not give the family's notice. */
+  async staffOptions(
+    authUserId: string,
+    orgId: string,
+    enrollmentId: string,
+  ): Promise<ExtraLessonOptionsVM> {
+    await requireBillingStaff(authUserId, orgId, 'billing.operate');
+    const context = await readClassroomContext(this.prisma, orgId, enrollmentId);
+    return this.describe(context, 'staff');
+  }
+
+  private async describe(
+    context: ClassroomContext,
+    by: Booker['kind'],
+  ): Promise<ExtraLessonOptionsVM> {
     const now = this.now();
-    const planned = await this.plan(this.prisma, context, now);
+    const planned = await this.plan(this.prisma, context, now, by);
     const today = localDateOf(now, context.timezone);
     const progress = (
       await readMonthlyProgress(this.prisma, {
-        orgId,
+        orgId: context.orgId,
         learnerProfileIds: [context.learnerProfileId],
         today,
         now,
@@ -140,10 +170,39 @@ export class ExtraLessonsService {
     };
   }
 
-  async book(
+  book(
     authUserId: string,
     orgId: string,
     familyId: string,
+    enrollmentId: string,
+    input: BookExtraLessonPayload,
+  ): Promise<ExtraLessonResultVM> {
+    return this.bookAs(
+      { kind: 'family', authUserId, familyId },
+      orgId,
+      enrollmentId,
+      input,
+    );
+  }
+
+  async staffBook(
+    authUserId: string,
+    orgId: string,
+    enrollmentId: string,
+    input: StaffBookExtraLessonPayload,
+  ): Promise<ExtraLessonResultVM> {
+    const staffId = await requireBillingStaff(authUserId, orgId, 'billing.operate');
+    return this.bookAs(
+      { kind: 'staff', staffId, reason: input.reason.trim() },
+      orgId,
+      enrollmentId,
+      input,
+    );
+  }
+
+  private async bookAs(
+    by: Booker,
+    orgId: string,
     enrollmentId: string,
     input: BookExtraLessonPayload,
   ): Promise<ExtraLessonResultVM> {
@@ -156,12 +215,20 @@ export class ExtraLessonsService {
           select id from public.tutoring_enrollments
            where org_id = ${orgId}::uuid and id = ${enrollmentId}::uuid for update
         `;
-        const actorId = await requireGuardianForFamily(tx, {
-          authUserId,
+        const actorId =
+          by.kind === 'family'
+            ? await requireGuardianForFamily(tx, {
+                authUserId: by.authUserId,
+                orgId,
+                familyId: by.familyId,
+              })
+            : by.staffId;
+        const context = await readClassroomContext(
+          tx,
           orgId,
-          familyId,
-        });
-        const context = await readClassroomContext(tx, orgId, enrollmentId, familyId);
+          enrollmentId,
+          by.kind === 'family' ? by.familyId : undefined,
+        );
         const replay = await tx.tutoringExtraLesson.findUnique({
           where: { orgId_operationKey: { orgId, operationKey: input.operationKey } },
         });
@@ -182,7 +249,7 @@ export class ExtraLessonsService {
           }),
         );
         const now = this.now();
-        const planned = await this.plan(tx, context, now);
+        const planned = await this.plan(tx, context, now, by.kind);
         const chosen = planned.options.find(
           (option) => Date.parse(option.startAt) === requested.getTime(),
         );
@@ -200,7 +267,6 @@ export class ExtraLessonsService {
         const { reservedMinor, toPayMinor } = await this.reserveCredit(
           tx,
           context,
-          familyId,
           { scheduleId, ...chosen },
           now,
         );
@@ -211,7 +277,7 @@ export class ExtraLessonsService {
             scheduleId,
             startAt: new Date(chosen.startAt),
             endAt: new Date(chosen.endAt),
-            bookedBy: 'family',
+            bookedBy: by.kind,
             bookedByAccountId: actorId,
             reservedMinor: BigInt(reservedMinor),
             operationKey: input.operationKey,
@@ -220,11 +286,12 @@ export class ExtraLessonsService {
         await tx.billingAuditEvent.create({
           data: {
             orgId,
-            actorKind: 'guardian',
+            actorKind: by.kind === 'family' ? 'guardian' : 'staff',
             actorId,
             action: 'extra_lesson_booked',
             targetId: enrollmentId,
-            reason: 'Extra lesson booked by the family',
+            reason:
+              by.kind === 'family' ? 'Extra lesson booked by the family' : by.reason,
             requestSource: REQUEST_SOURCE,
             beforeValues: {},
             afterValues: {
@@ -248,8 +315,23 @@ export class ExtraLessonsService {
             classroomTitle: context.classroomTitle,
             classroomId: context.classroomId,
             lessonAt: lessonLabel(chosen.startAt, planned.timezone),
+            bookedBy: by.kind,
           },
         });
+        // Staff booked it: the family hears about it too, in their timezone.
+        if (by.kind === 'staff' && context.familyId)
+          await enqueueBillingNotice(tx, {
+            orgId,
+            dedupeKey: `billing_notice:extra_lesson_added:${row.id}`,
+            familyId: context.familyId,
+            verb: 'billing.extra_lesson.added',
+            amountMinor: toPayMinor > 0 ? toPayMinor : null,
+            currency: context.currency,
+            classroomTitle: context.classroomTitle,
+            classroomId: context.classroomId,
+            lessonAt: lessonLabel(chosen.startAt, context.timezone),
+            bookedBy: 'staff',
+          });
         return { row, context, fresh: true, toPayMinor };
       },
       { timeout: 60_000, maxWait: 10_000 },
@@ -272,7 +354,7 @@ export class ExtraLessonsService {
   }
 
   /** The times on offer now, or why there are none. */
-  private async plan(db: Db, context: ClassroomContext, now: Date) {
+  private async plan(db: Db, context: ClassroomContext, now: Date, by: Booker['kind']) {
     const none = (unavailable: ExtraLessonOptionsVM['unavailable']) => ({
       unavailable,
       options: [] as Array<{ startAt: string; endAt: string }>,
@@ -287,7 +369,8 @@ export class ExtraLessonsService {
     const candidates = extraLessonCandidates({
       durationMinutes: weekly.durationMinutes,
       now,
-      noticeHours: moveNoticeHours(context),
+      noticeHours:
+        by === 'staff' ? STAFF_EXTRA_LESSON_LEAD_HOURS : moveNoticeHours(context),
       timezone: hours.timezone,
       availability: hours.availability,
       endsAt: await readClassEnd(db, context),
@@ -365,7 +448,6 @@ export class ExtraLessonsService {
   private async reserveCredit(
     tx: Tx,
     context: ClassroomContext,
-    familyId: string,
     lesson: { scheduleId: string; startAt: string; endAt: string },
     now: Date,
   ) {
@@ -384,7 +466,7 @@ export class ExtraLessonsService {
       {
         orgId: context.orgId,
         billingAccountId: context.billingAccountId,
-        familyId,
+        familyId: context.familyId,
         currency: context.currency,
         from: start,
         to: new Date(start.getTime() + 1),

@@ -61,6 +61,8 @@ export type BillingNoticeCopyInput = {
   offerLabel: string | null;
   /** An extra lesson's time (ADR-025). */
   lessonAt: string | null;
+  /** Who booked the extra lesson. */
+  bookedBy: 'family' | 'staff' | null;
   /** Tutor cancellation terms, in words. */
   cancellationTerms: string | null;
 };
@@ -211,7 +213,20 @@ export const BILLING_NOTICE_SPECS: Record<BillingNoticeVerbVM, BillingNoticeSpec
     importance: 'important',
     headline: (n) => `Extra lesson booked for ${n.classroomTitle ?? 'your class'}`,
     summary: (n) =>
-      `The family booked one more lesson on ${n.lessonAt ?? 'the date shown'}. It is on your calendar and paid like your weekly lessons.`,
+      `${n.bookedBy === 'staff' ? 'The academy' : 'The family'} booked one more lesson on ${n.lessonAt ?? 'the date shown'}. It is on your calendar and paid like your weekly lessons.`,
+    action: 'View calendar',
+  },
+  'billing.extra_lesson.added': {
+    mandatory: false,
+    tone: 'info',
+    importance: 'important',
+    headline: (n) => `Extra lesson added for ${n.classroomTitle ?? 'your class'}`,
+    summary: (n) =>
+      `We booked one more lesson on ${n.lessonAt ?? 'the date shown'}. ${
+        n.amount === null
+          ? 'It is paid like your weekly lessons.'
+          : `Your credit doesn’t cover it yet, so we’ll ask you to add ${n.amount} before the lesson.`
+      }`,
     action: 'View calendar',
   },
   'billing.offer.ending': {
@@ -425,6 +440,10 @@ export function billingNoticeCopy(
     cancellationTerms: cancellationTermsText(payload),
     offerLabel: asText(payload.offerLabel),
     lessonAt: asText(payload.lessonAt),
+    bookedBy:
+      payload.bookedBy === 'staff' || payload.bookedBy === 'family'
+        ? payload.bookedBy
+        : null,
   };
 }
 

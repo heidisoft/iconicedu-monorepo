@@ -9,6 +9,9 @@ import type {
   LessonAdjustmentsVM,
   LessonChangeResultVM,
   ScheduleMakeUpPayload,
+  ExtraLessonOptionsVM,
+  ExtraLessonResultVM,
+  StaffBookExtraLessonPayload,
   ActivateClassroomPayload,
   BillingDocumentDetailVM,
   BillingDocumentStatus,
@@ -198,6 +201,16 @@ export function billingOperationsApi(api: ApiClient, orgId: string) {
     scheduleMakeUp: (enrollmentId: string, input: ScheduleMakeUpPayload) =>
       api.post<LessonChangeResultVM>(
         `${admin}/enrollments/${id(enrollmentId)}/lessons/make-up`,
+        input,
+      ),
+    /** ADR-025: one more lesson on a weekly class, at a time the tutor is free. */
+    extraLessonOptions: (enrollmentId: string) =>
+      api.get<ExtraLessonOptionsVM>(
+        `${admin}/enrollments/${id(enrollmentId)}/extra-lessons/options`,
+      ),
+    bookExtraLesson: (enrollmentId: string, input: StaffBookExtraLessonPayload) =>
+      api.post<ExtraLessonResultVM>(
+        `${admin}/enrollments/${id(enrollmentId)}/extra-lessons`,
         input,
       ),
     /** TASK-016: dated classroom changes, previewed before staff confirm. */
