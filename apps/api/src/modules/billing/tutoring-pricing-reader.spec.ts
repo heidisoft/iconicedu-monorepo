@@ -26,13 +26,14 @@ describe('readEffectiveLessonQuotes', () => {
 
   it('loads scoped rows and passes persisted values through the shared pricing rules', async () => {
     const findMany = jest.fn().mockResolvedValue([
-      { id: 'rate', kind: 'subject_rate', amount: 4000, effectiveFrom },
+      { id: 'rate', kind: 'subject_rate', amount: 4000, effectiveFrom, currency: 'USD' },
       {
         id: 'margin',
         kind: 'organization_margin',
         amount: 1500,
         marginUnit: 'percentage',
         effectiveFrom,
+        currency: 'USD',
       },
     ]);
     const quote = await readEffectiveLessonQuote({ findMany }, request);
@@ -166,13 +167,14 @@ describe('readEffectiveLessonQuotes', () => {
   it('applies discounts and tax read as of now, and family discounts only for that family', async () => {
     const asOf = new Date('2027-01-10T00:00:00Z');
     const findMany = jest.fn().mockResolvedValue([
-      { id: 'rate', kind: 'subject_rate', amount: 4000, effectiveFrom },
+      { id: 'rate', kind: 'subject_rate', amount: 4000, effectiveFrom, currency: 'USD' },
       {
         id: 'margin',
         kind: 'organization_margin',
         amount: 1000,
         marginUnit: 'fixed',
         effectiveFrom,
+        currency: 'USD',
       },
       {
         id: 'sibling',
@@ -182,6 +184,7 @@ describe('readEffectiveLessonQuotes', () => {
         billingFamilyId: 'family-a',
         label: 'Sibling discount',
         effectiveFrom,
+        currency: 'USD',
       },
       {
         id: 'gst',
@@ -190,6 +193,7 @@ describe('readEffectiveLessonQuotes', () => {
         taxInclusive: false,
         label: 'GST',
         effectiveFrom,
+        currency: 'USD',
       },
     ]);
     const quote = await readEffectiveLessonQuote(

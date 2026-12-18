@@ -10,6 +10,7 @@ import type {
   TutorSubjectRateVM,
 } from '@iconicedu/shared-types';
 import { Badge, Button, Input } from '@iconicedu/ui-web';
+import { currencyOptions } from '@iconicedu/utils';
 import {
   AdminField,
   AdminNativeSelect,
@@ -28,7 +29,7 @@ import {
   ActionStatus,
   useStaffAction,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/use-staff-action';
-import { BookOpen, HandCoins, Pencil, School } from 'lucide-react';
+import { BookOpen, Coins, HandCoins, Pencil, School } from 'lucide-react';
 import {
   RateNotice,
   RateRow,
@@ -255,6 +256,12 @@ export function TutorRatesAdminPanel({
 
   const money = (amount: number) =>
     pricing ? formatMinor(amount, pricing.currency) : '';
+  // Family prices and the hourly split are in the billing currency; the tutor's
+  // rates may be in their own pay currency (ADR-026).
+  const billingCurrency = pricing ? (pricing.billingCurrency ?? pricing.currency) : '';
+  const billingMoney = (amount: number) =>
+    pricing ? formatMinor(amount, billingCurrency) : '';
+  const paidInOther = Boolean(pricing && pricing.currency !== billingCurrency);
   const subjectRates = new Map(
     pricing?.subjects.map((subject) => [subject.subjectId, subject]) ?? [],
   );
@@ -262,11 +269,12 @@ export function TutorRatesAdminPanel({
   const readForm = (
     event: FormEvent<HTMLFormElement>,
     bounds: TutorRateBoundsVM | null,
+    currency = pricing?.currency ?? '',
   ) => {
     event.preventDefault();
     if (!pricing) return null;
     const data = new FormData(event.currentTarget);
-    const amount = parseMajorToMinor(String(data.get('amount') ?? ''), pricing.currency);
+    const amount = parseMajorToMinor(String(data.get('amount') ?? ''), currency);
     const effectiveFrom = String(data.get('effectiveFrom') ?? '');
     const reason = String(data.get('reason') ?? '').trim();
     const tutorAgreement = String(data.get('tutorAgreement') ?? '').trim();
@@ -282,7 +290,7 @@ export function TutorRatesAdminPanel({
     }
     setFormError('');
     return {
-      currency: pricing.currency,
+      currency,
       amount,
       effectiveFrom,
       reason,
@@ -344,28 +352,51 @@ export function TutorRatesAdminPanel({
   const hourlyDetail = (subject: TutorSubjectRateVM) => {
     const price = subject.hourlyPrice;
     if (!price)
-      return 'Not priced yet: the subject needs a default rate and a class offering.';
-    const split = `Families pay ${money(price.familyMinor)} an hour · tutor ${money(price.tutorPayMinor)} · academy ${money(price.marginMinor)}, from ${PRICE_SOURCE[price.source]}.`;
+      return paidInOther
+        ? `Not priced yet: a tutor paid in ${pricing?.currency} needs a rate in ${pricing?.currency} and a family price.`
+        : 'Not priced yet: the subject needs a default rate and a class offering.';
+    // ADR-026 step 2: the tutor's pay in their own currency, and the rate used.
+    const tutor =
+      price.payCurrency && price.tutorPayLocalMinor !== undefined
+        ? `${formatMinor(price.tutorPayLocalMinor, price.payCurrency)} (${billingMoney(price.tutorPayMinor)} at ${price.rate} ${price.payCurrency} per ${billingCurrency}${price.rateEstimated ? ', estimated' : ''})`
+        : billingMoney(price.tutorPayMinor);
+    const split = `Families pay ${billingMoney(price.familyMinor)} an hour · tutor ${tutor} · academy ${billingMoney(price.marginMinor)}, from ${PRICE_SOURCE[price.source]}.`;
     return price.marginMinor < 0
-      ? `${split} The tutor costs more than the price, so each hour loses ${money(-price.marginMinor)}.`
+      ? `${split} The tutor costs more than the price, so each hour loses ${billingMoney(-price.marginMinor)}.`
       : split;
   };
 
   /** Warn only (ADR-026): a price below the tutor's pay is saved, and staff are told. */
   const belowPay = (amount: number, tutorPayMinor: number) =>
     amount > 0 && amount < tutorPayMinor
-      ? `This is below the tutor's pay of ${money(tutorPayMinor)} an hour, so the academy loses ${money(tutorPayMinor - amount)} on each hour.`
+      ? `This is below the tutor's pay of ${billingMoney(tutorPayMinor)} an hour, so the academy loses ${billingMoney(tutorPayMinor - amount)} on each hour.`
       : null;
 
-  const rowProps = (key: string) => ({
-    money,
-    currency: pricing?.currency ?? '',
+  const rowProps = (key: string, inBilling = false) => ({
+    money: inBilling ? billingMoney : money,
+    currency: inBilling ? billingCurrency : (pricing?.currency ?? ''),
     canSubmit: canEdit,
     requireStaffApproval: false,
     busy,
     editing: editing === key,
     onToggle: () => setEditing(editing === key ? null : key),
   });
+
+  /** ADR-026 step 2: pay the tutor in another currency from the first of a month. */
+  const savePayCurrency = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const effectiveMonth = String(data.get('effectiveMonth') ?? '');
+    void save(
+      () =>
+        client.setPayCurrency(tutorProfileId, {
+          currency: String(data.get('currency') ?? ''),
+          effectiveMonth,
+          reason: String(data.get('reason') ?? '').trim(),
+        }),
+      `${effectiveMonth}-01`,
+    );
+  };
 
   const reasonField = (id: string) => (
     <AdminField id={`reason-${id}`} label="Reason" required>
@@ -381,6 +412,86 @@ export function TutorRatesAdminPanel({
           : 'Your role can see these rates but not change them.'}
       </RateNotice>
       <ActionStatus error={error || formError} notice={notice} />
+      {pricing ? (
+        <RateSection
+          icon={Coins}
+          title="Pay currency"
+          description={`What this tutor is paid in. Families are always billed in ${billingCurrency}. A tutor paid in another currency gets the same amount in it every month, needs their rates in it, and needs a family price so families aren't affected by the exchange rate.`}
+        >
+          <li className="space-y-3 px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="font-medium">
+                  Paid in {pricing.currency}
+                  {paidInOther ? (
+                    <Badge variant="secondary" className="ml-2">
+                      Not {billingCurrency}
+                    </Badge>
+                  ) : null}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  {pricing.upcomingPayCurrency
+                    ? `From ${pricing.upcomingPayCurrency.effectiveMonth}: ${pricing.upcomingPayCurrency.currency}.`
+                    : paidInOther
+                      ? `Each month's ${pricing.currency} rate is under Settings → Payments → Billing rules.`
+                      : 'The billing currency.'}
+                </p>
+              </div>
+              {canEdit ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() =>
+                    setEditing(editing === 'pay-currency' ? null : 'pay-currency')
+                  }
+                >
+                  <Pencil className="size-4" aria-hidden />
+                  Change
+                </Button>
+              ) : null}
+            </div>
+            {editing === 'pay-currency' ? (
+              <form
+                className="grid gap-3 sm:grid-cols-3"
+                aria-label="Change pay currency"
+                onSubmit={savePayCurrency}
+              >
+                <AdminField id="pay-currency" label="Currency" required>
+                  <AdminNativeSelect
+                    id="pay-currency"
+                    name="currency"
+                    required
+                    defaultValue={pricing.currency}
+                  >
+                    {currencyOptions().map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </AdminNativeSelect>
+                </AdminField>
+                <AdminField id="pay-currency-month" label="From month" required>
+                  <Input
+                    id="pay-currency-month"
+                    name="effectiveMonth"
+                    type="month"
+                    required
+                    min={today().slice(0, 7)}
+                    defaultValue={today().slice(0, 7)}
+                  />
+                </AdminField>
+                {reasonField('pay-currency')}
+                <div className="sm:col-span-3">
+                  <Button type="submit" size="sm" disabled={busy}>
+                    Save pay currency
+                  </Button>
+                </div>
+              </form>
+            ) : null}
+          </li>
+        </RateSection>
+      ) : null}
       <RateSection
         icon={BookOpen}
         title="Subjects"
@@ -474,13 +585,13 @@ export function TutorRatesAdminPanel({
             fallback={null}
             fallbackLabel="Academy pricing"
             currentLabel="Tutor's price"
-            amountLabel={`Families pay per hour (${pricing.currency})`}
+            amountLabel={`Families pay per hour (${billingCurrency})`}
             submitLabel="Save price"
             detail="Used for every subject without its own price below."
             extraFields={reasonField('family-price-all')}
-            {...rowProps('family:all')}
+            {...rowProps('family:all', true)}
             onSubmit={(event) => {
-              const input = readForm(event, null);
+              const input = readForm(event, null, billingCurrency);
               if (!input) return;
               const highestPay = Math.max(
                 0,
@@ -515,13 +626,13 @@ export function TutorRatesAdminPanel({
             fallback={null}
             fallbackLabel="Academy pricing"
             currentLabel="Tutor's price"
-            amountLabel={`Families pay per hour (${pricing.currency})`}
+            amountLabel={`Families pay per hour (${billingCurrency})`}
             submitLabel="Save price"
             detail={hourlyDetail(subject)}
             extraFields={reasonField(`family-price-${subject.subjectId}`)}
-            {...rowProps(`family:${subject.subjectId}`)}
+            {...rowProps(`family:${subject.subjectId}`, true)}
             onSubmit={(event) => {
-              const input = readForm(event, null);
+              const input = readForm(event, null, billingCurrency);
               if (!input) return;
               void save(
                 () =>

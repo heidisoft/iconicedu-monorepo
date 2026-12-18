@@ -1,3 +1,5 @@
+import { payToBillingMinor } from './tutor-pay-fx';
+
 /** A margin or discount amount: a fixed sum or a percentage. */
 export type LessonMargin =
   | { kind: 'fixed'; minorUnits: number }
@@ -17,6 +19,11 @@ export interface LessonPriceInput {
   lessonMinutes: number;
   margin: LessonPricedMargin;
   discountMinor: number;
+  /**
+   * ADR-026 step 2: the tutor's rate is in `payCurrency`. Their pay is worked
+   * out in it, then turned into the billing currency at `rate` for the split.
+   */
+  payFx?: { payCurrency: string; billingCurrency: string; rate: string };
 }
 
 /** Where a lesson's margin came from, most specific first. */
@@ -33,7 +40,8 @@ export type MarginSource =
 interface LessonPricingSettings {
   classroomTutorRateMinor?: number;
   approvedTutorRateMinor?: number;
-  subjectTutorRateMinor: number;
+  /** The subject's default rate; may be missing when the tutor has their own (ADR-026). */
+  subjectTutorRateMinor?: number;
   classroomMargin?: LessonMargin;
   subjectMargin?: LessonMargin;
   organizationMargin?: LessonMargin;
@@ -47,8 +55,9 @@ interface LessonPricingSettings {
 
 /**
  * Selects the effective settings supplied by the caller and identifies their
- * sources. The most specific margin or family price wins; a family price beats
- * a margin at the same level (ADR-026). Null when nothing sets the margin.
+ * sources. The most specific margin or family price wins (the caller has
+ * already picked the newer of the two at each level, ADR-026). Null when
+ * nothing sets the margin or there is no rate for the tutor.
  */
 export function resolveLessonPricing(settings: LessonPricingSettings) {
   const tutorRateSource =
@@ -72,12 +81,13 @@ export function resolveLessonPricing(settings: LessonPricingSettings) {
     ['organization', settings.organizationMargin],
   ];
   const chosen = candidates.find(([, margin]) => margin !== undefined);
-  if (!chosen) return null;
+  const tutorRateMinor =
+    settings.classroomTutorRateMinor ??
+    settings.approvedTutorRateMinor ??
+    settings.subjectTutorRateMinor;
+  if (!chosen || tutorRateMinor === undefined) return null;
   return {
-    tutorRateMinor:
-      settings.classroomTutorRateMinor ??
-      settings.approvedTutorRateMinor ??
-      settings.subjectTutorRateMinor,
+    tutorRateMinor,
     margin: chosen[1]!,
     tutorRateSource,
     marginSource: chosen[0],
@@ -109,7 +119,17 @@ export function calculateLessonPrice(input: LessonPriceInput) {
   const minutes = requireInteger(input.lessonMinutes, 1, 'lesson minutes');
   const baseMinutes = requireInteger(input.baseMinutes, 1, 'base minutes');
   const discount = requireInteger(input.discountMinor, 0, 'discount');
-  const tutorPay = roundRatio(rate * minutes, baseMinutes);
+  const payInRate = roundRatio(rate * minutes, baseMinutes);
+  const tutorPay = input.payFx
+    ? BigInt(
+        payToBillingMinor(
+          toMinorUnits(payInRate),
+          input.payFx.payCurrency,
+          input.payFx.billingCurrency,
+          input.payFx.rate,
+        ),
+      )
+    : payInRate;
   const margin =
     input.margin.kind === 'fixed'
       ? requireInteger(input.margin.minorUnits, 0, 'fixed margin')
@@ -134,6 +154,7 @@ export function calculateLessonPrice(input: LessonPriceInput) {
     marginMinor: toMinorUnits(margin),
     discountMinor: input.discountMinor,
     familySubtotalMinor: toMinorUnits(familySubtotal),
+    ...(input.payFx ? { tutorPayLocalMinor: toMinorUnits(payInRate) } : {}),
   };
 }
 

@@ -6,6 +6,7 @@ import {
   type LessonPriceInput,
 } from './lesson-price';
 import type { LessonBillingOutcome } from './lesson-billing-outcome';
+import { payToBillingMinor, type PayFx } from './tutor-pay-fx';
 
 /** The pricing record a booking quote keeps for each lesson (see LessonPricingProvenance). */
 export interface LessonPriceSnapshot {
@@ -29,6 +30,13 @@ export interface LessonPriceSnapshot {
   taxLabel?: string;
   taxMinor?: number;
   familyTotalMinor?: number;
+  /**
+   * ADR-026 step 2: the tutor is paid in `payFx.payCurrency`. `tutorRateMinor`
+   * and `tutorPayLocalMinor` are in it; `tutorPayMinor` is the billing-currency
+   * equivalent at `payFx.rate`. `rateId` is absent for an estimate.
+   */
+  payFx?: { payCurrency: string; billingCurrency: string; rate: string; rateId?: string };
+  tutorPayLocalMinor?: number;
 }
 
 export interface LessonChargePrice {
@@ -39,6 +47,24 @@ export interface LessonChargePrice {
   discountMinor: number;
   /** Tax on the charge (REQ-017), present only when tax applies. */
   taxMinor?: number;
+  /** ADR-026 step 2: tutor pay in the tutor's own currency, when it differs. */
+  tutorPayLocalMinor?: number;
+  payCurrency?: string;
+  /** The locked month rate the pay was converted at. */
+  payFxRateId?: string;
+}
+
+/** The pay-currency fields a charge keeps, from its snapshot (ADR-026). */
+function payFields(
+  snapshot: LessonPriceSnapshot,
+  tutorPayLocalMinor: number | undefined,
+) {
+  if (!snapshot.payFx || tutorPayLocalMinor === undefined) return {};
+  return {
+    tutorPayLocalMinor,
+    payCurrency: snapshot.payFx.payCurrency,
+    ...(snapshot.payFx.rateId ? { payFxRateId: snapshot.payFx.rateId } : {}),
+  };
 }
 
 /** What the family pays for a charge: the price excluding tax plus the tax. */
@@ -78,6 +104,7 @@ export function priceLessonCharge(
         tutorPayMinor: snapshot.tutorPayMinor,
         marginMinor: snapshot.marginMinor,
         discountMinor: snapshot.discountMinor,
+        ...payFields(snapshot, snapshot.tutorPayLocalMinor),
       },
       snapshot,
     );
@@ -88,6 +115,7 @@ export function priceLessonCharge(
     lessonMinutes: chargeMinutes,
     margin: snapshot.margin,
     discountMinor: 0,
+    payFx: snapshot.payFx,
   });
   // A booked discount (such as an introductory offer) keeps the same share of the
   // price for the minutes charged: a free lesson stays free when shortened.
@@ -104,9 +132,43 @@ export function priceLessonCharge(
       tutorPayMinor: price.tutorPayMinor,
       marginMinor: price.marginMinor,
       discountMinor,
+      ...payFields(snapshot, price.tutorPayLocalMinor),
     },
     snapshot,
   );
+}
+
+/**
+ * ADR-026 step 2: moves a snapshot priced at one exchange rate (a booking
+ * quote's estimate) to the lesson month's locked rate. The tutor's pay in their
+ * own currency and what the family pays stay the same; the billing-currency
+ * pay and the margin change by the same amount.
+ */
+export function rebaseTutorPay(
+  snapshot: LessonPriceSnapshot,
+  pay: PayFx,
+): LessonPriceSnapshot {
+  if (!snapshot.payFx || snapshot.tutorPayLocalMinor === undefined) return snapshot;
+  if (!pay.rate)
+    throw new RangeError(`No ${pay.payCurrency} exchange rate for the lesson`);
+  if (pay.rateId && snapshot.payFx.rateId === pay.rateId) return snapshot;
+  const tutorPayMinor = payToBillingMinor(
+    snapshot.tutorPayLocalMinor,
+    pay.payCurrency,
+    pay.billingCurrency,
+    pay.rate,
+  );
+  return {
+    ...snapshot,
+    payFx: {
+      payCurrency: pay.payCurrency,
+      billingCurrency: pay.billingCurrency,
+      rate: pay.rate,
+      ...(pay.rateId ? { rateId: pay.rateId } : {}),
+    },
+    tutorPayMinor,
+    marginMinor: snapshot.marginMinor + snapshot.tutorPayMinor - tutorPayMinor,
+  };
 }
 
 /** What the tutor earns for a late cancellation the family was not charged for (#370). */
@@ -124,13 +186,19 @@ export function lessTutorShare(
   shareMinor: number,
 ): LessonChargePrice {
   const paid = Math.min(Math.max(shareMinor, 0), price.tutorPayMinor);
-  return paid
-    ? {
-        ...price,
-        tutorPayMinor: price.tutorPayMinor - paid,
-        marginMinor: price.marginMinor + paid,
-      }
-    : price;
+  if (!paid) return price;
+  // Pay in the tutor's own currency drops by the same share (ADR-026).
+  const local = price.tutorPayLocalMinor;
+  return {
+    ...price,
+    tutorPayMinor: price.tutorPayMinor - paid,
+    marginMinor: price.marginMinor + paid,
+    ...(local !== undefined && price.tutorPayMinor > 0
+      ? {
+          tutorPayLocalMinor: local - Math.round((local * paid) / price.tutorPayMinor),
+        }
+      : {}),
+  };
 }
 
 /** The charge a final outcome stands for, or null while the lesson is not settled. */

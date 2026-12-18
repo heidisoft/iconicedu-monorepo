@@ -61,6 +61,7 @@ import {
   readReservationsFrom,
   type ClassroomContext,
 } from './lesson-change-context';
+import { payOn } from '@iconicedu/api/modules/billing/tutor-pay-fx';
 
 type Tx = Prisma.TransactionClient;
 
@@ -656,8 +657,19 @@ export class EnrollmentChangesService {
           const minutes = Math.round(
             (lesson.endAt.getTime() - lesson.startAt.getTime()) / 60_000,
           );
-          const price = (tutorProfileId: string, subjectId: string, repriced: boolean) =>
+          const price = async (
+            tutorProfileId: string,
+            subjectId: string,
+            repriced: boolean,
+          ) =>
             priceEnrolledLesson(db.tutoringPricingSetting, {
+              pay: await payOn(db, {
+                orgId,
+                tutorProfileId,
+                billingCurrency: context.currency,
+                lessonDate: billingDate,
+                now: this.now(),
+              }),
               orgId,
               currency: context.currency,
               subjectId,

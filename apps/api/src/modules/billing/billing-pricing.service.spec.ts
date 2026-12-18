@@ -32,6 +32,7 @@ describe('BillingPricingService', () => {
   const tx = {
     $queryRaw: jest.fn(),
     tutoringPricingSetting: { create: jest.fn() },
+    tutorPayCurrency: { findFirst: jest.fn().mockResolvedValue(null) },
     tutoringRateBound: {
       findFirst: jest.fn().mockResolvedValue(null),
       findMany: findRateBounds,
@@ -43,6 +44,7 @@ describe('BillingPricingService', () => {
   const prisma = {
     $queryRaw: queryTutor,
     tutoringPricingSetting: { findMany },
+    tutorPayCurrency: { findFirst: jest.fn().mockResolvedValue(null) },
     tutoringRateBound: {
       findFirst: jest.fn().mockResolvedValue(null),
       findMany: findRateBounds,
@@ -102,6 +104,7 @@ describe('BillingPricingService', () => {
       service.listOwnRates('auth-tutor', 'org-a', 'USD', '2026-12-06'),
     ).resolves.toEqual({
       currency: 'USD',
+      billingCurrency: 'USD',
       asOf: '2026-12-06',
       subjects,
       classrooms: [],

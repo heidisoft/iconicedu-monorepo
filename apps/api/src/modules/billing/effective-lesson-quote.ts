@@ -10,6 +10,7 @@ import {
   type LessonMargin,
   type LessonTaxSetting,
 } from './lesson-price';
+import type { PayFx } from './tutor-pay-fx';
 
 interface EffectiveSetting<T> {
   id: string;
@@ -62,6 +63,12 @@ export interface QuoteInput {
   };
   /** Automatic offers this lesson gets (ADR-023), applied after the discount rules. */
   offerRules?: readonly LessonDiscountRule[];
+  /**
+   * ADR-026 step 2: the tutor is paid in another currency, and the curriculum's
+   * rates are in it. Such a lesson needs a family price, so what families pay
+   * never moves with the exchange rate; only the academy's margin does.
+   */
+  payFx?: PayFx | null;
 }
 
 export interface DiscountSetting extends EffectiveSetting<LessonMargin> {
@@ -184,7 +191,8 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
   const { curriculum, lessonDate, quotedAt } = input;
   const subjectRate = effectiveAt(curriculum.subjectRates, lessonDate);
   const organizationMargin = effectiveAt(curriculum.organizationMargins, lessonDate);
-  if (!subjectRate) return null;
+  const payFx = input.payFx ?? undefined;
+  if (payFx && !payFx.rate) return null;
   const prices = curriculum.familyPrices;
   const familyPrice = {
     classroom: effectiveAt(prices?.classroom ?? [], lessonDate),
@@ -228,7 +236,7 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
   const classroomMargin = classroomLevel.margin;
   const subjectMargin = subjectLevel.margin;
   const settings = resolveLessonPricing({
-    subjectTutorRateMinor: subjectRate.value,
+    subjectTutorRateMinor: subjectRate?.value,
     approvedTutorRateMinor: tutorRate?.value,
     classroomTutorRateMinor: classroomRate?.value,
     organizationMargin: organizationLevel.margin?.value,
@@ -241,6 +249,15 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
     organizationFamilyPriceMinor: organizationLevel.price?.value,
   });
   if (!settings) return null;
+  if (payFx && !settings.marginSource.endsWith('family_price')) return null;
+  const pay = payFx
+    ? {
+        payCurrency: payFx.payCurrency,
+        billingCurrency: payFx.billingCurrency,
+        rate: payFx.rate!,
+        ...(payFx.rateId ? { rateId: payFx.rateId } : {}),
+      }
+    : undefined;
   const marginSetting = {
     classroom_family_price: classroomLevel.price,
     classroom: classroomMargin,
@@ -256,6 +273,7 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
     baseMinutes: input.baseMinutes,
     lessonMinutes: input.lessonMinutes,
     discountMinor: 0,
+    payFx: pay,
   });
   const { discountMinor, discounts } = calculateLessonDiscounts(
     undiscounted.familySubtotalMinor,
@@ -273,9 +291,10 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
     lessonDate,
     baseMinutes: input.baseMinutes,
     lessonMinutes: input.lessonMinutes,
-    tutorRateSettingId: (classroomRate ?? tutorRate ?? subjectRate).id,
+    tutorRateSettingId: (classroomRate ?? tutorRate ?? subjectRate)!.id,
     marginSettingId: marginSetting.id,
     ...settings,
+    ...(pay ? { payFx: pay } : {}),
     ...price,
     ...(discounts.length ? { discounts } : {}),
     ...taxAdjustments(

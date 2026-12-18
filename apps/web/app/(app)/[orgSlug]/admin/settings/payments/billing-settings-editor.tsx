@@ -51,6 +51,7 @@ import {
   toBasisPoints,
 } from './effective-settings';
 import { ManualFxRatesCard } from './manual-fx-rates-card';
+import { PayFxRatesCard } from './pay-fx-rates-card';
 import type { BillingSection } from './payment-settings-sections';
 import { MarginSection } from './pricing-sections';
 import { useBillingSettings } from './use-billing-settings';
@@ -409,6 +410,7 @@ export function BillingSettingsEditor({
         </Section>
       )}
       {section === 'billing' && <ManualFxRatesCard orgId={orgId} />}
+      {section === 'billing' && <PayFxRatesCard orgId={orgId} />}
 
       {section === 'offerings' && (
         <>

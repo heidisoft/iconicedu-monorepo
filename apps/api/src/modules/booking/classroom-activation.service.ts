@@ -35,6 +35,7 @@ import {
 } from './classroom-activation';
 import { utcDay } from './booking-slots.service';
 import { subjectKeySql } from '@iconicedu/api/lib/subjects/subject-key-sql';
+import { readTutorPay } from '@iconicedu/api/modules/billing/tutor-pay-fx';
 
 export interface ClassroomActivationInput {
   billingFamilyId: string;
@@ -177,6 +178,15 @@ export class ClassroomActivationService {
         quotedAt: now,
         baseMinutes: config.offering.baseMinutes,
         lessonMinutes: preview.lessonMinutes ?? config.offering.durationMinutes,
+        pay: preview.tutorProfileId
+          ? await readTutorPay(this.prisma, {
+              orgId,
+              tutorProfileId: preview.tutorProfileId,
+              billingCurrency: config.settings.currency,
+              lessonDates: [...new Set(billingDates)],
+              now,
+            })
+          : undefined,
       },
       [...new Set(billingDates)],
     );
@@ -549,6 +559,15 @@ export class ClassroomActivationService {
             quotedAt: now,
             baseMinutes: config.offering.baseMinutes,
             lessonMinutes: row.lessonMinutes ?? config.offering.durationMinutes,
+            pay: tutorProfileId
+              ? await readTutorPay(this.prisma, {
+                  orgId,
+                  tutorProfileId,
+                  billingCurrency: config.settings.currency,
+                  lessonDates: [startDate],
+                  now,
+                })
+              : undefined,
           },
           [startDate],
         );

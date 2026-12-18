@@ -67,6 +67,7 @@ function fakeApi(): TutorRatesAdminApi & Record<string, ReturnType<typeof vi.fn>
     setBookingTerms: vi.fn().mockResolvedValue({ id: 't-1' }),
     setClassroomRate: vi.fn().mockResolvedValue({ id: 'c-1' }),
     setFamilyPrice: vi.fn().mockResolvedValue({ id: 'f-1' }),
+    setPayCurrency: vi.fn().mockResolvedValue({ id: 'p-1' }),
   };
 }
 
@@ -319,6 +320,77 @@ describe('TutorRatesAdminPanel', () => {
         ),
       );
       expect(api.setFamilyPrice.mock.calls[0]![1]).toMatchObject({ amount: 1500 });
+    });
+  });
+
+  describe('a tutor paid in another currency (ADR-026 step 2)', () => {
+    const inLkr: TutorPricingWithBoundsVM = {
+      ...pricing,
+      currency: 'LKR',
+      billingCurrency: 'USD',
+      familyPrice: {
+        current: { amountMinor: 1500, effectiveFrom: '2026-12-01' },
+        upcoming: null,
+      },
+      subjects: [
+        {
+          ...pricing.subjects[0]!,
+          currentRate: { amountMinor: 200_000, effectiveFrom: '2026-12-01' },
+          hourlyPrice: {
+            familyMinor: 1500,
+            tutorPayMinor: 625,
+            marginMinor: 875,
+            source: 'tutor_family_price',
+            payCurrency: 'LKR',
+            tutorPayLocalMinor: 200_000,
+            rate: '320',
+            rateEstimated: true,
+          },
+        },
+      ],
+    };
+    const section = async (title: string) =>
+      (await screen.findByText(title)).closest('div.space-y-3') as HTMLElement;
+
+    it('shows LKR pay with its USD value, and family prices in USD', async () => {
+      const api = fakeApi();
+      api.rates.mockResolvedValue(inLkr);
+      render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
+      const pay = await section('Pay currency');
+      expect(within(pay).getByText('Paid in LKR')).toBeInTheDocument();
+      expect(within(pay).getByText('Not USD')).toBeInTheDocument();
+      const family = await section('Family prices');
+      expect(
+        within(family).getByText(
+          /Families pay \$15\.00 an hour · tutor LKR\s?2,000\.00 \(\$6\.25 at 320 LKR per USD, estimated\) · academy \$8\.75/,
+        ),
+      ).toBeInTheDocument();
+      await userEvent.click(
+        within(family)
+          .getByText('All subjects', { selector: 'p.font-medium' })
+          .closest('li')!
+          .querySelector('button')!,
+      );
+      expect(within(family).getByLabelText('Families pay per hour (USD)')).toBeVisible();
+    });
+
+    it('pays the tutor in another currency from a month', async () => {
+      const api = fakeApi();
+      render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
+      const pay = await section('Pay currency');
+      expect(within(pay).getByText('Paid in USD')).toBeInTheDocument();
+      await userEvent.click(within(pay).getByRole('button', { name: 'Change' }));
+      const form = within(screen.getByRole('form', { name: 'Change pay currency' }));
+      await userEvent.selectOptions(form.getByLabelText(/Currency/), 'LKR');
+      await userEvent.type(form.getByLabelText('Reason'), 'Paid in Sri Lanka');
+      await userEvent.click(form.getByRole('button', { name: 'Save pay currency' }));
+      await waitFor(() =>
+        expect(api.setPayCurrency).toHaveBeenCalledWith('tutor-a', {
+          currency: 'LKR',
+          effectiveMonth: expect.stringMatching(/^\d{4}-\d{2}$/),
+          reason: 'Paid in Sri Lanka',
+        }),
+      );
     });
   });
 });

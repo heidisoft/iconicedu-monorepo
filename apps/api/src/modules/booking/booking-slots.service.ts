@@ -47,6 +47,7 @@ import { billingDatesOf, priceLessons, slotQuoteVersion } from './weekly-slot-pr
 import { bookableTutorExistsSql } from '@iconicedu/api/modules/billing/subject-setup';
 import { readTutorBookingTermsForTutors } from './tutor-booking-terms';
 import { applyIntroductoryOffer, mayUseIntroductoryOffer } from './introductory-offer';
+import { readTutorPay } from '@iconicedu/api/modules/billing/tutor-pay-fx';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -546,6 +547,13 @@ export class BookingSlotsService {
           baseMinutes: offering.baseMinutes,
           lessonMinutes: offering.durationMinutes,
           offerRules: offerRulesOf(offers),
+          pay: await readTutorPay(this.prisma, {
+            orgId,
+            tutorProfileId: tutor.tutorProfileId,
+            billingCurrency: settings.currency,
+            lessonDates: [...dates],
+            now,
+          }),
         },
         [...dates],
       );

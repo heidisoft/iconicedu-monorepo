@@ -290,3 +290,46 @@ describe('family prices (ADR-026)', () => {
     });
   });
 });
+
+describe('a tutor paid in another currency (ADR-026 step 2)', () => {
+  // The curriculum's rates are the tutor's, in LKR: 4500 here is LKR 45.00.
+  const payFx = { payCurrency: 'LKR', billingCurrency: 'USD', rate: '3', rateId: 'dec' };
+  const tutorPrice = {
+    organization: [],
+    subject: [],
+    tutor: [{ id: 'tutor-price', effectiveFrom: '2026-12-01', value: 2000 }],
+    tutorSubject: [],
+    classroom: [],
+  };
+
+  it('converts the LKR pay and keeps the family price in USD', () => {
+    expect(
+      buildEffectiveLessonQuote({
+        ...input,
+        curriculum: { ...input.curriculum, familyPrices: tutorPrice },
+        payFx,
+      })?.snapshot,
+    ).toMatchObject({
+      tutorRateMinor: 4500,
+      tutorPayLocalMinor: 4500,
+      tutorPayMinor: 1500,
+      marginMinor: 500,
+      familySubtotalMinor: 2000,
+      payFx,
+    });
+  });
+
+  it('needs a family price: a margin would make families pay the exchange rate', () => {
+    expect(buildEffectiveLessonQuote({ ...input, payFx })).toBeNull();
+  });
+
+  it('has no price without a rate', () => {
+    expect(
+      buildEffectiveLessonQuote({
+        ...input,
+        curriculum: { ...input.curriculum, familyPrices: tutorPrice },
+        payFx: { ...payFx, rate: null },
+      }),
+    ).toBeNull();
+  });
+});

@@ -40,9 +40,19 @@ export interface FamilyPriceVersionsVM {
  * margin, which is negative when the tutor costs more than the price.
  */
 export interface TutorHourlyPriceVM {
+  /** In the billing currency, like `tutorPayMinor` and `marginMinor`. */
   familyMinor: number;
   tutorPayMinor: number;
   marginMinor: number;
+  /**
+   * ADR-026 step 2: when the tutor is paid in another currency, their pay in it
+   * and the exchange rate used (pay units per billing unit). `rateEstimated`
+   * is true until the month's rate is locked.
+   */
+  payCurrency?: string;
+  tutorPayLocalMinor?: number;
+  rate?: string;
+  rateEstimated?: boolean;
   /** Which setting set the margin, most specific first. */
   source:
     | 'tutor_subject_family_price'
@@ -87,7 +97,13 @@ export interface TutorClassroomRateVM {
 }
 
 export interface TutorPricingVM {
+  /** The currency the tutor's rates are in: their pay currency (ADR-026). */
   currency: string;
+  /**
+   * The currency families are billed in. Family prices and the hourly split
+   * are in it. Equal to `currency` unless the tutor is paid in another one.
+   */
+  billingCurrency?: string;
   asOf: string;
   subjects: TutorSubjectRateVM[];
   classrooms: TutorClassroomRateVM[];
@@ -105,6 +121,8 @@ export interface TutorRateBoundsVM {
 export interface TutorPricingWithBoundsVM extends TutorPricingVM {
   /** Staff only (ADR-026): the tutor's family price for all their subjects. */
   familyPrice?: FamilyPriceVersionsVM;
+  /** Staff only (ADR-026 step 2): a pay currency starting from a later month. */
+  upcomingPayCurrency?: { currency: string; effectiveMonth: string } | null;
   /** @deprecated The first subject's policy, for older apps. Read `rateBounds` on each subject and classroom. */
   bounds: TutorRateBoundsVM | null;
 }
@@ -275,5 +293,39 @@ export interface PublishTutorFamilyPricePayload {
   /** Minor units per hour; 0 ends the family price from `effectiveFrom`. */
   amount: number;
   effectiveFrom: string;
+  reason: string;
+}
+
+/** ADR-026 step 2: pay a tutor in another currency from the first of a month. */
+export interface SetTutorPayCurrencyPayload {
+  currency: string;
+  /** YYYY-MM; this month or later. */
+  effectiveMonth: string;
+  reason: string;
+}
+
+/** One pay month's exchange rate for a pay currency (ADR-026 step 2). */
+export interface PayFxRateVM {
+  payCurrency: string;
+  billingCurrency: string;
+  /** YYYY-MM */
+  month: string;
+  /** Units of the pay currency per one unit of the billing currency; null when none is set yet. */
+  rate: string | null;
+  source: 'feed' | 'manual' | 'staff' | null;
+  /** True once a lesson charge uses the rate: it can no longer change. */
+  locked: boolean;
+  /** Today's rate, as a guide for staff; null when unavailable. */
+  todayRate: string | null;
+  /** Tutors paid in this currency this month. */
+  tutorCount: number;
+}
+
+export interface PublishPayFxRatePayload {
+  payCurrency: string;
+  /** YYYY-MM */
+  month: string;
+  /** Pay units per one billing unit, e.g. "300.25". */
+  rate: string;
   reason: string;
 }

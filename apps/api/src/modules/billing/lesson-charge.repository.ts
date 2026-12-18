@@ -285,6 +285,14 @@ export async function applyLessonEvaluation(
           tutorPayMinor: BigInt(billable?.price.tutorPayMinor ?? 0),
           marginMinor: BigInt(billable?.price.marginMinor ?? 0),
           discountMinor: BigInt(billable?.price.discountMinor ?? 0),
+          // ADR-026: pay in the tutor's own currency, at the month's locked rate.
+          ...(billable?.price.payCurrency && billable.price.payFxRateId
+            ? {
+                tutorPayCurrency: billable.price.payCurrency,
+                tutorPayLocalMinor: BigInt(billable.price.tutorPayLocalMinor ?? 0),
+                payFxRateId: billable.price.payFxRateId,
+              }
+            : {}),
           pricing: (billable ? evaluation.pricing : {}) as Prisma.InputJsonValue,
           creditUsedMinor: BigInt(settlement.creditUsedMinor),
           owedMinor: BigInt(settlement.owedMinor),

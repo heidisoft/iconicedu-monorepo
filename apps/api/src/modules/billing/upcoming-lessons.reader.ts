@@ -11,6 +11,7 @@ import {
   type OccurrenceLister,
 } from './lesson-charge.reader';
 import { enrollmentTermsOn, readEnrollmentChanges } from './lesson-change-terms';
+import { payOn, type PayModels } from './tutor-pay-fx';
 
 interface CreditEnrollment {
   id: string;
@@ -37,6 +38,7 @@ export async function readUpcomingCreditLessons(
     PrismaClient,
     | '$queryRaw'
     | 'tutoringPricingSetting'
+    | PayModels
     | 'tutoringAutomaticOffer'
     | 'tutoringOfferCombinationRule'
     | 'orgBillingSetting'
@@ -149,6 +151,13 @@ export async function readUpcomingCreditLessons(
       (occurrence.endAt.getTime() - occurrence.startAt.getTime()) / 60_000,
     );
     const { snapshot } = await priceEnrolledLesson(prisma.tutoringPricingSetting, {
+      pay: await payOn(prisma, {
+        orgId: scope.orgId,
+        tutorProfileId: terms.pricingTutorProfileId,
+        billingCurrency: scope.currency,
+        lessonDate: billingDate,
+        now: scope.now,
+      }),
       orgId: scope.orgId,
       currency: scope.currency,
       subjectId: terms.pricingSubjectId,

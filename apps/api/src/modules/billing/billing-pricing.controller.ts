@@ -24,7 +24,11 @@ import {
   ValidateIf,
 } from 'class-validator';
 import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
-import type { PublishTutorFamilyPricePayload } from '@iconicedu/shared-types';
+import type {
+  PublishPayFxRatePayload,
+  PublishTutorFamilyPricePayload,
+  SetTutorPayCurrencyPayload,
+} from '@iconicedu/shared-types';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 import {
   BillingPricingService,
@@ -177,6 +181,40 @@ class PublishTutorFamilyPriceDto
   subjectId?: string;
 }
 
+/** ADR-026 step 2: pay a tutor in another currency from a month. */
+class SetTutorPayCurrencyDto implements SetTutorPayCurrencyPayload {
+  @Matches(/^[A-Z]{3}$/)
+  currency!: string;
+
+  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/)
+  effectiveMonth!: string;
+
+  @IsString()
+  @Length(1, 1000)
+  reason!: string;
+}
+
+class PayFxRatesQueryDto {
+  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/)
+  month!: string;
+}
+
+/** ADR-026 step 2: a pay month's exchange rate, in pay units per billing unit. */
+class PublishPayFxRateDto implements PublishPayFxRatePayload {
+  @Matches(/^[A-Z]{3}$/)
+  payCurrency!: string;
+
+  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/)
+  month!: string;
+
+  @Matches(/^\d{1,10}(\.\d{1,10})?$/)
+  rate!: string;
+
+  @IsString()
+  @Length(1, 1000)
+  reason!: string;
+}
+
 @Controller('billing/:orgId/pricing')
 @UseGuards(AuthGuard)
 export class BillingPricingController {
@@ -318,6 +356,37 @@ export class BillingPricingController {
     @Body() body: PublishTutorFamilyPriceDto,
   ) {
     return this.pricing.publishTutorFamilyPrice(req.user.id, orgId, tutorProfileId, body);
+  }
+
+  @Post('tutors/:tutorProfileId/pay-currency')
+  @Header('Cache-Control', 'no-store')
+  setTutorPayCurrency(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('tutorProfileId', ParseUUIDPipe) tutorProfileId: string,
+    @Body() body: SetTutorPayCurrencyDto,
+  ) {
+    return this.pricing.setTutorPayCurrency(req.user.id, orgId, tutorProfileId, body);
+  }
+
+  @Get('pay-fx-rates')
+  @Header('Cache-Control', 'no-store')
+  listPayFxRates(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Query() query: PayFxRatesQueryDto,
+  ) {
+    return this.pricing.listPayFxRates(req.user.id, orgId, query.month);
+  }
+
+  @Post('pay-fx-rates')
+  @Header('Cache-Control', 'no-store')
+  publishPayFxRate(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Body() body: PublishPayFxRateDto,
+  ) {
+    return this.pricing.publishPayFxRate(req.user.id, orgId, body);
   }
 
   @Post('tutors/:tutorProfileId/booking-terms')

@@ -10,6 +10,9 @@ import type {
   FamilyPriceVersionsVM,
   PendingTutorRateVM,
   PublishTutorFamilyPricePayload,
+  PayFxRateVM,
+  PublishPayFxRatePayload,
+  SetTutorPayCurrencyPayload,
   TutorHourlyPriceVM,
   TutorClassroomRateVM,
   TutorPricingWithBoundsVM,
@@ -34,7 +37,7 @@ import {
   type ClassroomRateCandidate,
 } from './classroom-rate-change';
 import { listScheduledOccurrences, type OccurrenceLister } from './lesson-charge.reader';
-import { getLocalDate } from '@iconicedu/utils';
+import { getLocalDate, isCurrencyCode } from '@iconicedu/utils';
 import {
   assertTutorRateWithinBounds,
   readClassroomSubjectId,
@@ -42,6 +45,14 @@ import {
 } from './tutor-rate-bounds';
 import { parsePricingDate, readEffectiveLessonQuotes } from './tutoring-pricing-reader';
 import { subjectKeySql } from '@iconicedu/api/lib/subjects/subject-key-sql';
+import {
+  cachedFxLookup,
+  monthOf,
+  monthRateInForce,
+  payCurrencyFor,
+  rateString,
+  readTutorPay,
+} from './tutor-pay-fx';
 
 interface PricingAmountSubmission {
   currency: string;
@@ -420,7 +431,9 @@ export class BillingPricingService {
     tutorProfileId: string,
     pricing: TutorPricingWithBoundsVM,
   ): Promise<TutorPricingWithBoundsVM> {
-    const { currency, asOf } = pricing;
+    const { asOf } = pricing;
+    // Family prices and the hourly split are in the billing currency.
+    const currency = pricing.billingCurrency ?? pricing.currency;
     const date = requirePricingDate(asOf);
     const rows = await this.prisma.tutoringPricingSetting.findMany({
       where: {
@@ -468,17 +481,38 @@ export class BillingPricingService {
                 quotedAt: now,
                 baseMinutes: offering.baseMinutes,
                 lessonMinutes: 60,
+                pay: await readTutorPay(this.prisma, {
+                  orgId,
+                  tutorProfileId,
+                  billingCurrency: currency,
+                  lessonDates: [asOf],
+                  now,
+                }),
               },
               [asOf],
             )
           ).get(asOf);
           if (quote) {
-            const { tutorPayMinor, marginMinor, marginSource } = quote.snapshot;
+            const {
+              tutorPayMinor,
+              marginMinor,
+              marginSource,
+              payFx,
+              tutorPayLocalMinor,
+            } = quote.snapshot;
             hourlyPrice = {
               familyMinor: tutorPayMinor + marginMinor,
               tutorPayMinor,
               marginMinor,
               source: marginSource as TutorHourlyPriceVM['source'],
+              ...(payFx
+                ? {
+                    payCurrency: payFx.payCurrency,
+                    tutorPayLocalMinor,
+                    rate: payFx.rate,
+                    rateEstimated: !payFx.rateId,
+                  }
+                : {}),
             };
           }
         }
@@ -489,7 +523,220 @@ export class BillingPricingService {
         };
       }),
     );
-    return { ...pricing, familyPrice: versions('tutor_family_price', null), subjects };
+    const thisMonth = monthOf(asOf);
+    const upcoming = await this.prisma.tutorPayCurrency.findFirst({
+      where: { orgId, tutorProfileId, effectiveMonth: { gt: thisMonth } },
+      orderBy: { effectiveMonth: 'asc' },
+      select: { currency: true, effectiveMonth: true },
+    });
+    return {
+      ...pricing,
+      familyPrice: versions('tutor_family_price', null),
+      subjects,
+      upcomingPayCurrency: upcoming
+        ? {
+            currency: upcoming.currency,
+            effectiveMonth: upcoming.effectiveMonth.toISOString().slice(0, 7),
+          }
+        : null,
+    };
+  }
+
+  /**
+   * ADR-026 step 2: staff pay a tutor in another currency from the first of a
+   * month (this month or later). Their rates are then set in that currency, and
+   * families of that tutor must be priced with a family price.
+   */
+  async setTutorPayCurrency(
+    authUserId: string,
+    orgId: string,
+    tutorProfileId: string,
+    input: SetTutorPayCurrencyPayload,
+  ) {
+    const actorId = await this.requireBillingStaff(authUserId, orgId, 'billing.settings');
+    const currency = input.currency.trim().toUpperCase();
+    if (!isCurrencyCode(currency)) throw new BadRequestException('Unknown currency');
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(input.effectiveMonth))
+      throw new BadRequestException('Month must be YYYY-MM');
+    const effectiveMonth = monthOf(`${input.effectiveMonth}-01`);
+    if (effectiveMonth < monthOf(new Date().toISOString().slice(0, 10)))
+      throw new BadRequestException('A pay currency starts this month or later');
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const [tutor] = await tx.$queryRaw<Array<{ id: string }>>`
+          select profile_id as id from public.educator_profiles
+           where org_id = ${orgId}::uuid and profile_id = ${tutorProfileId}::uuid
+             and deleted_at is null
+        `;
+        if (!tutor) throw new NotFoundException('Tutor not found');
+        const row = await tx.tutorPayCurrency.create({
+          data: {
+            orgId,
+            tutorProfileId,
+            currency,
+            effectiveMonth,
+            reason: input.reason.trim(),
+            createdByAccountId: actorId,
+          },
+          select: { id: true },
+        });
+        await tx.billingAuditEvent.create({
+          data: {
+            orgId,
+            actorId,
+            actorKind: 'staff',
+            action: 'tutor_pay_currency_set',
+            targetId: row.id,
+            reason: input.reason.trim(),
+            requestSource: 'billing-api',
+            beforeValues: {},
+            afterValues: {
+              tutorProfileId,
+              currency,
+              effectiveMonth: input.effectiveMonth,
+            },
+          },
+        });
+        return row;
+      });
+    } catch (error) {
+      rethrowPricingConflict(error);
+    }
+  }
+
+  /**
+   * ADR-026 step 2: each pay currency tutors are paid in during a month, with the
+   * month's rate and whether a lesson charge has already used it.
+   */
+  async listPayFxRates(
+    authUserId: string,
+    orgId: string,
+    month: string,
+  ): Promise<PayFxRateVM[]> {
+    await this.requireBillingStaff(authUserId, orgId, 'billing.view');
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
+      throw new BadRequestException('Month must be YYYY-MM');
+    const periodMonth = monthOf(`${month}-01`);
+    const billing = await this.prisma.orgBillingSetting.findFirst({
+      where: { orgId, effectiveFrom: { lte: periodMonth } },
+      orderBy: { effectiveFrom: 'desc' },
+      select: { currency: true },
+    });
+    const billingCurrency = billing?.currency;
+    if (!billingCurrency) return [];
+    // The pay currency in force this month for each tutor who has one.
+    const tutors = await this.prisma.$queryRaw<
+      Array<{ currency: string; count: bigint }>
+    >`
+      select latest.currency, count(*) as count
+        from (
+          select distinct on (tutor_profile_id) tutor_profile_id, currency
+            from public.tutor_pay_currencies
+           where org_id = ${orgId}::uuid and effective_month <= ${periodMonth}::date
+           order by tutor_profile_id, effective_month desc
+        ) latest
+       where latest.currency <> ${billingCurrency}
+       group by latest.currency
+       order by latest.currency
+    `;
+    const lookup = cachedFxLookup(this.prisma);
+    return Promise.all(
+      tutors.map(async ({ currency: payCurrency, count }) => {
+        const key = { orgId, month: periodMonth, billingCurrency, payCurrency };
+        const inForce = await monthRateInForce(this.prisma, key);
+        const used = inForce
+          ? await this.prisma.lessonCharge.findFirst({
+              where: { orgId, payFxRateId: inForce.id },
+              select: { id: true },
+            })
+          : null;
+        const today = await lookup(orgId, billingCurrency, payCurrency);
+        return {
+          payCurrency,
+          billingCurrency,
+          month,
+          rate: inForce ? rateString(inForce.rate.toString()) : null,
+          source: (inForce?.source ?? null) as PayFxRateVM['source'],
+          locked: Boolean(used),
+          todayRate: today ? rateString(today.rate) : null,
+          tutorCount: Number(count),
+        };
+      }),
+    );
+  }
+
+  /** ADR-026 step 2: staff set a pay month's rate, until a lesson charge uses it. */
+  async publishPayFxRate(
+    authUserId: string,
+    orgId: string,
+    input: PublishPayFxRatePayload,
+  ) {
+    const actorId = await this.requireBillingStaff(authUserId, orgId, 'billing.settings');
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(input.month))
+      throw new BadRequestException('Month must be YYYY-MM');
+    const periodMonth = monthOf(`${input.month}-01`);
+    const payCurrency = input.payCurrency.trim().toUpperCase();
+    let rate: string;
+    try {
+      rate = rateString(input.rate);
+    } catch {
+      throw new BadRequestException(
+        'Rate must be a positive number with at most 10 decimals',
+      );
+    }
+    const billing = await this.prisma.orgBillingSetting.findFirst({
+      where: { orgId, effectiveFrom: { lte: periodMonth } },
+      orderBy: { effectiveFrom: 'desc' },
+      select: { currency: true },
+    });
+    if (!billing)
+      throw new BadRequestException('Billing is not set up for this organization yet');
+    if (billing.currency === payCurrency || !isCurrencyCode(payCurrency))
+      throw new BadRequestException(
+        'Choose a pay currency other than the billing currency',
+      );
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const row = await tx.tutorPayFxRate.create({
+          data: {
+            orgId,
+            periodMonth,
+            billingCurrency: billing.currency,
+            payCurrency,
+            rate,
+            source: 'staff',
+            reason: input.reason.trim(),
+            createdByAccountId: actorId,
+          },
+          select: { id: true },
+        });
+        await tx.billingAuditEvent.create({
+          data: {
+            orgId,
+            actorId,
+            actorKind: 'staff',
+            action: 'tutor_pay_fx_rate_set',
+            targetId: row.id,
+            reason: input.reason.trim(),
+            requestSource: 'billing-api',
+            beforeValues: {},
+            afterValues: {
+              payCurrency,
+              billingCurrency: billing.currency,
+              month: input.month,
+              rate,
+            },
+          },
+        });
+        return row;
+      });
+    } catch (error) {
+      if (error instanceof Error && /already used by lesson charges/.test(error.message))
+        throw new ConflictException(
+          `The ${payCurrency} rate for ${input.month} is already used by lesson charges and can't change`,
+        );
+      rethrowPricingConflict(error);
+    }
   }
 
   /**
@@ -637,18 +884,26 @@ export class BillingPricingService {
   ): Promise<TutorPricingWithBoundsVM> {
     const tutor = { id: tutorProfileId };
     const date = requirePricingDate(asOf);
-    const currency =
-      requestedCurrency ??
-      (
-        await this.prisma.orgBillingSetting.findFirst({
-          where: { orgId, effectiveFrom: { lte: date } },
-          orderBy: { effectiveFrom: 'desc' },
-          select: { currency: true },
-        })
-      )?.currency;
-    if (!currency) {
+    const billingCurrency = (
+      await this.prisma.orgBillingSetting.findFirst({
+        where: { orgId, effectiveFrom: { lte: date } },
+        orderBy: { effectiveFrom: 'desc' },
+        select: { currency: true },
+      })
+    )?.currency;
+    if (!billingCurrency && !requestedCurrency) {
       throw new BadRequestException('Billing is not set up for this organization yet');
     }
+    // Rates are in the currency the tutor is paid in that month (ADR-026).
+    const currency =
+      requestedCurrency ??
+      (await payCurrencyFor(
+        this.prisma,
+        orgId,
+        tutor.id,
+        monthOf(asOf),
+        billingCurrency!,
+      ));
     const subjectRates = await this.prisma.$queryRaw<
       Array<Omit<TutorSubjectRateVM, 'bookingTerms' | 'rateBounds'>>
     >`
@@ -800,6 +1055,7 @@ export class BillingPricingService {
     );
     return {
       currency,
+      billingCurrency: billingCurrency ?? currency,
       asOf,
       subjects,
       classrooms,

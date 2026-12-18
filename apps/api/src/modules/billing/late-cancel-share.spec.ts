@@ -21,7 +21,11 @@ const booking = {
 };
 const read = (rows: unknown[] = [booking]) =>
   readLessonTutorPay(
-    { $queryRaw: jest.fn().mockResolvedValue(rows), tutoringPricingSetting: {} } as never,
+    {
+      $queryRaw: jest.fn().mockResolvedValue(rows),
+      tutoringPricingSetting: {},
+      tutorPayCurrency: { findFirst: jest.fn().mockResolvedValue(null) },
+    } as never,
     {
       orgId: 'org',
       enrollmentId: 'enrollment-1',
