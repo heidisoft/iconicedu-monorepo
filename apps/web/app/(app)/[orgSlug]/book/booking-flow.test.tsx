@@ -864,26 +864,43 @@ describe('BookingFlow', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it('asks a new parent for their city and region once the booking is confirmed', async () => {
-    searchParams.value = new URLSearchParams('from=signup&hold=hold-1');
-    const opened = vi.fn();
-    window.addEventListener('iconicedu:open-user-settings', opened);
+  it('in a dialog, starts with the first student and gives an unpaid time back', async () => {
+    searchParams.value = new URLSearchParams('booking=1&from=signup');
+    window.history.replaceState(null, '', '/iconic/billing?booking=1&from=signup');
+    const ready = await fakeApi().options();
     const api = fakeApi({
-      getHold: vi.fn().mockResolvedValue(
-        creditHold({
-          status: 'confirmed',
-          classroom: { status: 'ready', classroomId: 'space-a', channelId: 'channel-a' },
-        }),
-      ),
+      options: vi.fn().mockResolvedValue({
+        ...ready,
+        learners: [
+          { learnerProfileId: 'ada', displayName: 'Ada', gradeRequired: false },
+          { learnerProfileId: 'maya', displayName: 'Maya', gradeRequired: false },
+        ],
+      }),
     });
-    render(<BookingFlow orgId="org-1" orgSlug="iconic" api={api} timezone="UTC" />);
+    const { unmount } = render(
+      <BookingFlow
+        orgId="org-1"
+        orgSlug="iconic"
+        api={api}
+        timezone="UTC"
+        inDialog
+        firstLearnerId="maya"
+      />,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Algebra' }));
+    expect(api.searchSlots).toHaveBeenCalledWith(
+      expect.objectContaining({ learnerProfileId: 'maya' }),
+    );
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Add your city and region' }),
+      (await screen.findAllByRole('button', { name: /^Choose / }))[0]!,
     );
-    expect(opened).toHaveBeenCalledWith(
-      expect.objectContaining({ detail: { tab: 'location' } }),
+    await screen.findByRole('button', { name: /credit and book/ });
+    expect(window.location.pathname + window.location.search).toBe(
+      '/iconic/billing?booking=1&from=signup&hold=hold-1',
     );
-    window.removeEventListener('iconicedu:open-user-settings', opened);
+    expect(api.releaseHold).not.toHaveBeenCalled();
+    unmount();
+    expect(api.releaseHold).toHaveBeenCalledWith('hold-1');
   });
 
   it('keeps the held time in the address, so a refresh or Back returns to it', async () => {

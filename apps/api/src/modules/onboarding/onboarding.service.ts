@@ -508,8 +508,7 @@ export class OnboardingService {
     const isComplete =
       hasName &&
       hasTimezone &&
-      // Parents give their city and region after booking, not before seeing times.
-      (hasLocation || kind === 'guardian') &&
+      hasLocation &&
       (!requiresPhone || hasPhone) &&
       hasRoleData &&
       hasAvailability;

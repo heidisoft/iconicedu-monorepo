@@ -237,6 +237,7 @@ export async function getChildProfilesByAccountIds(
     .eq('org_id', orgId)
     .eq('kind', 'child')
     .is('deleted_at', null)
+    .order('created_at')
     .returns<ProfileRow[]>();
 }
 
