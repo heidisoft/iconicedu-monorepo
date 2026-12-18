@@ -743,33 +743,35 @@ model TutoringPaymentOptionChange {
 
 /// TASK-014: staff lesson cancellations and make-ups; append-only.
 model TutoringLessonChange {
-  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  orgId               String    @map("org_id") @db.Uuid
-  enrollmentId        String    @map("enrollment_id") @db.Uuid
-  scheduleId          String    @map("schedule_id") @db.Uuid
-  occurrenceKey       DateTime  @map("occurrence_key") @db.Timestamptz(6)
-  kind                String
-  cancellation        String?
-  policySnapshot      Json      @default("{}") @map("policy_snapshot")
-  scheduledStartAt    DateTime  @map("scheduled_start_at") @db.Timestamptz(6)
-  scheduledEndAt      DateTime  @map("scheduled_end_at") @db.Timestamptz(6)
-  replacementStartAt  DateTime? @map("replacement_start_at") @db.Timestamptz(6)
-  replacementEndAt    DateTime? @map("replacement_end_at") @db.Timestamptz(6)
-  reservedAgainMinor  BigInt    @default(0) @map("reserved_again_minor")
-  reason              String
-  actorAccountId      String    @map("actor_account_id") @db.Uuid
-  operationKey        String    @map("operation_key")
-  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  id                    String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId                 String    @map("org_id") @db.Uuid
+  enrollmentId          String    @map("enrollment_id") @db.Uuid
+  scheduleId            String    @map("schedule_id") @db.Uuid
+  occurrenceKey         DateTime  @map("occurrence_key") @db.Timestamptz(6)
+  kind                  String
+  cancellation          String?
+  policySnapshot        Json      @default("{}") @map("policy_snapshot")
+  scheduledStartAt      DateTime  @map("scheduled_start_at") @db.Timestamptz(6)
+  scheduledEndAt        DateTime  @map("scheduled_end_at") @db.Timestamptz(6)
+  replacementStartAt    DateTime? @map("replacement_start_at") @db.Timestamptz(6)
+  replacementEndAt      DateTime? @map("replacement_end_at") @db.Timestamptz(6)
+  reservedAgainMinor    BigInt    @default(0) @map("reserved_again_minor")
+  reason                String
+  actorAccountId        String    @map("actor_account_id") @db.Uuid
+  operationKey          String    @map("operation_key")
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   /// #370: set together when the month's allowance forgave this late cancellation.
-  allowanceMonth      DateTime? @map("allowance_month") @db.Date
-  allowanceNumber     Int?      @map("allowance_number")
-  makeUpBy            DateTime? @map("make_up_by") @db.Date
-  tutorShareProfileId String?   @map("tutor_share_profile_id") @db.Uuid
-  tutorShareMinor     BigInt?   @map("tutor_share_minor")
-  tutorShareCurrency  String?   @map("tutor_share_currency")
-  tutorShareOn        DateTime? @map("tutor_share_on") @db.Date
+  allowanceMonth        DateTime? @map("allowance_month") @db.Date
+  allowanceNumber       Int?      @map("allowance_number")
+  makeUpBy              DateTime? @map("make_up_by") @db.Date
+  tutorShareProfileId   String?   @map("tutor_share_profile_id") @db.Uuid
+  tutorShareMinor       BigInt?   @map("tutor_share_minor")
+  tutorShareCurrency    String?   @map("tutor_share_currency")
+  tutorSharePayCurrency String?   @map("tutor_share_pay_currency")
+  tutorShareLocalMinor  BigInt?   @map("tutor_share_local_minor")
+  tutorShareOn          DateTime? @map("tutor_share_on") @db.Date
   /// Who made a move: family, tutor or staff. Null on cancellations and older moves.
-  movedBy             String?   @map("moved_by")
+  movedBy               String?   @map("moved_by")
 
   @@unique([orgId, operationKey])
   @@unique([orgId, id])
@@ -1491,6 +1493,8 @@ model LessonCoverUp {
   status                 String    @default("owed")
   scheduledFor           DateTime? @map("scheduled_for") @db.Timestamptz(6)
   coveringPayMinor       BigInt?   @map("covering_pay_minor")
+  coveringPayCurrency    String?   @map("covering_pay_currency")
+  coveringPayLocalMinor  BigInt?   @map("covering_pay_local_minor")
   confirmedAt            DateTime? @map("confirmed_at") @db.Timestamptz(6)
   resolvedByAccountId    String?   @map("resolved_by_account_id") @db.Uuid
   resolutionNote         String?   @map("resolution_note")

@@ -141,6 +141,34 @@ describe('TutorEarningsScreen', () => {
     expect(screen.getByText('$45.00')).toBeTruthy();
   });
 
+  it('shows an LKR-paid tutor their pay in LKR and the family price in USD (ADR-026)', async () => {
+    searchParams.value = new URLSearchParams();
+    const mine = vi.fn().mockResolvedValue(
+      earnings({
+        showsFamilyPrice: true,
+        periods: [
+          {
+            ...earnings().periods[0]!,
+            currency: 'LKR',
+            payable: [
+              lesson({
+                payMinor: 200_000,
+                familyPriceMinor: 1500,
+                familyPriceCurrency: 'USD',
+              }),
+            ],
+            waitingForFamilyPayment: [],
+            other: [],
+          },
+        ],
+      }),
+    );
+    render(<TutorEarningsScreen orgId="org-1" api={{ mine }} />);
+    expect(await screen.findByText('Family price')).toBeTruthy();
+    expect(screen.getByText('$15.00')).toBeTruthy();
+    expect(screen.getAllByText(/LKR\s?2,000\.00/).length).toBeGreaterThan(0);
+  });
+
   it('reports a load failure', async () => {
     const mine = vi.fn().mockRejectedValue(new Error('nope'));
     render(<TutorEarningsScreen orgId="org-1" api={{ mine }} />);

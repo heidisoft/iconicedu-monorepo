@@ -356,9 +356,10 @@ describe('tutor earnings plan (TEST-023)', () => {
     expect(lines[1]).toContain(`"'=Ada, ""A"""`);
     const total = lines
       .slice(1)
-      .reduce((sum, line) => sum + Number(line.split(',').at(-2)), 0);
+      .reduce((sum, line) => sum + Number(line.split(',').at(-5)), 0);
     expect(total).toBe(periods[0]!.totals.payableMinor);
-    expect(lines[1]!.endsWith(',4000,40.00')).toBe(true);
+    // Paid in the billing currency: the billing columns repeat the pay.
+    expect(lines[1]!.endsWith(',4000,40.00,USD,4000,40.00')).toBe(true);
   });
 });
 
@@ -391,5 +392,143 @@ describe('late-cancel share (#370)', () => {
     expect(
       payrollCsv([{ tutorProfileId: TUTOR, tutorName: 'Sam', periods: [period!] }]),
     ).toContain('late_cancel,2026-12-31,Maya,Math,0,2000,20.00');
+  });
+});
+
+describe('a tutor paid in another currency (ADR-026 step 2b)', () => {
+  // LKR 2,000 an hour at 300 LKR per USD: USD 6.67 of a USD 15 family price.
+  const lkrCharge = (overrides: Partial<EarningChargeFact> = {}) =>
+    charge({
+      currency: 'LKR',
+      tutorPayMinor: 200000,
+      billingCurrency: 'USD',
+      tutorPayBillingMinor: 667,
+      familyPriceMinor: 1500,
+      ...overrides,
+    });
+  const staffBuild = (input: Partial<EarningFacts>, tutor = TUTOR) =>
+    buildTutorEarningsPeriods({
+      tutorProfileId: tutor,
+      month: '2026-12',
+      facts: facts(input),
+      showFamilyPrice: true,
+      today: '2026-12-20',
+      showBillingEquivalent: true,
+    });
+
+  it('shows the tutor their pay in their own currency, never the USD equivalent', () => {
+    const [period] = build({ charges: [lkrCharge()] }, true);
+    expect(period).toMatchObject({ currency: 'LKR', totals: { earnedMinor: 200000 } });
+    expect(period!.billingCurrency).toBeUndefined();
+    expect(period!.billingTotals).toBeUndefined();
+    expect(period!.payable[0]).toMatchObject({
+      payMinor: 200000,
+      familyPriceMinor: 1500,
+      familyPriceCurrency: 'USD',
+    });
+    expect(period!.payable[0]).not.toHaveProperty('billingEquivalentMinor');
+  });
+
+  it('gives staff the USD equivalent beside the pay, per lesson and in total', () => {
+    const [period] = staffBuild({
+      charges: [
+        lkrCharge(),
+        lkrCharge({
+          occurrenceKey: '2026-12-09T17:00:00.000Z',
+          billingDate: '2026-12-09',
+          tutorPayMinor: 100000,
+          tutorPayBillingMinor: 333,
+        }),
+      ],
+    });
+    expect(period).toMatchObject({
+      currency: 'LKR',
+      totals: { earnedMinor: 300000, payableMinor: 300000 },
+      billingCurrency: 'USD',
+      billingTotals: { earnedMinor: 1000, payableMinor: 1000 },
+    });
+    expect(period!.payable.map((row) => row.billingEquivalentMinor)).toEqual([667, 333]);
+  });
+
+  it('splits a short lesson in both currencies', () => {
+    const short = lkrCharge({ coverUpMinutes: 15 });
+    const [period] = staffBuild({ charges: [short] });
+    expect(period!.totals).toMatchObject({ earnedMinor: 150000 });
+    expect(period!.billingTotals).toMatchObject({ earnedMinor: 500 });
+  });
+
+  it('puts an LKR adjustment and its USD equivalent on the approved month correction', () => {
+    const [december] = staffBuild({
+      locks: [
+        {
+          tutorProfileId: TUTOR,
+          currency: 'LKR',
+          billingCurrency: 'USD',
+          learnerName: 'Ada',
+          enrollmentId: 'enrollment-1',
+          occurrenceKey: '2026-11-25T17:00:00.000Z',
+          lockedChargeId: 'v1',
+          lockedPayMinor: 200000,
+          lockedPayBillingMinor: 667,
+          periodMonth: '2026-11',
+          currentChargeId: 'v2',
+          currentPayMinor: 0,
+          currentPayBillingMinor: 0,
+          currentWrittenOn: '2026-12-05',
+        },
+      ],
+    });
+    expect(december!.adjustments[0]).toMatchObject({
+      deltaMinor: -200000,
+      billingEquivalentMinor: -667,
+    });
+    expect(december!.billingTotals!.payableMinor).toBe(-667);
+  });
+
+  it('pays a USD covering tutor in USD for an LKR tutor’s lesson', () => {
+    const short = lkrCharge({ coverUpMinutes: 15 });
+    const cover: EarningCoverUpFact = {
+      id: 'cover-1',
+      enrollmentId: short.enrollmentId,
+      occurrenceKey: short.occurrenceKey,
+      lessonDate: '2026-12-02',
+      originalTutorProfileId: TUTOR,
+      coveringTutorProfileId: OTHER,
+      currency: 'LKR',
+      billingCurrency: 'USD',
+      missingMinutes: 15,
+      owedPayMinor: 50000,
+      owedPayBillingMinor: 167,
+      coveringCurrency: 'USD',
+      coveringPayMinor: 1250,
+      coveringPayBillingMinor: 1250,
+      status: 'confirmed',
+      deadline: '2027-01-01',
+      scheduledFor: null,
+      confirmedOn: '2026-12-12',
+      payTiming: 'on_delivery',
+      familyPaid: true,
+      ...names,
+    };
+    const original = staffBuild({ charges: [short], coverUps: [cover] });
+    expect(original.map((period) => period.currency)).toEqual(['LKR']);
+    expect(original[0]!.totals.earnedMinor).toBe(150000);
+    const other = staffBuild({ charges: [short], coverUps: [cover] }, OTHER);
+    expect(other).toHaveLength(1);
+    expect(other[0]).toMatchObject({ currency: 'USD', totals: { earnedMinor: 1250 } });
+    expect(other[0]!.billingCurrency).toBeUndefined();
+  });
+
+  it('adds the USD equivalent to the payroll CSV, so payroll can total it in one currency', () => {
+    const periods = staffBuild({ charges: [lkrCharge()] });
+    const csv = payrollCsv([{ tutorProfileId: TUTOR, tutorName: 'Nimal', periods }]);
+    const [header, line] = csv.trim().split('\n');
+    expect(
+      header!.endsWith(
+        'pay_minor,pay,billing_currency,billing_equivalent_minor,billing_equivalent',
+      ),
+    ).toBe(true);
+    expect(line).toContain(',LKR,lesson,');
+    expect(line!.endsWith(',200000,2000.00,USD,667,6.67')).toBe(true);
   });
 });

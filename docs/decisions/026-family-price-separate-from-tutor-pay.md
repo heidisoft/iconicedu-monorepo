@@ -211,9 +211,11 @@ scope; Stripe Adaptive Pricing covers checkout.
   estimates, staff screens (the tutor's Rates tab and **Tutor pay exchange rates** under
   Payments → Billing rules). Late-cancel shares and covering-tutor pay are converted at the
   month's rate.
-- **2b (next):** tutor earnings, the payroll CSV, pay locks and payouts in the pay currency,
-  with the USD equivalent beside them for staff; tutor-facing screens on web and mobile.
-- **2c:** tutor sign-up asks for a pay currency and an expected hourly rate, and staff approve
+- **2b (built 2026-12-18):** tutor earnings, the payroll CSV, pay locks and payouts in the pay
+  currency, with the USD equivalent beside them for staff; tutor-facing screens on web and
+  mobile. Pay locks read the LKR pay from the locked charge, so they needed no new column;
+  covering-tutor pay and late-cancel shares gained an LKR amount beside the USD one.
+- **2c (next):** tutor sign-up asks for a pay currency and an expected hourly rate, and staff approve
   them.
 
 ## References

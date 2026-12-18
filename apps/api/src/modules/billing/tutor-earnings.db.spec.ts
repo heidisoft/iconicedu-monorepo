@@ -350,7 +350,7 @@ describeDb('tutor earnings (database)', () => {
       const exported = await earnings.exportPayroll('auth', ids.org, '2038-01', now);
       const rows = exported.csv.trim().split('\n').slice(1);
       expect(rows).toHaveLength(2);
-      expect(rows.reduce((sum, line) => sum + Number(line.split(',').at(-2)), 0)).toBe(
+      expect(rows.reduce((sum, line) => sum + Number(line.split(',').at(-5)), 0)).toBe(
         report.rows.reduce((sum, row) => sum + row.totals.payableMinor, 0),
       );
 

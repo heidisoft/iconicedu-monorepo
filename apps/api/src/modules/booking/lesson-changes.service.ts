@@ -438,12 +438,28 @@ export class LessonChangesService {
         occurrenceKey: lesson.occurrenceKey,
         tutorShareProfileId: pay.tutorProfileId,
       },
-      _sum: { tutorShareMinor: true },
+      _sum: { tutorShareMinor: true, tutorShareLocalMinor: true },
     });
     const unpaid = Math.max(
       0,
       pay.tutorPayMinor - Number(earlier._sum.tutorShareMinor ?? 0),
     );
+    // A tutor paid in another currency (ADR-026) also keeps the share in that
+    // currency, capped the same way, so their earnings never convert back.
+    const local = pay.local
+      ? {
+          tutorSharePayCurrency: pay.local.payCurrency,
+          tutorShareLocalMinor: BigInt(
+            Math.min(
+              Math.max(
+                0,
+                pay.local.tutorPayMinor - Number(earlier._sum.tutorShareLocalMinor ?? 0),
+              ),
+              lateCancelShare(pay.local.tutorPayMinor, policy.lateCancelTutorShareBps),
+            ),
+          ),
+        }
+      : {};
     return {
       allowanceMonth: allowance.month,
       allowanceNumber: allowance.number,
@@ -458,6 +474,7 @@ export class LessonChangesService {
         ),
       ),
       tutorShareCurrency: pay.currency,
+      ...local,
       tutorShareOn: new Date(`${localDateOf(now, context.timezone)}T00:00:00.000Z`),
     };
   }

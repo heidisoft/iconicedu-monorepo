@@ -12,7 +12,18 @@ import type {
  * the tutor screen, the staff report and the payroll CSV all add up the same
  * rows. Pay comes from each lesson charge's recorded tutor pay; nothing here
  * reprices a lesson.
+ *
+ * ADR-026 step 2b: pay amounts and `currency` in the facts are in the tutor's
+ * pay currency. For a tutor paid in another currency a fact also carries
+ * `billingCurrency` and the billing-currency equivalents (`…BillingMinor`) at
+ * the month's locked rate, which only staff see. Without them, the pay
+ * currency is the billing currency and the amounts are the same.
  */
+
+/** The billing-currency side of a fact for a tutor paid in another currency. */
+interface BillingSide {
+  billingCurrency?: string;
+}
 
 export interface LessonNames {
   learnerName: string | null;
@@ -21,7 +32,7 @@ export interface LessonNames {
 }
 
 /** The current (newest) charge of one lesson. */
-export interface EarningChargeFact extends LessonNames {
+export interface EarningChargeFact extends LessonNames, BillingSide {
   chargeId: string;
   enrollmentId: string;
   occurrenceKey: string;
@@ -34,6 +45,8 @@ export interface EarningChargeFact extends LessonNames {
   chargeMinutes: number;
   coverUpMinutes: number;
   tutorPayMinor: number;
+  tutorPayBillingMinor?: number;
+  /** In `billingCurrency` (or `currency` without it). */
   familyPriceMinor: number;
   payTiming: TutorPayTiming | null;
   familyPaid: boolean;
@@ -41,7 +54,7 @@ export interface EarningChargeFact extends LessonNames {
   notPaidReason: string | null;
 }
 
-export interface EarningCoverUpFact extends LessonNames {
+export interface EarningCoverUpFact extends LessonNames, BillingSide {
   id: string;
   enrollmentId: string;
   occurrenceKey: string;
@@ -49,10 +62,15 @@ export interface EarningCoverUpFact extends LessonNames {
   lessonDate: string;
   originalTutorProfileId: string;
   coveringTutorProfileId: string;
+  /** The original tutor's pay currency: `owedPayMinor` is in it. */
   currency: string;
   missingMinutes: number;
   owedPayMinor: number;
+  owedPayBillingMinor?: number;
+  /** The covering tutor's pay currency, when not `currency`. */
+  coveringCurrency?: string;
   coveringPayMinor: number | null;
+  coveringPayBillingMinor?: number | null;
   status: 'owed' | 'scheduled' | 'confirmed' | 'credited' | 'cancelled';
   deadline: string;
   scheduledFor: string | null;
@@ -63,7 +81,7 @@ export interface EarningCoverUpFact extends LessonNames {
 }
 
 /** Pay fixed when the lesson's statement was approved (TASK-036). */
-export interface EarningLockFact {
+export interface EarningLockFact extends BillingSide {
   tutorProfileId: string;
   currency: string;
   learnerName: string | null;
@@ -71,17 +89,19 @@ export interface EarningLockFact {
   occurrenceKey: string;
   lockedChargeId: string;
   lockedPayMinor: number;
+  lockedPayBillingMinor?: number;
   /** YYYY-MM of the approved statement. */
   periodMonth: string;
   /** The lesson's current charge; zero pay when it is no longer billable. */
   currentChargeId: string;
   currentPayMinor: number;
+  currentPayBillingMinor?: number;
   /** Local date the current charge was written. */
   currentWrittenOn: string;
 }
 
 /** A scheduled occurrence with no standing charge yet. */
-export interface EarningOccurrenceFact extends LessonNames {
+export interface EarningOccurrenceFact extends LessonNames, BillingSide {
   enrollmentId: string;
   occurrenceKey: string;
   startAt: string;
@@ -90,6 +110,8 @@ export interface EarningOccurrenceFact extends LessonNames {
   currency: string;
   minutes: number;
   estimatedPayMinor: number;
+  estimatedPayBillingMinor?: number;
+  /** In `billingCurrency` (or `currency` without it). */
   estimatedFamilyPriceMinor: number;
   /** The lesson is in the past and awaiting an outcome. */
   past: boolean;
@@ -98,13 +120,14 @@ export interface EarningOccurrenceFact extends LessonNames {
 }
 
 /** The tutor's share of a late cancellation the family was not charged for (#370). */
-export interface EarningLateCancelFact extends LessonNames {
+export interface EarningLateCancelFact extends LessonNames, BillingSide {
   enrollmentId: string;
   occurrenceKey: string;
   changeId: string;
   tutorProfileId: string;
   currency: string;
   payMinor: number;
+  payBillingMinor?: number;
   /** Billing date of the cancellation. */
   earnedOn: string;
 }
@@ -171,13 +194,26 @@ interface BuildInput {
   showFamilyPrice: boolean;
   /** Today in the billing timezone. */
   today: string;
+  /** Staff: include billing-currency equivalents for tutors paid in another currency. */
+  showBillingEquivalent?: boolean;
 }
+
+type Row = TutorEarningLessonVM & {
+  currency: string;
+  billingCurrency: string;
+  billingMinor: number;
+};
+type Adjustment = TutorEarningAdjustmentVM & {
+  currency: string;
+  billingCurrency: string;
+  billingMinor: number;
+};
 
 /** One tutor's month, one period per currency. */
 export function buildTutorEarningsPeriods(input: BuildInput): TutorEarningsPeriodVM[] {
   const { tutorProfileId, month, facts, showFamilyPrice } = input;
-  const rows: Array<TutorEarningLessonVM & { currency: string }> = [];
-  const adjustments: Array<TutorEarningAdjustmentVM & { currency: string }> = [];
+  const rows: Row[] = [];
+  const adjustments: Adjustment[] = [];
   const coverUpOf = new Map(
     facts.coverUps.map((row) => [lessonKey(row.enrollmentId, row.occurrenceKey), row]),
   );
@@ -190,15 +226,23 @@ export function buildTutorEarningsPeriods(input: BuildInput): TutorEarningsPerio
       currency: string;
       familyPaid: boolean;
       familyPriceMinor: number | null;
+      billingCurrency: string | undefined;
+      billingMinor: number | undefined;
     },
   ) => {
     const onCollection = base.payTiming === 'on_collection';
-    const { familyPaid, familyPriceMinor, ...rest } = base;
+    const { familyPaid, familyPriceMinor, billingCurrency, billingMinor, ...rest } = base;
+    const billing = billingCurrency ?? base.currency;
     rows.push({
       ...rest,
       familyPayment: onCollection ? (familyPaid ? 'received' : 'pending') : null,
       payable: base.status === 'earned' && (!onCollection || familyPaid),
       familyPriceMinor: showFamilyPrice ? familyPriceMinor : null,
+      ...(showFamilyPrice && familyPriceMinor !== null && billing !== base.currency
+        ? { familyPriceCurrency: billing }
+        : {}),
+      billingCurrency: billing,
+      billingMinor: billingMinor ?? base.payMinor,
     });
   };
 
@@ -217,10 +261,12 @@ export function buildTutorEarningsPeriods(input: BuildInput): TutorEarningsPerio
       subjectName: charge.subjectName,
       classroomTitle: charge.classroomTitle,
       payTiming,
-      currency: charge.currency,
+      // An approved lesson is paid in the currency its pay was locked in.
+      currency: lock ? lock.currency : charge.currency,
       familyPaid: charge.familyPaid,
       familyPriceMinor: charge.familyPriceMinor,
       locked: Boolean(lock),
+      billingCurrency: lock ? lock.billingCurrency : charge.billingCurrency,
     };
     if (charge.outcome === 'not_billable' && !lock) {
       row({
@@ -230,22 +276,35 @@ export function buildTutorEarningsPeriods(input: BuildInput): TutorEarningsPerio
         status: 'not_paid',
         statusReason: charge.notPaidReason ?? 'Not billable',
         payMinor: 0,
+        billingMinor: 0,
       });
       continue;
     }
-    const owed =
-      charge.outcome === 'billable' && charge.coverUpMinutes > 0
-        ? coverUp && coverUp.status !== 'cancelled'
-          ? coverUp.owedPayMinor
-          : coverUpAmounts({
-              tutorPayMinor: charge.tutorPayMinor,
-              familyPriceMinor: charge.familyPriceMinor,
-              chargeMinutes: charge.chargeMinutes,
-              missingMinutes: charge.coverUpMinutes,
-            }).owedPayMinor
-        : 0;
+    const shortLesson = charge.outcome === 'billable' && charge.coverUpMinutes > 0;
+    const owedOf = (tutorPayMinor: number) =>
+      coverUpAmounts({
+        tutorPayMinor,
+        familyPriceMinor: charge.familyPriceMinor,
+        chargeMinutes: charge.chargeMinutes,
+        missingMinutes: charge.coverUpMinutes,
+      }).owedPayMinor;
+    const openCoverUp = coverUp && coverUp.status !== 'cancelled' ? coverUp : null;
+    const owed = shortLesson
+      ? openCoverUp
+        ? openCoverUp.owedPayMinor
+        : owedOf(charge.tutorPayMinor)
+      : 0;
+    const chargeBilling = charge.tutorPayBillingMinor ?? charge.tutorPayMinor;
+    const owedBilling = shortLesson
+      ? openCoverUp
+        ? (openCoverUp.owedPayBillingMinor ?? openCoverUp.owedPayMinor)
+        : owedOf(chargeBilling)
+      : 0;
     // An approved month keeps its pay; a later change is an adjustment (below).
     const fullPay = lock ? lock.lockedPayMinor : charge.tutorPayMinor;
+    const fullBilling = lock
+      ? (lock.lockedPayBillingMinor ?? lock.lockedPayMinor)
+      : chargeBilling;
     const pay = Math.max(0, fullPay - owed);
     row({
       ...common,
@@ -260,6 +319,7 @@ export function buildTutorEarningsPeriods(input: BuildInput): TutorEarningsPerio
           ? `Short lesson: ${charge.coverUpMinutes} minutes owed as a cover-up`
           : null,
       payMinor: pay,
+      billingMinor: Math.max(0, fullBilling - owedBilling),
     });
   }
 
@@ -276,7 +336,9 @@ export function buildTutorEarningsPeriods(input: BuildInput): TutorEarningsPerio
       familyPaid: coverUp.familyPaid,
       familyPriceMinor: null,
       locked: false,
+      billingCurrency: coverUp.billingCurrency,
     };
+    const owedBilling = coverUp.owedPayBillingMinor ?? coverUp.owedPayMinor;
     if (coverUp.status === 'confirmed') {
       // Earned in the month it was delivered, by whoever covered it.
       if (
@@ -295,7 +357,9 @@ export function buildTutorEarningsPeriods(input: BuildInput): TutorEarningsPerio
           coverUp.originalTutorProfileId === tutorProfileId
             ? 'Cover-up delivered'
             : 'Covered for another tutor',
+        currency: coverUp.coveringCurrency ?? coverUp.currency,
         payMinor: coverUp.coveringPayMinor ?? 0,
+        billingMinor: coverUp.coveringPayBillingMinor ?? coverUp.coveringPayMinor ?? 0,
       });
     } else if (coverUp.status === 'owed' || coverUp.status === 'scheduled') {
       if (coverUp.coveringTutorProfileId !== tutorProfileId) continue;
@@ -308,8 +372,13 @@ export function buildTutorEarningsPeriods(input: BuildInput): TutorEarningsPerio
         status: 'pending',
         statusReason: `Cover-up owed by ${coverUp.deadline}`,
         // Another tutor covering earns at their own rate once it is confirmed.
-        payMinor:
-          coverUp.originalTutorProfileId === tutorProfileId ? coverUp.owedPayMinor : 0,
+        ...(coverUp.originalTutorProfileId === tutorProfileId
+          ? { payMinor: coverUp.owedPayMinor, billingMinor: owedBilling }
+          : {
+              currency: coverUp.coveringCurrency ?? coverUp.currency,
+              payMinor: 0,
+              billingMinor: 0,
+            }),
       });
     } else if (
       coverUp.status === 'credited' &&
@@ -324,6 +393,7 @@ export function buildTutorEarningsPeriods(input: BuildInput): TutorEarningsPerio
         status: 'not_paid',
         statusReason: 'Cover-up not delivered; the minutes went back to the family',
         payMinor: 0,
+        billingMinor: 0,
       });
     }
   }
@@ -350,6 +420,8 @@ export function buildTutorEarningsPeriods(input: BuildInput): TutorEarningsPerio
       familyPaid: true,
       familyPriceMinor: null,
       locked: false,
+      billingCurrency: share.billingCurrency,
+      billingMinor: share.payBillingMinor,
     });
   }
 
@@ -380,6 +452,8 @@ export function buildTutorEarningsPeriods(input: BuildInput): TutorEarningsPerio
       familyPaid: false,
       familyPriceMinor: occurrence.estimatedFamilyPriceMinor,
       locked: false,
+      billingCurrency: occurrence.billingCurrency,
+      billingMinor: occurrence.estimatedPayBillingMinor,
     });
   }
 
@@ -401,6 +475,10 @@ export function buildTutorEarningsPeriods(input: BuildInput): TutorEarningsPerio
           ? 'Lesson outcome changed after the month was approved'
           : 'Lesson no longer payable after the month was approved',
       currency: lock.currency,
+      billingCurrency: lock.billingCurrency ?? lock.currency,
+      billingMinor:
+        (lock.currentPayBillingMinor ?? lock.currentPayMinor) -
+        (lock.lockedPayBillingMinor ?? lock.lockedPayMinor),
     });
   }
 
@@ -420,24 +498,39 @@ export function buildTutorEarningsPeriods(input: BuildInput): TutorEarningsPerio
           a.key.localeCompare(b.key),
       );
     const adjusted = adjustments.filter((item) => item.currency === currency);
-    const totals = emptyTotals();
-    for (const item of mine) {
-      if (item.status === 'earned') {
-        totals.earnedMinor += item.payMinor;
-        if (item.payable) totals.payableMinor += item.payMinor;
-        else totals.waitingMinor += item.payMinor;
-      } else if (item.status === 'pending') totals.pendingMinor += item.payMinor;
-      else if (item.status === 'scheduled') totals.scheduledMinor += item.payMinor;
-      else totals.notPaidCount += 1;
-    }
-    for (const item of adjusted) totals.adjustmentsMinor += item.deltaMinor;
-    // Adjustments correct approved pay, so they are paid with this month.
-    totals.payableMinor += totals.adjustmentsMinor;
-    const strip = <T extends { currency: string }>({ currency: _c, ...rest }: T) => rest;
+    const totals = totalsOf(
+      mine,
+      adjusted,
+      (item) => item.payMinor,
+      (item) => item.deltaMinor,
+    );
+    const billingCurrency = [...mine, ...adjusted].find(
+      (item) => item.billingCurrency !== currency,
+    )?.billingCurrency;
+    const withBilling = Boolean(input.showBillingEquivalent && billingCurrency);
+    const strip = <
+      T extends { currency: string; billingCurrency: string; billingMinor: number },
+    >({
+      currency: _c,
+      billingCurrency: _b,
+      billingMinor,
+      ...rest
+    }: T) => (withBilling ? { ...rest, billingEquivalentMinor: billingMinor } : rest);
     return {
       month,
       currency,
       totals,
+      ...(withBilling
+        ? {
+            billingCurrency,
+            billingTotals: totalsOf(
+              mine,
+              adjusted,
+              (item) => item.billingMinor,
+              (item) => item.billingMinor,
+            ),
+          }
+        : {}),
       payable: mine.filter((item) => item.payable).map(strip),
       waitingForFamilyPayment: mine
         .filter((item) => item.status === 'earned' && !item.payable)
@@ -446,6 +539,28 @@ export function buildTutorEarningsPeriods(input: BuildInput): TutorEarningsPerio
       adjustments: adjusted.map(strip),
     };
   });
+}
+
+function totalsOf(
+  rows: readonly Row[],
+  adjustments: readonly Adjustment[],
+  pay: (row: Row) => number,
+  delta: (adjustment: Adjustment) => number,
+) {
+  const totals = emptyTotals();
+  for (const item of rows) {
+    if (item.status === 'earned') {
+      totals.earnedMinor += pay(item);
+      if (item.payable) totals.payableMinor += pay(item);
+      else totals.waitingMinor += pay(item);
+    } else if (item.status === 'pending') totals.pendingMinor += pay(item);
+    else if (item.status === 'scheduled') totals.scheduledMinor += pay(item);
+    else totals.notPaidCount += 1;
+  }
+  for (const item of adjustments) totals.adjustmentsMinor += delta(item);
+  // Adjustments correct approved pay, so they are paid with this month.
+  totals.payableMinor += totals.adjustmentsMinor;
+  return totals;
 }
 
 /** Cover-ups a tutor still has to teach. */
@@ -496,6 +611,17 @@ export function formatMinorPlain(amountMinor: number, currency: string) {
   return `${sign}${Math.floor(abs / unit)}.${String(abs % unit).padStart(digits, '0')}`;
 }
 
+/** The billing-currency cells of a payroll row: the pay itself when paid in the billing currency. */
+function billingCells(
+  period: TutorEarningsPeriodVM,
+  amountMinor: number,
+  equivalentMinor: number | undefined,
+) {
+  const currency = period.billingCurrency ?? period.currency;
+  const minor = period.billingCurrency ? (equivalentMinor ?? 0) : amountMinor;
+  return [currency, minor, formatMinorPlain(minor, currency)];
+}
+
 /**
  * The payroll CSV: only what is payable (payable lessons and adjustments), one
  * row each, so its total equals the sum of the tutors' payable totals.
@@ -520,6 +646,10 @@ export function payrollCsv(
       'minutes',
       'pay_minor',
       'pay',
+      // ADR-026: the same amount in the billing currency, for a tutor paid in another one.
+      'billing_currency',
+      'billing_equivalent_minor',
+      'billing_equivalent',
     ].join(','),
   ];
   for (const tutor of tutors) {
@@ -538,6 +668,7 @@ export function payrollCsv(
             item.minutes,
             item.payMinor,
             formatMinorPlain(item.payMinor, period.currency),
+            ...billingCells(period, item.payMinor, item.billingEquivalentMinor),
           ]
             .map(csvCell)
             .join(','),
@@ -556,6 +687,7 @@ export function payrollCsv(
             0,
             item.deltaMinor,
             formatMinorPlain(item.deltaMinor, period.currency),
+            ...billingCells(period, item.deltaMinor, item.billingEquivalentMinor),
           ]
             .map(csvCell)
             .join(','),
