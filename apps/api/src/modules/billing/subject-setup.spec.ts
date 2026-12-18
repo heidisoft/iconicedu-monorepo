@@ -59,12 +59,17 @@ describe('subjectSetupGaps', () => {
     ]);
   });
 
-  it('needs the academy margin even when the subject has its own', () => {
-    const pricingDefaults = [
-      price('subject_margin', 'maths'),
-      price('subject_rate', 'maths'),
-    ];
-    expect(subjectSetupGaps({ ...ready, pricingDefaults }, maths)).toEqual([
+  it('needs something that sets the margin: a margin or a family price (ADR-026)', () => {
+    const rate = price('subject_rate', 'maths');
+    const gaps = (...rows: ReturnType<typeof price>[]) =>
+      subjectSetupGaps({ ...ready, pricingDefaults: [rate, ...rows] }, maths);
+    expect(gaps()).toEqual(['academy_margin']);
+    expect(gaps(price('subject_margin', 'maths'))).toEqual([]);
+    expect(gaps(price('subject_family_price', 'maths'))).toEqual([]);
+    expect(gaps(price('organization_family_price', null))).toEqual([]);
+    // Another subject's price, or a family price that has ended, sets nothing here.
+    expect(gaps(price('subject_family_price', 'science'))).toEqual(['academy_margin']);
+    expect(gaps(price('organization_family_price', null, { amount: 0 }))).toEqual([
       'academy_margin',
     ]);
   });

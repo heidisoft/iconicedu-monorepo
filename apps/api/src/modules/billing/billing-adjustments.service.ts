@@ -5,6 +5,7 @@ import type {
   BillingSettingsOverviewVM,
   DiscountScopeVM,
   PriceAdjustmentUnit,
+  PricingDefaultRowVM,
 } from '@iconicedu/shared-types';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { requireBillingStaff } from './require-billing-staff';
@@ -102,6 +103,15 @@ export function currentAndScheduled<T extends { effectiveFrom: string }>(
 }
 
 /** Discounts (REQ-014), tax (REQ-017) and receipt identity (REQ-013) for TASK-027. */
+type PricingDefaultKind = PricingDefaultRowVM['kind'];
+const PRICING_DEFAULT_KINDS: readonly PricingDefaultKind[] = [
+  'subject_rate',
+  'subject_margin',
+  'organization_margin',
+  'subject_family_price',
+  'organization_family_price',
+];
+
 @Injectable()
 export class BillingAdjustmentsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -299,6 +309,8 @@ export class BillingAdjustmentsService {
               'subject_rate',
               'subject_margin',
               'organization_margin',
+              'subject_family_price',
+              'organization_family_price',
               'tax_rate',
               ...Object.values(DISCOUNT_KINDS),
             ],
@@ -397,13 +409,11 @@ export class BillingAdjustmentsService {
     );
     const pricingDefaultRows = currentAndScheduled(
       pricingRows
-        .filter((row) =>
-          ['subject_rate', 'subject_margin', 'organization_margin'].includes(row.kind),
-        )
+        .filter((row) => PRICING_DEFAULT_KINDS.includes(row.kind as PricingDefaultKind))
         .map((row) => ({
           id: row.id,
           effectiveFrom: row.effectiveFrom,
-          kind: row.kind as 'subject_rate' | 'subject_margin' | 'organization_margin',
+          kind: row.kind as PricingDefaultKind,
           subjectId: row.subjectId,
           currency: row.currency,
           amount: row.amount,

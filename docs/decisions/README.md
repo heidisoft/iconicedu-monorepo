@@ -23,34 +23,34 @@ ADRs are written when a decision is made and are **never deleted** — if a deci
 
 ## Index
 
-| ADR                                                           | Title                                                                                            | Status   |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | -------- |
-| [001](001-monorepo-turborepo-pnpm.md)                         | Monorepo with Turborepo and pnpm                                                                 | Accepted |
-| [002](002-supabase.md)                                        | Supabase as database and auth platform                                                           | Accepted |
-| [003](003-expo-react-native.md)                               | Expo for cross-platform mobile                                                                   | Accepted |
-| [004](004-api-first-frontend-boundary.md)                     | API-first frontend data boundary                                                                 | Accepted |
-| [005](005-zoom-video-sdk-live-sessions.md)                    | Zoom Video SDK as a live-session video provider                                                  | Accepted |
-| [006](006-private-message-safeguarding.md)                    | Safeguarding rules for private channel messages                                                  | Proposed |
-| [007](007-booked-classroom-provisioning.md)                   | Booked classroom provisioning: leased queue plus a classroom-ready event                         | Proposed |
-| [008](008-organization-payment-providers.md)                  | Organization payment providers: provider-neutral billing with Stripe Connect and manual adapters | Proposed |
-| [009](009-stripe-tax-rates-and-price-breakdown.md)            | Stripe Tax sets the organization tax rate; the API keeps discounts and shows both on Stripe      | Proposed |
-| [010](010-org-roles-and-permissions.md)                       | Built-in role permissions, custom staff roles and a primary owner, enforced by the API           | Proposed |
-| [011](011-org-stripe-api-keys.md)                             | Self-serve Stripe with an organization's own API key, kept in Vault, alongside Connect           | Proposed |
-| [012](012-granular-permissions-and-editable-builtin-roles.md) | Per-action admin permissions and organization-editable Admin and Staff roles                     | Proposed |
-| [013](013-member-rules-and-org-audit-log.md)                  | Member rules for sign-up and messaging, and an organization audit log                            | Proposed |
-| [014](014-granular-billing-permissions.md)                    | Granular billing permissions, granted by owners through roles                                    | Proposed |
-| [015](015-messaging-access-follows-roles.md)                  | Messaging access follows roles, checked in the database too                                      | Proposed |
-| [016](016-review-support-and-hosting-follow-roles.md)         | Reviewing private messages, answering support and hosting follow roles                           | Proposed |
-| [017](017-introductory-offers-replace-trials.md)              | Introductory offers replace trial lessons, with a "not a fit" guarantee                          | Accepted |
-| [018](018-notice-before-class-price-increases.md)             | Families get notice before the price of their class goes up                                      | Accepted |
-| [019](019-late-cancel-allowance-with-tutor-share.md)          | Families get a late-cancel allowance, and the tutor is still paid a share                        | Accepted |
-| [020](020-tutor-set-cancellation-terms.md)                    | Tutors set their cancellation terms, and the academy approves them                               | Accepted |
-| [021](021-lesson-moves-need-no-approval.md)                   | Lesson moves need no approval; a family can answer a tutor's move                                | Accepted |
-| [022](022-reports-have-their-own-permissions.md)              | Reports have their own role permissions; only owners grant the finance report                    | Proposed |
-| [023](023-configurable-automatic-offers.md)                   | Automatic offers that staff switch on per academy, subject, tutor or classroom                   | Accepted |
-| [024](024-monthly-offers-welcome-and-topup-bonus.md)          | Monthly-lessons savings, a new-child welcome and a top-up bonus                                  | Accepted |
-| [025](025-one-off-extra-lessons.md)                           | Families can book one extra lesson on a weekly class                                             | Accepted |
-| [026](026-family-price-separate-from-tutor-pay.md)            | Set the family price separately from tutor pay                                                   | Proposed |
+| ADR                                                           | Title                                                                                            | Status                             |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------- |
+| [001](001-monorepo-turborepo-pnpm.md)                         | Monorepo with Turborepo and pnpm                                                                 | Accepted                           |
+| [002](002-supabase.md)                                        | Supabase as database and auth platform                                                           | Accepted                           |
+| [003](003-expo-react-native.md)                               | Expo for cross-platform mobile                                                                   | Accepted                           |
+| [004](004-api-first-frontend-boundary.md)                     | API-first frontend data boundary                                                                 | Accepted                           |
+| [005](005-zoom-video-sdk-live-sessions.md)                    | Zoom Video SDK as a live-session video provider                                                  | Accepted                           |
+| [006](006-private-message-safeguarding.md)                    | Safeguarding rules for private channel messages                                                  | Proposed                           |
+| [007](007-booked-classroom-provisioning.md)                   | Booked classroom provisioning: leased queue plus a classroom-ready event                         | Proposed                           |
+| [008](008-organization-payment-providers.md)                  | Organization payment providers: provider-neutral billing with Stripe Connect and manual adapters | Proposed                           |
+| [009](009-stripe-tax-rates-and-price-breakdown.md)            | Stripe Tax sets the organization tax rate; the API keeps discounts and shows both on Stripe      | Proposed                           |
+| [010](010-org-roles-and-permissions.md)                       | Built-in role permissions, custom staff roles and a primary owner, enforced by the API           | Proposed                           |
+| [011](011-org-stripe-api-keys.md)                             | Self-serve Stripe with an organization's own API key, kept in Vault, alongside Connect           | Proposed                           |
+| [012](012-granular-permissions-and-editable-builtin-roles.md) | Per-action admin permissions and organization-editable Admin and Staff roles                     | Proposed                           |
+| [013](013-member-rules-and-org-audit-log.md)                  | Member rules for sign-up and messaging, and an organization audit log                            | Proposed                           |
+| [014](014-granular-billing-permissions.md)                    | Granular billing permissions, granted by owners through roles                                    | Proposed                           |
+| [015](015-messaging-access-follows-roles.md)                  | Messaging access follows roles, checked in the database too                                      | Proposed                           |
+| [016](016-review-support-and-hosting-follow-roles.md)         | Reviewing private messages, answering support and hosting follow roles                           | Proposed                           |
+| [017](017-introductory-offers-replace-trials.md)              | Introductory offers replace trial lessons, with a "not a fit" guarantee                          | Accepted                           |
+| [018](018-notice-before-class-price-increases.md)             | Families get notice before the price of their class goes up                                      | Accepted                           |
+| [019](019-late-cancel-allowance-with-tutor-share.md)          | Families get a late-cancel allowance, and the tutor is still paid a share                        | Accepted                           |
+| [020](020-tutor-set-cancellation-terms.md)                    | Tutors set their cancellation terms, and the academy approves them                               | Accepted                           |
+| [021](021-lesson-moves-need-no-approval.md)                   | Lesson moves need no approval; a family can answer a tutor's move                                | Accepted                           |
+| [022](022-reports-have-their-own-permissions.md)              | Reports have their own role permissions; only owners grant the finance report                    | Proposed                           |
+| [023](023-configurable-automatic-offers.md)                   | Automatic offers that staff switch on per academy, subject, tutor or classroom                   | Accepted                           |
+| [024](024-monthly-offers-welcome-and-topup-bonus.md)          | Monthly-lessons savings, a new-child welcome and a top-up bonus                                  | Accepted                           |
+| [025](025-one-off-extra-lessons.md)                           | Families can book one extra lesson on a weekly class                                             | Accepted                           |
+| [026](026-family-price-separate-from-tutor-pay.md)            | Set the family price separately from tutor pay                                                   | Accepted (step 1); step 2 proposed |
 
 ## Creating a new ADR
 

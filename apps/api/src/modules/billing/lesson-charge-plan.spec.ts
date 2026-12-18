@@ -43,6 +43,22 @@ describe('priceLessonCharge', () => {
     ).toMatchObject({ tutorPayMinor: 3000, marginMinor: 450, familyPriceMinor: 3450 });
   });
 
+  it('reprices a shortened lesson from its family price per hour (ADR-026)', () => {
+    const familyPriced = {
+      ...snapshot,
+      margin: { kind: 'family_price' as const, hourlyMinor: 3600 },
+      marginMinor: -400,
+      familySubtotalMinor: 3600,
+    };
+    // 45 minutes of 36.00 an hour is 27.00; the tutor is still paid 30.00.
+    expect(priceLessonCharge(familyPriced, 45)).toEqual({
+      familyPriceMinor: 2700,
+      tutorPayMinor: 3000,
+      marginMinor: -300,
+      discountMinor: 0,
+    });
+  });
+
   it('scales a booked discount, such as a free first lesson, with the minutes charged', () => {
     const freeLesson = { ...snapshot, discountMinor: 4500, familySubtotalMinor: 0 };
     expect(priceLessonCharge(freeLesson, 60)).toMatchObject({ familyPriceMinor: 0 });

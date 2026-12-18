@@ -1,14 +1,34 @@
-type LessonMargin =
+/** A margin or discount amount: a fixed sum or a percentage. */
+export type LessonMargin =
   | { kind: 'fixed'; minorUnits: number }
   | { kind: 'percentage'; basisPoints: number };
+
+/**
+ * How a lesson's margin is found: a margin setting, or a family price per hour
+ * (ADR-026), where the margin is what is left of the price after tutor pay.
+ */
+export type LessonPricedMargin =
+  | LessonMargin
+  | { kind: 'family_price'; hourlyMinor: number };
 
 export interface LessonPriceInput {
   tutorRateMinor: number;
   baseMinutes: number;
   lessonMinutes: number;
-  margin: LessonMargin;
+  margin: LessonPricedMargin;
   discountMinor: number;
 }
+
+/** Where a lesson's margin came from, most specific first. */
+export type MarginSource =
+  | 'classroom_family_price'
+  | 'classroom'
+  | 'tutor_subject_family_price'
+  | 'tutor_family_price'
+  | 'subject_family_price'
+  | 'subject'
+  | 'organization_family_price'
+  | 'organization';
 
 interface LessonPricingSettings {
   classroomTutorRateMinor?: number;
@@ -16,10 +36,20 @@ interface LessonPricingSettings {
   subjectTutorRateMinor: number;
   classroomMargin?: LessonMargin;
   subjectMargin?: LessonMargin;
-  organizationMargin: LessonMargin;
+  organizationMargin?: LessonMargin;
+  /** Family prices per hour (ADR-026), each already effective on the lesson date. */
+  classroomFamilyPriceMinor?: number;
+  tutorSubjectFamilyPriceMinor?: number;
+  tutorFamilyPriceMinor?: number;
+  subjectFamilyPriceMinor?: number;
+  organizationFamilyPriceMinor?: number;
 }
 
-/** Selects the effective settings supplied by the caller and identifies their sources. */
+/**
+ * Selects the effective settings supplied by the caller and identifies their
+ * sources. The most specific margin or family price wins; a family price beats
+ * a margin at the same level (ADR-026). Null when nothing sets the margin.
+ */
 export function resolveLessonPricing(settings: LessonPricingSettings) {
   const tutorRateSource =
     settings.classroomTutorRateMinor !== undefined
@@ -27,20 +57,30 @@ export function resolveLessonPricing(settings: LessonPricingSettings) {
       : settings.approvedTutorRateMinor !== undefined
         ? 'tutor'
         : 'subject';
-  const marginSource = settings.classroomMargin
-    ? 'classroom'
-    : settings.subjectMargin
-      ? 'subject'
-      : 'organization';
+  const price = (hourlyMinor: number | undefined) =>
+    hourlyMinor !== undefined && hourlyMinor > 0
+      ? ({ kind: 'family_price', hourlyMinor } as const)
+      : undefined;
+  const candidates: Array<[MarginSource, LessonPricedMargin | undefined]> = [
+    ['classroom_family_price', price(settings.classroomFamilyPriceMinor)],
+    ['classroom', settings.classroomMargin],
+    ['tutor_subject_family_price', price(settings.tutorSubjectFamilyPriceMinor)],
+    ['tutor_family_price', price(settings.tutorFamilyPriceMinor)],
+    ['subject_family_price', price(settings.subjectFamilyPriceMinor)],
+    ['subject', settings.subjectMargin],
+    ['organization_family_price', price(settings.organizationFamilyPriceMinor)],
+    ['organization', settings.organizationMargin],
+  ];
+  const chosen = candidates.find(([, margin]) => margin !== undefined);
+  if (!chosen) return null;
   return {
     tutorRateMinor:
       settings.classroomTutorRateMinor ??
       settings.approvedTutorRateMinor ??
       settings.subjectTutorRateMinor,
-    margin:
-      settings.classroomMargin ?? settings.subjectMargin ?? settings.organizationMargin,
+    margin: chosen[1]!,
     tutorRateSource,
-    marginSource,
+    marginSource: chosen[0],
   };
 }
 
@@ -73,10 +113,17 @@ export function calculateLessonPrice(input: LessonPriceInput) {
   const margin =
     input.margin.kind === 'fixed'
       ? requireInteger(input.margin.minorUnits, 0, 'fixed margin')
-      : roundRatio(
-          tutorPay * requireInteger(input.margin.basisPoints, 0, 'margin basis points'),
-          10_000n,
-        );
+      : input.margin.kind === 'percentage'
+        ? roundRatio(
+            tutorPay * requireInteger(input.margin.basisPoints, 0, 'margin basis points'),
+            10_000n,
+          )
+        : // ADR-026: what is left of the family price for these minutes after
+          // tutor pay. Negative when the tutor costs more than the price.
+          roundRatio(
+            requireInteger(input.margin.hourlyMinor, 0, 'family price') * minutes,
+            60n,
+          ) - tutorPay;
   const familySubtotal = tutorPay + margin - discount;
   if (familySubtotal < 0n) {
     throw new RangeError('Discount exceeds the lesson subtotal');

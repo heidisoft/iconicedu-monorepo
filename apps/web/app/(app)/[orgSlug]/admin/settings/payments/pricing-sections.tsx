@@ -32,7 +32,32 @@ type PricingSectionProps = {
 const inCurrency = (currency: string) => (row: { currency: string }) =>
   row.currency === currency;
 
-/** The academy's own margin (`subjectId` null), or one subject's in its place. */
+const isFamilyPrice = (row: PricingDefaultRowVM) =>
+  row.kind === 'subject_family_price' || row.kind === 'organization_family_price';
+
+/**
+ * Of a level's current margin and family price, the one pricing lessons: the
+ * newer, with a family price winning a tie (ADR-026). A family price of 0 has
+ * ended, so the margin applies.
+ */
+function inForce(rows: readonly PricingDefaultRowVM[]) {
+  const current = rows.filter(
+    (row) => row.current && !(isFamilyPrice(row) && row.amount === 0),
+  );
+  return (
+    current.sort(
+      (a, b) =>
+        b.effectiveFrom.localeCompare(a.effectiveFrom) ||
+        Number(isFamilyPrice(b)) - Number(isFamilyPrice(a)),
+    )[0] ?? null
+  );
+}
+
+/**
+ * The academy's own pricing (`subjectId` null), or one subject's in its place:
+ * a margin added to tutor pay, or a fixed family price per hour where the
+ * margin is what is left after tutor pay (ADR-026).
+ */
 export function MarginSection({
   data,
   currency,
@@ -40,42 +65,63 @@ export function MarginSection({
   publish,
   readOnly,
 }: PricingSectionProps & { subjectId: string | null }) {
-  const margins = data.pricingDefaults.filter(inCurrency(currency));
+  const prices = data.pricingDefaults.filter(inCurrency(currency));
   const own = subjectId !== null;
-  const rows = margins.filter((row) =>
+  const rows = prices.filter((row) =>
     own
-      ? row.kind === 'subject_margin' && row.subjectId === subjectId
-      : row.kind === 'organization_margin',
+      ? (row.kind === 'subject_margin' || row.kind === 'subject_family_price') &&
+        row.subjectId === subjectId
+      : row.kind === 'organization_margin' || row.kind === 'organization_family_price',
   );
-  const academy = currentOf(margins.filter((row) => row.kind === 'organization_margin'));
+  const academy = inForce(
+    prices.filter(
+      (row) =>
+        row.kind === 'organization_margin' || row.kind === 'organization_family_price',
+    ),
+  );
   const amount = (row: PricingDefaultRowVM) =>
-    adjustment(currency, row.marginUnit, row.amount);
+    isFamilyPrice(row)
+      ? row.amount === 0
+        ? 'Family price ended'
+        : `Families pay ${currency} ${fromMinor(row.amount)} an hour`
+      : adjustment(currency, row.marginUnit, row.amount);
+  const seed = inForce(rows);
   return (
     <Section<PricingDefaultRowVM>
       title={own ? 'Family price' : 'Academy margin'}
       description={
         own
-          ? 'The margin added to tutor pay for this subject. Families pay tutor rate + margin − discounts, then tax. Once a subject has its own margin, changes to the academy margin no longer reach it.'
-          : 'Added to tutor pay for every subject without its own margin. Families pay tutor rate + margin − discounts, then tax.'
+          ? 'What families pay for this subject: a margin added to tutor pay, or a fixed price per hour where the academy keeps what is left after tutor pay. Families pay that, less discounts, then tax. Once a subject has its own, changes to the academy’s no longer reach it. A tutor’s own family price comes before it.'
+          : 'What families pay for every subject without its own: a margin added to tutor pay, or a fixed price per hour where the academy keeps what is left after tutor pay. Families pay that, less discounts, then tax. Of a margin and a family price, the newer applies.'
       }
       addLabel={rows.length || !own ? 'Change margin' : 'Set its own margin'}
       changeTitle="Change margin"
       submitLabel="Publish margin"
       today={data.today}
       rows={rows}
-      newSeed={currentOf(rows)}
-      rowName={(row) => `margin from ${row.effectiveFrom}`}
+      newSeed={seed}
+      rowName={(row) =>
+        `${isFamilyPrice(row) ? 'family price' : 'margin'} from ${row.effectiveFrom}`
+      }
       readOnly={readOnly}
       empty={
         !own
-          ? 'No academy margin yet. Booking stays closed until you publish one.'
+          ? 'No academy margin or family price yet. Booking stays closed until you publish one.'
           : academy
             ? `Uses the academy margin: ${amount(academy)}.`
-            : 'No margin for this subject, and no academy margin yet.'
+            : 'Nothing set for this subject, and nothing for the academy yet.'
       }
-      columns={[{ header: 'Margin', cell: amount }]}
+      columns={[{ header: 'Pricing', cell: amount }]}
       onSubmit={(fields) => {
         const unit = text(fields, 'unit');
+        if (unit === 'family_price')
+          return publish('/pricing/defaults', {
+            ...dated(fields),
+            currency,
+            kind: own ? 'subject_family_price' : 'organization_family_price',
+            subjectId: subjectId ?? undefined,
+            amount: toMinor(text(fields, 'amount')),
+          });
         return publish('/pricing/defaults', {
           ...dated(fields),
           currency,
@@ -89,12 +135,19 @@ export function MarginSection({
       {(seed) => (
         <>
           <Select
-            label="Margin unit"
+            label="How families are priced"
             name="unit"
-            defaultValue={seed?.marginUnit ?? 'fixed'}
+            defaultValue={
+              seed
+                ? isFamilyPrice(seed)
+                  ? 'family_price'
+                  : (seed.marginUnit ?? 'fixed')
+                : 'fixed'
+            }
             options={[
-              { value: 'fixed', label: `Fixed (${currency})` },
-              { value: 'percentage', label: 'Percentage of tutor pay' },
+              { value: 'fixed', label: `Margin: fixed amount (${currency})` },
+              { value: 'percentage', label: 'Margin: percentage of tutor pay' },
+              { value: 'family_price', label: `Family price per hour (${currency})` },
             ]}
           />
           <Field
@@ -104,7 +157,13 @@ export function MarginSection({
             min="0"
             step="0.01"
             required
-            defaultValue={seed ? amountInput(seed.marginUnit, seed.amount) : undefined}
+            defaultValue={
+              seed
+                ? isFamilyPrice(seed)
+                  ? fromMinor(seed.amount)
+                  : amountInput(seed.marginUnit, seed.amount)
+                : undefined
+            }
           />
         </>
       )}

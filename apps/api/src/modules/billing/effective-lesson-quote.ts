@@ -7,7 +7,7 @@ import {
   type AppliedLessonDiscount,
   type DiscountScope,
   type LessonDiscountRule,
-  type LessonPriceInput,
+  type LessonMargin,
   type LessonTaxSetting,
 } from './lesson-price';
 
@@ -37,9 +37,20 @@ export interface QuoteInput {
      * a staff rate wins a tie.
      */
     tutorClassroomRates?: readonly TutorRate[];
-    organizationMargins: readonly EffectiveSetting<LessonPriceInput['margin']>[];
-    subjectMargins: readonly EffectiveSetting<LessonPriceInput['margin']>[];
-    classroomMargins: readonly EffectiveSetting<LessonPriceInput['margin']>[];
+    organizationMargins: readonly EffectiveSetting<LessonMargin>[];
+    subjectMargins: readonly EffectiveSetting<LessonMargin>[];
+    classroomMargins: readonly EffectiveSetting<LessonMargin>[];
+    /**
+     * Family prices per hour (ADR-026), already scoped to this lesson's
+     * classroom, tutor and subject. An amount of 0 ends one from its date.
+     */
+    familyPrices?: {
+      organization: readonly EffectiveSetting<number>[];
+      subject: readonly EffectiveSetting<number>[];
+      tutor: readonly EffectiveSetting<number>[];
+      tutorSubject: readonly EffectiveSetting<number>[];
+      classroom: readonly EffectiveSetting<number>[];
+    };
     /**
      * Discount rules already scoped to this lesson (REQ-014). For each scope and
      * scope id the latest rule effective on the lesson date wins; an amount of
@@ -53,7 +64,7 @@ export interface QuoteInput {
   offerRules?: readonly LessonDiscountRule[];
 }
 
-export interface DiscountSetting extends EffectiveSetting<LessonPriceInput['margin']> {
+export interface DiscountSetting extends EffectiveSetting<LessonMargin> {
   scope: DiscountScope;
   /** Identifies the scoped record (subject, classroom or family); empty for the organization. */
   scopeId: string;
@@ -173,7 +184,15 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
   const { curriculum, lessonDate, quotedAt } = input;
   const subjectRate = effectiveAt(curriculum.subjectRates, lessonDate);
   const organizationMargin = effectiveAt(curriculum.organizationMargins, lessonDate);
-  if (!subjectRate || !organizationMargin) return null;
+  if (!subjectRate) return null;
+  const prices = curriculum.familyPrices;
+  const familyPrice = {
+    classroom: effectiveAt(prices?.classroom ?? [], lessonDate),
+    tutorSubject: effectiveAt(prices?.tutorSubject ?? [], lessonDate),
+    tutor: effectiveAt(prices?.tutor ?? [], lessonDate),
+    subject: effectiveAt(prices?.subject ?? [], lessonDate),
+    organization: effectiveAt(prices?.organization ?? [], lessonDate),
+  };
 
   const tutorRate = effectiveAt(
     curriculum.tutorRates.filter(
@@ -188,16 +207,50 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
     ],
     lessonDate,
   );
-  const subjectMargin = effectiveAt(curriculum.subjectMargins, lessonDate);
-  const classroomMargin = effectiveAt(curriculum.classroomMargins, lessonDate);
+  // At one level, the newer of a margin and a family price wins; a family price wins a tie.
+  const newer = <M>(
+    margin: EffectiveSetting<M> | undefined,
+    price: EffectiveSetting<number> | undefined,
+  ) =>
+    // A family price of 0 has ended, so the level's margin applies.
+    price && price.value > 0 && (!margin || price.effectiveFrom >= margin.effectiveFrom)
+      ? { margin: undefined, price }
+      : { margin, price: undefined };
+  const classroomLevel = newer(
+    effectiveAt(curriculum.classroomMargins, lessonDate),
+    familyPrice.classroom,
+  );
+  const subjectLevel = newer(
+    effectiveAt(curriculum.subjectMargins, lessonDate),
+    familyPrice.subject,
+  );
+  const organizationLevel = newer(organizationMargin, familyPrice.organization);
+  const classroomMargin = classroomLevel.margin;
+  const subjectMargin = subjectLevel.margin;
   const settings = resolveLessonPricing({
     subjectTutorRateMinor: subjectRate.value,
     approvedTutorRateMinor: tutorRate?.value,
     classroomTutorRateMinor: classroomRate?.value,
-    organizationMargin: organizationMargin.value,
+    organizationMargin: organizationLevel.margin?.value,
     subjectMargin: subjectMargin?.value,
     classroomMargin: classroomMargin?.value,
+    classroomFamilyPriceMinor: classroomLevel.price?.value,
+    tutorSubjectFamilyPriceMinor: familyPrice.tutorSubject?.value,
+    tutorFamilyPriceMinor: familyPrice.tutor?.value,
+    subjectFamilyPriceMinor: subjectLevel.price?.value,
+    organizationFamilyPriceMinor: organizationLevel.price?.value,
   });
+  if (!settings) return null;
+  const marginSetting = {
+    classroom_family_price: classroomLevel.price,
+    classroom: classroomMargin,
+    tutor_subject_family_price: familyPrice.tutorSubject,
+    tutor_family_price: familyPrice.tutor,
+    subject_family_price: subjectLevel.price,
+    subject: subjectMargin,
+    organization_family_price: organizationLevel.price,
+    organization: organizationLevel.margin,
+  }[settings.marginSource]!;
   const undiscounted = calculateLessonPrice({
     ...settings,
     baseMinutes: input.baseMinutes,
@@ -221,7 +274,7 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
     baseMinutes: input.baseMinutes,
     lessonMinutes: input.lessonMinutes,
     tutorRateSettingId: (classroomRate ?? tutorRate ?? subjectRate).id,
-    marginSettingId: (classroomMargin ?? subjectMargin ?? organizationMargin).id,
+    marginSettingId: marginSetting.id,
     ...settings,
     ...price,
     ...(discounts.length ? { discounts } : {}),

@@ -17,7 +17,11 @@ export interface ClassroomRateCandidate {
   /** Set once the row exists, so it is not compared with itself. */
   id?: string;
   orgId: string;
-  kind: 'classroom_rate' | 'classroom_margin' | 'tutor_classroom_rate';
+  kind:
+    | 'classroom_rate'
+    | 'classroom_margin'
+    | 'tutor_classroom_rate'
+    | 'classroom_family_price';
   classroomId: string;
   /** Only on `tutor_classroom_rate`: it counts only while this tutor teaches the classroom. */
   tutorProfileId?: string | null;
@@ -216,8 +220,10 @@ export async function readClassroomRateChange(
           classroomId,
           currency: candidate.currency,
           ...(candidate.id ? { id: { not: candidate.id } } : {}),
-          ...(candidate.kind === 'classroom_margin'
-            ? { kind: 'classroom_margin' }
+          ...(candidate.kind === 'classroom_margin' ||
+          candidate.kind === 'classroom_family_price'
+            ? // The classroom's margin and family price compete at one level (ADR-026).
+              { kind: { in: ['classroom_margin', 'classroom_family_price'] } }
             : {
                 OR: [
                   { kind: 'classroom_rate' },

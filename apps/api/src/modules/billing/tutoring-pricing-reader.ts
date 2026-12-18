@@ -63,9 +63,9 @@ export async function readEffectiveLessonQuotes(
     createdAt: { lte: request.classroomSettingsAsOf ?? request.quotedAt },
   };
   const scopes: Prisma.TutoringPricingSettingWhereInput[] = [
-    { kind: 'organization_margin', ...lockedAt },
+    { kind: { in: ['organization_margin', 'organization_family_price'] }, ...lockedAt },
     {
-      kind: { in: ['subject_rate', 'subject_margin'] },
+      kind: { in: ['subject_rate', 'subject_margin', 'subject_family_price'] },
       subjectId: request.subjectId,
       ...lockedAt,
     },
@@ -73,6 +73,21 @@ export async function readEffectiveLessonQuotes(
     { kind: 'subject_discount', subjectId: request.subjectId, ...adjustedAt },
   ];
   if (request.qualifiedTutorProfileId) {
+    // A family price for the tutor (ADR-026) is known before any classroom
+    // exists, so it prices the first booking. Locked at booking like the margin.
+    scopes.push(
+      {
+        kind: 'tutor_family_price',
+        tutorProfileId: request.qualifiedTutorProfileId,
+        ...lockedAt,
+      },
+      {
+        kind: 'tutor_subject_family_price',
+        subjectId: request.subjectId,
+        tutorProfileId: request.qualifiedTutorProfileId,
+        ...lockedAt,
+      },
+    );
     scopes.push({
       kind: 'tutor_rate',
       subjectId: request.subjectId,
@@ -94,7 +109,14 @@ export async function readEffectiveLessonQuotes(
   }
   if (request.classroomId) {
     scopes.push({
-      kind: { in: ['classroom_rate', 'classroom_margin', 'classroom_discount'] },
+      kind: {
+        in: [
+          'classroom_rate',
+          'classroom_margin',
+          'classroom_discount',
+          'classroom_family_price',
+        ],
+      },
       classroomId: request.classroomId,
       ...adjustedAt,
     });
@@ -200,6 +222,13 @@ export async function readEffectiveLessonQuotes(
     organizationMargins: margins('organization_margin'),
     subjectMargins: margins('subject_margin'),
     classroomMargins: margins('classroom_margin'),
+    familyPrices: {
+      organization: rates('organization_family_price'),
+      subject: rates('subject_family_price'),
+      tutor: rates('tutor_family_price'),
+      tutorSubject: rates('tutor_subject_family_price'),
+      classroom: rates('classroom_family_price'),
+    },
   };
   for (const lessonDate of lessonDates) {
     quotes.set(

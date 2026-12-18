@@ -24,6 +24,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
+import type { PublishTutorFamilyPricePayload } from '@iconicedu/shared-types';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 import {
   BillingPricingService,
@@ -130,7 +131,13 @@ class PublishPricingDefaultDto
   extends PricingAmountDto
   implements PricingDefaultSubmission
 {
-  @IsIn(['subject_rate', 'subject_margin', 'organization_margin'])
+  @IsIn([
+    'subject_rate',
+    'subject_margin',
+    'organization_margin',
+    'subject_family_price',
+    'organization_family_price',
+  ])
   kind!: PricingDefaultSubmission['kind'];
 
   @ValidateIf((_, value) => value !== undefined)
@@ -146,7 +153,7 @@ class PublishClassroomOverrideDto
   extends PricingAmountDto
   implements ClassroomPriceOverride
 {
-  @IsIn(['classroom_rate', 'classroom_margin'])
+  @IsIn(['classroom_rate', 'classroom_margin', 'classroom_family_price'])
   kind!: ClassroomPriceOverride['kind'];
 
   @ValidateIf((_, value) => value !== undefined)
@@ -158,6 +165,16 @@ class PublishClassroomOverrideDto
   @Length(1, 500)
   @Matches(/\S/)
   tutorAgreement?: string;
+}
+
+/** ADR-026: a family price per hour for a tutor, or a tutor in one subject. */
+class PublishTutorFamilyPriceDto
+  extends PricingAmountDto
+  implements PublishTutorFamilyPricePayload
+{
+  @ValidateIf((_, value) => value !== undefined)
+  @IsUUID()
+  subjectId?: string;
 }
 
 @Controller('billing/:orgId/pricing')
@@ -290,6 +307,17 @@ export class BillingPricingController {
       query.currency,
       query.asOf,
     );
+  }
+
+  @Post('tutors/:tutorProfileId/family-prices')
+  @Header('Cache-Control', 'no-store')
+  publishTutorFamilyPrice(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('tutorProfileId', ParseUUIDPipe) tutorProfileId: string,
+    @Body() body: PublishTutorFamilyPriceDto,
+  ) {
+    return this.pricing.publishTutorFamilyPrice(req.user.id, orgId, tutorProfileId, body);
   }
 
   @Post('tutors/:tutorProfileId/booking-terms')
