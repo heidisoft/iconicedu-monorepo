@@ -336,6 +336,55 @@ describeDb('one-off extra lessons (database)', () => {
       ).rejects.toThrow('That operation key belongs to another booking.');
     }));
 
+  it('offers no times inside a scheduled pause, until a resume ends it early', () =>
+    inRollback(async (service, tx, ids) => {
+      const enrollment = await enrollmentOf(tx, ids);
+      // A resume is recorded after its pause; the test runs in one transaction, so say when.
+      const change = (
+        kind: string,
+        from: string,
+        resumeOn: string | null,
+        minutes: number,
+      ) =>
+        tx.$executeRaw`insert into public.tutoring_enrollment_changes
+            (org_id, enrollment_id, kind, effective_from, resume_on, reason, actor_account_id,
+             operation_key, created_at)
+          values (${ids.org}::uuid, ${enrollment.id}::uuid, ${kind}, ${from}::date,
+                  ${resumeOn}::date, 'Family holiday', ${ids.staff}::uuid,
+                  ${`${kind}-change-${minutes}`}, now() + make_interval(mins => ${minutes}))`;
+      const days = async () =>
+        (await service.staffOptions('staff-auth', ids.org, enrollment.id)).options.map(
+          (option) => option.startAt.slice(5, 10),
+        );
+
+      // Paused from Wednesday 6th, lessons resume on Sunday 10th.
+      await change('pause', `${YEAR}-01-06`, `${YEAR}-01-10`, 0);
+      expect((await days()).slice(0, 3)).toEqual(['01-05', '01-10', '01-11']);
+      await expect(
+        service.staffBook('staff-auth', ids.org, enrollment.id, {
+          startAt: THURSDAY,
+          operationKey: 'staff-extra-paused',
+          reason: 'Inside the pause',
+        }),
+      ).rejects.toThrow('This time is no longer available. Choose another.');
+
+      // Resumed early from Friday 8th: Friday and Saturday come back.
+      await change('resume', `${YEAR}-01-08`, null, 1);
+      expect((await days()).slice(0, 4)).toEqual(['01-05', '01-08', '01-09', '01-10']);
+    }));
+
+  it('says lessons are paused when a pause covers every open time', () =>
+    inRollback(async (service, tx, ids) => {
+      const enrollment = await enrollmentOf(tx, ids);
+      await tx.$executeRaw`insert into public.tutoring_enrollment_changes
+          (org_id, enrollment_id, kind, effective_from, resume_on, reason, actor_account_id, operation_key)
+        values (${ids.org}::uuid, ${enrollment.id}::uuid, 'pause', ${`${YEAR}-01-04`}::date,
+                ${`${YEAR}-03-01`}::date, 'Family holiday', ${ids.staff}::uuid, 'pause-long-holiday')`;
+      await expect(
+        service.options(ids.guardianAuth, ids.org, ids.family, enrollment.id),
+      ).resolves.toMatchObject({ unavailable: 'paused', options: [] });
+    }));
+
   it('refuses a guardian of another family', () =>
     inRollback(async (service, tx, ids) => {
       const enrollment = await enrollmentOf(tx, ids);

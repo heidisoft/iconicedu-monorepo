@@ -94,6 +94,56 @@ async function readClassEnd(db: Db, context: ClassroomContext) {
 }
 
 /**
+ * Dated pauses that are not over yet, as instants. A pause runs from its
+ * `effective_from` to `resume_on` (local midnights in the billing timezone);
+ * a later resume ends it early.
+ */
+async function readPauses(db: Db, context: ClassroomContext, today: string) {
+  const rows = await db.$queryRaw<Array<{ from: string; until: string | null }>>`
+    select to_char(pause.effective_from, 'YYYY-MM-DD') as "from",
+           to_char(least(pause.resume_on, (
+             select min(resume.effective_from) from public.tutoring_enrollment_changes resume
+              where resume.org_id = pause.org_id and resume.enrollment_id = pause.enrollment_id
+                and resume.kind = 'resume' and resume.created_at > pause.created_at
+                and resume.effective_from >= pause.effective_from
+           )), 'YYYY-MM-DD') as until
+      from public.tutoring_enrollment_changes pause
+     where pause.org_id = ${context.orgId}::uuid
+       and pause.enrollment_id = ${context.enrollmentId}::uuid
+       and pause.kind = 'pause'
+       and (pause.resume_on is null or pause.resume_on > ${today}::date)
+  `;
+  return pauseWindows(rows, context.timezone);
+}
+
+/** Local pause dates as instants; a pause with no resume date never ends. */
+export function pauseWindows(
+  rows: Array<{ from: string; until: string | null }>,
+  timezone: string,
+) {
+  const midnight = (date: string) => {
+    const iso = toUtcFromLocal(date, '00:00', timezone);
+    return iso ? Date.parse(iso) : Number.NaN;
+  };
+  return rows
+    .map((row) => ({
+      from: midnight(row.from),
+      until: row.until ? midnight(row.until) : Number.POSITIVE_INFINITY,
+    }))
+    .filter((window) => window.until > window.from);
+}
+
+/** A lesson that overlaps a pause can't be booked. */
+export function outsidePauses(
+  lesson: { startAt: string; endAt: string },
+  pauses: Array<{ from: number; until: number }>,
+) {
+  const start = Date.parse(lesson.startAt);
+  const end = Date.parse(lesson.endAt);
+  return !pauses.some((pause) => start < pause.until && end > pause.from);
+}
+
+/**
  * ADR-025: a family, or staff for them, books one more lesson on a weekly class. The lesson is one
  * more date on the classroom calendar (its own schedule, a weekly rule with a
  * count of 1), so completion, charging, reminders, cancelling, moving and tutor
@@ -375,18 +425,22 @@ export class ExtraLessonsService {
       availability: hours.availability,
       endsAt: await readClassEnd(db, context),
     });
+    const pauses = await readPauses(db, context, localDateOf(now, context.timezone));
+    const unpaused = candidates.filter((candidate) => outsidePauses(candidate, pauses));
+    if (candidates.length > 0 && unpaused.length === 0)
+      return { ...none('paused'), weekly, timezone: hours.timezone };
     const conflicts = new Set(
       await findOccupancyConflicts(db, {
         orgId: context.orgId,
         tutorProfileId: context.tutorProfileId,
         learnerProfileId: context.learnerProfileId,
         classroomScheduleIds: [],
-        proposed: candidates,
+        proposed: unpaused,
       }),
     );
     return {
       unavailable: null,
-      options: candidates.filter((candidate) => !conflicts.has(candidate)),
+      options: unpaused.filter((candidate) => !conflicts.has(candidate)),
       weekly,
       timezone: hours.timezone,
     };

@@ -437,7 +437,7 @@ export interface LessonAdjustmentsVM {
 /** ADR-025: times a family can book a one-off extra lesson on a weekly class. */
 export interface ExtraLessonOptionsVM {
   /** Why no lesson can be booked; null when `options` lists times. */
-  unavailable: 'not_active' | 'no_tutor_hours' | null;
+  unavailable: 'not_active' | 'no_tutor_hours' | 'paused' | null;
   durationMinutes: number;
   currency: string;
   paymentOption: 'lesson_credit' | 'pay_after';
