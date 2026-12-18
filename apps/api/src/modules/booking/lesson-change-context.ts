@@ -1,6 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
 import type { PrismaClient } from '@prisma/client';
-import { getLocalDate } from '@iconicedu/utils';
+import { getLocalDate, isValidTimezone } from '@iconicedu/utils';
 import { expandRecurringEvents } from '@iconicedu/live-sessions-core';
 import type { TutoringPaymentOption } from '@iconicedu/shared-types';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
@@ -12,6 +12,7 @@ import {
 } from '@iconicedu/api/modules/billing/lesson-charge.reader';
 import { readBookingOccupancy } from './booking-occupancy-reader';
 import { conflictsOf, type Interval } from './lesson-change-policy';
+import { parseAvailability } from './tutor-availability-reader';
 
 const DAY_MS = 24 * 60 * 60_000;
 
@@ -182,4 +183,26 @@ export async function findOccupancyConflicts(
     ...view.holdsAndBlocks,
     ...occupancy.closures,
   ]);
+}
+
+/** The tutor's published weekly hours for one-to-one classes; null when they have none to book. */
+export async function readTutorWeeklyHours(
+  db: Db,
+  context: Pick<ClassroomContext, 'orgId' | 'tutorProfileId'>,
+) {
+  const [tutor] = await db.$queryRaw<Array<{ timezone: string; availability: unknown }>>`
+    select profile.timezone, availability.availability
+      from public.educator_availabilities availability
+      join public.profiles profile on profile.org_id = availability.org_id
+        and profile.id = availability.profile_id
+      join public.accounts account on account.org_id = profile.org_id
+        and account.id = profile.account_id
+     where availability.org_id = ${context.orgId}::uuid
+       and availability.profile_id = ${context.tutorProfileId}::uuid
+       and availability.deleted_at is null and 'one-one' = any(availability.class_types)
+       and profile.deleted_at is null and account.deleted_at is null and account.status = 'active'
+  `;
+  const availability = parseAvailability(tutor?.availability);
+  if (!tutor || !availability || !isValidTimezone(tutor.timezone)) return null;
+  return { timezone: tutor.timezone, availability };
 }

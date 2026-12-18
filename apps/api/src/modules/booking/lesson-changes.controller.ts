@@ -29,6 +29,7 @@ import {
   ENROLLMENT_CHANGE_KINDS,
   LESSON_CANCELLED_BY,
   type ApplyEnrollmentChangePayload,
+  type BookExtraLessonPayload,
   type AttendanceCorrection,
   type CancelLessonPayload,
   type ConfirmFamilySkipPayload,
@@ -48,6 +49,7 @@ import {
 } from '@iconicedu/api/lib/http/authenticated-request';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 import { EnrollmentChangesService } from './enrollment-changes.service';
+import { ExtraLessonsService } from './extra-lessons.service';
 import { LessonChangesService } from './lesson-changes.service';
 import { PastDueEnforcementService } from './past-due-enforcement.service';
 import { StaffSessionsService } from './staff-sessions.service';
@@ -67,6 +69,11 @@ export class ConfirmFamilySkipDto
   @IsString() @Length(8, 200) @Matches(OPERATION_KEY) operationKey!: string;
   @IsBoolean() expectedBillable!: boolean;
   @IsOptional() @IsBoolean() expectedUsesAllowance?: boolean;
+}
+
+export class BookExtraLessonDto implements BookExtraLessonPayload {
+  @IsISO8601({ strict: true }) @Matches(INSTANT) startAt!: string;
+  @IsString() @Length(8, 200) @Matches(OPERATION_KEY) operationKey!: string;
 }
 
 export class ConfirmFamilyRescheduleDto
@@ -346,6 +353,35 @@ class CancelLessonDto implements CancelLessonPayload {
 }
 
 /** One calendar session as staff change it from a tile or the calendar (`classrooms.schedule`). */
+/** ADR-025: one-off extra lessons on a weekly class, booked by the family. */
+@Controller('booking/:orgId/families/:familyId/enrollments/:enrollmentId/extra-lessons')
+@UseGuards(AuthGuard)
+export class FamilyExtraLessonsController {
+  constructor(private readonly extra: ExtraLessonsService) {}
+
+  @Get('options')
+  @Header('Cache-Control', 'no-store')
+  options(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('familyId', ParseUUIDPipe) familyId: string,
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
+  ) {
+    return this.extra.options(req.user.id, orgId, familyId, enrollmentId);
+  }
+
+  @Post()
+  book(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('familyId', ParseUUIDPipe) familyId: string,
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
+    @Body() body: BookExtraLessonDto,
+  ) {
+    return this.extra.book(req.user.id, orgId, familyId, enrollmentId, body);
+  }
+}
+
 @Controller('booking/:orgId/admin/sessions/:scheduleId')
 @UseGuards(AuthGuard)
 export class StaffSessionsController {

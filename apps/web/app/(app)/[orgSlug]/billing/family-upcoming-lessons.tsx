@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { CalendarDays, Sparkles } from 'lucide-react';
+import { CalendarDays, Plus, Sparkles } from 'lucide-react';
 import {
   formatCalendarDate,
   LATE_CANCEL_ALLOWANCE_COPY,
@@ -28,6 +28,7 @@ import type { familyBillingApi } from '@iconicedu/web/lib/billing/family-billing
 import { formatLessonTime, groupByDay } from '@iconicedu/web/lib/lessons/lesson-format';
 import { useLessonTimeZone } from '@iconicedu/web/components/lessons/lesson-timezone';
 import { LessonRowsSkeleton } from './billing-skeleton';
+import { ExtraLessonDialog } from './extra-lesson-dialog';
 
 type FamilyBillingApi = ReturnType<typeof familyBillingApi>;
 
@@ -65,6 +66,7 @@ export function FamilyUpcomingLessons({
   const [showAll, setShowAll] = React.useState(false);
   const [message, setMessage] = React.useState('');
   const [makeUp, setMakeUp] = React.useState<ChangeableLesson | null>(null);
+  const [extraFor, setExtraFor] = React.useState<Classroom | null>(null);
   const enrollmentIds = classrooms.map((classroom) => classroom.enrollmentId).join(',');
 
   const load = React.useCallback(async () => {
@@ -241,10 +243,37 @@ export function FamilyUpcomingLessons({
             {showAll ? 'Show fewer' : `Show all ${lessons.length} lessons`}
           </Button>
         ) : null}
+        {classrooms.length ? (
+          <div className="flex flex-wrap gap-2">
+            {classrooms.map((classroom) => (
+              <Button
+                key={classroom.enrollmentId}
+                size="sm"
+                variant="outline"
+                className="gap-1.5"
+                onClick={() => setExtraFor(classroom)}
+              >
+                <Plus className="size-4" />
+                {classrooms.length > 1 && classroom.classroomTitle
+                  ? `Extra lesson: ${classroom.classroomTitle}`
+                  : 'Book an extra lesson'}
+              </Button>
+            ))}
+          </div>
+        ) : null}
         <p role="status" className="text-sm font-medium text-primary empty:hidden">
           {message}
         </p>
       </CardContent>
+      {extraFor ? (
+        <ExtraLessonDialog
+          api={api}
+          familyId={familyId}
+          classroom={extraFor}
+          onOpenChange={(open) => !open && setExtraFor(null)}
+          onBooked={changed}
+        />
+      ) : null}
       {makeUp ? (
         <LessonChangeDialog
           lesson={makeUp}

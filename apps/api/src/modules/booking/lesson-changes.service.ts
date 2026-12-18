@@ -61,11 +61,10 @@ import {
   isWithinWeeklyHours,
   tutorMoveRefusal,
 } from './family-reschedule-options';
-import { parseAvailability } from './tutor-availability-reader';
-import { isValidTimezone } from '@iconicedu/utils';
 import {
   findClassroomOccurrence,
   findOccupancyConflicts,
+  readTutorWeeklyHours,
   localDateOf,
   readClassroomContext,
   type ClassroomContext,
@@ -503,25 +502,8 @@ export class LessonChangesService {
   }
 
   /** The tutor's published weekly hours; null when they have none to book. */
-  private async tutorWeeklyHours(db: Pick<Tx, '$queryRaw'>, context: ClassroomContext) {
-    const { orgId } = context;
-    const [tutor] = await db.$queryRaw<
-      Array<{ timezone: string; availability: unknown }>
-    >`
-      select profile.timezone, availability.availability
-        from public.educator_availabilities availability
-        join public.profiles profile on profile.org_id = availability.org_id
-          and profile.id = availability.profile_id
-        join public.accounts account on account.org_id = profile.org_id
-          and account.id = profile.account_id
-       where availability.org_id = ${orgId}::uuid
-         and availability.profile_id = ${context.tutorProfileId}::uuid
-         and availability.deleted_at is null and 'one-one' = any(availability.class_types)
-         and profile.deleted_at is null and account.deleted_at is null and account.status = 'active'
-    `;
-    const availability = parseAvailability(tutor?.availability);
-    if (!tutor || !availability || !isValidTimezone(tutor.timezone)) return null;
-    return { timezone: tutor.timezone, availability };
+  private tutorWeeklyHours(db: Pick<Tx, '$queryRaw'>, context: ClassroomContext) {
+    return readTutorWeeklyHours(db, context);
   }
 
   /**
@@ -1984,7 +1966,7 @@ const LESSON_MOVED_ONCE = 'This lesson has already been moved once.';
 const TUTOR_MOVE_BUSY =
   'You or the student already have something then, or the organization is closed. Choose another time.';
 
-function moveNoticeHours(context: ClassroomContext) {
+export function moveNoticeHours(context: Pick<ClassroomContext, 'policySnapshot'>) {
   const notice = context.policySnapshot.familyMoveNoticeHours;
   return typeof notice === 'number' && Number.isFinite(notice)
     ? notice

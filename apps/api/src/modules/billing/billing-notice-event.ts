@@ -59,6 +59,8 @@ export interface BillingNoticeEventV1 {
   lateMovesCount?: boolean | null;
   /** A saving ending (ADR-024): the offer's label; `effectiveFrom` is the first lesson without it. */
   offerLabel?: string | null;
+  /** An extra lesson (ADR-025): when it is, already in the recipient's words. */
+  lessonAt?: string | null;
 }
 
 export type BillingNoticeInput = Omit<

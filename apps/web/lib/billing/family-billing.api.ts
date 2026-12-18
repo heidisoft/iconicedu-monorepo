@@ -1,5 +1,8 @@
 import type {
   AddFamilyCreditPayload,
+  BookExtraLessonPayload,
+  ExtraLessonOptionsVM,
+  ExtraLessonResultVM,
   BillingDocumentDetailVM,
   FamilyBillingSummaryVM,
   ConfirmFamilySkipPayload,
@@ -73,6 +76,20 @@ export function familyBillingApi(api: ApiClient, orgId: string) {
     ) =>
       api.post<LessonChangeResultVM>(
         `${lessons(familyId, enrollmentId)}/reschedule`,
+        input,
+      ),
+    /** ADR-025: times for a one-off extra lesson on a weekly class. */
+    extraLessonOptions: (familyId: string, enrollmentId: string) =>
+      api.get<ExtraLessonOptionsVM>(
+        `${enrollment(familyId, enrollmentId)}/extra-lessons/options`,
+      ),
+    bookExtraLesson: (
+      familyId: string,
+      enrollmentId: string,
+      input: BookExtraLessonPayload,
+    ) =>
+      api.post<ExtraLessonResultVM>(
+        `${enrollment(familyId, enrollmentId)}/extra-lessons`,
         input,
       ),
     upcomingLessons: (familyId: string, enrollmentId: string) =>

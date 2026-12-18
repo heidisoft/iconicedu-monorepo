@@ -22,6 +22,8 @@ export interface MonthlyClass {
   withdrawnFrom: string | null;
   /** The class's weekday (MO…SU), and later weekdays after a time change. */
   weekdays: Array<{ from: string; weekday: string }>;
+  /** YYYY-MM-DD dates of one-off extra lessons (ADR-025). */
+  extraDates?: string[];
 }
 
 /** A recorded lesson change on a class: only a family cancellation that is charged or not forgiven loses the lesson. */
@@ -87,6 +89,11 @@ export function monthlyLessonDates(
       if (!weekday || WEEKDAYS[new Date(`${date}T00:00:00.000Z`).getUTCDay()] !== weekday)
         continue;
       if (lost.has(`${lesson.enrollmentId}|${date}`)) continue;
+      dates.push({ enrollmentId: lesson.enrollmentId, date });
+    }
+    for (const date of lesson.extraDates ?? []) {
+      if (date < month || date >= end || lost.has(`${lesson.enrollmentId}|${date}`))
+        continue;
       dates.push({ enrollmentId: lesson.enrollmentId, date });
     }
   }

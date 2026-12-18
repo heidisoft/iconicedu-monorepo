@@ -1,5 +1,9 @@
 import type { FamilyOffersVM, MonthlyOfferProgressVM } from '../vm/family-billing';
-import type { FamilySkipPreviewVM } from '../vm/lesson-changes';
+import type {
+  ExtraLessonOptionsVM,
+  ExtraLessonResultVM,
+  FamilySkipPreviewVM,
+} from '../vm/lesson-changes';
 import type {
   AppliedOfferVM,
   BookingOptionsVM,
@@ -48,6 +52,34 @@ export const OFFER_COPY = {
   monthlyWarning: (offer: NonNullable<FamilySkipPreviewVM['monthlyOffer']>) =>
     `Cancelling leaves ${offer.expectedAfter} of the ${offer.minCount} lessons needed this month for ${offer.label} (${offerPercent(offer.basisPoints)} back as credit). Moving the lesson keeps it.`,
   monthlyNote: 'Lessons the family cancels do not count. Moving a lesson keeps it.',
+  /** Booking an extra lesson: what it does for this month's saving. */
+  extraLessonMonthly: (offer: {
+    label: string;
+    basisPoints: number;
+    minCount: number;
+    expected: number;
+  }) => {
+    const after = offer.expected + 1;
+    const percent = offerPercent(offer.basisPoints);
+    if (offer.expected >= offer.minCount)
+      return `Already on track for ${offer.label}: ${percent} of this month’s lessons comes back as credit.`;
+    if (after >= offer.minCount)
+      return `This lesson reaches ${offer.minCount} this month, so ${percent} of the month comes back as credit (${offer.label}).`;
+    return `${after} of the ${offer.minCount} lessons needed this month for ${offer.label} (${percent} back as credit).`;
+  },
+  /** What the family reads once an extra lesson is booked (ADR-025). */
+  extraLessonBooked: (result: ExtraLessonResultVM, money: (minor: number) => string) => {
+    if (result.paymentOption === 'pay_after')
+      return 'Extra lesson booked. It is billed with this month’s lessons.';
+    if (result.reservedMinor > 0)
+      return `Extra lesson booked. ${money(result.reservedMinor)} of your credit is set aside for it.`;
+    return `Extra lesson booked. Your credit doesn’t cover it yet, so we’ll ask you to add ${money(result.toPayMinor)} before the lesson.`;
+  },
+  /** Why no extra lesson can be booked right now. */
+  extraLessonUnavailable: {
+    not_active: 'Extra lessons can be booked while the class is running.',
+    no_tutor_hours: 'The tutor has no open hours to book right now.',
+  } satisfies Record<NonNullable<ExtraLessonOptionsVM['unavailable']>, string>,
   /** How one child stands against this month's monthly saving. */
   monthlyProgress: (row: MonthlyOfferProgressVM) => {
     const name = row.learnerName ?? 'Your child';

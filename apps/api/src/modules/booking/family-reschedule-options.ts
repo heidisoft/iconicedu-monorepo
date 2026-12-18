@@ -34,6 +34,64 @@ export function familyRescheduleCandidates(input: {
     ? Date.parse(`${makeUp.by}T00:00:00Z`) + 2 * DAY_MS
     : originalStart + MOVE_WINDOW_MS;
   if (from > to) return [];
+  return hourlyCandidates({
+    from,
+    to,
+    duration,
+    now: input.now,
+    timezone: input.timezone,
+    availability: input.availability,
+    keep: (startAt, start) =>
+      start !== originalStart &&
+      !(makeUp && (getLocalDate(startAt, makeUp.timezone) ?? '') > makeUp.by),
+  });
+}
+
+/** How far ahead a family can book a one-off extra lesson (ADR-025). */
+export const EXTRA_LESSON_WINDOW_DAYS = 28;
+
+/**
+ * Times for a one-off extra lesson (ADR-025): on the hour in the tutor's weekly
+ * hours, from the move notice ahead to four weeks out, the class's length long.
+ */
+export function extraLessonCandidates(input: {
+  durationMinutes: number;
+  now: Date;
+  noticeHours: number;
+  timezone: string;
+  availability: DayAvailability;
+  /** The class ends: no extra lesson from this instant. */
+  endsAt?: Date | null;
+}) {
+  const duration = input.durationMinutes * 60_000;
+  if (duration <= 0) return [];
+  const from = input.now.getTime() + Math.max(0, input.noticeHours) * HOUR_MS;
+  const to = Math.min(
+    input.now.getTime() + EXTRA_LESSON_WINDOW_DAYS * DAY_MS,
+    input.endsAt ? input.endsAt.getTime() - duration : Number.POSITIVE_INFINITY,
+  );
+  return hourlyCandidates({
+    from,
+    to,
+    duration,
+    now: input.now,
+    timezone: input.timezone,
+    availability: input.availability,
+  });
+}
+
+/** Lesson starts on the tutor's open hours between two instants. */
+function hourlyCandidates(input: {
+  from: number;
+  to: number;
+  duration: number;
+  now: Date;
+  timezone: string;
+  availability: DayAvailability;
+  keep?: (startAt: string, start: number) => boolean;
+}) {
+  const { from, to, duration } = input;
+  if (from > to) return [];
   const firstDay = getLocalDate(new Date(from).toISOString(), input.timezone);
   const lastDay = getLocalDate(new Date(to).toISOString(), input.timezone);
   if (!firstDay || !lastDay) return [];
@@ -52,14 +110,8 @@ export function familyRescheduleCandidates(input: {
       const startAt = toUtcFromLocal(date, time, input.timezone);
       if (!startAt || getLocalTime(startAt, input.timezone) !== time) continue;
       const start = Date.parse(startAt);
-      if (
-        start < from ||
-        start > to ||
-        start <= input.now.getTime() ||
-        start === originalStart
-      )
-        continue;
-      if (makeUp && (getLocalDate(startAt, makeUp.timezone) ?? '') > makeUp.by) continue;
+      if (start < from || start > to || start <= input.now.getTime()) continue;
+      if (input.keep && !input.keep(startAt, start)) continue;
       const option = { startAt, endAt: new Date(start + duration).toISOString() };
       if (
         lessonsFitTutorAvailability(

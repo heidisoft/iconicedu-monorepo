@@ -433,3 +433,38 @@ export interface LessonAdjustmentsVM {
     lastError: string | null;
   }>;
 }
+
+/** ADR-025: times a family can book a one-off extra lesson on a weekly class. */
+export interface ExtraLessonOptionsVM {
+  /** Why no lesson can be booked; null when `options` lists times. */
+  unavailable: 'not_active' | 'no_tutor_hours' | null;
+  durationMinutes: number;
+  currency: string;
+  paymentOption: 'lesson_credit' | 'pay_after';
+  options: Array<{ startAt: string; endAt: string }>;
+  /** The child's monthly-lessons saving this month, when one is on (ADR-024). */
+  monthlyOffer?: {
+    label: string;
+    basisPoints: number;
+    minCount: number;
+    /** Lessons this month before the extra one. */
+    expected: number;
+  };
+}
+
+export interface BookExtraLessonPayload {
+  startAt: string;
+  operationKey: string;
+}
+
+export interface ExtraLessonResultVM {
+  extraLessonId: string;
+  startAt: string;
+  endAt: string;
+  paymentOption: 'lesson_credit' | 'pay_after';
+  /** Credit reserved for it now. */
+  reservedMinor: number;
+  /** Lesson credit without enough credit: the price a top-up will ask for. */
+  toPayMinor: number;
+  currency: string;
+}

@@ -67,6 +67,8 @@ interface ClassRow {
   weekday: string;
   /** Later weekdays after time changes, as "YYYY-MM-DD|MO". */
   weekdayChanges: string[] | null;
+  /** One-off extra lessons in the month (ADR-025), as local dates. */
+  extraDates: string[] | null;
 }
 
 /** Each learner's weekly classes and the cancellations that touch a month. */
@@ -98,7 +100,13 @@ export async function readMonthlyClasses(
                 from public.tutoring_enrollment_changes change
                where change.org_id = enrollment.org_id and change.enrollment_id = enrollment.id
                  and change.kind = 'time' and change.new_start_at is not null
-             ) as "weekdayChanges"
+             ) as "weekdayChanges",
+             (select array_agg(to_char(extra.start_at at time zone hold.tutor_timezone, 'YYYY-MM-DD'))
+                from public.tutoring_extra_lessons extra
+               where extra.org_id = enrollment.org_id and extra.enrollment_id = enrollment.id
+                 and extra.start_at >= ${month}::date - interval '1 day'
+                 and extra.start_at < ${monthEnd}::date + interval '1 day'
+             ) as "extraDates"
         from public.tutoring_enrollments enrollment
         join public.booking_holds hold
           on hold.org_id = enrollment.org_id and hold.id = enrollment.hold_id
@@ -150,6 +158,7 @@ export async function readMonthlyClasses(
           return { from: from!, weekday: weekday! };
         }),
       ],
+      ...(row.extraDates?.length ? { extraDates: row.extraDates } : {}),
     });
     entry.scopes.push({
       subjectId: row.subjectId,

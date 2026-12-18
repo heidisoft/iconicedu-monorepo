@@ -7,6 +7,7 @@ import { RemindersModule } from '@iconicedu/api/modules/reminders/reminders.modu
 import { EnrollmentChangesService } from './enrollment-changes.service';
 import { PastDueEnforcementService } from './past-due-enforcement.service';
 import {
+  FamilyExtraLessonsController,
   FamilyLessonChangesController,
   IntroductoryGuaranteeController,
   LessonChangesController,
@@ -15,6 +16,7 @@ import {
   TutorLessonChangesController,
 } from './lesson-changes.controller';
 import { LessonChangesService } from './lesson-changes.service';
+import { ExtraLessonsService } from './extra-lessons.service';
 import { StaffSessionsService } from './staff-sessions.service';
 import { BookingCheckoutService } from './booking-checkout.service';
 import { BookingAdminService } from './booking-admin.service';
@@ -46,6 +48,7 @@ import { TutorBookingService } from './tutor-booking.service';
     TutorBookingController,
     LessonChangesController,
     FamilyLessonChangesController,
+    FamilyExtraLessonsController,
     IntroductoryGuaranteeController,
     MyLessonsController,
     StaffSessionsController,
@@ -62,6 +65,7 @@ import { TutorBookingService } from './tutor-booking.service';
     ClassroomActivationService,
     TutorBookingService,
     LessonChangesService,
+    ExtraLessonsService,
     EnrollmentChangesService,
     PastDueEnforcementService,
     StaffSessionsService,

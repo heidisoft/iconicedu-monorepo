@@ -989,6 +989,26 @@ model TutoringTopupBonus {
   @@map("tutoring_topup_bonuses")
 }
 
+/// ADR-025: a one-off extra lesson on a weekly class; its own one-lesson schedule.
+model TutoringExtraLesson {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId             String   @map("org_id") @db.Uuid
+  enrollmentId      String   @map("enrollment_id") @db.Uuid
+  scheduleId        String   @map("schedule_id") @db.Uuid
+  startAt           DateTime @map("start_at") @db.Timestamptz(6)
+  endAt             DateTime @map("end_at") @db.Timestamptz(6)
+  bookedBy          String   @map("booked_by")
+  bookedByAccountId String   @map("booked_by_account_id") @db.Uuid
+  reservedMinor     BigInt   @default(0) @map("reserved_minor")
+  operationKey      String   @map("operation_key")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([orgId, operationKey])
+  @@unique([orgId, scheduleId])
+  @@index([orgId, enrollmentId, startAt], map: "tutoring_extra_lessons_enrollment_idx")
+  @@map("tutoring_extra_lessons")
+}
+
 /// ADR-023: how several automatic offers combine on one lesson; append-only.
 model TutoringOfferCombinationRule {
   id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
