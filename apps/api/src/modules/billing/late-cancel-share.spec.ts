@@ -74,3 +74,24 @@ it('does not hide any other failure as zero pay', async () => {
 it('fails for an unknown booking', async () => {
   await expect(read([])).rejects.toThrow('Classroom booking not found');
 });
+
+it('also gives the pay in the tutor’s own currency when they are paid in another one (ADR-026)', async () => {
+  price.mockResolvedValue({
+    snapshot: {
+      tutorPayMinor: 625,
+      tutorPayLocalMinor: 200_000,
+      payFx: {
+        payCurrency: 'LKR',
+        billingCurrency: 'USD',
+        rate: '320',
+        rateId: 'rate-1',
+      },
+    },
+  } as never);
+  await expect(read()).resolves.toEqual({
+    tutorProfileId: 'tutor-1',
+    currency: 'USD',
+    tutorPayMinor: 625,
+    local: { payCurrency: 'LKR', tutorPayMinor: 200_000 },
+  });
+});

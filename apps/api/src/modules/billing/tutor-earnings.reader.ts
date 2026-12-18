@@ -7,13 +7,14 @@ import {
   type OccurrenceLister,
 } from './lesson-charge.reader';
 import type { LessonPriceSnapshot } from './lesson-charge-plan';
-import type {
-  EarningChargeFact,
-  EarningCoverUpFact,
-  EarningFacts,
-  EarningLateCancelFact,
-  EarningLockFact,
-  EarningOccurrenceFact,
+import {
+  coverUpAmounts,
+  type EarningChargeFact,
+  type EarningCoverUpFact,
+  type EarningFacts,
+  type EarningLateCancelFact,
+  type EarningLockFact,
+  type EarningOccurrenceFact,
 } from './tutor-earnings-plan';
 import { resolvePayTiming } from './tutor-pay.repository';
 import { payOn, type PayModels } from './tutor-pay-fx';
@@ -91,6 +92,24 @@ export async function readEarningsSettings(
   };
 }
 
+/**
+ * The billing side of a fact for a tutor paid in another currency (ADR-026):
+ * the fact's own amounts move to the pay currency and the billing-currency
+ * amounts become the equivalents staff see.
+ */
+function billingSide<T extends Record<string, number>>(
+  billingCurrency: string,
+  payCurrency: string | null,
+  equivalents: T,
+): { billingCurrency?: string } & Partial<T> {
+  return payCurrency && payCurrency !== billingCurrency
+    ? { billingCurrency, ...equivalents }
+    : {};
+}
+
+const toNumber = (value: bigint | number | null) =>
+  value === null ? null : Number(value);
+
 const lessonKey = (enrollmentId: string, occurrenceKey: Date | string) =>
   `${enrollmentId}|${new Date(occurrenceKey).toISOString()}`;
 
@@ -129,6 +148,8 @@ export async function readEarningFacts(
         tutorPayMinor: bigint;
         familyPriceMinor: bigint;
         decision: string | null;
+        payCurrency: string | null;
+        tutorPayLocalMinor: bigint | null;
       }
     >
   >`
@@ -146,6 +167,13 @@ export async function readEarningFacts(
            charge.scheduled_minutes as "scheduledMinutes",
            charge.charge_minutes as "chargeMinutes", charge.cover_up_minutes as "coverUpMinutes",
            charge.tutor_pay_minor as "tutorPayMinor",
+           -- A charge with no pay (not billable) records no pay currency: read the tutor's.
+           coalesce(charge.tutor_pay_currency, case when charge.tutor_pay_minor = 0 then
+             (select pay.currency from public.tutor_pay_currencies pay
+               where pay.org_id = charge.org_id and pay.tutor_profile_id = charge.tutor_profile_id
+                 and pay.effective_month <= date_trunc('month', charge.billing_date)
+               order by pay.effective_month desc limit 1) end) as "payCurrency",
+           charge.tutor_pay_local_minor as "tutorPayLocalMinor",
            charge.family_price_minor as "familyPriceMinor",
            charge.pay_timing as "payTiming",
            ${familyPaidSql('charge')} as "familyPaid",
@@ -165,16 +193,22 @@ export async function readEarningFacts(
           where lock.org_id = charge.org_id and locked.enrollment_id = charge.enrollment_id
             and locked.occurrence_key = charge.occurrence_key))
   `;
-  const charges: EarningChargeFact[] = chargeRows.map(({ decision, ...row }) => ({
-    ...row,
-    occurrenceKey: row.occurrenceKey.toISOString(),
-    tutorPayMinor: Number(row.tutorPayMinor),
-    familyPriceMinor: Number(row.familyPriceMinor),
-    notPaidReason:
-      row.outcome === 'not_billable'
-        ? (decision && NOT_PAID_REASONS[decision]) || 'Cancelled or not billable'
-        : null,
-  }));
+  const charges: EarningChargeFact[] = chargeRows.map(
+    ({ decision, payCurrency, tutorPayLocalMinor, ...row }) => ({
+      ...row,
+      occurrenceKey: row.occurrenceKey.toISOString(),
+      currency: payCurrency ?? row.currency,
+      tutorPayMinor: Number(tutorPayLocalMinor ?? row.tutorPayMinor),
+      ...billingSide(row.currency, payCurrency, {
+        tutorPayBillingMinor: Number(row.tutorPayMinor),
+      }),
+      familyPriceMinor: Number(row.familyPriceMinor),
+      notPaidReason:
+        row.outcome === 'not_billable'
+          ? (decision && NOT_PAID_REASONS[decision]) || 'Cancelled or not billable'
+          : null,
+    }),
+  );
 
   const coverUpRows = await prisma.$queryRaw<
     Array<{
@@ -188,6 +222,12 @@ export async function readEarningFacts(
       missingMinutes: number;
       owedPayMinor: bigint;
       coveringPayMinor: bigint | null;
+      coveringPayCurrency: string | null;
+      coveringPayLocalMinor: bigint | null;
+      payCurrency: string | null;
+      tutorPayLocalMinor: bigint | null;
+      chargeMinutes: number;
+      coveringTutorCurrency: string | null;
       status: EarningCoverUpFact['status'];
       deadline: string;
       scheduledFor: Date | null;
@@ -205,6 +245,16 @@ export async function readEarningFacts(
            cover.covering_tutor_profile_id as "coveringTutorProfileId",
            cover.currency, cover.missing_minutes as "missingMinutes",
            cover.owed_pay_minor as "owedPayMinor", cover.covering_pay_minor as "coveringPayMinor",
+           cover.covering_pay_currency as "coveringPayCurrency",
+           cover.covering_pay_local_minor as "coveringPayLocalMinor",
+           charge.tutor_pay_currency as "payCurrency",
+           charge.tutor_pay_local_minor as "tutorPayLocalMinor",
+           charge.charge_minutes as "chargeMinutes",
+           (select pay.currency from public.tutor_pay_currencies pay
+             where pay.org_id = cover.org_id
+               and pay.tutor_profile_id = cover.covering_tutor_profile_id
+               and pay.effective_month <= date_trunc('month', charge.billing_date)
+             order by pay.effective_month desc limit 1) as "coveringTutorCurrency",
            cover.status, to_char(cover.deadline, 'YYYY-MM-DD') as deadline,
            cover.scheduled_for as "scheduledFor", cover.confirmed_at as "confirmedAt",
            charge.pay_timing as "payTiming", ${familyPaidSql('charge')} as "familyPaid",
@@ -222,14 +272,66 @@ export async function readEarningFacts(
             or (cover.confirmed_at >= ${from}::date - interval '1 day'
                 and cover.confirmed_at < ${to}::date + interval '1 day'))
   `;
-  const coverUps: EarningCoverUpFact[] = coverUpRows.map((row) => ({
-    ...row,
-    occurrenceKey: row.occurrenceKey.toISOString(),
-    owedPayMinor: Number(row.owedPayMinor),
-    coveringPayMinor: row.coveringPayMinor === null ? null : Number(row.coveringPayMinor),
-    scheduledFor: row.scheduledFor?.toISOString() ?? null,
-    confirmedOn: row.confirmedAt ? localDate(row.confirmedAt) : null,
-  }));
+  const coverUps: EarningCoverUpFact[] = coverUpRows.map(
+    ({
+      coveringPayCurrency,
+      coveringPayLocalMinor,
+      payCurrency,
+      tutorPayLocalMinor,
+      chargeMinutes,
+      coveringTutorCurrency,
+      confirmedAt,
+      ...row
+    }) => {
+      const owedPayMinor = Number(row.owedPayMinor);
+      const coveringPayMinor = toNumber(row.coveringPayMinor);
+      // The original tutor's share in their pay currency, split the way the stored one was.
+      const owedLocal =
+        payCurrency && tutorPayLocalMinor !== null && chargeMinutes > 0
+          ? coverUpAmounts({
+              tutorPayMinor: Number(tutorPayLocalMinor),
+              familyPriceMinor: 0,
+              chargeMinutes,
+              missingMinutes: Math.min(row.missingMinutes, chargeMinutes),
+            }).owedPayMinor
+          : null;
+      // A confirmed cover-up stored the covering tutor's currency; until then, read it.
+      const coveringCurrency =
+        row.coveringTutorProfileId === row.originalTutorProfileId
+          ? undefined
+          : (coveringPayCurrency ??
+            (row.status === 'confirmed'
+              ? row.currency
+              : (coveringTutorCurrency ?? row.currency)));
+      const localDiffers = Boolean(payCurrency) || Boolean(coveringPayCurrency);
+      return {
+        ...row,
+        occurrenceKey: row.occurrenceKey.toISOString(),
+        currency: payCurrency ?? row.currency,
+        owedPayMinor: owedLocal ?? owedPayMinor,
+        ...(coveringCurrency && coveringCurrency !== (payCurrency ?? row.currency)
+          ? { coveringCurrency }
+          : {}),
+        coveringPayMinor:
+          coveringPayLocalMinor !== null
+            ? Number(coveringPayLocalMinor)
+            : coveringPayMinor !== null &&
+                coveringCurrency === undefined &&
+                owedLocal !== null
+              ? owedLocal
+              : coveringPayMinor,
+        ...(localDiffers
+          ? {
+              billingCurrency: row.currency,
+              owedPayBillingMinor: owedPayMinor,
+              coveringPayBillingMinor: coveringPayMinor,
+            }
+          : {}),
+        scheduledFor: row.scheduledFor?.toISOString() ?? null,
+        confirmedOn: confirmedAt ? localDate(confirmedAt) : null,
+      };
+    },
+  );
 
   const lockRows = await prisma.$queryRaw<
     Array<{
@@ -244,6 +346,9 @@ export async function readEarningFacts(
       currentChargeId: string;
       currentPayMinor: bigint;
       currentCreatedAt: Date;
+      payCurrency: string | null;
+      lockedPayLocalMinor: bigint | null;
+      currentPayLocalMinor: bigint | null;
     }>
   >`
     select lock.tutor_profile_id as "tutorProfileId", locked.currency,
@@ -256,6 +361,12 @@ export async function readEarningFacts(
            newest.id as "currentChargeId",
            case when newest.outcome = 'billable' then newest.tutor_pay_minor else 0 end
              as "currentPayMinor",
+           locked.tutor_pay_currency as "payCurrency",
+           locked.tutor_pay_local_minor as "lockedPayLocalMinor",
+           -- The lesson's month fixes the pay currency, so the newest charge shares it.
+           case when newest.outcome <> 'billable' then 0
+                when newest.tutor_pay_currency is not distinct from locked.tutor_pay_currency
+                then newest.tutor_pay_local_minor end as "currentPayLocalMinor",
            newest.created_at as "currentCreatedAt"
       from public.tutor_pay_locks lock
       join public.lesson_charges locked
@@ -273,13 +384,28 @@ export async function readEarningFacts(
                 and newest.created_at >= ${from}::date - interval '1 day'
                 and newest.created_at < ${to}::date + interval '1 day'))
   `;
-  const locks: EarningLockFact[] = lockRows.map((row) => ({
-    ...row,
-    occurrenceKey: row.occurrenceKey.toISOString(),
-    lockedPayMinor: Number(row.lockedPayMinor),
-    currentPayMinor: Number(row.currentPayMinor),
-    currentWrittenOn: localDate(row.currentCreatedAt),
-  }));
+  const locks: EarningLockFact[] = lockRows.map(
+    ({ payCurrency, lockedPayLocalMinor, currentPayLocalMinor, ...row }) => {
+      const lockedPayMinor = Number(row.lockedPayMinor);
+      const currentPayMinor = Number(row.currentPayMinor);
+      const lockedLocal = toNumber(lockedPayLocalMinor);
+      return {
+        ...row,
+        occurrenceKey: row.occurrenceKey.toISOString(),
+        currency: payCurrency ?? row.currency,
+        lockedPayMinor: lockedLocal ?? lockedPayMinor,
+        // No local amount on the newest charge: keep the lock's, so no adjustment shows.
+        currentPayMinor: payCurrency
+          ? (toNumber(currentPayLocalMinor) ?? lockedLocal ?? lockedPayMinor)
+          : currentPayMinor,
+        ...billingSide(row.currency, payCurrency, {
+          lockedPayBillingMinor: lockedPayMinor,
+          currentPayBillingMinor: currentPayMinor,
+        }),
+        currentWrittenOn: localDate(row.currentCreatedAt),
+      };
+    },
+  );
 
   const occurrences = await readOpenOccurrences(
     prisma,
@@ -295,6 +421,8 @@ export async function readEarningFacts(
       Omit<EarningLateCancelFact, 'occurrenceKey' | 'payMinor'> & {
         occurrenceKey: Date;
         payMinor: bigint;
+        payCurrency: string | null;
+        payLocalMinor: bigint | null;
       }
     >
   >`
@@ -302,6 +430,8 @@ export async function readEarningFacts(
            change.occurrence_key as "occurrenceKey",
            change.tutor_share_profile_id as "tutorProfileId",
            change.tutor_share_currency as currency, change.tutor_share_minor as "payMinor",
+           change.tutor_share_pay_currency as "payCurrency",
+           change.tutor_share_local_minor as "payLocalMinor",
            to_char(change.tutor_share_on, 'YYYY-MM-DD') as "earnedOn",
            ${namesSql('enrollment', 'enrollment')}
       from public.tutoring_lesson_changes change
@@ -311,10 +441,12 @@ export async function readEarningFacts(
        and change.tutor_share_on >= ${from}::date and change.tutor_share_on < ${to}::date
        and (${tutor}::uuid is null or change.tutor_share_profile_id = ${tutor}::uuid)
   `;
-  const lateCancels = lateCancelRows.map((row) => ({
+  const lateCancels = lateCancelRows.map(({ payCurrency, payLocalMinor, ...row }) => ({
     ...row,
     occurrenceKey: row.occurrenceKey.toISOString(),
-    payMinor: Number(row.payMinor),
+    currency: payCurrency ?? row.currency,
+    payMinor: Number(payLocalMinor ?? row.payMinor),
+    ...billingSide(row.currency, payCurrency, { payBillingMinor: Number(row.payMinor) }),
   }));
   return { charges, coverUps, locks, occurrences, lateCancels };
 }
@@ -412,6 +544,8 @@ async function readOpenOccurrences(
       );
       let estimatedPayMinor = 0;
       let estimatedFamilyPriceMinor = 0;
+      let payCurrency: string | null = null;
+      let estimatedPayBillingMinor = 0;
       try {
         const { snapshot } = await priceEnrolledLesson(prisma.tutoringPricingSetting, {
           pay: await payOn(prisma, {
@@ -436,6 +570,11 @@ async function readOpenOccurrences(
         });
         estimatedPayMinor = snapshot.tutorPayMinor;
         estimatedFamilyPriceMinor = snapshot.familySubtotalMinor;
+        if (snapshot.payFx && snapshot.tutorPayLocalMinor !== undefined) {
+          payCurrency = snapshot.payFx.payCurrency;
+          estimatedPayBillingMinor = snapshot.tutorPayMinor;
+          estimatedPayMinor = snapshot.tutorPayLocalMinor;
+        }
       } catch {
         // No price on file yet: the lesson is listed with no estimate.
       }
@@ -456,9 +595,10 @@ async function readOpenOccurrences(
         startAt: occurrence.startAt.toISOString(),
         billingDate,
         tutorProfileId: enrollment.tutorProfileId,
-        currency: enrollment.currency,
+        currency: payCurrency ?? enrollment.currency,
         minutes,
         estimatedPayMinor,
+        ...billingSide(enrollment.currency, payCurrency, { estimatedPayBillingMinor }),
         estimatedFamilyPriceMinor,
         past: occurrence.endAt.getTime() <= scope.now.getTime(),
         onHold: state === 'on_hold',

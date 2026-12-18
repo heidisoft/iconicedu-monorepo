@@ -730,6 +730,70 @@ describeDb('lesson changes through billing (database)', () => {
       ]);
     }));
 
+  it('keeps a late-cancel share in the currency the tutor is paid in (ADR-026)', () =>
+    inRollback(async (service, tx, ids, scoped) => {
+      await fundLesson(tx, ids, FIRST);
+      const now = minutesAfter(FIRST, -120);
+      const { authId, changes } = await familyChanges(tx, ids, scoped, service, now);
+      changes.listOccurrences = lessonsAt(ids.schedule, new Set());
+      await tx.$executeRaw`update public.tutoring_enrollments
+        set policy_snapshot = policy_snapshot || ${JSON.stringify(ALLOWANCE)}::jsonb
+        where id = ${ids.enrollment}::uuid`;
+      // The tutor is paid LKR 2,000 an hour; families pay $45; today's feed is 320 LKR per USD.
+      await tx.$executeRaw`insert into public.tutor_pay_currencies (org_id, tutor_profile_id, currency, effective_month, reason, created_by_account_id)
+        values (${ids.org}::uuid, ${ids.tutor}::uuid, 'LKR', '2038-01-01', 'Paid in Sri Lanka', ${ids.staff}::uuid)`;
+      await tx.$executeRaw`insert into public.tutoring_pricing_settings
+          (org_id, subject_id, tutor_profile_id, kind, currency, effective_from, amount, approved_at)
+        values (${ids.org}::uuid, ${ids.subject}::uuid, ${ids.tutor}::uuid, 'tutor_rate', 'LKR', '2037-12-01', 200000, now())`;
+      await tx.$executeRaw`insert into public.tutoring_pricing_settings (org_id, tutor_profile_id, kind, currency, effective_from, amount)
+        values (${ids.org}::uuid, ${ids.tutor}::uuid, 'tutor_family_price', 'USD', '2037-12-01', 4500)`;
+      await tx.$executeRaw`insert into public.fx_rates (base_currency, rates, source, rates_as_of)
+        values ('USD', '{"LKR": 320}'::jsonb, 'spec', now())
+        on conflict (base_currency) do update set rates = excluded.rates, rates_as_of = excluded.rates_as_of`;
+
+      await changes.confirmSkip(authId, ids.org, ids.family, ids.enrollment, {
+        occurrenceKey: FIRST.toISOString(),
+        operationKey: 'lkr-allowance-skip',
+        expectedBillable: false,
+      });
+      expect(
+        await tx.tutoringLessonChange.findFirstOrThrow({
+          where: { orgId: ids.org, allowanceMonth: { not: null } },
+          select: {
+            tutorShareCurrency: true,
+            tutorShareMinor: true,
+            tutorSharePayCurrency: true,
+            tutorShareLocalMinor: true,
+          },
+        }),
+      ).toEqual({
+        tutorShareCurrency: 'USD',
+        tutorShareMinor: 313n,
+        tutorSharePayCurrency: 'LKR',
+        tutorShareLocalMinor: 100_000n,
+      });
+      const facts = await readEarningFacts(
+        tx,
+        {
+          orgId: ids.org,
+          fromMonth: '2038-01',
+          toMonth: '2038-01',
+          tutorProfileId: ids.tutor,
+          timezone: 'UTC',
+          now,
+        },
+        async () => [],
+      );
+      expect(facts.lateCancels).toEqual([
+        expect.objectContaining({
+          currency: 'LKR',
+          payMinor: 100_000,
+          billingCurrency: 'USD',
+          payBillingMinor: 313,
+        }),
+      ]);
+    }));
+
   it('asks again before a skip uses the allowance the family was not told about (#370)', () =>
     inRollback(async (service, tx, ids, scoped) => {
       const now = minutesAfter(FIRST, -120);

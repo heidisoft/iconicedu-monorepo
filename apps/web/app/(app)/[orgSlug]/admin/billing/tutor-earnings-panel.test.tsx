@@ -106,6 +106,39 @@ describe('TutorEarningsPanel', () => {
     expect(await screen.findByText('Cover-up confirmed.')).toBeTruthy();
   });
 
+  it('shows a tutor paid in LKR with the USD equivalent under each total (ADR-026)', async () => {
+    const earningsApi = api();
+    earningsApi.report!.mockResolvedValue({
+      month: '2026-12',
+      rows: [
+        {
+          tutorProfileId: 'tutor-2',
+          tutorName: 'Nimal',
+          currency: 'LKR',
+          totals: {
+            ...totals,
+            earnedMinor: 200_000,
+            payableMinor: 200_000,
+            waitingMinor: 0,
+          },
+          billingCurrency: 'USD',
+          billingTotals: {
+            ...totals,
+            earnedMinor: 625,
+            payableMinor: 625,
+            waitingMinor: 0,
+          },
+          paidOutMinor: 0,
+          lessonCount: 1,
+        },
+      ],
+    });
+    render(<TutorEarningsPanel earningsApi={earningsApi} />);
+    expect(await screen.findByText('Paid in LKR')).toBeTruthy();
+    expect(screen.getAllByText(/LKR\s?2,000\.00/)).toHaveLength(2);
+    expect(screen.getAllByText('$6.25')).toHaveLength(2);
+  });
+
   it('records a payout for the chosen tutor in minor units', async () => {
     const earningsApi = api();
     render(<TutorEarningsPanel earningsApi={earningsApi} />);

@@ -74,7 +74,7 @@ function LessonRows({
               STATUS_LABELS[lesson.status],
               lesson.familyPayment ? `family payment ${lesson.familyPayment}` : null,
               showsFamilyPrice && lesson.familyPriceMinor !== null
-                ? `family price ${formatMinor(lesson.familyPriceMinor, currency)}`
+                ? `family price ${formatMinor(lesson.familyPriceMinor, lesson.familyPriceCurrency ?? currency)}`
                 : null,
             ]
               .filter(Boolean)

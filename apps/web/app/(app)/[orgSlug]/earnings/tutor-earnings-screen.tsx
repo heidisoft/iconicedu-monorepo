@@ -247,7 +247,9 @@ function LessonList({
                   <td className="py-1 pr-3">
                     {lesson.familyPriceMinor === null
                       ? '—'
-                      : money(lesson.familyPriceMinor)}
+                      : lesson.familyPriceCurrency
+                        ? formatMinor(lesson.familyPriceMinor, lesson.familyPriceCurrency)
+                        : money(lesson.familyPriceMinor)}
                   </td>
                 )}
               </tr>

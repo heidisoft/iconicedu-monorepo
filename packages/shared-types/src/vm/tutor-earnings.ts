@@ -3,6 +3,10 @@
  * in `currency`. A tutor's view never carries the academy margin, family
  * balances or payment amounts: on-collection lessons show only whether the
  * family's payment is received.
+ *
+ * A tutor paid in another currency (ADR-026) sees pay in that currency: a
+ * period's `currency` is the pay currency. Staff also get the billing-currency
+ * equivalent at each month's locked rate.
  */
 
 export type TutorPayTiming = 'on_delivery' | 'on_collection';
@@ -34,6 +38,10 @@ export interface TutorEarningLessonVM {
   payable: boolean;
   /** Only when the organization lets tutors see it. */
   familyPriceMinor: number | null;
+  /** Set when the family price is in another currency than the pay (ADR-026). */
+  familyPriceCurrency?: string;
+  /** Staff only, for a tutor paid in another currency: the pay in the billing currency. */
+  billingEquivalentMinor?: number;
   /** The month was approved: pay is fixed and any later change is an adjustment. */
   locked: boolean;
 }
@@ -46,6 +54,8 @@ export interface TutorEarningAdjustmentVM {
   forMonth: string;
   deltaMinor: number;
   reason: string;
+  /** Staff only, for a tutor paid in another currency: the change in the billing currency. */
+  billingEquivalentMinor?: number;
 }
 
 export interface TutorCoverUpOwedVM {
@@ -74,6 +84,10 @@ export interface TutorEarningsPeriodVM {
   month: string;
   currency: string;
   totals: TutorEarningsTotalsVM;
+  /** Staff only, when `currency` is a pay currency other than the billing currency. */
+  billingCurrency?: string;
+  /** The same totals in `billingCurrency`, at each month's locked rate. */
+  billingTotals?: TutorEarningsTotalsVM;
   payable: TutorEarningLessonVM[];
   waitingForFamilyPayment: TutorEarningLessonVM[];
   /** Pending, scheduled and not-paid lessons. */
@@ -111,12 +125,17 @@ export interface TutorEarningsVM {
   payouts: TutorPayoutVM[];
 }
 
-/** Staff: one row per tutor and currency for a month. */
+/** Staff: one row per tutor and pay currency for a month. */
 export interface TutorEarningsReportRowVM {
   tutorProfileId: string;
   tutorName: string | null;
+  /** The currency the tutor is paid in; payouts are recorded in it. */
   currency: string;
   totals: TutorEarningsTotalsVM;
+  /** Set when `currency` isn't the billing currency (ADR-026). */
+  billingCurrency?: string;
+  /** The totals in `billingCurrency`, at each month's locked rate. */
+  billingTotals?: TutorEarningsTotalsVM;
   paidOutMinor: number;
   lessonCount: number;
 }
@@ -181,6 +200,10 @@ export interface StaffCoverUpVM {
   owedPayMinor: number;
   familyShareMinor: number;
   coveringPayMinor: number | null;
+  /** Set when the covering tutor is paid in another currency (ADR-026). */
+  coveringPayCurrency?: string | null;
+  /** The covering tutor's pay in `coveringPayCurrency`. */
+  coveringPayLocalMinor?: number | null;
   deadline: string;
   status: CoverUpStatus;
   scheduledFor: string | null;

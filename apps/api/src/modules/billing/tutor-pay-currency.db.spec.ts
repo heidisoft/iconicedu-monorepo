@@ -13,7 +13,10 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { Prisma, PrismaClient } from '@prisma/client';
 import type { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { BillingPricingService } from './billing-pricing.service';
+import { ensureBillingAccount } from './credit-ledger.repository';
 import { LessonChargesService } from './lesson-charges.service';
+import { TutorEarningsService } from './tutor-earnings.service';
+import { lockTutorPayAndNotify } from './tutor-pay.repository';
 import { readEffectiveLessonQuotes } from './tutoring-pricing-reader';
 import { readTutorPay } from './tutor-pay-fx';
 
@@ -49,7 +52,11 @@ describeDb('tutors paid in their own currency (database)', () => {
 
   async function inRollback(
     run: (
-      services: { charges: LessonChargesService; pricing: BillingPricingService },
+      services: {
+        charges: LessonChargesService;
+        pricing: BillingPricingService;
+        earnings: TutorEarningsService;
+      },
       tx: Prisma.TransactionClient,
       ids: Fixture,
     ) => Promise<void>,
@@ -69,7 +76,19 @@ describeDb('tutors paid in their own currency (database)', () => {
           charges.useOccurrenceLookup(async (_org, _schedule, start) => ({
             endAt: minutesAfter(start, 60),
           }));
-          await run({ charges, pricing: new BillingPricingService(scoped) }, tx, ids);
+          const earnings = new TutorEarningsService(scoped);
+          earnings.useOccurrenceLister(async () => []);
+          jest
+            .spyOn(
+              earnings as unknown as { requireTutor: () => Promise<string> },
+              'requireTutor',
+            )
+            .mockResolvedValue(ids.tutor);
+          await run(
+            { charges, pricing: new BillingPricingService(scoped), earnings },
+            tx,
+            ids,
+          );
           throw new Rollback();
         },
         { timeout: 30_000 },
@@ -77,14 +96,14 @@ describeDb('tutors paid in their own currency (database)', () => {
     ).rejects.toBeInstanceOf(Rollback);
   }
 
-  const deliver = (tx: Prisma.TransactionClient, ids: Fixture) =>
+  const deliver = (tx: Prisma.TransactionClient, ids: Fixture, verifiedMinutes = 60) =>
     tx.lessonBillingResolution.create({
       data: {
         orgId: ids.org,
         enrollmentId: ids.enrollment,
         occurrenceKey: FIRST,
         decision: 'delivered',
-        verifiedMinutes: 60,
+        verifiedMinutes,
         actorAccountId: ids.staff,
         reason: 'Checked the recording',
         createdAt: minutesAfter(FIRST, 70),
@@ -263,6 +282,134 @@ describeDb('tutors paid in their own currency (database)', () => {
           rate: '320',
           rateEstimated: true,
         },
+      });
+    }));
+
+  it('shows the tutor LKR earnings, and staff the USD equivalent in the report and payroll', () =>
+    inRollback(async ({ charges, earnings }, tx, ids) => {
+      await deliver(tx, ids);
+      await charges.evaluate(scope(ids), minutesAfter(FIRST, 200));
+      const now = new Date('2038-01-20T12:00:00Z');
+
+      const mine = await earnings.myEarnings('auth', ids.org, '2038-01', now);
+      expect(mine.periods).toHaveLength(1);
+      expect(mine.periods[0]).toMatchObject({
+        currency: 'LKR',
+        totals: { earnedMinor: 200_000, payableMinor: 200_000 },
+      });
+      expect(mine.periods[0]!.billingTotals).toBeUndefined();
+
+      const report = await earnings.report('auth', ids.org, '2038-01', now);
+      expect(report.rows).toEqual([
+        expect.objectContaining({
+          tutorProfileId: ids.tutor,
+          currency: 'LKR',
+          totals: expect.objectContaining({ earnedMinor: 200_000 }),
+          billingCurrency: 'USD',
+          billingTotals: expect.objectContaining({ earnedMinor: 625 }),
+        }),
+      ]);
+      const exported = await earnings.exportPayroll('auth', ids.org, '2038-01', now);
+      expect(exported.csv).toContain(',200000,2000.00,USD,625,6.25');
+
+      // Staff pay out in LKR, and the report matches it against the LKR row.
+      await earnings.recordPayout('auth', ids.org, {
+        tutorProfileId: ids.tutor,
+        currency: 'LKR',
+        amountMinor: 200_000,
+        paidOn: '2038-02-01',
+        method: 'bank_transfer',
+        periodMonth: '2038-01',
+      });
+      const paid = await earnings.report('auth', ids.org, '2038-01', now);
+      expect(paid.rows[0]!.paidOutMinor).toBe(200_000);
+    }));
+
+  it('keeps approved LKR pay fixed and shows a later change as an LKR adjustment', () =>
+    inRollback(async ({ charges, earnings }, tx, ids) => {
+      await deliver(tx, ids);
+      await charges.evaluate(scope(ids), minutesAfter(FIRST, 200));
+      const account = await ensureBillingAccount(tx, {
+        orgId: ids.org,
+        familyId: ids.family,
+        currency: 'USD',
+      });
+      const [document] = await tx.$queryRaw<Array<{ id: string }>>`
+        insert into public.billing_documents
+          (org_id, billing_account_id, currency, kind, period_month, subtotal_minor, total_due_minor, generation_key)
+        values (${ids.org}::uuid, ${account.id}::uuid, 'USD', 'lessons_bill', '2038-01-01', 1500, 1500, 'spec-bill')
+        returning id
+      `;
+      await lockTutorPayAndNotify(tx, document!.id);
+      await tx.lessonBillingResolution.create({
+        data: {
+          orgId: ids.org,
+          enrollmentId: ids.enrollment,
+          occurrenceKey: FIRST,
+          decision: 'teacher_absent',
+          actorAccountId: ids.staff,
+          reason: 'Tutor did not join after all',
+          createdAt: minutesAfter(FIRST, 300),
+        },
+      });
+      await charges.evaluate(scope(ids), minutesAfter(FIRST, 400));
+      const now = new Date('2038-01-20T12:00:00Z');
+      const mine = await earnings.myEarnings('auth', ids.org, '2038-01', now);
+      expect(mine.periods[0]!.payable[0]).toMatchObject({
+        locked: true,
+        payMinor: 200_000,
+      });
+      const report = await earnings.report('auth', ids.org, '2038-01', now);
+      expect(report.rows[0]).toMatchObject({
+        currency: 'LKR',
+        totals: { earnedMinor: 200_000 },
+        billingTotals: { earnedMinor: 625 },
+      });
+      // The correction was written today (the database clock), so it shows in this month.
+      const [written] = await tx.$queryRaw<Array<{ month: string }>>`
+        select to_char(now() at time zone 'UTC', 'YYYY-MM') as month`;
+      const thisMonth = await earnings.report('auth', ids.org, written!.month, now);
+      const tutorRow = thisMonth.rows.find((row) => row.tutorProfileId === ids.tutor);
+      expect(tutorRow).toMatchObject({
+        currency: 'LKR',
+        totals: { adjustmentsMinor: -200_000 },
+        billingTotals: { adjustmentsMinor: -625 },
+      });
+    }));
+
+  it('stores a confirmed cover-up in LKR as well as USD', () =>
+    inRollback(async ({ charges, earnings }, tx, ids) => {
+      await deliver(tx, ids, 45);
+      await charges.evaluate(scope(ids), minutesAfter(FIRST, 200));
+      const cover = await tx.lessonCoverUp.findFirstOrThrow({
+        where: { orgId: ids.org },
+      });
+      expect(cover.owedPayMinor).toBe(156n);
+      const now = new Date('2038-01-20T12:00:00Z');
+      const before = await earnings.myEarnings('auth', ids.org, '2038-01', now);
+      expect(before.periods[0]!.totals).toMatchObject({
+        earnedMinor: 150_000,
+        pendingMinor: 50_000,
+      });
+      await earnings.resolveCoverUp(
+        'auth',
+        ids.org,
+        cover.id,
+        { action: 'confirm', reason: 'Taught on the 14th' },
+        now,
+      );
+      expect(
+        await tx.lessonCoverUp.findUniqueOrThrow({ where: { id: cover.id } }),
+      ).toMatchObject({
+        coveringPayMinor: 156n,
+        coveringPayCurrency: 'LKR',
+        coveringPayLocalMinor: 50_000n,
+      });
+      const after = await earnings.myEarnings('auth', ids.org, '2038-01', now);
+      expect(after.periods).toHaveLength(1);
+      expect(after.periods[0]!.totals).toMatchObject({
+        earnedMinor: 200_000,
+        pendingMinor: 0,
       });
     }));
 

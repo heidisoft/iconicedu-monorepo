@@ -19,7 +19,13 @@ export async function readLessonTutorPay(
     billingDate: string;
     now: Date;
   },
-): Promise<{ tutorProfileId: string; currency: string; tutorPayMinor: number }> {
+): Promise<{
+  tutorProfileId: string;
+  currency: string;
+  tutorPayMinor: number;
+  /** Set when the tutor is paid in another currency (ADR-026): the pay in that currency. */
+  local?: { payCurrency: string; tutorPayMinor: number };
+}> {
   const [row] = await db.$queryRaw<
     Array<{
       classroomId: string | null;
@@ -51,6 +57,7 @@ export async function readLessonTutorPay(
     input.billingDate,
   );
   let tutorPayMinor = 0;
+  let local: { payCurrency: string; tutorPayMinor: number } | undefined;
   try {
     const { snapshot } = await priceEnrolledLesson(db.tutoringPricingSetting, {
       // Stored like a charge, so at the month's locked rate (ADR-026).
@@ -79,8 +86,18 @@ export async function readLessonTutorPay(
       billingFamilyId: terms.billingFamilyId,
     });
     tutorPayMinor = snapshot.tutorPayMinor;
+    if (snapshot.payFx && snapshot.tutorPayLocalMinor !== undefined)
+      local = {
+        payCurrency: snapshot.payFx.payCurrency,
+        tutorPayMinor: snapshot.tutorPayLocalMinor,
+      };
   } catch (error) {
     if (!(error instanceof RangeError)) throw error;
   }
-  return { tutorProfileId: terms.tutorProfileId, currency: row.currency, tutorPayMinor };
+  return {
+    tutorProfileId: terms.tutorProfileId,
+    currency: row.currency,
+    tutorPayMinor,
+    ...(local ? { local } : {}),
+  };
 }

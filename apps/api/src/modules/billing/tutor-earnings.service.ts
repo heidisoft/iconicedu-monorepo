@@ -31,6 +31,7 @@ import { listScheduledOccurrences, type OccurrenceLister } from './lesson-charge
 import { requireBillingStaff } from './require-billing-staff';
 import {
   buildTutorEarningsPeriods,
+  coverUpAmounts,
   coverUpsOwedBy,
   coveringPayOf,
   payrollCsv,
@@ -151,7 +152,7 @@ export class TutorEarningsService {
       },
       this.listOccurrences,
     );
-    const build = (tutor: string, showFamilyPrice: boolean) =>
+    const build = (tutor: string, showFamilyPrice: boolean, forStaff = false) =>
       months.flatMap((month) =>
         buildTutorEarningsPeriods({
           tutorProfileId: tutor,
@@ -159,6 +160,7 @@ export class TutorEarningsService {
           facts,
           showFamilyPrice,
           today,
+          showBillingEquivalent: forStaff,
         }),
       );
     return { settings, today, facts, build };
@@ -200,8 +202,8 @@ export class TutorEarningsService {
       .map((tutorProfileId) => ({
         tutorProfileId,
         tutorName: names.get(tutorProfileId) ?? null,
-        // Staff always see the family price.
-        periods: build(tutorProfileId, true),
+        // Staff always see the family price, and the billing-currency equivalent.
+        periods: build(tutorProfileId, true, true),
       }))
       .sort((a, b) => (a.tutorName ?? '').localeCompare(b.tutorName ?? ''));
   }
@@ -225,6 +227,12 @@ export class TutorEarningsService {
           tutorName: tutor.tutorName,
           currency: period.currency,
           totals: period.totals,
+          ...(period.billingCurrency && period.billingTotals
+            ? {
+                billingCurrency: period.billingCurrency,
+                billingTotals: period.billingTotals,
+              }
+            : {}),
           paidOutMinor: payouts
             .filter(
               (payout) =>
@@ -653,6 +661,7 @@ export class TutorEarningsService {
           owedPayMinor: bigint;
           familyShareMinor: bigint;
           coveringPayMinor: bigint | null;
+          coveringPayLocalMinor: bigint | null;
         }
       >
     >`
@@ -668,6 +677,8 @@ export class TutorEarningsService {
              cover.currency, cover.missing_minutes as "missingMinutes",
              cover.owed_pay_minor as "owedPayMinor", cover.family_share_minor as "familyShareMinor",
              cover.covering_pay_minor as "coveringPayMinor",
+             cover.covering_pay_currency as "coveringPayCurrency",
+             cover.covering_pay_local_minor as "coveringPayLocalMinor",
              to_char(cover.deadline, 'YYYY-MM-DD') as deadline, cover.status,
              cover.scheduled_for as "scheduledFor"
         from public.lesson_cover_ups cover
@@ -687,6 +698,8 @@ export class TutorEarningsService {
         familyShareMinor: Number(row.familyShareMinor),
         coveringPayMinor:
           row.coveringPayMinor === null ? null : Number(row.coveringPayMinor),
+        coveringPayLocalMinor:
+          row.coveringPayLocalMinor === null ? null : Number(row.coveringPayLocalMinor),
         scheduledFor: row.scheduledFor?.toISOString() ?? null,
         overdue:
           (row.status === 'owed' || row.status === 'scheduled') && row.deadline < today,
@@ -735,6 +748,9 @@ export class TutorEarningsService {
           subjectId: string;
           baseMinutes: number | null;
           scheduledMinutes: number;
+          chargeMinutes: number;
+          payCurrency: string | null;
+          tutorPayLocalMinor: bigint | null;
           deadline: string;
         }>
       >`
@@ -749,6 +765,9 @@ export class TutorEarningsService {
                enrollment.subject_id as "subjectId",
                (enrollment.policy_snapshot ->> 'baseMinutes')::int as "baseMinutes",
                charge.scheduled_minutes as "scheduledMinutes",
+               charge.charge_minutes as "chargeMinutes",
+               charge.tutor_pay_currency as "payCurrency",
+               charge.tutor_pay_local_minor as "tutorPayLocalMinor",
                to_char(cover.deadline, 'YYYY-MM-DD') as deadline
           from public.lesson_cover_ups cover
           join public.lesson_charges charge
@@ -792,6 +811,19 @@ export class TutorEarningsService {
         };
       } else if (input.action === 'confirm') {
         let coveringPay = Number(cover.owedPayMinor);
+        // The covering tutor's pay in their own currency, when that isn't the billing currency (ADR-026).
+        let local: { currency: string; payMinor: number } | null =
+          cover.payCurrency && cover.tutorPayLocalMinor !== null
+            ? {
+                currency: cover.payCurrency,
+                payMinor: coverUpAmounts({
+                  tutorPayMinor: Number(cover.tutorPayLocalMinor),
+                  familyPriceMinor: 0,
+                  chargeMinutes: cover.chargeMinutes,
+                  missingMinutes: cover.missingMinutes,
+                }).owedPayMinor,
+              }
+            : null;
         if (covering !== cover.originalTutorProfileId) {
           // Another tutor earns the missing minutes at their own rate (REQ-019);
           // the academy margin absorbs any difference.
@@ -827,6 +859,7 @@ export class TutorEarningsService {
           );
           // A covering tutor paid in another currency is stored at the month's rate (ADR-026).
           const fx = quote.snapshot.payFx;
+          local = fx ? { currency: fx.payCurrency, payMinor: coveringPay } : null;
           if (fx)
             coveringPay = payToBillingMinor(
               coveringPay,
@@ -841,6 +874,8 @@ export class TutorEarningsService {
             status: 'confirmed',
             coveringTutorProfileId: covering,
             coveringPayMinor: BigInt(coveringPay),
+            coveringPayCurrency: local?.currency ?? null,
+            coveringPayLocalMinor: local ? BigInt(local.payMinor) : null,
             confirmedAt: now,
             resolvedByAccountId: actorId,
             resolutionNote: input.reason.trim(),
@@ -851,6 +886,12 @@ export class TutorEarningsService {
           status: 'confirmed',
           coveringTutorProfileId: covering,
           coveringPayMinor: coveringPay,
+          ...(local
+            ? {
+                coveringPayCurrency: local.currency,
+                coveringPayLocalMinor: local.payMinor,
+              }
+            : {}),
         };
       } else {
         const amount = Number(cover.familyShareMinor);

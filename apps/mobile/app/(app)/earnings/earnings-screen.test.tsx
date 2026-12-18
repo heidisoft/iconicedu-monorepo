@@ -125,6 +125,34 @@ describe('Tutor Earnings screen', () => {
     expect(await screen.findByText('No lessons in this period yet.')).toBeTruthy();
   });
 
+  it('shows an LKR-paid tutor their pay in LKR and the family price in USD (ADR-026)', async () => {
+    mockFetch.mockResolvedValue({
+      ...earnings,
+      showsFamilyPrice: true,
+      coverUpsOwed: [],
+      periods: [
+        {
+          ...earnings.periods[0]!,
+          currency: 'LKR',
+          payable: [
+            {
+              ...lesson,
+              payMinor: 200_000,
+              familyPriceMinor: 1500,
+              familyPriceCurrency: 'USD',
+            },
+          ],
+          waitingForFamilyPayment: [],
+        },
+      ],
+    });
+    renderScreen();
+    expect(await screen.findByText(/LKR\s?2,000\.00/)).toBeTruthy();
+    expect(
+      screen.getByText(/family price (US)?\$15\.00|family price USD\s?15\.00/),
+    ).toBeTruthy();
+  });
+
   it('labels months', () => {
     expect(monthLabel('2027-01')).toBe('January 2027');
   });

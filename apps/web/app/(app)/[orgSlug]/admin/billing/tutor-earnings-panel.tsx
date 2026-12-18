@@ -13,6 +13,7 @@ import type {
   MarginReportVM,
   StaffCoverUpVM,
   TutorEarningsReportVM,
+  TutorEarningsTotalsVM,
   TutorPayoutMethod,
   TutorPayoutVM,
 } from '@iconicedu/shared-types';
@@ -211,15 +212,45 @@ export function TutorEarningsPanel({
           </thead>
           <tbody>
             {report?.rows.map((row) => {
-              const money = (amount: number) => formatMinor(amount, row.currency);
+              // ADR-026: a tutor paid in another currency also shows the billing-currency equivalent.
+              const money = (
+                amount: number,
+                total?: Exclude<keyof TutorEarningsTotalsVM, 'notPaidCount'>,
+              ) => (
+                <>
+                  {formatMinor(amount, row.currency)}
+                  {total && row.billingCurrency && row.billingTotals && (
+                    <span className="block text-xs text-muted-foreground">
+                      {formatMinor(row.billingTotals[total], row.billingCurrency)}
+                    </span>
+                  )}
+                </>
+              );
               return (
                 <tr key={`${row.tutorProfileId}-${row.currency}`} className="border-t">
-                  <td className="py-1 pr-3">{row.tutorName ?? 'Tutor'}</td>
-                  <td className="py-1 pr-3">{money(row.totals.earnedMinor)}</td>
-                  <td className="py-1 pr-3">{money(row.totals.payableMinor)}</td>
-                  <td className="py-1 pr-3">{money(row.totals.waitingMinor)}</td>
-                  <td className="py-1 pr-3">{money(row.totals.pendingMinor)}</td>
-                  <td className="py-1 pr-3">{money(row.totals.adjustmentsMinor)}</td>
+                  <td className="py-1 pr-3">
+                    {row.tutorName ?? 'Tutor'}
+                    {row.billingCurrency && (
+                      <span className="block text-xs text-muted-foreground">
+                        Paid in {row.currency}
+                      </span>
+                    )}
+                  </td>
+                  <td className="py-1 pr-3">
+                    {money(row.totals.earnedMinor, 'earnedMinor')}
+                  </td>
+                  <td className="py-1 pr-3">
+                    {money(row.totals.payableMinor, 'payableMinor')}
+                  </td>
+                  <td className="py-1 pr-3">
+                    {money(row.totals.waitingMinor, 'waitingMinor')}
+                  </td>
+                  <td className="py-1 pr-3">
+                    {money(row.totals.pendingMinor, 'pendingMinor')}
+                  </td>
+                  <td className="py-1 pr-3">
+                    {money(row.totals.adjustmentsMinor, 'adjustmentsMinor')}
+                  </td>
                   <td className="py-1 pr-3">{money(row.paidOutMinor)}</td>
                 </tr>
               );
