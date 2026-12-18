@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   convertMinor,
+  currencyForCountry,
   currencyMinorDigits,
   currencyOptions,
   currencyOptionsWith,
   formatMinorPlain,
   isCurrencyCode,
+  majorToMinor,
   minorToMajor,
   supportedCurrencyCodes,
 } from './currency';
@@ -52,5 +54,28 @@ describe('currencyOptions', () => {
   it('keeps a saved code the runtime does not list', () => {
     expect(currencyOptionsWith('usd')).toBe(currencyOptions());
     expect(currencyOptionsWith('XYZ')[0]).toEqual({ value: 'XYZ', label: 'XYZ' });
+  });
+});
+
+describe('currencyForCountry (ADR-026 step 2c)', () => {
+  it('defaults a pay currency from the country', () => {
+    expect(currencyForCountry('LK')).toBe('LKR');
+    expect(currencyForCountry('us')).toBe('USD');
+    expect(currencyForCountry('DE')).toBe('EUR');
+    expect(currencyForCountry('GB')).toBe('GBP');
+    expect(currencyForCountry('IN')).toBe('INR');
+    expect(currencyForCountry(null)).toBeNull();
+    expect(currencyForCountry('X1')).toBeNull();
+  });
+});
+
+describe('majorToMinor', () => {
+  it('reads a typed amount in the currency’s precision', () => {
+    expect(majorToMinor('2,000', 'LKR')).toBe(200000);
+    expect(majorToMinor('15.5', 'USD')).toBe(1550);
+    expect(majorToMinor('1500', 'JPY')).toBe(1500);
+    expect(majorToMinor('1.5', 'JPY')).toBeNull();
+    expect(majorToMinor('abc', 'USD')).toBeNull();
+    expect(majorToMinor('', 'USD')).toBeNull();
   });
 });

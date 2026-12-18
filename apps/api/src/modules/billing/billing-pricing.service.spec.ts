@@ -50,6 +50,7 @@ describe('BillingPricingService', () => {
       findMany: findRateBounds,
     },
     orgBillingSetting: { findFirst: jest.fn().mockResolvedValue(null) },
+    tutorPayRequest: { findFirst: jest.fn().mockResolvedValue(null) },
     tutorBookingTerm: { findMany: findTutorTerms },
     tutoringClassOffering: { findMany: findOfferings },
     $transaction: jest.fn((callback) => callback(tx)),
@@ -756,7 +757,12 @@ describe('BillingPricingService', () => {
         'USD',
         '2026-12-06',
       );
-      expect(result).toMatchObject({ currency: 'USD', subjects: [], classrooms: [] });
+      expect(result).toMatchObject({
+        currency: 'USD',
+        subjects: [],
+        classrooms: [],
+        payRequest: null,
+      });
       const [strings, ...values] = queryTutor.mock.calls[2];
       expect(Prisma.sql(strings, ...values).values).toEqual(
         expect.arrayContaining(['org-a', 'tutor-a']),

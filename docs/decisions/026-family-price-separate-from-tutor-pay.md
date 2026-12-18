@@ -1,7 +1,7 @@
 # ADR-026 — Set the family price separately from tutor pay
 
 **Date:** 2026-12-18
-**Status:** Accepted (step 1 built 2026-12-18; step 2 accepted 2026-12-18, being built in slices)
+**Status:** Accepted (step 1 built 2026-12-18; step 2 built 2026-12-18)
 
 ---
 
@@ -215,8 +215,13 @@ scope; Stripe Adaptive Pricing covers checkout.
   currency, with the USD equivalent beside them for staff; tutor-facing screens on web and
   mobile. Pay locks read the LKR pay from the locked charge, so they needed no new column;
   covering-tutor pay and late-cancel shares gained an LKR amount beside the USD one.
-- **2c (next):** tutor sign-up asks for a pay currency and an expected hourly rate, and staff approve
-  them.
+- **2c (built 2026-12-18):** tutor sign-up asks for a pay currency (defaulting to the tutor's
+  country) and an expected hourly rate, on web and mobile. The answer is a pay request in
+  `tutor_pay_requests`; asking again replaces one still waiting. Staff approve it under
+  Billing → Tutor rates, at the amount and currency they agree with the tutor. Approval sets the
+  pay currency from a month and an approved rate in each subject the tutor teaches (the hourly
+  rate scaled to the subject's base lesson length). Staff can also decline it with a reason the
+  tutor sees. Both are audited and notified. A family price is still set separately.
 
 ## References
 

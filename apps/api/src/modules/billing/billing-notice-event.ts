@@ -260,9 +260,12 @@ export async function publishBillingNoticeActivity(
         cardExpiry: event.cardExpiry ?? null,
         classroomId: event.classroomId ?? null,
         // 'submitted', 'approved' or 'declined': where the notice opens.
+        // A pay request (ADR-026 step 2c) opens the same places as a rate request.
         tutorRate: event.verb.startsWith('billing.tutor_rate.')
           ? event.verb.slice('billing.tutor_rate.'.length)
-          : null,
+          : event.verb.startsWith('billing.tutor_pay_request.')
+            ? event.verb.slice('billing.tutor_pay_request.'.length)
+            : null,
         cancellationTerms: event.verb.startsWith('billing.cancellation_terms.')
           ? event.verb.slice('billing.cancellation_terms.'.length)
           : null,

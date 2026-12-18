@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { TutorPricingWithBoundsVM } from '@iconicedu/shared-types';
 
-import { TutorRatesAdminPanel } from './tutor-rates-admin-panel';
+import { TutorRatesAdminPanel, payRequestLine } from './tutor-rates-admin-panel';
 import type { TutorRatesAdminApi } from '@iconicedu/web/lib/booking/tutor-booking.api';
 
 vi.mock('@iconicedu/web/lib/supabase/client', () => ({
@@ -392,5 +392,41 @@ describe('TutorRatesAdminPanel', () => {
         }),
       );
     });
+  });
+});
+
+describe('pay asked for at sign-up (ADR-026 step 2c)', () => {
+  const request = {
+    id: 'r1',
+    tutorProfileId: 't1',
+    tutorDisplayName: null,
+    currency: 'LKR',
+    hourlyRateMinor: 200_000,
+    note: null,
+    status: 'pending' as const,
+    createdAt: '2026-12-18T10:00:00.000Z',
+    decidedAt: null,
+    decisionReason: null,
+    approvedCurrency: null,
+    approvedHourlyRateMinor: null,
+    approvedEffectiveMonth: null,
+    billingCurrency: 'USD',
+  };
+  it('says where to review a waiting request, and what was decided', () => {
+    expect(payRequestLine(request)).toMatch(
+      /^Asked for LKR\s?2,000\.00 an hour at sign-up\. Review it under Billing → Tutor rates\.$/,
+    );
+    expect(
+      payRequestLine({
+        ...request,
+        status: 'approved',
+        approvedCurrency: 'LKR',
+        approvedHourlyRateMinor: 180_000,
+        approvedEffectiveMonth: '2027-01',
+      }),
+    ).toMatch(/approved LKR\s?1,800\.00 an hour from 2027-01\.$/);
+    expect(
+      payRequestLine({ ...request, status: 'declined', decisionReason: 'Too high' }),
+    ).toMatch(/declined: Too high\.$/);
   });
 });

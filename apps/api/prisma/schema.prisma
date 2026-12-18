@@ -1594,6 +1594,28 @@ model TutorPayCurrency {
   @@map("tutor_pay_currencies")
 }
 
+/// ADR-026 step 2c: the pay currency and hourly rate a tutor asked for, and what staff decided.
+model TutorPayRequest {
+  id                      String    @id @default(uuid()) @db.Uuid
+  orgId                   String    @map("org_id") @db.Uuid
+  tutorProfileId          String    @map("tutor_profile_id") @db.Uuid
+  currency                String
+  hourlyRateMinor         BigInt    @map("hourly_rate_minor")
+  note                    String?
+  status                  String    @default("pending")
+  createdByAccountId      String    @map("created_by_account_id") @db.Uuid
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  decidedByAccountId      String?   @map("decided_by_account_id") @db.Uuid
+  decidedAt               DateTime? @map("decided_at") @db.Timestamptz(6)
+  decisionReason          String?   @map("decision_reason")
+  approvedCurrency        String?   @map("approved_currency")
+  approvedHourlyRateMinor BigInt?   @map("approved_hourly_rate_minor")
+  approvedEffectiveMonth  DateTime? @map("approved_effective_month") @db.Date
+
+  @@index([orgId, tutorProfileId, createdAt(sort: Desc)])
+  @@map("tutor_pay_requests")
+}
+
 /// ADR-026: the locked exchange rate for a tutor pay month (pay units per billing unit).
 model TutorPayFxRate {
   id                 String    @id @default(uuid()) @db.Uuid

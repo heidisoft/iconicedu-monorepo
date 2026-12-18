@@ -312,6 +312,8 @@ export type EducatorProfileSaveInput = {
   badges?: string[] | null;
   ageGroups?: string[] | null;
   curriculumTags?: string[] | null;
+  /** Asked at sign-up (ADR-026 step 2c): the pay the tutor expects, for staff to approve. */
+  payRequest?: { currency: string; hourlyRateMinor: number } | null;
 };
 
 export type StaffProfileSaveInput = {

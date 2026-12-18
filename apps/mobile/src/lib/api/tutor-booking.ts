@@ -1,5 +1,7 @@
 import type {
   DayAvailability,
+  SubmitTutorPayRequestPayload,
+  TutorPayRequestVM,
   RateChangeMovedVM,
   TutorAwayPeriodInput,
   TutorAwayPeriodVM,
@@ -47,6 +49,13 @@ export const updateTutorAway = (orgId: string, id: string, input: TutorAwayPerio
 export const removeTutorAway = (orgId: string, id: string) =>
   apiDelete<{ id: string; removed: boolean }>(
     `${tutor(orgId)}/away-periods/${encodeURIComponent(id)}`,
+  );
+
+/** ADR-026 step 2c: the pay a tutor asks for at sign-up, for staff to approve. */
+export const submitOwnPayRequest = (orgId: string, input: SubmitTutorPayRequestPayload) =>
+  apiPost<TutorPayRequestVM>(
+    `/billing/${encodeURIComponent(orgId)}/tutor-pay-requests/self`,
+    input,
   );
 
 const cancellationTerms = (orgId: string) =>

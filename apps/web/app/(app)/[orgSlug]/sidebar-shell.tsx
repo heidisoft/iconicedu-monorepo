@@ -25,6 +25,7 @@ import type {
 import { SidebarLeft, SidebarInset } from '@iconicedu/ui-web';
 import { toast } from '@iconicedu/ui-web';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { tutorPayRequestsApi } from '@iconicedu/web/lib/booking/tutor-booking.api';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 import { tutorBookingApi } from '@iconicedu/web/lib/booking/tutor-booking.api';
 import { RatesPanel } from '@iconicedu/web/app/(app)/[orgSlug]/teaching/teaching-screen';
@@ -1888,6 +1889,13 @@ export function SidebarShell({
           if (badgesError) {
             throw badgesError;
           }
+        }
+
+        // ADR-026 step 2c: the pay asked for at sign-up goes to staff for approval.
+        if (input.payRequest) {
+          await tutorPayRequestsApi(createApiClient(supabase), input.orgId).submit(
+            input.payRequest,
+          );
         }
 
         const gradeOptions = uniqueGrades.length

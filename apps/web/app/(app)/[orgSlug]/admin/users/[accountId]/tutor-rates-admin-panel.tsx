@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { rateStartMessage } from '@iconicedu/shared-types';
 import type {
   TutorClassroomRateVM,
+  TutorPayRequestVM,
   TutorPricingWithBoundsVM,
   TutorRateBoundsVM,
   TutorRateVersionVM,
@@ -436,6 +437,11 @@ export function TutorRatesAdminPanel({
                       ? `Each month's ${pricing.currency} rate is under Settings → Payments → Billing rules.`
                       : 'The billing currency.'}
                 </p>
+                {pricing.payRequest ? (
+                  <p className="text-sm text-muted-foreground">
+                    {payRequestLine(pricing.payRequest)}
+                  </p>
+                ) : null}
               </div>
               {canEdit ? (
                 <Button
@@ -723,4 +729,14 @@ export function TutorRatesAdminPanel({
       </RateSection>
     </section>
   );
+}
+
+/** ADR-026 step 2c: what the tutor asked for at sign-up, and what was decided. */
+export function payRequestLine(request: TutorPayRequestVM) {
+  const asked = `${formatMinor(request.hourlyRateMinor, request.currency)} an hour`;
+  if (request.status === 'approved' && request.approvedCurrency)
+    return `Asked for ${asked} at sign-up; approved ${formatMinor(request.approvedHourlyRateMinor ?? 0, request.approvedCurrency)} an hour from ${request.approvedEffectiveMonth}.`;
+  if (request.status === 'declined')
+    return `Asked for ${asked} at sign-up; declined: ${request.decisionReason ?? 'no reason given'}.`;
+  return `Asked for ${asked} at sign-up. Review it under Billing → Tutor rates.`;
 }

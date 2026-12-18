@@ -100,6 +100,37 @@ describe('billing notices', () => {
     ).toContain('we’ll ask you to add $45.00 before the lesson');
   });
 
+  it('sends a tutor pay request to staff and the decision back to the tutor (ADR-026)', () => {
+    const asked = render('billing.tutor_pay_request.submitted', {
+      orgSlug: 'acme',
+      tutorName: 'Nimal',
+      amountMinor: 200000,
+      currency: 'LKR',
+      tutorRate: 'submitted',
+    });
+    expect(asked.headline.primary).toMatch(
+      /^Nimal asked to be paid LKR\s?2,000\.00 an hour$/,
+    );
+    expect(asked.actionButton?.href).toBe('/acme/admin/billing/tutor-rates');
+    const approved = render('billing.tutor_pay_request.approved', {
+      orgSlug: 'acme',
+      amountMinor: 180000,
+      currency: 'LKR',
+      effectiveFrom: '2038-01-01',
+      tutorRate: 'approved',
+    });
+    expect(approved.summary).toContain('from 2038-01-01');
+    expect(approved.actionButton?.href).toBe('/acme/teaching?tab=rates');
+    expect(
+      render('billing.tutor_pay_request.declined', {
+        amountMinor: 200000,
+        currency: 'LKR',
+        declineReason: 'Above the range',
+        tutorRate: 'declined',
+      }).summary,
+    ).toContain('Reason: Above the range');
+  });
+
   it('tells an approved family to choose another time after their hold ended', () => {
     const item = render('billing.booking.past_due_approved', {
       ...notice,
