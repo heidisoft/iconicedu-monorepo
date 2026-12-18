@@ -50,6 +50,7 @@ ADRs are written when a decision is made and are **never deleted** — if a deci
 | [023](023-configurable-automatic-offers.md)                   | Automatic offers that staff switch on per academy, subject, tutor or classroom                   | Accepted |
 | [024](024-monthly-offers-welcome-and-topup-bonus.md)          | Monthly-lessons savings, a new-child welcome and a top-up bonus                                  | Accepted |
 | [025](025-one-off-extra-lessons.md)                           | Families can book one extra lesson on a weekly class                                             | Accepted |
+| [026](026-family-price-separate-from-tutor-pay.md)            | Set the family price separately from tutor pay                                                   | Proposed |
 
 ## Creating a new ADR
 
