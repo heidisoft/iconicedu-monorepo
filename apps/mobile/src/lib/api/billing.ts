@@ -1,5 +1,8 @@
 import type {
   AddFamilyCreditPayload,
+  BookExtraLessonPayload,
+  ExtraLessonOptionsVM,
+  ExtraLessonResultVM,
   BookableTutorsVM,
   BookingHoldVM,
   BookingOptionsVM,
@@ -27,6 +30,24 @@ const billing = (orgId: string) => `/billing/${encodeURIComponent(orgId)}`;
 const booking = (orgId: string) => `/booking/${encodeURIComponent(orgId)}`;
 const familyLessons = (orgId: string, familyId: string, enrollmentId: string) =>
   `${booking(orgId)}/families/${encodeURIComponent(familyId)}/enrollments/${encodeURIComponent(enrollmentId)}/lessons`;
+
+const extraLessons = (orgId: string, familyId: string, enrollmentId: string) =>
+  `${booking(orgId)}/families/${encodeURIComponent(familyId)}/enrollments/${encodeURIComponent(enrollmentId)}/extra-lessons`;
+
+/** Times one more lesson can be booked on a weekly class (ADR-025). */
+export const fetchExtraLessonOptions = (
+  orgId: string,
+  familyId: string,
+  enrollmentId: string,
+) =>
+  apiGet<ExtraLessonOptionsVM>(`${extraLessons(orgId, familyId, enrollmentId)}/options`);
+
+export const bookExtraLesson = (
+  orgId: string,
+  familyId: string,
+  enrollmentId: string,
+  input: BookExtraLessonPayload,
+) => apiPost<ExtraLessonResultVM>(extraLessons(orgId, familyId, enrollmentId), input);
 
 export const fetchFamilyUpcomingLessons = (
   orgId: string,

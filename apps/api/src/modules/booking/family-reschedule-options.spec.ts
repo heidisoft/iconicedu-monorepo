@@ -1,5 +1,7 @@
 import { EMPTY_DAY_AVAILABILITY } from '@iconicedu/shared-types';
 import {
+  EXTRA_LESSON_WINDOW_DAYS,
+  extraLessonCandidates,
   familyRescheduleCandidates,
   isWithinWeeklyHours,
 } from './family-reschedule-options';
@@ -78,4 +80,48 @@ it.each([
       { ...EMPTY_DAY_AVAILABILITY, Mon: [22, 23], Tue: [0] },
     ),
   ).toBe(inside);
+});
+
+describe('extraLessonCandidates (ADR-025)', () => {
+  const extra = {
+    durationMinutes: 60,
+    // Wednesday 3 March, 15:00 in New York.
+    now: new Date('2027-03-03T20:00:00Z'),
+    noticeHours: 24,
+    timezone: 'America/New_York',
+    availability: { ...EMPTY_DAY_AVAILABILITY, Thu: [16], Sun: [9, 10] },
+  };
+
+  it('offers the tutor’s open hours from the notice to four weeks out', () => {
+    const options = extraLessonCandidates(extra);
+    // Thursday 4 March at 16:00 is 25 hours ahead: past the 24-hour notice.
+    expect(options[0]).toEqual({
+      startAt: '2027-03-04T21:00:00.000Z',
+      endAt: '2027-03-04T22:00:00.000Z',
+    });
+    const last = Date.parse(options.at(-1)!.startAt);
+    expect(last).toBeLessThanOrEqual(
+      extra.now.getTime() + EXTRA_LESSON_WINDOW_DAYS * 24 * 3_600_000,
+    );
+    // Four Thursdays and four Sundays with two hours each.
+    expect(options).toHaveLength(12);
+  });
+
+  it('honours the notice and stops before the class ends', () => {
+    expect(extraLessonCandidates({ ...extra, noticeHours: 48 })[0]?.startAt).toBe(
+      '2027-03-07T14:00:00.000Z',
+    );
+    expect(
+      extraLessonCandidates({ ...extra, endsAt: new Date('2027-03-08T05:00:00Z') }),
+    ).toHaveLength(3);
+  });
+
+  it('needs room for the whole lesson in the tutor’s hours, across daylight saving', () => {
+    expect(
+      extraLessonCandidates({ ...extra, durationMinutes: 90 }).map((option) =>
+        option.startAt.slice(11, 16),
+      ),
+      // Sundays at 9:00 in New York: EST on 7 March, EDT from 14 March.
+    ).toEqual(['14:00', '13:00', '13:00', '13:00']);
+  });
 });

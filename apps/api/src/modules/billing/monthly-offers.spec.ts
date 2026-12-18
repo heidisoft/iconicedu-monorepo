@@ -115,6 +115,16 @@ describe('monthlyLessonDates', () => {
     ).toEqual(['2027-01-04', '2027-01-11', '2027-01-20', '2027-01-27']);
   });
 
+  it('counts one-off extra lessons in the month, less a family cancellation of one', () => {
+    const dates = monthlyLessonDates(
+      [weekly('e1', 'MO', { extraDates: ['2027-01-07', '2027-01-14', '2027-02-02'] })],
+      [{ enrollmentId: 'e1', date: '2027-01-14', stillCounts: false }],
+      MONTH,
+    );
+    expect(dates).toHaveLength(5);
+    expect(dates.at(-1)).toEqual({ enrollmentId: 'e1', date: '2027-01-07' });
+  });
+
   it('can stop early for a count so far', () => {
     expect(
       monthlyLessonDates([weekly('e1', 'MO')], [], MONTH, '2027-01-12'),

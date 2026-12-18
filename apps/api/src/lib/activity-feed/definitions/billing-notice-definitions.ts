@@ -59,6 +59,8 @@ export type BillingNoticeCopyInput = {
   declineReason: string | null;
   /** A saving ending (ADR-024). */
   offerLabel: string | null;
+  /** An extra lesson's time (ADR-025). */
+  lessonAt: string | null;
   /** Tutor cancellation terms, in words. */
   cancellationTerms: string | null;
 };
@@ -202,6 +204,15 @@ export const BILLING_NOTICE_SPECS: Record<BillingNoticeVerbVM, BillingNoticeSpec
     summary: (n) =>
       `From ${n.effectiveFrom ?? 'the date shown'}, each lesson goes from ${n.previousAmount ?? 'the current price'} to ${amountOr(n, 'the new price')}. Lessons before then, and lessons priced when you booked, keep their price.`,
     action: 'View billing',
+  },
+  'billing.extra_lesson.booked': {
+    mandatory: false,
+    tone: 'info',
+    importance: 'important',
+    headline: (n) => `Extra lesson booked for ${n.classroomTitle ?? 'your class'}`,
+    summary: (n) =>
+      `The family booked one more lesson on ${n.lessonAt ?? 'the date shown'}. It is on your calendar and paid like your weekly lessons.`,
+    action: 'View calendar',
   },
   'billing.offer.ending': {
     mandatory: false,
@@ -413,6 +424,7 @@ export function billingNoticeCopy(
     declineReason: asText(payload.declineReason),
     cancellationTerms: cancellationTermsText(payload),
     offerLabel: asText(payload.offerLabel),
+    lessonAt: asText(payload.lessonAt),
   };
 }
 
@@ -441,6 +453,8 @@ function billingHref(payload: Record<string, unknown>) {
     TUTOR_RATE_PATHS[asText(payload.tutorRate) ?? ''] ??
     CANCELLATION_TERMS_PATHS[asText(payload.cancellationTerms) ?? ''];
   if (tutorPath) return `${orgSlug ? `/${orgSlug}` : '..'}/${tutorPath}`;
+  // An extra lesson opens the tutor's calendar (ADR-025).
+  if (asText(payload.lessonAt)) return `${orgSlug ? `/${orgSlug}` : '..'}/class-schedule`;
   // A staff-made booking opens in the booking flow, on its hold (TASK-033).
   const holdId = asText(payload.holdId);
   // A tutor's earnings statement opens the Earnings screen on its month (TASK-031).

@@ -89,6 +89,7 @@ These do not fit the per-lesson price the same way:
 ## Not in this release
 
 - One-off extra lessons ("book one more this month"): bookings are still weekly classes only.
+  Built later under [ADR-025](025-one-off-extra-lessons.md).
 
 **Follow-up (2026-12-17).** Two items first listed here were built:
 
