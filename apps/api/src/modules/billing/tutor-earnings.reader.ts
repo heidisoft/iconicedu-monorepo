@@ -16,8 +16,9 @@ import type {
   EarningOccurrenceFact,
 } from './tutor-earnings-plan';
 import { resolvePayTiming } from './tutor-pay.repository';
+import { payOn, type PayModels } from './tutor-pay-fx';
 
-type Reader = Pick<PrismaClient, '$queryRaw' | 'tutoringPricingSetting'>;
+type Reader = Pick<PrismaClient, '$queryRaw' | 'tutoringPricingSetting' | PayModels>;
 
 /** First day of a YYYY-MM month, `offset` months on. */
 export function monthStartDate(month: string, offset = 0) {
@@ -413,6 +414,13 @@ async function readOpenOccurrences(
       let estimatedFamilyPriceMinor = 0;
       try {
         const { snapshot } = await priceEnrolledLesson(prisma.tutoringPricingSetting, {
+          pay: await payOn(prisma, {
+            orgId: scope.orgId,
+            tutorProfileId: enrollment.tutorProfileId,
+            billingCurrency: enrollment.currency,
+            lessonDate: billingDate,
+            now: scope.now,
+          }),
           orgId: scope.orgId,
           currency: enrollment.currency,
           subjectId: enrollment.subjectId,

@@ -24,6 +24,7 @@ const row = (
   kind,
   amount,
   marginUnit,
+  currency: 'USD',
   effectiveFrom: new Date(`${effectiveFrom}T00:00:00.000Z`),
   approvedAt: null,
   subjectId: null,
@@ -64,6 +65,8 @@ describe('readClassroomRateChange', () => {
   const db = {
     $queryRaw: queryRaw,
     tutoringPricingSetting: { findMany },
+    // Every tutor here is paid in the billing currency (ADR-026).
+    tutorPayCurrency: { findFirst: jest.fn().mockResolvedValue(null) },
     orgBillingSetting: { findFirst: findSettings },
   } as unknown as Prisma.TransactionClient;
   const enrollment = {

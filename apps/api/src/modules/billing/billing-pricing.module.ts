@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@iconicedu/api/modules/auth/auth.module';
+import { FxModule } from '@iconicedu/api/modules/fx/fx.module';
 import { PaymentProvidersModule } from '@iconicedu/api/modules/payments/payment-providers.module';
 import {
   FamilyRefundsController,
@@ -52,7 +53,7 @@ import { TutorCancellationTermsController } from './tutor-cancellation-terms.con
 import { TutorCancellationTermsService } from './tutor-cancellation-terms.service';
 
 @Module({
-  imports: [AuthModule, PaymentProvidersModule],
+  imports: [AuthModule, PaymentProvidersModule, FxModule],
   controllers: [
     MyTutorEarningsController,
     StaffTutorEarningsController,

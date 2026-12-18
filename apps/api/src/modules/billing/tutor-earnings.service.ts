@@ -43,6 +43,7 @@ import {
   readEarningsSettings,
 } from './tutor-earnings.reader';
 import { parsePricingDate, readEffectiveLessonQuotes } from './tutoring-pricing-reader';
+import { payToBillingMinor, readTutorPay } from './tutor-pay-fx';
 
 const SOURCE = 'billing-api';
 
@@ -805,6 +806,14 @@ export class TutorEarningsService {
               quotedAt: now,
               baseMinutes,
               lessonMinutes: baseMinutes,
+              pay: await readTutorPay(tx, {
+                orgId,
+                tutorProfileId: covering,
+                billingCurrency: cover.currency,
+                lessonDates: [today],
+                now,
+                lock: true,
+              }),
             },
             [today],
           );
@@ -816,6 +825,15 @@ export class TutorEarningsService {
             baseMinutes,
             cover.missingMinutes,
           );
+          // A covering tutor paid in another currency is stored at the month's rate (ADR-026).
+          const fx = quote.snapshot.payFx;
+          if (fx)
+            coveringPay = payToBillingMinor(
+              coveringPay,
+              fx.payCurrency,
+              fx.billingCurrency,
+              fx.rate,
+            );
         }
         await tx.lessonCoverUp.update({
           where: { id: cover.id },

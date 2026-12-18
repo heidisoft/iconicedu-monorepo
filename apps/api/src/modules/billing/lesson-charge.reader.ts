@@ -13,12 +13,14 @@ import {
 import {
   lessTutorShare,
   priceLessonCharge,
+  rebaseTutorPay,
   type LessonChargePrice,
   type LessonPriceSnapshot,
 } from './lesson-charge-plan';
 import { paymentOptionOn, readPaymentOptionChanges } from './payment-option-schedule';
 import { readEffectiveLessonQuotes } from './tutoring-pricing-reader';
 import { withCurrentAdjustments } from './effective-lesson-quote';
+import { readTutorPay, type FxLookup, type PayFx } from './tutor-pay-fx';
 import {
   offerRulesOf,
   readOffersForDates,
@@ -189,6 +191,11 @@ export async function priceEnrolledLesson(
      * tutor pay matters: offers never change it.
      */
     offers?: { db: OfferDb; learnerProfileId: string };
+    /**
+     * How the tutor is paid on `billingDate`, from `readTutorPay` (ADR-026):
+     * null in the billing currency. Charges pass a locked month rate.
+     */
+    pay: PayFx | null;
   },
 ): Promise<{ snapshot: LessonPriceSnapshot; pricing: Record<string, unknown> }> {
   const quoted = input.quotePricing?.find(
@@ -227,16 +234,29 @@ export async function priceEnrolledLesson(
       offerRules,
       baseMinutes: input.baseMinutes ?? input.scheduledMinutes,
       lessonMinutes: input.scheduledMinutes,
+      pay: new Map([[input.billingDate, input.pay]]),
     },
     [input.billingDate],
   );
   const effective = quotes.get(input.billingDate);
-  if (quoted && quoted.snapshot.lessonMinutes === input.scheduledMinutes) {
+  // A quote priced in another pay currency than the tutor's now is stale (ADR-026).
+  const sameCurrency =
+    (quoted?.snapshot.payFx?.payCurrency ?? input.currency) ===
+    (input.pay?.payCurrency ?? input.currency);
+  if (
+    quoted &&
+    sameCurrency &&
+    quoted.snapshot.lessonMinutes === input.scheduledMinutes
+  ) {
     // The booking quote keeps its locked rate, margin and introductory offer; discounts
-    // and tax in effect now apply from their dates (REQ-014, REQ-017).
-    const snapshot = effective
-      ? withCurrentAdjustments(quoted.snapshot, effective.snapshot)
+    // and tax in effect now apply from their dates (REQ-014, REQ-017). A tutor paid
+    // in another currency is paid at the lesson month's rate (ADR-026).
+    const quotedSnapshot = input.pay
+      ? rebaseTutorPay(quoted.snapshot, input.pay)
       : quoted.snapshot;
+    const snapshot = effective
+      ? withCurrentAdjustments(quotedSnapshot, effective.snapshot)
+      : quotedSnapshot;
     return { snapshot, pricing: { source: 'booking_quote', ...snapshot } };
   }
   if (!effective) throw new RangeError(`No price for the lesson on ${input.billingDate}`);
@@ -278,10 +298,16 @@ export async function readLessonEvaluation(
     | 'tutoringAutomaticOffer'
     | 'tutoringOfferCombinationRule'
     | 'orgBillingSetting'
+    | 'tutorPayCurrency'
+    | 'tutorPayFxRate'
+    | 'fxRate'
+    | 'orgFxRate'
   >,
   scope: LessonScope,
   now: Date,
   lookupOccurrence: OccurrenceLookup = lookupScheduledOccurrence,
+  /** Today's exchange rate, to lock a pay month that has none yet (ADR-026). */
+  fxLookup?: FxLookup,
 ): Promise<LessonEvaluation | null> {
   const [enrollment] = await prisma.$queryRaw<EnrollmentRow[]>`
     select enrollment.id, enrollment.org_id as "orgId", enrollment.classroom_id as "classroomId",
@@ -444,7 +470,18 @@ export async function readLessonEvaluation(
   let price: LessonChargePrice | null = null;
   let pricing: Record<string, unknown> = {};
   if (outcome.status === 'billable') {
+    // A charge always uses the lesson month's locked rate (ADR-026).
+    const pay = await readTutorPay(prisma, {
+      orgId: scope.orgId,
+      tutorProfileId: terms.pricingTutorProfileId,
+      billingCurrency: enrollment.currency,
+      lessonDates: [billingDate],
+      now,
+      lookup: fxLookup,
+      lock: true,
+    });
     const priced = await priceEnrolledLesson(prisma.tutoringPricingSetting, {
+      pay: pay.get(billingDate) ?? null,
       orgId: scope.orgId,
       currency: enrollment.currency,
       subjectId: terms.pricingSubjectId,

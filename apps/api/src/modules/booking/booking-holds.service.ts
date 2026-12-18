@@ -96,6 +96,7 @@ import {
   slotQuoteVersion,
   type LessonPricingProvenance,
 } from './weekly-slot-pricing';
+import { readTutorPay } from '@iconicedu/api/modules/billing/tutor-pay-fx';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -515,6 +516,13 @@ export class BookingHoldsService {
               baseMinutes: offering.baseMinutes,
               lessonMinutes: offering.durationMinutes,
               offerRules: offerRulesOf(offers),
+              pay: await readTutorPay(tx, {
+                orgId,
+                tutorProfileId: tutor.tutorProfileId,
+                billingCurrency: settings.currency,
+                lessonDates,
+                now,
+              }),
             },
             lessonDates,
           );

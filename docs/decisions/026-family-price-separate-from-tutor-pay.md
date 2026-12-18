@@ -1,7 +1,7 @@
 # ADR-026 — Set the family price separately from tutor pay
 
 **Date:** 2026-12-18
-**Status:** Accepted (step 1, built 2026-12-18); step 2 proposed
+**Status:** Accepted (step 1 built 2026-12-18; step 2 accepted 2026-12-18, being built in slices)
 
 ---
 
@@ -112,22 +112,34 @@ whatever is left, in USD.
    Classroom family prices are API-only for now (`POST /billing/:orgId/pricing/classrooms/:classroomId/overrides`
    with `kind: classroom_family_price`).
 
-Until step 2 ships, staff enter the tutor's rate as its USD equivalent.
+Before step 2, staff entered the tutor's rate as its USD equivalent; now they set the tutor's pay
+currency instead.
 
-### Step 2 — Tutor pay in the tutor's currency (design next)
+### Step 2 — Tutor pay in the tutor's currency
 
 1. **The tutor's pay currency.** Each tutor has a pay currency (LKR), defaulting to the billing
-   currency. Tutor rates, rate bounds checks, earnings, the payroll export and payouts are in
-   that currency. Families are still billed in the academy's currency (USD).
-2. **The academy carries the exchange-rate risk.** The tutor is promised LKR 2,000, so it is
+   currency, set from the first of a month (`tutor_pay_currencies`). Tutor rates (subject,
+   tutor and classroom rates), rate bounds checks, earnings, the payroll export and payouts are
+   in that currency. Families are still billed in the academy's currency (USD).
+2. **A family price is required.** A tutor paid in another currency is priced only with a family
+   price (classroom, tutor, subject or academy). With a margin, what families pay would be LKR
+   pay converted plus the margin, and would move with the exchange rate every month. Without a
+   family price, or without a rate in the pay currency, the tutor can't be booked.
+3. **The academy carries the exchange-rate risk.** The tutor is promised LKR 2,000, so it is
    the margin that moves with the rupee, not the tutor's pay.
-3. **One locked rate per pay month.** Staff set (or accept from the daily feed) one LKR→USD
-   rate for each tutor pay month. Each lesson charge stores the tutor's pay in LKR, the rate,
-   and the USD equivalent. With a family price, the margin is the family price minus that USD
-   equivalent. Pay locks (TASK-030) freeze the month's rate with the pay.
-4. **Quotes estimate.** At booking the month's rate isn't known yet, so quotes use the latest
-   rate. The family price is fixed, so only the academy's estimated margin can differ.
-5. **Reports.** The margin report stays in USD at the stored rates. Tutor earnings, the payroll
+4. **One locked rate per pay month, from the feed.** Each month has one LKR→USD rate
+   (`tutor_pay_fx_rates`). The API runs no scheduler, so "the feed's rate on the 1st" is locked
+   the first time a lesson in a started month is charged (feed, else the organization's manual
+   rate). Staff can set their own rate before then; once a charge uses a rate, a database
+   trigger refuses a new one for that month, and another refuses a charge that uses a replaced
+   rate. Each lesson charge stores the tutor's pay in LKR (`tutor_pay_local_minor`), the rate
+   row, and the USD equivalent in `tutor_pay_minor`, so price = pay + margin − discount holds
+   in USD and discounts, offers, tax and the margin report are unchanged.
+5. **Quotes estimate, charges rebase.** At booking the month's rate isn't known yet, so quotes
+   use the month's locked rate if any, else the latest locked rate, else today's rate. When the
+   lesson is charged, its pay moves to the month's locked rate: the LKR pay and the family price
+   stay the same, and only the margin changes.
+6. **Reports.** The margin report stays in USD at the stored rates. Tutor earnings, the payroll
    CSV and payouts show LKR, with the USD equivalent alongside for staff.
 
 This is the "tutor's currency" half of option C in the multi-currency discovery (that plan calls
@@ -184,10 +196,25 @@ scope; Stripe Adaptive Pricing covers checkout.
 
 **Step 2**
 
-5. Where does the month's rate come from: staff each month, the daily feed on a set day, or the
-   rate actually achieved when paying out?
-6. Should tutor sign-up ask for a pay currency and an expected rate, approved with the tutor?
-7. Should rate bounds be set per currency, or converted from the billing currency?
+5. ~~Where does the month's rate come from?~~ **Decided 2026-12-18: the feed's rate, locked for
+   the month** (see 4); staff can replace it until a lesson is charged.
+6. ~~Should tutor sign-up ask for a pay currency and an expected rate?~~ **Decided 2026-12-18:
+   yes**, approved (or changed) by staff with the tutor.
+7. ~~Rate bounds per currency or converted?~~ **Decided 2026-12-18: per currency.** With no
+   range in a currency, staff can still set rates in it, but tutors paid in it can't propose
+   their own.
+
+**Building step 2**
+
+- **2a (built 2026-12-18):** pay currency per tutor, month rates, rates read in the pay
+  currency, family price required, charges store LKR pay at the locked rate and rebase booking
+  estimates, staff screens (the tutor's Rates tab and **Tutor pay exchange rates** under
+  Payments → Billing rules). Late-cancel shares and covering-tutor pay are converted at the
+  month's rate.
+- **2b (next):** tutor earnings, the payroll CSV, pay locks and payouts in the pay currency,
+  with the USD equivalent beside them for staff; tutor-facing screens on web and mobile.
+- **2c:** tutor sign-up asks for a pay currency and an expected hourly rate, and staff approve
+  them.
 
 ## References
 

@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import type { LessonPriceSnapshot } from './lesson-charge-plan';
 import { enrollmentTermsOn, readEnrollmentChanges } from './lesson-change-terms';
 import { priceEnrolledLesson } from './lesson-charge.reader';
+import { payOn, type PayModels } from './tutor-pay-fx';
 
 /**
  * The tutor of one lesson and what they would be paid for it, for the share a
@@ -9,7 +10,7 @@ import { priceEnrolledLesson } from './lesson-charge.reader';
  * price on file, so a family can always cancel.
  */
 export async function readLessonTutorPay(
-  db: Pick<Prisma.TransactionClient, '$queryRaw' | 'tutoringPricingSetting'>,
+  db: Pick<Prisma.TransactionClient, '$queryRaw' | 'tutoringPricingSetting' | PayModels>,
   input: {
     orgId: string;
     enrollmentId: string;
@@ -52,6 +53,15 @@ export async function readLessonTutorPay(
   let tutorPayMinor = 0;
   try {
     const { snapshot } = await priceEnrolledLesson(db.tutoringPricingSetting, {
+      // Stored like a charge, so at the month's locked rate (ADR-026).
+      pay: await payOn(db, {
+        orgId: input.orgId,
+        tutorProfileId: terms.pricingTutorProfileId,
+        billingCurrency: row.currency,
+        lessonDate: input.billingDate,
+        now: input.now,
+        lock: true,
+      }),
       orgId: input.orgId,
       currency: row.currency,
       subjectId: terms.pricingSubjectId,

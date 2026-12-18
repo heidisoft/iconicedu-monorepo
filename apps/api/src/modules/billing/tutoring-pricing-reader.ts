@@ -5,6 +5,7 @@ import {
   type DiscountSetting,
   type QuoteInput,
 } from './effective-lesson-quote';
+import type { PayFx } from './tutor-pay-fx';
 
 interface PricingRequest extends Omit<QuoteInput, 'curriculum' | 'offerRules'> {
   orgId: string;
@@ -25,9 +26,23 @@ interface PricingRequest extends Omit<QuoteInput, 'curriculum' | 'offerRules'> {
   billingFamilyId?: string;
   /** Automatic offers by lesson date (ADR-023), from `readOffersForDates`. */
   offerRules?: ReadonlyMap<string, readonly LessonDiscountRule[]>;
+  /**
+   * ADR-026 step 2: how the tutor is paid on each lesson date, from
+   * `readTutorPay`. Tutor rates are read in the pay currency for those dates.
+   * Leave out only where no tutor is known (the subject's default rate).
+   */
+  pay?: ReadonlyMap<string, PayFx | null>;
 }
 
 type PricingReader = Pick<PrismaClient['tutoringPricingSetting'], 'findMany'>;
+
+/** Kinds that set what the tutor is paid: stored in the tutor's pay currency (ADR-026). */
+const RATE_KINDS = new Set([
+  'subject_rate',
+  'tutor_rate',
+  'classroom_rate',
+  'tutor_classroom_rate',
+]);
 
 export function parsePricingDate(date: string) {
   const effectiveDate = new Date(`${date}T00:00:00.000Z`);
@@ -128,15 +143,21 @@ export async function readEffectiveLessonQuotes(
       ...adjustedAt,
     });
   }
+  const payCurrencies = new Set(
+    [...(request.pay?.values() ?? [])].flatMap((pay) => (pay ? [pay.payCurrency] : [])),
+  );
   const rows = await reader.findMany({
     where: {
       orgId: request.orgId,
-      currency: request.currency,
+      currency: payCurrencies.size
+        ? { in: [request.currency, ...payCurrencies] }
+        : request.currency,
       effectiveFrom: { lte: effectiveDate },
       OR: scopes,
     },
     select: {
       id: true,
+      currency: true,
       kind: true,
       amount: true,
       marginUnit: true,
@@ -149,32 +170,35 @@ export async function readEffectiveLessonQuotes(
       taxInclusive: true,
     },
   });
-  const rates = (kind: string) =>
-    rows
-      .filter((row) => row.kind === kind)
-      .map((row) => ({
-        id: row.id,
-        effectiveFrom: row.effectiveFrom.toISOString().slice(0, 10),
-        value: row.amount,
-        approvedAt: row.approvedAt,
-      }));
+  // Tutor pay is in the tutor's pay currency; everything families pay is in the billing currency.
+  const inCurrency = (kind: string, rateCurrency: string) =>
+    rows.filter(
+      (row) =>
+        row.kind === kind &&
+        row.currency === (RATE_KINDS.has(kind) ? rateCurrency : request.currency),
+    );
+  const rates = (kind: string, rateCurrency = request.currency) =>
+    inCurrency(kind, rateCurrency).map((row) => ({
+      id: row.id,
+      effectiveFrom: row.effectiveFrom.toISOString().slice(0, 10),
+      value: row.amount,
+      approvedAt: row.approvedAt,
+    }));
   const margins = (kind: string): QuoteInput['curriculum']['organizationMargins'] =>
-    rows
-      .filter((row) => row.kind === kind)
-      .map((row) => {
-        const { id, effectiveFrom, marginUnit, amount } = row;
-        if (marginUnit !== 'fixed' && marginUnit !== 'percentage') {
-          throw new Error('Invalid persisted margin unit');
-        }
-        return {
-          id,
-          effectiveFrom: effectiveFrom.toISOString().slice(0, 10),
-          value:
-            marginUnit === 'fixed'
-              ? { kind: marginUnit, minorUnits: amount }
-              : { kind: marginUnit, basisPoints: amount },
-        };
-      });
+    inCurrency(kind, request.currency).map((row) => {
+      const { id, effectiveFrom, marginUnit, amount } = row;
+      if (marginUnit !== 'fixed' && marginUnit !== 'percentage') {
+        throw new Error('Invalid persisted margin unit');
+      }
+      return {
+        id,
+        effectiveFrom: effectiveFrom.toISOString().slice(0, 10),
+        value:
+          marginUnit === 'fixed'
+            ? { kind: marginUnit, minorUnits: amount }
+            : { kind: marginUnit, basisPoints: amount },
+      };
+    });
   const discountScopes: Record<string, DiscountSetting['scope']> = {
     organization_discount: 'organization',
     subject_discount: 'subject',
@@ -183,6 +207,7 @@ export async function readEffectiveLessonQuotes(
   };
   const discounts: DiscountSetting[] = rows.flatMap((row) => {
     const scope = discountScopes[row.kind];
+    if (row.currency !== request.currency) return [];
     if (!scope) return [];
     if (row.marginUnit !== 'fixed' && row.marginUnit !== 'percentage') {
       throw new Error('Invalid persisted discount unit');
@@ -201,24 +226,18 @@ export async function readEffectiveLessonQuotes(
       },
     ];
   });
-  const taxRates = rows
-    .filter((row) => row.kind === 'tax_rate')
-    .map((row) => ({
-      id: row.id,
-      effectiveFrom: row.effectiveFrom.toISOString().slice(0, 10),
-      value: {
-        basisPoints: row.amount,
-        inclusive: row.taxInclusive ?? false,
-        label: row.label ?? 'Tax',
-      },
-    }));
-  const curriculum = {
+  const taxRates = inCurrency('tax_rate', request.currency).map((row) => ({
+    id: row.id,
+    effectiveFrom: row.effectiveFrom.toISOString().slice(0, 10),
+    value: {
+      basisPoints: row.amount,
+      inclusive: row.taxInclusive ?? false,
+      label: row.label ?? 'Tax',
+    },
+  }));
+  const shared = {
     discounts,
     taxRates,
-    subjectRates: rates('subject_rate'),
-    tutorRates: rates('tutor_rate'),
-    classroomRates: rates('classroom_rate'),
-    tutorClassroomRates: rates('tutor_classroom_rate'),
     organizationMargins: margins('organization_margin'),
     subjectMargins: margins('subject_margin'),
     classroomMargins: margins('classroom_margin'),
@@ -230,7 +249,23 @@ export async function readEffectiveLessonQuotes(
       classroom: rates('classroom_family_price'),
     },
   };
+  const curricula = new Map<string, QuoteInput['curriculum']>();
+  const curriculumIn = (rateCurrency: string) => {
+    let curriculum = curricula.get(rateCurrency);
+    if (!curriculum) {
+      curriculum = {
+        ...shared,
+        subjectRates: rates('subject_rate', rateCurrency),
+        tutorRates: rates('tutor_rate', rateCurrency),
+        classroomRates: rates('classroom_rate', rateCurrency),
+        tutorClassroomRates: rates('tutor_classroom_rate', rateCurrency),
+      };
+      curricula.set(rateCurrency, curriculum);
+    }
+    return curriculum;
+  };
   for (const lessonDate of lessonDates) {
+    const payFx = request.pay?.get(lessonDate) ?? null;
     quotes.set(
       lessonDate,
       buildEffectiveLessonQuote({
@@ -238,8 +273,9 @@ export async function readEffectiveLessonQuotes(
         quotedAt: request.quotedAt,
         baseMinutes: request.baseMinutes,
         lessonMinutes: request.lessonMinutes,
-        curriculum,
+        curriculum: curriculumIn(payFx?.payCurrency ?? request.currency),
         offerRules: request.offerRules?.get(lessonDate),
+        payFx,
       }),
     );
   }

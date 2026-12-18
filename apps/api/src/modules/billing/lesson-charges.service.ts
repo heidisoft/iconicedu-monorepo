@@ -1,4 +1,6 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { FxRatesService } from '@iconicedu/api/modules/fx/fx-rates.service';
+import { serviceFxLookup } from './tutor-pay-fx';
 import type { LessonAdjustmentsVM } from '@iconicedu/shared-types';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import {
@@ -36,7 +38,11 @@ export class LessonChargesService {
   private readonly logger = new Logger(LessonChargesService.name);
   private lookupOccurrence: OccurrenceLookup = lookupScheduledOccurrence;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    // Locks a tutor pay month's exchange rate from the live feed (ADR-026).
+    @Optional() private readonly fx?: FxRatesService,
+  ) {}
 
   /** Test seam for the schedule lookup, which otherwise calls Supabase. */
   useOccurrenceLookup(lookup: OccurrenceLookup) {
@@ -49,6 +55,9 @@ export class LessonChargesService {
       scope,
       now,
       this.lookupOccurrence,
+      this.fx
+        ? serviceFxLookup((base, at, orgId) => this.fx!.ratesFor(base, at, orgId))
+        : undefined,
     );
     if (!evaluation) return null;
     return applyLessonEvaluation(this.prisma, evaluation, now);

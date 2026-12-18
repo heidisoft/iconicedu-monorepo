@@ -6,10 +6,11 @@ import { enqueueBillingNotice } from './billing-notice-event';
 import { familyPayableMinor } from './effective-lesson-quote';
 import { enrollmentTermsOn, readEnrollmentChanges } from './lesson-change-terms';
 import { parsePricingDate, readEffectiveLessonQuotes } from './tutoring-pricing-reader';
+import { payOn, readTutorPay, type PayModels } from './tutor-pay-fx';
 
 type Db = Pick<
   Prisma.TransactionClient,
-  '$queryRaw' | 'tutoringPricingSetting' | 'orgBillingSetting'
+  '$queryRaw' | 'tutoringPricingSetting' | 'orgBillingSetting' | PayModels
 >;
 
 /** A classroom-level pricing row that is about to take effect. */
@@ -128,7 +129,24 @@ export async function readClassroomRateChange(
        and enrollment.status in ('active', 'paused')
      limit 1
   `;
-  if (!enrollment || enrollment.currency !== candidate.currency) return null;
+  if (!enrollment) return null;
+  // Prices and margins are in the billing currency; a rate may be in the
+  // tutor's pay currency instead (ADR-026), which is set by the month.
+  if (candidate.currency !== enrollment.currency) {
+    if (
+      candidate.kind === 'classroom_margin' ||
+      candidate.kind === 'classroom_family_price'
+    )
+      return null;
+    const pay = await payOn(db, {
+      orgId,
+      tutorProfileId: candidate.tutorProfileId ?? enrollment.tutorProfileId,
+      billingCurrency: enrollment.currency,
+      lessonDate: now.toISOString().slice(0, 10),
+      now,
+    });
+    if (pay?.payCurrency !== candidate.currency) return null;
+  }
 
   const billingTimezone = enrollment.policySnapshot.billingTimezone ?? 'UTC';
   const today = getLocalDate(now.toISOString(), billingTimezone);
@@ -159,6 +177,7 @@ export async function readClassroomRateChange(
           {
             id: candidate.id ?? 'candidate',
             kind: candidate.kind,
+            currency: candidate.currency,
             amount: candidate.amount,
             marginUnit: candidate.marginUnit ?? null,
             effectiveFrom: parsePricingDate(startsOn),
@@ -186,6 +205,13 @@ export async function readClassroomRateChange(
           billingFamilyId: terms.billingFamilyId,
           baseMinutes: enrollment.policySnapshot.baseMinutes ?? minutes,
           lessonMinutes: minutes,
+          pay: await readTutorPay(db, {
+            orgId,
+            tutorProfileId: terms.pricingTutorProfileId,
+            billingCurrency: enrollment.currency,
+            lessonDates: [date],
+            now,
+          }),
         },
         [date],
       );

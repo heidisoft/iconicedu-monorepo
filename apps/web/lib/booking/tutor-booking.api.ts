@@ -3,6 +3,7 @@ import type {
   PendingTutorCancellationTermsVM,
   PendingTutorRateVM,
   PublishTutorFamilyPricePayload,
+  SetTutorPayCurrencyPayload,
   RateChangeMovedVM,
   TutorAwayPeriodInput,
   TutorAwayPeriodVM,
@@ -125,6 +126,12 @@ export function tutorRatesAdminApi(api: ApiClient, orgId: string) {
     setFamilyPrice: (tutorProfileId: string, input: PublishTutorFamilyPricePayload) =>
       api.post<{ id: string }>(
         `${pricingBase(orgId)}/tutors/${encodeURIComponent(tutorProfileId)}/family-prices`,
+        input,
+      ),
+    /** ADR-026 step 2: pay the tutor in another currency from a month. */
+    setPayCurrency: (tutorProfileId: string, input: SetTutorPayCurrencyPayload) =>
+      api.post<{ id: string }>(
+        `${pricingBase(orgId)}/tutors/${encodeURIComponent(tutorProfileId)}/pay-currency`,
         input,
       ),
     setClassroomRate: (

@@ -63,8 +63,8 @@ const errorText = (error: unknown, fallback: string) =>
 /**
  * Exchange rates billing staff set by hand for the "≈" estimates families and
  * tutors see. They are used when the public rates feed cannot be reached, and
- * for currencies the feed does not quote. Display only: nothing is charged or
- * paid at these rates.
+ * for currencies the feed does not quote. Nothing is charged at these rates; a
+ * tutor pay month (ADR-026) locks one only when the feed has no rate.
  */
 export function ManualFxRatesCard({ orgId }: { orgId: string }) {
   const [load, setLoad] = React.useState<Load>({ kind: 'loading' });
@@ -153,7 +153,7 @@ export function ManualFxRatesCard({ orgId }: { orgId: string }) {
   return (
     <AdminEditorPanel
       title="Manual exchange rates"
-      description="Families and tutors can see “≈” estimates in their own currency. When the exchange rate service can’t be reached, or doesn’t list a currency, these rates are used instead. They’re for estimates only: families are always charged in your billing currency."
+      description="Families and tutors can see “≈” estimates in their own currency. When the exchange rate service can’t be reached, or doesn’t list a currency, these rates are used instead. Families are always charged in your billing currency. If the service is down when a tutor pay month locks its rate, your rate for that currency is used."
       actions={
         base ? (
           <Button size="sm" onClick={() => open(null)} disabled={busy !== null}>
