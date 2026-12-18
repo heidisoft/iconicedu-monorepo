@@ -457,6 +457,11 @@ export interface BookExtraLessonPayload {
   operationKey: string;
 }
 
+/** Staff booking an extra lesson for a family: the reason goes in the audit log. */
+export interface StaffBookExtraLessonPayload extends BookExtraLessonPayload {
+  reason: string;
+}
+
 export interface ExtraLessonResultVM {
   extraLessonId: string;
   startAt: string;

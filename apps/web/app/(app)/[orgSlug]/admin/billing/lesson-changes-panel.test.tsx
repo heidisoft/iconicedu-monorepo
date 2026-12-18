@@ -141,3 +141,72 @@ it('blocks a change whose new times clash and lists the busy times', async () =>
   );
   expect(screen.queryByRole('button', { name: 'Confirm change' })).toBeNull();
 });
+
+const EXTRA_OPTIONS = {
+  unavailable: null,
+  durationMinutes: 60,
+  currency: 'USD',
+  paymentOption: 'lesson_credit',
+  options: [
+    { startAt: '2027-01-05T10:00:00.000Z', endAt: '2027-01-05T11:00:00.000Z' },
+    { startAt: '2027-01-06T10:00:00.000Z', endAt: '2027-01-06T11:00:00.000Z' },
+  ],
+};
+
+it('books an extra lesson for the family with a reason and says how it is paid', async () => {
+  const ops = fakeOps({
+    extraLessonOptions: vi.fn().mockResolvedValue(EXTRA_OPTIONS),
+    bookExtraLesson: vi.fn().mockResolvedValue({
+      extraLessonId: 'extra-1',
+      ...EXTRA_OPTIONS.options[1],
+      paymentOption: 'lesson_credit',
+      reservedMinor: 4500,
+      toPayMinor: 0,
+      currency: 'USD',
+    }),
+  });
+  const user = userEvent.setup();
+  render(<LessonChangesPanel ops={ops} />);
+  const form = screen.getByRole('form', { name: 'Book an extra lesson' });
+  expect(within(form).queryByLabelText('Reason')).toBeNull();
+  await user.type(within(form).getByLabelText('Enrollment'), 'enrollment-a');
+  await user.click(within(form).getByRole('button', { name: 'Find times' }));
+  expect(ops.extraLessonOptions).toHaveBeenCalledWith('enrollment-a');
+
+  await user.selectOptions(
+    await within(form).findByLabelText('Time (60 minutes, your time)'),
+    EXTRA_OPTIONS.options[1]!.startAt,
+  );
+  await user.type(within(form).getByLabelText('Reason'), 'Test prep with the tutor');
+  await user.click(within(form).getByRole('button', { name: 'Book extra lesson' }));
+
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    '$45.00 of the family’s credit is set aside; the family and the tutor are told.',
+  );
+  expect(ops.bookExtraLesson).toHaveBeenCalledWith('enrollment-a', {
+    startAt: EXTRA_OPTIONS.options[1]!.startAt,
+    reason: 'Test prep with the tutor',
+    operationKey: expect.stringMatching(/^extra-lesson:/),
+  });
+  // The form resets for the next booking.
+  expect(within(form).queryByLabelText('Reason')).toBeNull();
+});
+
+it('says why no extra lesson can be booked', async () => {
+  const ops = fakeOps({
+    extraLessonOptions: vi
+      .fn()
+      .mockResolvedValue({ ...EXTRA_OPTIONS, unavailable: 'not_active', options: [] }),
+  });
+  const user = userEvent.setup();
+  render(<LessonChangesPanel ops={ops} />);
+  const form = screen.getByRole('form', { name: 'Book an extra lesson' });
+  await user.type(within(form).getByLabelText('Enrollment'), 'enrollment-a');
+  await user.click(within(form).getByRole('button', { name: 'Find times' }));
+  expect(
+    await within(form).findByText(
+      'Extra lessons can be booked while the class is running.',
+    ),
+  ).toBeInTheDocument();
+  expect(ops.bookExtraLesson).not.toHaveBeenCalled();
+});

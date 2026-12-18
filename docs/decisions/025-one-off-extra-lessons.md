@@ -83,6 +83,23 @@ Routes, guardian-only like the other family lesson changes:
   there is no staff route or screen).
 - Group classes: only one-to-one classrooms with a weekly schedule are offered.
 
+**Follow-up (2026-12-17): staff can book an extra lesson for a family.**
+
+- **Where:** Admin → Billing → lesson changes, **Book an extra lesson**. Staff choose the
+  enrollment, then **Find times**, a time, and a reason.
+- **Routes:** `GET /booking/:orgId/admin/enrollments/:enrollmentId/extra-lessons/options` and
+  `POST /booking/:orgId/admin/enrollments/:enrollmentId/extra-lessons` with
+  `{ startAt, operationKey, reason }`. Both need `billing.operate`.
+- **Times:** the tutor's open hours as for the family, but staff need not give the family's
+  move notice. A lesson only has to be at least an hour ahead, because staff agree the time with
+  the tutor.
+- **Same booking path:** the lesson is added, priced and paid exactly as when the family books.
+  The row records `booked_by = 'staff'` and the staff account, and the audit event carries the
+  staff member's reason. An operation key used by one booker can't be replayed by another.
+- **Who is told:** the tutor's notice says the academy booked it. The family's billing guardians
+  get `billing.extra_lesson.added`, with the time in the family's timezone and, when credit
+  doesn't cover it, the amount the next top-up will ask for.
+
 ## Related
 
 - ADR-007 (booked classrooms), ADR-021 (lesson moves), ADR-023 and ADR-024 (offers).

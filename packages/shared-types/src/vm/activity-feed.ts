@@ -49,6 +49,7 @@ export type BillingNoticeVerbVM =
   | 'billing.classroom.price_changed'
   | 'billing.offer.ending'
   | 'billing.extra_lesson.booked'
+  | 'billing.extra_lesson.added'
   | 'billing.booking.payment_request'
   | 'billing.booking.past_due_approved'
   | 'billing.booking.past_due_declined'

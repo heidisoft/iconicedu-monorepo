@@ -114,6 +114,13 @@ A guardian can book one more lesson on a weekly class from Billing (web: the upc
 | List times  | `GET /booking/:orgId/families/:familyId/enrollments/:enrollmentId/extra-lessons/options` | Whole hours in the tutor's weekly availability over the next 28 days, from the classroom's move notice and before a recorded withdrawal, without clashes for the tutor or learner. `unavailable` is `not_active` or `no_tutor_hours` when nothing can be booked. Carries `monthlyOffer` when a monthly-lessons saving applies. |
 | Book a time | `POST /booking/:orgId/families/:familyId/enrollments/:enrollmentId/extra-lessons`        | `{ startAt, operationKey }`. Re-plans inside the transaction; a time no longer offered is a 409. A reused key returns the first result.                                                                                                                                                                                        |
 
+Billing staff can book one for the family from **Admin → Billing → lesson changes → Book an extra lesson** (`billing.operate`):
+
+| Step        | Route                                                                       | Notes                                                                                                                                                                                      |
+| ----------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| List times  | `GET /booking/:orgId/admin/enrollments/:enrollmentId/extra-lessons/options` | The same times, but from an hour ahead rather than the family's move notice.                                                                                                               |
+| Book a time | `POST /booking/:orgId/admin/enrollments/:enrollmentId/extra-lessons`        | `{ startAt, operationKey, reason }`. The reason goes in the audit log. The family's billing guardians get `billing.extra_lesson.added`, and the tutor's notice says the academy booked it. |
+
 Booking adds a one-lesson `class_session` schedule to the classroom (copied from the weekly schedule, with its participants) and a `tutoring_extra_lessons` row. With lesson credit, the lesson's price is reserved when credit covers it (`reservedMinor`); otherwise `toPayMinor` is the price and the daily catch-up top-up asks for it. Pay-after lessons are billed with the month. The lesson counts toward the monthly-lessons saving, and the tutor gets a `billing.extra_lesson.booked` notice. Skips and moves work as for weekly lessons.
 
 ### Tutor notice and weekly hours
@@ -782,5 +789,5 @@ Confirming writes a real booking, classroom and lessons to the seed. Each run bo
 - A tutor change does not add the new tutor to the classroom or its channel; staff do that separately. A withdrawal dated in the future leaves the enrollment active until staff end it, and a pause needs a resume date.
 - A past-due pause is recorded and shown, but the schedule and the join check don't enforce it; staff manage the calendar. Past-due booking approvals have no decline action, and the family isn't told when staff approve.
 - Tutor pay timing, the short-lesson policy and per-tutor or per-classroom pay overrides are set through the API only; there is no staff screen yet. A recorded tutor payout can't be voided, and a family month with nothing billed never locks tutor pay.
-- Extra lessons are family-booked only; staff have no route yet. A scheduled pause is not checked when one is booked.
+- A scheduled pause is not checked when an extra lesson is booked, by the family or by staff.
 - Tutors' away periods are one-off, and staff aren't notified when one covers booked lessons; the tutor's preview lists them.

@@ -31,6 +31,7 @@ import {
   type BillingOperationsApi,
 } from '@iconicedu/web/lib/billing/billing-operations.api';
 import { formatMinor } from '@iconicedu/web/lib/billing/family-billing.api';
+import { StaffExtraLessonForm } from './staff-extra-lesson-form';
 import { ActionStatus, useStaffAction } from './use-staff-action';
 
 const LESSON_ACTIONS = {
@@ -84,7 +85,7 @@ function when(iso: string | null) {
 
 /**
  * Staff lesson and classroom changes (TASK-014–016): cancel a lesson, correct
- * attendance or book a make-up; and change a classroom's tutor, time,
+ * attendance, book a make-up or an extra lesson (ADR-025); and change a classroom's tutor, time,
  * subject, pause, withdrawal or billing family from a date, after a preview
  * of the affected lessons, amounts, credit movements and slot release date.
  * Billing applies each change (TASK-015); pending adjustments are listed.
@@ -325,6 +326,16 @@ export function LessonChangesPanel({ ops }: { ops: BillingOperationsApi }) {
             Record lesson change
           </AdminSubmitButton>
         </form>
+      </div>
+
+      <div className={cn(ADMIN_SURFACE_CLASS, 'space-y-3')}>
+        <h3 className="text-sm font-semibold">Book an extra lesson</h3>
+        <StaffExtraLessonForm
+          ops={ops}
+          enrollmentOptions={lookupOptions.enrollments(lookups)}
+          busy={busy}
+          run={run}
+        />
       </div>
 
       <div className={cn(ADMIN_SURFACE_CLASS, 'space-y-3')}>

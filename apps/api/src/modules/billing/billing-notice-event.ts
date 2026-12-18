@@ -61,6 +61,8 @@ export interface BillingNoticeEventV1 {
   offerLabel?: string | null;
   /** An extra lesson (ADR-025): when it is, already in the recipient's words. */
   lessonAt?: string | null;
+  /** Who booked an extra lesson (ADR-025). */
+  bookedBy?: 'family' | 'staff' | null;
 }
 
 export type BillingNoticeInput = Omit<

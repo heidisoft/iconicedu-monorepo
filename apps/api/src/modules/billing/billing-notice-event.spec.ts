@@ -73,6 +73,33 @@ describe('billing notices', () => {
     );
   });
 
+  it('says who booked an extra lesson, and what the family still has to add', () => {
+    const lesson = {
+      classroomTitle: 'Algebra',
+      lessonAt: 'Tue 5 Jan, 10:00',
+      currency: 'USD',
+    };
+    expect(
+      render('billing.extra_lesson.booked', { ...lesson, bookedBy: 'staff' }).summary,
+    ).toContain('The academy booked one more lesson on Tue 5 Jan, 10:00.');
+    expect(render('billing.extra_lesson.booked', lesson).summary).toContain(
+      'The family booked one more lesson',
+    );
+    const added = render('billing.extra_lesson.added', {
+      ...lesson,
+      familyId: 'family-1',
+    });
+    expect(added.headline.primary).toBe('Extra lesson added for Algebra');
+    expect(added.summary).toContain('It is paid like your weekly lessons.');
+    expect(
+      render('billing.extra_lesson.added', {
+        ...lesson,
+        familyId: 'family-1',
+        amountMinor: 4500,
+      }).summary,
+    ).toContain('we’ll ask you to add $45.00 before the lesson');
+  });
+
   it('tells an approved family to choose another time after their hold ended', () => {
     const item = render('billing.booking.past_due_approved', {
       ...notice,

@@ -275,6 +275,67 @@ describeDb('one-off extra lessons (database)', () => {
       expect(progress.get(ids.learner)?.expected).toBe(WEEKLY.length + 2);
     }));
 
+  it('lets staff book sooner, with a reason, and tells the family and the tutor', () =>
+    inRollback(async (service, tx, ids) => {
+      const enrollment = await enrollmentOf(tx, ids);
+      const family = await service.options(
+        ids.guardianAuth,
+        ids.org,
+        ids.family,
+        enrollment.id,
+      );
+      const staff = await service.staffOptions('staff-auth', ids.org, enrollment.id);
+      expect(requireBillingStaff).toHaveBeenCalledWith(
+        'staff-auth',
+        ids.org,
+        'billing.operate',
+      );
+      // Staff skip the family's notice: tomorrow's 10:00 is offered too.
+      const TUESDAY_MORNING = `${YEAR}-01-05T10:00:00.000Z`;
+      expect(staff.options[0]?.startAt).toBe(TUESDAY_MORNING);
+      expect(staff.options).toHaveLength(family.options.length + 1);
+
+      const booked = await service.staffBook('staff-auth', ids.org, enrollment.id, {
+        startAt: TUESDAY_MORNING,
+        operationKey: 'staff-extra-lesson-1',
+        reason: 'Test prep agreed with the tutor',
+      });
+      expect(booked).toMatchObject({ reservedMinor: 4500, toPayMinor: 0 });
+      const extra = await tx.tutoringExtraLesson.findUniqueOrThrow({
+        where: { id: booked.extraLessonId },
+      });
+      expect(extra).toMatchObject({ bookedBy: 'staff', bookedByAccountId: ids.staff });
+      const audit = await tx.billingAuditEvent.findFirstOrThrow({
+        where: { orgId: ids.org, action: 'extra_lesson_booked' },
+      });
+      expect(audit).toMatchObject({
+        actorKind: 'staff',
+        actorId: ids.staff,
+        reason: 'Test prep agreed with the tutor',
+      });
+      const notices = await tx.$queryRaw<
+        Array<{ verb: string; bookedBy: string; recipients: number }>
+      >`
+        select payload ->> 'verb' as verb, payload ->> 'bookedBy' as "bookedBy",
+               jsonb_array_length(payload -> 'recipientProfileIds')::int as recipients
+          from public.event_outbox
+         where org_id = ${ids.org}::uuid and dedupe_key like ${`billing_notice:extra_lesson%${extra.id}`}
+         order by verb
+      `;
+      expect(notices).toEqual([
+        { verb: 'billing.extra_lesson.added', bookedBy: 'staff', recipients: 1 },
+        { verb: 'billing.extra_lesson.booked', bookedBy: 'staff', recipients: 1 },
+      ]);
+
+      // A family-booked key can't be replayed by staff, and the reverse.
+      await expect(
+        service.book(ids.guardianAuth, ids.org, ids.family, enrollment.id, {
+          startAt: TUESDAY_MORNING,
+          operationKey: 'staff-extra-lesson-1',
+        }),
+      ).rejects.toThrow('That operation key belongs to another booking.');
+    }));
+
   it('refuses a guardian of another family', () =>
     inRollback(async (service, tx, ids) => {
       const enrollment = await enrollmentOf(tx, ids);
