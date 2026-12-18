@@ -41,6 +41,7 @@ import { FamilyBillingSkeleton } from './billing-skeleton';
 import { CreditHistoryCard } from './credit-history-card';
 import { AutomaticPaymentsCard } from './automatic-payments-card';
 import { AddCreditCard } from './family-credit-cards';
+import { MonthlyOffersCard } from './family-offers-card';
 import { FamilyStatementCard } from './family-statement-card';
 import { FamilyUpcomingLessons } from './family-upcoming-lessons';
 import { LessonTimeZoneProvider } from '@iconicedu/web/components/lessons/lesson-timezone';
@@ -289,6 +290,7 @@ export function FamilyBillingScreen({
             refreshBilling={() => load(familyId)}
           />
         ))}
+      <MonthlyOffersCard offers={summary.offers} />
       {summary.accounts.length === 0 ? upcoming : null}
       {summary.accounts.map((account, index) => (
         <AccountSection
@@ -731,7 +733,12 @@ function AccountSection({
         </div>
         <aside className="flex flex-col gap-6" aria-label="Credit and payment">
           {summary.onlinePayments && account.creditLimits ? (
-            <AddCreditCard account={account} busy={busy} onAddCredit={onAddCredit} />
+            <AddCreditCard
+              account={account}
+              busy={busy}
+              onAddCredit={onAddCredit}
+              bonus={summary.offers?.topUpBonus}
+            />
           ) : null}
 
           {classrooms.some((classroom) => classroom.paymentOption === 'lesson_credit') ? (

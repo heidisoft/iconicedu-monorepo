@@ -51,6 +51,7 @@ import {
   readPaymentOptionChanges,
 } from '@iconicedu/api/modules/billing/payment-option-schedule';
 import { requireBillingStaff } from '@iconicedu/api/modules/billing/require-billing-staff';
+import { readMonthlyProgress } from '@iconicedu/api/modules/billing/monthly-offers.reader';
 import { SchedulesService } from '@iconicedu/api/modules/schedules/schedules.service';
 import { requireGuardianForFamily } from './booking-access';
 import { bookingLockKeys, takeBookingLocks } from './booking-conflict-guard';
@@ -731,7 +732,17 @@ export class LessonChangesService {
     const reservedMinor = reservation
       ? reservation.paidMinor + reservation.promoMinor
       : 0;
+    const monthlyOffer = decision.covered
+      ? undefined
+      : await this.monthlyOfferAtRisk(orgId, context, lesson.startAt, now).catch(
+          (error: unknown) => {
+            // The saving warning is a nudge; never block the cancel preview on it.
+            this.logger.warn(`Monthly offer check failed: ${String(error)}`);
+            return undefined;
+          },
+        );
     return {
+      ...(monthlyOffer ? { monthlyOffer } : {}),
       cancellation: decision.cancellation,
       billable: decision.billable,
       coveredByAllowance: decision.covered,
@@ -740,6 +751,34 @@ export class LessonChangesService {
       cutoffAt: decision.cutoffAt.toISOString(),
       currency: context.currency,
       ...(freeAfterTutorMove ? { freeAfterTutorMove } : {}),
+    };
+  }
+
+  /** ADR-024: the monthly saving this cancellation would cost, for this month's lessons. */
+  private async monthlyOfferAtRisk(
+    orgId: string,
+    context: { learnerProfileId: string; timezone: string },
+    startAt: Date,
+    now: Date,
+  ) {
+    const today = localDateOf(now, context.timezone);
+    if (localDateOf(startAt, context.timezone).slice(0, 7) !== today.slice(0, 7))
+      return undefined;
+    const progress = (
+      await readMonthlyProgress(this.prisma, {
+        orgId,
+        learnerProfileIds: [context.learnerProfileId],
+        today,
+        now,
+      })
+    ).get(context.learnerProfileId);
+    if (!progress || progress.expected < progress.minCount) return undefined;
+    if (progress.expected - 1 >= progress.minCount) return undefined;
+    return {
+      label: progress.label,
+      basisPoints: progress.basisPoints,
+      minCount: progress.minCount,
+      expectedAfter: progress.expected - 1,
     };
   }
 

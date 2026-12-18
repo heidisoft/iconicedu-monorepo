@@ -171,6 +171,7 @@ export interface FamilyBillingClassroomVM {
   classroomId: string | null;
   classroomTitle: string | null;
   learnerName: string | null;
+  learnerProfileId?: string;
   currency: string;
   paymentOption: 'lesson_credit' | 'pay_after';
   status: 'active' | 'paused';
@@ -193,6 +194,33 @@ export interface FamilyBillingSummaryVM {
   accounts: FamilyBillingAccountVM[];
   /** Whether this organization takes card payments and can save cards. */
   onlinePayments: boolean;
+  /** Automatic offers the family can work toward (ADR-024); absent when none are on. */
+  offers?: FamilyOffersVM;
+}
+
+/** A child's progress toward this month's monthly-lessons saving (ADR-024). */
+export interface MonthlyOfferProgressVM {
+  learnerProfileId: string;
+  learnerName: string | null;
+  label: string;
+  basisPoints: number;
+  /** Lessons needed in the month. */
+  minCount: number;
+  /** Lessons the child is on track for this month, cancellations taken off. */
+  expected: number;
+  /** First day of the month (YYYY-MM-DD). */
+  month: string;
+}
+
+export interface FamilyOffersVM {
+  monthly: MonthlyOfferProgressVM[];
+  /** Bonus credit on a top-up the family adds themselves, once a month. */
+  topUpBonus?: {
+    label: string;
+    basisPoints: number;
+    minAmountMinor: number;
+    usedThisMonth: boolean;
+  } | null;
 }
 
 /** Add credit now through Stripe Checkout; bounded by the organization's limits. */

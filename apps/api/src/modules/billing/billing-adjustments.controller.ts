@@ -95,7 +95,8 @@ class PublishAutomaticOfferDto extends EffectiveDto implements AutomaticOfferPay
   @IsOptional() @IsUUID() tutorProfileId?: string;
   @IsOptional() @IsUUID() classroomId?: string;
   @IsBoolean() enabled!: boolean;
-  @IsInt() @Min(2) @Max(10) minCount!: number;
+  @IsInt() @Min(1) @Max(60) minCount!: number;
+  @IsOptional() @IsInt() @Min(1) @Max(100_000_000) minAmountMinor?: number;
   @IsInt() @Min(1) @Max(10_000) basisPoints!: number;
   @IsString() @Length(1, 80) @Matches(/\S/) label!: string;
 }

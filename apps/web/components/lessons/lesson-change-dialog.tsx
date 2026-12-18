@@ -378,15 +378,31 @@ function CancelTerms({
                 ? `Estimated credit returned: ${formatMinor(preview.estimatedCreditReturnMinor, preview.currency)}.`
                 : 'You will not be charged for this lesson.';
   const charged = !tutor && preview?.billable;
+  const offer = !tutor ? preview?.monthlyOffer : undefined;
   return (
-    <p
-      className={`rounded-xl px-4 py-3 text-sm ${
-        charged ? 'bg-warning/15 text-foreground' : 'bg-muted text-muted-foreground'
-      }`}
-    >
-      {text}
-    </p>
+    <>
+      <p
+        className={`rounded-xl px-4 py-3 text-sm ${
+          charged ? 'bg-warning/15 text-foreground' : 'bg-muted text-muted-foreground'
+        }`}
+      >
+        {text}
+      </p>
+      {offer ? (
+        <p className="rounded-xl bg-warning/15 px-4 py-3 text-sm text-foreground">
+          {monthlyOfferWarning(offer)}
+        </p>
+      ) : null}
+    </>
   );
+}
+
+/** ADR-024: cancelling drops this month below the monthly-lessons saving. */
+export function monthlyOfferWarning(
+  offer: NonNullable<FamilySkipPreviewVM['monthlyOffer']>,
+): string {
+  const percent = `${Number((offer.basisPoints / 100).toFixed(2))}%`;
+  return `Cancelling leaves ${offer.expectedAfter} of the ${offer.minCount} lessons needed this month for ${offer.label} (${percent} back as credit). Moving the lesson keeps it.`;
 }
 
 function RescheduleChoice({

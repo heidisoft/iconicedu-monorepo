@@ -25,6 +25,8 @@ import type {
   SavedCardVM,
 } from '@iconicedu/shared-types';
 import { autoReloadConsentText } from '@iconicedu/shared-types';
+import { grantTopUpBonus, topUpBonusRuleOn } from './topup-bonus';
+import { readMonthlyProgress, readOfferRules } from './monthly-offers.reader';
 import { requireGuardianForFamily } from '@iconicedu/api/modules/booking/booking-access';
 import { FamilyPaymentObservers } from '@iconicedu/api/modules/payments/paid-checkout-observers';
 import { applicationFeeFor } from '@iconicedu/api/modules/payments/payment-provider';
@@ -1106,9 +1108,10 @@ export class FamilyBillingService implements OnModuleInit {
         settledAt: Date | null;
         amountMinor: bigint;
         externalRef: string | null;
+        origin: string;
       }>
     >`
-      select id, org_id as "orgId", billing_account_id as "billingAccountId", status,
+      select id, org_id as "orgId", billing_account_id as "billingAccountId", status, origin,
              settled_at as "settledAt", amount_minor as "amountMinor",
              coalesce(stripe_payment_intent_id, external_reference) as "externalRef"
         from public.family_payments where id = ${paymentId}::uuid for update
@@ -1215,6 +1218,23 @@ export class FamilyBillingService implements OnModuleInit {
           });
       }
     }
+    // ADR-024: a family's own credit top-up may earn the academy's bonus.
+    if (payment.origin === 'checkout')
+      await grantTopUpBonus(tx, {
+        orgId: payment.orgId,
+        billingAccountId: payment.billingAccountId,
+        paymentId: payment.id,
+        creditMinor: items
+          .filter((item) => item.itemKind === 'credit')
+          .reduce(
+            (total, item) =>
+              total +
+              (plan.applied.find((row) => row.position === item.position)?.appliedMinor ??
+                0),
+            0,
+          ),
+        now: new Date(),
+      });
     await tx.familyPayment.update({
       where: { id: payment.id },
       data: {
@@ -1704,6 +1724,7 @@ export class FamilyBillingService implements OnModuleInit {
       select enrollment.id as "enrollmentId", enrollment.classroom_id as "classroomId",
              space.title as "classroomTitle", hold.currency,
              coalesce(nullif(learner.display_name, ''), learner.first_name) as "learnerName",
+             enrollment.learner_profile_id::text as "learnerProfileId",
              enrollment.payment_option as "paymentOption", enrollment.status,
              enrollment.quote -> 'lessons' -> -1 ->> 'priceMinor' as "lessonPrice",
              coalesce((
@@ -1743,14 +1764,77 @@ export class FamilyBillingService implements OnModuleInit {
       reservedCreditMinor: Math.max(Number(reserved), 0),
       openMinor: Number(open),
     }));
+    const offers = await this.familyOffers(orgId, classrooms, accounts);
     return {
       familyId,
       classrooms,
+      ...(offers ? { offers } : {}),
       onlinePayments:
         Boolean(this.stripe.gateway) &&
         provider?.status === 'active' &&
         Boolean(provider.chargesEnabled),
       accounts: await Promise.all(accounts.map((account) => this.accountVM(account))),
+    };
+  }
+
+  /** ADR-024: monthly progress per child and the top-up bonus, when they are on. */
+  private async familyOffers(
+    orgId: string,
+    classrooms: FamilyBillingSummaryVM['classrooms'],
+    accounts: Account[],
+  ): Promise<FamilyBillingSummaryVM['offers'] | null> {
+    const now = new Date();
+    const settings = await this.prisma.orgBillingSetting.findFirst({
+      where: { orgId, effectiveFrom: { lte: now } },
+      orderBy: { effectiveFrom: 'desc' },
+      select: { billingTimezone: true },
+    });
+    const today =
+      getLocalDate(now.toISOString(), settings?.billingTimezone ?? 'UTC') ??
+      now.toISOString().slice(0, 10);
+    const learners = new Map(
+      classrooms.flatMap((row) =>
+        row.learnerProfileId ? [[row.learnerProfileId, row.learnerName] as const] : [],
+      ),
+    );
+    const progress = await readMonthlyProgress(this.prisma, {
+      orgId,
+      learnerProfileIds: [...learners.keys()],
+      today,
+      now,
+    });
+    const { rows } = await readOfferRules(this.prisma, orgId, now);
+    const bonus = topUpBonusRuleOn(rows, today);
+    const usedThisMonth = bonus
+      ? (await this.prisma.tutoringTopupBonus.count({
+          where: {
+            orgId,
+            billingAccountId: { in: accounts.map((account) => account.id) },
+            month: new Date(`${today.slice(0, 7)}-01T00:00:00.000Z`),
+          },
+        })) > 0
+      : false;
+    if (!progress.size && !bonus) return null;
+    return {
+      monthly: [...progress].map(([learnerProfileId, row]) => ({
+        learnerProfileId,
+        learnerName: learners.get(learnerProfileId) ?? null,
+        label: row.label,
+        basisPoints: row.basisPoints,
+        minCount: row.minCount,
+        expected: row.expected,
+        month: row.month,
+      })),
+      ...(bonus
+        ? {
+            topUpBonus: {
+              label: bonus.label,
+              basisPoints: bonus.basisPoints,
+              minAmountMinor: bonus.minAmountMinor!,
+              usedThisMonth,
+            },
+          }
+        : {}),
     };
   }
 

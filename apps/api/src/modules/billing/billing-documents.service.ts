@@ -27,6 +27,7 @@ import {
   reviewWindowEnded,
 } from './month-end-review';
 import { readUpcomingCreditLessons } from './upcoming-lessons.reader';
+import { settleMonthlyOffers } from './monthly-offers.reader';
 import { lockTutorPayAndNotify } from './tutor-pay.repository';
 
 type Tx = Prisma.TransactionClient;
@@ -334,6 +335,14 @@ export class BillingDocumentsService {
       }
       created += Number(await this.catchUp(account, settings, today, now));
       if (due.billMonth) {
+        // ADR-024: monthly savings are paid first, so the bill takes them as credit.
+        // A failure is logged and retried on the next run; it never holds the bill.
+        await settleMonthlyOffers(this.prisma, account, due.billMonth, now).catch(
+          (error: unknown) =>
+            this.logger.error(
+              `Monthly offers for ${account.id} in ${due.billMonth} failed: ${String(error)}`,
+            ),
+        );
         created += Number(
           await this.lessonsBill(account, settings, due.billMonth, today),
         );

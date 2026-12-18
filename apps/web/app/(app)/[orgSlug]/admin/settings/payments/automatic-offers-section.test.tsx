@@ -3,7 +3,11 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import type { BillingSettingsOverviewVM } from '@iconicedu/shared-types';
-import { AutomaticOffersSection, marginShares } from './automatic-offers-section';
+import {
+  AutomaticOffersSection,
+  marginShares,
+  offerRuleText,
+} from './automatic-offers-section';
 
 const data: BillingSettingsOverviewVM = {
   today: '2027-01-10',
@@ -148,4 +152,53 @@ it('warns when the saving is more than a subject’s margin, but still lets staf
   await user.type(form.getByLabelText('Saving'), '5');
   expect(form.queryByRole('status')).toBeNull();
   expect(form.getByRole('button', { name: 'Publish offer rule' })).toBeEnabled();
+});
+
+it('describes monthly, welcome and top-up rules in words', () => {
+  const base = data.automaticOffers![0]!;
+  expect(
+    offerRuleText(
+      { ...base, offerType: 'monthly_lessons', minCount: 8, basisPoints: 500 },
+      'USD',
+    ),
+  ).toBe('8+ lessons per child in a month · 5% back as credit');
+  expect(offerRuleText({ ...base, offerType: 'new_child', minCount: 1 }, 'USD')).toBe(
+    '10% off for 1 week',
+  );
+  expect(
+    offerRuleText(
+      { ...base, offerType: 'topup_bonus', basisPoints: 500, minAmountMinor: 20000 },
+      'USD',
+    ),
+  ).toBe('5% extra on top-ups of USD 200.00 or more, once a month');
+});
+
+it('publishes an academy-wide top-up bonus with its smallest amount and no scope choice', async () => {
+  const user = userEvent.setup();
+  const publish = vi.fn().mockResolvedValue(undefined);
+  render(<AutomaticOffersSection data={data} publish={publish} />);
+  await user.click(screen.getByRole('button', { name: 'New offer rule' }));
+  const form = within(await screen.findByRole('form', { name: 'New offer rule' }));
+  await user.selectOptions(form.getByLabelText('Offer'), 'topup_bonus');
+  expect(form.queryByLabelText('Applies to')).toBeNull();
+  expect(form.queryByLabelText(/Qualifies at/)).toBeNull();
+  const amount = form.getByLabelText(/Smallest top-up/);
+  await user.clear(amount);
+  await user.type(amount, '250');
+  await user.clear(form.getByLabelText('Saving'));
+  await user.type(form.getByLabelText('Saving'), '5');
+  await user.type(form.getByLabelText('Reason for the change'), 'Spring bonus');
+  await user.click(form.getByRole('button', { name: 'Publish offer rule' }));
+
+  expect(publish).toHaveBeenCalledWith(
+    '/pricing/offers',
+    expect.objectContaining({
+      offerType: 'topup_bonus',
+      scope: 'organization',
+      minCount: 1,
+      minAmountMinor: 25000,
+      basisPoints: 500,
+      label: 'Top-up bonus',
+    }),
+  );
 });

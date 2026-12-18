@@ -943,6 +943,8 @@ model TutoringAutomaticOffer {
   enabled            Boolean
   minCount           Int      @map("min_count")
   basisPoints        Int      @map("basis_points")
+  /// ADR-024: the smallest top-up a `topup_bonus` rewards.
+  minAmountMinor     BigInt?  @map("min_amount_minor")
   label              String
   effectiveFrom      DateTime @map("effective_from") @db.Date
   createdByAccountId String   @map("created_by_account_id") @db.Uuid
@@ -950,6 +952,41 @@ model TutoringAutomaticOffer {
 
   @@index([orgId, effectiveFrom], map: "tutoring_automatic_offers_org_idx")
   @@map("tutoring_automatic_offers")
+}
+
+/// ADR-024: monthly-lessons savings paid as credit; never reversed.
+model TutoringOfferSettlement {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId            String   @map("org_id") @db.Uuid
+  offerId          String   @map("offer_id") @db.Uuid
+  billingAccountId String   @map("billing_account_id") @db.Uuid
+  learnerProfileId String   @map("learner_profile_id") @db.Uuid
+  month            DateTime @db.Date
+  lessonsCounted   Int      @map("lessons_counted")
+  basisPoints      Int      @map("basis_points")
+  savingMinor      BigInt   @map("saving_minor")
+  currency         String
+  postingId        String   @map("posting_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([orgId, offerId, billingAccountId, learnerProfileId, month])
+  @@map("tutoring_offer_settlements")
+}
+
+/// ADR-024: promotional credit for a manual top-up; one per account and month.
+model TutoringTopupBonus {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId            String   @map("org_id") @db.Uuid
+  offerId          String   @map("offer_id") @db.Uuid
+  billingAccountId String   @map("billing_account_id") @db.Uuid
+  month            DateTime @db.Date
+  paymentId        String   @map("payment_id") @db.Uuid
+  bonusMinor       BigInt   @map("bonus_minor")
+  postingId        String   @map("posting_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([orgId, billingAccountId, month])
+  @@map("tutoring_topup_bonuses")
 }
 
 /// ADR-023: how several automatic offers combine on one lesson; append-only.

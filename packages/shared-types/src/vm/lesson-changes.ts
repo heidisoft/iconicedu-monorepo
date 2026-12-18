@@ -84,6 +84,17 @@ export interface FamilySkipPreviewVM {
   currency: string;
   /** The tutor moved this lesson: free to cancel until it starts. */
   freeAfterTutorMove?: boolean;
+  /**
+   * ADR-024: cancelling takes the child below this month's monthly-lessons
+   * saving. Absent when it does not.
+   */
+  monthlyOffer?: {
+    label: string;
+    basisPoints: number;
+    minCount: number;
+    /** Lessons this month if the family cancels. */
+    expectedAfter: number;
+  };
 }
 
 export interface ConfirmFamilySkipPayload {

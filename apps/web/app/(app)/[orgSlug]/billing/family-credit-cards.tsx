@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import type { FamilyBillingAccountVM } from '@iconicedu/shared-types';
+import type { FamilyBillingAccountVM, FamilyOffersVM } from '@iconicedu/shared-types';
 import {
   Button,
   Card,
@@ -20,6 +20,22 @@ import {
 
 const toMajor = (minor: number) => String(minor / 100);
 
+/** The top-up bonus line under the amount (ADR-024). Rounded half up, as the API pays it. */
+export function topUpBonusText(
+  bonus: NonNullable<FamilyOffersVM['topUpBonus']>,
+  amountMinor: number | null,
+  money: (minor: number) => string,
+) {
+  const percent = `${Number((bonus.basisPoints / 100).toFixed(2))}%`;
+  if (bonus.usedThisMonth)
+    return `You have had this month’s ${bonus.label.toLowerCase()}. Top up next month to get ${percent} extra again.`;
+  if (amountMinor !== null && amountMinor >= bonus.minAmountMinor) {
+    const extra = Math.floor((amountMinor * bonus.basisPoints + 5_000) / 10_000);
+    return `${bonus.label}: you get ${money(extra)} extra credit with this top-up.`;
+  }
+  return `${bonus.label}: add ${money(bonus.minAmountMinor)} or more to get ${percent} extra credit, once a month.`;
+}
+
 /**
  * Add credit any time, like topping up a prepaid balance: quick amounts
  * suggested from the family's weekly lessons, or any amount within the
@@ -29,10 +45,13 @@ export function AddCreditCard({
   account,
   busy,
   onAddCredit,
+  bonus,
 }: {
   account: FamilyBillingAccountVM;
   busy: string | null;
   onAddCredit: (amountMinor: number) => void;
+  /** ADR-024: extra credit on a large enough top-up, once a month. */
+  bonus?: FamilyOffersVM['topUpBonus'];
 }) {
   const limits = account.creditLimits;
   const [custom, setCustom] = React.useState('');
@@ -89,6 +108,11 @@ export function AddCreditCard({
             {money(limits.topUpMinMinor)} to {money(limits.topUpMaxMinor)}
           </p>
         </div>
+        {bonus ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            {topUpBonusText(bonus, amount !== null && !outOfRange ? amount : null, money)}
+          </p>
+        ) : null}
         <Button
           className="self-start"
           disabled={busy !== null || amount === null || outOfRange}
