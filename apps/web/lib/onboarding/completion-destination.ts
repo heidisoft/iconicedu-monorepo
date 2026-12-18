@@ -1,9 +1,4 @@
-export function onboardingCompletionDestination(
-  dashboardPath: string,
-  profileKind: string,
-  bookingEnabled: boolean,
-) {
-  return bookingEnabled && profileKind === 'guardian'
-    ? { href: `${dashboardPath}/book?from=signup`, closeSettings: true }
-    : { href: dashboardPath, closeSettings: false };
+/** What follows the last sign-up step: booking, in a dialog, or the person's home. */
+export function onboardingCompletionNext(profileKind: string, bookingEnabled: boolean) {
+  return bookingEnabled && profileKind === 'guardian' ? 'booking' : 'home';
 }

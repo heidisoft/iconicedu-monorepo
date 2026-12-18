@@ -656,8 +656,6 @@ it('books on pay-after terms only once the guardian agrees', async () => {
     expect(mockApi.acceptPayAfter).toHaveBeenCalledWith('org-1', 'hold-1', 'terms-3'),
   );
   expect(await screen.findByText('Booked')).toBeTruthy();
-  fireEvent.press(screen.getByText('Add your city and region'));
-  expect(mockPush).toHaveBeenCalledWith('/(app)/settings/location');
   fireEvent.press(screen.getByText('Open classroom'));
   expect(mockReplace).toHaveBeenCalledWith({
     pathname: '/(app)/spaces/[channelId]',

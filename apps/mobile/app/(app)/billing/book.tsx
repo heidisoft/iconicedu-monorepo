@@ -581,22 +581,13 @@ export default function BookScreen() {
                   </TouchableOpacity>
                 )}
                 {fromSignup && (
-                  <>
-                    <TouchableOpacity
-                      accessibilityRole="button"
-                      onPress={() => router.push('/(app)/settings/location')}
-                      style={s.secondaryButton}
-                    >
-                      <Text style={s.secondaryButtonText}>Add your city and region</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      accessibilityRole="button"
-                      onPress={goHome}
-                      style={s.secondaryButton}
-                    >
-                      <Text style={s.secondaryButtonText}>Continue to home</Text>
-                    </TouchableOpacity>
-                  </>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    onPress={goHome}
+                    style={s.secondaryButton}
+                  >
+                    <Text style={s.secondaryButtonText}>Continue to home</Text>
+                  </TouchableOpacity>
                 )}
               </>
             )}

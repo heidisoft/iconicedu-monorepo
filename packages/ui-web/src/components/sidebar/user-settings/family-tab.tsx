@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { Plus, ShieldAlert, UserPlus } from 'lucide-react';
-import { getTimezoneLocationHint, reportObservedError } from '@iconicedu/utils';
+import { reportObservedError } from '@iconicedu/utils';
 
 import type { ChildProfileVM, ThemeKey, UserProfileVM } from '@iconicedu/shared-types';
 import { normalizeCountryCode, optionsForCountry } from '@iconicedu/shared-types';
@@ -234,17 +234,10 @@ export function FamilyTab({
   const [newChildGrade, setNewChildGrade] = React.useState('');
   const [newChildBirthYear, setNewChildBirthYear] = React.useState('');
   const newChildFirstNameRef = React.useRef<HTMLInputElement | null>(null);
-  // A new parent may not have given a location yet; their time zone tells the country.
   const familyCountryCode = React.useMemo(
-    () =>
-      normalizeCountryCode(
-        location?.countryCode ||
-          (timezone ? getTimezoneLocationHint(timezone)?.countryCode : null),
-      ),
-    [location?.countryCode, timezone],
+    () => normalizeCountryCode(location?.countryCode),
+    [location?.countryCode],
   );
-  const childLocation =
-    location?.city?.trim() && location.region?.trim() ? location : null;
   const gradeOptions = React.useMemo(
     () => optionsForCountry(familyCountryCode),
     [familyCountryCode],
@@ -494,11 +487,11 @@ export function FamilyTab({
         birthYear: Number(newChildBirthYear),
         email: newChildEmail.trim() || undefined,
         timezone,
-        city: childLocation?.city ?? null,
-        region: childLocation?.region ?? null,
-        countryCode: childLocation?.countryCode ?? null,
-        countryName: childLocation?.countryName ?? null,
-        postalCode: childLocation?.postalCode ?? null,
+        city: location?.city ?? null,
+        region: location?.region ?? null,
+        countryCode: location?.countryCode ?? null,
+        countryName: location?.countryName ?? null,
+        postalCode: location?.postalCode ?? null,
         themeKey: getNextChildThemeKey(),
       });
       toast.success('Child profile submitted');

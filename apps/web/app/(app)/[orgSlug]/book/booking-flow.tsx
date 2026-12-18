@@ -62,6 +62,7 @@ import {
   searchStartOf,
   weeklyLabel,
 } from '@iconicedu/web/lib/booking/booking.api';
+import { openBookingUrl } from '@iconicedu/web/lib/booking/booking-dialog-url';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 import { asksForCard, BookingCardOffer } from './booking-card-offer';
 import { BookingSkeleton } from './booking-skeleton';
@@ -78,6 +79,10 @@ type BookingFlowProps = {
   timezone?: string;
   /** How often to re-read a paid hold while payment is confirmed. */
   pollMs?: number;
+  /** Shown over another page: the address keeps that page and gains the booking. */
+  inDialog?: boolean;
+  /** The student chosen to begin with when the family has several. */
+  firstLearnerId?: string;
 };
 
 function errorMessage(error: unknown, fallback: string) {
@@ -86,12 +91,6 @@ function errorMessage(error: unknown, fallback: string) {
 
 function newOperationKey() {
   return `web-hold:${crypto.randomUUID()}`;
-}
-
-function openLocation() {
-  window.dispatchEvent(
-    new CustomEvent('iconicedu:open-user-settings', { detail: { tab: 'location' } }),
-  );
 }
 
 function openAddStudent() {
@@ -124,6 +123,8 @@ export function BookingFlow({
   navigate = (url) => window.location.assign(url),
   timezone = Intl.DateTimeFormat().resolvedOptions().timeZone,
   pollMs = 3000,
+  inDialog = false,
+  firstLearnerId,
 }: BookingFlowProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -139,10 +140,15 @@ export function BookingFlow({
     [injectedApi, orgId],
   );
   const homePath = `/${orgSlug}`;
-  const bookPath = `${homePath}/book${fromSignup ? '?from=signup' : ''}`;
+  // Where Stripe returns to: the booking dialog over home, or this page.
+  const bookQuery = new URLSearchParams({
+    ...(inDialog ? { booking: '1' } : {}),
+    ...(fromSignup ? { from: 'signup' } : {}),
+  }).toString();
+  const bookPath = `${homePath}${inDialog ? '' : '/book'}${bookQuery ? `?${bookQuery}` : ''}`;
 
   const holdPath = (holdId: string) =>
-    `${bookPath}${fromSignup ? '&' : '?'}hold=${encodeURIComponent(holdId)}`;
+    `${bookPath}${bookQuery ? '&' : '?'}hold=${encodeURIComponent(holdId)}`;
 
   const [options, setOptions] = React.useState<BookingOptionsVM | null>(null);
   const [unavailable, setUnavailable] = React.useState(false);
@@ -229,8 +235,10 @@ export function BookingFlow({
       .then((value) => {
         if (!active) return;
         setOptions(value);
-        if (value.learners.length === 1)
-          setLearnerId(value.learners[0]!.learnerProfileId);
+        const first =
+          value.learners.find((row) => row.learnerProfileId === firstLearnerId) ??
+          (value.learners.length === 1 ? value.learners[0] : undefined);
+        if (first) setLearnerId((current) => current || first.learnerProfileId);
         if (
           requestedSubjectId &&
           value.subjects.some((row) => row.subjectId === requestedSubjectId)
@@ -322,6 +330,21 @@ export function BookingFlow({
         id: 'booking-card',
       });
   }, [cardReturn]);
+
+  // Closing the dialog gives the time back; otherwise the family's own hold would make
+  // it look taken when they reopen booking. A payment being confirmed keeps its hold.
+  const abandonedHold = React.useRef<string | null>(null);
+  abandonedHold.current =
+    inDialog && hold?.status === 'held' && checkoutReturn !== 'success'
+      ? hold.holdId
+      : null;
+  React.useEffect(
+    () => () => {
+      if (abandonedHold.current)
+        void api.releaseHold(abandonedHold.current).catch(() => undefined);
+    },
+    [api],
+  );
 
   const pendingClassroomHoldId =
     hold?.status === 'confirmed' && hold.classroom?.status === 'setting_up'
@@ -529,7 +552,13 @@ export function BookingFlow({
         // Refreshing, or going Back from Stripe, reopens this held time. Without it
         // the family starts over and finds their own time taken by their hold.
         madeHold.current = next.holdId;
-        window.history.replaceState(null, '', holdPath(next.holdId));
+        if (inDialog) {
+          const url = new URL(window.location.href);
+          url.searchParams.set('hold', next.holdId);
+          window.history.replaceState(null, '', url);
+        } else {
+          window.history.replaceState(null, '', holdPath(next.holdId));
+        }
         setHold(next);
         setHeldSlot(slot);
         setPreviousSlot(null);
@@ -550,7 +579,13 @@ export function BookingFlow({
     setHeldSlot(null);
     setSearch(null);
     setSlots([]);
-    if (returnedHold) router.replace(bookPath);
+    if (inDialog)
+      window.history.replaceState(
+        null,
+        '',
+        openBookingUrl(window.location.href, { fromSignup }),
+      );
+    else if (returnedHold) router.replace(bookPath);
     if (replacement) {
       setLearnerId(replacement.learnerProfileId);
       setSubjectId(replacement.subjectId);
@@ -1892,14 +1927,9 @@ function HoldStep({
               </Button>
             )}
             {fromSignup && (
-              <>
-                <Button variant="outline" onClick={openLocation}>
-                  Add your city and region
-                </Button>
-                <Button asChild variant="outline">
-                  <Link href={homePath}>Continue to home</Link>
-                </Button>
-              </>
+              <Button asChild variant="outline">
+                <Link href={homePath}>Continue to home</Link>
+              </Button>
             )}
           </div>
         </CardContent>

@@ -1,6 +1,12 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  experimental: {
+    // Development only. By default a recompile re-renders the open page with the
+    // database answers from its first load, so saved changes look undone: sign-up went
+    // back to asking for the phone number.
+    serverComponentsHmrCache: false,
+  },
   eslint: {
     // Temporary deploy unblock: lint still runs via separate scripts/CI checks.
     ignoreDuringBuilds: true,

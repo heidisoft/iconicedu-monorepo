@@ -77,7 +77,6 @@ import {
   completeOnboarding,
   type OnboardingStatus,
 } from '@/lib/api/queries';
-import { buildSteps, type WizardStepId } from '@/lib/onboarding/setup-steps';
 import {
   getExpoPushToken,
   hasPushConsentPromptState,
@@ -140,6 +139,35 @@ const DAYS_OF_WEEK = [
 const DEFAULT_GRADE_OPTIONS = optionsForCountry(normalizeCountryCode());
 
 // ─── Step types ────────────────────────────────────────────────────────────────
+
+type WizardStepId =
+  | 'name'
+  | 'phone'
+  | 'location'
+  | 'student-profile'
+  | 'educator-profile'
+  | 'educator-availability'
+  | 'first-child'
+  | 'notifications';
+
+function buildSteps(
+  profileKind: string | null,
+  primaryRole: string | null,
+  consentShown: boolean,
+): WizardStepId[] {
+  // Time zone is confirmed on the location step rather than a screen of its own.
+  const steps: WizardStepId[] = ['name', 'phone', 'location'];
+  const kind = profileKind ?? primaryRole;
+  if (kind === 'child') steps.push('student-profile');
+  else if (kind === 'educator') {
+    steps.push('educator-profile');
+    steps.push('educator-availability');
+  } else if (kind === 'guardian') {
+    steps.push('first-child');
+  }
+  if (!consentShown) steps.push('notifications');
+  return steps;
+}
 
 const STEP_META: Record<
   WizardStepId,
@@ -1649,20 +1677,6 @@ export default function ProfileSetupScreen() {
             staleTime: 0,
           });
         }
-        const detectedTimezone = normalizeTimezone(deviceTimezone());
-        if (
-          (data.profileKind ?? data.primaryRole) === 'guardian' &&
-          data.profileId &&
-          !data.flags.hasTimezone &&
-          detectedTimezone
-        ) {
-          await saveTimezoneStep(data.profileId, detectedTimezone);
-          data = await queryClient.fetchQuery({
-            queryKey: onboardingStatusQueryKey,
-            queryFn: fetchOnboardingStatus,
-            staleTime: 0,
-          });
-        }
         setOnboarding(data);
         setOnboardingCompletionStatus(data.isComplete);
 
@@ -1700,14 +1714,8 @@ export default function ProfileSetupScreen() {
         onboarding?.profileKind ?? null,
         onboarding?.primaryRole ?? null,
         consentShown,
-        onboarding?.flags.hasTimezone ?? false,
       ),
-    [
-      onboarding?.profileKind,
-      onboarding?.primaryRole,
-      consentShown,
-      onboarding?.flags.hasTimezone,
-    ],
+    [onboarding?.profileKind, onboarding?.primaryRole, consentShown],
   );
   // "Use my current location" fills the address and, when it can tell, moves
   // class times to that place's time zone: the geocoder's zone (iOS), else the
@@ -1736,9 +1744,7 @@ export default function ProfileSetupScreen() {
   );
   const currentStep = steps[stepIdx] as WizardStepId | undefined;
   useEffect(() => {
-    // The add-child step lists grades by country, so it needs the suggestion too.
-    if ((currentStep !== 'location' && currentStep !== 'first-child') || city.trim())
-      return;
+    if (currentStep !== 'location' || city.trim()) return;
     handleTimezoneLocation(timezone);
   }, [currentStep, timezone, city, handleTimezoneLocation]);
 
@@ -1792,7 +1798,7 @@ export default function ProfileSetupScreen() {
       targetIdx = steps.indexOf('name');
     } else if (f.requiresPhone && !f.hasPhone) {
       targetIdx = steps.indexOf('phone');
-    } else if (steps.includes('location') && (!f.hasTimezone || !f.hasLocation)) {
+    } else if (!f.hasTimezone || !f.hasLocation) {
       targetIdx = steps.indexOf('location');
     } else if (!f.hasRoleData) {
       const roleStep = steps.find(
@@ -1881,10 +1887,10 @@ export default function ProfileSetupScreen() {
             gradeLevel: childGrade ?? '',
             birthYear: parseInt(childBirthYear, 10),
             timezone,
-            // Without the location step the country is only a guess from the time zone.
-            ...(steps.includes('location') || onboarding.flags.hasLocation
-              ? { city, region, countryCode, postalCode }
-              : {}),
+            city,
+            region,
+            countryCode,
+            postalCode,
           });
         } else if (currentStep === 'notifications') {
           setConsentShown(true);
