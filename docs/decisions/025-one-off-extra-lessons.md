@@ -73,6 +73,7 @@ Routes, guardian-only like the other family lesson changes:
 - Occupancy is read through the Supabase service client, which sees committed schedules only.
   Two bookings for the same tutor at once are serialized by the booking locks, not by the read.
 - A scheduled pause is not checked; a family can book a lesson inside a pause staff recorded.
+  Fixed on 2026-12-18; see the follow-up below.
 - The payment option is the one the enrollment was booked with; a later switch is applied when
   the lesson is priced.
 - The saving counts extra lessons on their tutor-local date, like weekly lessons (ADR-024).
@@ -99,6 +100,13 @@ Routes, guardian-only like the other family lesson changes:
 - **Who is told:** the tutor's notice says the academy booked it. The family's billing guardians
   get `billing.extra_lesson.added`, with the time in the family's timezone and, when credit
   doesn't cover it, the amount the next top-up will ask for.
+
+**Follow-up (2026-12-18): scheduled pauses are checked.** Times that overlap a dated pause are
+not offered, for the family or for staff. A pause runs from its `effective_from` to `resume_on`,
+at local midnight in the billing timezone, and a resume recorded later ends it early. Booking
+plans again inside its transaction, so a time inside a pause is refused with the usual "no longer
+available" conflict. When a pause covers every open time, `unavailable` is `paused`. A past-due
+pause already sets the classroom to `paused`, which gives `not_active`.
 
 ## Related
 
