@@ -57,6 +57,8 @@ export type BillingNoticeCopyInput = {
   tutorName: string | null;
   rateFor: string | null;
   declineReason: string | null;
+  /** A saving ending (ADR-024). */
+  offerLabel: string | null;
   /** Tutor cancellation terms, in words. */
   cancellationTerms: string | null;
 };
@@ -199,6 +201,15 @@ export const BILLING_NOTICE_SPECS: Record<BillingNoticeVerbVM, BillingNoticeSpec
       `The lesson price for ${n.classroomTitle ?? 'your class'} is changing`,
     summary: (n) =>
       `From ${n.effectiveFrom ?? 'the date shown'}, each lesson goes from ${n.previousAmount ?? 'the current price'} to ${amountOr(n, 'the new price')}. Lessons before then, and lessons priced when you booked, keep their price.`,
+    action: 'View billing',
+  },
+  'billing.offer.ending': {
+    mandatory: false,
+    tone: 'info',
+    importance: 'important',
+    headline: (n) => `${n.offerLabel ?? 'Your saving'} is ending`,
+    summary: (n) =>
+      `A class has ended, so ${n.classroomTitle ?? 'your other class'} no longer qualifies for ${n.offerLabel ?? 'the saving'}. Lessons from ${n.effectiveFrom ?? 'the date shown'} are at the usual price. Book another class to keep it.`,
     action: 'View billing',
   },
   'billing.payment_option.changed': {
@@ -401,6 +412,7 @@ export function billingNoticeCopy(
     rateFor: asText(payload.rateFor),
     declineReason: asText(payload.declineReason),
     cancellationTerms: cancellationTermsText(payload),
+    offerLabel: asText(payload.offerLabel),
   };
 }
 

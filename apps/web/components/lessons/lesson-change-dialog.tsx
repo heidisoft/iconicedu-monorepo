@@ -5,6 +5,7 @@ import {
   formatCalendarDate,
   LATE_CANCEL_ALLOWANCE_COPY,
   LESSON_CHANGE_COPY,
+  OFFER_COPY,
   type FamilyMovePreviewVM,
   type FamilySkipPreviewVM,
   type MyLessonVM,
@@ -390,19 +391,11 @@ function CancelTerms({
       </p>
       {offer ? (
         <p className="rounded-xl bg-warning/15 px-4 py-3 text-sm text-foreground">
-          {monthlyOfferWarning(offer)}
+          {OFFER_COPY.monthlyWarning(offer)}
         </p>
       ) : null}
     </>
   );
-}
-
-/** ADR-024: cancelling drops this month below the monthly-lessons saving. */
-export function monthlyOfferWarning(
-  offer: NonNullable<FamilySkipPreviewVM['monthlyOffer']>,
-): string {
-  const percent = `${Number((offer.basisPoints / 100).toFixed(2))}%`;
-  return `Cancelling leaves ${offer.expectedAfter} of the ${offer.minCount} lessons needed this month for ${offer.label} (${percent} back as credit). Moving the lesson keeps it.`;
 }
 
 function RescheduleChoice({

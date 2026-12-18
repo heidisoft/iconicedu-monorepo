@@ -105,3 +105,33 @@ describe('FamilyCreditPanel', () => {
     expect(onSaveCardOnWeb).toHaveBeenCalled();
   });
 });
+
+describe('top-up bonus (ADR-024)', () => {
+  it('says what the chosen amount earns, and how much to add for less', () => {
+    render(
+      <FamilyCreditPanel
+        account={account()}
+        busy={false}
+        s={s}
+        onAddCredit={jest.fn()}
+        onSaveAutoReload={jest.fn()}
+        onSaveCardOnWeb={jest.fn()}
+        bonus={{
+          label: 'Top-up bonus',
+          basisPoints: 500,
+          minAmountMinor: 18_000,
+          usedThisMonth: false,
+        }}
+      />,
+    );
+    expect(
+      screen.getByText('Top-up bonus: you get $9.00 extra credit with this top-up.'),
+    ).toBeTruthy();
+    fireEvent.press(screen.getByText('$90.00'));
+    expect(
+      screen.getByText(
+        'Top-up bonus: add $180.00 or more to get 5% extra credit, once a month.',
+      ),
+    ).toBeTruthy();
+  });
+});

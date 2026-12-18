@@ -3,6 +3,7 @@ import { Text, TouchableOpacity, View } from 'react-native';
 import {
   formatCalendarDate,
   LATE_CANCEL_ALLOWANCE_COPY,
+  OFFER_COPY,
   type FamilyMakeUpVM,
   type FamilyMovePreviewVM,
   type FamilySkipPreviewVM,
@@ -240,6 +241,13 @@ export function FamilyLessonSkip({
                   ? `Estimated credit returned: ${formatMinor(review.preview.estimatedCreditReturnMinor, review.preview.currency)}.`
                   : 'You will not be charged for this lesson.'}
           </Text>
+          {review.preview.monthlyOffer ? (
+            <View style={s.warningNote}>
+              <Text style={s.body}>
+                {OFFER_COPY.monthlyWarning(review.preview.monthlyOffer)}
+              </Text>
+            </View>
+          ) : null}
           {button(
             'Confirm skip',
             () =>

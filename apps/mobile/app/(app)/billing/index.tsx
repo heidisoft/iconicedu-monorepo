@@ -16,6 +16,7 @@ import {
 import { BillingSkeleton } from '@/components/skeletons';
 import { AutopayCard } from '@/components/billing/autopay-card';
 import { FamilyCreditPanel } from '@/components/billing/family-credit-panel';
+import { MonthlyOffersCard } from '@/components/billing/monthly-offers-card';
 import { FamilyLessonSkip } from '@/components/billing/family-lesson-skip';
 import { IntroductoryGuarantee } from '@/components/billing/introductory-guarantee';
 import { useBillingFamilies } from '@/hooks/use-billing-families';
@@ -354,6 +355,7 @@ export default function BillingScreen() {
             {problem}
           </Text>
         ) : null}
+        <MonthlyOffersCard offers={data?.offers} s={s} />
         {data?.accounts.map((acct) => (
           <AccountCard
             key={acct.currency}
@@ -401,6 +403,7 @@ export default function BillingScreen() {
                 onAddCredit={(amountMinor) => void addCredit(acct.currency, amountMinor)}
                 onSaveAutoReload={(input) => void saveAutoReload(input)}
                 onSaveCardOnWeb={openWebBilling}
+                bonus={data.offers?.topUpBonus}
                 s={s}
               />
             </React.Fragment>

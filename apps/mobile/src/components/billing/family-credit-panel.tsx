@@ -2,8 +2,10 @@ import React, { useState } from 'react';
 import { Text, TextInput, TouchableOpacity, View } from 'react-native';
 import {
   autoReloadConsentText,
+  OFFER_COPY,
   type AutoReloadHoldReason,
   type FamilyBillingAccountVM,
+  type FamilyOffersVM,
   type SetAutoReloadPayload,
 } from '@iconicedu/shared-types';
 import { formatMinor, parseMajorToMinor } from '@/lib/billing/billing-format';
@@ -31,9 +33,12 @@ export function FamilyCreditPanel({
   onAddCredit,
   onSaveAutoReload,
   onSaveCardOnWeb,
+  bonus,
   s,
 }: {
   account: FamilyBillingAccountVM;
+  /** ADR-024: extra credit on a large enough top-up, once a month. */
+  bonus?: FamilyOffersVM['topUpBonus'];
   busy: boolean;
   onAddCredit: (amountMinor: number) => void;
   onSaveAutoReload: (input: SetAutoReloadPayload) => void;
@@ -110,6 +115,11 @@ export function FamilyCreditPanel({
             </TouchableOpacity>
           ))}
         </View>
+        {bonus ? (
+          <Text accessibilityLiveRegion="polite" style={s.muted}>
+            {OFFER_COPY.topUpBonus(bonus, selected, money)}
+          </Text>
+        ) : null}
         {selected !== null && (
           <TouchableOpacity
             accessibilityRole="button"

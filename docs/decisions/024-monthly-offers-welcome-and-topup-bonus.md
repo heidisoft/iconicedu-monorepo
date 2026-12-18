@@ -89,8 +89,11 @@ These do not fit the per-lesson price the same way:
 ## Not in this release
 
 - One-off extra lessons ("book one more this month"): bookings are still weekly classes only.
-- Telling a family when a saving ends.
-- Showing offers in the mobile app.
+
+**Follow-up (2026-12-17).** Two items first listed here were built:
+
+- **Mobile shows the same offers as the web.** The booking screen shows the savings in prices, the next weekly-plan saving and the family offer. The cancel sheet has the monthly warning. Billing has the progress card and the top-up bonus line. The wording lives in `OFFER_COPY` in `@iconicedu/shared-types`, so both apps say the same thing.
+- **Families hear when a saving ends.** Recording a withdrawal compares each of the family's other classes on the day the notice period runs out, with and without the leaving class. A `family` or `weekly_plan` saving that disappears sends a `billing.offer.ending` notice naming the class, the saving and the first lesson without it. Moving a child to another billing family does not send it yet, because offer counts use the current billing family.
 
 ## Related
 

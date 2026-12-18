@@ -10,6 +10,7 @@ import {
   classRequestSubjectFields,
   LATE_CANCEL_ALLOWANCE_COPY,
   LESSON_CREDIT_SAFETY_COPY,
+  OFFER_COPY,
   optionsForCountry,
   type BookingHoldVM,
   type BookingOptionsVM,
@@ -548,6 +549,32 @@ export default function BookScreen() {
               {hold.lessons.length} lesson(s) quoted · first{' '}
               {new Date(hold.lessons[0]?.startAt ?? hold.expiresAt).toLocaleString()}
             </Text>
+            {hold.offers?.length ? (
+              <View style={s.offerNote}>
+                {hold.offers.map((offer) => (
+                  <Text key={offer.offerType} style={s.title}>
+                    {OFFER_COPY.applied(offer)}
+                  </Text>
+                ))}
+                <Text style={s.muted}>{OFFER_COPY.appliedNote}</Text>
+              </View>
+            ) : null}
+            {hold.nextOffer && hold.status !== 'expired' ? (
+              <View style={s.offerNote}>
+                <Text style={s.title}>{OFFER_COPY.next(hold.nextOffer).title}</Text>
+                <Text style={s.muted}>{OFFER_COPY.next(hold.nextOffer).detail}</Text>
+                {hold.status === 'confirmed' && (
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    disabled={busy}
+                    onPress={() => void leaveHold()}
+                    style={s.secondaryButton}
+                  >
+                    <Text style={s.secondaryButtonText}>Book another class</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            ) : null}
             {hold.replacementBooking && (
               <Text style={s.body}>
                 Your payment was added as family credit. Choose another time or request a
@@ -820,6 +847,9 @@ export default function BookScreen() {
                   </TouchableOpacity>
                 ))}
               </View>
+              {options.data.familyOffer && (
+                <Text style={s.muted}>{OFFER_COPY.family(options.data.familyOffer)}</Text>
+              )}
               {learner?.gradeRequired && (
                 <>
                   <Text style={s.body}>
@@ -1089,6 +1119,20 @@ export default function BookScreen() {
                       </TouchableOpacity>
                     </>
                   )}
+                  {(() => {
+                    const savings = [
+                      ...new Map(
+                        slots.slots
+                          .flatMap((slot) => slot.offers ?? [])
+                          .map((offer) => [offer.offerType, offer]),
+                      ).values(),
+                    ];
+                    return savings.length ? (
+                      <View style={s.offerNote}>
+                        <Text style={s.body}>{OFFER_COPY.pricesInclude(savings)}</Text>
+                      </View>
+                    ) : null;
+                  })()}
                   {slots.slots.map((slot, index) => (
                     <TouchableOpacity
                       key={`${slot.tutor.profileId}:${slot.lessons[0]?.startAt}`}

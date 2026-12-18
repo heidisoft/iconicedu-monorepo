@@ -23,6 +23,7 @@ import type {
 } from '@iconicedu/shared-types';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { enqueueBillingNotice } from '@iconicedu/api/modules/billing/billing-notice-event';
+import { noticeEndingOffers } from '@iconicedu/api/modules/billing/offer-endings';
 import {
   ensureBillingAccount,
   type LedgerActor,
@@ -231,8 +232,16 @@ export class EnrollmentChangesService {
         operationKey: input.operationKey,
       },
     });
-    if (input.kind === 'withdrawal')
+    if (input.kind === 'withdrawal') {
       await this.withdrawIfDue(tx, context, input.effectiveFrom);
+      await noticeEndingOffers(tx, {
+        orgId,
+        changeId: change.id,
+        enrollmentId,
+        effectiveFrom: input.effectiveFrom,
+        now: new Date(),
+      });
+    }
     // TASK-015: lessons already evaluated from the effective date are
     // re-evaluated now, so their charge (and any draft bill line) moves to
     // the new family. A day early covers timezones; unchanged lessons
