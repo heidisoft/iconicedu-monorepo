@@ -1,11 +1,12 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
+import type { LessonDiscountRule } from './lesson-price';
 import {
   buildEffectiveLessonQuote,
   type DiscountSetting,
   type QuoteInput,
 } from './effective-lesson-quote';
 
-interface PricingRequest extends Omit<QuoteInput, 'curriculum'> {
+interface PricingRequest extends Omit<QuoteInput, 'curriculum' | 'offerRules'> {
   orgId: string;
   currency: string;
   subjectId: string;
@@ -22,6 +23,8 @@ interface PricingRequest extends Omit<QuoteInput, 'curriculum'> {
    * (REQ-014). Omitted while booking, before a family is chosen.
    */
   billingFamilyId?: string;
+  /** Automatic offers by lesson date (ADR-023), from `readOffersForDates`. */
+  offerRules?: ReadonlyMap<string, readonly LessonDiscountRule[]>;
 }
 
 type PricingReader = Pick<PrismaClient['tutoringPricingSetting'], 'findMany'>;
@@ -207,6 +210,7 @@ export async function readEffectiveLessonQuotes(
         baseMinutes: request.baseMinutes,
         lessonMinutes: request.lessonMinutes,
         curriculum,
+        offerRules: request.offerRules?.get(lessonDate),
       }),
     );
   }

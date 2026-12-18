@@ -931,6 +931,41 @@ model TutoringPricingSetting {
   @@map("tutoring_pricing_settings")
 }
 
+/// ADR-023: dated automatic offer rules by type and scope; append-only.
+model TutoringAutomaticOffer {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId              String   @map("org_id") @db.Uuid
+  offerType          String   @map("offer_type")
+  scope              String
+  subjectId          String?  @map("subject_id") @db.Uuid
+  tutorProfileId     String?  @map("tutor_profile_id") @db.Uuid
+  classroomId        String?  @map("classroom_id") @db.Uuid
+  enabled            Boolean
+  minCount           Int      @map("min_count")
+  basisPoints        Int      @map("basis_points")
+  label              String
+  effectiveFrom      DateTime @map("effective_from") @db.Date
+  createdByAccountId String   @map("created_by_account_id") @db.Uuid
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([orgId, effectiveFrom], map: "tutoring_automatic_offers_org_idx")
+  @@map("tutoring_automatic_offers")
+}
+
+/// ADR-023: how several automatic offers combine on one lesson; append-only.
+model TutoringOfferCombinationRule {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId              String   @map("org_id") @db.Uuid
+  mode               String
+  capBasisPoints     Int      @map("cap_basis_points")
+  effectiveFrom      DateTime @map("effective_from") @db.Date
+  createdByAccountId String   @map("created_by_account_id") @db.Uuid
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([orgId, effectiveFrom])
+  @@map("tutoring_offer_combination_rules")
+}
+
 /// TASK-027: receipt identity and branding, effective-dated per organization (REQ-013).
 model OrgReceiptIdentity {
   id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid

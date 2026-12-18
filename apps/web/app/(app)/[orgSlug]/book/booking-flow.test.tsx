@@ -216,6 +216,108 @@ describe('BookingFlow', () => {
     ).toBeTruthy();
   });
 
+  it('shows automatic offers in the times and the review, and the next saving', async () => {
+    const offers = [
+      { offerType: 'family' as const, label: 'Family discount', basisPoints: 1000 },
+    ];
+    const api = fakeApi({
+      searchSlots: vi.fn().mockResolvedValue({
+        status: 'ready',
+        weekStart: '2027-01-04',
+        displayTimezone: 'UTC',
+        slots: [{ ...slot, offers }],
+        nextTutorCursor: null,
+      }),
+      createHold: vi.fn().mockResolvedValue(
+        creditHold({
+          offers,
+          nextOffer: {
+            offerType: 'weekly_plan',
+            label: 'Weekly plan saving',
+            basisPoints: 1500,
+            classesNeeded: 1,
+          },
+        }),
+      ),
+    });
+    render(
+      <BookingFlow
+        orgId="org-1"
+        orgSlug="iconic"
+        api={api}
+        navigate={vi.fn()}
+        timezone="UTC"
+      />,
+    );
+    await selectSubject('Algebra');
+    expect(
+      await screen.findByText('Prices include Family discount (10% off).'),
+    ).toBeTruthy();
+    await userEvent.click(
+      await screen.findByRole('button', { name: /^Choose Tuesday at 5:00 PM/ }),
+    );
+    expect(await screen.findByText('Family discount: 10% off each lesson')).toBeTruthy();
+    expect(screen.getByText('Add one more weekly class and save 15%')).toBeTruthy();
+  });
+
+  it('offers to book another class after a booking that is one short of a saving', async () => {
+    const nextOffer = {
+      offerType: 'weekly_plan' as const,
+      label: 'Weekly plan saving',
+      basisPoints: 1000,
+      classesNeeded: 1,
+    };
+    const api = fakeApi({
+      createHold: vi.fn().mockResolvedValue({ ...payAfterHold, nextOffer }),
+      acceptPayAfter: vi.fn().mockResolvedValue({
+        ...payAfterHold,
+        nextOffer,
+        status: 'confirmed',
+        enrollmentId: 'e-1',
+        classroom: { status: 'ready', classroomId: 'space-a', channelId: 'channel-a' },
+      }),
+    });
+    await chooseTime(api);
+    await userEvent.click(await screen.findByRole('checkbox'));
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Confirm booking · nothing to pay today' }),
+    );
+    expect(await screen.findByText('Booking confirmed')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Book another class' }));
+    expect(screen.queryByText('Booking confirmed')).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Algebra' })).toBeTruthy();
+    expect(replaceMock).toHaveBeenCalledWith('/iconic/book');
+  });
+
+  it('tells parents about the family offer where they add a student', async () => {
+    const api = fakeApi({
+      options: vi.fn().mockResolvedValue({
+        learners: [
+          { learnerProfileId: 'maya', displayName: 'Maya', gradeRequired: false },
+          { learnerProfileId: 'leo', displayName: 'Leo', gradeRequired: false },
+        ],
+        currency: 'USD',
+        subjects: [
+          { subjectId: 'algebra', name: 'Algebra', paymentOption: 'lesson_credit' },
+        ],
+        requestableSubjects: [],
+        familyOffer: { label: 'Family discount', basisPoints: 1000, minChildren: 2 },
+      }),
+    });
+    render(
+      <BookingFlow
+        orgId="org-1"
+        orgSlug="iconic"
+        api={api}
+        navigate={vi.fn()}
+        timezone="UTC"
+      />,
+    );
+    expect(
+      await screen.findByText('Families with 2 or more children in classes save 10%'),
+    ).toBeTruthy();
+  });
+
   it('shows the versioned lesson-credit protections with the actual cutoff', async () => {
     const api = fakeApi({
       createHold: vi.fn().mockResolvedValue(

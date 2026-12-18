@@ -30,6 +30,7 @@ import { timezoneOptionsWith } from '@iconicedu/web/components/admin/option-list
 import { adminPermissionCheck } from '@iconicedu/web/lib/admin/admin-permissions';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
+import { AutomaticOffersSection } from './automatic-offers-section';
 import { ClassOfferingSection } from './class-offering-section';
 import {
   adjustment,
@@ -526,6 +527,10 @@ export function BillingSettingsEditor({
             </>
           )}
         </Section>
+      )}
+
+      {section === 'discounts' && (
+        <AutomaticOffersSection data={data} publish={publish} />
       )}
 
       {section === 'tax' && (

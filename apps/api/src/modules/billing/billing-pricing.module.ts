@@ -10,6 +10,7 @@ import { BillingAdjustmentsController } from './billing-adjustments.controller';
 import { BillingLookupsController } from './billing-lookups.controller';
 import { BillingLookupsService } from './billing-lookups.service';
 import { BillingAdjustmentsService } from './billing-adjustments.service';
+import { AutomaticOffersService } from './automatic-offers.service';
 import { StripeTaxRateService } from './stripe-tax-rate.service';
 import { BillingAuditController } from './billing-audit.controller';
 import { BillingPricingController } from './billing-pricing.controller';
@@ -78,6 +79,7 @@ import { TutorCancellationTermsService } from './tutor-cancellation-terms.servic
     StaffFamilyPaymentsController,
   ],
   providers: [
+    AutomaticOffersService,
     BillingLookupsService,
     TutorEarningsService,
     TutorCancellationTermsService,

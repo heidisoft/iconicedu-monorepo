@@ -29,7 +29,16 @@ import {
   type StripeTaxSyncSubmission,
 } from './stripe-tax-rate.service';
 import {
+  AUTOMATIC_OFFER_SCOPES,
+  AUTOMATIC_OFFER_TYPES,
+  OFFER_COMBINATION_MODES,
+  type AutomaticOfferPayload,
+  type OfferCombinationPayload,
+} from '@iconicedu/shared-types';
+import { AutomaticOffersService } from './automatic-offers.service';
+import {
   BillingAdjustmentsService,
+  currentAndScheduled,
   type DiscountSubmission,
   type ReceiptIdentitySubmission,
   type TaxRateSubmission,
@@ -79,6 +88,23 @@ class PublishReceiptIdentityDto
   @IsOptional() @IsString() @Length(1, 2000) @Matches(/^https:\/\//) logoUrl?: string;
 }
 
+class PublishAutomaticOfferDto extends EffectiveDto implements AutomaticOfferPayload {
+  @IsIn(AUTOMATIC_OFFER_TYPES) offerType!: AutomaticOfferPayload['offerType'];
+  @IsIn(AUTOMATIC_OFFER_SCOPES) scope!: AutomaticOfferPayload['scope'];
+  @IsOptional() @IsUUID() subjectId?: string;
+  @IsOptional() @IsUUID() tutorProfileId?: string;
+  @IsOptional() @IsUUID() classroomId?: string;
+  @IsBoolean() enabled!: boolean;
+  @IsInt() @Min(2) @Max(10) minCount!: number;
+  @IsInt() @Min(1) @Max(10_000) basisPoints!: number;
+  @IsString() @Length(1, 80) @Matches(/\S/) label!: string;
+}
+
+class PublishOfferCombinationDto extends EffectiveDto implements OfferCombinationPayload {
+  @IsIn(OFFER_COMBINATION_MODES) mode!: OfferCombinationPayload['mode'];
+  @IsInt() @Min(1) @Max(10_000) capBasisPoints!: number;
+}
+
 /** Staff billing settings screen: overview, discounts, tax and receipt identity (TASK-027). */
 @Controller('billing/:orgId')
 @UseGuards(AuthGuard)
@@ -86,15 +112,57 @@ export class BillingAdjustmentsController {
   constructor(
     private readonly adjustments: BillingAdjustmentsService,
     private readonly stripeTax: StripeTaxRateService,
+    private readonly offers: AutomaticOffersService,
   ) {}
 
   @Get('settings/overview')
   @Header('Cache-Control', 'no-store')
-  overview(
+  async overview(
     @Req() req: AuthenticatedRequest,
     @Param('orgId', ParseUUIDPipe) orgId: string,
   ) {
-    return this.adjustments.overview(req.user.id, orgId);
+    // The overview checks access first; the offer parts read only after it.
+    const overview = await this.adjustments.overview(req.user.id, orgId);
+    const parts = await this.offers.overviewParts(orgId);
+    return {
+      ...overview,
+      tutors: parts.tutors,
+      classrooms: parts.classrooms,
+      automaticOffers: currentAndScheduled(
+        parts.offers,
+        (row) =>
+          [row.offerType, row.scope, row.subjectId, row.tutorProfileId, row.classroomId]
+            .map((part) => part ?? '')
+            .join('|'),
+        overview.today,
+      ),
+      offerCombinations: currentAndScheduled(
+        parts.combinations,
+        () => 'combination',
+        overview.today,
+      ),
+    };
+  }
+
+  /** ADR-023: an automatic offer rule for one type and scope. */
+  @Post('pricing/offers')
+  @Header('Cache-Control', 'no-store')
+  publishOffer(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Body() body: PublishAutomaticOfferDto,
+  ) {
+    return this.offers.publishOffer(req.user.id, orgId, body);
+  }
+
+  @Post('pricing/offer-combination')
+  @Header('Cache-Control', 'no-store')
+  publishOfferCombination(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Body() body: PublishOfferCombinationDto,
+  ) {
+    return this.offers.publishCombination(req.user.id, orgId, body);
   }
 
   @Post('pricing/discounts')

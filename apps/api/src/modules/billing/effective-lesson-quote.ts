@@ -49,6 +49,8 @@ export interface QuoteInput {
     /** Organization tax rates (REQ-017). A zero rate means no tax from that date. */
     taxRates?: readonly EffectiveSetting<Omit<LessonTaxSetting, 'settingId'>>[];
   };
+  /** Automatic offers this lesson gets (ADR-023), applied after the discount rules. */
+  offerRules?: readonly LessonDiscountRule[];
 }
 
 export interface DiscountSetting extends EffectiveSetting<LessonPriceInput['margin']> {
@@ -75,6 +77,7 @@ const DISCOUNT_ORDER: readonly DiscountScope[] = [
   'subject',
   'classroom',
   'family',
+  'offer',
 ];
 
 /** The discount rules in effect on a date, one per scope and scope id, in a stable order. */
@@ -203,7 +206,10 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
   });
   const { discountMinor, discounts } = calculateLessonDiscounts(
     undiscounted.familySubtotalMinor,
-    discountRulesAt(curriculum.discounts ?? [], lessonDate),
+    [
+      ...discountRulesAt(curriculum.discounts ?? [], lessonDate),
+      ...(input.offerRules ?? []),
+    ],
   );
   const price = {
     ...undiscounted,
