@@ -272,6 +272,41 @@ describe('LessonActions for the tutor', () => {
     expect(screen.queryByRole('button', { name: 'Move instead' })).toBeNull();
   });
 
+  it("warns a family when cancelling loses this month's monthly-lessons saving", async () => {
+    const api = ops({
+      previewSkip: vi.fn().mockResolvedValue({
+        cutoffAt: KEY,
+        cancellation: 'family_on_time',
+        billable: false,
+        coveredByAllowance: false,
+        makeUpBy: null,
+        estimatedCreditReturnMinor: 0,
+        currency: 'USD',
+        monthlyOffer: {
+          label: 'Monthly saving',
+          basisPoints: 500,
+          minCount: 8,
+          expectedAfter: 7,
+        },
+      }),
+      rescheduleOptions: vi.fn().mockResolvedValue([]),
+    });
+    render(
+      <LessonActions
+        lesson={tutorLesson({ role: 'family' })}
+        ops={api}
+        layout="card"
+        onChanged={vi.fn()}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(
+      await screen.findByText(
+        'Cancelling leaves 7 of the 8 lessons needed this month for Monthly saving (5% back as credit). Moving the lesson keeps it.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('says when there is no free time, and keeps a moved lesson from moving again', async () => {
     render(
       <LessonActions

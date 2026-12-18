@@ -63,3 +63,45 @@ describe('AddCreditCard', () => {
     expect(onAddCredit).toHaveBeenLastCalledWith(5_000);
   });
 });
+
+describe('top-up bonus (ADR-024)', () => {
+  const bonus = {
+    label: 'Top-up bonus',
+    basisPoints: 500,
+    minAmountMinor: 18_000,
+    usedThisMonth: false,
+  };
+
+  it('tells the family how much to add, then what the chosen amount earns', async () => {
+    render(
+      <AddCreditCard
+        account={account()}
+        busy={null}
+        onAddCredit={vi.fn()}
+        bonus={bonus}
+      />,
+    );
+    // The middle preset ($180) is chosen first and meets the minimum.
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Top-up bonus: you get $9.00 extra credit with this top-up.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: '$90.00' }));
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Top-up bonus: add $180.00 or more to get 5% extra credit, once a month.',
+    );
+  });
+
+  it('says when this month’s bonus is used', () => {
+    render(
+      <AddCreditCard
+        account={account()}
+        busy={null}
+        onAddCredit={vi.fn()}
+        bonus={{ ...bonus, usedThisMonth: true }}
+      />,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'You have had this month’s top-up bonus.',
+    );
+  });
+});

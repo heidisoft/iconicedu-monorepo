@@ -19,6 +19,8 @@ import {
   currentOf,
   dated,
   Field,
+  fromMinor,
+  optionalMinor,
   muted,
   percentLabel,
   Section,
@@ -43,7 +45,45 @@ const OFFER_TYPES = {
     explain:
       'Each of a child’s classes gets the saving once the child has this many weekly classes, in any subject.',
   },
+  monthly_lessons: {
+    name: 'Monthly lessons',
+    count: 'lessons per child in a month',
+    label: 'Monthly lessons saving',
+    explain:
+      'When a child has this many lessons in a calendar month, the family gets the saving on that month’s lessons back as credit after the month ends. Family cancellations do not count.',
+  },
+  new_child: {
+    name: 'New child welcome',
+    count: 'weeks of welcome saving',
+    label: 'Welcome saving',
+    explain:
+      'A brother or sister who joins while another child is in classes gets the saving on their lessons for this many weeks from their first class.',
+  },
+  topup_bonus: {
+    name: 'Top-up bonus',
+    count: '',
+    label: 'Top-up bonus',
+    explain:
+      'Families who add at least this much credit get the bonus as extra promotional credit, once a month. Automatic reloads do not get it.',
+  },
 } as const;
+
+type OfferType = keyof typeof OFFER_TYPES;
+
+/** How a rule reads in the table. */
+export function offerRuleText(row: AutomaticOfferRowVM, currency: string | null) {
+  const percent = percentLabel(row.basisPoints);
+  switch (row.offerType) {
+    case 'topup_bonus':
+      return `${percent} extra on top-ups of ${currency ? `${currency} ` : ''}${fromMinor(row.minAmountMinor ?? 0)} or more, once a month`;
+    case 'new_child':
+      return `${percent} off for ${row.minCount} week${row.minCount === 1 ? '' : 's'}`;
+    case 'monthly_lessons':
+      return `${row.minCount}+ ${OFFER_TYPES.monthly_lessons.count} · ${percent} back as credit`;
+    default:
+      return `${row.minCount}+ ${OFFER_TYPES[row.offerType].count} · ${percent} off`;
+  }
+}
 
 const SCOPE_LABELS: Record<AutomaticOfferScope, string> = {
   organization: 'Everyone',
@@ -107,35 +147,44 @@ export function marginShares(data: BillingSettingsOverviewVM) {
   });
 }
 
+const DEFAULT_COUNTS: Partial<Record<OfferType, number>> = {
+  monthly_lessons: 8,
+  new_child: 4,
+};
+
 function OfferFields({
   seed,
   names,
   shares,
+  currency,
 }: {
   seed: AutomaticOfferRowVM | null;
   names: Names;
   shares: ReturnType<typeof marginShares>;
+  currency: string | null;
 }) {
   const id = React.useId();
-  const [offerType, setOfferType] = React.useState<keyof typeof OFFER_TYPES>(
+  const [offerType, setOfferType] = React.useState<OfferType>(
     seed?.offerType ?? 'weekly_plan',
   );
-  const [scope, setScope] = React.useState<AutomaticOfferScope>(
+  const [chosenScope, setScope] = React.useState<AutomaticOfferScope>(
     seed?.scope ?? 'organization',
   );
   const [subjectId, setSubjectId] = React.useState(seed?.subjectId ?? '');
   const [percent, setPercent] = React.useState(String((seed?.basisPoints ?? 1000) / 100));
   const [enabled, setEnabled] = React.useState(seed?.enabled ?? true);
   const type = OFFER_TYPES[offerType];
+  const topUp = offerType === 'topup_bonus';
+  const scope = topUp ? 'organization' : chosenScope;
   const sameScope = seed?.scope === scope;
   const basisPoints = toBasisPoints(percent);
   const affected =
     scope === 'subject' || scope === 'tutor_subject'
       ? shares.filter((share) => share.subjectId === subjectId)
       : shares;
-  const overMargin = enabled
-    ? affected.filter((share) => basisPoints > share.shareBps)
-    : [];
+  // A top-up bonus is credit on money already paid, not a lesson price cut.
+  const overMargin =
+    enabled && !topUp ? affected.filter((share) => basisPoints > share.shareBps) : [];
   const subjects = names.subjects.map(({ id: value, name }) => ({ value, label: name }));
   return (
     <>
@@ -144,28 +193,37 @@ function OfferFields({
           id={`${id}-type`}
           name="offerType"
           value={offerType}
-          onChange={(event) =>
-            setOfferType(event.target.value as keyof typeof OFFER_TYPES)
-          }
+          onChange={(event) => setOfferType(event.target.value as OfferType)}
         >
           <option value="weekly_plan">Weekly plan: more weekly classes per child</option>
           <option value="family">Family: more children in classes</option>
+          <option value="monthly_lessons">
+            Monthly lessons: more lessons in a month
+          </option>
+          <option value="new_child">New child: welcome a brother or sister</option>
+          <option value="topup_bonus">
+            Top-up bonus: extra credit on larger top-ups
+          </option>
         </AdminNativeSelect>
       </AdminField>
-      <AdminField id={`${id}-scope`} label="Applies to">
-        <AdminNativeSelect
-          id={`${id}-scope`}
-          name="scope"
-          value={scope}
-          onChange={(event) => setScope(event.target.value as AutomaticOfferScope)}
-        >
-          {Object.entries(SCOPE_LABELS).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </AdminNativeSelect>
-      </AdminField>
+      {topUp ? (
+        <input type="hidden" name="scope" value="organization" />
+      ) : (
+        <AdminField id={`${id}-scope`} label="Applies to">
+          <AdminNativeSelect
+            id={`${id}-scope`}
+            name="scope"
+            value={scope}
+            onChange={(event) => setScope(event.target.value as AutomaticOfferScope)}
+          >
+            {Object.entries(SCOPE_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </AdminNativeSelect>
+        </AdminField>
+      )}
       {(scope === 'tutor' || scope === 'tutor_subject') && (
         <LookupSelect
           id={`${id}-tutor`}
@@ -207,15 +265,39 @@ function OfferFields({
           }))}
         />
       )}
-      <Field
-        key={`${offerType}-count`}
-        label={`Qualifies at (${type.count})`}
-        name="minCount"
-        type="number"
-        min="2"
-        required
-        defaultValue={seed?.offerType === offerType ? seed.minCount : 2}
-      />
+      {topUp ? (
+        <Field
+          label={`Smallest top-up that gets the bonus${currency ? ` (${currency})` : ''}`}
+          name="minAmount"
+          type="number"
+          min="0.01"
+          step="0.01"
+          required
+          defaultValue={
+            seed?.offerType === 'topup_bonus' && seed.minAmountMinor
+              ? fromMinor(seed.minAmountMinor)
+              : '100.00'
+          }
+        />
+      ) : (
+        <Field
+          key={`${offerType}-count`}
+          label={
+            offerType === 'new_child'
+              ? 'Welcome lasts (weeks)'
+              : `Qualifies at (${type.count})`
+          }
+          name="minCount"
+          type="number"
+          min={offerType === 'family' || offerType === 'weekly_plan' ? '2' : '1'}
+          required
+          defaultValue={
+            seed?.offerType === offerType
+              ? seed.minCount
+              : (DEFAULT_COUNTS[offerType] ?? 2)
+          }
+        />
+      )}
       <AdminField id={`${id}-percent`} label="Saving" required>
         <div className="flex items-center gap-2">
           <Input
@@ -311,9 +393,7 @@ export function AutomaticOffersSection({
           {
             header: 'Rule',
             cell: (row) =>
-              row.enabled
-                ? `${row.minCount}+ ${OFFER_TYPES[row.offerType].count} · ${percentLabel(row.basisPoints)} off`
-                : muted('Off here'),
+              row.enabled ? offerRuleText(row, data.currency) : muted('Off here'),
           },
         ]}
         onSubmit={(fields) => {
@@ -332,13 +412,22 @@ export function AutomaticOffersSection({
                 : undefined,
             classroomId: scope === 'classroom' ? text(fields, 'classroomId') : undefined,
             enabled: text(fields, 'enabled') === 'true',
-            minCount: Number(text(fields, 'minCount')),
+            ...(text(fields, 'offerType') === 'topup_bonus'
+              ? { minCount: 1, minAmountMinor: optionalMinor(text(fields, 'minAmount')) }
+              : { minCount: Number(text(fields, 'minCount')) }),
             basisPoints: toBasisPoints(text(fields, 'percent')),
             label: text(fields, 'label'),
           });
         }}
       >
-        {(seed) => <OfferFields seed={seed} names={names} shares={shares} />}
+        {(seed) => (
+          <OfferFields
+            seed={seed}
+            names={names}
+            shares={shares}
+            currency={data.currency}
+          />
+        )}
       </Section>
 
       <Section<OfferCombinationRowVM>

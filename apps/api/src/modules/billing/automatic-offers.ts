@@ -58,6 +58,10 @@ export interface OfferCounts {
   familyChildren: number;
   /** The learner's weekly classes that count, across subjects and tutors. */
   learnerWeeklyClasses: number;
+  /** When the learner's first class ever started counting (ADR-024 new child). */
+  learnerFirstClassFrom?: string | null;
+  /** Whether a brother or sister in the same family had a class then. */
+  siblingAtFirstClass?: boolean;
 }
 
 /** Most specific first (ADR-023). */
@@ -160,12 +164,41 @@ export function offerCountsOn(
       )
       .map((enrollment) => enrollment.learnerProfileId),
   );
+  const firstClassFrom =
+    enrollments
+      .filter(
+        (enrollment) =>
+          enrollment.learnerProfileId === who.learnerProfileId &&
+          !enrollment.withdrawnWithoutDate,
+      )
+      .map((enrollment) => enrollment.billingStartDate)
+      .sort()[0] ?? null;
+  const siblingAtFirstClass =
+    !!firstClassFrom &&
+    !!who.billingFamilyId &&
+    enrollments.some(
+      (enrollment) =>
+        enrollment.billingFamilyId === who.billingFamilyId &&
+        enrollment.learnerProfileId !== who.learnerProfileId &&
+        countsOn(enrollment, firstClassFrom, graceDays),
+    );
   return {
     familyChildren: children.size,
     learnerWeeklyClasses: counting.filter(
       (enrollment) => enrollment.learnerProfileId === who.learnerProfileId,
     ).length,
+    learnerFirstClassFrom: firstClassFrom,
+    siblingAtFirstClass,
   };
+}
+
+/** Whether a lesson on `date` is within a new child's welcome weeks (ADR-024). */
+function inWelcomeWeeks(counts: OfferCounts, weeks: number, date: string) {
+  if (!counts.learnerFirstClassFrom || !counts.siblingAtFirstClass) return false;
+  return (
+    date >= counts.learnerFirstClassFrom &&
+    date < addDays(counts.learnerFirstClassFrom, weeks * 7)
+  );
 }
 
 export interface ResolvedOffers {
@@ -181,13 +214,19 @@ export function resolveOffers(
   counts: OfferCounts,
   date: string,
 ): ResolvedOffers {
-  const qualifying = (['family', 'weekly_plan'] as const).flatMap((offerType) => {
-    const rule = governingOfferRule(rows, offerType, lesson, date);
-    if (!rule?.enabled) return [];
-    const count =
-      offerType === 'family' ? counts.familyChildren : counts.learnerWeeklyClasses;
-    return count >= rule.minCount ? [{ rule, basisPoints: rule.basisPoints }] : [];
-  });
+  const qualifying = (['family', 'weekly_plan', 'new_child'] as const).flatMap(
+    (offerType) => {
+      const rule = governingOfferRule(rows, offerType, lesson, date);
+      if (!rule?.enabled) return [];
+      const qualifies =
+        offerType === 'new_child'
+          ? inWelcomeWeeks(counts, rule.minCount, date)
+          : (offerType === 'family'
+              ? counts.familyChildren
+              : counts.learnerWeeklyClasses) >= rule.minCount;
+      return qualifies ? [{ rule, basisPoints: rule.basisPoints }] : [];
+    },
+  );
   if (!qualifying.length) return { rules: [], applied: [] };
   const combination = latestOn(combinations, date) ?? DEFAULT_COMBINATION;
   // Largest first; on a tie the family offer, so the order is stable.
@@ -213,7 +252,7 @@ export function resolveOffers(
       value: { kind: 'percentage', basisPoints },
     })),
     applied: chosen.map(({ rule, basisPoints }) => ({
-      offerType: rule.offerType,
+      offerType: rule.offerType as AppliedOfferVM['offerType'],
       label: rule.label,
       basisPoints,
     })),

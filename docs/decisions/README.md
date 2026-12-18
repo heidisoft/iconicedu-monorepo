@@ -48,6 +48,7 @@ ADRs are written when a decision is made and are **never deleted** — if a deci
 | [021](021-lesson-moves-need-no-approval.md)                   | Lesson moves need no approval; a family can answer a tutor's move                                | Accepted |
 | [022](022-reports-have-their-own-permissions.md)              | Reports have their own role permissions; only owners grant the finance report                    | Proposed |
 | [023](023-configurable-automatic-offers.md)                   | Automatic offers that staff switch on per academy, subject, tutor or classroom                   | Accepted |
+| [024](024-monthly-offers-welcome-and-topup-bonus.md)          | Monthly-lessons savings, a new-child welcome and a top-up bonus                                  | Accepted |
 
 ## Creating a new ADR
 

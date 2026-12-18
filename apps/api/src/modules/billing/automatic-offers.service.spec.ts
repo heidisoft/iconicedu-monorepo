@@ -87,6 +87,60 @@ describe('AutomaticOffersService', () => {
     expect(tx.tutoringAutomaticOffer.create).not.toHaveBeenCalled();
   });
 
+  it('checks each offer type’s count and the top-up bonus shape (ADR-024)', async () => {
+    const academy = {
+      ...offer,
+      scope: 'organization' as const,
+      subjectId: undefined,
+      tutorProfileId: undefined,
+    };
+    await expect(
+      service.publishOffer('user-a', 'org-a', {
+        ...academy,
+        offerType: 'monthly_lessons',
+        minCount: 61,
+      }),
+    ).rejects.toThrow('Lessons in a month must be between 1 and 60');
+    await expect(
+      service.publishOffer('user-a', 'org-a', {
+        ...academy,
+        offerType: 'new_child',
+        minCount: 13,
+      }),
+    ).rejects.toThrow('Welcome weeks must be between 1 and 12');
+    await expect(
+      service.publishOffer('user-a', 'org-a', {
+        ...offer,
+        scope: 'subject',
+        tutorProfileId: undefined,
+        offerType: 'topup_bonus',
+        minAmountMinor: 10_000,
+      }),
+    ).rejects.toThrow('A top-up bonus applies to the whole academy');
+    await expect(
+      service.publishOffer('user-a', 'org-a', { ...academy, offerType: 'topup_bonus' }),
+    ).rejects.toThrow('A top-up bonus needs the smallest top-up it rewards');
+    await expect(
+      service.publishOffer('user-a', 'org-a', { ...academy, minAmountMinor: 10_000 }),
+    ).rejects.toThrow('Only a top-up bonus has a smallest top-up');
+    expect(tx.tutoringAutomaticOffer.create).not.toHaveBeenCalled();
+
+    await service.publishOffer('user-a', 'org-a', {
+      ...academy,
+      offerType: 'topup_bonus',
+      minCount: 5,
+      minAmountMinor: 20_000,
+    });
+    expect(tx.tutoringAutomaticOffer.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        offerType: 'topup_bonus',
+        minCount: 1,
+        minAmountMinor: BigInt(20_000),
+      }),
+      select: { id: true },
+    });
+  });
+
   it('refuses a tutor from another organization', async () => {
     tx.$queryRaw.mockResolvedValueOnce([{ id: 'subject' }]).mockResolvedValueOnce([]);
     await expect(service.publishOffer('user-a', 'org-a', offer)).rejects.toThrow(

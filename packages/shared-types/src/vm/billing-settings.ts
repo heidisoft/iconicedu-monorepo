@@ -11,7 +11,16 @@ export const DISCOUNT_SCOPES = [
 export type DiscountScopeVM = (typeof DISCOUNT_SCOPES)[number];
 
 /** ADR-023: automatic offer types staff can switch on. */
-export const AUTOMATIC_OFFER_TYPES = ['family', 'weekly_plan'] as const;
+export const AUTOMATIC_OFFER_TYPES = [
+  'family',
+  'weekly_plan',
+  /** ADR-024: N or more lessons in a month, paid back as credit after the month. */
+  'monthly_lessons',
+  /** ADR-024: a newly added child's first N weeks, when a sibling is in classes. */
+  'new_child',
+  /** ADR-024: bonus promotional credit on a manual top-up, once a month. Academy-wide. */
+  'topup_bonus',
+] as const;
 export type AutomaticOfferType = (typeof AUTOMATIC_OFFER_TYPES)[number];
 
 /** Where an automatic offer applies; the most specific scope in effect wins. */
@@ -120,9 +129,14 @@ export interface AutomaticOfferRowVM extends EffectiveRowVM {
   classroomId: string | null;
   /** False switches the offer off for this scope, even when a wider scope has it on. */
   enabled: boolean;
-  /** Children (family) or weekly classes per child (weekly plan) needed to qualify. */
+  /**
+   * Children (family), weekly classes per child (weekly plan), lessons per child
+   * in a month (monthly lessons) or weeks (new child). Unused for a top-up bonus.
+   */
   minCount: number;
   basisPoints: number;
+  /** The smallest top-up a top-up bonus rewards. */
+  minAmountMinor?: number | null;
   /** What families see, such as "Family discount". */
   label: string;
 }
@@ -143,6 +157,8 @@ export interface AutomaticOfferPayload {
   enabled: boolean;
   minCount: number;
   basisPoints: number;
+  /** Required for a top-up bonus, in minor units. */
+  minAmountMinor?: number;
   label: string;
   effectiveFrom: string;
   reason: string;

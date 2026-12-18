@@ -2,6 +2,15 @@ import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { BookingFunnel } from './booking-funnel';
 import * as lessonContext from './lesson-change-context';
 import { LessonChangesService } from './lesson-changes.service';
+import { readMonthlyProgress } from '@iconicedu/api/modules/billing/monthly-offers.reader';
+
+jest.mock('@iconicedu/api/modules/billing/monthly-offers.reader', () => ({
+  readMonthlyProgress: jest.fn(),
+}));
+
+beforeEach(() => {
+  jest.mocked(readMonthlyProgress).mockReset().mockResolvedValue(new Map());
+});
 
 describe('guardian skip preview', () => {
   const key = '2027-01-10T15:00:00.000Z';
@@ -236,6 +245,62 @@ describe('guardian skip preview', () => {
     });
     expect(query).toHaveBeenCalledTimes(4);
   });
+
+  it.each([
+    [8, { label: 'Monthly saving', basisPoints: 500, minCount: 8, expectedAfter: 7 }],
+    [9, undefined],
+    [7, undefined],
+  ])(
+    'warns when cancelling takes %i expected lessons below the monthly saving',
+    async (expected, monthlyOffer) => {
+      const { service, query, occurrences } = setup();
+      service.now = () => new Date('2027-01-08T12:00:00.000Z');
+      jest.mocked(readMonthlyProgress).mockResolvedValue(
+        new Map([
+          [
+            'kid',
+            {
+              offerId: 'monthly',
+              label: 'Monthly saving',
+              basisPoints: 500,
+              minCount: 8,
+              month: '2027-01-01',
+              expected,
+            },
+          ],
+        ]),
+      );
+      query
+        .mockResolvedValueOnce([{ accountId: 'guardian' }])
+        .mockResolvedValueOnce([
+          {
+            status: 'active',
+            currency: 'USD',
+            billingAccountId: 'balance',
+            learnerProfileId: 'kid',
+            timezone: 'UTC',
+            policySnapshot: {
+              cancellationCutoffHours: 24,
+              lateCancellationBillable: true,
+            },
+          },
+        ])
+        .mockResolvedValueOnce([{ id: 'schedule' }])
+        .mockResolvedValueOnce([{ paid: 4000n, promo: 500n }]);
+      occurrences.mockResolvedValueOnce([
+        { occurrenceKey: new Date(key), startAt: new Date(key) },
+      ]);
+
+      const preview = await service.previewSkip('user', 'org', 'family', 'lesson', key);
+      expect(preview.monthlyOffer).toEqual(monthlyOffer);
+      expect(readMonthlyProgress).toHaveBeenCalledWith(expect.anything(), {
+        orgId: 'org',
+        learnerProfileIds: ['kid'],
+        today: '2027-01-08',
+        now: new Date('2027-01-08T12:00:00.000Z'),
+      });
+    },
+  );
 
   it('checks billing permission before reading the enrollment', async () => {
     const { service, query, occurrences } = setup();

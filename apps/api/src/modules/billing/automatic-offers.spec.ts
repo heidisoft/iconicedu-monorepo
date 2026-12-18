@@ -134,7 +134,7 @@ describe('offerCountsOn', () => {
         '2027-02-01',
         0,
       ),
-    ).toEqual({ familyChildren: 2, learnerWeeklyClasses: 2 });
+    ).toMatchObject({ familyChildren: 2, learnerWeeklyClasses: 2 });
     expect(
       offerCountsOn(
         enrollments,
@@ -142,7 +142,7 @@ describe('offerCountsOn', () => {
         '2027-01-15',
         0,
       ),
-    ).toEqual({ familyChildren: 2, learnerWeeklyClasses: 1 });
+    ).toMatchObject({ familyChildren: 2, learnerWeeklyClasses: 1 });
   });
 
   it('cannot count a family without a billing family', () => {
@@ -306,5 +306,99 @@ describe('offers in the price', () => {
     ).snapshot;
     const now = quote().snapshot;
     expect(withCurrentAdjustments(booked, now).familySubtotalMinor).toBe(5000);
+  });
+});
+
+describe('new child welcome (ADR-024)', () => {
+  const welcome = rule({
+    offerType: 'new_child',
+    minCount: 4,
+    basisPoints: 1000,
+    label: 'Welcome saving',
+  });
+  const family = [
+    enrollment({ learnerProfileId: 'kid-a', billingStartDate: '2027-01-01' }),
+    enrollment({ learnerProfileId: 'kid-b', billingStartDate: '2027-03-01' }),
+  ];
+
+  it('knows a child joined while a brother or sister was in classes', () => {
+    expect(
+      offerCountsOn(
+        family,
+        { learnerProfileId: 'kid-b', billingFamilyId: 'family-1' },
+        '2027-03-08',
+        0,
+      ),
+    ).toMatchObject({ learnerFirstClassFrom: '2027-03-01', siblingAtFirstClass: true });
+    // The first child had no one in classes before them.
+    expect(
+      offerCountsOn(
+        family,
+        { learnerProfileId: 'kid-a', billingFamilyId: 'family-1' },
+        '2027-03-08',
+        0,
+      ),
+    ).toMatchObject({ learnerFirstClassFrom: '2027-01-01', siblingAtFirstClass: false });
+  });
+
+  it('gives the saving for the welcome weeks from the first class, then stops', () => {
+    const counts = offerCountsOn(
+      family,
+      { learnerProfileId: 'kid-b', billingFamilyId: 'family-1' },
+      '2027-03-08',
+      0,
+    );
+    expect(resolveOffers([welcome], [], LESSON, counts, '2027-03-01').applied).toEqual([
+      { offerType: 'new_child', label: 'Welcome saving', basisPoints: 1000 },
+    ]);
+    expect(
+      resolveOffers([welcome], [], LESSON, counts, '2027-03-28').applied,
+    ).toHaveLength(1);
+    expect(resolveOffers([welcome], [], LESSON, counts, '2027-03-29').applied).toEqual(
+      [],
+    );
+  });
+
+  it('gives nothing to a first child, or when the welcome is off here', () => {
+    const first = offerCountsOn(
+      family,
+      { learnerProfileId: 'kid-a', billingFamilyId: 'family-1' },
+      '2027-01-04',
+      0,
+    );
+    expect(resolveOffers([welcome], [], LESSON, first, '2027-01-04').applied).toEqual([]);
+    const second = offerCountsOn(
+      family,
+      { learnerProfileId: 'kid-b', billingFamilyId: 'family-1' },
+      '2027-03-01',
+      0,
+    );
+    const off = rule({
+      ...welcome,
+      id: 'off',
+      scope: 'tutor',
+      tutorProfileId: TUTOR,
+      enabled: false,
+    });
+    expect(
+      resolveOffers([welcome, off], [], LESSON, second, '2027-03-01').applied,
+    ).toEqual([]);
+  });
+
+  it('competes with the family offer under "largest only"', () => {
+    const counts = offerCountsOn(
+      family,
+      { learnerProfileId: 'kid-b', billingFamilyId: 'family-1' },
+      '2027-03-01',
+      0,
+    );
+    const familyOffer = rule({
+      offerType: 'family',
+      basisPoints: 500,
+      label: 'Family discount',
+    });
+    expect(
+      resolveOffers([welcome, familyOffer], [], LESSON, counts, '2027-03-01').applied,
+    ).toEqual([{ offerType: 'new_child', label: 'Welcome saving', basisPoints: 1000 }]);
   });
 });

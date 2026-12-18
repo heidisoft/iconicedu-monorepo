@@ -42,6 +42,16 @@ const SCOPE_IDS: Record<
 
 const isoDate = (date: Date) => date.toISOString().slice(0, 10);
 
+/** What `minCount` means for each type, and its bounds. */
+const COUNT_LIMITS: Record<AutomaticOfferPayload['offerType'], [number, number, string]> =
+  {
+    family: [2, 10, 'Children in classes'],
+    weekly_plan: [2, 10, 'Weekly classes per child'],
+    monthly_lessons: [1, 60, 'Lessons in a month'],
+    new_child: [1, 12, 'Welcome weeks'],
+    topup_bonus: [1, 1, 'Unused'],
+  };
+
 /** ADR-023: staff publish automatic offer rules and how they combine. */
 @Injectable()
 export class AutomaticOffersService {
@@ -60,6 +70,22 @@ export class AutomaticOffersService {
             : 'An academy-wide offer applies to everyone',
         );
     }
+    const [low, high, what] = COUNT_LIMITS[input.offerType];
+    if (
+      input.offerType !== 'topup_bonus' &&
+      (input.minCount < low || input.minCount > high)
+    )
+      throw new BadRequestException(`${what} must be between ${low} and ${high}`);
+    if (input.offerType === 'topup_bonus') {
+      if (input.scope !== 'organization')
+        throw new BadRequestException('A top-up bonus applies to the whole academy');
+      if (!input.minAmountMinor || input.minAmountMinor <= 0)
+        throw new BadRequestException(
+          'A top-up bonus needs the smallest top-up it rewards',
+        );
+    } else if (input.minAmountMinor !== undefined) {
+      throw new BadRequestException('Only a top-up bonus has a smallest top-up');
+    }
     const label = input.label.trim();
     const values = {
       offerType: input.offerType,
@@ -68,10 +94,12 @@ export class AutomaticOffersService {
       tutorProfileId: input.tutorProfileId ?? null,
       classroomId: input.classroomId ?? null,
       enabled: input.enabled,
-      minCount: input.minCount,
+      minCount: input.offerType === 'topup_bonus' ? 1 : input.minCount,
       basisPoints: input.basisPoints,
       label,
     };
+    const minAmountMinor =
+      input.offerType === 'topup_bonus' ? BigInt(input.minAmountMinor!) : null;
     try {
       return await this.prisma.$transaction(async (tx) => {
         if (values.subjectId) {
@@ -97,7 +125,13 @@ export class AutomaticOffersService {
           if (!row) throw new BadRequestException('Classroom not found');
         }
         const offer = await tx.tutoringAutomaticOffer.create({
-          data: { orgId, effectiveFrom, createdByAccountId: actorId, ...values },
+          data: {
+            orgId,
+            effectiveFrom,
+            createdByAccountId: actorId,
+            ...values,
+            minAmountMinor,
+          },
           select: { id: true },
         });
         await tx.billingAuditEvent.create({
@@ -110,7 +144,11 @@ export class AutomaticOffersService {
             reason: input.reason.trim(),
             requestSource: 'billing-api',
             beforeValues: {},
-            afterValues: { ...values, effectiveFrom: input.effectiveFrom },
+            afterValues: {
+              ...values,
+              minAmountMinor: input.minAmountMinor ?? null,
+              effectiveFrom: input.effectiveFrom,
+            },
           },
         });
         return offer;
@@ -196,7 +234,9 @@ export class AutomaticOffersService {
       offers: offers.map((row) => ({
         id: row.id,
         effectiveFrom: isoDate(row.effectiveFrom),
-        offerType: row.offerType as 'family' | 'weekly_plan',
+        offerType: row.offerType as NonNullable<
+          BillingSettingsOverviewVM['automaticOffers']
+        >[number]['offerType'],
         scope: row.scope as NonNullable<
           BillingSettingsOverviewVM['automaticOffers']
         >[number]['scope'],
@@ -206,6 +246,7 @@ export class AutomaticOffersService {
         enabled: row.enabled,
         minCount: row.minCount,
         basisPoints: row.basisPoints,
+        minAmountMinor: row.minAmountMinor === null ? null : Number(row.minAmountMinor),
         label: row.label,
       })),
       combinations: combinations.map((row) => ({

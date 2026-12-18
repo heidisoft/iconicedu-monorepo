@@ -38,7 +38,7 @@ export interface BookingLessonVM extends BookingIntervalVM {
 
 /** An automatic offer (ADR-023) a booking gets. */
 export interface AppliedOfferVM {
-  offerType: 'family' | 'weekly_plan';
+  offerType: 'family' | 'weekly_plan' | 'new_child';
   label: string;
   basisPoints: number;
 }
