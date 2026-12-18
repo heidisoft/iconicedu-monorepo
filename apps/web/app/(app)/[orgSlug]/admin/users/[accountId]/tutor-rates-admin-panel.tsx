@@ -6,6 +6,7 @@ import type {
   TutorClassroomRateVM,
   TutorPricingWithBoundsVM,
   TutorRateBoundsVM,
+  TutorRateVersionVM,
   TutorSubjectRateVM,
 } from '@iconicedu/shared-types';
 import { Badge, Button, Input } from '@iconicedu/ui-web';
@@ -27,7 +28,7 @@ import {
   ActionStatus,
   useStaffAction,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/use-staff-action';
-import { BookOpen, Pencil, School } from 'lucide-react';
+import { BookOpen, HandCoins, Pencil, School } from 'lucide-react';
 import {
   RateNotice,
   RateRow,
@@ -50,6 +51,19 @@ function classroomCurrent(classroom: TutorClassroomRateVM) {
   if (currentRate) return { rate: currentRate, label: "Tutor's classroom rate" };
   return { rate: null, label: undefined };
 }
+
+/** Where a subject's price for this tutor comes from, in staff's words (ADR-026). */
+const PRICE_SOURCE: Record<
+  NonNullable<TutorSubjectRateVM['hourlyPrice']>['source'],
+  string
+> = {
+  tutor_subject_family_price: "this tutor's price for the subject",
+  tutor_family_price: "this tutor's price",
+  subject_family_price: "the subject's family price",
+  subject: "the subject's margin",
+  organization_family_price: "the academy's family price",
+  organization: "the academy's margin",
+};
 
 function BookingTermsRow({
   subject,
@@ -276,10 +290,17 @@ export function TutorRatesAdminPanel({
     };
   };
 
-  const save = async (send: () => Promise<unknown>, effectiveFrom: string) => {
+  const save = async (
+    send: () => Promise<unknown>,
+    effectiveFrom: string,
+    warning?: string | null,
+  ) => {
     const saved = await run(send, {
       fallback: 'Could not save the rate.',
-      done: (result) => `Saved. ${rateStartMessage(effectiveFrom, result)}`,
+      done: (result) =>
+        [`Saved. ${rateStartMessage(effectiveFrom, result)}`, warning]
+          .filter(Boolean)
+          .join(' '),
     });
     if (saved) {
       setEditing(null);
@@ -314,6 +335,27 @@ export function TutorRatesAdminPanel({
       effectiveFrom,
     );
   };
+
+  /** A family price of 0 has ended, so nothing of the tutor's applies. */
+  const livePrice = (price: TutorRateVersionVM | null | undefined) =>
+    price && price.amountMinor > 0 ? price : null;
+
+  /** One hour as a new booking costs now: what families pay, the tutor gets and the academy keeps. */
+  const hourlyDetail = (subject: TutorSubjectRateVM) => {
+    const price = subject.hourlyPrice;
+    if (!price)
+      return 'Not priced yet: the subject needs a default rate and a class offering.';
+    const split = `Families pay ${money(price.familyMinor)} an hour · tutor ${money(price.tutorPayMinor)} · academy ${money(price.marginMinor)}, from ${PRICE_SOURCE[price.source]}.`;
+    return price.marginMinor < 0
+      ? `${split} The tutor costs more than the price, so each hour loses ${money(-price.marginMinor)}.`
+      : split;
+  };
+
+  /** Warn only (ADR-026): a price below the tutor's pay is saved, and staff are told. */
+  const belowPay = (amount: number, tutorPayMinor: number) =>
+    amount > 0 && amount < tutorPayMinor
+      ? `This is below the tutor's pay of ${money(tutorPayMinor)} an hour, so the academy loses ${money(tutorPayMinor - amount)} on each hour.`
+      : null;
 
   const rowProps = (key: string) => ({
     money,
@@ -410,6 +452,90 @@ export function TutorRatesAdminPanel({
               )
             }
             onSubmit={(event) => saveBookingTerms(event, subject)}
+          />
+        ))}
+      </RateSection>
+
+      <RateSection
+        icon={HandCoins}
+        title="Family prices"
+        description="What families pay per hour for this tutor, whatever the tutor is paid: the academy keeps the difference. A price for one subject comes before the price for all subjects. It applies to new bookings from its date. Enter 0 to end one."
+        count={pricing ? pricing.subjects.length + 1 : undefined}
+      >
+        {pricing ? (
+          <RateRow
+            id="admin-family-price-all"
+            title="All subjects"
+            rates={{
+              currentRate: livePrice(pricing.familyPrice?.current),
+              upcomingRate: pricing.familyPrice?.upcoming ?? null,
+              pendingRate: null,
+            }}
+            fallback={null}
+            fallbackLabel="Academy pricing"
+            currentLabel="Tutor's price"
+            amountLabel={`Families pay per hour (${pricing.currency})`}
+            submitLabel="Save price"
+            detail="Used for every subject without its own price below."
+            extraFields={reasonField('family-price-all')}
+            {...rowProps('family:all')}
+            onSubmit={(event) => {
+              const input = readForm(event, null);
+              if (!input) return;
+              const highestPay = Math.max(
+                0,
+                ...pricing.subjects.map(
+                  (subject) => subject.hourlyPrice?.tutorPayMinor ?? 0,
+                ),
+              );
+              void save(
+                () =>
+                  client.setFamilyPrice(tutorProfileId, {
+                    currency: input.currency,
+                    amount: input.amount,
+                    effectiveFrom: input.effectiveFrom,
+                    reason: input.reason,
+                  }),
+                input.effectiveFrom,
+                belowPay(input.amount, highestPay),
+              );
+            }}
+          />
+        ) : null}
+        {pricing?.subjects.map((subject) => (
+          <RateRow
+            key={`family-${subject.subjectId}`}
+            id={`admin-family-price-${subject.subjectId}`}
+            title={subject.subject}
+            rates={{
+              currentRate: livePrice(subject.familyPrice?.current),
+              upcomingRate: subject.familyPrice?.upcoming ?? null,
+              pendingRate: null,
+            }}
+            fallback={null}
+            fallbackLabel="Academy pricing"
+            currentLabel="Tutor's price"
+            amountLabel={`Families pay per hour (${pricing.currency})`}
+            submitLabel="Save price"
+            detail={hourlyDetail(subject)}
+            extraFields={reasonField(`family-price-${subject.subjectId}`)}
+            {...rowProps(`family:${subject.subjectId}`)}
+            onSubmit={(event) => {
+              const input = readForm(event, null);
+              if (!input) return;
+              void save(
+                () =>
+                  client.setFamilyPrice(tutorProfileId, {
+                    subjectId: subject.subjectId,
+                    currency: input.currency,
+                    amount: input.amount,
+                    effectiveFrom: input.effectiveFrom,
+                    reason: input.reason,
+                  }),
+                input.effectiveFrom,
+                belowPay(input.amount, subject.hourlyPrice?.tutorPayMinor ?? 0),
+              );
+            }}
           />
         ))}
       </RateSection>

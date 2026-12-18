@@ -37,11 +37,24 @@ type SetupFacts = Pick<
   hasDefaultMeetingProvider: boolean;
 };
 
+/** A current row that gives this subject's lessons a margin; a family price of 0 has ended. */
+function setsMargin(row: SetupFacts['pricingDefaults'][number], subjectId: string) {
+  const forSubject = row.subjectId === null || row.subjectId === subjectId;
+  if (!forSubject) return false;
+  if (row.kind === 'organization_margin' || row.kind === 'subject_margin') return true;
+  return (
+    (row.kind === 'organization_family_price' || row.kind === 'subject_family_price') &&
+    row.amount > 0
+  );
+}
+
 /**
  * What still stops families booking a subject today, in the order to fix it. Follows
  * `readBookingConfiguration` and `buildEffectiveLessonQuote`: a quote needs the
- * subject's default rate and the organization margin even when a tutor rate or a
- * subject margin would replace them.
+ * subject's default rate even when a tutor rate replaces it, and something that
+ * sets the margin: an academy or subject margin, or a family price (ADR-026).
+ * A family price set only for some tutors doesn't count, because other tutors
+ * of the subject would have no price.
  */
 export function subjectSetupGaps(
   facts: SetupFacts,
@@ -57,7 +70,7 @@ export function subjectSetupGaps(
   );
   const gaps: Array<[SubjectSetupGap, boolean]> = [
     ['billing_rules', !settings || !isValidTimezone(settings.billingTimezone)],
-    ['academy_margin', !prices.some((row) => row.kind === 'organization_margin')],
+    ['academy_margin', !prices.some((row) => setsMargin(row, subject.id))],
     [
       'default_rate',
       !prices.some((row) => row.kind === 'subject_rate' && row.subjectId === subject.id),

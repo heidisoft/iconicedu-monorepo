@@ -1,7 +1,7 @@
 # ADR-026 — Set the family price separately from tutor pay
 
 **Date:** 2026-12-18
-**Status:** Proposed
+**Status:** Accepted (step 1, built 2026-12-18); step 2 proposed
 
 ---
 
@@ -53,7 +53,7 @@ family pay = tutor pay + margin − discounts + tax
 - **A fixed margin doesn't scale with lesson length.** A 45-minute lesson gets 75% of the pay
   but the whole margin.
 
-## Decision (proposed)
+## Decision
 
 Two steps. Step 1 is useful alone. Step 2 builds on it.
 
@@ -85,24 +85,32 @@ whatever is left, in USD.
    Each lesson still stores tutor pay and margin separately, so discounts, offers, tax, locked
    pay, tutor earnings and the margin report work as they do now.
 
-3. **Which wins.** The most specific setting of either kind wins. A family price at the same
-   level as a margin beats it. So a classroom margin still overrides a tutor's family price,
-   and a classroom family price overrides a classroom margin. With no family price at any
-   level, pricing is exactly as today.
+3. **Which wins.** The most specific level with either kind wins. Where a level has both a
+   margin and a family price, the newer applies (a family price wins a tie), so switching back
+   is just publishing the other kind. Tutors have no margin, so the order is: classroom, tutor
+   in the subject, tutor, subject, academy. A classroom margin still overrides a tutor's family
+   price. A family price of 0 ends it, and the same level's margin (or the next level) applies.
+   With no family price at any level, pricing is exactly as today. The academy margin is no
+   longer required to book: any level that sets the margin is enough.
 
 4. **Negative margin.** If tutor pay is more than the family price, the lesson is still priced
-   at the family price and its margin is negative. It is flagged in the margin report, as
-   discounts already are. Staff are warned when they set a rate or a family price that causes
-   it, and in the rate-approval preview.
+   at the family price and its margin is negative (the `lesson_charges` margin check is
+   dropped). The margin report already flags it as a loss lesson, as it does when discounts
+   exceed the margin. Staff are warned, but not stopped, when they set a tutor family price
+   below the tutor's pay, and the tutor's Rates page shows each subject's hourly loss.
 
-5. **Booking and notice.** Booking quotes lock the family price as they lock the margin now.
+5. **Booking and notice.** Booking quotes lock the family price as they lock the margin now:
+   academy, subject, tutor and tutor-in-subject prices are read as of the quote, and a
+   classroom family price, like a classroom margin, as of now.
    Price-increase notice (ADR-018) applies to a higher family price. A tutor's rate change no
    longer changes what families pay, so it needs no family notice when a family price applies.
 
 6. **Screens.** **Admin → Users → [tutor] → Rates** gets a family price beside the tutor's rate
    (for the tutor, and per subject). **Settings → Subjects** and **Payments → Academy margin**
-   offer "a fixed family price" as an alternative to a margin. Each shows the margin it leaves
-   at the tutor's current rate.
+   offer "a fixed family price" as an alternative to a margin. The tutor's page shows, per
+   subject, what an hour costs families, what the tutor gets and what the academy keeps.
+   Classroom family prices are API-only for now (`POST /billing/:orgId/pricing/classrooms/:classroomId/overrides`
+   with `kind: classroom_family_price`).
 
 Until step 2 ships, staff enter the tutor's rate as its USD equivalent.
 

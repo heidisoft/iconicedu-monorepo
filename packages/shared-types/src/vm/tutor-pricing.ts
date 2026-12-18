@@ -22,6 +22,35 @@ export interface TutorSubjectRateVM {
   bookingTerms: TutorBookingTermsVM | null;
   /** The subject's tutor-rate policy in force on the requested date. */
   rateBounds?: TutorRateBoundsVM | null;
+  /** Staff only (ADR-026): this tutor's own family price for the subject. */
+  familyPrice?: FamilyPriceVersionsVM;
+  /** Staff only: what a family booking this tutor in this subject pays now, per hour. */
+  hourlyPrice?: TutorHourlyPriceVM | null;
+}
+
+/** A family price per hour (ADR-026), in force and next. `amountMinor` 0 ends one. */
+export interface FamilyPriceVersionsVM {
+  current: TutorRateVersionVM | null;
+  upcoming: TutorRateVersionVM | null;
+}
+
+/**
+ * One hour with this tutor as a new booking is priced today, before
+ * discounts and tax: the family price, the tutor's pay and the academy's
+ * margin, which is negative when the tutor costs more than the price.
+ */
+export interface TutorHourlyPriceVM {
+  familyMinor: number;
+  tutorPayMinor: number;
+  marginMinor: number;
+  /** Which setting set the margin, most specific first. */
+  source:
+    | 'tutor_subject_family_price'
+    | 'tutor_family_price'
+    | 'subject_family_price'
+    | 'subject'
+    | 'organization_family_price'
+    | 'organization';
 }
 
 export interface TutorBookingTermsVM {
@@ -74,6 +103,8 @@ export interface TutorRateBoundsVM {
 }
 
 export interface TutorPricingWithBoundsVM extends TutorPricingVM {
+  /** Staff only (ADR-026): the tutor's family price for all their subjects. */
+  familyPrice?: FamilyPriceVersionsVM;
   /** @deprecated The first subject's policy, for older apps. Read `rateBounds` on each subject and classroom. */
   bounds: TutorRateBoundsVM | null;
 }
@@ -235,4 +266,14 @@ export function rateStartMessage(requestedFrom: string, saved: unknown) {
   return moved.effectiveFrom
     ? `It raises the family's price, so it applies to lessons from ${moved.effectiveFrom}, after ${moved.noticeDays} days' notice.`
     : `It applies to lessons from ${requestedFrom}.`;
+}
+
+/** Staff set a family price per hour for a tutor, or a tutor in one subject (ADR-026). */
+export interface PublishTutorFamilyPricePayload {
+  subjectId?: string;
+  currency: string;
+  /** Minor units per hour; 0 ends the family price from `effectiveFrom`. */
+  amount: number;
+  effectiveFrom: string;
+  reason: string;
 }

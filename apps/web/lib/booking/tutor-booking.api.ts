@@ -2,6 +2,7 @@ import type {
   DayAvailability,
   PendingTutorCancellationTermsVM,
   PendingTutorRateVM,
+  PublishTutorFamilyPricePayload,
   RateChangeMovedVM,
   TutorAwayPeriodInput,
   TutorAwayPeriodVM,
@@ -118,6 +119,12 @@ export function tutorRatesAdminApi(api: ApiClient, orgId: string) {
     ) =>
       api.post<{ id: string }>(
         `${pricingBase(orgId)}/tutors/${encodeURIComponent(tutorProfileId)}/booking-terms`,
+        input,
+      ),
+    /** ADR-026: what families pay per hour for this tutor, or the tutor in one subject. */
+    setFamilyPrice: (tutorProfileId: string, input: PublishTutorFamilyPricePayload) =>
+      api.post<{ id: string }>(
+        `${pricingBase(orgId)}/tutors/${encodeURIComponent(tutorProfileId)}/family-prices`,
         input,
       ),
     setClassroomRate: (

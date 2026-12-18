@@ -94,7 +94,17 @@ export interface ClassOfferingRowVM extends EffectiveRowVM {
 }
 
 export interface PricingDefaultRowVM extends EffectiveRowVM {
-  kind: 'subject_rate' | 'subject_margin' | 'organization_margin';
+  /**
+   * A `*_family_price` row is an hourly price for families (ADR-026): the margin
+   * is what is left after tutor pay. At one level the newer of a margin and a
+   * family price wins. `amount` 0 ends a family price.
+   */
+  kind:
+    | 'subject_rate'
+    | 'subject_margin'
+    | 'organization_margin'
+    | 'subject_family_price'
+    | 'organization_family_price';
   subjectId: string | null;
   currency: string;
   amount: number;

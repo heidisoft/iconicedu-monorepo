@@ -43,9 +43,12 @@ describe('readEffectiveLessonQuotes', () => {
           currency: 'USD',
           effectiveFrom: { lte: new Date('2026-12-12T00:00:00Z') },
           OR: [
-            { kind: 'organization_margin', createdAt: { lte: request.quotedAt } },
             {
-              kind: { in: ['subject_rate', 'subject_margin'] },
+              kind: { in: ['organization_margin', 'organization_family_price'] },
+              createdAt: { lte: request.quotedAt },
+            },
+            {
+              kind: { in: ['subject_rate', 'subject_margin', 'subject_family_price'] },
               subjectId: 'math',
               createdAt: { lte: request.quotedAt },
             },
@@ -78,6 +81,17 @@ describe('readEffectiveLessonQuotes', () => {
     ).resolves.toBeNull();
     expect(findMany.mock.calls[0][0].where.OR.slice(4)).toEqual([
       {
+        kind: 'tutor_family_price',
+        tutorProfileId: 'tutor-a',
+        createdAt: { lte: request.quotedAt },
+      },
+      {
+        kind: 'tutor_subject_family_price',
+        subjectId: 'math',
+        tutorProfileId: 'tutor-a',
+        createdAt: { lte: request.quotedAt },
+      },
+      {
         kind: 'tutor_rate',
         subjectId: 'math',
         tutorProfileId: 'tutor-a',
@@ -92,7 +106,14 @@ describe('readEffectiveLessonQuotes', () => {
         createdAt: { lte: request.quotedAt },
       },
       {
-        kind: { in: ['classroom_rate', 'classroom_margin', 'classroom_discount'] },
+        kind: {
+          in: [
+            'classroom_rate',
+            'classroom_margin',
+            'classroom_discount',
+            'classroom_family_price',
+          ],
+        },
         classroomId: 'class-a',
         createdAt: { lte: request.quotedAt },
       },

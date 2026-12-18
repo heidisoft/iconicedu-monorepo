@@ -98,6 +98,7 @@ export function RateRow({
   currentLabel = 'Custom rate',
   extraFields,
   submitLabel,
+  amountLabel,
   money,
   currency,
   canSubmit,
@@ -124,6 +125,8 @@ export function RateRow({
   /** More fields for the change form (staff add a reason and agreement). */
   extraFields?: ReactNode;
   submitLabel?: string;
+  /** The amount field's label; defaults to "New rate (currency)". */
+  amountLabel?: string;
   money: (amount: number) => string;
   currency: string;
   canSubmit: boolean;
@@ -232,7 +235,9 @@ export function RateRow({
         >
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor={`rate-${id}`}>New rate ({currency})</Label>
+              <Label htmlFor={`rate-${id}`}>
+                {amountLabel ?? `New rate (${currency})`}
+              </Label>
               <Input
                 id={`rate-${id}`}
                 name="amount"

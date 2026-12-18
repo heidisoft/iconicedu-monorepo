@@ -177,6 +177,63 @@ it('publishes the default rate for this subject only', async () => {
   });
 });
 
+it('publishes a fixed family price per hour for this subject (ADR-026)', async () => {
+  const user = userEvent.setup();
+  renderIn(editor);
+  await user.click(await screen.findByRole('button', { name: 'Set its own margin' }));
+  const form = within(screen.getByRole('form', { name: 'Set its own margin' }));
+  await user.selectOptions(
+    form.getByLabelText('How families are priced'),
+    'family_price',
+  );
+  await user.clear(form.getByLabelText('Amount'));
+  await user.type(form.getByLabelText('Amount'), '15');
+  await user.type(form.getByLabelText(/Reason for the change/), 'Sri Lanka tutors');
+  await user.click(form.getByRole('button', { name: 'Publish margin' }));
+  expect(post).toHaveBeenCalledExactlyOnceWith('/billing/org-a/pricing/defaults', {
+    effectiveFrom: '2026-12-14',
+    reason: 'Sri Lanka tutors',
+    currency: 'AUD',
+    kind: 'subject_family_price',
+    subjectId: 'maths',
+    amount: 1500,
+  });
+});
+
+it('shows a subject family price, and the newer of it and a margin in force', async () => {
+  get.mockResolvedValue({
+    ...overview,
+    pricingDefaults: [
+      ...overview.pricingDefaults,
+      {
+        ...row,
+        id: 'old-margin',
+        kind: 'subject_margin',
+        subjectId: 'maths',
+        amount: 1000,
+        marginUnit: 'fixed',
+        effectiveFrom: '2026-11-01',
+      },
+      {
+        ...row,
+        id: 'price',
+        kind: 'subject_family_price',
+        subjectId: 'maths',
+        amount: 1500,
+        marginUnit: null,
+      },
+    ],
+  });
+  const user = userEvent.setup();
+  renderIn(editor);
+  expect(await screen.findByText('Families pay AUD 15.00 an hour')).toBeVisible();
+  expect(screen.getByText('AUD 10.00')).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Change margin' }));
+  const form = within(screen.getByRole('form', { name: 'Change margin' }));
+  expect(form.getByLabelText('How families are priced')).toHaveValue('family_price');
+  expect(form.getByLabelText('Amount')).toHaveValue(15);
+});
+
 it('shows only the details to people without billing settings access', async () => {
   renderIn(editor, ['settings.subjects', 'billing.view']);
   expect(await screen.findByRole('form', { name: 'Subject details' })).toBeVisible();

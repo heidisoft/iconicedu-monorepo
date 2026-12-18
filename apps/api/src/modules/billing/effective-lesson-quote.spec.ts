@@ -130,3 +130,163 @@ describe('buildEffectiveLessonQuote', () => {
     });
   });
 });
+
+describe('family prices (ADR-026)', () => {
+  const price = (id: string, effectiveFrom: string, value: number) => ({
+    id,
+    effectiveFrom,
+    value,
+  });
+  const noPrices = {
+    organization: [],
+    subject: [],
+    tutor: [],
+    tutorSubject: [],
+    classroom: [],
+  };
+  const withPrices = (familyPrices: Partial<typeof noPrices>, extra = {}) =>
+    buildEffectiveLessonQuote({
+      ...input,
+      curriculum: {
+        ...input.curriculum,
+        ...extra,
+        familyPrices: { ...noPrices, ...familyPrices },
+      },
+    })?.snapshot;
+
+  it('prices a tutor’s lessons at their family price, whatever the tutor is paid', () => {
+    // Tutor paid 45.00 an hour; families pay 15.00 more than the 5.00 margin would give.
+    expect(
+      withPrices({ tutor: [price('tutor-price', '2026-12-01', 6000)] }),
+    ).toMatchObject({
+      tutorPayMinor: 4500,
+      marginMinor: 1500,
+      familySubtotalMinor: 6000,
+      margin: { kind: 'family_price', hourlyMinor: 6000 },
+      marginSource: 'tutor_family_price',
+      marginSettingId: 'tutor-price',
+    });
+  });
+
+  it('lets the margin go negative when the tutor costs more than the price', () => {
+    expect(withPrices({ tutor: [price('cheap', '2026-12-01', 4000)] })).toMatchObject({
+      tutorPayMinor: 4500,
+      marginMinor: -500,
+      familySubtotalMinor: 4000,
+    });
+  });
+
+  it('scales the price per hour with the lesson length', () => {
+    expect(
+      buildEffectiveLessonQuote({
+        ...input,
+        lessonMinutes: 45,
+        curriculum: {
+          ...input.curriculum,
+          familyPrices: {
+            ...noPrices,
+            subject: [price('subject-price', '2026-12-01', 6000)],
+          },
+        },
+      })?.snapshot,
+    ).toMatchObject({
+      tutorPayMinor: 3375,
+      marginMinor: 1125,
+      familySubtotalMinor: 4500,
+    });
+  });
+
+  it('uses the most specific level: tutor in subject, then tutor, then subject, then academy', () => {
+    const all = {
+      organization: [price('org', '2026-12-01', 5000)],
+      subject: [price('subject', '2026-12-01', 5500)],
+      tutor: [price('tutor', '2026-12-01', 6000)],
+      tutorSubject: [price('tutor-subject', '2026-12-01', 6500)],
+    };
+    expect(withPrices(all)?.marginSettingId).toBe('tutor-subject');
+    expect(withPrices({ ...all, tutorSubject: [] })?.marginSettingId).toBe('tutor');
+    expect(withPrices({ ...all, tutorSubject: [], tutor: [] })?.marginSettingId).toBe(
+      'subject',
+    );
+    // A classroom margin is more specific than any family price but the classroom's own.
+    expect(
+      withPrices(all, {
+        classroomMargins: [
+          {
+            id: 'class-margin',
+            effectiveFrom: '2026-12-01',
+            value: { kind: 'fixed', minorUnits: 100 },
+          },
+        ],
+      })?.marginSettingId,
+    ).toBe('class-margin');
+  });
+
+  it('at one level, the newer of a margin and a family price wins', () => {
+    const subjectMargin = (effectiveFrom: string) => ({
+      subjectMargins: [
+        {
+          id: 'subject-margin',
+          effectiveFrom,
+          value: { kind: 'fixed' as const, minorUnits: 900 },
+        },
+      ],
+    });
+    const subject = [price('subject-price', '2026-12-05', 6000)];
+    expect(withPrices({ subject }, subjectMargin('2026-12-01'))?.marginSettingId).toBe(
+      'subject-price',
+    );
+    expect(withPrices({ subject }, subjectMargin('2026-12-08'))?.marginSettingId).toBe(
+      'subject-margin',
+    );
+    // A tie goes to the family price.
+    expect(withPrices({ subject }, subjectMargin('2026-12-05'))?.marginSettingId).toBe(
+      'subject-price',
+    );
+  });
+
+  it('ends a family price with a zero, falling back to the margin', () => {
+    expect(
+      withPrices({
+        tutor: [
+          price('tutor-price', '2026-12-01', 6000),
+          price('ended', '2026-12-10', 0),
+        ],
+      }),
+    ).toMatchObject({ marginSettingId: 'margin', familySubtotalMinor: 5000 });
+  });
+
+  it('prices without an academy margin when a family price applies', () => {
+    expect(
+      withPrices(
+        { organization: [price('org-price', '2026-12-01', 6000)] },
+        { organizationMargins: [] },
+      ),
+    ).toMatchObject({ marginSettingId: 'org-price', familySubtotalMinor: 6000 });
+    expect(withPrices({}, { organizationMargins: [] })).toBeUndefined();
+  });
+
+  it('keeps the family price when discounts apply, taking them from the margin', () => {
+    expect(
+      withPrices(
+        { tutor: [price('tutor-price', '2026-12-01', 6000)] },
+        {
+          discounts: [
+            {
+              id: 'ten-off',
+              effectiveFrom: '2026-12-01',
+              scope: 'organization',
+              scopeId: '',
+              value: { kind: 'percentage', basisPoints: 1000 },
+            },
+          ],
+        },
+      ),
+    ).toMatchObject({
+      tutorPayMinor: 4500,
+      marginMinor: 1500,
+      discountMinor: 600,
+      familySubtotalMinor: 5400,
+    });
+  });
+});
