@@ -1,7 +1,11 @@
 'use client';
 
 import * as React from 'react';
-import type { FamilyBillingAccountVM, FamilyOffersVM } from '@iconicedu/shared-types';
+import {
+  OFFER_COPY,
+  type FamilyBillingAccountVM,
+  type FamilyOffersVM,
+} from '@iconicedu/shared-types';
 import {
   Button,
   Card,
@@ -19,22 +23,6 @@ import {
 } from '@iconicedu/web/lib/billing/family-billing.api';
 
 const toMajor = (minor: number) => String(minor / 100);
-
-/** The top-up bonus line under the amount (ADR-024). Rounded half up, as the API pays it. */
-export function topUpBonusText(
-  bonus: NonNullable<FamilyOffersVM['topUpBonus']>,
-  amountMinor: number | null,
-  money: (minor: number) => string,
-) {
-  const percent = `${Number((bonus.basisPoints / 100).toFixed(2))}%`;
-  if (bonus.usedThisMonth)
-    return `You have had this month’s ${bonus.label.toLowerCase()}. Top up next month to get ${percent} extra again.`;
-  if (amountMinor !== null && amountMinor >= bonus.minAmountMinor) {
-    const extra = Math.floor((amountMinor * bonus.basisPoints + 5_000) / 10_000);
-    return `${bonus.label}: you get ${money(extra)} extra credit with this top-up.`;
-  }
-  return `${bonus.label}: add ${money(bonus.minAmountMinor)} or more to get ${percent} extra credit, once a month.`;
-}
 
 /**
  * Add credit any time, like topping up a prepaid balance: quick amounts
@@ -110,7 +98,11 @@ export function AddCreditCard({
         </div>
         {bonus ? (
           <p role="status" className="text-sm text-muted-foreground">
-            {topUpBonusText(bonus, amount !== null && !outOfRange ? amount : null, money)}
+            {OFFER_COPY.topUpBonus(
+              bonus,
+              amount !== null && !outOfRange ? amount : null,
+              money,
+            )}
           </p>
         ) : null}
         <Button

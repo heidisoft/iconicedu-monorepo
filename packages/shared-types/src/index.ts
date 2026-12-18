@@ -47,6 +47,7 @@ export * from './vm/billing-staff-area';
 export * from './vm/staff-home';
 export * from './vm/reports';
 export * from './vm/lesson-changes';
+export * from './shared/offer-copy';
 export * from './vm/org-ai-settings';
 export * from './rows';
 export * from './shared/grades';

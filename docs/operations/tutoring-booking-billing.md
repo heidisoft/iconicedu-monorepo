@@ -516,7 +516,7 @@ Routes (billing staff only):
 - `new_child` (`minCount` welcome weeks) is a price offer. It applies to a child whose first class started while a brother or sister in the same billing family was in classes, and lasts that many weeks from the first class.
 - `topup_bonus` is academy-wide. `minAmountMinor` is the smallest top-up that earns it. The bonus is promotional credit on the credit a family adds through Checkout, at most once per billing account per month in the billing timezone, recorded in `tutoring_topup_bonuses`. Automatic reloads and bill payments do not earn it, and a refunded top-up keeps its bonus.
 
-Families see a warning in the cancel dialog when cancelling loses this month's saving (`monthlyOffer` on the skip preview), each child's progress on the billing page, and the bonus on **Add credit**.
+Families see a warning in the cancel dialog when cancelling loses this month's saving (`monthlyOffer` on the skip preview), each child's progress on the billing page, and the bonus on **Add credit**, on the web and in the mobile app. When a withdrawal makes another class of the family lose a `family` or `weekly_plan` saving, the family gets a `billing.offer.ending` notice with the date the notice period ends.
 
 **Tax (REQ-017).** A `tax_rate` row per organization and currency sets the rate in basis points, whether prices include it, and its label; 0 means no tax from that date. Tax is worked out per lesson after discounts and rounded half up to a minor unit:
 

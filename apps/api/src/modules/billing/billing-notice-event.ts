@@ -57,6 +57,8 @@ export interface BillingNoticeEventV1 {
   /** Tutor cancellation terms (ADR-020): the terms asked for. */
   lateCancelAllowancePerMonth?: number | null;
   lateMovesCount?: boolean | null;
+  /** A saving ending (ADR-024): the offer's label; `effectiveFrom` is the first lesson without it. */
+  offerLabel?: string | null;
 }
 
 export type BillingNoticeInput = Omit<

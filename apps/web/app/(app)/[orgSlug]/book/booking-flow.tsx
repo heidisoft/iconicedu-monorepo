@@ -28,6 +28,7 @@ import type {
   WeeklySlotSearchVM,
   WeeklySlotVM,
 } from '@iconicedu/shared-types';
+import { OFFER_COPY } from '@iconicedu/shared-types';
 import {
   Badge,
   Button,
@@ -911,7 +912,7 @@ export function BookingFlow({
                 <span className="block font-medium">Add a student</span>
                 <span className="block text-xs font-normal text-muted-foreground">
                   {options.familyOffer
-                    ? familyOfferLine(options.familyOffer)
+                    ? OFFER_COPY.family(options.familyOffer)
                     : 'Create another child profile'}
                 </span>
               </span>
@@ -1313,13 +1314,7 @@ function SlotResults({
   return (
     <div className="flex flex-col gap-3">
       {savings.length ? (
-        <p className="text-sm text-success">
-          Prices include{' '}
-          {savings
-            .map((offer) => `${offer.label} (${percentOff(offer.basisPoints)} off)`)
-            .join(' and ')}
-          .
-        </p>
+        <p className="text-sm text-success">{OFFER_COPY.pricesInclude(savings)}</p>
       ) : null}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1" role="group" aria-label="Days shown">
@@ -2322,20 +2317,16 @@ function introductoryOfferTitle(offer: NonNullable<BookingHoldVM['introductoryOf
   return 'Your first lesson is free';
 }
 
-function percentOff(basisPoints: number) {
-  return `${Number((basisPoints / 100).toFixed(2))}%`;
-}
-
 /** Automatic offers already in the lesson prices (ADR-023). */
 function AppliedOffersNote({ offers }: { offers: NonNullable<BookingHoldVM['offers']> }) {
   return (
     <div className="rounded-md border border-success/30 bg-success/10 p-3 text-sm">
       {offers.map((offer) => (
         <p key={offer.offerType} className="font-medium">
-          {offer.label}: {percentOff(offer.basisPoints)} off each lesson
+          {OFFER_COPY.applied(offer)}
         </p>
       ))}
-      <p className="text-muted-foreground">Already taken off the prices above.</p>
+      <p className="text-muted-foreground">{OFFER_COPY.appliedNote}</p>
     </div>
   );
 }
@@ -2348,26 +2339,14 @@ function NextOfferPrompt({
   offer: NonNullable<BookingHoldVM['nextOffer']>;
   action?: React.ReactNode;
 }) {
-  const more =
-    offer.classesNeeded === 1
-      ? 'one more weekly class'
-      : `${offer.classesNeeded} more weekly classes`;
+  const copy = OFFER_COPY.next(offer);
   return (
     <div className="mt-3 flex flex-col gap-2 rounded-md border border-primary/25 bg-primary-subtle p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
       <div>
-        <p className="font-medium">
-          Add {more} and save {percentOff(offer.basisPoints)}
-        </p>
-        <p className="text-muted-foreground">
-          {offer.label} applies to every weekly class this child takes, in any subject.
-        </p>
+        <p className="font-medium">{copy.title}</p>
+        <p className="text-muted-foreground">{copy.detail}</p>
       </div>
       {action}
     </div>
   );
-}
-
-/** ADR-023: the academy's family offer, where a parent adds another child. */
-function familyOfferLine(offer: NonNullable<BookingOptionsVM['familyOffer']>) {
-  return `Families with ${offer.minChildren} or more children in classes save ${percentOff(offer.basisPoints)}`;
 }

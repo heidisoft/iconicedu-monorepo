@@ -96,5 +96,20 @@ export function makeBillingStyles(C: AppColors) {
       overflow: 'hidden',
     },
     meterFill: { height: 8, backgroundColor: C.action },
+    meterFillDone: { height: 8, backgroundColor: C.success },
+    /** A saving the family could lose (ADR-024). */
+    warningNote: {
+      borderRadius: 10,
+      backgroundColor: C.warningSubtle,
+      padding: 12,
+      gap: 4,
+    },
+    /** A saving the family has or can reach (ADR-023). */
+    offerNote: {
+      borderRadius: 10,
+      backgroundColor: C.successSubtle,
+      padding: 12,
+      gap: 4,
+    },
   });
 }
