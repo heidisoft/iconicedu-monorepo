@@ -20,6 +20,11 @@ import { paymentOptionOn, readPaymentOptionChanges } from './payment-option-sche
 import { readEffectiveLessonQuotes } from './tutoring-pricing-reader';
 import { withCurrentAdjustments } from './effective-lesson-quote';
 import {
+  offerRulesOf,
+  readOffersForDates,
+  type OfferDb,
+} from './automatic-offers.reader';
+import {
   enrollmentTermsOn,
   readEnrollmentChanges,
   readLessonChanges,
@@ -179,11 +184,35 @@ export async function priceEnrolledLesson(
     now: Date;
     /** The billing family charged, so its family discounts apply (REQ-014). */
     billingFamilyId?: string;
+    /**
+     * Automatic offers (ADR-023) for what the family pays. Leave out where only
+     * tutor pay matters: offers never change it.
+     */
+    offers?: { db: OfferDb; learnerProfileId: string };
   },
 ): Promise<{ snapshot: LessonPriceSnapshot; pricing: Record<string, unknown> }> {
   const quoted = input.quotePricing?.find(
     (entry) => Date.parse(entry.startAt) === input.startAt.getTime(),
   );
+  const offerRules = input.offers
+    ? offerRulesOf(
+        await readOffersForDates(
+          input.offers.db,
+          {
+            orgId: input.orgId,
+            learnerProfileId: input.offers.learnerProfileId,
+            billingFamilyId: input.billingFamilyId,
+            lesson: {
+              subjectId: input.subjectId,
+              tutorProfileId: input.tutorProfileId,
+              classroomId: input.classroomId,
+            },
+            settingsAsOf: input.now,
+          },
+          [input.billingDate],
+        ),
+      )
+    : undefined;
   const quotes = await readEffectiveLessonQuotes(
     reader,
     {
@@ -195,6 +224,7 @@ export async function priceEnrolledLesson(
       quotedAt: input.pricedAt,
       classroomSettingsAsOf: input.now,
       billingFamilyId: input.billingFamilyId,
+      offerRules,
       baseMinutes: input.baseMinutes ?? input.scheduledMinutes,
       lessonMinutes: input.scheduledMinutes,
     },
@@ -245,6 +275,9 @@ export async function readLessonEvaluation(
     | 'classSessionCompletion'
     | 'lessonBillingResolution'
     | 'tutoringPricingSetting'
+    | 'tutoringAutomaticOffer'
+    | 'tutoringOfferCombinationRule'
+    | 'orgBillingSetting'
   >,
   scope: LessonScope,
   now: Date,
@@ -426,6 +459,7 @@ export async function readLessonEvaluation(
       scheduledMinutes,
       now,
       billingFamilyId: terms.billingFamilyId,
+      offers: { db: prisma, learnerProfileId: enrollment.learnerProfileId },
     });
     const snapshot = priced.snapshot;
     pricing = priced.pricing;

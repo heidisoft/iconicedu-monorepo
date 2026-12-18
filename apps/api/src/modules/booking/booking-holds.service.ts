@@ -23,6 +23,13 @@ import {
   readBalances,
 } from '@iconicedu/api/modules/billing/credit-ledger.repository';
 import { readEffectiveLessonQuotes } from '@iconicedu/api/modules/billing/tutoring-pricing-reader';
+import {
+  appliedOffersOf,
+  nextOfferForBooking,
+  offerRulesOf,
+  offersByDate,
+  readOfferContext,
+} from '@iconicedu/api/modules/billing/automatic-offers.reader';
 import { enqueueBillingNotice } from '@iconicedu/api/modules/billing/billing-notice-event';
 import { requireBillingStaff } from '@iconicedu/api/modules/billing/require-billing-staff';
 import { readApprovedCancellationTerms } from '@iconicedu/api/modules/billing/tutor-cancellation-terms';
@@ -111,6 +118,9 @@ type HoldRow = Prisma.BookingHoldGetPayload<object>;
 interface HoldQuote {
   lessons: BookingHoldVM['lessons'];
   introductoryOffer: BookingHoldVM['introductoryOffer'];
+  /** ADR-023; absent on holds without offers. */
+  offers?: BookingHoldVM['offers'];
+  nextOffer?: BookingHoldVM['nextOffer'];
   firstPurchaseOptions: BookingHoldVM['firstPurchaseOptions'];
   payAfterEstimate: BookingHoldVM['payAfterEstimate'];
   /** Absent on holds created before terms were versioned; those must be held again. */
@@ -201,6 +211,8 @@ export function toHoldVM(
     quoteVersion: hold.quoteVersion,
     lessons: quote.lessons,
     introductoryOffer: quote.introductoryOffer ?? null,
+    ...(quote.offers?.length ? { offers: quote.offers } : {}),
+    ...(quote.nextOffer ? { nextOffer: quote.nextOffer } : {}),
     firstPurchaseOptions: quote.firstPurchaseOptions,
     selectedFirstPurchase:
       (hold.firstPurchase as FirstCreditPurchaseOption | null) ?? null,
@@ -480,6 +492,18 @@ export class BookingHoldsService {
             });
           }
 
+          const lessonDates = billingDatesOf(coverage.lessons, settings.billingTimezone);
+          // ADR-023: the class being booked counts toward offers from its first lesson.
+          const offerRequest = {
+            orgId,
+            learnerProfileId: input.learnerProfileId,
+            billingFamilyId,
+            lesson: { subjectId: input.subjectId, tutorProfileId: tutor.tutorProfileId },
+            settingsAsOf: now,
+            newClassFrom: [...lessonDates].sort()[0] ?? now.toISOString().slice(0, 10),
+          };
+          const offerContext = await readOfferContext(tx, offerRequest);
+          const offers = offersByDate(offerContext, offerRequest, lessonDates);
           const quotes = await readEffectiveLessonQuotes(
             tx.tutoringPricingSetting,
             {
@@ -490,8 +514,9 @@ export class BookingHoldsService {
               quotedAt: now,
               baseMinutes: offering.baseMinutes,
               lessonMinutes: offering.durationMinutes,
+              offerRules: offerRulesOf(offers),
             },
-            billingDatesOf(coverage.lessons, settings.billingTimezone),
+            lessonDates,
           );
           const priced = priceLessons(coverage.lessons, settings.billingTimezone, quotes);
           if (!priced)
@@ -541,6 +566,8 @@ export class BookingHoldsService {
             lessons,
             pricing,
             introductoryOffer: introductory?.offer ?? null,
+            offers: appliedOffersOf(offers),
+            nextOffer: nextOfferForBooking(offerContext, offerRequest),
             skippedForClosure: coverage.skippedForClosure,
             slotQuoteVersion: currentSlotVersion,
           });
@@ -1407,6 +1434,8 @@ export class BookingHoldsService {
       lessons: BookingHoldVM['lessons'];
       pricing: LessonPricingProvenance[];
       introductoryOffer: BookingHoldVM['introductoryOffer'];
+      offers?: BookingHoldVM['offers'];
+      nextOffer?: BookingHoldVM['nextOffer'];
       skippedForClosure: HoldQuote['skippedForClosure'];
       slotQuoteVersion: string;
       cancellationTerms: TutorCancellationTermsValues | null;
@@ -1449,6 +1478,8 @@ export class BookingHoldsService {
     return {
       lessons: input.lessons,
       introductoryOffer: input.introductoryOffer,
+      ...(input.offers?.length ? { offers: input.offers } : {}),
+      ...(input.nextOffer ? { nextOffer: input.nextOffer } : {}),
       firstPurchaseOptions: lessonCredit
         ? quoteFirstPurchaseOptions(input.lessons, purchaseRules, availableCreditMinor)
         : [],

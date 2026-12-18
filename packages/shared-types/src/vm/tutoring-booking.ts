@@ -32,6 +32,24 @@ export interface BookingLessonVM extends BookingIntervalVM {
   taxMinor?: number;
   /** Academy-funded introductory discount included in this price. */
   introductoryDiscountMinor?: number;
+  /** Automatic offers (ADR-023) included in this price, before tax. */
+  offerDiscountMinor?: number;
+}
+
+/** An automatic offer (ADR-023) a booking gets. */
+export interface AppliedOfferVM {
+  offerType: 'family' | 'weekly_plan';
+  label: string;
+  basisPoints: number;
+}
+
+/** The next automatic offer the learner can reach by booking one more weekly class. */
+export interface NextOfferVM {
+  offerType: 'weekly_plan';
+  label: string;
+  basisPoints: number;
+  /** More weekly classes the learner needs after this booking. */
+  classesNeeded: number;
 }
 
 export interface WeeklySlotVM {
@@ -54,6 +72,8 @@ export interface WeeklySlotVM {
   introductoryOffer?: TutoringIntroductoryOffer;
   firstLessonPriceMinor: number;
   lessons: BookingLessonVM[];
+  /** Automatic offers in these prices; absent when none apply. */
+  offers?: AppliedOfferVM[];
   skippedForClosure: BookingIntervalVM[];
   /** Send back when holding the slot; a changed price or schedule returns a fresh quote. */
   quoteVersion: string;
@@ -181,6 +201,10 @@ export interface BookingHoldVM {
   quoteVersion: string;
   lessons: BookingLessonVM[];
   introductoryOffer?: IntroductoryOfferQuoteVM | null;
+  /** Automatic offers in these prices; absent when none apply. */
+  offers?: AppliedOfferVM[];
+  /** Shown at review: one more weekly class reaches this saving. */
+  nextOffer?: NextOfferVM | null;
   firstPurchaseOptions: FirstCreditPurchaseQuoteVM[];
   selectedFirstPurchase: FirstCreditPurchaseOption | null;
   payAfterEstimate: PayAfterEstimateVM | null;
@@ -217,4 +241,6 @@ export interface BookingOptionsVM {
    * family asks for one with a class request from booking instead.
    */
   requestableSubjects: Array<{ subjectId: string; name: string }>;
+  /** The academy-wide family offer, for the add-a-child prompt; absent when off. */
+  familyOffer?: { label: string; basisPoints: number; minChildren: number } | null;
 }

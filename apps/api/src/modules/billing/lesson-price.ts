@@ -91,7 +91,8 @@ export function calculateLessonPrice(input: LessonPriceInput) {
 }
 
 /** Where a discount rule applies (REQ-014). Every matching scope stacks. */
-export type DiscountScope = 'organization' | 'subject' | 'classroom' | 'family';
+/** `offer` is an automatic offer (ADR-023), applied after the hand-set discounts. */
+export type DiscountScope = 'organization' | 'subject' | 'classroom' | 'family' | 'offer';
 
 export interface LessonDiscountRule {
   settingId: string;

@@ -127,6 +127,8 @@ export function applyIntroductoryOffer(
       ...lesson,
       priceMinor: familyPayableMinor(snapshot),
       taxMinor: undefined,
+      // The lesson is free: the introductory offer is the whole saving shown.
+      offerDiscountMinor: undefined,
       introductoryDiscountMinor: lesson.priceMinor,
     };
     nextPricing[at] = { ...provenance, snapshot };

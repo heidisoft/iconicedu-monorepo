@@ -227,6 +227,51 @@ describe('LessonActions for the tutor', () => {
     expect(screen.getByRole('button', { name: 'Keep this time' })).toBeInTheDocument();
   });
 
+  it('offers a family to move the lesson instead of cancelling it, only when it can move', async () => {
+    const preview = {
+      cutoffAt: KEY,
+      cancellation: 'family_on_time',
+      billable: false,
+      coveredByAllowance: false,
+      makeUpBy: null,
+      estimatedCreditReturnMinor: 0,
+      currency: 'USD',
+    };
+    const api = ops({
+      previewSkip: vi.fn().mockResolvedValue(preview),
+      rescheduleOptions: vi.fn().mockResolvedValue([]),
+      previewMove: vi.fn().mockResolvedValue({}),
+    });
+    const { unmount } = render(
+      <LessonActions
+        lesson={tutorLesson({ role: 'family' })}
+        ops={api}
+        layout="card"
+        onChanged={vi.fn()}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Move instead' }));
+    expect(
+      await screen.findByRole('dialog', { name: 'Reschedule this lesson' }),
+    ).toBeInTheDocument();
+    unmount();
+
+    render(
+      <LessonActions
+        lesson={tutorLesson({ role: 'family', canReschedule: false })}
+        ops={api}
+        layout="card"
+        onChanged={vi.fn()}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(
+      await screen.findByRole('dialog', { name: 'Cancel this lesson?' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Move instead' })).toBeNull();
+  });
+
   it('says when there is no free time, and keeps a moved lesson from moving again', async () => {
     render(
       <LessonActions

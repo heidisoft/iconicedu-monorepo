@@ -593,6 +593,24 @@ export function BookingFlow({
     if (replacement || (learnerId && subjectId)) await find(replacement);
   }
 
+  /** After a booking: start the next one for the same child, with a fresh subject. */
+  const bookAnother = () => {
+    setHold(null);
+    setHeldSlot(null);
+    setPreviousSlot(null);
+    setSearch(null);
+    setSlots([]);
+    setSubjectId('');
+    setAcceptedTerms(false);
+    if (inDialog)
+      window.history.replaceState(
+        null,
+        '',
+        openBookingUrl(window.location.href, { fromSignup }),
+      );
+    else router.replace(bookPath);
+  };
+
   const backToTimes = () => {
     setPreviousSlot(null);
     return run('release', leaveHold);
@@ -669,6 +687,7 @@ export function BookingFlow({
         onChangePurchase: (option: FirstCreditPurchaseOption) =>
           heldSlot && holdSlot(heldSlot, option),
         onBack: backToTimes,
+        onBookAnother: bookAnother,
         onConfirmPayAfter: (withCard: boolean) =>
           run(
             'confirm',
@@ -891,7 +910,9 @@ export function BookingFlow({
               <span className="text-left">
                 <span className="block font-medium">Add a student</span>
                 <span className="block text-xs font-normal text-muted-foreground">
-                  Create another child profile
+                  {options.familyOffer
+                    ? familyOfferLine(options.familyOffer)
+                    : 'Create another child profile'}
                 </span>
               </span>
             </Button>
@@ -1284,8 +1305,22 @@ function SlotResults({
   const today = searchStartOf(new Date(), timezone);
   const days = daysFrom(search.weekStart);
   const weekRange = `${weekDateLabel(search.weekStart, 0)} – ${weekDateLabel(search.weekStart, 6)}`;
+  const savings = [
+    ...new Map(
+      slots.flatMap((slot) => slot.offers ?? []).map((offer) => [offer.offerType, offer]),
+    ).values(),
+  ];
   return (
     <div className="flex flex-col gap-3">
+      {savings.length ? (
+        <p className="text-sm text-success">
+          Prices include{' '}
+          {savings
+            .map((offer) => `${offer.label} (${percentOff(offer.basisPoints)} off)`)
+            .join(' and ')}
+          .
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1" role="group" aria-label="Days shown">
           <Button
@@ -1878,6 +1913,7 @@ function HoldStep({
   onAutopayChange,
   onChangePurchase,
   onBack,
+  onBookAnother,
   onConfirmPayAfter,
   onPay,
   embedded = false,
@@ -1895,6 +1931,8 @@ function HoldStep({
   onAutopayChange: (autopay: boolean) => void;
   onChangePurchase: (option: FirstCreditPurchaseOption) => void;
   onBack: () => void;
+  /** After a confirmed booking: book the next class for the same child. */
+  onBookAnother?: () => void;
   /** `withCard`: go on to save a card once the booking is confirmed. */
   onConfirmPayAfter: (withCard: boolean) => void;
   onPay: (withCard: boolean) => void;
@@ -1916,6 +1954,16 @@ function HoldStep({
         </CardHeader>
         <CardContent>
           <LessonList hold={hold} timezone={timezone} />
+          {hold.nextOffer && onBookAnother ? (
+            <NextOfferPrompt
+              offer={hold.nextOffer}
+              action={
+                <Button size="sm" onClick={onBookAnother}>
+                  Book another class
+                </Button>
+              }
+            />
+          ) : null}
           <div className="mt-4 flex flex-wrap gap-2">
             {hold.classroom?.channelId && (
               <Button asChild>
@@ -2009,6 +2057,8 @@ function HoldStep({
           </p>
         </div>
       ) : null}
+      {hold.offers?.length ? <AppliedOffersNote offers={hold.offers} /> : null}
+      {hold.nextOffer ? <NextOfferPrompt offer={hold.nextOffer} /> : null}
       <CurrencyEstimateNote currency={hold.currency} />
 
       {hold.paymentOption === 'lesson_credit' ? (
@@ -2270,4 +2320,54 @@ function introductoryOfferTitle(offer: NonNullable<BookingHoldVM['introductoryOf
       ? `Your first week is free (${offer.freeLessonCount} lessons)`
       : 'Your first week is free';
   return 'Your first lesson is free';
+}
+
+function percentOff(basisPoints: number) {
+  return `${Number((basisPoints / 100).toFixed(2))}%`;
+}
+
+/** Automatic offers already in the lesson prices (ADR-023). */
+function AppliedOffersNote({ offers }: { offers: NonNullable<BookingHoldVM['offers']> }) {
+  return (
+    <div className="rounded-md border border-success/30 bg-success/10 p-3 text-sm">
+      {offers.map((offer) => (
+        <p key={offer.offerType} className="font-medium">
+          {offer.label}: {percentOff(offer.basisPoints)} off each lesson
+        </p>
+      ))}
+      <p className="text-muted-foreground">Already taken off the prices above.</p>
+    </div>
+  );
+}
+
+/** The saving one more weekly class reaches. */
+function NextOfferPrompt({
+  offer,
+  action,
+}: {
+  offer: NonNullable<BookingHoldVM['nextOffer']>;
+  action?: React.ReactNode;
+}) {
+  const more =
+    offer.classesNeeded === 1
+      ? 'one more weekly class'
+      : `${offer.classesNeeded} more weekly classes`;
+  return (
+    <div className="mt-3 flex flex-col gap-2 rounded-md border border-primary/25 bg-primary-subtle p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+      <div>
+        <p className="font-medium">
+          Add {more} and save {percentOff(offer.basisPoints)}
+        </p>
+        <p className="text-muted-foreground">
+          {offer.label} applies to every weekly class this child takes, in any subject.
+        </p>
+      </div>
+      {action}
+    </div>
+  );
+}
+
+/** ADR-023: the academy's family offer, where a parent adds another child. */
+function familyOfferLine(offer: NonNullable<BookingOptionsVM['familyOffer']>) {
+  return `Families with ${offer.minChildren} or more children in classes save ${percentOff(offer.basisPoints)}`;
 }

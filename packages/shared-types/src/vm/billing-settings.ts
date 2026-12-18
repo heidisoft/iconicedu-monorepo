@@ -10,6 +10,23 @@ export const DISCOUNT_SCOPES = [
 ] as const;
 export type DiscountScopeVM = (typeof DISCOUNT_SCOPES)[number];
 
+/** ADR-023: automatic offer types staff can switch on. */
+export const AUTOMATIC_OFFER_TYPES = ['family', 'weekly_plan'] as const;
+export type AutomaticOfferType = (typeof AUTOMATIC_OFFER_TYPES)[number];
+
+/** Where an automatic offer applies; the most specific scope in effect wins. */
+export const AUTOMATIC_OFFER_SCOPES = [
+  'organization',
+  'subject',
+  'tutor',
+  'tutor_subject',
+  'classroom',
+] as const;
+export type AutomaticOfferScope = (typeof AUTOMATIC_OFFER_SCOPES)[number];
+
+export const OFFER_COMBINATION_MODES = ['best_single', 'add_up'] as const;
+export type OfferCombinationMode = (typeof OFFER_COMBINATION_MODES)[number];
+
 export interface EffectiveRowVM {
   id: string;
   effectiveFrom: string;
@@ -95,6 +112,49 @@ export interface DiscountRowVM extends EffectiveRowVM {
   label: string | null;
 }
 
+export interface AutomaticOfferRowVM extends EffectiveRowVM {
+  offerType: AutomaticOfferType;
+  scope: AutomaticOfferScope;
+  subjectId: string | null;
+  tutorProfileId: string | null;
+  classroomId: string | null;
+  /** False switches the offer off for this scope, even when a wider scope has it on. */
+  enabled: boolean;
+  /** Children (family) or weekly classes per child (weekly plan) needed to qualify. */
+  minCount: number;
+  basisPoints: number;
+  /** What families see, such as "Family discount". */
+  label: string;
+}
+
+export interface OfferCombinationRowVM extends EffectiveRowVM {
+  mode: OfferCombinationMode;
+  /** The most several offers take off one lesson together, for `add_up`. */
+  capBasisPoints: number;
+}
+
+/** Staff publish an automatic offer rule (ADR-023). */
+export interface AutomaticOfferPayload {
+  offerType: AutomaticOfferType;
+  scope: AutomaticOfferScope;
+  subjectId?: string;
+  tutorProfileId?: string;
+  classroomId?: string;
+  enabled: boolean;
+  minCount: number;
+  basisPoints: number;
+  label: string;
+  effectiveFrom: string;
+  reason: string;
+}
+
+export interface OfferCombinationPayload {
+  mode: OfferCombinationMode;
+  capBasisPoints: number;
+  effectiveFrom: string;
+  reason: string;
+}
+
 export interface TaxRateRowVM extends EffectiveRowVM {
   currency: string;
   /** Basis points; zero means no tax from this date. */
@@ -159,6 +219,12 @@ export interface BillingSettingsOverviewVM {
   pricingDefaults: PricingDefaultRowVM[];
   rateBounds: RateBoundsRowVM[];
   discounts: DiscountRowVM[];
+  /** Tutors who teach here, for scoping automatic offers. */
+  tutors?: Array<{ id: string; name: string }>;
+  /** Classrooms booked through tutoring, for scoping automatic offers. */
+  classrooms?: Array<{ id: string; name: string }>;
+  automaticOffers?: AutomaticOfferRowVM[];
+  offerCombinations?: OfferCombinationRowVM[];
   taxRates: TaxRateRowVM[];
   receiptIdentities: ReceiptIdentityRowVM[];
   receiptDefaults: {

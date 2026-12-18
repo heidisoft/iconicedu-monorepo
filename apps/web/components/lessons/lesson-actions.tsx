@@ -85,6 +85,7 @@ export function LessonActions({
         ops={ops}
         onOpenChange={(open) => !open && setMode(null)}
         onChanged={onChanged}
+        onMoveInstead={lesson.canReschedule ? () => setMode('reschedule') : undefined}
       />
     </>
   );

@@ -144,6 +144,7 @@ export function MyLessonMenu({
         ops={ops}
         onOpenChange={(open) => !open && setMode(null)}
         onChanged={onChanged}
+        onMoveInstead={lesson.canReschedule ? () => setMode('reschedule') : undefined}
       />
     </>
   );

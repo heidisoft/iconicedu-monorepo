@@ -21,6 +21,13 @@ import {
 } from '@iconicedu/utils';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { readEffectiveLessonQuotes } from '@iconicedu/api/modules/billing/tutoring-pricing-reader';
+import {
+  appliedOffersOf,
+  offerRulesOf,
+  offersByDate,
+  readAcademyFamilyOffer,
+  readOfferContext,
+} from '@iconicedu/api/modules/billing/automatic-offers.reader';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { readBookingConfiguration } from './booking-configuration';
 import { BOOKING_FUNNEL_EVENTS, BookingFunnel } from './booking-funnel';
@@ -57,6 +64,18 @@ export interface SlotSearchQuery {
 
 /** Tutors are listed a page at a time; the picker shows at most this many. */
 const BOOKABLE_TUTOR_PAGES = 4;
+
+/** The automatic offers in a slot's lesson prices, or nothing when none apply. */
+function offersOfSlot(
+  offers: ReturnType<typeof offersByDate>,
+  lessons: readonly { billingDate: string }[],
+) {
+  const dates = new Set(lessons.map((lesson) => lesson.billingDate));
+  const applied = appliedOffersOf(
+    new Map([...offers].filter(([date]) => dates.has(date))),
+  );
+  return applied.length ? { offers: applied } : {};
+}
 
 export function utcDay(now: Date) {
   return new Date(`${now.toISOString().slice(0, 10)}T00:00:00.000Z`);
@@ -200,6 +219,7 @@ export class BookingSlotsService {
       orderBy: { effectiveFrom: 'desc' },
       select: { currency: true },
     });
+    const familyOffer = await readAcademyFamilyOffer(this.prisma, orgId, new Date());
     return {
       currency: settings?.currency ?? null,
       learners: learners.sort((a, b) =>
@@ -207,6 +227,7 @@ export class BookingSlotsService {
       ),
       subjects,
       requestableSubjects: requestableSubjectsOf(catalog, subjects),
+      ...(familyOffer ? { familyOffer } : {}),
     };
   }
 
@@ -417,6 +438,18 @@ export class BookingSlotsService {
       learnerProfileId: query.learnerProfileId,
       subjectId: query.subjectId,
     });
+    // ADR-023: the same family a hold would charge when the guardian has only one.
+    const offerBase = {
+      orgId,
+      learnerProfileId: query.learnerProfileId,
+      billingFamilyId:
+        learner.billingFamilyIds.length === 1 ? learner.billingFamilyIds[0] : null,
+      settingsAsOf: now,
+    };
+    const offerContext = await readOfferContext(this.prisma, {
+      ...offerBase,
+      lesson: { subjectId: query.subjectId, tutorProfileId: '' },
+    });
 
     const horizonEnd = bookingHorizonEnd(
       searchEnd.toISOString(),
@@ -491,6 +524,17 @@ export class BookingSlotsService {
           billingDatesOf(candidate.lessons, settings.billingTimezone),
         ),
       );
+      // Each candidate's lessons are on or after its own first lesson, so counting the
+      // new class from the earliest date prices every candidate as its hold would.
+      const offers = offersByDate(
+        offerContext,
+        {
+          ...offerBase,
+          lesson: { subjectId: query.subjectId, tutorProfileId: tutor.tutorProfileId },
+          newClassFrom: [...dates].sort()[0],
+        },
+        [...dates],
+      );
       const quotes = await readEffectiveLessonQuotes(
         this.prisma.tutoringPricingSetting,
         {
@@ -501,6 +545,7 @@ export class BookingSlotsService {
           quotedAt: now,
           baseMinutes: offering.baseMinutes,
           lessonMinutes: offering.durationMinutes,
+          offerRules: offerRulesOf(offers),
         },
         [...dates],
       );
@@ -548,6 +593,7 @@ export class BookingSlotsService {
           introductoryOffer: introductoryOffer?.offer.type ?? 'none',
           firstLessonPriceMinor: lessons[0]!.priceMinor,
           lessons,
+          ...offersOfSlot(offers, lessons),
           skippedForClosure: candidate.skippedForClosure,
           quoteVersion: slotQuoteVersion({
             tutorProfileId: tutor.tutorProfileId,

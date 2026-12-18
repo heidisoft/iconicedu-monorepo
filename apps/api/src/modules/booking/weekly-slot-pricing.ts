@@ -48,12 +48,16 @@ export function priceLessons(
   for (const [index, lesson] of lessons.entries()) {
     const quote = quotes.get(dates[index]!);
     if (!quote) return null;
+    const offerDiscountMinor = (quote.snapshot.discounts ?? [])
+      .filter((discount) => discount.scope === 'offer')
+      .reduce((total, discount) => total + discount.discountMinor, 0);
     priced.push({
       startAt: lesson.startAt,
       endAt: lesson.endAt,
       billingDate: dates[index]!,
       priceMinor: familyPayableMinor(quote.snapshot),
       ...(quote.snapshot.taxMinor ? { taxMinor: quote.snapshot.taxMinor } : {}),
+      ...(offerDiscountMinor ? { offerDiscountMinor } : {}),
     });
     pricing.push({
       startAt: lesson.startAt,

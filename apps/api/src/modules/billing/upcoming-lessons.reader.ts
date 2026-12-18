@@ -33,7 +33,14 @@ interface CreditEnrollment {
  * are left out, as they are never charged.
  */
 export async function readUpcomingCreditLessons(
-  prisma: Pick<PrismaClient, '$queryRaw' | 'tutoringPricingSetting'>,
+  prisma: Pick<
+    PrismaClient,
+    | '$queryRaw'
+    | 'tutoringPricingSetting'
+    | 'tutoringAutomaticOffer'
+    | 'tutoringOfferCombinationRule'
+    | 'orgBillingSetting'
+  >,
   scope: {
     orgId: string;
     billingAccountId: string;
@@ -155,6 +162,7 @@ export async function readUpcomingCreditLessons(
       scheduledMinutes,
       now: scope.now,
       billingFamilyId: terms.billingFamilyId,
+      offers: { db: prisma, learnerProfileId: enrollment.learnerProfileId },
     });
     lessons.push({
       enrollmentId: enrollment.id,

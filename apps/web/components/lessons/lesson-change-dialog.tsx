@@ -98,11 +98,14 @@ export function LessonChangeDialog({
   ops,
   onOpenChange,
   onChanged,
+  onMoveInstead,
 }: {
   lesson: ChangeableLesson;
   mode: LessonChangeMode | null;
   ops: LessonChangeOps;
   onOpenChange: (open: boolean) => void;
+  /** A family cancelling a lesson that can be moved is offered to move it instead. */
+  onMoveInstead?: () => void;
   /** After the change is saved, with what to tell the person. */
   onChanged: (message: string) => void | Promise<void>;
 }) {
@@ -332,6 +335,11 @@ export function LessonChangeDialog({
                   ? 'Keep this time'
                   : 'Keep original time'}
           </Button>
+          {mode === 'cancel' && !tutor && onMoveInstead ? (
+            <Button variant="outline" disabled={saving} onClick={onMoveInstead}>
+              Move instead
+            </Button>
+          ) : null}
           <Button
             variant={mode === 'cancel' ? 'destructive' : 'default'}
             disabled={!canConfirm}
