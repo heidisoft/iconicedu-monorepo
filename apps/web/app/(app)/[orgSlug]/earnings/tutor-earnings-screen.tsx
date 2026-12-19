@@ -95,11 +95,7 @@ export function TutorEarningsScreen({
         <p className="text-sm text-muted-foreground">No lessons in this period yet.</p>
       )}
       {earnings.periods.map((period) => (
-        <PeriodSection
-          key={`${period.month}-${period.currency}`}
-          period={period}
-          showsFamilyPrice={earnings.showsFamilyPrice}
-        />
+        <PeriodSection key={`${period.month}-${period.currency}`} period={period} />
       ))}
       {earnings.payouts.length > 0 && (
         <section aria-labelledby="payouts-heading" className="space-y-2">
@@ -120,13 +116,7 @@ export function TutorEarningsScreen({
   );
 }
 
-function PeriodSection({
-  period,
-  showsFamilyPrice,
-}: {
-  period: TutorEarningsPeriodVM;
-  showsFamilyPrice: boolean;
-}) {
+function PeriodSection({ period }: { period: TutorEarningsPeriodVM }) {
   const money = (amount: number) => formatMinor(amount, period.currency);
   const headingId = `period-${period.month}-${period.currency}`;
   const totals: Array<[string, number]> = [
@@ -151,23 +141,16 @@ function PeriodSection({
         ))}
       </dl>
       <CurrencyEstimateNote currency={period.currency} />
-      <LessonList
-        title="Payable"
-        lessons={period.payable}
-        money={money}
-        showsFamilyPrice={showsFamilyPrice}
-      />
+      <LessonList title="Payable" lessons={period.payable} money={money} />
       <LessonList
         title="Waiting for family payment"
         lessons={period.waitingForFamilyPayment}
         money={money}
-        showsFamilyPrice={showsFamilyPrice}
       />
       <LessonList
         title="Pending, scheduled and not paid"
         lessons={period.other}
         money={money}
-        showsFamilyPrice={showsFamilyPrice}
       />
       {period.adjustments.length > 0 && (
         <div className="space-y-2">
@@ -190,12 +173,10 @@ function LessonList({
   title,
   lessons,
   money,
-  showsFamilyPrice,
 }: {
   title: string;
   lessons: TutorEarningLessonVM[];
   money: (amount: number) => string;
-  showsFamilyPrice: boolean;
 }) {
   if (!lessons.length) return null;
   return (
@@ -211,7 +192,6 @@ function LessonList({
               <th className="py-1 pr-3">Minutes</th>
               <th className="py-1 pr-3">Status</th>
               <th className="py-1 pr-3">Pay</th>
-              {showsFamilyPrice && <th className="py-1 pr-3">Family price</th>}
             </tr>
           </thead>
           <tbody>
@@ -243,15 +223,6 @@ function LessonList({
                   )}
                 </td>
                 <td className="py-1 pr-3">{money(lesson.payMinor)}</td>
-                {showsFamilyPrice && (
-                  <td className="py-1 pr-3">
-                    {lesson.familyPriceMinor === null
-                      ? '—'
-                      : lesson.familyPriceCurrency
-                        ? formatMinor(lesson.familyPriceMinor, lesson.familyPriceCurrency)
-                        : money(lesson.familyPriceMinor)}
-                  </td>
-                )}
               </tr>
             ))}
           </tbody>

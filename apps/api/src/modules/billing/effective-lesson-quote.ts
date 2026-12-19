@@ -281,6 +281,8 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
       ...discountRulesAt(curriculum.discounts ?? [], lessonDate),
       ...(input.offerRules ?? []),
     ],
+    // ADR-026: automatic offers come out of the margin and never make a loss.
+    Math.max(undiscounted.marginMinor, 0),
   );
   const price = {
     ...undiscounted,
@@ -353,7 +355,13 @@ export function withCurrentAdjustments<T extends AdjustableSnapshot>(
     ...(item.label ? { label: item.label } : {}),
     value: { kind: 'fixed', minorUnits: item.discountMinor },
   }));
-  const { discountMinor, discounts } = calculateLessonDiscounts(ruleBudget, rules);
+  // ADR-026: automatic offers never take the lesson below zero margin, after
+  // any non-rule discount (an introductory offer) has had its share.
+  const { discountMinor, discounts } = calculateLessonDiscounts(
+    ruleBudget,
+    rules,
+    priced.marginMinor - otherDiscountMinor,
+  );
   const familySubtotalMinor = ruleBudget - discountMinor;
   const {
     discounts: _discounts,

@@ -227,6 +227,34 @@ describe('RatesPanel', () => {
     expect(await screen.findByText(/Sent for approval/)).toBeInTheDocument();
   });
 
+  it('shows where the pay asked for at sign-up stands', async () => {
+    const api = fakeApi({
+      rates: vi.fn().mockResolvedValue({
+        ...pricing,
+        payRequest: {
+          id: 'request-1',
+          tutorProfileId: 'tutor-1',
+          tutorDisplayName: 'Nimal',
+          currency: 'USD',
+          hourlyRateMinor: 4500,
+          note: null,
+          status: 'declined',
+          createdAt: '2026-12-01T00:00:00.000Z',
+          decidedAt: '2026-12-02T00:00:00.000Z',
+          decisionReason: 'Above the range for Math',
+          approvedCurrency: null,
+          approvedHourlyRateMinor: null,
+          approvedEffectiveMonth: null,
+          billingCurrency: 'USD',
+        },
+      }),
+    });
+    render(<RatesPanel api={api} />);
+    expect(await screen.findByLabelText('Your pay request')).toHaveTextContent(
+      'Your request to be paid $45.00 an hour was declined: Above the range for Math.',
+    );
+  });
+
   it('hides rate changes when the academy sets rates', async () => {
     const api = fakeApi({
       rates: vi.fn().mockResolvedValue({

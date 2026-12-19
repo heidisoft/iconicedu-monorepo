@@ -500,7 +500,6 @@ model OrgBillingSetting {
   tutorPayTiming              String   @default("on_delivery") @map("tutor_pay_timing")
   shortLessonPolicy           String   @default("cover_up") @map("short_lesson_policy")
   coverUpDeadlineDays         Int      @default(30) @map("cover_up_deadline_days")
-  tutorsSeeFamilyPrice        Boolean  @default(false) @map("tutors_see_family_price")
   /// Stripe Checkout Adaptive Pricing: families may pay in their local currency.
   adaptivePricing             Boolean  @default(false) @map("adaptive_pricing")
   /// Bounds families choose credit top-ups and auto-reload within.

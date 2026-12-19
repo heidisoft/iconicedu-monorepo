@@ -178,17 +178,28 @@ export interface AppliedLessonDiscount {
 
 /**
  * Discounts come out of the academy's margin, never tutor pay (REQ-014). Each
- * rule is worked out on the undiscounted lesson price (tutor pay + margin):
- * percentages round half up to a minor unit, rules are applied in the order
- * given, and the total is capped at that price, so the family price never goes
- * below zero. A total larger than the margin is allowed; the lesson then loses
- * the academy money, which reports flag from the stored amounts.
+ * rule is worked out on the undiscounted lesson price (tutor pay + margin, or
+ * the family price): percentages round half up to a minor unit, rules are
+ * applied in the order given, and the total is capped at that price, so the
+ * family price never goes below zero. A hand-set discount (such as a
+ * scholarship) may exceed the margin; the lesson then loses the academy money,
+ * which reports flag from the stored amounts.
+ *
+ * Automatic offers (`scope: 'offer'`, ADR-023/024, such as the welcome saving)
+ * are limited to `offerCapMinor` when given: callers pass the margin, so an
+ * offer only uses the margin the hand-set discounts left and never makes a
+ * loss (ADR-026).
  */
 export function calculateLessonDiscounts(
   undiscountedMinor: number,
   rules: readonly LessonDiscountRule[],
+  offerCapMinor?: number,
 ): { discountMinor: number; discounts: AppliedLessonDiscount[] } {
   const price = requireInteger(undiscountedMinor, 0, 'undiscounted price');
+  const offerCap =
+    offerCapMinor === undefined
+      ? price
+      : requireInteger(Math.max(Math.trunc(offerCapMinor), 0), 0, 'offer cap');
   let remaining = price;
   const discounts: AppliedLessonDiscount[] = [];
   for (const rule of rules) {
@@ -199,7 +210,12 @@ export function calculateLessonDiscounts(
             price * requireInteger(rule.value.basisPoints, 0, 'discount basis points'),
             10_000n,
           );
-    const applied = wanted < remaining ? wanted : remaining;
+    let available = remaining;
+    if (rule.scope === 'offer') {
+      const marginLeft = offerCap - (price - remaining);
+      if (marginLeft < available) available = marginLeft;
+    }
+    const applied = wanted < available ? wanted : available;
     if (applied <= 0n) continue;
     remaining -= applied;
     discounts.push({

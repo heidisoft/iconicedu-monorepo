@@ -8,7 +8,11 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react';
-import { describeTutorRatePreview, rateStartMessage } from '@iconicedu/shared-types';
+import {
+  describeOwnPayRequest,
+  describeTutorRatePreview,
+  rateStartMessage,
+} from '@iconicedu/shared-types';
 import type {
   DayAvailability,
   TutorAwayPeriodInput,
@@ -553,6 +557,10 @@ export function RatesPanel({ api }: { api: TutorBookingApi }) {
 
   const money = (amount: number) =>
     pricing ? formatMinor(amount, pricing.currency) : '';
+  // ADR-026 step 2c: where the pay the tutor asked for at sign-up stands.
+  const payRequestText = pricing?.payRequest
+    ? describeOwnPayRequest(pricing.payRequest, formatMinor)
+    : null;
   const subjectRates = new Map(
     pricing?.subjects.map((subject) => [subject.subjectId, subject]) ?? [],
   );
@@ -641,6 +649,14 @@ export function RatesPanel({ api }: { api: TutorBookingApi }) {
         </p>
       </div>
       <ActionStatus error={error || formError} notice={notice} />
+      {payRequestText ? (
+        <p
+          className="rounded-lg border bg-muted/40 px-3 py-2 text-sm"
+          aria-label="Your pay request"
+        >
+          {payRequestText}
+        </p>
+      ) : null}
       <CurrencyEstimateNote currency={pricing?.currency} />
       {pricing || error ? (
         <RateSection

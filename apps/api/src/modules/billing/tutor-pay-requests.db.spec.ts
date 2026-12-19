@@ -226,8 +226,52 @@ describeDb('tutor pay requests (database)', () => {
       expect(rate.effectiveFrom.toISOString().slice(0, 10)).toBe('2037-12-10');
     }));
 
-  it('declines with a reason the tutor sees, and refuses a past month', () =>
+  it('refuses to change the pay currency while a family is booking the tutor', () =>
     inRollback(async ({ requests }, tx, ids) => {
+      const family = randomUUID();
+      const learnerAccount = randomUUID();
+      const learner = randomUUID();
+      await tx.$executeRaw`insert into public.families (id, org_id, display_name) values (${family}::uuid, ${ids.org}::uuid, 'Family')`;
+      await tx.$executeRaw`insert into public.accounts (id, org_id) values (${learnerAccount}::uuid, ${ids.org}::uuid)`;
+      await tx.$executeRaw`insert into public.profiles (id, org_id, account_id, kind) values (${learner}::uuid, ${ids.org}::uuid, ${learnerAccount}::uuid, 'child')`;
+      await tx.$executeRaw`insert into public.booking_holds (org_id, operation_key, billing_family_id, learner_profile_id, tutor_profile_id,
+          subject_id, offering_id, payment_option, first_purchase, weekday, tutor_local_time, tutor_timezone, currency, quote_version, quote,
+          status, expires_at, created_by_kind, created_by_account_id)
+        select ${ids.org}::uuid, 'hold-before-approval', ${family}::uuid, ${learner}::uuid, ${ids.tutor}::uuid,
+          offering.subject_id, offering.id, 'lesson_credit', 'first_lesson', 'TU', '17:00', 'UTC', 'USD', ${'c'.repeat(64)}, '{}',
+          'held', ${new Date(NOW.getTime() + 3_600_000)}, 'staff', ${ids.staff}::uuid
+          from public.tutoring_class_offerings offering
+         where offering.org_id = ${ids.org}::uuid and offering.subject_id = ${ids.algebra}::uuid`;
+      const asked = await requests.submit('auth', ids.org, lkr2000);
+      await expect(
+        requests.approve(
+          'auth',
+          ids.org,
+          asked.id,
+          { ...lkr2000, effectiveMonth: '2038-01', reason: 'As agreed' },
+          NOW,
+        ),
+      ).rejects.toThrow("pay currency can't change while families have them booked");
+      expect(await tx.tutorPayCurrency.count({ where: { orgId: ids.org } })).toBe(0);
+      // In the billing currency nothing is switched, so the rates are approved.
+      await expect(
+        requests.approve(
+          'auth',
+          ids.org,
+          asked.id,
+          {
+            currency: 'USD',
+            hourlyRateMinor: 4000,
+            effectiveMonth: '2038-01',
+            reason: 'In USD',
+          },
+          NOW,
+        ),
+      ).resolves.toMatchObject({ needsFamilyPrice: false });
+    }));
+
+  it('declines with a reason the tutor sees, and refuses a past month', () =>
+    inRollback(async ({ requests, pricing }, tx, ids) => {
       const asked = await requests.submit('auth', ids.org, lkr2000);
       await expect(
         requests.approve(
@@ -261,6 +305,21 @@ describeDb('tutor pay requests (database)', () => {
       expect(notice!.payload).toMatchObject({
         declineReason: 'Above the range for this subject',
         recipientProfileIds: [ids.tutor],
+      });
+      // The tutor's own Rates tab shows where their request stands.
+      jest
+        .spyOn(
+          pricing as unknown as {
+            requireTutor: () => Promise<{ id: string; account_id: string }>;
+          },
+          'requireTutor',
+        )
+        .mockResolvedValue({ id: ids.tutor, account_id: ids.tutorAccount });
+      const own = await pricing.listOwnRates('auth', ids.org, undefined, '2037-12-10');
+      expect(own.payRequest).toMatchObject({
+        id: asked.id,
+        status: 'declined',
+        decisionReason: 'Above the range for this subject',
       });
     }));
 });

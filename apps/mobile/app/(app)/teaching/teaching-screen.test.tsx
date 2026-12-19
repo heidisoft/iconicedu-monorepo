@@ -193,6 +193,37 @@ it('shows a pending rate and sends a new one within the bounds for approval', as
   expect(await screen.findByText(/Sent for approval/)).toBeTruthy();
 });
 
+it('shows the tutor where the pay they asked for at sign-up stands', async () => {
+  mockApi.fetchOwnTutorRates.mockResolvedValue({
+    currency: 'LKR',
+    asOf: '2026-12-07',
+    bounds: null,
+    subjects: [],
+    payRequest: {
+      id: 'request-1',
+      tutorProfileId: 'tutor-1',
+      tutorDisplayName: 'Nimal',
+      currency: 'LKR',
+      hourlyRateMinor: 200_000,
+      note: null,
+      status: 'approved',
+      createdAt: '2026-12-01T00:00:00.000Z',
+      decidedAt: '2026-12-02T00:00:00.000Z',
+      decisionReason: null,
+      approvedCurrency: 'LKR',
+      approvedHourlyRateMinor: 180_000,
+      approvedEffectiveMonth: '2027-01',
+      billingCurrency: 'USD',
+    },
+  });
+  renderScreen();
+  fireEvent.press(screen.getByLabelText('Rates'));
+  const line = await screen.findByLabelText('Your pay request');
+  expect(line.props.children).toMatch(
+    /^Your pay of .*1,800.* an hour was approved from January 2027 \(you asked for .*2,000.* an hour\)\./,
+  );
+});
+
 it('opens on Rates from a notice, with each subject’s own rules and the decline reason', async () => {
   mockParams = { tab: 'rates' };
   const rates = { defaultRate: null, currentRate: null, upcomingRate: null };

@@ -27,6 +27,50 @@ describe('calculateLessonDiscounts (TASK-027, REQ-014)', () => {
     });
   });
 
+  it('limits automatic offers to the margin, so an offer never makes a loss (ADR-026)', () => {
+    // A $15 lesson with $8.75 margin: a $1 family discount comes first, then an
+    // 80% welcome saving ($12) gets only the $7.75 of margin left.
+    expect(
+      calculateLessonDiscounts(
+        1500,
+        [
+          { settingId: 'fam', scope: 'family', value: fixed(100) },
+          { settingId: 'welcome', scope: 'offer', value: percent(8000) },
+        ],
+        875,
+      ),
+    ).toEqual({
+      discountMinor: 875,
+      discounts: [
+        { settingId: 'fam', scope: 'family', discountMinor: 100 },
+        { settingId: 'welcome', scope: 'offer', discountMinor: 775 },
+      ],
+    });
+    // A hand-set discount (a scholarship) may still go past the margin, and
+    // then leaves no room for an offer.
+    expect(
+      calculateLessonDiscounts(
+        1500,
+        [
+          { settingId: 'scholarship', scope: 'classroom', value: fixed(1000) },
+          { settingId: 'welcome', scope: 'offer', value: percent(1000) },
+        ],
+        875,
+      ),
+    ).toEqual({
+      discountMinor: 1000,
+      discounts: [{ settingId: 'scholarship', scope: 'classroom', discountMinor: 1000 }],
+    });
+    // A family price below the tutor's pay (no margin) gets no offer.
+    expect(
+      calculateLessonDiscounts(
+        1500,
+        [{ settingId: 'welcome', scope: 'offer', value: percent(1000) }],
+        -200,
+      ),
+    ).toEqual({ discountMinor: 0, discounts: [] });
+  });
+
   it('caps the total at the price so the family price is never negative', () => {
     expect(
       calculateLessonDiscounts(1000, [
@@ -133,6 +177,24 @@ describe('discounts and tax through the one price resolver (TEST-019, TEST-021)'
       marginMinor: 1000,
       discountMinor: 2500,
       familySubtotalMinor: 2500,
+    });
+  });
+
+  it('limits an automatic offer in a quote to the lesson margin (ADR-026)', () => {
+    const snapshot = buildEffectiveLessonQuote({
+      lessonDate: '2026-12-12',
+      quotedAt: new Date('2026-12-05T00:00:00Z'),
+      baseMinutes: 60,
+      lessonMinutes: 60,
+      curriculum,
+      offerRules: [{ settingId: 'welcome', scope: 'offer', value: percent(5000) }],
+    })!.snapshot;
+    // Half of $50 would be $25, but the margin is $10.
+    expect(snapshot).toMatchObject({
+      tutorPayMinor: 4000,
+      marginMinor: 1000,
+      discountMinor: 1000,
+      familySubtotalMinor: 4000,
     });
   });
 

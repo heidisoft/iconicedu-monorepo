@@ -45,6 +45,7 @@ import {
 } from './tutor-rate-bounds';
 import { parsePricingDate, readEffectiveLessonQuotes } from './tutoring-pricing-reader';
 import { subjectKeySql } from '@iconicedu/api/lib/subjects/subject-key-sql';
+import { assertPayCurrencyChangeAllowed } from './tutor-pay-currency-guard';
 import { readLatestPayRequest } from './tutor-pay-requests.service';
 import {
   cachedFxLookup,
@@ -395,7 +396,11 @@ export class BillingPricingService {
     asOf: string,
   ): Promise<TutorPricingWithBoundsVM> {
     const tutor = await this.requireTutor(authUserId, orgId);
-    return this.readTutorPricing(orgId, tutor.id, requestedCurrency, asOf);
+    return {
+      ...(await this.readTutorPricing(orgId, tutor.id, requestedCurrency, asOf)),
+      // ADR-026 step 2c: the tutor sees where their pay request stands.
+      payRequest: await readLatestPayRequest(this.prisma, orgId, tutor.id),
+    };
   }
 
   /** Billing staff: one tutor's subject and classroom rates, as the tutor sees them. */
@@ -573,6 +578,25 @@ export class BillingPricingService {
              and deleted_at is null
         `;
         if (!tutor) throw new NotFoundException('Tutor not found');
+        const billing = await tx.orgBillingSetting.findFirst({
+          where: { orgId, effectiveFrom: { lte: effectiveMonth } },
+          orderBy: { effectiveFrom: 'desc' },
+          select: { currency: true },
+        });
+        const payCurrencyBefore = await payCurrencyFor(
+          tx,
+          orgId,
+          tutorProfileId,
+          effectiveMonth,
+          billing?.currency ?? 'USD',
+        );
+        if (payCurrencyBefore !== currency)
+          await assertPayCurrencyChangeAllowed(tx, {
+            orgId,
+            tutorProfileId,
+            effectiveMonth,
+            now: new Date(),
+          });
         const row = await tx.tutorPayCurrency.create({
           data: {
             orgId,

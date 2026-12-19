@@ -73,7 +73,6 @@ function namesSql(charge: string, enrollment: string) {
 
 export interface EarningsSettings {
   billingTimezone: string;
-  tutorsSeeFamilyPrice: boolean;
 }
 
 export async function readEarningsSettings(
@@ -84,11 +83,10 @@ export async function readEarningsSettings(
   const setting = await prisma.orgBillingSetting.findFirst({
     where: { orgId, effectiveFrom: { lte: now } },
     orderBy: { effectiveFrom: 'desc' },
-    select: { billingTimezone: true, tutorsSeeFamilyPrice: true },
+    select: { billingTimezone: true },
   });
   return {
     billingTimezone: setting?.billingTimezone ?? 'UTC',
-    tutorsSeeFamilyPrice: setting?.tutorsSeeFamilyPrice ?? false,
   };
 }
 

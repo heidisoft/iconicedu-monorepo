@@ -110,6 +110,7 @@ describe('BillingPricingService', () => {
       subjects,
       classrooms: [],
       bounds: null,
+      payRequest: null,
     });
     expect(queryTutor.mock.calls[1].slice(1)).toEqual(
       expect.arrayContaining(['signed-in-tutor', 'org-a', 'USD']),

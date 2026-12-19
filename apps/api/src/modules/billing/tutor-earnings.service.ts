@@ -187,8 +187,8 @@ export class TutorEarningsService {
     );
     return {
       tutorProfileId,
-      showsFamilyPrice: settings.tutorsSeeFamilyPrice,
-      periods: build(tutorProfileId, settings.tutorsSeeFamilyPrice),
+      // ADR-026: tutors never see what families pay; only staff do.
+      periods: build(tutorProfileId, false),
       coverUpsOwed: coverUpsOwedBy(tutorProfileId, facts.coverUps, today),
       payouts: await this.readPayouts(orgId, { tutorProfileId }),
     };

@@ -195,7 +195,8 @@ describeDb('tutor earnings (database)', () => {
         // The 19th and the 26th.
         scheduledMinor: 8000,
       });
-      expect(mine.showsFamilyPrice).toBe(false);
+      // ADR-026: tutors never see what families pay.
+      expect(mine).not.toHaveProperty('showsFamilyPrice');
       expect(period!.payable[0]!.familyPriceMinor).toBeNull();
       expect(mine.coverUpsOwed).toEqual([
         expect.objectContaining({

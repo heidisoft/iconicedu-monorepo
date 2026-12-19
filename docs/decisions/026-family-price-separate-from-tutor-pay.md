@@ -120,7 +120,12 @@ currency instead.
 1. **The tutor's pay currency.** Each tutor has a pay currency (LKR), defaulting to the billing
    currency, set from the first of a month (`tutor_pay_currencies`). Tutor rates (subject,
    tutor and classroom rates), rate bounds checks, earnings, the payroll export and payouts are
-   in that currency. Families are still billed in the academy's currency (USD).
+   in that currency. Families are still billed in the academy's currency (USD). The pay
+   currency can only change while no family has the tutor booked: no active or paused class,
+   no class withdrawn after the new currency would start, and no booking hold waiting. A
+   booking reads the tutor's rate as of its quote, so every rate in a new currency would be too
+   new for it and its lessons couldn't be charged. Staff end or move those classes first, or
+   start the new currency in a month after the last withdrawal.
 2. **A family price is required.** A tutor paid in another currency is priced only with a family
    price (classroom, tutor, subject or academy). With a margin, what families pay would be LKR
    pay converted plus the margin, and would move with the exchange rate every month. Without a
@@ -190,9 +195,17 @@ scope; Stripe Adaptive Pricing covers checkout.
 
 1. ~~Per hour or per lesson?~~ **Decided 2026-12-18: per hour**, scaled by lesson length.
 2. ~~Warn or block a negative margin?~~ **Decided 2026-12-18: warn only.**
-3. Do introductory offers and the welcome saving stay percentages of the family price?
-4. Should tutors ever see the family price? (`tutors_see_family_price` exists and is off by
-   default.)
+3. ~~Do introductory offers and the welcome saving stay percentages of the family price?~~
+   **Decided 2026-12-18: automatic offers are capped at the margin.** Offers (the welcome
+   saving, family and weekly-plan offers) are still worked out as a percentage of the lesson
+   price (the family price where one applies), but only the margin left after hand-set
+   discounts comes off, so an offer never makes a lesson a loss. A family price below the
+   tutor's pay leaves no room for an offer. Introductory offers (a free first lesson or week)
+   are not percentages and stay free. Hand-set discounts, such as a scholarship, can still go
+   past the margin.
+4. ~~Should tutors ever see the family price?~~ **Decided 2026-12-18: never.** The
+   organization option `tutors_see_family_price` is removed; tutors' earnings never include the
+   family price, and only staff reports show it.
 
 **Step 2**
 
@@ -221,7 +234,12 @@ scope; Stripe Adaptive Pricing covers checkout.
   Billing → Tutor rates, at the amount and currency they agree with the tutor. Approval sets the
   pay currency from a month and an approved rate in each subject the tutor teaches (the hourly
   rate scaled to the subject's base lesson length). Staff can also decline it with a reason the
-  tutor sees. Both are audited and notified. A family price is still set separately.
+  tutor sees. Both are audited and notified. A family price is still set separately. An
+  approval that changes the pay currency is refused while families have the tutor booked (see
+  step 2, item 1); in the billing currency it goes ahead. Subjects the tutor adds later get no
+  rate from the approval: staff set those rates themselves. The tutor sees where their request
+  stands (waiting, approved at what and from when, or declined with the reason) on their Rates
+  tab on web and mobile.
 
 ## References
 
