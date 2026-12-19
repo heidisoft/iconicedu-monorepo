@@ -352,6 +352,7 @@ export interface AdminJobActivityStatusCountVM {
 }
 
 export interface AdminJobActivityGroupVM {
+  storage?: { totalRecords: number; estimatedRowBytes: number } | null;
   kind: AdminJobActivityKind;
   title: string;
   description: string;

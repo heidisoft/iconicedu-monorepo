@@ -8,7 +8,7 @@ import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 
 export async function getAdminJobActivity(
   orgId: string,
-  options: { kind?: AdminJobActivityKind; limit?: number } = {},
+  options: { kind?: AdminJobActivityKind; limit?: number; includeStorage?: boolean } = {},
 ): Promise<AdminJobActivityOverviewVM> {
   if (!orgId) {
     return { generatedAt: new Date().toISOString(), groups: [] };
@@ -19,6 +19,7 @@ export async function getAdminJobActivity(
   return api.get<AdminJobActivityOverviewVM>('/activity-feed/admin/job-activity', {
     orgId,
     kind: options.kind,
+    includeStorage: options.includeStorage ? 'true' : undefined,
     limit: options.limit ?? 50,
   });
 }

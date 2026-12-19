@@ -372,7 +372,15 @@ export const enableSessionCompletionReports = flag<
   },
 });
 
+export const enableAdminJobStorage = flag<boolean>({
+  key: 'admin-job-storage',
+  description: 'Show workspace job record totals and estimated row storage.',
+  defaultValue: false,
+  decide: () => isEnvFlagEnabled(process.env.ENABLE_ADMIN_JOB_STORAGE),
+});
+
 export const webFlags = {
+  enableAdminJobStorage,
   enableClassroomWhiteboard,
   enableClassroomMeetingSettings,
   enableAiRefine,

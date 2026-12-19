@@ -40,6 +40,15 @@ export function JobActivityOverview({ overview, basePath }: JobActivityOverviewP
               <JobActivityStatusBar statusCounts={group.statusCounts} compact />
             )}
 
+            {group.storage && (
+              <p className="text-xs text-muted-foreground">
+                {group.storage.totalRecords.toLocaleString()} total records ·{' '}
+                {(group.storage.estimatedRowBytes / 1024).toLocaleString(undefined, {
+                  maximumFractionDigits: 1,
+                })}{' '}
+                KiB estimated row data
+              </p>
+            )}
             <div className="mt-auto flex items-center justify-between text-xs text-muted-foreground">
               <span>{group.sampledCount} sampled</span>
               <span>
