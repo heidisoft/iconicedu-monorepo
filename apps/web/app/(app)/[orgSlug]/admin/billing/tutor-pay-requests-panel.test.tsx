@@ -47,14 +47,14 @@ const api = () => ({
         amount: 180_000,
       },
     ],
-    needsFamilyPrice: true,
+    paidInOtherCurrency: true,
   }),
   decline: vi.fn().mockResolvedValue({ ...request, status: 'declined' }),
 });
 
 const NOW = new Date('2026-12-18T12:00:00Z');
 
-it('approves the pay at the amount staff settle on, and says a family price is needed (ADR-026)', async () => {
+it('approves the pay at the amount staff settle on, and says how families are priced (ADR-027)', async () => {
   const client = api();
   render(<TutorPayRequestsPanel orgId="org-1" api={client} now={NOW} />);
   expect(
@@ -67,7 +67,7 @@ it('approves the pay at the amount staff settle on, and says a family price is n
   await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
   expect(
     await screen.findByText(
-      /Approved Nimal's pay from 2026-12: Elementary Math LKR\s?1,800\.00 an hour, Middle School Math LKR\s?1,800\.00 an hour\. Set a family price/,
+      /Approved Nimal's pay from 2026-12: Elementary Math LKR\s?1,800\.00 an hour, Middle School Math LKR\s?1,800\.00 an hour\. Families pay their pay converted at the month’s rate plus the academy’s margin/,
     ),
   ).toBeInTheDocument();
   expect(client.approve).toHaveBeenCalledWith('request-1', {
@@ -96,7 +96,7 @@ it('sets a different hourly rate for one subject, such as middle school', async 
         amount: 300_000,
       },
     ],
-    needsFamilyPrice: false,
+    paidInOtherCurrency: false,
   });
   render(<TutorPayRequestsPanel orgId="org-1" api={client} now={NOW} />);
   await screen.findByText(/Asked for/);

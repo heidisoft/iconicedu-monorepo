@@ -8,8 +8,10 @@ import {
 import { Prisma } from '@prisma/client';
 import type {
   FamilyPriceVersionsVM,
+  TutorMarginVersionsVM,
   PendingTutorRateVM,
   PublishTutorFamilyPricePayload,
+  PublishTutorMarginPayload,
   PayFxRateVM,
   PublishPayFxRatePayload,
   SetTutorPayCurrencyPayload,
@@ -449,12 +451,44 @@ export class BillingPricingService {
         orgId,
         currency,
         tutorProfileId,
-        kind: { in: ['tutor_family_price', 'tutor_subject_family_price'] },
+        kind: {
+          in: [
+            'tutor_family_price',
+            'tutor_subject_family_price',
+            'tutor_margin',
+            'tutor_subject_margin',
+          ],
+        },
         createdAt: { lte: new Date() },
       },
-      orderBy: { effectiveFrom: 'asc' },
-      select: { kind: true, subjectId: true, amount: true, effectiveFrom: true },
+      orderBy: [{ effectiveFrom: 'asc' }, { createdAt: 'asc' }],
+      select: {
+        kind: true,
+        subjectId: true,
+        amount: true,
+        marginUnit: true,
+        effectiveFrom: true,
+      },
     });
+    // ADR-027: the tutor's own margins, shown beside their family prices.
+    const marginVersions = (
+      kind: string,
+      subjectId: string | null,
+    ): TutorMarginVersionsVM => {
+      const scoped = rows
+        .filter((row) => row.kind === kind && row.subjectId === subjectId)
+        .map((row) => ({
+          unit:
+            row.marginUnit === 'percentage'
+              ? ('percentage' as const)
+              : ('fixed' as const),
+          amount: row.amount,
+          effectiveFrom: row.effectiveFrom.toISOString().slice(0, 10),
+        }));
+      const current = scoped.filter((row) => row.effectiveFrom <= asOf).at(-1) ?? null;
+      const upcoming = scoped.find((row) => row.effectiveFrom > asOf) ?? null;
+      return { current, upcoming };
+    };
     const versions = (kind: string, subjectId: string | null): FamilyPriceVersionsVM => {
       const scoped = rows
         .filter((row) => row.kind === kind && row.subjectId === subjectId)
@@ -528,6 +562,7 @@ export class BillingPricingService {
         return {
           ...subject,
           familyPrice: versions('tutor_subject_family_price', subject.subjectId),
+          margin: marginVersions('tutor_subject_margin', subject.subjectId),
           hourlyPrice,
         };
       }),
@@ -568,6 +603,7 @@ export class BillingPricingService {
     return {
       ...pricing,
       familyPrice: versions('tutor_family_price', null),
+      margin: marginVersions('tutor_margin', null),
       subjects,
       classrooms: pricing.classrooms.map((classroom) => ({
         ...classroom,
@@ -810,9 +846,55 @@ export class BillingPricingService {
     tutorProfileId: string,
     input: PublishTutorFamilyPricePayload,
   ) {
+    return this.publishTutorPricing(authUserId, orgId, tutorProfileId, {
+      ...input,
+      kind: input.subjectId ? 'tutor_subject_family_price' : 'tutor_family_price',
+      marginUnit: null,
+      action: 'tutor_family_price_published',
+    });
+  }
+
+  /**
+   * ADR-027: staff set the academy's margin for a tutor, or a tutor in one
+   * subject: a fixed amount added to each lesson, or a percentage of the
+   * tutor's pay. Like the tutor's family price it prices new bookings from its
+   * date, and the newer of the two applies. A family price of 0 ends both.
+   */
+  async publishTutorMargin(
+    authUserId: string,
+    orgId: string,
+    tutorProfileId: string,
+    input: PublishTutorMarginPayload,
+  ) {
+    return this.publishTutorPricing(authUserId, orgId, tutorProfileId, {
+      ...input,
+      kind: input.subjectId ? 'tutor_subject_margin' : 'tutor_margin',
+      action: 'tutor_margin_published',
+    });
+  }
+
+  private async publishTutorPricing(
+    authUserId: string,
+    orgId: string,
+    tutorProfileId: string,
+    input: {
+      subjectId?: string;
+      currency: string;
+      amount: number;
+      effectiveFrom: string;
+      reason: string;
+      kind:
+        | 'tutor_family_price'
+        | 'tutor_subject_family_price'
+        | 'tutor_margin'
+        | 'tutor_subject_margin';
+      marginUnit: 'fixed' | 'percentage' | null;
+      action: 'tutor_family_price_published' | 'tutor_margin_published';
+    },
+  ) {
     const actorId = await this.requireBillingStaff(authUserId, orgId, 'billing.settings');
     const effectiveFrom = requirePricingDate(input.effectiveFrom);
-    const kind = input.subjectId ? 'tutor_subject_family_price' : 'tutor_family_price';
+    const { kind } = input;
     try {
       return await this.prisma.$transaction(async (tx) => {
         const [tutor] = await tx.$queryRaw<Array<{ id: string }>>`
@@ -837,6 +919,7 @@ export class BillingPricingService {
             subjectId: input.subjectId ?? null,
             currency: input.currency,
             amount: input.amount,
+            marginUnit: input.marginUnit,
             effectiveFrom,
           },
           select: { id: true },
@@ -846,7 +929,7 @@ export class BillingPricingService {
             orgId,
             actorId,
             actorKind: 'staff',
-            action: 'tutor_family_price_published',
+            action: input.action,
             targetId: setting.id,
             reason: input.reason.trim(),
             requestSource: 'billing-api',
@@ -857,6 +940,7 @@ export class BillingPricingService {
               subjectId: input.subjectId ?? null,
               currency: input.currency,
               amount: input.amount,
+              ...(input.marginUnit ? { marginUnit: input.marginUnit } : {}),
               effectiveFrom: input.effectiveFrom,
             },
           },

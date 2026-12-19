@@ -413,8 +413,8 @@ export class TutorPayRequestsService {
         return {
           request: toVM(decided, billingCurrency, null),
           rates,
-          // Families can only book a tutor paid in another currency with a family price.
-          needsFamilyPrice: currency !== billingCurrency,
+          // ADR-027: families pay the converted pay plus the margin, unless a family price applies.
+          paidInOtherCurrency: currency !== billingCurrency,
         };
       });
     } catch (error) {

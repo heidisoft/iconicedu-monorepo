@@ -27,6 +27,7 @@ import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated
 import type {
   PublishPayFxRatePayload,
   PublishTutorFamilyPricePayload,
+  PublishTutorMarginPayload,
   SetTutorPayCurrencyPayload,
 } from '@iconicedu/shared-types';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
@@ -179,6 +180,19 @@ class PublishTutorFamilyPriceDto
   @ValidateIf((_, value) => value !== undefined)
   @IsUUID()
   subjectId?: string;
+}
+
+/** ADR-027: the academy's margin for a tutor, or a tutor in one subject. */
+class PublishTutorMarginDto
+  extends PricingAmountDto
+  implements PublishTutorMarginPayload
+{
+  @ValidateIf((_, value) => value !== undefined)
+  @IsUUID()
+  subjectId?: string;
+
+  @IsIn(['fixed', 'percentage'])
+  marginUnit!: PublishTutorMarginPayload['marginUnit'];
 }
 
 /** ADR-026 step 2: pay a tutor in another currency from a month. */
@@ -356,6 +370,17 @@ export class BillingPricingController {
     @Body() body: PublishTutorFamilyPriceDto,
   ) {
     return this.pricing.publishTutorFamilyPrice(req.user.id, orgId, tutorProfileId, body);
+  }
+
+  @Post('tutors/:tutorProfileId/margins')
+  @Header('Cache-Control', 'no-store')
+  publishTutorMargin(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('tutorProfileId', ParseUUIDPipe) tutorProfileId: string,
+    @Body() body: PublishTutorMarginDto,
+  ) {
+    return this.pricing.publishTutorMargin(req.user.id, orgId, tutorProfileId, body);
   }
 
   @Post('tutors/:tutorProfileId/pay-currency')

@@ -92,12 +92,13 @@ export async function readEffectiveLessonQuotes(
     // exists, so it prices the first booking. Locked at booking like the margin.
     scopes.push(
       {
-        kind: 'tutor_family_price',
+        // ADR-027: a margin for the tutor sits at the same levels.
+        kind: { in: ['tutor_family_price', 'tutor_margin'] },
         tutorProfileId: request.qualifiedTutorProfileId,
         ...lockedAt,
       },
       {
-        kind: 'tutor_subject_family_price',
+        kind: { in: ['tutor_subject_family_price', 'tutor_subject_margin'] },
         subjectId: request.subjectId,
         tutorProfileId: request.qualifiedTutorProfileId,
         ...lockedAt,
@@ -168,6 +169,7 @@ export async function readEffectiveLessonQuotes(
       billingFamilyId: true,
       label: true,
       taxInclusive: true,
+      createdAt: true,
     },
   });
   // Tutor pay is in the tutor's pay currency; everything families pay is in the billing currency.
@@ -183,16 +185,18 @@ export async function readEffectiveLessonQuotes(
       effectiveFrom: row.effectiveFrom.toISOString().slice(0, 10),
       value: row.amount,
       approvedAt: row.approvedAt,
+      createdAt: row.createdAt,
     }));
   const margins = (kind: string): QuoteInput['curriculum']['organizationMargins'] =>
     inCurrency(kind, request.currency).map((row) => {
-      const { id, effectiveFrom, marginUnit, amount } = row;
+      const { id, effectiveFrom, marginUnit, amount, createdAt } = row;
       if (marginUnit !== 'fixed' && marginUnit !== 'percentage') {
         throw new Error('Invalid persisted margin unit');
       }
       return {
         id,
         effectiveFrom: effectiveFrom.toISOString().slice(0, 10),
+        createdAt,
         value:
           marginUnit === 'fixed'
             ? { kind: marginUnit, minorUnits: amount }
@@ -241,6 +245,8 @@ export async function readEffectiveLessonQuotes(
     organizationMargins: margins('organization_margin'),
     subjectMargins: margins('subject_margin'),
     classroomMargins: margins('classroom_margin'),
+    tutorMargins: margins('tutor_margin'),
+    tutorSubjectMargins: margins('tutor_subject_margin'),
     familyPrices: {
       organization: rates('organization_family_price'),
       subject: rates('subject_family_price'),

@@ -24,8 +24,27 @@ export interface TutorSubjectRateVM {
   rateBounds?: TutorRateBoundsVM | null;
   /** Staff only (ADR-026): this tutor's own family price for the subject. */
   familyPrice?: FamilyPriceVersionsVM;
+  /** Staff only (ADR-027): the academy's margin for this tutor in the subject. */
+  margin?: TutorMarginVersionsVM;
   /** Staff only: what a family booking this tutor in this subject pays now, per hour. */
   hourlyPrice?: TutorHourlyPriceVM | null;
+}
+
+/**
+ * ADR-027: the academy's margin for a tutor. `fixed` is minor units of the
+ * billing currency added to each lesson; `percentage` is basis points of the
+ * tutor's pay.
+ */
+export interface TutorMarginVersionVM {
+  unit: 'fixed' | 'percentage';
+  amount: number;
+  effectiveFrom: string;
+}
+
+/** A tutor's margin in force and next (ADR-027). A newer family price of 0 ends it. */
+export interface TutorMarginVersionsVM {
+  current: TutorMarginVersionVM | null;
+  upcoming: TutorMarginVersionVM | null;
 }
 
 /** A family price per hour (ADR-026), in force and next. `amountMinor` 0 ends one. */
@@ -56,7 +75,9 @@ export interface TutorHourlyPriceVM {
   /** Which setting set the margin, most specific first. */
   source:
     | 'tutor_subject_family_price'
+    | 'tutor_subject_margin'
     | 'tutor_family_price'
+    | 'tutor_margin'
     | 'subject_family_price'
     | 'subject'
     | 'organization_family_price'
@@ -126,6 +147,8 @@ export interface TutorRateBoundsVM {
 export interface TutorPricingWithBoundsVM extends TutorPricingVM {
   /** Staff only (ADR-026): the tutor's family price for all their subjects. */
   familyPrice?: FamilyPriceVersionsVM;
+  /** Staff only (ADR-027): the academy's margin for the tutor in all subjects. */
+  margin?: TutorMarginVersionsVM;
   /** Staff only (ADR-026 step 2): a pay currency starting from a later month. */
   upcomingPayCurrency?: { currency: string; effectiveMonth: string } | null;
   /** ADR-026 step 2c: the tutor's latest pay request (staff, and the tutor for their own). */
@@ -298,6 +321,21 @@ export interface PublishTutorFamilyPricePayload {
   subjectId?: string;
   currency: string;
   /** Minor units per hour; 0 ends the family price from `effectiveFrom`. */
+  amount: number;
+  effectiveFrom: string;
+  reason: string;
+}
+
+/**
+ * ADR-027: the academy's margin for a tutor, or a tutor in one subject, in the
+ * billing currency. `amount` is minor units for `fixed`, basis points for
+ * `percentage`. To go back to subject or academy pricing, publish a family
+ * price of 0 for the same level.
+ */
+export interface PublishTutorMarginPayload {
+  subjectId?: string;
+  currency: string;
+  marginUnit: 'fixed' | 'percentage';
   amount: number;
   effectiveFrom: string;
   reason: string;

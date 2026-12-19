@@ -125,8 +125,8 @@ export function TutorPayRequestsPanel({
                 `${rate.subject} ${formatMinor(rate.hourlyRateMinor, currency)} an hour`,
             )
             .join(', ')}.${
-            result.needsFamilyPrice
-              ? ' Set a family price on their Rates tab before families can book them.'
+            result.paidInOtherCurrency
+              ? ' Families pay their pay converted at the month’s rate plus the academy’s margin, rounded up, unless you set a family price on their Rates tab.'
               : ''
           }`,
       },

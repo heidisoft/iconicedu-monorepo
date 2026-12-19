@@ -1,3 +1,4 @@
+import { currencyMinorDigits } from '@iconicedu/utils';
 import { payToBillingMinor } from './tutor-pay-fx';
 
 /** A margin or discount amount: a fixed sum or a percentage. */
@@ -31,7 +32,9 @@ export type MarginSource =
   | 'classroom_family_price'
   | 'classroom'
   | 'tutor_subject_family_price'
+  | 'tutor_subject_margin'
   | 'tutor_family_price'
+  | 'tutor_margin'
   | 'subject_family_price'
   | 'subject'
   | 'organization_family_price'
@@ -43,6 +46,9 @@ interface LessonPricingSettings {
   /** The subject's default rate; may be missing when the tutor has their own (ADR-026). */
   subjectTutorRateMinor?: number;
   classroomMargin?: LessonMargin;
+  /** ADR-027: a margin for the tutor in this subject, or in all subjects. */
+  tutorSubjectMargin?: LessonMargin;
+  tutorMargin?: LessonMargin;
   subjectMargin?: LessonMargin;
   organizationMargin?: LessonMargin;
   /** Family prices per hour (ADR-026), each already effective on the lesson date. */
@@ -74,7 +80,9 @@ export function resolveLessonPricing(settings: LessonPricingSettings) {
     ['classroom_family_price', price(settings.classroomFamilyPriceMinor)],
     ['classroom', settings.classroomMargin],
     ['tutor_subject_family_price', price(settings.tutorSubjectFamilyPriceMinor)],
+    ['tutor_subject_margin', settings.tutorSubjectMargin],
     ['tutor_family_price', price(settings.tutorFamilyPriceMinor)],
+    ['tutor_margin', settings.tutorMargin],
     ['subject_family_price', price(settings.subjectFamilyPriceMinor)],
     ['subject', settings.subjectMargin],
     ['organization_family_price', price(settings.organizationFamilyPriceMinor)],
@@ -103,6 +111,21 @@ function requireInteger(value: number, minimum: number, name: string): bigint {
 
 function roundRatio(numerator: bigint, denominator: bigint): bigint {
   return (numerator + denominator / 2n) / denominator;
+}
+
+/** `value` (not negative) rounded up to a multiple of `step`. */
+function roundUp(value: bigint, step: bigint): bigint {
+  return ((value + step - 1n) / step) * step;
+}
+
+/**
+ * ADR-027: the step a margin-priced lesson for a tutor paid in another currency
+ * is rounded up to: half a unit of the billing currency ($0.50), or one minor
+ * unit for a currency without a half unit.
+ */
+export function fxPriceRoundingMinor(billingCurrency: string) {
+  const digits = currencyMinorDigits(billingCurrency);
+  return digits > 0 ? 5 * 10 ** (digits - 1) : 1;
 }
 
 function toMinorUnits(value: bigint): number {
@@ -144,14 +167,24 @@ export function calculateLessonPrice(input: LessonPriceInput) {
             requireInteger(input.margin.hourlyMinor, 0, 'family price') * minutes,
             60n,
           ) - tutorPay;
-  const familySubtotal = tutorPay + margin - discount;
+  // ADR-027: converted pay plus a margin gives amounts like $11.67 that move
+  // with the rate, so the price is rounded up to a half unit and the margin
+  // takes the rounding. A family price is already a round amount.
+  const roundedMargin =
+    input.payFx && input.margin.kind !== 'family_price'
+      ? roundUp(
+          tutorPay + margin,
+          BigInt(fxPriceRoundingMinor(input.payFx.billingCurrency)),
+        ) - tutorPay
+      : margin;
+  const familySubtotal = tutorPay + roundedMargin - discount;
   if (familySubtotal < 0n) {
     throw new RangeError('Discount exceeds the lesson subtotal');
   }
 
   return {
     tutorPayMinor: toMinorUnits(tutorPay),
-    marginMinor: toMinorUnits(margin),
+    marginMinor: toMinorUnits(roundedMargin),
     discountMinor: input.discountMinor,
     familySubtotalMinor: toMinorUnits(familySubtotal),
     ...(input.payFx ? { tutorPayLocalMinor: toMinorUnits(payInRate) } : {}),

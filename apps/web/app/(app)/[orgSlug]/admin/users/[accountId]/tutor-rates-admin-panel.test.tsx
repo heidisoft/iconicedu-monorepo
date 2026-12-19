@@ -68,6 +68,7 @@ function fakeApi(): TutorRatesAdminApi & Record<string, ReturnType<typeof vi.fn>
     setClassroomRate: vi.fn().mockResolvedValue({ id: 'c-1' }),
     setFamilyPrice: vi.fn().mockResolvedValue({ id: 'f-1' }),
     setClassroomFamilyPrice: vi.fn().mockResolvedValue({ id: 'cf-1' }),
+    setTutorMargin: vi.fn().mockResolvedValue({ id: 'm-1' }),
     setPayCurrency: vi.fn().mockResolvedValue({ id: 'p-1' }),
   };
 }
@@ -361,6 +362,112 @@ describe('TutorRatesAdminPanel', () => {
         ),
       );
       expect(api.setFamilyPrice).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a margin for this tutor (ADR-027)', () => {
+    const marginSection = async () =>
+      (await screen.findByText('Academy margin for this tutor')).closest(
+        'div.space-y-3',
+      ) as HTMLElement;
+    const marginRow = (section: HTMLElement, name: string) =>
+      within(section)
+        .getByText(name, { selector: 'p.font-medium' })
+        .closest('li') as HTMLElement;
+
+    it('shows the margin and whether it prices the subject now', async () => {
+      const api = fakeApi();
+      api.rates.mockResolvedValue({
+        ...pricing,
+        margin: {
+          current: { unit: 'fixed', amount: 500, effectiveFrom: '2026-12-01' },
+          upcoming: { unit: 'percentage', amount: 2000, effectiveFrom: '2027-02-01' },
+        },
+        subjects: [
+          {
+            ...pricing.subjects[0]!,
+            hourlyPrice: {
+              familyMinor: 5000,
+              tutorPayMinor: 4500,
+              marginMinor: 500,
+              source: 'tutor_margin',
+            },
+          },
+        ],
+      });
+      render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
+      const all = marginRow(await marginSection(), 'All subjects');
+      expect(within(all).getByText('$5.00 a lesson')).toBeInTheDocument();
+      expect(within(all).getByText("Tutor's margin")).toBeInTheDocument();
+      expect(within(all).getByText('Prices 1 of 1 subjects now.')).toBeInTheDocument();
+      expect(
+        within(all).getByText(/Changes to 20% of the tutor's pay from 2027-02-01/),
+      ).toBeInTheDocument();
+      const math = marginRow(await marginSection(), 'Math');
+      expect(within(math).getByText('None')).toBeInTheDocument();
+      expect(
+        within(math).getByText("Priced from this tutor's margin."),
+      ).toBeInTheDocument();
+    });
+
+    it('saves a percentage margin for one subject', async () => {
+      const api = fakeApi();
+      render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
+      const math = marginRow(await marginSection(), 'Math');
+      await userEvent.click(within(math).getByRole('button', { name: 'Change margin' }));
+      await userEvent.selectOptions(within(math).getByLabelText('Margin'), 'percentage');
+      await userEvent.type(within(math).getByLabelText('Percentage'), '12.5');
+      await userEvent.type(within(math).getByLabelText('Reason'), 'Agreed split');
+      await userEvent.click(within(math).getByRole('button', { name: 'Save margin' }));
+      await waitFor(() =>
+        expect(api.setTutorMargin).toHaveBeenCalledWith(
+          'tutor-a',
+          expect.objectContaining({
+            subjectId: 'math',
+            currency: 'USD',
+            marginUnit: 'percentage',
+            amount: 1250,
+            reason: 'Agreed split',
+          }),
+        ),
+      );
+    });
+
+    it('goes back to subject or academy pricing with a family price of 0', async () => {
+      const api = fakeApi();
+      render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
+      const all = marginRow(await marginSection(), 'All subjects');
+      await userEvent.click(within(all).getByRole('button', { name: 'Change margin' }));
+      await userEvent.selectOptions(within(all).getByLabelText('Margin'), 'none');
+      expect(within(all).queryByLabelText(/Amount/)).not.toBeInTheDocument();
+      await userEvent.type(within(all).getByLabelText('Reason'), 'Use academy margin');
+      await userEvent.click(within(all).getByRole('button', { name: 'Save margin' }));
+      await waitFor(() =>
+        expect(api.setFamilyPrice).toHaveBeenCalledWith(
+          'tutor-a',
+          expect.objectContaining({
+            currency: 'USD',
+            amount: 0,
+            reason: 'Use academy margin',
+          }),
+        ),
+      );
+      expect(api.setTutorMargin).not.toHaveBeenCalled();
+      expect(api.setFamilyPrice.mock.calls[0]![1]).not.toHaveProperty('subjectId');
+    });
+
+    it('asks for an amount it can read', async () => {
+      const api = fakeApi();
+      render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
+      const all = marginRow(await marginSection(), 'All subjects');
+      await userEvent.click(within(all).getByRole('button', { name: 'Change margin' }));
+      await userEvent.type(within(all).getByLabelText('Amount (USD)'), 'five');
+      await userEvent.type(within(all).getByLabelText('Reason'), 'Typo');
+      await userEvent.click(within(all).getByRole('button', { name: 'Save margin' }));
+      expect(
+        await screen.findByText('Enter the margin as an amount, like 5.00.'),
+      ).toBeVisible();
+      expect(api.setTutorMargin).not.toHaveBeenCalled();
     });
   });
 

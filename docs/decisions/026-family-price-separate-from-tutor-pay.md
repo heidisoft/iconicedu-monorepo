@@ -1,7 +1,7 @@
 # ADR-026 — Set the family price separately from tutor pay
 
 **Date:** 2026-12-18
-**Status:** Accepted (step 1 built 2026-12-18; step 2 built 2026-12-18)
+**Status:** Accepted (step 1 built 2026-12-18; step 2 built 2026-12-18). Step 2, item 2 superseded by [ADR-027](027-margins-for-tutors-paid-in-another-currency.md).
 
 ---
 
@@ -128,7 +128,7 @@ currency instead.
    booking reads the tutor's rate as of its quote, so every rate in a new currency would be too
    new for it and its lessons couldn't be charged. Staff end or move those classes first, or
    start the new currency in a month after the last withdrawal.
-2. **A family price is required.** A tutor paid in another currency is priced only with a family
+2. **A family price is required.** _Superseded by [ADR-027](027-margins-for-tutors-paid-in-another-currency.md): a margin now prices these tutors too._ A tutor paid in another currency is priced only with a family
    price (classroom, tutor, subject or academy). With a margin, what families pay would be LKR
    pay converted plus the margin, and would move with the exchange rate every month. Without a
    family price, or without a rate in the pay currency, the tutor can't be booked.

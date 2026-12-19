@@ -150,7 +150,7 @@ describeDb('tutor pay requests (database)', () => {
           amount: 135_000,
         },
       ]);
-      expect(result.needsFamilyPrice).toBe(true);
+      expect(result.paidInOtherCurrency).toBe(true);
       expect(result.request).toMatchObject({
         status: 'approved',
         approvedCurrency: 'LKR',
@@ -279,7 +279,7 @@ describeDb('tutor pay requests (database)', () => {
         },
         NOW,
       );
-      expect(result.needsFamilyPrice).toBe(false);
+      expect(result.paidInOtherCurrency).toBe(false);
       expect(await tx.tutorPayCurrency.count({ where: { orgId: ids.org } })).toBe(0);
       // This month's rates start today, not on the 1st.
       const rate = await tx.tutoringPricingSetting.findFirstOrThrow({
@@ -329,7 +329,7 @@ describeDb('tutor pay requests (database)', () => {
           },
           NOW,
         ),
-      ).resolves.toMatchObject({ needsFamilyPrice: false });
+      ).resolves.toMatchObject({ paidInOtherCurrency: false });
     }));
 
   it('declines with a reason the tutor sees, and refuses a past month', () =>

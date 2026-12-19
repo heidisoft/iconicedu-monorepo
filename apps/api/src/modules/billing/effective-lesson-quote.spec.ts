@@ -319,8 +319,55 @@ describe('a tutor paid in another currency (ADR-026 step 2)', () => {
     });
   });
 
-  it('needs a family price: a margin would make families pay the exchange rate', () => {
-    expect(buildEffectiveLessonQuote({ ...input, payFx })).toBeNull();
+  describe('with a margin (ADR-027)', () => {
+    // LKR 2,000.00 an hour at 300 LKR per USD is $6.67.
+    const lkrRate = {
+      ...input.curriculum,
+      tutorRates: [
+        { id: 'lkr', effectiveFrom: '2026-12-10', value: 200_000, approvedAt: quotedAt },
+      ],
+    };
+    const at300 = { ...payFx, rate: '300' };
+
+    it('adds the fixed margin to the converted pay and rounds the price up to $0.50', () => {
+      expect(
+        buildEffectiveLessonQuote({ ...input, curriculum: lkrRate, payFx: at300 })
+          ?.snapshot,
+      ).toMatchObject({
+        tutorPayLocalMinor: 200_000,
+        tutorPayMinor: 667,
+        marginMinor: 533,
+        familySubtotalMinor: 1200,
+        marginSource: 'organization',
+      });
+    });
+
+    it('takes a percentage of the converted pay, then rounds up', () => {
+      expect(
+        buildEffectiveLessonQuote({
+          ...input,
+          curriculum: {
+            ...lkrRate,
+            organizationMargins: [
+              {
+                id: 'pct',
+                effectiveFrom: '2026-12-01',
+                value: { kind: 'percentage' as const, basisPoints: 1000 },
+              },
+            ],
+          },
+          payFx: at300,
+        })?.snapshot,
+      ).toMatchObject({ tutorPayMinor: 667, marginMinor: 83, familySubtotalMinor: 750 });
+    });
+
+    it('leaves a price that is already on a half dollar alone', () => {
+      expect(buildEffectiveLessonQuote({ ...input, payFx })?.snapshot).toMatchObject({
+        tutorPayMinor: 1500,
+        marginMinor: 500,
+        familySubtotalMinor: 2000,
+      });
+    });
   });
 
   it('has no price without a rate', () => {
@@ -331,5 +378,133 @@ describe('a tutor paid in another currency (ADR-026 step 2)', () => {
         payFx: { ...payFx, rate: null },
       }),
     ).toBeNull();
+  });
+});
+
+describe('a margin for one tutor (ADR-027)', () => {
+  const margin = (
+    id: string,
+    effectiveFrom: string,
+    minorUnits: number,
+    createdAt?: Date,
+  ) => ({
+    id,
+    effectiveFrom,
+    value: { kind: 'fixed' as const, minorUnits },
+    ...(createdAt ? { createdAt } : {}),
+  });
+  const prices = (
+    tutor: Array<{ id: string; effectiveFrom: string; value: number; createdAt?: Date }>,
+    tutorSubject: typeof tutor = [],
+  ) => ({
+    organization: [],
+    subject: [],
+    tutor,
+    tutorSubject,
+    classroom: [],
+  });
+  const quote = (curriculum: Partial<QuoteInput['curriculum']>) =>
+    buildEffectiveLessonQuote({
+      ...input,
+      curriculum: { ...input.curriculum, ...curriculum },
+    })?.snapshot;
+
+  it('comes before the subject and academy margins', () => {
+    expect(
+      quote({
+        subjectMargins: [margin('subject-margin', '2026-12-01', 700)],
+        tutorMargins: [margin('tutor-margin', '2026-12-01', 1000)],
+      }),
+    ).toMatchObject({
+      marginSource: 'tutor_margin',
+      marginSettingId: 'tutor-margin',
+      marginMinor: 1000,
+      familySubtotalMinor: 5500,
+    });
+  });
+
+  it('for one subject comes before the tutor’s price for all subjects', () => {
+    expect(
+      quote({
+        tutorSubjectMargins: [margin('tutor-subject-margin', '2026-12-01', 800)],
+        familyPrices: prices([
+          { id: 'tutor-price', effectiveFrom: '2026-12-05', value: 7000 },
+        ]),
+      }),
+    ).toMatchObject({ marginSource: 'tutor_subject_margin', familySubtotalMinor: 5300 });
+  });
+
+  it('gives way to a newer family price for the tutor, and the other way round', () => {
+    const tutorMargins = [margin('tutor-margin', '2026-12-01', 1000)];
+    expect(
+      quote({
+        tutorMargins,
+        familyPrices: prices([
+          { id: 'tutor-price', effectiveFrom: '2026-12-05', value: 6000 },
+        ]),
+      }),
+    ).toMatchObject({ marginSource: 'tutor_family_price', familySubtotalMinor: 6000 });
+    expect(
+      quote({
+        tutorMargins,
+        familyPrices: prices([
+          { id: 'tutor-price', effectiveFrom: '2026-11-01', value: 6000 },
+        ]),
+      }),
+    ).toMatchObject({ marginSource: 'tutor_margin', familySubtotalMinor: 5500 });
+  });
+
+  it('ends with a newer family price of 0, so the academy pricing applies again', () => {
+    expect(
+      quote({
+        tutorMargins: [margin('tutor-margin', '2026-12-01', 1000)],
+        familyPrices: prices([{ id: 'ended', effectiveFrom: '2026-12-05', value: 0 }]),
+      }),
+    ).toMatchObject({ marginSource: 'organization', familySubtotalMinor: 5000 });
+  });
+
+  it('on the same start date, the setting saved later wins', () => {
+    const earlier = new Date('2026-12-01T09:00:00Z');
+    const later = new Date('2026-12-01T10:00:00Z');
+    expect(
+      quote({
+        tutorMargins: [margin('tutor-margin', '2026-12-01', 1000, later)],
+        familyPrices: prices([
+          {
+            id: 'tutor-price',
+            effectiveFrom: '2026-12-01',
+            value: 6000,
+            createdAt: earlier,
+          },
+        ]),
+      }),
+    ).toMatchObject({ marginSource: 'tutor_margin' });
+    expect(
+      quote({
+        tutorMargins: [margin('tutor-margin', '2026-12-01', 1000, earlier)],
+        familyPrices: prices([
+          {
+            id: 'tutor-price',
+            effectiveFrom: '2026-12-01',
+            value: 6000,
+            createdAt: later,
+          },
+        ]),
+      }),
+    ).toMatchObject({ marginSource: 'tutor_family_price' });
+  });
+
+  it('is not rounded for a tutor paid in the billing currency', () => {
+    expect(
+      quote({
+        tutorMargins: [
+          {
+            id: 'pct',
+            effectiveFrom: '2026-12-01',
+            value: { kind: 'percentage' as const, basisPoints: 1250 },
+          },
+        ],
+      }),
+    ).toMatchObject({ marginMinor: 563, familySubtotalMinor: 5063 });
   });
 });

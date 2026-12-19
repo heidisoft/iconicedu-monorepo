@@ -222,7 +222,114 @@ describeDb('tutors paid in their own currency (database)', () => {
       ).rejects.toThrow(/was replaced for its month/);
     }));
 
-  it('needs a family price: with only a margin the lesson has no price', () =>
+  const quoteFor = async (
+    tx: Prisma.TransactionClient,
+    ids: Fixture,
+    keep: (kind: string) => boolean = () => true,
+  ) => {
+    const pay = await readTutorPay(tx, {
+      orgId: ids.org,
+      tutorProfileId: ids.tutor,
+      billingCurrency: 'USD',
+      lessonDates: ['2038-01-05'],
+      now: new Date(),
+    });
+    const quotes = await readEffectiveLessonQuotes(
+      {
+        findMany: async (args) =>
+          (await tx.tutoringPricingSetting.findMany(args)).filter((row) =>
+            keep(row.kind),
+          ),
+      },
+      {
+        orgId: ids.org,
+        currency: 'USD',
+        subjectId: ids.subject,
+        qualifiedTutorProfileId: ids.tutor,
+        quotedAt: new Date(),
+        baseMinutes: 60,
+        lessonMinutes: 60,
+        pay,
+      },
+      ['2038-01-05'],
+    );
+    return quotes.get('2038-01-05')?.snapshot;
+  };
+
+  it('prices with the academy margin when there is no family price, rounded up to $0.50 (ADR-027)', () =>
+    inRollback(async (_services, tx, ids) => {
+      // LKR 2,000 at today's 320 is $6.25; with the $5 margin $11.25, so $11.50.
+      expect(
+        await quoteFor(tx, ids, (kind) => kind !== 'tutor_family_price'),
+      ).toMatchObject({
+        marginSource: 'organization',
+        tutorPayLocalMinor: 200_000,
+        tutorPayMinor: 625,
+        marginMinor: 525,
+        familySubtotalMinor: 1150,
+        payFx: { payCurrency: 'LKR', rate: '320' },
+      });
+    }));
+
+  it('lets staff give the tutor their own margin, newer than their family price (ADR-027)', () =>
+    inRollback(async ({ pricing }, _tx, ids) => {
+      await pricing.publishTutorMargin('staff-auth', ids.org, ids.tutor, {
+        currency: 'USD',
+        marginUnit: 'percentage',
+        amount: 1000,
+        effectiveFrom: '2038-01-01',
+        reason: 'Standard 10% for this tutor',
+      });
+      // 10% of $6.25 is $0.63, so $6.88, rounded up to $7.00.
+      expect(await quoteFor(_tx, ids)).toMatchObject({
+        marginSource: 'tutor_margin',
+        tutorPayMinor: 625,
+        marginMinor: 75,
+        familySubtotalMinor: 700,
+      });
+      const rates = await pricing.listTutorRates(
+        'staff-auth',
+        ids.org,
+        ids.tutor,
+        undefined,
+        '2038-01-05',
+      );
+      expect(rates.margin).toEqual({
+        current: { unit: 'percentage', amount: 1000, effectiveFrom: '2038-01-01' },
+        upcoming: null,
+      });
+      expect(rates.subjects[0]).toMatchObject({
+        margin: { current: null, upcoming: null },
+        hourlyPrice: { familyMinor: 700, source: 'tutor_margin' },
+      });
+      expect(
+        await _tx.billingAuditEvent.findFirst({
+          where: { orgId: ids.org, action: 'tutor_margin_published' },
+        }),
+      ).toMatchObject({ reason: 'Standard 10% for this tutor' });
+
+      // "None": a newer family price of 0 sends the tutor back to the academy margin.
+      await pricing.publishTutorFamilyPrice('staff-auth', ids.org, ids.tutor, {
+        currency: 'USD',
+        amount: 0,
+        effectiveFrom: '2038-01-02',
+        reason: 'Back to academy pricing',
+      });
+      expect(await quoteFor(_tx, ids)).toMatchObject({
+        marginSource: 'organization',
+        familySubtotalMinor: 1150,
+      });
+    }));
+
+  it('refuses a margin for one tutor without a fixed or percentage unit', () =>
+    inRollback(async (_services, tx, ids) => {
+      await expect(
+        tx.$executeRaw`insert into public.tutoring_pricing_settings (org_id, tutor_profile_id, kind, currency, effective_from, amount)
+          values (${ids.org}::uuid, ${ids.tutor}::uuid, 'tutor_margin', 'USD', '2038-01-01', 500)`,
+      ).rejects.toThrow(/tutoring_pricing_settings_margin_unit/);
+    }));
+
+  it('prices with the tutor’s family price ahead of the academy margin', () =>
     inRollback(async (_services, tx, ids) => {
       const quote = async (withFamilyPrice: boolean) => {
         const pay = await readTutorPay(tx, {
@@ -253,7 +360,9 @@ describeDb('tutors paid in their own currency (database)', () => {
         );
         return quotes.get('2038-01-05');
       };
-      expect(await quote(false)).toBeNull();
+      expect((await quote(false))?.snapshot).toMatchObject({
+        marginSource: 'organization',
+      });
       expect((await quote(true))?.snapshot).toMatchObject({
         familySubtotalMinor: 1500,
         tutorPayLocalMinor: 200_000,

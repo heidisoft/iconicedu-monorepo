@@ -16,6 +16,8 @@ interface EffectiveSetting<T> {
   id: string;
   effectiveFrom: string;
   value: T;
+  /** When it was saved; orders settings with the same start date at the tutor levels (ADR-027). */
+  createdAt?: Date;
 }
 
 interface TutorRate extends EffectiveSetting<number> {
@@ -41,6 +43,9 @@ export interface QuoteInput {
     organizationMargins: readonly EffectiveSetting<LessonMargin>[];
     subjectMargins: readonly EffectiveSetting<LessonMargin>[];
     classroomMargins: readonly EffectiveSetting<LessonMargin>[];
+    /** ADR-027: margins for this lesson's tutor in its subject, and in all subjects. */
+    tutorSubjectMargins?: readonly EffectiveSetting<LessonMargin>[];
+    tutorMargins?: readonly EffectiveSetting<LessonMargin>[];
     /**
      * Family prices per hour (ADR-026), already scoped to this lesson's
      * classroom, tutor and subject. An amount of 0 ends one from its date.
@@ -65,8 +70,9 @@ export interface QuoteInput {
   offerRules?: readonly LessonDiscountRule[];
   /**
    * ADR-026 step 2: the tutor is paid in another currency, and the curriculum's
-   * rates are in it. Such a lesson needs a family price, so what families pay
-   * never moves with the exchange rate; only the academy's margin does.
+   * rates are in it. Their pay is converted at `rate` for the split. With a
+   * margin the price is rounded up to a half unit (ADR-027); the quote locks it,
+   * so what families pay never moves with the rate once booked.
    */
   payFx?: PayFx | null;
 }
@@ -233,6 +239,32 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
     familyPrice.subject,
   );
   const organizationLevel = newer(organizationMargin, familyPrice.organization);
+  // ADR-027: at the tutor levels the newer of a margin and a family price wins,
+  // the later saved on a tie, and a newer family price of 0 ends the level.
+  const tutorLevel = (
+    margin: EffectiveSetting<LessonMargin> | undefined,
+    price: EffectiveSetting<number> | undefined,
+  ): {
+    margin?: EffectiveSetting<LessonMargin>;
+    price?: EffectiveSetting<number>;
+  } => {
+    if (!margin) return price && price.value > 0 ? { price } : {};
+    if (!price) return { margin };
+    const priceIsNewer =
+      price.effectiveFrom > margin.effectiveFrom ||
+      (price.effectiveFrom === margin.effectiveFrom &&
+        (!price.createdAt || !margin.createdAt || price.createdAt >= margin.createdAt));
+    if (!priceIsNewer) return { margin };
+    return price.value > 0 ? { price } : {};
+  };
+  const tutorSubjectLevel = tutorLevel(
+    effectiveAt(curriculum.tutorSubjectMargins ?? [], lessonDate),
+    familyPrice.tutorSubject,
+  );
+  const tutorAllLevel = tutorLevel(
+    effectiveAt(curriculum.tutorMargins ?? [], lessonDate),
+    familyPrice.tutor,
+  );
   const classroomMargin = classroomLevel.margin;
   const subjectMargin = subjectLevel.margin;
   const settings = resolveLessonPricing({
@@ -242,14 +274,15 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
     organizationMargin: organizationLevel.margin?.value,
     subjectMargin: subjectMargin?.value,
     classroomMargin: classroomMargin?.value,
+    tutorSubjectMargin: tutorSubjectLevel.margin?.value,
+    tutorMargin: tutorAllLevel.margin?.value,
     classroomFamilyPriceMinor: classroomLevel.price?.value,
-    tutorSubjectFamilyPriceMinor: familyPrice.tutorSubject?.value,
-    tutorFamilyPriceMinor: familyPrice.tutor?.value,
+    tutorSubjectFamilyPriceMinor: tutorSubjectLevel.price?.value,
+    tutorFamilyPriceMinor: tutorAllLevel.price?.value,
     subjectFamilyPriceMinor: subjectLevel.price?.value,
     organizationFamilyPriceMinor: organizationLevel.price?.value,
   });
   if (!settings) return null;
-  if (payFx && !settings.marginSource.endsWith('family_price')) return null;
   const pay = payFx
     ? {
         payCurrency: payFx.payCurrency,
@@ -261,8 +294,10 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
   const marginSetting = {
     classroom_family_price: classroomLevel.price,
     classroom: classroomMargin,
-    tutor_subject_family_price: familyPrice.tutorSubject,
-    tutor_family_price: familyPrice.tutor,
+    tutor_subject_family_price: tutorSubjectLevel.price,
+    tutor_subject_margin: tutorSubjectLevel.margin,
+    tutor_family_price: tutorAllLevel.price,
+    tutor_margin: tutorAllLevel.margin,
     subject_family_price: subjectLevel.price,
     subject: subjectMargin,
     organization_family_price: organizationLevel.price,

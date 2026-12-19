@@ -6,6 +6,7 @@ import type {
   PendingTutorCancellationTermsVM,
   PendingTutorRateVM,
   PublishTutorFamilyPricePayload,
+  PublishTutorMarginPayload,
   SetTutorPayCurrencyPayload,
   RateChangeMovedVM,
   TutorAwayPeriodInput,
@@ -134,6 +135,15 @@ export function tutorRatesAdminApi(api: ApiClient, orgId: string) {
         `${pricingBase(orgId)}/tutors/${encodeURIComponent(tutorProfileId)}/family-prices`,
         input,
       ),
+    /**
+     * ADR-027: the academy's margin for this tutor, or the tutor in one subject.
+     * To go back to subject or academy pricing, set a family price of 0 instead.
+     */
+    setTutorMargin: (tutorProfileId: string, input: PublishTutorMarginPayload) =>
+      api.post<{ id: string }>(
+        `${pricingBase(orgId)}/tutors/${encodeURIComponent(tutorProfileId)}/margins`,
+        input,
+      ),
     /** ADR-026 step 2: pay the tutor in another currency from a month. */
     setPayCurrency: (tutorProfileId: string, input: SetTutorPayCurrencyPayload) =>
       api.post<{ id: string }>(
@@ -222,7 +232,7 @@ export function tutorPayRequestsApi(api: ApiClient, orgId: string) {
           hourlyRateMinor: number;
           amount: number;
         }>;
-        needsFamilyPrice: boolean;
+        paidInOtherCurrency: boolean;
       }>(`${payRequestsBase(orgId)}/${encodeURIComponent(id)}/approve`, input),
     decline: (id: string, reason: string) =>
       api.post<TutorPayRequestVM>(

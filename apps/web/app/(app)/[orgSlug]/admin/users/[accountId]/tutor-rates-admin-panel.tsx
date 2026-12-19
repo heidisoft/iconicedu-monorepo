@@ -30,7 +30,8 @@ import {
   ActionStatus,
   useStaffAction,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/use-staff-action';
-import { BookOpen, Coins, HandCoins, Pencil, School } from 'lucide-react';
+import { BookOpen, Coins, HandCoins, Pencil, Percent, School } from 'lucide-react';
+import { TutorMarginRow, type TutorMarginChoice } from './tutor-margin-row';
 import {
   RateNotice,
   RateRow,
@@ -60,7 +61,9 @@ const PRICE_SOURCE: Record<
   string
 > = {
   tutor_subject_family_price: "this tutor's price for the subject",
+  tutor_subject_margin: "this tutor's margin for the subject",
   tutor_family_price: "this tutor's price",
+  tutor_margin: "this tutor's margin",
   subject_family_price: "the subject's family price",
   subject: "the subject's margin",
   organization_family_price: "the academy's family price",
@@ -354,7 +357,7 @@ export function TutorRatesAdminPanel({
     const price = subject.hourlyPrice;
     if (!price)
       return paidInOther
-        ? `Not priced yet: a tutor paid in ${pricing?.currency} needs a rate in ${pricing?.currency} and a family price.`
+        ? `Not priced yet: a tutor paid in ${pricing?.currency} needs a rate in ${pricing?.currency}, and the month needs a ${pricing?.currency} exchange rate.`
         : 'Not priced yet: the subject needs a default rate and a class offering.';
     // ADR-026 step 2: the tutor's pay in their own currency, and the rate used.
     const tutor =
@@ -399,6 +402,41 @@ export function TutorRatesAdminPanel({
     );
   };
 
+  /** ADR-027: a margin for the tutor, or "none", which ends the level with a family price of 0. */
+  const saveMargin = (choice: TutorMarginChoice, subjectId?: string) => {
+    setFormError('');
+    void save(
+      () =>
+        choice.model === 'none'
+          ? client.setFamilyPrice(tutorProfileId, {
+              ...(subjectId ? { subjectId } : {}),
+              currency: billingCurrency,
+              amount: 0,
+              effectiveFrom: choice.effectiveFrom,
+              reason: choice.reason,
+            })
+          : client.setTutorMargin(tutorProfileId, {
+              ...(subjectId ? { subjectId } : {}),
+              currency: billingCurrency,
+              marginUnit: choice.model,
+              amount: choice.amount,
+              effectiveFrom: choice.effectiveFrom,
+              reason: choice.reason,
+            }),
+      choice.effectiveFrom,
+    );
+  };
+
+  /** Whether a subject's lessons with this tutor are priced by the tutor's margin now. */
+  const marginDetail = (subject: TutorSubjectRateVM) => {
+    const source = subject.hourlyPrice?.source;
+    if (!source) return null;
+    if (source === 'tutor_subject_margin') return 'Prices this subject now.';
+    return subject.margin?.current
+      ? `Not used now: this subject is priced from ${PRICE_SOURCE[source]}.`
+      : `Priced from ${PRICE_SOURCE[source]}.`;
+  };
+
   const reasonField = (id: string) => (
     <AdminField id={`reason-${id}`} label="Reason" required>
       <Input id={`reason-${id}`} name="reason" required maxLength={500} />
@@ -417,7 +455,7 @@ export function TutorRatesAdminPanel({
         <RateSection
           icon={Coins}
           title="Pay currency"
-          description={`What this tutor is paid in. Families are always billed in ${billingCurrency}. A tutor paid in another currency gets the same amount in it every month, needs their rates in it, and needs a family price so families aren't affected by the exchange rate.`}
+          description={`What this tutor is paid in. Families are always billed in ${billingCurrency}. A tutor paid in another currency gets the same amount in it every month and needs their rates in it. With a margin, families pay that pay converted at the month's rate plus the margin, rounded up to the next half ${billingCurrency}; a family price keeps the price fixed whatever the rate. A booked class keeps its price either way.`}
         >
           <li className="space-y-3 px-4 py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -576,7 +614,7 @@ export function TutorRatesAdminPanel({
       <RateSection
         icon={HandCoins}
         title="Family prices"
-        description="What families pay per hour for this tutor, whatever the tutor is paid: the academy keeps the difference. A price for one family's classroom comes first, then one subject, then all subjects. Tutor and subject prices apply to new bookings from their date; a classroom price applies to that family's lessons from its date. Enter 0 to end one."
+        description="What families pay per hour for this tutor, whatever the tutor is paid: the academy keeps the difference. A price for one family's classroom comes first, then one subject, then all subjects. Tutor and subject prices apply to new bookings from their date; a classroom price applies to that family's lessons from its date. Of a price and the tutor's margin below at the same level, the newer applies. Enter 0 to end one."
         count={
           pricing ? pricing.subjects.length + 1 + pricing.classrooms.length : undefined
         }
@@ -703,6 +741,58 @@ export function TutorRatesAdminPanel({
             />
           );
         })}
+      </RateSection>
+
+      <RateSection
+        icon={Percent}
+        title="Academy margin for this tutor"
+        description={`Instead of a family price, add the academy's margin to this tutor's pay: a fixed amount a lesson or a percentage. ${paidInOther ? `Their ${pricing?.currency} pay is converted at the month's rate and the price is rounded up to the next half ${billingCurrency}. ` : ''}Of this tutor's margin and family price at the same level, the newer applies. A subject's own setting comes before all subjects. Choose None to go back to the subject or academy pricing. Applies to new bookings from its date.`}
+        count={pricing ? pricing.subjects.length + 1 : undefined}
+      >
+        {pricing ? (
+          <TutorMarginRow
+            id="admin-margin-all"
+            title="All subjects"
+            detail={(() => {
+              const using = pricing.subjects.filter(
+                (subject) => subject.hourlyPrice?.source === 'tutor_margin',
+              ).length;
+              return using
+                ? `Prices ${using} of ${pricing.subjects.length} subjects now.`
+                : 'Used for every subject without its own margin or price.';
+            })()}
+            margin={pricing.margin}
+            currency={billingCurrency}
+            canEdit={canEdit}
+            busy={busy}
+            editing={editing === 'margin:all'}
+            onToggle={() => setEditing(editing === 'margin:all' ? null : 'margin:all')}
+            onError={setFormError}
+            onSubmit={(choice) => saveMargin(choice)}
+          />
+        ) : null}
+        {pricing?.subjects.map((subject) => (
+          <TutorMarginRow
+            key={`margin-${subject.subjectId}`}
+            id={`admin-margin-${subject.subjectId}`}
+            title={subject.subject}
+            detail={marginDetail(subject)}
+            margin={subject.margin}
+            currency={billingCurrency}
+            canEdit={canEdit}
+            busy={busy}
+            editing={editing === `margin:${subject.subjectId}`}
+            onToggle={() =>
+              setEditing(
+                editing === `margin:${subject.subjectId}`
+                  ? null
+                  : `margin:${subject.subjectId}`,
+              )
+            }
+            onError={setFormError}
+            onSubmit={(choice) => saveMargin(choice, subject.subjectId)}
+          />
+        ))}
       </RateSection>
 
       <RateSection

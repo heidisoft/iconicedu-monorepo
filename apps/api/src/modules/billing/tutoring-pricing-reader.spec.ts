@@ -82,12 +82,12 @@ describe('readEffectiveLessonQuotes', () => {
     ).resolves.toBeNull();
     expect(findMany.mock.calls[0][0].where.OR.slice(4)).toEqual([
       {
-        kind: 'tutor_family_price',
+        kind: { in: ['tutor_family_price', 'tutor_margin'] },
         tutorProfileId: 'tutor-a',
         createdAt: { lte: request.quotedAt },
       },
       {
-        kind: 'tutor_subject_family_price',
+        kind: { in: ['tutor_subject_family_price', 'tutor_subject_margin'] },
         subjectId: 'math',
         tutorProfileId: 'tutor-a',
         createdAt: { lte: request.quotedAt },

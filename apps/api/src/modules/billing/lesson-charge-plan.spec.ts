@@ -59,6 +59,35 @@ describe('priceLessonCharge', () => {
     });
   });
 
+  it('rounds a shortened lesson for a tutor paid in another currency up to $0.50 (ADR-027)', () => {
+    const payFx = {
+      payCurrency: 'LKR',
+      billingCurrency: 'USD',
+      rate: '320',
+      rateId: 'jan',
+    };
+    const lkr = {
+      ...snapshot,
+      tutorRateMinor: 200_000,
+      payFx,
+      tutorPayLocalMinor: 200_000,
+      tutorPayMinor: 625,
+      marginMinor: 525,
+      familySubtotalMinor: 1150,
+    };
+    expect(priceLessonCharge(lkr, 60)).toMatchObject({ familyPriceMinor: 1150 });
+    // 45 minutes is LKR 1,500, or $4.69 at 320; with the $5 margin $9.69, so $10.00.
+    expect(priceLessonCharge(lkr, 45)).toEqual({
+      familyPriceMinor: 1000,
+      tutorPayMinor: 469,
+      marginMinor: 531,
+      discountMinor: 0,
+      tutorPayLocalMinor: 150_000,
+      payCurrency: 'LKR',
+      payFxRateId: 'jan',
+    });
+  });
+
   it('scales a booked discount, such as a free first lesson, with the minutes charged', () => {
     const freeLesson = { ...snapshot, discountMinor: 4500, familySubtotalMinor: 0 };
     expect(priceLessonCharge(freeLesson, 60)).toMatchObject({ familyPriceMinor: 0 });
