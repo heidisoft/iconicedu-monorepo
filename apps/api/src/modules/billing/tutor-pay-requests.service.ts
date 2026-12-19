@@ -18,6 +18,7 @@ import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { requireBillingStaff } from './require-billing-staff';
 import { assertTutorRateWithinBounds } from './tutor-rate-bounds';
 import { monthOf, payCurrencyFor } from './tutor-pay-fx';
+import { assertPayCurrencyChangeAllowed } from './tutor-pay-currency-guard';
 import {
   notifyPayRequestDecided,
   notifyPayRequestSubmitted,
@@ -261,6 +262,14 @@ export class TutorPayRequestsService {
           throw new ConflictException(
             `The tutor is already set to be paid in ${existingForMonth.currency} from that month`,
           );
+        if (payCurrencyBefore !== currency) {
+          await assertPayCurrencyChangeAllowed(tx, {
+            orgId,
+            tutorProfileId,
+            effectiveMonth,
+            now,
+          });
+        }
         if (payCurrencyBefore !== currency && !existingForMonth)
           await tx.tutorPayCurrency.create({
             data: {

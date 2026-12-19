@@ -13,6 +13,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft } from 'lucide-react-native';
 import {
   DAY_KEYS,
+  describeOwnPayRequest,
   describeTutorRatePreview,
   rateStartMessage,
   type DayAvailability,
@@ -678,12 +679,21 @@ export function RatesSection({ orgId, s }: { orgId: string; s: Styles }) {
     );
   }
   if (!rates.data) return <RatesSkeleton />;
-  const { currency, subjects, classrooms = [] } = rates.data;
+  const { currency, subjects, classrooms = [], payRequest } = rates.data;
+  // ADR-026 step 2c: where the pay the tutor asked for at sign-up stands.
+  const payRequestText = payRequest
+    ? describeOwnPayRequest(payRequest, formatMinor)
+    : null;
   return (
     <View style={{ gap: 12 }}>
       <Text style={s.muted}>
         What you are paid per lesson for each subject and classroom you teach.
       </Text>
+      {payRequestText ? (
+        <Text accessibilityLabel="Your pay request" style={s.muted}>
+          {payRequestText}
+        </Text>
+      ) : null}
       {subjects.length ? null : (
         <Text style={s.muted}>You have no subjects set up for booking yet.</Text>
       )}

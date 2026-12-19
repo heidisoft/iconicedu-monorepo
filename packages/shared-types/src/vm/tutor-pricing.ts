@@ -123,7 +123,7 @@ export interface TutorPricingWithBoundsVM extends TutorPricingVM {
   familyPrice?: FamilyPriceVersionsVM;
   /** Staff only (ADR-026 step 2): a pay currency starting from a later month. */
   upcomingPayCurrency?: { currency: string; effectiveMonth: string } | null;
-  /** Staff only (ADR-026 step 2c): the tutor's latest pay request. */
+  /** ADR-026 step 2c: the tutor's latest pay request (staff, and the tutor for their own). */
   payRequest?: TutorPayRequestVM | null;
   /** @deprecated The first subject's policy, for older apps. Read `rateBounds` on each subject and classroom. */
   bounds: TutorRateBoundsVM | null;
@@ -354,6 +354,37 @@ export interface TutorPayRequestVM {
   approvedEffectiveMonth: string | null;
   /** The organization's billing currency, so a screen can show whether a family price is needed. */
   billingCurrency: string;
+}
+
+/**
+ * Tutor wording of their own pay request (ADR-026 step 2c), shared by web and
+ * mobile. Null for a request a newer one replaced.
+ */
+export function describeOwnPayRequest(
+  request: TutorPayRequestVM,
+  money: (amountMinor: number, currency: string) => string,
+): string | null {
+  const asked = `${money(request.hourlyRateMinor, request.currency)} an hour`;
+  if (request.status === 'pending')
+    return `You asked to be paid ${asked}. The academy will review it with you; until then the rates below apply.`;
+  if (request.status === 'approved' && request.approvedCurrency) {
+    const approved = `${money(request.approvedHourlyRateMinor ?? 0, request.approvedCurrency)} an hour`;
+    const month = request.approvedEffectiveMonth
+      ? new Intl.DateTimeFormat('en', {
+          month: 'long',
+          year: 'numeric',
+          timeZone: 'UTC',
+        }).format(new Date(`${request.approvedEffectiveMonth}-01T00:00:00.000Z`))
+      : null;
+    return `Your pay of ${approved} was approved${month ? ` from ${month}` : ''}${
+      approved === asked ? '' : ` (you asked for ${asked})`
+    }. Each subject's rate below is that for its lesson length.`;
+  }
+  if (request.status === 'declined')
+    return `Your request to be paid ${asked} was declined${
+      request.decisionReason ? `: ${request.decisionReason}` : ''
+    }. Talk to the academy about your pay.`;
+  return null;
 }
 
 export interface SubmitTutorPayRequestPayload {

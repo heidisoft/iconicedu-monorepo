@@ -45,7 +45,6 @@ const lesson = {
 
 const earnings: TutorEarningsVM = {
   tutorProfileId: 't1',
-  showsFamilyPrice: false,
   periods: [
     {
       month: '2026-12',
@@ -125,10 +124,9 @@ describe('Tutor Earnings screen', () => {
     expect(await screen.findByText('No lessons in this period yet.')).toBeTruthy();
   });
 
-  it('shows an LKR-paid tutor their pay in LKR and the family price in USD (ADR-026)', async () => {
+  it('shows an LKR-paid tutor their pay in LKR, and never the family price (ADR-026)', async () => {
     mockFetch.mockResolvedValue({
       ...earnings,
-      showsFamilyPrice: true,
       coverUpsOwed: [],
       periods: [
         {
@@ -148,9 +146,7 @@ describe('Tutor Earnings screen', () => {
     });
     renderScreen();
     expect(await screen.findByText(/LKR\s?2,000\.00/)).toBeTruthy();
-    expect(
-      screen.getByText(/family price (US)?\$15\.00|family price USD\s?15\.00/),
-    ).toBeTruthy();
+    expect(screen.queryByText(/family price/)).toBeNull();
   });
 
   it('labels months', () => {

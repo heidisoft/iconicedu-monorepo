@@ -43,7 +43,6 @@ function lesson(overrides: Partial<TutorEarningLessonVM> = {}): TutorEarningLess
 function earnings(overrides: Partial<TutorEarningsVM> = {}): TutorEarningsVM {
   return {
     tutorProfileId: 'tutor-1',
-    showsFamilyPrice: false,
     periods: [
       {
         month: '2026-12',
@@ -119,11 +118,10 @@ describe('TutorEarningsScreen', () => {
     expect(screen.queryByText('Family price')).toBeNull();
   });
 
-  it('shows the family price only when the organization allows it, for the month a notice links to', async () => {
+  it('opens the month a notice links to, and never shows the tutor the family price (ADR-026)', async () => {
     searchParams.value = new URLSearchParams('month=2026-11');
     const mine = vi.fn().mockResolvedValue(
       earnings({
-        showsFamilyPrice: true,
         periods: [
           {
             ...earnings().periods[0]!,
@@ -136,16 +134,16 @@ describe('TutorEarningsScreen', () => {
       }),
     );
     render(<TutorEarningsScreen orgId="org-1" api={{ mine }} />);
-    expect(await screen.findByText('Family price')).toBeTruthy();
+    expect(await screen.findAllByText('Maya')).not.toHaveLength(0);
     expect(mine).toHaveBeenCalledWith('2026-11');
-    expect(screen.getByText('$45.00')).toBeTruthy();
+    expect(screen.queryByText('Family price')).toBeNull();
+    expect(screen.queryByText('$45.00')).toBeNull();
   });
 
-  it('shows an LKR-paid tutor their pay in LKR and the family price in USD (ADR-026)', async () => {
+  it('shows an LKR-paid tutor their pay in LKR (ADR-026)', async () => {
     searchParams.value = new URLSearchParams();
     const mine = vi.fn().mockResolvedValue(
       earnings({
-        showsFamilyPrice: true,
         periods: [
           {
             ...earnings().periods[0]!,
@@ -164,9 +162,8 @@ describe('TutorEarningsScreen', () => {
       }),
     );
     render(<TutorEarningsScreen orgId="org-1" api={{ mine }} />);
-    expect(await screen.findByText('Family price')).toBeTruthy();
-    expect(screen.getByText('$15.00')).toBeTruthy();
-    expect(screen.getAllByText(/LKR\s?2,000\.00/).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/LKR\s?2,000\.00/)).length).toBeGreaterThan(0);
+    expect(screen.queryByText('$15.00')).toBeNull();
   });
 
   it('reports a load failure', async () => {

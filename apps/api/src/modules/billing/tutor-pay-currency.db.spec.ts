@@ -115,6 +115,11 @@ describeDb('tutors paid in their own currency (database)', () => {
     scheduleId: ids.schedule,
     occurrenceKey: FIRST,
   });
+  const withdraw = (tx: Prisma.TransactionClient, ids: Fixture) =>
+    tx.tutoringEnrollment.update({
+      where: { id: ids.enrollment },
+      data: { status: 'withdrawn' },
+    });
   const charge = (tx: Prisma.TransactionClient, ids: Fixture) =>
     tx.lessonCharge.findFirstOrThrow({
       where: { orgId: ids.org, enrollmentId: ids.enrollment },
@@ -413,6 +418,102 @@ describeDb('tutors paid in their own currency (database)', () => {
       });
     }));
 
+  it('refuses a new pay currency while a family has the tutor booked', () =>
+    inRollback(async ({ pricing }, tx, ids) => {
+      // Why: a booking reads tutor rates approved by its quote, and after a switch
+      // only in the new currency. An AUD rate approved after the booking is never
+      // read, so the booked family's February lessons would have no price.
+      await tx.$executeRaw`insert into public.tutor_pay_currencies (org_id, tutor_profile_id, currency, effective_month, reason, created_by_account_id)
+        values (${ids.org}::uuid, ${ids.tutor}::uuid, 'AUD', '2038-02-01', 'Moved', ${ids.staff}::uuid)`;
+      await tx.$executeRaw`insert into public.tutoring_pricing_settings
+          (org_id, subject_id, tutor_profile_id, kind, currency, effective_from, amount, approved_at)
+        values (${ids.org}::uuid, ${ids.subject}::uuid, ${ids.tutor}::uuid, 'tutor_rate', 'AUD', '2038-02-01', 2000, now() + interval '1 day')`;
+      await tx.$executeRaw`update public.fx_rates set rates = '{"LKR": 320, "AUD": 1.5}'::jsonb where base_currency = 'USD'`;
+      const february = async (quotedAt: Date) => {
+        const pay = await readTutorPay(tx, {
+          orgId: ids.org,
+          tutorProfileId: ids.tutor,
+          billingCurrency: 'USD',
+          lessonDates: ['2038-02-02'],
+          now: new Date(),
+        });
+        const quotes = await readEffectiveLessonQuotes(
+          tx.tutoringPricingSetting,
+          {
+            orgId: ids.org,
+            currency: 'USD',
+            subjectId: ids.subject,
+            qualifiedTutorProfileId: ids.tutor,
+            quotedAt,
+            baseMinutes: 60,
+            lessonMinutes: 60,
+            pay,
+          },
+          ['2038-02-02'],
+        );
+        return quotes.get('2038-02-02');
+      };
+      expect(await february(new Date())).toBeNull();
+      expect(await february(new Date(Date.now() + 2 * 86_400_000))).not.toBeNull();
+
+      await expect(
+        pricing.setTutorPayCurrency('staff-auth', ids.org, ids.tutor, {
+          currency: 'GBP',
+          effectiveMonth: '2038-03',
+          reason: 'Moved again',
+        }),
+      ).rejects.toThrow(
+        "pay currency can't change while families have them booked (1 class active or paused)",
+      );
+      await withdraw(tx, ids);
+      await expect(
+        pricing.setTutorPayCurrency('staff-auth', ids.org, ids.tutor, {
+          currency: 'GBP',
+          effectiveMonth: '2038-03',
+          reason: 'Moved again',
+        }),
+      ).resolves.toBeTruthy();
+    }));
+
+  it('refuses a new pay currency from a month a withdrawn class still had lessons in', () =>
+    inRollback(async ({ pricing }, tx, ids) => {
+      await withdraw(tx, ids);
+      await tx.$executeRaw`insert into public.tutoring_enrollment_changes
+          (org_id, enrollment_id, kind, effective_from, credit_choice, reason, actor_account_id, operation_key)
+        values (${ids.org}::uuid, ${ids.enrollment}::uuid, 'withdrawal', '2038-03-15', 'keep',
+          'Family moved', ${ids.staff}::uuid, 'withdrawal-spec')`;
+      const from = (effectiveMonth: string) =>
+        pricing.setTutorPayCurrency('staff-auth', ids.org, ids.tutor, {
+          currency: 'AUD',
+          effectiveMonth,
+          reason: 'Moved',
+        });
+      // Lessons from 1 to 14 March fall in March and may not be charged yet.
+      await expect(from('2038-03')).rejects.toThrow(
+        '(1 class withdrawn after the new currency would start)',
+      );
+      await expect(from('2038-03')).rejects.toThrow('a month after the last withdrawal');
+      await expect(from('2038-04')).resolves.toBeTruthy();
+    }));
+
+  it('refuses a new pay currency while a booking hold for the tutor is waiting', () =>
+    inRollback(async ({ pricing }, tx, ids) => {
+      await withdraw(tx, ids);
+      await tx.$executeRaw`insert into public.booking_holds (org_id, operation_key, billing_family_id, learner_profile_id, tutor_profile_id,
+          subject_id, offering_id, payment_option, first_purchase, weekday, tutor_local_time, tutor_timezone, currency, quote_version, quote,
+          status, expires_at, created_by_kind, created_by_account_id)
+        values (${ids.org}::uuid, 'hold-waiting', ${ids.family}::uuid, ${ids.learner}::uuid, ${ids.tutor}::uuid,
+          ${ids.subject}::uuid, ${ids.offering}::uuid, 'lesson_credit', 'first_lesson', 'TU', '17:00', 'UTC', 'USD', ${'b'.repeat(64)}, '{}',
+          'held', now() + interval '1 hour', 'staff', ${ids.staff}::uuid)`;
+      await expect(
+        pricing.setTutorPayCurrency('staff-auth', ids.org, ids.tutor, {
+          currency: 'AUD',
+          effectiveMonth: '2038-03',
+          reason: 'Moved',
+        }),
+      ).rejects.toThrow('(1 booking hold waiting)');
+    }));
+
   it('sets a pay currency from this month or later, and audits it', () =>
     inRollback(async ({ pricing }, tx, ids) => {
       await expect(
@@ -422,6 +523,7 @@ describeDb('tutors paid in their own currency (database)', () => {
           reason: 'Moved',
         }),
       ).rejects.toThrow('this month or later');
+      await withdraw(tx, ids);
       const row = await pricing.setTutorPayCurrency('staff-auth', ids.org, ids.tutor, {
         currency: 'aud',
         effectiveMonth: '2038-03',

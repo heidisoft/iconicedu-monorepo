@@ -45,13 +45,11 @@ function LessonRows({
   title,
   lessons,
   currency,
-  showsFamilyPrice,
   s,
 }: {
   title: string;
   lessons: TutorEarningLessonVM[];
   currency: string;
-  showsFamilyPrice: boolean;
   s: Styles;
 }) {
   if (!lessons.length) return null;
@@ -73,9 +71,6 @@ function LessonRows({
               `${lesson.minutes} min`,
               STATUS_LABELS[lesson.status],
               lesson.familyPayment ? `family payment ${lesson.familyPayment}` : null,
-              showsFamilyPrice && lesson.familyPriceMinor !== null
-                ? `family price ${formatMinor(lesson.familyPriceMinor, lesson.familyPriceCurrency ?? currency)}`
-                : null,
             ]
               .filter(Boolean)
               .join(' · ')}
@@ -89,15 +84,7 @@ function LessonRows({
   );
 }
 
-function Period({
-  period,
-  showsFamilyPrice,
-  s,
-}: {
-  period: TutorEarningsPeriodVM;
-  showsFamilyPrice: boolean;
-  s: Styles;
-}) {
+function Period({ period, s }: { period: TutorEarningsPeriodVM; s: Styles }) {
   const money = (amount: number) => formatMinor(amount, period.currency);
   const totals: Array<[string, number]> = [
     ['Earned', period.totals.earnedMinor],
@@ -123,21 +110,18 @@ function Period({
         title="Payable"
         lessons={period.payable}
         currency={period.currency}
-        showsFamilyPrice={showsFamilyPrice}
         s={s}
       />
       <LessonRows
         title="Waiting for family payment"
         lessons={period.waitingForFamilyPayment}
         currency={period.currency}
-        showsFamilyPrice={showsFamilyPrice}
         s={s}
       />
       <LessonRows
         title="Pending, scheduled and not paid"
         lessons={period.other}
         currency={period.currency}
-        showsFamilyPrice={showsFamilyPrice}
         s={s}
       />
       {period.adjustments.length > 0 && (
@@ -221,12 +205,7 @@ export default function TutorEarningsScreen() {
           </View>
         )}
         {data?.periods.map((period) => (
-          <Period
-            key={`${period.month}-${period.currency}`}
-            period={period}
-            showsFamilyPrice={data.showsFamilyPrice}
-            s={s}
-          />
+          <Period key={`${period.month}-${period.currency}`} period={period} s={s} />
         ))}
         {data && data.payouts.length > 0 && (
           <View style={s.card}>

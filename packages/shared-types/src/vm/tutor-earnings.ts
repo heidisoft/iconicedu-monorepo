@@ -119,7 +119,6 @@ export type TutorPayoutMethod = 'bank_transfer' | 'cash' | 'cheque' | 'payroll' 
 
 export interface TutorEarningsVM {
   tutorProfileId: string;
-  showsFamilyPrice: boolean;
   periods: TutorEarningsPeriodVM[];
   coverUpsOwed: TutorCoverUpOwedVM[];
   payouts: TutorPayoutVM[];
