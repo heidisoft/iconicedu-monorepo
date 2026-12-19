@@ -9,7 +9,20 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { IsInt, IsOptional, IsString, Length, Matches, Max, Min } from 'class-validator';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Length,
+  Matches,
+  Max,
+  Min,
+  ValidateNested,
+} from 'class-validator';
+import { Type } from 'class-transformer';
 import type {
   ApproveTutorPayRequestPayload,
   DeclineTutorPayRequestPayload,
@@ -25,9 +38,20 @@ class SubmitTutorPayRequestDto implements SubmitTutorPayRequestPayload {
   @IsOptional() @IsString() @Length(0, 1000) note?: string;
 }
 
+class SubjectHourlyRateDto {
+  @IsUUID() subjectId!: string;
+  @IsInt() @Min(1) @Max(2_000_000_000) hourlyRateMinor!: number;
+}
+
 class ApproveTutorPayRequestDto implements ApproveTutorPayRequestPayload {
   @Matches(/^[A-Za-z]{3}$/) currency!: string;
   @IsInt() @Min(1) @Max(2_000_000_000) hourlyRateMinor!: number;
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => SubjectHourlyRateDto)
+  subjectHourlyRates?: SubjectHourlyRateDto[];
   @Matches(/^\d{4}-(0[1-9]|1[0-2])$/) effectiveMonth!: string;
   @IsString() @Length(1, 500) @Matches(/\S/) reason!: string;
 }

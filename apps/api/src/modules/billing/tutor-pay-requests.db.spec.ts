@@ -137,8 +137,18 @@ describeDb('tutor pay requests (database)', () => {
       );
       // Algebra lessons are 60 minutes, Biology 45.
       expect(result.rates).toEqual([
-        { subjectId: ids.algebra, subject: 'Algebra', amount: 180_000 },
-        { subjectId: ids.biology, subject: 'Biology', amount: 135_000 },
+        {
+          subjectId: ids.algebra,
+          subject: 'Algebra',
+          hourlyRateMinor: 180_000,
+          amount: 180_000,
+        },
+        {
+          subjectId: ids.biology,
+          subject: 'Biology',
+          hourlyRateMinor: 180_000,
+          amount: 135_000,
+        },
       ]);
       expect(result.needsFamilyPrice).toBe(true);
       expect(result.request).toMatchObject({
@@ -197,6 +207,58 @@ describeDb('tutor pay requests (database)', () => {
       await expect(
         requests.decline('auth', ids.org, asked.id, { reason: 'x' }, NOW),
       ).rejects.toThrow('already approved');
+    }));
+
+  it('approves a different hourly rate per subject, and lists the subjects for staff', () =>
+    inRollback(async ({ requests }, tx, ids) => {
+      const asked = await requests.submit('auth', ids.org, lkr2000);
+      const [pending] = await requests.listPending('auth', ids.org, NOW);
+      expect(pending!.subjects).toEqual([
+        { subjectId: ids.algebra, subject: 'Algebra', baseMinutes: 60 },
+        { subjectId: ids.biology, subject: 'Biology', baseMinutes: 45 },
+      ]);
+      const approve = (
+        subjectHourlyRates: Array<{ subjectId: string; hourlyRateMinor: number }>,
+      ) =>
+        requests.approve(
+          'auth',
+          ids.org,
+          asked.id,
+          {
+            ...lkr2000,
+            subjectHourlyRates,
+            effectiveMonth: '2038-01',
+            reason: 'Elementary and middle school',
+          },
+          NOW,
+        );
+      await expect(
+        approve([{ subjectId: randomUUID(), hourlyRateMinor: 300_000 }]),
+      ).rejects.toThrow('not a subject this tutor teaches');
+      await expect(
+        approve([
+          { subjectId: ids.biology, hourlyRateMinor: 300_000 },
+          { subjectId: ids.biology, hourlyRateMinor: 250_000 },
+        ]),
+      ).rejects.toThrow('once per subject');
+      // Biology at LKR 3,000 an hour is 2,250 for its 45-minute lesson; Algebra keeps 2,000.
+      const result = await approve([
+        { subjectId: ids.biology, hourlyRateMinor: 300_000 },
+      ]);
+      expect(result.rates).toEqual([
+        {
+          subjectId: ids.algebra,
+          subject: 'Algebra',
+          hourlyRateMinor: 200_000,
+          amount: 200_000,
+        },
+        {
+          subjectId: ids.biology,
+          subject: 'Biology',
+          hourlyRateMinor: 300_000,
+          amount: 225_000,
+        },
+      ]);
     }));
 
   it('adds no pay currency when the tutor is paid in the billing currency', () =>

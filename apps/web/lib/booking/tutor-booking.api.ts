@@ -148,6 +148,15 @@ export function tutorRatesAdminApi(api: ApiClient, orgId: string) {
         `${pricingBase(orgId)}/classrooms/${encodeURIComponent(classroomId)}/overrides`,
         { ...input, kind: 'classroom_rate' },
       ),
+    /**
+     * ADR-026: one family's price per hour for this classroom, in the billing
+     * currency. A rise is moved later so the family gets its notice.
+     */
+    setClassroomFamilyPrice: (classroomId: string, input: RateChangeInput) =>
+      api.post<{ id: string } & RateChangeMovedVM>(
+        `${pricingBase(orgId)}/classrooms/${encodeURIComponent(classroomId)}/overrides`,
+        { ...input, kind: 'classroom_family_price' },
+      ),
   };
 }
 
@@ -207,7 +216,12 @@ export function tutorPayRequestsApi(api: ApiClient, orgId: string) {
     approve: (id: string, input: ApproveTutorPayRequestPayload) =>
       api.post<{
         request: TutorPayRequestVM;
-        rates: Array<{ subjectId: string; subject: string; amount: number }>;
+        rates: Array<{
+          subjectId: string;
+          subject: string;
+          hourlyRateMinor: number;
+          amount: number;
+        }>;
         needsFamilyPrice: boolean;
       }>(`${payRequestsBase(orgId)}/${encodeURIComponent(id)}/approve`, input),
     decline: (id: string, reason: string) =>

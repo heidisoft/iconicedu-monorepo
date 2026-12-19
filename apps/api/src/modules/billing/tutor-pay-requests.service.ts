@@ -11,6 +11,7 @@ import type {
   ApproveTutorPayRequestPayload,
   DeclineTutorPayRequestPayload,
   SubmitTutorPayRequestPayload,
+  TutorPayRequestSubjectVM,
   TutorPayRequestVM,
 } from '@iconicedu/shared-types';
 import { subjectKeySql } from '@iconicedu/api/lib/subjects/subject-key-sql';
@@ -62,6 +63,59 @@ async function billingCurrencyOf(
     select: { currency: true },
   });
   return setting?.currency ?? 'USD';
+}
+
+/** Staff's per-subject hourly rates, checked against the subjects the tutor teaches. */
+function subjectHourlyRates(
+  overrides: ApproveTutorPayRequestPayload['subjectHourlyRates'],
+  subjects: ReadonlyArray<{ subjectId: string; subject: string }>,
+) {
+  const rates = new Map<string, number>();
+  for (const { subjectId, hourlyRateMinor } of overrides ?? []) {
+    if (!subjects.some((subject) => subject.subjectId === subjectId))
+      throw new BadRequestException('That is not a subject this tutor teaches');
+    if (rates.has(subjectId))
+      throw new BadRequestException('Give a subject’s hourly rate once per subject');
+    rates.set(subjectId, requireHourly(hourlyRateMinor));
+  }
+  return rates;
+}
+
+/**
+ * The active catalog subjects a tutor teaches, with the lesson length each
+ * hourly rate is scaled to (the subject's offering, else the academy's).
+ */
+async function readTeachingSubjects(
+  db: Pick<PrismaClient, '$queryRaw'>,
+  orgId: string,
+  tutorProfileId: string,
+  onDate: Date,
+) {
+  return db.$queryRaw<
+    Array<{ subjectId: string; subject: string; baseMinutes: number | null }>
+  >`
+    select subject.id as "subjectId", subject.subject,
+           coalesce(
+             (select offering.base_minutes from public.tutoring_class_offerings offering
+               where offering.org_id = subject.org_id and offering.subject_id = subject.id
+                 and offering.effective_from <= ${onDate}::date
+               order by offering.effective_from desc limit 1),
+             (select offering.base_minutes from public.tutoring_class_offerings offering
+               where offering.org_id = subject.org_id and offering.subject_id is null
+                 and offering.effective_from <= ${onDate}::date
+               order by offering.effective_from desc limit 1)
+           ) as "baseMinutes"
+      from public.org_subject_catalog subject
+     where subject.org_id = ${orgId}::uuid and subject.is_active
+       and subject.deleted_at is null
+       and exists (
+         select 1 from public.educator_profile_subjects qualification
+          where qualification.org_id = subject.org_id
+            and qualification.profile_id = ${tutorProfileId}::uuid
+            and qualification.deleted_at is null
+            and ${subjectKeySql('qualification.subject')} = subject.subject_key)
+     order by subject.subject
+  `;
 }
 
 function toVM(
@@ -161,7 +215,11 @@ export class TutorPayRequestsService {
     return toVM(row, billingCurrency, null);
   }
 
-  async listPending(authUserId: string, orgId: string): Promise<TutorPayRequestVM[]> {
+  async listPending(
+    authUserId: string,
+    orgId: string,
+    now = new Date(),
+  ): Promise<TutorPayRequestVM[]> {
     await requireBillingStaff(authUserId, orgId, 'billing.view');
     const rows = await this.prisma.tutorPayRequest.findMany({
       where: { orgId, status: 'pending' },
@@ -175,13 +233,33 @@ export class TutorPayRequestsService {
          and id = any(${rows.map((row) => row.tutorProfileId)}::uuid[])
     `;
     const billingCurrency = await billingCurrencyOf(this.prisma, orgId);
-    return rows.map((row) =>
-      toVM(
+    // The subjects each tutor teaches, so staff can set a rate per subject.
+    const today = new Date(`${now.toISOString().slice(0, 10)}T00:00:00.000Z`);
+    const subjects = new Map<string, TutorPayRequestSubjectVM[]>();
+    for (const tutorProfileId of new Set(rows.map((row) => row.tutorProfileId))) {
+      const taught = await readTeachingSubjects(
+        this.prisma,
+        orgId,
+        tutorProfileId,
+        today,
+      );
+      subjects.set(
+        tutorProfileId,
+        taught.map((subject) => ({
+          subjectId: subject.subjectId,
+          subject: subject.subject,
+          baseMinutes: subject.baseMinutes ?? 60,
+        })),
+      );
+    }
+    return rows.map((row) => ({
+      ...toVM(
         row,
         billingCurrency,
         names.find((name) => name.id === row.tutorProfileId)?.name ?? null,
       ),
-    );
+      subjects: subjects.get(row.tutorProfileId) ?? [],
+    }));
   }
 
   /**
@@ -217,31 +295,7 @@ export class TutorPayRequestsService {
         const request = await this.requirePending(tx, orgId, requestId);
         const tutorProfileId = request.tutorProfileId;
         const billingCurrency = await billingCurrencyOf(tx, orgId);
-        const subjects = await tx.$queryRaw<
-          Array<{ subjectId: string; subject: string; baseMinutes: number | null }>
-        >`
-          select subject.id as "subjectId", subject.subject,
-                 coalesce(
-                   (select offering.base_minutes from public.tutoring_class_offerings offering
-                     where offering.org_id = subject.org_id and offering.subject_id = subject.id
-                       and offering.effective_from <= ${ratesFrom}::date
-                     order by offering.effective_from desc limit 1),
-                   (select offering.base_minutes from public.tutoring_class_offerings offering
-                     where offering.org_id = subject.org_id and offering.subject_id is null
-                       and offering.effective_from <= ${ratesFrom}::date
-                     order by offering.effective_from desc limit 1)
-                 ) as "baseMinutes"
-            from public.org_subject_catalog subject
-           where subject.org_id = ${orgId}::uuid and subject.is_active
-             and subject.deleted_at is null
-             and exists (
-               select 1 from public.educator_profile_subjects qualification
-                where qualification.org_id = subject.org_id
-                  and qualification.profile_id = ${tutorProfileId}::uuid
-                  and qualification.deleted_at is null
-                  and ${subjectKeySql('qualification.subject')} = subject.subject_key)
-           order by subject.subject
-        `;
+        const subjects = await readTeachingSubjects(tx, orgId, tutorProfileId, ratesFrom);
         if (!subjects.length)
           throw new BadRequestException(
             'The tutor has no subjects yet: add their subjects before approving their pay',
@@ -282,9 +336,16 @@ export class TutorPayRequestsService {
             },
           });
 
-        const rates: Array<{ subjectId: string; subject: string; amount: number }> = [];
+        const hourlyFor = subjectHourlyRates(input.subjectHourlyRates, subjects);
+        const rates: Array<{
+          subjectId: string;
+          subject: string;
+          hourlyRateMinor: number;
+          amount: number;
+        }> = [];
         for (const subject of subjects) {
-          const amount = rateForBaseMinutes(hourlyRateMinor, subject.baseMinutes ?? 60);
+          const hourly = hourlyFor.get(subject.subjectId) ?? hourlyRateMinor;
+          const amount = rateForBaseMinutes(hourly, subject.baseMinutes ?? 60);
           await assertTutorRateWithinBounds(tx.tutoringRateBound, {
             orgId,
             subjectId: subject.subjectId,
@@ -305,7 +366,12 @@ export class TutorPayRequestsService {
               approvedAt: now,
             },
           });
-          rates.push({ subjectId: subject.subjectId, subject: subject.subject, amount });
+          rates.push({
+            subjectId: subject.subjectId,
+            subject: subject.subject,
+            hourlyRateMinor: hourly,
+            amount,
+          });
         }
 
         const decided = await tx.tutorPayRequest.update({

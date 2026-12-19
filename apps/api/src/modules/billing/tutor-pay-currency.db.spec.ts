@@ -263,7 +263,11 @@ describeDb('tutors paid in their own currency (database)', () => {
     }));
 
   it('shows staff the LKR rates, the USD family price and the estimated hourly split', () =>
-    inRollback(async ({ pricing }, _tx, ids) => {
+    inRollback(async ({ pricing }, tx, ids) => {
+      // One family agreed $14 for this classroom, rising to $16 in March.
+      await tx.$executeRaw`insert into public.tutoring_pricing_settings (org_id, classroom_id, kind, currency, effective_from, amount)
+        values (${ids.org}::uuid, ${ids.classroom}::uuid, 'classroom_family_price', 'USD', '2037-12-01', 1400),
+               (${ids.org}::uuid, ${ids.classroom}::uuid, 'classroom_family_price', 'USD', '2038-03-01', 1600)`;
       const rates = await pricing.listTutorRates(
         'staff-auth',
         ids.org,
@@ -288,6 +292,15 @@ describeDb('tutors paid in their own currency (database)', () => {
           rateEstimated: true,
         },
       });
+      expect(rates.classrooms).toEqual([
+        expect.objectContaining({
+          classroomId: ids.classroom,
+          familyPrice: {
+            current: { amountMinor: 1400, effectiveFrom: '2037-12-01' },
+            upcoming: { amountMinor: 1600, effectiveFrom: '2038-03-01' },
+          },
+        }),
+      ]);
     }));
 
   it('shows the tutor LKR earnings, and staff the USD equivalent in the report and payroll', () =>
