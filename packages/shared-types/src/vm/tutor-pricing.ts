@@ -94,6 +94,11 @@ export interface TutorClassroomRateVM {
   pendingRate: TutorRateVersionVM | null;
   /** Absent once the tutor has a newer rate or request there. */
   declinedRate?: TutorDeclinedRateVM | null;
+  /**
+   * Staff only (ADR-026): the family price per hour for this one classroom,
+   * which comes before the tutor's and the subject's.
+   */
+  familyPrice?: FamilyPriceVersionsVM;
 }
 
 export interface TutorPricingVM {
@@ -354,6 +359,18 @@ export interface TutorPayRequestVM {
   approvedEffectiveMonth: string | null;
   /** The organization's billing currency, so a screen can show whether a family price is needed. */
   billingCurrency: string;
+  /**
+   * Staff's pending list only: the subjects the tutor teaches, each of which
+   * gets a rate when the request is approved.
+   */
+  subjects?: TutorPayRequestSubjectVM[];
+}
+
+export interface TutorPayRequestSubjectVM {
+  subjectId: string;
+  subject: string;
+  /** The lesson length the hourly rate is scaled to for this subject. */
+  baseMinutes: number;
 }
 
 /**
@@ -398,6 +415,11 @@ export interface ApproveTutorPayRequestPayload {
   currency: string;
   /** Per hour, in `currency` minor units. Each subject's rate is this for its base lesson length. */
   hourlyRateMinor: number;
+  /**
+   * A different hourly rate for some subjects (for example more for middle
+   * school than elementary). Subjects left out get `hourlyRateMinor`.
+   */
+  subjectHourlyRates?: Array<{ subjectId: string; hourlyRateMinor: number }>;
   /** YYYY-MM; this month or later. */
   effectiveMonth: string;
   reason: string;

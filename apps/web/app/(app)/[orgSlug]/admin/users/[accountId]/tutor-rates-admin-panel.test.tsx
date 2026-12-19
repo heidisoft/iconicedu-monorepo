@@ -67,6 +67,7 @@ function fakeApi(): TutorRatesAdminApi & Record<string, ReturnType<typeof vi.fn>
     setBookingTerms: vi.fn().mockResolvedValue({ id: 't-1' }),
     setClassroomRate: vi.fn().mockResolvedValue({ id: 'c-1' }),
     setFamilyPrice: vi.fn().mockResolvedValue({ id: 'f-1' }),
+    setClassroomFamilyPrice: vi.fn().mockResolvedValue({ id: 'cf-1' }),
     setPayCurrency: vi.fn().mockResolvedValue({ id: 'p-1' }),
   };
 }
@@ -320,6 +321,46 @@ describe('TutorRatesAdminPanel', () => {
         ),
       );
       expect(api.setFamilyPrice.mock.calls[0]![1]).toMatchObject({ amount: 1500 });
+    });
+
+    it('sets a price for one family’s classroom, shown before the tutor and subject prices', async () => {
+      const api = fakeApi();
+      api.rates.mockResolvedValue({
+        ...pricing,
+        classrooms: [
+          {
+            ...pricing.classrooms[0]!,
+            familyPrice: {
+              current: { amountMinor: 1250, effectiveFrom: '2026-11-01' },
+              upcoming: { amountMinor: 1350, effectiveFrom: '2027-03-01' },
+            },
+          },
+        ],
+      });
+      render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
+      const family = row(await familySection(), 'Maya — Algebra (one family)');
+      expect(within(family).getByText('$12.50')).toBeInTheDocument();
+      expect(within(family).getByText("Family's price")).toBeInTheDocument();
+      expect(within(family).getByText(/\$13\.50/)).toBeInTheDocument();
+
+      await userEvent.click(within(family).getByRole('button', { name: 'Change rate' }));
+      await userEvent.type(
+        within(family).getByLabelText('This family pays per hour (USD)'),
+        '15',
+      );
+      await userEvent.type(within(family).getByLabelText('Reason'), 'Middle school');
+      await userEvent.click(within(family).getByRole('button', { name: 'Save price' }));
+      await waitFor(() =>
+        expect(api.setClassroomFamilyPrice).toHaveBeenCalledWith(
+          'class-a',
+          expect.objectContaining({
+            currency: 'USD',
+            amount: 1500,
+            reason: 'Middle school',
+          }),
+        ),
+      );
+      expect(api.setFamilyPrice).not.toHaveBeenCalled();
     });
   });
 

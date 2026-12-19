@@ -576,8 +576,10 @@ export function TutorRatesAdminPanel({
       <RateSection
         icon={HandCoins}
         title="Family prices"
-        description="What families pay per hour for this tutor, whatever the tutor is paid: the academy keeps the difference. A price for one subject comes before the price for all subjects. It applies to new bookings from its date. Enter 0 to end one."
-        count={pricing ? pricing.subjects.length + 1 : undefined}
+        description="What families pay per hour for this tutor, whatever the tutor is paid: the academy keeps the difference. A price for one family's classroom comes first, then one subject, then all subjects. Tutor and subject prices apply to new bookings from their date; a classroom price applies to that family's lessons from its date. Enter 0 to end one."
+        count={
+          pricing ? pricing.subjects.length + 1 + pricing.classrooms.length : undefined
+        }
       >
         {pricing ? (
           <RateRow
@@ -655,6 +657,52 @@ export function TutorRatesAdminPanel({
             }}
           />
         ))}
+        {pricing?.classrooms.map((classroom) => {
+          const subject = classroom.subjectId
+            ? subjectRates.get(classroom.subjectId)
+            : undefined;
+          return (
+            <RateRow
+              key={`family-classroom-${classroom.classroomId}`}
+              id={`admin-family-price-classroom-${classroom.classroomId}`}
+              title={`${classroom.classroom} (one family)`}
+              rates={{
+                currentRate: livePrice(classroom.familyPrice?.current),
+                upcomingRate: classroom.familyPrice?.upcoming ?? null,
+                pendingRate: null,
+              }}
+              fallback={null}
+              fallbackLabel="Tutor or subject price"
+              currentLabel="Family's price"
+              amountLabel={`This family pays per hour (${billingCurrency})`}
+              submitLabel="Save price"
+              detail={[
+                classroom.learnerDisplayName,
+                classroom.subject,
+                'Comes before the tutor and subject prices. A rise gives the family notice first.',
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+              extraFields={reasonField(`family-price-classroom-${classroom.classroomId}`)}
+              {...rowProps(`family:classroom:${classroom.classroomId}`, true)}
+              onSubmit={(event) => {
+                const input = readForm(event, null, billingCurrency);
+                if (!input) return;
+                void save(
+                  () =>
+                    client.setClassroomFamilyPrice(classroom.classroomId, {
+                      currency: input.currency,
+                      amount: input.amount,
+                      effectiveFrom: input.effectiveFrom,
+                      reason: input.reason,
+                    }),
+                  input.effectiveFrom,
+                  belowPay(input.amount, subject?.hourlyPrice?.tutorPayMinor ?? 0),
+                );
+              }}
+            />
+          );
+        })}
       </RateSection>
 
       <RateSection

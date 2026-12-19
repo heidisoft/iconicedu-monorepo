@@ -85,13 +85,46 @@ export function TutorPayRequestsPanel({
       });
       return;
     }
+    // A different hourly rate for some subjects (for example middle school).
+    const subjectHourlyRates: Array<{ subjectId: string; hourlyRateMinor: number }> = [];
+    for (const subject of request.subjects ?? []) {
+      const typed = String(form.get(`subject-hourly-${subject.subjectId}`) ?? '').trim();
+      if (!typed) continue;
+      const subjectHourly = majorToMinor(typed, currency);
+      if (!subjectHourly) {
+        await run(
+          () =>
+            Promise.reject(
+              new Error(`Enter ${subject.subject}'s hourly rate in ${currency}.`),
+            ),
+          { fallback: `Enter ${subject.subject}'s hourly rate in ${currency}.` },
+        );
+        return;
+      }
+      if (subjectHourly !== hourlyRateMinor)
+        subjectHourlyRates.push({
+          subjectId: subject.subjectId,
+          hourlyRateMinor: subjectHourly,
+        });
+    }
     const approved = await run(
       () =>
-        client.approve(request.id, { currency, hourlyRateMinor, effectiveMonth, reason }),
+        client.approve(request.id, {
+          currency,
+          hourlyRateMinor,
+          ...(subjectHourlyRates.length ? { subjectHourlyRates } : {}),
+          effectiveMonth,
+          reason,
+        }),
       {
         fallback: 'Could not approve the pay request.',
         done: (result) =>
-          `Approved ${name}'s pay: ${formatMinor(hourlyRateMinor, currency)} an hour from ${effectiveMonth}, a rate in ${result.rates.length} subject${result.rates.length === 1 ? '' : 's'}.${
+          `Approved ${name}'s pay from ${effectiveMonth}: ${result.rates
+            .map(
+              (rate) =>
+                `${rate.subject} ${formatMinor(rate.hourlyRateMinor, currency)} an hour`,
+            )
+            .join(', ')}.${
             result.needsFamilyPrice
               ? ' Set a family price on their Rates tab before families can book them.'
               : ''
@@ -179,6 +212,31 @@ export function TutorPayRequestsPanel({
                   maxLength={500}
                 />
               </AdminField>
+              {request.subjects && request.subjects.length > 1 ? (
+                <fieldset className="basis-full space-y-2">
+                  <legend className="text-sm font-medium">Hourly rate per subject</legend>
+                  <p className="text-sm text-muted-foreground">
+                    Leave a subject empty to use the hourly rate above. Each rate is
+                    scaled to the subject&apos;s lesson length.
+                  </p>
+                  <div className={adminFieldRowClass}>
+                    {request.subjects.map((subject) => (
+                      <AdminField
+                        key={subject.subjectId}
+                        id={`pay-subject-${request.id}-${subject.subjectId}`}
+                        label={`${subject.subject} (${subject.baseMinutes} min)`}
+                      >
+                        <Input
+                          id={`pay-subject-${request.id}-${subject.subjectId}`}
+                          name={`subject-hourly-${subject.subjectId}`}
+                          inputMode="decimal"
+                          placeholder="Same as above"
+                        />
+                      </AdminField>
+                    ))}
+                  </div>
+                </fieldset>
+              ) : null}
               <AdminSubmitButton pending={busy}>Approve</AdminSubmitButton>
               <Button type="submit" variant="outline" value="declined" disabled={busy}>
                 Decline

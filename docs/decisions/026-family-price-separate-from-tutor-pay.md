@@ -109,8 +109,10 @@ whatever is left, in USD.
    (for the tutor, and per subject). **Settings → Subjects** and **Payments → Academy margin**
    offer "a fixed family price" as an alternative to a margin. The tutor's page shows, per
    subject, what an hour costs families, what the tutor gets and what the academy keeps.
-   Classroom family prices are API-only for now (`POST /billing/:orgId/pricing/classrooms/:classroomId/overrides`
-   with `kind: classroom_family_price`).
+   A price for one family's classroom is set on the same Rates tab, under Family prices
+   (`POST /billing/:orgId/pricing/classrooms/:classroomId/overrides` with
+   `kind: classroom_family_price`; the staff rates response carries each classroom's current
+   and upcoming family price). It was API-only until 2026-12-18.
 
 Before step 2, staff entered the tutor's rate as its USD equivalent; now they set the tutor's pay
 currency instead.
@@ -233,7 +235,9 @@ scope; Stripe Adaptive Pricing covers checkout.
   `tutor_pay_requests`; asking again replaces one still waiting. Staff approve it under
   Billing → Tutor rates, at the amount and currency they agree with the tutor. Approval sets the
   pay currency from a month and an approved rate in each subject the tutor teaches (the hourly
-  rate scaled to the subject's base lesson length). Staff can also decline it with a reason the
+  rate scaled to the subject's base lesson length). Staff can give a different hourly rate for
+  some subjects, such as LKR 2,000 for elementary math and LKR 3,000 for middle school math;
+  the others take the main rate. Staff can also decline it with a reason the
   tutor sees. Both are audited and notified. A family price is still set separately. An
   approval that changes the pay currency is refused while families have the tutor booked (see
   step 2, item 1); in the billing currency it goes ahead. Subjects the tutor adds later get no

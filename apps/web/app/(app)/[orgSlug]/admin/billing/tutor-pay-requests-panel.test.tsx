@@ -23,6 +23,10 @@ const request = {
   approvedHourlyRateMinor: null,
   approvedEffectiveMonth: null,
   billingCurrency: 'USD',
+  subjects: [
+    { subjectId: 's1', subject: 'Elementary Math', baseMinutes: 60 },
+    { subjectId: 's2', subject: 'Middle School Math', baseMinutes: 60 },
+  ],
 };
 
 const api = () => ({
@@ -30,8 +34,18 @@ const api = () => ({
   approve: vi.fn().mockResolvedValue({
     request: { ...request, status: 'approved' },
     rates: [
-      { subjectId: 's1', subject: 'Algebra', amount: 180_000 },
-      { subjectId: 's2', subject: 'Biology', amount: 135_000 },
+      {
+        subjectId: 's1',
+        subject: 'Elementary Math',
+        hourlyRateMinor: 180_000,
+        amount: 180_000,
+      },
+      {
+        subjectId: 's2',
+        subject: 'Middle School Math',
+        hourlyRateMinor: 180_000,
+        amount: 180_000,
+      },
     ],
     needsFamilyPrice: true,
   }),
@@ -53,7 +67,7 @@ it('approves the pay at the amount staff settle on, and says a family price is n
   await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
   expect(
     await screen.findByText(
-      /Approved Nimal's pay: LKR\s?1,800\.00 an hour from 2026-12, a rate in 2 subjects\. Set a family price/,
+      /Approved Nimal's pay from 2026-12: Elementary Math LKR\s?1,800\.00 an hour, Middle School Math LKR\s?1,800\.00 an hour\. Set a family price/,
     ),
   ).toBeInTheDocument();
   expect(client.approve).toHaveBeenCalledWith('request-1', {
@@ -61,6 +75,44 @@ it('approves the pay at the amount staff settle on, and says a family price is n
     hourlyRateMinor: 180_000,
     effectiveMonth: '2026-12',
     reason: 'Agreed on the call',
+  });
+});
+
+it('sets a different hourly rate for one subject, such as middle school', async () => {
+  const client = api();
+  client.approve.mockResolvedValue({
+    request: { ...request, status: 'approved' },
+    rates: [
+      {
+        subjectId: 's1',
+        subject: 'Elementary Math',
+        hourlyRateMinor: 200_000,
+        amount: 200_000,
+      },
+      {
+        subjectId: 's2',
+        subject: 'Middle School Math',
+        hourlyRateMinor: 300_000,
+        amount: 300_000,
+      },
+    ],
+    needsFamilyPrice: false,
+  });
+  render(<TutorPayRequestsPanel orgId="org-1" api={client} now={NOW} />);
+  await screen.findByText(/Asked for/);
+  // Elementary left empty uses the hourly rate above; the same amount as it isn't sent.
+  await userEvent.type(screen.getByLabelText('Middle School Math (60 min)'), '3000');
+  await userEvent.type(screen.getByLabelText(/Reason/), 'Agreed by level');
+  await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
+  expect(
+    await screen.findByText(/Middle School Math LKR\s?3,000\.00 an hour\./),
+  ).toBeInTheDocument();
+  expect(client.approve).toHaveBeenCalledWith('request-1', {
+    currency: 'LKR',
+    hourlyRateMinor: 200_000,
+    subjectHourlyRates: [{ subjectId: 's2', hourlyRateMinor: 300_000 }],
+    effectiveMonth: '2026-12',
+    reason: 'Agreed by level',
   });
 });
 

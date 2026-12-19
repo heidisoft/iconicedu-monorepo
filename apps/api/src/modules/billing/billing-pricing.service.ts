@@ -538,10 +538,41 @@ export class BillingPricingService {
       orderBy: { effectiveMonth: 'asc' },
       select: { currency: true, effectiveMonth: true },
     });
+    // A classroom's own family price (one family's agreed price) comes first.
+    const classroomIds = pricing.classrooms.map((classroom) => classroom.classroomId);
+    const classroomRows = classroomIds.length
+      ? await this.prisma.tutoringPricingSetting.findMany({
+          where: {
+            orgId,
+            currency,
+            kind: 'classroom_family_price',
+            classroomId: { in: classroomIds },
+            createdAt: { lte: new Date() },
+          },
+          orderBy: { effectiveFrom: 'asc' },
+          select: { classroomId: true, amount: true, effectiveFrom: true },
+        })
+      : [];
+    const classroomPrice = (classroomId: string): FamilyPriceVersionsVM => {
+      const scoped = classroomRows
+        .filter((row) => row.classroomId === classroomId)
+        .map((row) => ({
+          amountMinor: row.amount,
+          effectiveFrom: row.effectiveFrom.toISOString().slice(0, 10),
+        }));
+      return {
+        current: scoped.filter((row) => row.effectiveFrom <= asOf).at(-1) ?? null,
+        upcoming: scoped.find((row) => row.effectiveFrom > asOf) ?? null,
+      };
+    };
     return {
       ...pricing,
       familyPrice: versions('tutor_family_price', null),
       subjects,
+      classrooms: pricing.classrooms.map((classroom) => ({
+        ...classroom,
+        familyPrice: classroomPrice(classroom.classroomId),
+      })),
       upcomingPayCurrency: upcoming
         ? {
             currency: upcoming.currency,

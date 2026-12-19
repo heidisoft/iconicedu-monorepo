@@ -179,7 +179,7 @@ export class TutorEarningsService {
     const months = month
       ? [requireMonth(month)]
       : [current, monthStartDate(current, 1).slice(0, 7)];
-    const { settings, today, facts, build } = await this.periodsFor(
+    const { today, facts, build } = await this.periodsFor(
       orgId,
       months,
       tutorProfileId,
