@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { enableAdminJobStorage } from '@iconicedu/web/flags';
 
 import { getDashboardAccountContext } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
 import { JobActivityOverview } from '@iconicedu/web/app/(app)/[orgSlug]/admin/activity/job-activity-overview';
@@ -22,7 +23,9 @@ export default async function AdminJobActivityOverviewPage({
   const { orgSlug } = await params;
   const { account } = await getDashboardAccountContext(orgSlug);
 
-  const overview = await getAdminJobActivity(account.org_id);
+  const overview = await getAdminJobActivity(account.org_id, {
+    includeStorage: await enableAdminJobStorage(),
+  });
 
   return (
     <AdminPageShell title="Job activity">

@@ -226,7 +226,7 @@ export class AdminJobActivityService {
   async fetchJobActivity(
     authUserId: string,
     orgId: string,
-    options: { kind?: string; limit?: number } = {},
+    options: { kind?: string; limit?: number; includeStorage?: boolean } = {},
   ): Promise<AdminJobActivityOverviewVM> {
     await requireAdminAccount(authUserId, orgId);
 
@@ -249,6 +249,40 @@ export class AdminJobActivityService {
 
     const profileNames = await this.resolveRecipientNames(supabase, orgId, loaded);
     const groups = loaded.map((entry) => this.buildGroup(entry, { profileNames }));
+    if (options.includeStorage) {
+      const result = await supabase.rpc('admin_job_storage_totals', { p_org_id: orgId });
+      if (result.error) this.logger.warn('Job storage totals unavailable');
+      const totals = new Map(
+        (
+          (result.data ?? []) as {
+            job_key: string;
+            total_records: number;
+            row_bytes: number;
+          }[]
+        ).map(
+          (row) =>
+            [
+              row.job_key,
+              {
+                totalRecords: Number(row.total_records),
+                estimatedRowBytes: Number(row.row_bytes),
+              },
+            ] as const,
+        ),
+      );
+      return {
+        generatedAt: new Date().toISOString(),
+        groups: groups.map((group, index) => ({
+          ...group,
+          storage: result.error
+            ? null
+            : (totals.get(loaded[index].config.value) ?? {
+                totalRecords: 0,
+                estimatedRowBytes: 0,
+              }),
+        })),
+      };
+    }
 
     return { generatedAt: new Date().toISOString(), groups };
   }

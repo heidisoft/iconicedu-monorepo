@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(25);
+select plan(29);
 -- Synthetic identities: never depend on seed accounts or production data.
 insert into public.orgs(id, name, slug) values ('a1000000-0000-4000-8000-000000000001', 'Retention test', 'retention-test-only');
 insert into auth.users(id) values ('a2000000-0000-4000-8000-000000000001');
@@ -52,6 +52,10 @@ select ok(not has_function_privilege('service_role', 'public.purge_rows_in_batch
 select is((select count(*) from cron.job where jobname = 'notification-job-retention' and schedule = '41 * * * *' and active), 1::bigint, 'retention job is scheduled hourly');
 
 -- Small batches exercise the batching loop.
+select ok(not has_function_privilege('authenticated', 'public.admin_job_storage_totals(uuid)', 'execute'), 'only the admin API may request workspace storage totals');
+select is((select total_records from public.admin_job_storage_totals('a1000000-0000-4000-8000-000000000001') where job_key = 'notification.deliver'), 2::bigint, 'delivery totals include all stored jobs');
+select ok((select row_bytes > 0 from public.admin_job_storage_totals('a1000000-0000-4000-8000-000000000001') where job_key = 'notification.deliver'), 'stored jobs have a positive row size estimate');
+select is((select count(*) from public.admin_job_storage_totals('a1000000-0000-4000-8000-000000000099')), 0::bigint, 'storage totals are scoped to the requested workspace');
 select lives_ok($$select public.purge_notification_job_history(2, 50)$$, 'purge runs');
 select is(jsonb_typeof(public.purge_notification_job_history(2, 50)->'event_pipeline_logs'), 'number', 'retention metrics preserve the original numeric result');
 

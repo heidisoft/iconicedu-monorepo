@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { enableAdminJobStorage } from '@iconicedu/web/flags';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
@@ -44,7 +45,11 @@ export default async function AdminJobActivityDetailPage({
   }
 
   const { account } = await getDashboardAccountContext(orgSlug);
-  const overview = await getAdminJobActivity(account.org_id, { kind: job, limit: 50 });
+  const overview = await getAdminJobActivity(account.org_id, {
+    kind: job,
+    limit: 50,
+    includeStorage: await enableAdminJobStorage(),
+  });
   const group = overview.groups.find((entry) => entry.kind === job);
 
   if (!group) {
@@ -65,6 +70,15 @@ export default async function AdminJobActivityDetailPage({
           </Button>
         }
       />
+      {group.storage && (
+        <p className="text-sm text-muted-foreground">
+          {group.storage.totalRecords.toLocaleString()} total records ·{' '}
+          {(group.storage.estimatedRowBytes / 1024).toLocaleString(undefined, {
+            maximumFractionDigits: 1,
+          })}{' '}
+          KiB estimated row data
+        </p>
+      )}
       <JobActivityDetail group={group} />
     </AdminPageShell>
   );
