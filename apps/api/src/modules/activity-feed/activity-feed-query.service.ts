@@ -954,7 +954,9 @@ export class ActivityFeedQueryService {
       })
       .eq('org_id', orgId)
       .eq('recipient_profile_id', profileId)
-      .in('id', ids);
+      .in('id', ids)
+      .not('is_read', 'is', true)
+      .is('deleted_at', null);
     if (error) throw new InternalServerErrorException(error.message);
     return { success: true };
   }

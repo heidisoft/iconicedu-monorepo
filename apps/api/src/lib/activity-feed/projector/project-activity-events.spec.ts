@@ -56,7 +56,7 @@ function makeEvent(): ActivityEventRow {
   };
 }
 
-function makeSupabase(event: ActivityEventRow) {
+function makeSupabase(event: ActivityEventRow, failSecondWrite = false) {
   const teacher = makeProfile({
     id: 'teacher-1',
     account_id: 'account-teacher-1',
@@ -77,9 +77,30 @@ function makeSupabase(event: ActivityEventRow) {
   });
   const profiles = [teacher, student, guardian];
   const upsertedRows: Record<string, unknown>[] = [];
+  const writtenRecipients = new Set<unknown>();
 
   const supabase = {
-    rpc: jest.fn(async () => ({ data: { id: 'job-1' }, error: null })),
+    rpc: jest.fn(async (name: string, args: Record<string, unknown>) => {
+      if (name === 'upsert_activity_feed_projection') {
+        const row = args.p_row as Record<string, unknown>;
+        upsertedRows.push(row);
+        if (failSecondWrite && upsertedRows.length === 2) {
+          return { data: null, error: { message: 'temporary database failure' } };
+        }
+        const unchanged = writtenRecipients.has(row.recipient_profile_id);
+        writtenRecipients.add(row.recipient_profile_id);
+        return {
+          data: [
+            {
+              item_id: `item-${upsertedRows.length}`,
+              write_action: unchanged ? 'unchanged' : 'inserted',
+            },
+          ],
+          error: null,
+        };
+      }
+      return { data: { id: 'job-1' }, error: null };
+    }),
     from: jest.fn((table: string) => {
       const filters = new Map<string, unknown>();
       let upsertRow: Record<string, unknown> | null = null;
@@ -88,7 +109,6 @@ function makeSupabase(event: ActivityEventRow) {
         update: jest.fn(() => query),
         upsert: jest.fn((row: Record<string, unknown>) => {
           upsertRow = row;
-          upsertedRows.push(row);
           return query;
         }),
         single: jest.fn(async () => ({
@@ -158,6 +178,60 @@ function makeSupabase(event: ActivityEventRow) {
 }
 
 describe('projectActivityEvents context rendering', () => {
+  it('skips an already projected event without rewriting recipients', async () => {
+    const { supabase, upsertedRows } = makeSupabase({
+      ...makeEvent(),
+      projection_status: 'projected',
+    });
+    const result = await projectActivityEvents(supabase, {
+      eventIds: ['event-1'],
+      limit: 1,
+    });
+    expect(result).toMatchObject({
+      eventsLoaded: 1,
+      eventsProjected: 0,
+      eventsFailed: 0,
+    });
+    expect(upsertedRows).toHaveLength(0);
+  });
+
+  it('reports exhausted projection attempts as a failure', async () => {
+    const { supabase, upsertedRows } = makeSupabase({
+      ...makeEvent(),
+      projection_status: 'failed',
+      projection_attempts: 10,
+    });
+    const result = await projectActivityEvents(supabase, {
+      eventIds: ['event-1'],
+      limit: 1,
+    });
+    expect(result).toMatchObject({ eventsFailed: 1 });
+    expect(upsertedRows).toHaveLength(0);
+  });
+  it('counts completed writes when a later recipient fails', async () => {
+    const { supabase } = makeSupabase(makeEvent(), true);
+    const result = await projectActivityEvents(supabase, {
+      eventIds: ['event-1'],
+      limit: 1,
+    });
+    expect(result).toMatchObject({
+      eventsProjected: 0,
+      eventsFailed: 1,
+      recipientRowsAttempted: 2,
+      inserted: 1,
+    });
+    const retry = await projectActivityEvents(supabase, {
+      eventIds: ['event-1'],
+      limit: 1,
+    });
+    expect(retry).toMatchObject({
+      eventsProjected: 1,
+      eventsFailed: 0,
+      recipientRowsAttempted: 2,
+      inserted: 1,
+      unchanged: 1,
+    });
+  });
   it('renders different context for different recipients from one event', async () => {
     const { supabase, upsertedRows } = makeSupabase(makeEvent());
 

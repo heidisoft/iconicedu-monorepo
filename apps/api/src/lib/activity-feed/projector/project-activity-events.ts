@@ -47,14 +47,15 @@ async function loadEvents(
     .from('activity_events')
     .select('*')
     .is('deleted_at', null)
-    .lt('projection_attempts', MAX_ATTEMPTS)
     .order('occurred_at', { ascending: true })
     .limit(input.limit);
 
   if (input.eventIds?.length) {
     query = query.in('id', input.eventIds);
   } else {
-    query = query.in('projection_status', ['pending', 'failed']);
+    query = query
+      .in('projection_status', ['pending', 'failed'])
+      .lt('projection_attempts', MAX_ATTEMPTS);
   }
 
   const response = await query.returns<ActivityEventRow[]>();
@@ -87,24 +88,40 @@ async function upsertProjectionRow(
   supabase: SupabaseServiceClient,
   row: Record<string, unknown>,
 ) {
-  const onConflict =
-    typeof row.dedupe_key === 'string' && row.dedupe_key.length > 0
-      ? 'recipient_profile_id,dedupe_key'
-      : 'recipient_profile_id,source_event_id';
-  const response = await supabase
-    .from('activity_feed_items')
-    .upsert(row, { onConflict })
-    .select('id')
-    .single<{ id: string }>();
+  const response = await supabase.rpc('upsert_activity_feed_projection', {
+    p_row: row,
+  });
 
   if (response.error) {
     throw new Error(response.error.message);
   }
 
-  return response.data.id;
+  const result = Array.isArray(response.data) ? response.data[0] : response.data;
+  if (
+    !result ||
+    typeof result !== 'object' ||
+    typeof result.item_id !== 'string' ||
+    !['inserted', 'updated', 'unchanged'].includes(String(result.write_action))
+  ) {
+    throw new Error('Activity projection upsert returned an invalid result');
+  }
+
+  return {
+    id: result.item_id,
+    action: result.write_action as 'inserted' | 'updated' | 'unchanged',
+  };
 }
 
-async function projectEvent(supabase: SupabaseServiceClient, event: ActivityEventRow) {
+async function projectEvent(
+  supabase: SupabaseServiceClient,
+  event: ActivityEventRow,
+  writes: {
+    inserted: number;
+    updated: number;
+    unchanged: number;
+    recipientRowsAttempted: number;
+  },
+) {
   const definition = getActivityEventDefinition(event.event_type);
   if (!definition) {
     throw new Error(`Unsupported activity event type: ${event.event_type}`);
@@ -117,7 +134,6 @@ async function projectEvent(supabase: SupabaseServiceClient, event: ActivityEven
     now: event.occurred_at,
   });
   const recipientProfileIds = suppressionResult.recipientProfileIds;
-
   if (!recipientProfileIds.length) {
     return;
   }
@@ -195,7 +211,8 @@ async function projectEvent(supabase: SupabaseServiceClient, event: ActivityEven
     };
     const isActorRecipient =
       Boolean(event.actor_profile_id) && event.actor_profile_id === recipientProfileId;
-    await upsertProjectionRow(supabase, {
+    writes.recipientRowsAttempted += 1;
+    const write = await upsertProjectionRow(supabase, {
       org_id: event.org_id,
       recipient_profile_id: recipientProfileId,
       source_event_id: event.id,
@@ -244,6 +261,7 @@ async function projectEvent(supabase: SupabaseServiceClient, event: ActivityEven
       created_by: event.actor_profile_id ?? null,
       updated_by: event.actor_profile_id ?? null,
     });
+    writes[write.action] += 1;
   }
 
   const notificationJobResponse = await supabase.rpc('enqueue_event_pipeline_job', {
@@ -272,23 +290,46 @@ export async function projectActivityEvents(
   supabase: SupabaseServiceClient,
   input: { eventIds?: string[]; limit?: number } = {},
 ) {
+  const startedAt = Date.now();
   const events = await loadEvents(supabase, {
     eventIds: input.eventIds,
     limit: input.limit ?? 25,
   });
+  const metrics = {
+    eventsLoaded: events.length,
+    eventsProjected: 0,
+    eventsFailed: 0,
+    recipientRowsAttempted: 0,
+    inserted: 0,
+    updated: 0,
+    unchanged: 0,
+  };
+  const eventAttempts: { eventId: string; eventType: string; attempt: number }[] = [];
 
   for (const event of events) {
+    if (event.projection_status === 'projected') continue;
+    if ((event.projection_attempts ?? 0) >= MAX_ATTEMPTS) {
+      metrics.eventsFailed += 1;
+      continue;
+    }
+    eventAttempts.push({
+      eventId: event.id,
+      eventType: event.event_type,
+      attempt: (event.projection_attempts ?? 0) + 1,
+    });
     try {
       await updateEventStatus(supabase, event.id, {
         projection_status: 'processing',
         projection_attempts: (event.projection_attempts ?? 0) + 1,
         last_projection_error: null,
       });
-      await projectEvent(supabase, event);
+      await projectEvent(supabase, event, metrics);
       await updateEventStatus(supabase, event.id, {
         projection_status: 'projected',
       });
+      metrics.eventsProjected += 1;
     } catch (error) {
+      metrics.eventsFailed += 1;
       await updateEventStatus(supabase, event.id, {
         projection_status: 'failed',
         last_projection_error: error instanceof Error ? error.message : 'Unknown error',
@@ -296,5 +337,10 @@ export async function projectActivityEvents(
     }
   }
 
-  return { processed: events.length };
+  return {
+    processed: events.length,
+    ...metrics,
+    eventAttempts,
+    durationMs: Date.now() - startedAt,
+  };
 }

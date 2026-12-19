@@ -163,6 +163,7 @@ export async function publishActivityEvent<TPayload extends object>(
                 payload,
                 audience_rules: input.audienceRules ?? [],
                 projection_status: 'pending',
+                projection_attempts: 0,
                 last_projection_error: null,
                 updated_at: now,
                 updated_by: input.createdBy ?? input.actorProfileId ?? null,

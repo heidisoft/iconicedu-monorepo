@@ -54,6 +54,7 @@ export async function POST(request: Request) {
     .eq('org_id', actor.account.org_id)
     .eq('recipient_profile_id', actor.profile.id)
     .in('id', idsToUpdate)
+    .not('is_read', 'is', true)
     .is('deleted_at', null);
 
   if (updateResponse.error) {

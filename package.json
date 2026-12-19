@@ -7,6 +7,7 @@
     "pnpm": ">=10.28.0 <11"
   },
   "scripts": {
+    "inspect:production:pipeline": "node scripts/inspect-production-pipeline.mjs",
     "----------- DEVELOPMENT -----------": "",
     "setup:local": "bash scripts/setup-local.sh --fill",
     "dev": "node scripts/dev.mjs",
@@ -41,6 +42,7 @@
     "test:watch": "turbo run test:watch",
     "----------- CI / CD -----------": "",
     "test:db:session-confirmation": "node scripts/test-session-completion-schema.mjs",
+    "test:db:projection-concurrency": "node --test apps/api/scripts/test-activity-projection-concurrency.mjs",
     "test:deployment:live-sessions": "node --test scripts/message-audience-workflow.test.mjs scripts/live-session-deployment.test.mjs scripts/mobile-production-urls.test.mjs scripts/supabase-pooler-urls.test.mjs scripts/configure-supabase-cron.test.mjs",
     "ci": "pnpm test:deployment:live-sessions && pnpm format:check && pnpm test:commitlint && pnpm test:guard:supabase-access-control && pnpm test:guard:auth-signout-scopes && pnpm guard:activity-feed-writes && pnpm guard:feature-flags && pnpm guard:supabase-access-control && pnpm guard:auth-signout-scopes && pnpm exec turbo run lint typecheck test build",
     "ci:affected": "pnpm test:commitlint && pnpm test:guard:supabase-access-control && pnpm test:guard:auth-signout-scopes && pnpm guard:activity-feed-writes && pnpm guard:feature-flags && pnpm guard:supabase-access-control && pnpm guard:auth-signout-scopes && pnpm exec turbo run lint typecheck test build --affected",
