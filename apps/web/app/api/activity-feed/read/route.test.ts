@@ -25,7 +25,7 @@ describe('POST /api/activity-feed/read', () => {
 
   it('marks only the current recipient rows as read', async () => {
     const inUpdate = vi.fn(() => ({
-      is: vi.fn(async () => ({ error: null })),
+      not: vi.fn(() => ({ is: vi.fn(async () => ({ error: null })) })),
     }));
     const update = vi.fn(() => ({
       eq: vi.fn(() => ({
@@ -70,7 +70,7 @@ describe('POST /api/activity-feed/read', () => {
 
   it('ignores invalid/non-uuid ids and still updates valid ids', async () => {
     const inUpdate = vi.fn(() => ({
-      is: vi.fn(async () => ({ error: null })),
+      not: vi.fn(() => ({ is: vi.fn(async () => ({ error: null })) })),
     }));
     const update = vi.fn(() => ({
       eq: vi.fn(() => ({

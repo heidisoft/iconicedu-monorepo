@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import type { EventPipelineJobKind, EventPipelineJobRow } from '@iconicedu/shared-types';
 
+import { AnalyticsService } from '@iconicedu/api/analytics/analytics.service';
 import { projectActivityEvents } from '@iconicedu/api/lib/activity-feed/projector/project-activity-events';
 import {
   createSupabaseServiceClient,
@@ -16,6 +17,35 @@ const DEFAULT_JOB_LIMIT = 100;
 const DEFAULT_LEASE_SECONDS = 120;
 const RETRY_BASE_MS = 15_000;
 const RETRY_MAX_MS = 10 * 60_000;
+
+type JobKindMetrics = {
+  claimed: number;
+  succeeded: number;
+  suppressed: number;
+  failed: number;
+  deadLettered: number;
+  attempts: Record<'1' | '2' | '3-5' | '6+', number>;
+  projectionWrites: { inserted: number; updated: number; unchanged: number };
+};
+
+function attemptBucket(attemptCount: number): keyof JobKindMetrics['attempts'] {
+  if (attemptCount <= 0) return '1';
+  if (attemptCount === 1) return '2';
+  if (attemptCount <= 4) return '3-5';
+  return '6+';
+}
+
+function makeJobKindMetrics(): JobKindMetrics {
+  return {
+    claimed: 0,
+    succeeded: 0,
+    suppressed: 0,
+    failed: 0,
+    deadLettered: 0,
+    attempts: { '1': 0, '2': 0, '3-5': 0, '6+': 0 },
+    projectionWrites: { inserted: 0, updated: 0, unchanged: 0 },
+  };
+}
 
 function resolveRetryDelayMs(attemptCount: number) {
   const exponential = RETRY_BASE_MS * 2 ** Math.max(0, attemptCount - 1);
@@ -35,6 +65,7 @@ export class EventPipelineService {
     private readonly notificationService: NotificationService,
     private readonly reminderReconcileService: ReminderReconcileService,
     private readonly remindersService: RemindersService,
+    private readonly analytics: AnalyticsService,
   ) {}
 
   private getSupabase(): SupabaseServiceClient {
@@ -85,21 +116,60 @@ export class EventPipelineService {
     let suppressed = 0;
     let failed = 0;
     let deadLettered = 0;
+    const byJobKind: Partial<Record<EventPipelineJobKind, JobKindMetrics>> = {};
 
     for (const job of jobs) {
+      const metrics = (byJobKind[job.job_kind] ??= makeJobKindMetrics());
+      metrics.claimed += 1;
+      metrics.attempts[attemptBucket(job.attempt_count ?? 0)] += 1;
       try {
         const result = await this.processJob(supabase, job);
+        if (job.job_kind === 'activity.project' && result?.details) {
+          const projectionDetails = result.details as Awaited<
+            ReturnType<typeof projectActivityEvents>
+          >;
+          for (const action of ['inserted', 'updated', 'unchanged'] as const) {
+            const count = projectionDetails[action];
+            if (typeof count === 'number') metrics.projectionWrites[action] += count;
+          }
+          this.analytics.capture('api activity projection completed', {
+            jobId: job.id,
+            eventId:
+              typeof job.payload?.eventId === 'string'
+                ? job.payload.eventId
+                : job.source_id,
+            attempt: attemptBucket(job.attempt_count ?? 0),
+            eventsLoaded: projectionDetails.eventsLoaded,
+            eventsProjected: projectionDetails.eventsProjected,
+            eventsFailed: projectionDetails.eventsFailed,
+            recipientRowsAttempted: projectionDetails.recipientRowsAttempted,
+            inserted: projectionDetails.inserted,
+            updated: projectionDetails.updated,
+            unchanged: projectionDetails.unchanged,
+            durationMs: projectionDetails.durationMs,
+            eventAttempts: projectionDetails.eventAttempts,
+          });
+          if (Number(projectionDetails.eventsFailed) > 0) {
+            throw new Error('Activity projection failed');
+          }
+        }
         if (result?.status === 'suppressed') {
           await this.markSuppressed(supabase, job, result.details);
           suppressed += 1;
+          metrics.suppressed += 1;
         } else {
           await this.markSucceeded(supabase, job);
           succeeded += 1;
+          metrics.succeeded += 1;
         }
       } catch (error) {
         const deadLetter = await this.markFailedOrDeadLetter(supabase, job, error);
         failed += 1;
-        if (deadLetter) deadLettered += 1;
+        metrics.failed += 1;
+        if (deadLetter) {
+          deadLettered += 1;
+          metrics.deadLettered += 1;
+        }
       }
     }
 
@@ -118,7 +188,7 @@ export class EventPipelineService {
       }
     }
 
-    return {
+    const result = {
       runId,
       claimed: jobs.length,
       succeeded,
@@ -128,6 +198,19 @@ export class EventPipelineService {
       ...(reconciliationRepair ? { reconciliationRepair } : {}),
       durationMs: Date.now() - startedAt,
     };
+    this.analytics.capture('api event pipeline dispatch completed', {
+      claimed: result.claimed,
+      succeeded: result.succeeded,
+      suppressed: result.suppressed,
+      failed: result.failed,
+      deadLettered: result.deadLettered,
+      durationMs: result.durationMs,
+      byJobKind,
+      orgScoped: Boolean(input.orgId),
+      pushOnly: Boolean(input.pushOnly),
+      reconcileOnly: Boolean(input.reconcileOnly),
+    });
+    return result;
   }
 
   private async processJob(supabase: SupabaseServiceClient, job: EventPipelineJobRow) {

@@ -1,7 +1,10 @@
 -- Run with supabase test db after applying migrations. All fixtures roll back.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(16);
+select plan(18);
+
+select ok(exists(select 1 from pg_trigger where tgrelid='public.event_pipeline_jobs'::regclass and tgname='log_event_pipeline_claims' and not tgisinternal), 'claim transition logging is installed');
+select ok(not has_function_privilege('authenticated', 'public.log_event_pipeline_claims()', 'execute'), 'claim logging is not callable by frontend roles');
 
 insert into public.orgs (id, name, slug) values
   ('00000000-0000-4000-8000-00000000cd01', 'Dispatch test', 'codex-dispatch-test');

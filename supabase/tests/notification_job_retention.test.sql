@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(24);
+select plan(25);
 -- Synthetic identities: never depend on seed accounts or production data.
 insert into public.orgs(id, name, slug) values ('a1000000-0000-4000-8000-000000000001', 'Retention test', 'retention-test-only');
 insert into auth.users(id) values ('a2000000-0000-4000-8000-000000000001');
@@ -53,6 +53,7 @@ select is((select count(*) from cron.job where jobname = 'notification-job-reten
 
 -- Small batches exercise the batching loop.
 select lives_ok($$select public.purge_notification_job_history(2, 50)$$, 'purge runs');
+select is(jsonb_typeof(public.purge_notification_job_history(2, 50)->'event_pipeline_logs'), 'number', 'retention metrics preserve the original numeric result');
 
 select ok(not exists(select 1 from public.event_outbox where id='a6000000-0000-4000-8000-000000000001'), 'old processed outbox row purged');
 select ok(exists(select 1 from public.event_outbox where id='a6000000-0000-4000-8000-000000000002'), 'outbox row with a live job is kept');

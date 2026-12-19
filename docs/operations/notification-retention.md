@@ -80,17 +80,14 @@ backlog has been purged, reclaim the space once:
    select public.purge_notification_job_history(10000, 50);
    ```
 
-2. Rewrite one table at a time at a quiet hour. `VACUUM FULL` takes an
-   `ACCESS EXCLUSIVE` lock for the duration, so the per-minute workers wait on
-   it; with purged tables this takes seconds. The `postgres` role has the
-   `MAINTAIN` privilege needed for the `net` and `cron` tables.
-
-   ```sql
-   vacuum full net._http_response;      -- unlogged, not replicated
-   vacuum full cron.job_run_details;
-   vacuum full public.event_pipeline_logs;
-   vacuum full public.event_pipeline_jobs;
-   ```
+2. Verify a current backup, available temporary disk capacity, sustained normal
+   write rates, and the maintenance prerequisites below. Measure individual
+   index sizes and bloat before choosing indexes to rebuild. Run `REINDEX INDEX
+CONCURRENTLY` for one confirmed bloated index at a time, outside a transaction,
+   then run `VACUUM (ANALYZE)` on the affected tables. Check application health,
+   database locks, and replication lag between operations. Heap rewrites require
+   a separate maintenance window because `VACUUM FULL` takes an `ACCESS EXCLUSIVE`
+   lock for its duration.
 
 3. With a read replica attached, each rewrite of a logged table streams its
    new size as WAL and replays the exclusive lock on the replica. Check lag
@@ -103,3 +100,103 @@ backlog has been purged, reclaim the space once:
 
 The provisioned disk size cannot be reduced; reclaiming space lowers usage and
 growth, not the provisioned disk.
+
+## Diagnosing Write Amplification Before Maintenance
+
+The stale activity cleanup now marks expired unread feed items only. Session
+completion expiry is handled by `run_class_session_completion_expiry_sweep`.
+Previously the cleanup updated feed rows and then referenced an obsolete
+completion-votes table. A failed transaction rolled back the read-state changes
+while generating tuple churn on each subsequent reminder dispatch. The original
+RPC result fields remain available for rolling deployments.
+
+Run the redacted repository diagnostic before choosing a maintenance action:
+
+```bash
+pnpm inspect:production:pipeline
+```
+
+The command uses the authenticated, linked Supabase CLI and emits only aggregate
+database statistics for `activity_events`, `activity_feed_items`,
+`event_pipeline_jobs`, and `event_pipeline_logs`. It omits query text, connection
+information, payloads, and user data.
+
+For a focused SQL check, compare logical churn and physical size together:
+
+```sql
+select relname,
+       n_live_tup,
+       n_dead_tup,
+       n_tup_ins,
+       n_tup_upd,
+       n_tup_hot_upd,
+       n_tup_del,
+       seq_scan,
+       last_autovacuum,
+       last_autoanalyze,
+       pg_size_pretty(pg_total_relation_size(relid)) as total_size
+from pg_stat_user_tables
+where schemaname = 'public'
+  and relname in (
+    'activity_events',
+    'activity_feed_items',
+    'event_pipeline_jobs',
+    'event_pipeline_logs'
+  )
+order by pg_total_relation_size(relid) desc;
+
+select stats_reset from pg_stat_database where datname = current_database();
+```
+
+Since `20261219150000_activity_projection_write_control.sql`, activity projection
+returns `inserted`, `updated`, or `unchanged`. An identical replay does not advance
+`xmin` or `updated_at`, which prevents idempotent retries from producing dead tuples.
+
+The retention helper emits `pipeline_retention_batch` Postgres log entries with
+the table, deleted rows, batch count, elapsed milliseconds and batch ceiling
+status. Existing callers continue to receive the original per-table counts.
+
+The `pipeline_claim` Postgres log records claim counts grouped by job kind and
+prior status, including expired leases. The API emits `api activity projection
+completed` with source event and job IDs, attempt bucket and aggregate write
+counts, including writes completed before a failed projection. Failed projections
+enter the normal retry/dead-letter path.
+
+Inspect index sizes and active blocking sessions without returning query text:
+
+```sql
+select relname, indexrelname, idx_scan,
+       pg_size_pretty(pg_relation_size(indexrelid)) as index_size
+from pg_stat_user_indexes
+where schemaname = 'public'
+  and relname in ('activity_events', 'activity_feed_items',
+                  'event_pipeline_jobs', 'event_pipeline_logs');
+
+select count(*) filter (where state = 'active') as active_sessions,
+       count(*) filter (where cardinality(pg_blocking_pids(pid)) > 0) as blocked_sessions
+from pg_stat_activity where datname = current_database();
+
+select jobname, schedule, active from cron.job
+where jobname like 'edge-function-%' or jobname = 'notification-job-retention';
+
+select j.jobname, d.status, count(*) as runs
+from cron.job_run_details d join cron.job j using (jobid)
+where (j.jobname like 'edge-function-%' or j.jobname = 'notification-job-retention')
+  and d.start_time >= now() - interval '24 hours'
+group by j.jobname, d.status;
+```
+
+Do not compact while abnormal writes continue. Before maintenance, require a
+current PITR recovery point or completed scheduled backup, Disk IO Balance above
+50%, replica lag below 30 seconds, no blocking lock, and retention runs that no
+longer hit their batch ceiling. Prefer `REINDEX INDEX CONCURRENTLY` for bloated
+non-constraint indexes. Run `VACUUM (ANALYZE)` afterward. Treat an online repack
+or `VACUUM FULL` as a separately approved operation with explicit downtime and
+rollback planning.
+
+Record baseline sizes, query latency, API errors and replica lag. Stop if lag
+exceeds five minutes, API errors increase by one percentage point, or a blocking
+lock persists over 30 seconds. Inspect invalid indexes after an interrupted
+concurrent rebuild. Verify API health, authenticated reads and a controlled write
+after each operation. Keep the previous index available until its replacement
+is valid where a manual index replacement is needed.
