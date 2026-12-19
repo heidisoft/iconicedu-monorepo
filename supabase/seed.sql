@@ -1344,3 +1344,95 @@ ON CONFLICT DO NOTHING;
 INSERT INTO public.tutoring_rate_bounds (id, org_id, currency, effective_from, minimum, maximum) VALUES
   ('b5000000-0000-0000-0000-000000000001', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'USD', '2026-01-01', 2000, 8000)
 ON CONFLICT DO NOTHING;
+
+-- ---------------------------------------------------------------------------
+-- PAY AND PRICING EXAMPLES (ADR-026, ADR-027)
+-- ---------------------------------------------------------------------------
+-- One example of each way the academy prices a lesson and pays a tutor.
+-- Families are billed in USD. Hourly amounts are per base length (60 minutes);
+-- a shorter lesson is priced for its minutes.
+--
+--   Subject (lesson)          Tutor      Tutor is paid        Families pay        Priced by
+--   Math (60 min, credit)     Denise R   LKR 2,000 an hour    $15.00 an hour      Denise's family price for Math
+--   Science (45 min, credit)  Denise R   LKR 3,000 an hour    $12.50 a lesson     Academy $5 margin on her converted pay,
+--                                                                                 rounded up to $0.50 (LKR 2,250 at 310 = $7.26 + $5)
+--   English (60 min, after)   Barbara Y  $45.00 an hour       $54.00 a lesson     Barbara's 20% margin (all her subjects)
+--   Study Skills (30 min,     Barbara Y  $40.00 an hour       $25.00 a lesson     Barbara's family price for Study Skills,
+--     pay after)                         (subject rate)       ($50 an hour)       ahead of her 20% margin
+--
+-- Offerings: the academy default (60-minute lesson credit) prices Math; Science
+-- sells 45-minute lessons in packs of 8 with the first weekly lesson free;
+-- English and Study Skills are paid after lessons.
+--
+-- Denise is paid in LKR from January 2026. With no feed rate cached, quotes
+-- use the academy's manual rate of 310 LKR per USD (Settings -> Payments ->
+-- Billing rules). Barbara has a pay request waiting under Billing -> Tutor
+-- rates -> Pay requests; Denise's request was approved.
+-- ---------------------------------------------------------------------------
+
+-- Offerings: Science in 45-minute lessons sold as packs of 8 with the first
+-- weekly lesson free; Study Skills in 30-minute lessons paid after.
+INSERT INTO public.tutoring_class_offerings (
+  id, org_id, subject_id, effective_from, duration_minutes, base_minutes, booking_horizon_weeks,
+  min_notice_hours, new_class_notice_days, default_payment_option, allowed_first_purchases,
+  default_first_purchase, first_purchase_lesson_count, introductory_offer, created_by_account_id
+) VALUES
+  ('b3000000-0000-0000-0000-000000000003', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'dd461b96-6bb0-4cba-9447-dd940745677e',
+   '2026-01-01', 45, 60, 8, 24, 2, 'lesson_credit',
+   '{first_lesson,lesson_count,rest_of_month}', 'lesson_count', 8, 'first_recurring_lesson_free',
+   'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c'),
+  ('b3000000-0000-0000-0000-000000000004', '6d121c93-6deb-4130-8fb0-fb449999d21b', '59423a61-6742-4783-b349-3eba6c5e976c',
+   '2026-01-01', 30, 60, 8, 24, 2, 'pay_after',
+   '{first_lesson}', 'first_lesson', NULL, 'none',
+   'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c')
+ON CONFLICT DO NOTHING;
+
+-- Denise is paid in LKR from January 2026.
+INSERT INTO public.tutor_pay_currencies (id, org_id, tutor_profile_id, currency, effective_month, reason, created_by_account_id, created_at) VALUES
+  ('b6000000-0000-0000-0000-000000000001', '6d121c93-6deb-4130-8fb0-fb449999d21b', '20153b53-c8b9-4558-8472-146bedb9f76b',
+   'LKR', '2026-01-01', 'Paid locally in Sri Lanka', 'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c', '2026-01-01')
+ON CONFLICT DO NOTHING;
+
+-- The academy's own LKR rate, used when the daily feed has none.
+INSERT INTO public.org_fx_rates (org_id, base_currency, quote_currency, rate, updated_by_account_id) VALUES
+  ('6d121c93-6deb-4130-8fb0-fb449999d21b', 'USD', 'LKR', 310, 'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c')
+ON CONFLICT DO NOTHING;
+
+-- Rates in LKR are approved within this range.
+INSERT INTO public.tutoring_rate_bounds (id, org_id, currency, effective_from, minimum, maximum) VALUES
+  ('b5000000-0000-0000-0000-000000000002', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'LKR', '2026-01-01', 100000, 500000)
+ON CONFLICT DO NOTHING;
+
+-- Tutor rates (approved) and the academy's pricing for each tutor.
+INSERT INTO public.tutoring_pricing_settings (id, org_id, subject_id, tutor_profile_id, kind, currency, effective_from, amount, margin_unit, approved_at, created_at) VALUES
+  -- Denise: LKR 2,000 an hour for Math and LKR 3,000 for Science.
+  ('b4000000-0000-0000-0000-000000000011', '6d121c93-6deb-4130-8fb0-fb449999d21b', '391c8024-5fd4-41ce-afd2-8b2cd90cf22e', '20153b53-c8b9-4558-8472-146bedb9f76b',
+   'tutor_rate', 'LKR', '2026-01-01', 200000, NULL, '2026-01-01', '2026-01-01'),
+  ('b4000000-0000-0000-0000-000000000012', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'dd461b96-6bb0-4cba-9447-dd940745677e', '20153b53-c8b9-4558-8472-146bedb9f76b',
+   'tutor_rate', 'LKR', '2026-01-01', 300000, NULL, '2026-01-01', '2026-01-01'),
+  -- Families pay $15 an hour for Math with Denise, whatever the exchange rate.
+  ('b4000000-0000-0000-0000-000000000013', '6d121c93-6deb-4130-8fb0-fb449999d21b', '391c8024-5fd4-41ce-afd2-8b2cd90cf22e', '20153b53-c8b9-4558-8472-146bedb9f76b',
+   'tutor_subject_family_price', 'USD', '2026-01-01', 1500, NULL, NULL, '2026-01-01'),
+  -- Barbara: $45 an hour for English, and a 20% margin on all her subjects.
+  ('b4000000-0000-0000-0000-000000000014', '6d121c93-6deb-4130-8fb0-fb449999d21b', '3d320137-d9a4-4242-b007-250508d6253c', 'f59bebaa-0e3b-4fd7-8f75-f23e1913d23b',
+   'tutor_rate', 'USD', '2026-01-01', 4500, NULL, '2026-01-01', '2026-01-01'),
+  ('b4000000-0000-0000-0000-000000000015', '6d121c93-6deb-4130-8fb0-fb449999d21b', NULL, 'f59bebaa-0e3b-4fd7-8f75-f23e1913d23b',
+   'tutor_margin', 'USD', '2026-01-01', 2000, 'percentage', NULL, '2026-01-01'),
+  -- Families pay $50 an hour for Study Skills with Barbara, ahead of her margin.
+  ('b4000000-0000-0000-0000-000000000016', '6d121c93-6deb-4130-8fb0-fb449999d21b', '59423a61-6742-4783-b349-3eba6c5e976c', 'f59bebaa-0e3b-4fd7-8f75-f23e1913d23b',
+   'tutor_subject_family_price', 'USD', '2026-01-01', 5000, NULL, NULL, '2026-01-01')
+ON CONFLICT DO NOTHING;
+
+-- Pay requests from sign-up: Denise's was approved; Barbara's is waiting.
+INSERT INTO public.tutor_pay_requests (
+  id, org_id, tutor_profile_id, currency, hourly_rate_minor, note, status, created_by_account_id, created_at,
+  decided_by_account_id, decided_at, decision_reason, approved_currency, approved_hourly_rate_minor, approved_effective_month
+) VALUES
+  ('b7000000-0000-0000-0000-000000000001', '6d121c93-6deb-4130-8fb0-fb449999d21b', '20153b53-c8b9-4558-8472-146bedb9f76b',
+   'LKR', 250000, 'Elementary and middle school math', 'approved', 'bc1fbf5e-cdd7-4244-adda-2cbd666433be', '2025-12-20',
+   'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c', '2025-12-22', 'Agreed LKR 2,000 on the call; Science at LKR 3,000',
+   'LKR', 200000, '2026-01-01'),
+  ('b7000000-0000-0000-0000-000000000002', '6d121c93-6deb-4130-8fb0-fb449999d21b', 'f59bebaa-0e3b-4fd7-8f75-f23e1913d23b',
+   'USD', 5000, 'Five years teaching high school English', 'pending', 'c107a6b5-730c-4b71-87a8-2d629268d5de', now(),
+   NULL, NULL, NULL, NULL, NULL, NULL)
+ON CONFLICT DO NOTHING;
