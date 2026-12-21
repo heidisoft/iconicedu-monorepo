@@ -39,6 +39,7 @@ import {
 } from '@iconicedu/web/flags';
 import { resolveThreadReplyFocusParams } from '@iconicedu/web/lib/messages/thread-reply-focus';
 import { getOrgAccess } from '@iconicedu/web/lib/admin/org-access.server';
+import { channelMenuLinks } from '@iconicedu/web/app/(app)/[orgSlug]/messages/channel-menu-links';
 
 const INITIAL_MESSAGES_PAGE_SIZE = 40;
 
@@ -148,6 +149,12 @@ export default async function Page({
     threadReplyFocusEnabled,
   );
   const orgAccess = await orgAccessRequest;
+  // Staff who can edit conversations get a link to the admin editor in the ⋯ menu.
+  const headerMenuLinks = channelMenuLinks(
+    orgSlug,
+    { id: channel.ids.id, kind: channel.basics.kind },
+    orgAccess?.permissions ?? [],
+  );
   return (
     <div className="flex h-[calc(100vh-1.0rem)] flex-col">
       <DashboardHeader />
@@ -162,6 +169,7 @@ export default async function Page({
         showAiSuggestedReplies={showAiSuggestedReplies}
         enableMessagePinning={showMessagePinning}
         canModerateMessages={orgAccess?.permissions.includes('messages.moderate')}
+        headerMenuLinks={headerMenuLinks}
         enableMessageSearch={showMessageSearch}
         enableScheduledSend={showScheduledSend}
         enableMessageMarkUnread={markUnreadEnabled}

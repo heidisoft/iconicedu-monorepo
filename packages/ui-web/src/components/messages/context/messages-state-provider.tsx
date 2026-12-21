@@ -32,8 +32,18 @@ export type MessageActionState = {
   sendFailed?: boolean;
 };
 
+/** A link in the conversation header's ⋯ menu, such as editing the classroom. */
+export interface MessagesHeaderMenuLink {
+  key: string;
+  label: string;
+  href: string;
+  icon?: 'edit' | 'billing';
+}
+
 interface MessagesStateContextValue {
   channel: ChannelVM;
+  /** Links shown first in the header's ⋯ menu; the caller decides who sees them. */
+  headerMenuLinks: MessagesHeaderMenuLink[];
   isReadOnly: boolean;
   currentUserId: string;
   /** Staff/educators can manage the channel (pin messages, etc.) — see MessagesShell wiring. */
@@ -162,6 +172,8 @@ const isSameIntent = (
   return true;
 };
 
+const EMPTY_HEADER_MENU_LINKS: MessagesHeaderMenuLink[] = [];
+
 export function MessagesStateProvider({
   channel,
   currentUserId: initialCurrentUserId = '',
@@ -176,6 +188,7 @@ export function MessagesStateProvider({
   enableNotificationConversationControls = false,
   enableMessageSendReliability = false,
   enableStaffMessageReview = false,
+  headerMenuLinks = EMPTY_HEADER_MENU_LINKS,
   children,
 }: {
   channel: ChannelVM;
@@ -191,6 +204,7 @@ export function MessagesStateProvider({
   enableNotificationConversationControls?: boolean;
   enableMessageSendReliability?: boolean;
   enableStaffMessageReview?: boolean;
+  headerMenuLinks?: MessagesHeaderMenuLink[];
   children: React.ReactNode;
 }) {
   const [state, setState] = useState<MessagesRightSidebarState>({
@@ -350,6 +364,7 @@ export function MessagesStateProvider({
   const value = useMemo(
     () => ({
       channel,
+      headerMenuLinks,
       isReadOnly,
       currentUserId,
       canManageChannel,
@@ -403,6 +418,7 @@ export function MessagesStateProvider({
     }),
     [
       channel,
+      headerMenuLinks,
       isReadOnly,
       currentUserId,
       canManageChannel,

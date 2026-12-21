@@ -22,7 +22,7 @@ import type {
   ProfilePresenceRow,
   UserProfileVM,
 } from '@iconicedu/shared-types';
-import { MessagesShell } from '@iconicedu/ui-web';
+import { MessagesShell, type MessagesHeaderMenuLink } from '@iconicedu/ui-web';
 import { ExternalLiveSessionJoinDialog } from '@iconicedu/ui-web/components/messages/external-live-session-join-dialog';
 import { useLiveSessionNavigation } from '@iconicedu/web/components/live-sessions/use-live-session-navigation';
 
@@ -156,6 +156,8 @@ type MessagesShellClientProps = {
   canModerateMessages?: boolean;
   enableMessageSearch?: boolean;
   enableScheduledSend?: boolean;
+  /** Links shown first in the conversation's ⋯ menu, such as editing the classroom. */
+  headerMenuLinks?: MessagesHeaderMenuLink[];
   enableMessageMarkUnread?: boolean;
   enableMessageReplyReference?: boolean;
   enableNotificationConversationControls?: boolean;
@@ -209,6 +211,7 @@ export function MessagesShellClient({
   canModerateMessages,
   enableMessageSearch = false,
   enableScheduledSend = false,
+  headerMenuLinks,
   enableMessageMarkUnread = false,
   enableMessageReplyReference = false,
   enableNotificationConversationControls = false,
@@ -601,6 +604,7 @@ export function MessagesShellClient({
         canModerateMessages={canModerateMessages}
         enableMessageSearch={enableMessageSearch}
         enableScheduledSend={enableScheduledSend}
+        headerMenuLinks={headerMenuLinks}
         enableMessageMarkUnread={enableMessageMarkUnread}
         enableMessageReplyReference={enableMessageReplyReference}
         enableNotificationConversationControls={enableNotificationConversationControls}

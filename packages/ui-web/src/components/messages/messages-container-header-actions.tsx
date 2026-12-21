@@ -11,7 +11,9 @@ import {
   Loader2,
   LogOut,
   MoreHorizontal,
+  Pencil,
   Pin,
+  ReceiptText,
   Search,
   Video,
 } from 'lucide-react';
@@ -86,6 +88,11 @@ const ActionButton = memo(function ActionButton({
   );
 });
 
+const HEADER_MENU_LINK_ICONS = {
+  edit: Pencil,
+  billing: ReceiptText,
+} as const;
+
 export function getVisibleHeaderActions(
   actions?: ChannelHeaderActionVM[] | null,
 ): ChannelHeaderActionVM[] {
@@ -137,6 +144,7 @@ export const MessagesContainerHeaderActions = memo(
       enableMessagePinning,
       enableMessageSearch,
       enableScheduledSend,
+      headerMenuLinks,
     } = useMessagesState();
     const [isJoinPending, setIsJoinPending] = useState(false);
     const otherParticipant =
@@ -271,6 +279,18 @@ export const MessagesContainerHeaderActions = memo(
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-48">
+              {headerMenuLinks.map((link) => {
+                const LinkIcon = HEADER_MENU_LINK_ICONS[link.icon ?? 'edit'];
+                return (
+                  <DropdownMenuItem key={link.key} asChild>
+                    <a href={link.href}>
+                      <LinkIcon className="h-4 w-4 text-muted-foreground" />
+                      <span>{link.label}</span>
+                    </a>
+                  </DropdownMenuItem>
+                );
+              })}
+              {headerMenuLinks.length ? <DropdownMenuSeparator /> : null}
               <DropdownMenuItem>
                 <LogOut className="h-4 w-4 text-muted-foreground" />
                 <span>Leave</span>

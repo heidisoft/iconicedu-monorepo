@@ -7,6 +7,9 @@ import Page from '@iconicedu/web/app/(app)/[orgSlug]/c/[channelId]/page';
 const messagesShellMock = vi.fn(() => null);
 const enableThreadReplyFocusRunMock = vi.fn(async () => false);
 const buildChannelByIdMock = vi.fn();
+const getOrgAccessMock = vi.fn(
+  async (): Promise<{ permissions: string[] } | null> => null,
+);
 const enableMessageTypeComposerRunMock = vi.fn(async () => true);
 const enableAiRefineRunMock = vi.fn(async () => true);
 const enableAiSuggestedRepliesRunMock = vi.fn(async () => true);
@@ -49,6 +52,10 @@ vi.mock('@iconicedu/web/lib/channels/builders/channel.builder', () => ({
   buildChannelById: (...args: unknown[]) => buildChannelByIdMock(...args),
 }));
 
+vi.mock('@iconicedu/web/lib/admin/org-access.server', () => ({
+  getOrgAccess: () => getOrgAccessMock(),
+}));
+
 vi.mock('@iconicedu/web/flags', () => ({
   enableThreadReplyFocus: {
     run: (...args: unknown[]) => enableThreadReplyFocusRunMock(...args),
@@ -84,6 +91,7 @@ describe('d/c/[channelId] page', () => {
   it('passes currentUserId to MessagesShell', async () => {
     buildChannelByIdMock.mockResolvedValueOnce({
       ids: { id: 'channel-1', orgId: 'org-1' },
+      basics: { kind: 'channel' },
       collections: {
         participants: [{ ids: { accountId: 'account-1' } }],
       },
@@ -106,9 +114,34 @@ describe('d/c/[channelId] page', () => {
     });
   });
 
+  it.each([
+    { permissions: ['channels.view'], hrefs: [] },
+    { permissions: ['channels.update'], hrefs: ['/i/admin/channels/channel-1'] },
+  ])('offers the edit link for $permissions', async ({ permissions, hrefs }) => {
+    messagesShellMock.mockClear();
+    getOrgAccessMock.mockResolvedValueOnce({ permissions });
+    buildChannelByIdMock.mockResolvedValueOnce({
+      ids: { id: 'channel-1', orgId: 'org-1' },
+      basics: { kind: 'channel' },
+      collections: { participants: [] },
+    });
+
+    const element = await Page({
+      params: Promise.resolve({ orgSlug: 'i', channelId: 'channel-1' }),
+    });
+    render(element as React.ReactElement);
+
+    expect(messagesShellMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        headerMenuLinks: hrefs.map((href) => expect.objectContaining({ href })),
+      }),
+    );
+  });
+
   it('threads the P1 messaging flags down to MessagesShellClient', async () => {
     buildChannelByIdMock.mockResolvedValueOnce({
       ids: { id: 'channel-1', orgId: 'org-1' },
+      basics: { kind: 'channel' },
       collections: {
         participants: [{ ids: { accountId: 'account-1' } }],
       },
@@ -140,6 +173,7 @@ describe('d/c/[channelId] page', () => {
     enableThreadReplyFocusRunMock.mockResolvedValueOnce(true);
     buildChannelByIdMock.mockResolvedValueOnce({
       ids: { id: 'channel-1', orgId: 'org-1' },
+      basics: { kind: 'channel' },
       collections: {
         participants: [{ ids: { accountId: 'account-1' } }],
       },
@@ -165,6 +199,7 @@ describe('d/c/[channelId] page', () => {
   it('ignores thread links while thread focus is off', async () => {
     buildChannelByIdMock.mockResolvedValueOnce({
       ids: { id: 'channel-1', orgId: 'org-1' },
+      basics: { kind: 'channel' },
       collections: {
         participants: [{ ids: { accountId: 'account-1' } }],
       },
@@ -199,6 +234,7 @@ describe('d/c/[channelId] page', () => {
     });
     buildChannelByIdMock.mockResolvedValueOnce({
       ids: { id: 'channel-1', orgId: 'org-1' },
+      basics: { kind: 'channel' },
       collections: {
         participants: [{ ids: { accountId: 'account-2' } }],
       },

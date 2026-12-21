@@ -12,7 +12,10 @@ import { TypingIndicator } from '@iconicedu/ui-web/components/messages/typing-in
 import { useMessages } from '@iconicedu/ui-web/hooks/use-messages';
 import { getProfileDisplayName } from '@iconicedu/ui-web/lib/display-name';
 import { useMessagesState } from '@iconicedu/ui-web/components/messages/context/messages-state-provider';
-import type { MessageActionState } from '@iconicedu/ui-web/components/messages/context/messages-state-provider';
+import type {
+  MessageActionState,
+  MessagesHeaderMenuLink,
+} from '@iconicedu/ui-web/components/messages/context/messages-state-provider';
 import { resolveThreadAfterReply } from '@iconicedu/ui-web/components/messages/thread-reply.utils';
 import { buildFileDownloadHref } from '@iconicedu/ui-web/components/messages/file-download.utils';
 import { MessagesScheduleTab } from '@iconicedu/ui-web/components/messages/tabs/messages-schedule-tab';
@@ -99,8 +102,12 @@ function getMessageInputPlaceholder(
   return `Message #${topic || 'channel'}`;
 }
 
+export type { MessagesHeaderMenuLink };
+
 export interface MessagesContainerProps {
   channel: ChannelVM;
+  /** Links shown first in the header's ⋯ menu, such as editing the classroom. */
+  headerMenuLinks?: MessagesHeaderMenuLink[];
   currentUserId?: string;
   currentUserProfile?: UserProfileVM | null;
   readOnly?: boolean;

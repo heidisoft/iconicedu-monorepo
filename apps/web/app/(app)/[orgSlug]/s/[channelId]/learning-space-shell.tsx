@@ -10,7 +10,7 @@ import type {
   MessageVM,
   UserProfileVM,
 } from '@iconicedu/shared-types';
-import { LearningSpaceInfoPanel } from '@iconicedu/ui-web';
+import { LearningSpaceInfoPanel, type MessagesHeaderMenuLink } from '@iconicedu/ui-web';
 import { MessagesShellClient } from '@iconicedu/web/app/(app)/[orgSlug]/messages/messages-shell-client';
 import { MyLessonActionsProvider } from '@iconicedu/web/components/lessons/my-lesson-actions-provider';
 import type { MessageSendRejection } from '@iconicedu/web/lib/messages/message-send-rejection';
@@ -30,6 +30,7 @@ export function LearningSpaceShell({
   canManageSessions = false,
   enableMessageSearch = false,
   enableScheduledSend = false,
+  headerMenuLinks,
   enableMessageMarkUnread = false,
   enableMessageReplyReference = false,
   enableNotificationConversationControls = false,
@@ -63,6 +64,7 @@ export function LearningSpaceShell({
   canManageSessions?: boolean;
   enableMessageSearch?: boolean;
   enableScheduledSend?: boolean;
+  headerMenuLinks?: MessagesHeaderMenuLink[];
   enableMessageMarkUnread?: boolean;
   enableMessageReplyReference?: boolean;
   enableNotificationConversationControls?: boolean;
@@ -120,6 +122,7 @@ export function LearningSpaceShell({
         canModerateMessages={canModerateMessages}
         enableMessageSearch={enableMessageSearch}
         enableScheduledSend={enableScheduledSend}
+        headerMenuLinks={headerMenuLinks}
         enableMessageMarkUnread={enableMessageMarkUnread}
         enableMessageReplyReference={enableMessageReplyReference}
         enableNotificationConversationControls={enableNotificationConversationControls}

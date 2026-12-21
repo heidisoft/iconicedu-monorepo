@@ -37,6 +37,7 @@ import {
 import { ClassroomBillingLink } from '@iconicedu/web/app/(app)/[orgSlug]/s/[channelId]/classroom-billing-link';
 import { resolveThreadReplyFocusParams } from '@iconicedu/web/lib/messages/thread-reply-focus';
 import { getOrgAccess } from '@iconicedu/web/lib/admin/org-access.server';
+import { classroomMenuLinks } from '@iconicedu/web/app/(app)/[orgSlug]/s/[channelId]/classroom-menu-links';
 
 const INITIAL_MESSAGES_PAGE_SIZE = 40;
 
@@ -113,6 +114,9 @@ export default async function Page({
     threadReplyFocusEnabled,
   );
   const orgAccess = await orgAccessRequest;
+  const headerMenuLinks = learningSpace
+    ? classroomMenuLinks(orgSlug, learningSpace.ids.id, orgAccess?.permissions ?? [])
+    : [];
   return (
     <div className="flex h-[calc(100vh-1.0rem)] flex-col">
       <DashboardHeader title={LEARNING_SPACE_MESSAGES_SECTION_TITLE} />
@@ -139,6 +143,7 @@ export default async function Page({
         canManageSessions={orgAccess?.permissions.includes('classrooms.schedule')}
         enableMessageSearch={showMessageSearch}
         enableScheduledSend={showScheduledSend}
+        headerMenuLinks={headerMenuLinks}
         enableMessageMarkUnread={markUnreadEnabled}
         enableMessageReplyReference={replyReferenceEnabled}
         enableNotificationConversationControls={notificationConversationControlsEnabled}
