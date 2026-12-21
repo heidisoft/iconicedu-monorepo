@@ -80,7 +80,7 @@ describe('MessagesContainerHeaderActions P2 entry points', () => {
 });
 
 describe('MessagesContainerHeaderActions ⋯ menu links', () => {
-  it('lists the links it is given before Leave and Report', async () => {
+  it('lists the links it is given before Report', async () => {
     vi.resetModules();
     mockMessagesState({
       headerMenuLinks: [
@@ -107,7 +107,6 @@ describe('MessagesContainerHeaderActions ⋯ menu links', () => {
     expect(items.map((item) => item.textContent)).toEqual([
       'Edit classroom',
       'Billing',
-      'Leave',
       'Report',
     ]);
     expect(screen.getByRole('menuitem', { name: 'Edit classroom' })).toHaveAttribute(
@@ -116,7 +115,7 @@ describe('MessagesContainerHeaderActions ⋯ menu links', () => {
     );
   });
 
-  it('shows only Leave and Report without links', async () => {
+  it('shows only Report without links', async () => {
     vi.resetModules();
     mockMessagesState();
     const { MessagesContainerHeaderActions: Component } =
@@ -125,6 +124,17 @@ describe('MessagesContainerHeaderActions ⋯ menu links', () => {
 
     await userEvent.click(screen.getByLabelText('More actions'));
     const items = await screen.findAllByRole('menuitem');
-    expect(items.map((item) => item.textContent)).toEqual(['Leave', 'Report']);
+    expect(items.map((item) => item.textContent)).toEqual(['Report']);
+  });
+
+  it('offers adding people and leaving only where they are possible', async () => {
+    vi.resetModules();
+    mockMessagesState({ group: { loadOptions: vi.fn(), addPeople: vi.fn() } });
+    const { MessagesContainerHeaderActions: Component } =
+      await import('./messages-container-header-actions');
+    render(<Component />);
+    await userEvent.click(screen.getByLabelText('More actions'));
+    const items = await screen.findAllByRole('menuitem');
+    expect(items.map((item) => item.textContent)).toEqual(['Add people', 'Report']);
   });
 });

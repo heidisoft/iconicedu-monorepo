@@ -59,6 +59,14 @@ export function getLocalMobileFeatureFlagFallback(key: MobileFeatureFlagKey): bo
     );
   }
 
+  if (key === mobileFeatureFlagKeys.enableConversationAudit) {
+    return parseBooleanFeatureFlag(process.env.EXPO_PUBLIC_ENABLE_CONVERSATION_AUDIT);
+  }
+
+  if (key === mobileFeatureFlagKeys.enableGroupMessages) {
+    return parseBooleanFeatureFlag(process.env.EXPO_PUBLIC_ENABLE_GROUP_MESSAGES);
+  }
+
   if (key === mobileFeatureFlagKeys.enableMobileLinkPreviews) {
     return parseBooleanFeatureFlag(process.env.EXPO_PUBLIC_ENABLE_MOBILE_LINK_PREVIEWS);
   }

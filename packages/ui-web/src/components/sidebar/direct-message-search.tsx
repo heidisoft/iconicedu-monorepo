@@ -7,6 +7,7 @@ import { AvatarWithStatus } from '@iconicedu/ui-web/components/shared/avatar-wit
 import { getProfileDisplayName } from '@iconicedu/ui-web/lib/display-name';
 import { Button } from '@iconicedu/ui-web/ui/button';
 import { useSidebar } from '@iconicedu/ui-web/ui/sidebar';
+import { GroupMessageIcon } from './nav-direct-messages';
 import { SidebarSearchDialog } from './sidebar-search-dialog';
 import type { WorkspaceNavigation } from './workspace-menu';
 
@@ -70,7 +71,12 @@ export function DirectMessageSearch({
       others.map((other) => getProfileDisplayName(other.profile, 'User')).join(', ') ||
       dm.basics.topic ||
       'Direct message';
-    return { dm, name, avatar: others[0]?.profile.avatar };
+    return {
+      dm,
+      name,
+      isGroup: dm.basics.kind === 'group_dm',
+      avatar: others[0]?.profile.avatar,
+    };
   });
   // Someone in a group conversation can still be messaged on their own.
   const alreadyMessaged = new Set(
@@ -117,10 +123,12 @@ export function DirectMessageSearch({
       groups={[
         {
           label: 'Conversations',
-          items: conversations.map(({ dm, name, avatar }) => ({
+          items: conversations.map(({ dm, name, avatar, isGroup }) => ({
             id: dm.ids.id,
             label: name,
-            icon: (
+            icon: isGroup ? (
+              <GroupMessageIcon />
+            ) : (
               <AvatarWithStatus
                 name={name}
                 avatar={avatar}

@@ -20,6 +20,7 @@ import {
   buildChannelByDmKey,
   buildChannelById,
 } from '@iconicedu/web/lib/channels/builders/channel.builder';
+import { getGroupOrigin } from '@iconicedu/web/lib/channels/group-messages';
 import { getConversationAccess } from '@iconicedu/web/lib/channels/conversation-access';
 import {
   getDashboardAccountContext,
@@ -27,6 +28,8 @@ import {
 } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
 import {
   enableAiRefine,
+  enableConversationAudit,
+  enableGroupMessages,
   enableAiSuggestedReplies,
   enableMessagePinning,
   enableMessageSearch,
@@ -98,6 +101,14 @@ export default async function Page({
     channelId: channel.ids.id,
     profileId: profileResponse.data?.id ?? null,
   });
+  const originRequest =
+    channel.basics.kind === 'group_dm' && currentProfileId
+      ? getGroupOrigin(supabase, {
+          orgId: account.org_id,
+          channelId: channel.ids.id,
+          profileId: currentProfileId,
+        })
+      : null;
   const identify = { profileId: profileResponse.data?.id ?? null };
   const [
     showCreateMessageTypeButton,
@@ -111,6 +122,8 @@ export default async function Page({
     notificationConversationControlsEnabled,
     threadReplyFocusEnabled,
     messageSendReliabilityEnabled,
+    conversationAuditEnabled,
+    groupMessagesEnabled,
   ] = await Promise.all([
     enableMessageTypeComposer.run({ identify }),
     enableAiRefine.run({ identify }),
@@ -123,6 +136,8 @@ export default async function Page({
     enableNotificationConversationControls.run({ identify }),
     enableThreadReplyFocus.run({ identify }),
     enableMessageSendReliability.run({ identify }),
+    enableConversationAudit.run({ identify }),
+    enableGroupMessages.run({ identify }),
   ]);
 
   const threadReplyFocus = resolveThreadReplyFocusParams(
@@ -147,6 +162,9 @@ export default async function Page({
         currentUserProfile={currentUserProfile}
         readOnly={!access}
         access={access}
+        showReviewNotice={conversationAuditEnabled}
+        enableGroupMessages={groupMessagesEnabled}
+        groupStartedFrom={await originRequest}
         showCreateMessageTypeButton={showCreateMessageTypeButton}
         showAiRefine={showAiRefine}
         showAiSuggestedReplies={showAiSuggestedReplies}

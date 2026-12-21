@@ -15,6 +15,7 @@ import {
   Pin,
   ReceiptText,
   Search,
+  UserPlus,
   Video,
 } from 'lucide-react';
 import { Button } from '@iconicedu/ui-web/ui/button';
@@ -29,6 +30,10 @@ import {
   resolveLiveSessionJoinAction,
   resolveLiveSessionJoinHref,
 } from '@iconicedu/ui-web/components/messages/live-session-join.utils';
+import {
+  AddPeopleDialog,
+  LeaveGroupDialog,
+} from '@iconicedu/ui-web/components/messages/group-message-dialogs';
 import { ExternalLiveSessionJoinDialog } from '@iconicedu/ui-web/components/messages/external-live-session-join-dialog';
 import { useExternalLiveSessionJoinDialog } from '@iconicedu/ui-web/components/messages/use-external-live-session-join-dialog';
 import {
@@ -145,7 +150,11 @@ export const MessagesContainerHeaderActions = memo(
       enableMessageSearch,
       enableScheduledSend,
       headerMenuLinks,
+      group,
     } = useMessagesState();
+    const [groupDialog, setGroupDialog] = useState<'add' | 'leave' | null>(null);
+    const addPeople = group?.addPeople;
+    const leaveGroup = group?.leave;
     const [isJoinPending, setIsJoinPending] = useState(false);
     const otherParticipant =
       channel.basics.kind === 'dm'
@@ -291,11 +300,19 @@ export const MessagesContainerHeaderActions = memo(
                 );
               })}
               {headerMenuLinks.length ? <DropdownMenuSeparator /> : null}
-              <DropdownMenuItem>
-                <LogOut className="h-4 w-4 text-muted-foreground" />
-                <span>Leave</span>
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
+              {addPeople ? (
+                <DropdownMenuItem onSelect={() => setGroupDialog('add')}>
+                  <UserPlus className="h-4 w-4 text-muted-foreground" />
+                  <span>Add people</span>
+                </DropdownMenuItem>
+              ) : null}
+              {leaveGroup ? (
+                <DropdownMenuItem onSelect={() => setGroupDialog('leave')}>
+                  <LogOut className="h-4 w-4 text-muted-foreground" />
+                  <span>Leave group</span>
+                </DropdownMenuItem>
+              ) : null}
+              {addPeople || leaveGroup ? <DropdownMenuSeparator /> : null}
               <DropdownMenuItem>
                 <Flag className="h-4 w-4 text-muted-foreground" />
                 <span>Report</span>
@@ -303,6 +320,21 @@ export const MessagesContainerHeaderActions = memo(
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
+        {group && addPeople ? (
+          <AddPeopleDialog
+            open={groupDialog === 'add'}
+            onOpenChange={(open) => setGroupDialog(open ? 'add' : null)}
+            loadOptions={group.loadOptions}
+            addPeople={addPeople}
+          />
+        ) : null}
+        {leaveGroup ? (
+          <LeaveGroupDialog
+            open={groupDialog === 'leave'}
+            onOpenChange={(open) => setGroupDialog(open ? 'leave' : null)}
+            leave={leaveGroup}
+          />
+        ) : null}
         <ExternalLiveSessionJoinDialog
           target={externalJoinTarget}
           onOpenChange={(open) => {

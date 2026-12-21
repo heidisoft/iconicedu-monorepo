@@ -84,6 +84,7 @@ export const MessagesShell = memo(function MessagesShell(props: MessagesShellPro
       enableMessageSendReliability={props.enableMessageSendReliability}
       enableStaffMessageReview={props.enableStaffMessageReview}
       headerMenuLinks={props.headerMenuLinks}
+      group={props.group}
     >
       <MessagesShellLayout {...props} registry={rightPanelRegistry} />
     </MessagesStateProvider>

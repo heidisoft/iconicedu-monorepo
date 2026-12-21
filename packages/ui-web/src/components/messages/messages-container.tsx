@@ -11,7 +11,7 @@ import { isMessageSendRejectedError } from '@iconicedu/ui-web/components/message
 import { TypingIndicator } from '@iconicedu/ui-web/components/messages/typing-indicator';
 import { useMessages } from '@iconicedu/ui-web/hooks/use-messages';
 import { getProfileDisplayName } from '@iconicedu/ui-web/lib/display-name';
-import { canTakePart } from '@iconicedu/shared-types';
+import { canTakePart, CONVERSATION_REVIEW_NOTICE } from '@iconicedu/shared-types';
 import { ConversationClosedNote } from './conversation-closed-note';
 import { useMessagesState } from '@iconicedu/ui-web/components/messages/context/messages-state-provider';
 import type {
@@ -78,6 +78,8 @@ import {
   Loader2,
   Presentation,
 } from 'lucide-react';
+import type { MessagesGroupControls } from '@iconicedu/ui-web/components/messages/group-message-dialogs';
+import { getGroupMessageTitle } from '@iconicedu/ui-web/lib/direct-conversation';
 import { ScheduleDisplayTimeZoneProvider } from '@iconicedu/ui-web/components/shared/schedule-display-timezone-context';
 
 function getMessageInputPlaceholder(
@@ -97,20 +99,21 @@ function getMessageInputPlaceholder(
   }
 
   if (kind === 'group_dm') {
-    // For group DMs, show "this conversation"
-    return 'Message this conversation';
+    return `Message ${getGroupMessageTitle(channel, currentUserId)}`;
   }
 
   // For channels, show the channel topic/name
   return `Message #${topic || 'channel'}`;
 }
 
-export type { MessagesHeaderMenuLink };
+export type { MessagesGroupControls, MessagesHeaderMenuLink };
 
 export interface MessagesContainerProps {
   channel: ChannelVM;
   /** Links shown first in the header's ⋯ menu, such as editing the classroom. */
   headerMenuLinks?: MessagesHeaderMenuLink[];
+  /** Adding people and leaving, for direct and group messages. */
+  group?: MessagesGroupControls | null;
   currentUserId?: string;
   currentUserProfile?: UserProfileVM | null;
   readOnly?: boolean;
@@ -121,6 +124,8 @@ export interface MessagesContainerProps {
   access?: ConversationAccessVM | null;
   /** Adds the viewer to a channel they may join. */
   joinChannel?: () => Promise<void>;
+  /** Says that staff can review this conversation, for direct and group messages. */
+  showReviewNotice?: boolean;
   showCreateMessageTypeButton?: boolean;
   showAiRefine?: boolean;
   showAiSuggestedReplies?: boolean;
@@ -208,6 +213,14 @@ function buildChannelEmptyStateCopy(input: {
         label: '👋 Say hello',
         prefillText: `Hi ${otherParticipantName}, I wanted to reach out here.`,
       },
+    };
+  }
+
+  if (channel.basics.kind === 'group_dm') {
+    return {
+      title: 'Start the conversation',
+      description: `Only the people in this group can read it: you, ${getGroupMessageTitle(channel, currentUserProfile?.ids.id)}.`,
+      starterAction: { label: '👋 Say hello', prefillText: 'Hi everyone, ' },
     };
   }
 
@@ -436,6 +449,7 @@ export function MessagesContainer({
   readOnly: isSupervised = false,
   access,
   joinChannel,
+  showReviewNotice = false,
   showCreateMessageTypeButton = true,
   showAiRefine = false,
   showAiSuggestedReplies = false,
@@ -2327,6 +2341,11 @@ export function MessagesContainer({
               profiles={typingParticipants}
               className="border-t border-border"
             />
+          ) : null}
+          {showReviewNotice ? (
+            <p className="px-4 pb-1 text-center text-xs text-muted-foreground">
+              {CONVERSATION_REVIEW_NOTICE}
+            </p>
           ) : null}
           {readOnly || !canPost ? (
             <ConversationClosedNote access={access} onJoin={joinChannel} />

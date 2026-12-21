@@ -15,6 +15,7 @@ import type {
   ThreadVM,
   UUID,
 } from '@iconicedu/shared-types';
+import type { MessagesGroupControls } from '../group-message-dialogs';
 import { buildReplyReferenceFromMessage } from '../message-reply-reference.utils';
 
 type ThreadData = {
@@ -45,6 +46,8 @@ interface MessagesStateContextValue {
   channel: ChannelVM;
   /** Links shown first in the header's ⋯ menu; the caller decides who sees them. */
   headerMenuLinks: MessagesHeaderMenuLink[];
+  /** Adding people and leaving, for direct and group messages. */
+  group: MessagesGroupControls | null;
   isReadOnly: boolean;
   /** What the viewer may do here, decided by the API. Null where nothing asked it. */
   access: ConversationAccessVM | null;
@@ -193,6 +196,7 @@ export function MessagesStateProvider({
   enableMessageSendReliability = false,
   enableStaffMessageReview = false,
   headerMenuLinks = EMPTY_HEADER_MENU_LINKS,
+  group = null,
   children,
 }: {
   channel: ChannelVM;
@@ -210,6 +214,7 @@ export function MessagesStateProvider({
   enableMessageSendReliability?: boolean;
   enableStaffMessageReview?: boolean;
   headerMenuLinks?: MessagesHeaderMenuLink[];
+  group?: MessagesGroupControls | null;
   children: React.ReactNode;
 }) {
   const [state, setState] = useState<MessagesRightSidebarState>({
@@ -370,6 +375,7 @@ export function MessagesStateProvider({
     () => ({
       channel,
       headerMenuLinks,
+      group,
       isReadOnly,
       access,
       currentUserId,
@@ -425,6 +431,7 @@ export function MessagesStateProvider({
     [
       channel,
       headerMenuLinks,
+      group,
       isReadOnly,
       access,
       currentUserId,

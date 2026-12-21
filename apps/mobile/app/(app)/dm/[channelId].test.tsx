@@ -248,6 +248,17 @@ describe('DmConversationScreen — supervised read-only mode', () => {
     expect(screen.queryByTestId('conversation-closed-note')).toBeNull();
   });
 
+  it('says that staff can review the conversation when the flag is on', () => {
+    mockUseLocalSearchParams.mockReturnValue({ channelId: 'ch-1', topic: 'Alice' });
+    process.env.EXPO_PUBLIC_ENABLE_CONVERSATION_AUDIT = 'true';
+    try {
+      renderScreen();
+      expect(screen.getByText(/staff can review this conversation/)).toBeTruthy();
+    } finally {
+      delete process.env.EXPO_PUBLIC_ENABLE_CONVERSATION_AUDIT;
+    }
+  });
+
   it('refetches messages when the screen is focused', () => {
     mockUseLocalSearchParams.mockReturnValue({
       channelId: 'ch-1',

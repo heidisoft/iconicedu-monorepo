@@ -307,7 +307,12 @@ export function ChannelsTable({
                   <div className="min-w-0 max-w-md">
                     <div className="flex min-w-0 items-center gap-2">
                       <Link
-                        href={getChannelHref(row, dashboardBasePath)}
+                        href={
+                          // Staff read direct and group messages only through the audit screen.
+                          isConversation(row)
+                            ? channelEditHref(orgSlug, row.id, view)
+                            : getChannelHref(row, dashboardBasePath)
+                        }
                         className="truncate font-medium hover:underline"
                       >
                         {channelTitle(row)}

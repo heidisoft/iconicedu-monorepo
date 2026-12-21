@@ -83,7 +83,9 @@ export function toSearchTerm(search: string | undefined): string | null {
 }
 
 /** "Maya", "Maya C." or the display name, matching the web admin lists. */
-export function participantDisplayName(profile: ProfileSummary): string {
+export function participantDisplayName(
+  profile: Pick<ProfileSummary, 'display_name' | 'first_name' | 'last_name'>,
+): string {
   const display = profile.display_name?.trim();
   if (display) return display;
   const first = profile.first_name?.trim() ?? '';

@@ -225,6 +225,40 @@ export const enableMessageReplyReference = flag<boolean, { profileId?: string | 
   },
 });
 
+export const enableConversationAudit = flag<boolean, { profileId?: string | null }>({
+  key: platformFeatureFlagKeys.enableConversationAudit,
+  description:
+    'Shows the staff screen for auditing direct messages, and tells people their direct messages can be reviewed.',
+  options: [
+    { label: 'Off', value: false },
+    { label: 'On', value: true },
+  ],
+  defaultValue: false,
+  async decide({ entities }) {
+    return evaluateWebBooleanFlag({
+      flagKey: platformFeatureFlagKeys.enableConversationAudit,
+      profileId: entities?.profileId,
+    });
+  },
+});
+
+export const enableGroupMessages = flag<boolean, { profileId?: string | null }>({
+  key: platformFeatureFlagKeys.enableGroupMessages,
+  description:
+    'Lets people start a group from a direct or group message. Groups that exist stay open, and people can leave them, when it is off.',
+  options: [
+    { label: 'Off', value: false },
+    { label: 'On', value: true },
+  ],
+  defaultValue: false,
+  async decide({ entities }) {
+    return evaluateWebBooleanFlag({
+      flagKey: platformFeatureFlagKeys.enableGroupMessages,
+      profileId: entities?.profileId,
+    });
+  },
+});
+
 export const enableThreadReplyFocus = flag<boolean, { profileId?: string | null }>({
   key: platformFeatureFlagKeys.enableThreadReplyFocus,
   description:
@@ -410,6 +444,8 @@ export const webFlags = {
   enableScheduledSend,
   enableMessageMarkUnread,
   enableMessageReplyReference,
+  enableConversationAudit,
+  enableGroupMessages,
   enableNotificationConversationControls,
   enableMobileAppleSignIn,
   enableMobileGoogleSignIn,

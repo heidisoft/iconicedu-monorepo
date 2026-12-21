@@ -64,7 +64,7 @@ const THREAD_PREVIEW_SELECT = `
   sender:profiles!sender_profile_id(id, display_name, first_name, last_name, avatar_url, avatar_seed, kind, timezone, ui_theme_key)
 `;
 
-const TYPE_TABLE: Record<string, string> = {
+export const TYPE_TABLE: Record<string, string> = {
   text: 'message_text',
   image: 'message_image',
   file: 'message_file',

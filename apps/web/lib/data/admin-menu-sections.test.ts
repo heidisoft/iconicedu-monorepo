@@ -30,7 +30,18 @@ describe('buildAdminMenuSections', () => {
       '/iconic-academy/admin/tools',
       '/iconic-academy/admin/settings/activity',
       '/iconic-academy/admin/settings/audit',
+      '/iconic-academy/admin/settings/conversation-audit',
     ]);
+  });
+
+  it('opens System on the audit screen for someone who may only audit', () => {
+    const urls = (includeConversationAudit: boolean) =>
+      buildAdminMenuSections('/iconic-academy', {
+        includeConversationAudit,
+        can: (permission) => permission === 'messages.audit',
+      }).map(({ url }) => url);
+    expect(urls(true)).toEqual(['/iconic-academy/admin/settings/conversation-audit']);
+    expect(urls(false)).toEqual([]);
   });
 
   it('adds assessments and billing operations only when their flags are on', () => {

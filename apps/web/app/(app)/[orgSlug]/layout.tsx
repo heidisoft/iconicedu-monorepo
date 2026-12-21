@@ -27,7 +27,11 @@ import {
   listActiveOrgSubjectCatalog,
   mapOrgSubjectRowsToOptions,
 } from '@iconicedu/web/lib/subjects/queries/org-subject-catalog.query';
-import { enableAssessments, enableWorkspaceCreation } from '@iconicedu/web/flags';
+import {
+  enableAssessments,
+  enableConversationAudit,
+  enableWorkspaceCreation,
+} from '@iconicedu/web/flags';
 
 export const metadata: Metadata = {
   title: {
@@ -153,6 +157,11 @@ export default async function Layout({
     ? ((await getOrgAccess(account.org_id))?.permissions ?? null)
     : null;
   const memberPoliciesEnabled = isStaff;
+  const conversationAuditEnabled =
+    isStaff &&
+    (await enableConversationAudit.run({
+      identify: { profileId: familyViewResolution.effectiveProfile.id },
+    }));
   const isOwner = Boolean(
     sidebarData.user.account?.access?.userRoles?.some(
       ({ roleKey }) => roleKey === 'owner',
@@ -167,6 +176,7 @@ export default async function Layout({
     payments: paymentsEnabled,
     billingOperations: billingOperationsEnabled,
     memberPolicies: memberPoliciesEnabled,
+    conversationAudit: conversationAuditEnabled,
     assessments: assessmentsEnabled,
     permissions: adminPermissions,
   };
@@ -185,6 +195,7 @@ export default async function Layout({
           includeBillingOperations: billingOperationsEnabled,
           includePaymentSettings: paymentsEnabled,
           includeMemberPolicies: memberPoliciesEnabled,
+          includeConversationAudit: conversationAuditEnabled,
           can: adminPermissionCheck(adminPermissions),
         })}
         adminMenu={adminMenu}

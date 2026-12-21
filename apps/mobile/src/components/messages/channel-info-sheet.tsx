@@ -30,6 +30,8 @@ import {
   Search,
   CalendarClock,
   ShieldCheck,
+  LogOut,
+  UserPlus,
 } from 'lucide-react-native';
 import { useTheme } from '@/providers/theme-provider';
 import type { AppColors } from '@/lib/theme';
@@ -339,6 +341,10 @@ export type ChannelInfoSheetProps = {
   /** Gated by `enableScheduledSend` — shows a "Scheduled messages" quick-action entry. */
   enableScheduledSend?: boolean;
   onOpenScheduled?: () => void;
+  /** Starts a group with more people; left out where that isn't possible. */
+  onAddPeople?: () => void;
+  /** Leaves a group message. */
+  onLeaveGroup?: () => void;
 };
 
 // ─── Tab definitions ───────────────────────────────────────────────────────────
@@ -407,6 +413,8 @@ function QuickActions({
   onOpenSearch,
   enableScheduledSend,
   onOpenScheduled,
+  onAddPeople,
+  onLeaveGroup,
   colors,
   s,
 }: {
@@ -416,6 +424,8 @@ function QuickActions({
   onOpenSearch?: () => void;
   enableScheduledSend: boolean;
   onOpenScheduled?: () => void;
+  onAddPeople?: () => void;
+  onLeaveGroup?: () => void;
   colors: AppColors;
   s: ReturnType<typeof makeStyles>;
 }) {
@@ -447,6 +457,22 @@ function QuickActions({
       label: 'Scheduled',
       icon: <CalendarClock size={20} color={colors.text} />,
       onPress: onOpenScheduled,
+    });
+  }
+  if (onAddPeople) {
+    items.push({
+      key: 'add-people',
+      label: 'Add people',
+      icon: <UserPlus size={20} color={colors.text} />,
+      onPress: onAddPeople,
+    });
+  }
+  if (onLeaveGroup) {
+    items.push({
+      key: 'leave-group',
+      label: 'Leave group',
+      icon: <LogOut size={20} color={colors.text} />,
+      onPress: onLeaveGroup,
     });
   }
 
@@ -1269,6 +1295,8 @@ export function ChannelInfoSheet({
   onOpenSearch,
   enableScheduledSend = false,
   onOpenScheduled,
+  onAddPeople,
+  onLeaveGroup,
 }: ChannelInfoSheetProps) {
   const { colors } = useTheme();
   const router = useRouter();
@@ -1670,6 +1698,8 @@ export function ChannelInfoSheet({
               onOpenSearch={onOpenSearch}
               enableScheduledSend={enableScheduledSend}
               onOpenScheduled={onOpenScheduled}
+              onAddPeople={onAddPeople}
+              onLeaveGroup={onLeaveGroup}
               colors={colors}
               s={s}
             />
@@ -1739,6 +1769,8 @@ export function ChannelInfoSheet({
               onOpenSearch={onOpenSearch}
               enableScheduledSend={enableScheduledSend}
               onOpenScheduled={onOpenScheduled}
+              onAddPeople={onAddPeople}
+              onLeaveGroup={onLeaveGroup}
               colors={colors}
               s={s}
             />

@@ -54,6 +54,8 @@ export * from './shared/grades';
 export * from './payloads/learning-space';
 export * from './payloads/channel';
 export * from './payloads/conversation-access';
+export * from './payloads/conversation-audit';
+export * from './payloads/group-messages';
 export * from './payloads/activity-feed';
 export * from './payloads/notification-preferences';
 export * from './payloads/session-feedback';

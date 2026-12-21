@@ -46,6 +46,13 @@ import { ConversationHeader } from '@/components/messages/conversation-header';
 import { MessageActionsSheet } from '@/components/messages/message-actions-sheet';
 import { useConversationAccess } from '@/hooks/use-conversation-access';
 import { ConversationClosedNote } from '@/components/messages/conversation-closed-note';
+import { ReviewNotice } from '@/components/messages/review-notice';
+import { AddPeopleSheet } from '@/components/messages/add-people-sheet';
+import {
+  addPeopleToConversation,
+  fetchGroupOptions,
+  leaveGroupMessage,
+} from '@/lib/api/channel/groups';
 import { ChannelInfoSheet } from '@/components/messages/channel-info-sheet';
 import { ProfileSheet } from '@/components/messages/profile-sheet';
 import { buildMobileChannelEmptyStateCopy } from '@/lib/message-empty-state';
@@ -111,6 +118,12 @@ export default function DmConversationScreen() {
   const enableMessageReplyReference = useMobileFeatureFlag(
     mobileFeatureFlagKeys.enableMessageReplyReference,
   );
+  const showReviewNotice = useMobileFeatureFlag(
+    mobileFeatureFlagKeys.enableConversationAudit,
+  );
+  const enableGroupMessages = useMobileFeatureFlag(
+    mobileFeatureFlagKeys.enableGroupMessages,
+  );
   const threadReplyFocus = useThreadReplyFocus();
   const { revealedThreadReply, threadReplySending, threadReplySent, threadReplyFailed } =
     useThreadReplyReveal();
@@ -171,7 +184,13 @@ export default function DmConversationScreen() {
   );
 
   const dmPartner = getDmPartner(dmMeta);
-  const resolvedTopic = participantName(dmPartner) ?? dmMeta?.topic ?? 'Direct Message';
+  const isGroup = dmMeta?.kind === 'group_dm';
+  // A group is known by the people in it, so a new member changes its name.
+  const groupTitle = isGroup
+    ? (dmMeta?.participants ?? []).map(participantName).filter(Boolean).join(', ')
+    : '';
+  const resolvedTopic =
+    groupTitle || (participantName(dmPartner) ?? dmMeta?.topic ?? 'Direct Message');
   const resolvedAvatarSeed = dmPartner?.avatar_seed ?? dmPartner?.id ?? undefined;
   const resolvedPresenceProfileId = dmPartner?.id ?? '';
   const resolvedAvatarUrl = dmPartner?.avatar_url ?? undefined;
@@ -405,6 +424,59 @@ export default function DmConversationScreen() {
     },
     [orgId, profileId, queryClient, router],
   );
+
+  // ── Group messages: add people (a new group) and leave ──
+  const [addPeopleVisible, setAddPeopleVisible] = useState(false);
+  const groupTarget = useMemo(
+    () => ({ orgId, profileId, channelId: channelId ?? '' }),
+    [channelId, orgId, profileId],
+  );
+  const loadGroupOptions = useCallback(
+    () => fetchGroupOptions(groupTarget),
+    [groupTarget],
+  );
+  const canAddPeople = enableGroupMessages && access?.canAddPeople === true;
+  const canLeaveGroup = isGroup && access?.isMember === true;
+  const refreshConversationLists = useCallback(
+    () => queryClient.invalidateQueries({ queryKey: ['directMessages', orgId] }),
+    [orgId, queryClient],
+  );
+  const handleAddPeople = useCallback(
+    async (profileIds: string[]) => {
+      const started = await addPeopleToConversation(groupTarget, profileIds);
+      void refreshConversationLists();
+      router.push({
+        pathname: '/(app)/dm/[channelId]',
+        params: { channelId: started.channelId },
+      });
+    },
+    [groupTarget, refreshConversationLists, router],
+  );
+  const confirmLeaveGroup = useCallback(() => {
+    Alert.alert(
+      'Leave this group?',
+      'You won’t be able to read it any more. The others keep the messages you sent.',
+      [
+        { text: 'Stay', style: 'cancel' },
+        {
+          text: 'Leave group',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await leaveGroupMessage(groupTarget);
+              void refreshConversationLists();
+              router.back();
+            } catch (error) {
+              Alert.alert(
+                'Couldn’t leave',
+                error instanceof Error ? error.message : 'Unable to leave the group.',
+              );
+            }
+          },
+        },
+      ],
+    );
+  }, [groupTarget, refreshConversationLists, router]);
 
   // ── Long-press actions sheet state ──
   const [actionsMessage, setActionsMessage] = useState<MessageVM | null>(null);
@@ -1137,6 +1209,7 @@ export default function DmConversationScreen() {
           />
         )}
         <TypingIndicator typingUsers={typingUsers} />
+        {showReviewNotice ? <ReviewNotice /> : null}
         {!isReadOnly && canPost ? (
           <MessageInput
             onSend={handleSend}
@@ -1207,7 +1280,33 @@ export default function DmConversationScreen() {
           setInfoVisible(false);
           p2.openScheduledSheet();
         }}
+        onAddPeople={
+          canAddPeople
+            ? () => {
+                setInfoVisible(false);
+                setAddPeopleVisible(true);
+              }
+            : undefined
+        }
+        onLeaveGroup={
+          canLeaveGroup
+            ? () => {
+                setInfoVisible(false);
+                confirmLeaveGroup();
+              }
+            : undefined
+        }
       />
+
+      {canAddPeople ? (
+        <AddPeopleSheet
+          visible={addPeopleVisible}
+          onClose={() => setAddPeopleVisible(false)}
+          colors={colors}
+          loadOptions={loadGroupOptions}
+          addPeople={handleAddPeople}
+        />
+      ) : null}
 
       {/* Pinned messages */}
       <PinnedMessagesSheet

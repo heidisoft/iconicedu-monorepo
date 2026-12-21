@@ -73,6 +73,9 @@ type ChannelListItem = {
   }>;
 };
 
+/** Direct and group messages are listed, opened and supervised the same way. */
+const DIRECT_KINDS = ['dm', 'group_dm'];
+
 /** DM lists show active DMs; a detail lookup also opens archived history. */
 function dmStatusesFor(channelId: string | undefined): string[] {
   return channelId ? ['active', 'archived'] : ['active'];
@@ -352,7 +355,7 @@ async function hasRosterReadRole(input: {
   return Boolean(roleResponse.data?.id || accountResponse.data?.id);
 }
 
-async function canAccessProfileAsActor(input: {
+export async function canAccessProfileAsActor(input: {
   sessionSupabase: ReturnType<typeof createSupabaseSessionClient>;
   serviceSupabase: ReturnType<typeof createSupabaseServiceClient>;
   orgId: string;
@@ -695,7 +698,7 @@ export class ChannelsService {
       .select('id, org_id, topic, description, kind, status, updated_at, ui_defaults')
       .in('id', userChannelIds)
       .eq('org_id', input.orgId)
-      .eq('kind', 'dm')
+      .in('kind', DIRECT_KINDS)
       .in('status', dmStatusesFor(input.channelId))
       .is('deleted_at', null)
       .order('updated_at', { ascending: false });
@@ -864,7 +867,7 @@ export class ChannelsService {
         .select('id, org_id, topic, description, kind, status, updated_at, ui_defaults')
         .in('id', childOnlyChannelIds)
         .eq('org_id', input.orgId)
-        .eq('kind', 'dm')
+        .in('kind', DIRECT_KINDS)
         .in('status', dmStatusesFor(input.channelId))
         .is('deleted_at', null)
         .order('updated_at', { ascending: false });

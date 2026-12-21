@@ -106,6 +106,7 @@ vi.mock('@iconicedu/web/flags', () => ({
   enableAssessments: {
     run: (...args: unknown[]) => enableAssessmentsRunMock(...args),
   },
+  enableConversationAudit: { run: async () => false },
   enableWorkspaceCreation: {
     run: (...args: unknown[]) => enableWorkspaceCreationRunMock(...args),
   },

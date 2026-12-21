@@ -22,7 +22,11 @@ describe('normalizeOrgMemberPolicies', () => {
     expect(
       normalizeOrgMemberPolicies({
         signup: { parents: 'closed', tutors: 'open', staff: 'invite_only' },
-        messaging: { studentDirectMessages: 'none', studentAttachments: 'no' },
+        messaging: {
+          studentDirectMessages: 'none',
+          studentAttachments: 'no',
+          deletedMessageRetentionDays: 90,
+        },
       }),
     ).toEqual({
       // Tutors can never sign up without approval or an invitation.
@@ -31,8 +35,15 @@ describe('normalizeOrgMemberPolicies', () => {
         tutorDirectMessages: true,
         studentDirectMessages: 'none',
         studentAttachments: true,
+        deletedMessageRetentionDays: 90,
       },
     });
+    // Keeping messages for ever, or for no time at all, isn't on offer.
+    for (const days of [0, 9999, '30'])
+      expect(
+        normalizeOrgMemberPolicies({ messaging: { deletedMessageRetentionDays: days } })
+          .messaging.deletedMessageRetentionDays,
+      ).toBe(30);
   });
 });
 

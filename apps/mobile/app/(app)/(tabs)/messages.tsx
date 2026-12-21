@@ -984,7 +984,8 @@ function ChannelRow({
   s: ReturnType<typeof makeStyles>;
   colors: AppColors;
 }) {
-  const isDm = item.kind === 'dm';
+  // Group messages open, read and are named like direct messages.
+  const isDm = item.kind === 'dm' || item.kind === 'group_dm';
   const participants = item.participants ?? [];
 
   // For supervised DMs, show both names and inject a synthetic child participant for the avatar
@@ -1918,7 +1919,7 @@ export default function MessagesScreen() {
       }
       const channel = item as ChannelListItem;
       const isHidden = hiddenChannelIds.has(channel.id);
-      const isDm = channel.kind === 'dm';
+      const isDm = channel.kind === 'dm' || channel.kind === 'group_dm';
       const participants = channel.participants ?? [];
       // For supervised DMs, topic = the partner's name (child is excluded from participants).
       // The DM screen will build "ChildName <> PartnerName" from these two values.

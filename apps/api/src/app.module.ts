@@ -37,6 +37,7 @@ import { AccountsModule } from '@iconicedu/api/modules/accounts/accounts.module'
 import { NotificationPreferencesModule } from '@iconicedu/api/modules/notification-preferences/notification-preferences.module';
 import { EventsModule } from '@iconicedu/api/modules/events/events.module';
 import { PresenceModule } from '@iconicedu/api/modules/presence/presence.module';
+import { ConversationAuditModule } from '@iconicedu/api/modules/conversation-audit/conversation-audit.module';
 import { SpacesModule } from '@iconicedu/api/modules/spaces/spaces.module';
 import { SchedulesModule } from '@iconicedu/api/modules/schedules/schedules.module';
 import { OnboardingModule } from '@iconicedu/api/modules/onboarding/onboarding.module';
@@ -61,6 +62,7 @@ import { RequestLoggingInterceptor } from '@iconicedu/api/observability/request-
     ChannelsModule,
     OrgRolesModule,
     OrgGovernanceModule,
+    ConversationAuditModule,
     ClassroomDefaultsModule,
     LiveSessionsModule,
     MessagesModule,

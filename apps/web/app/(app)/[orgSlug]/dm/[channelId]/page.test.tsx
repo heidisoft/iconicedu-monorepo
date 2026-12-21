@@ -111,6 +111,8 @@ vi.mock('@iconicedu/web/flags', () => ({
   enableMessageMarkUnread: {
     run: (...args: unknown[]) => enableP1MessagingFlagRunMock(...args),
   },
+  enableConversationAudit: { run: vi.fn(async () => true) },
+  enableGroupMessages: { run: vi.fn(async () => true) },
   enableMessageReplyReference: {
     run: (...args: unknown[]) => enableP1MessagingFlagRunMock(...args),
   },
@@ -145,6 +147,9 @@ describe('d/dm/[channelId] page', () => {
           currentUserId: 'profile-1',
           currentUserProfile: { ids: { id: 'profile-1', orgId: 'org-1' } },
           readOnly: false,
+          showReviewNotice: true,
+          enableGroupMessages: true,
+          groupStartedFrom: null,
           showCreateMessageTypeButton: true,
           showAiRefine: true,
           showAiSuggestedReplies: true,

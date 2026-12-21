@@ -47,6 +47,7 @@ const profile = (id: string) =>
   }) as unknown as UserProfileVM;
 const initial = {
   ids: { id: 'channel-1', orgId: 'org-1' },
+  basics: { kind: 'channel', topic: 'Channel', purpose: 'general' },
   collections: { participants: [profile('sender'), profile('reader')] },
 } as unknown as ChannelVM;
 const props = {

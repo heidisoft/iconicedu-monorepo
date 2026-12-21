@@ -53,12 +53,13 @@ recorded.
 
 All in one transaction, stamped with the class's `archived_at`:
 
-| Area                         | Effect                                                                                                                                                                                                                        |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Class channel(s)             | `status = 'archived'`, so they are read-only (`can_post_to_channel_as_profile` requires `status = 'active'`).                                                                                                                 |
-| Connections                  | Class `channel_members` and `learning_space_participants` get `deleted_at = archived_at`, `deleted_by = actor`.                                                                                                               |
-| Tutor ↔ student/guardian DMs | Archived (read-only, hidden from DM lists) when no other active class still connects the pair. Guardians are connected through `family_links` to a child in the class. Members and messages are kept for safeguarding review. |
-| Future work                  | Pending/leased/failed `reminder_jobs` and pending `scheduled_messages` for the class channel and the archived DMs are canceled.                                                                                               |
+| Area                         | Effect                                                                                                                                                                                                                                |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Class channel(s)             | `status = 'archived'`, so they are read-only (`can_post_to_channel_as_profile` requires `status = 'active'`).                                                                                                                         |
+| Connections                  | Class `channel_members` and `learning_space_participants` get `deleted_at = archived_at`, `deleted_by = actor`.                                                                                                                       |
+| Tutor ↔ student/guardian DMs | Archived (read-only, hidden from DM lists) when no other active class still connects the pair. Guardians are connected through `family_links` to a child in the class. Members and messages are kept for safeguarding review.         |
+| Group messages               | Archived when a tutor in the group no longer teaches anyone in it; reopened with the class (`sync_learning_space_group_messages`). Groups without a tutor or without family are not touched. Pending scheduled messages are canceled. |
+| Future work                  | Pending/leased/failed `reminder_jobs` and pending `scheduled_messages` for the class channel and the archived DMs are canceled.                                                                                                       |
 
 Staff, support, and tutor ↔ tutor DMs are never touched.
 

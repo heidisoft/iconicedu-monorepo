@@ -23,6 +23,7 @@ export type ConversationAction =
   | 'pin'
   | 'moderate'
   | 'join'
+  | 'add-people'
   /** Editing, hiding, deleting or un-reacting: changing what they already did there. */
   | 'change-own';
 
@@ -33,6 +34,8 @@ const ACTION_REFUSALS: Partial<Record<ConversationAction, string>> = {
   pin: 'Pinning needs the Moderate messages permission, or a tutor or manager of this channel',
   moderate:
     'Deleting other people’s messages needs the Moderate messages permission, and is not possible in direct messages.',
+  'add-people':
+    'You can only add people to a direct or group message you are in. Ask the academy to add them to this channel.',
   join: 'This channel can’t be joined. Ask the academy to add you.',
 };
 
@@ -77,6 +80,8 @@ export function isConversationActionAllowed(
       return access.canModerate;
     case 'join':
       return access.canJoin;
+    case 'add-people':
+      return access.canAddPeople;
     case 'change-own':
       return canTakePart(access);
   }

@@ -24,11 +24,16 @@ import type {
   ProfilePresenceRow,
   UserProfileVM,
 } from '@iconicedu/shared-types';
-import { MessagesShell, type MessagesHeaderMenuLink } from '@iconicedu/ui-web';
+import {
+  MessagesShell,
+  type MessagesGroupControls,
+  type MessagesHeaderMenuLink,
+} from '@iconicedu/ui-web';
 import { ExternalLiveSessionJoinDialog } from '@iconicedu/ui-web/components/messages/external-live-session-join-dialog';
 import { useLiveSessionNavigation } from '@iconicedu/web/components/live-sessions/use-live-session-navigation';
 
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { createGroupMessagesClient } from '@iconicedu/web/lib/channels/group-messages';
 import { joinOrExplainPayment } from '@iconicedu/web/lib/live-sessions/join-payment-needed';
 import {
   unwrapMessageSendResult,
@@ -200,9 +205,16 @@ type MessagesShellClientProps = {
     isHidden: boolean;
   }) => Promise<void>;
   joinChannel?: (input: { orgId: string; channelId: string }) => Promise<void>;
+  /** Says that staff can review this conversation, for direct and group messages. */
+  showReviewNotice?: boolean;
+  /** Lets the viewer start a group from a direct or group message. */
+  enableGroupMessages?: boolean;
+  /** Who else was in the conversation this group was started from. */
+  groupStartedFrom?: string[] | null;
 };
 
 export function MessagesShellClient({
+  orgSlug,
   channel,
   currentUserId,
   currentUserProfile,
@@ -234,6 +246,9 @@ export function MessagesShellClient({
   deleteMessage,
   toggleHiddenMessage,
   joinChannel: joinChannelAction,
+  showReviewNotice = false,
+  enableGroupMessages = false,
+  groupStartedFrom = null,
 }: MessagesShellClientProps) {
   const router = useRouter();
   const joinChannel = useCallback(async () => {
@@ -262,6 +277,48 @@ export function MessagesShellClient({
   const onlineProfileIdsRef = useRef(new Set<string>());
   const presenceClient = useMemo(() => createSupabaseBrowserClient(), []);
   const realtimeClient = useMemo(() => createSupabaseMessagesRealtimeClient(), []);
+  const { orgId, id: channelId } = channel.ids;
+  const isGroup = channel.basics.kind === 'group_dm';
+  const canAddPeople = enableGroupMessages && access?.canAddPeople === true;
+  const canLeave = isGroup && access?.isMember === true;
+  const group = useMemo<MessagesGroupControls | null>(() => {
+    if (!currentUserId || !(isGroup || canAddPeople)) return null;
+    const client = createGroupMessagesClient(presenceClient, {
+      orgId,
+      channelId,
+      profileId: currentUserId,
+    });
+    return {
+      startedFrom: groupStartedFrom,
+      loadOptions: client.loadOptions,
+      addPeople: canAddPeople
+        ? async (profileIds) => {
+            const started = await client.addPeople(profileIds);
+            router.push(`/${orgSlug}/dm/${started.channelId}`);
+            // The sidebar's list comes from the layout, which a push does not reload.
+            router.refresh();
+          }
+        : undefined,
+      leave: canLeave
+        ? async () => {
+            await client.leave();
+            router.push(`/${orgSlug}`);
+            router.refresh();
+          }
+        : undefined,
+    };
+  }, [
+    canAddPeople,
+    canLeave,
+    channelId,
+    currentUserId,
+    groupStartedFrom,
+    isGroup,
+    orgId,
+    orgSlug,
+    presenceClient,
+    router,
+  ]);
   const { externalJoinTarget, closeExternalJoinDialog, handleResolvedJoinHref } =
     useLiveSessionNavigation();
   const messageWriteClient = useMemo(
@@ -608,6 +665,8 @@ export function MessagesShellClient({
         readOnly={readOnly}
         access={access}
         joinChannel={joinChannelAction ? joinChannel : undefined}
+        showReviewNotice={showReviewNotice}
+        group={group}
         showCreateMessageTypeButton={showCreateMessageTypeButton}
         showAiRefine={showAiRefine}
         showAiSuggestedReplies={showAiSuggestedReplies}

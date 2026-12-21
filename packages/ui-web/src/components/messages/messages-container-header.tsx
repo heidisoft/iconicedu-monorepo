@@ -17,6 +17,7 @@ import {
   Sunset,
   ShieldUser,
   User,
+  Users,
   type LucideIcon,
 } from 'lucide-react';
 import {
@@ -32,6 +33,7 @@ import {
   getAvatarRoleLabel,
 } from '@iconicedu/ui-web/components/shared/avatar-with-status';
 import { getProfileDisplayName } from '@iconicedu/ui-web/lib/display-name';
+import { getGroupMessageTitle } from '@iconicedu/ui-web/lib/direct-conversation';
 import { getChannelTopicIcon } from '@iconicedu/ui-web/lib/icons';
 import { RoleNameIndicator } from '@iconicedu/ui-web/components/shared/role-name-indicator';
 import { ThemedIconBadge } from '@iconicedu/ui-web/components/shared/themed-icon';
@@ -372,8 +374,9 @@ export const MessagesContainerHeader = memo(function MessagesContainerHeader({
   channel,
   isLoading = false,
 }: MessagesContainerHeaderProps) {
-  const { savedCount, currentUserId, toggle, messageFilter, toggleMessageFilter } =
+  const { savedCount, currentUserId, toggle, messageFilter, toggleMessageFilter, group } =
     useMessagesState();
+  const startedFrom = group?.startedFrom;
   const participants = channel.collections?.participants ?? [];
   const shouldShowSkeleton = isLoading || !isHeaderDataReady(channel, currentUserId);
 
@@ -398,6 +401,8 @@ export const MessagesContainerHeader = memo(function MessagesContainerHeader({
         role={otherParticipant?.kind}
         textClassName="truncate"
       />
+    ) : channel.basics.kind === 'group_dm' ? (
+      getGroupMessageTitle(channel, currentUserId)
     ) : (
       channel.basics.topic
     );
@@ -427,7 +432,10 @@ export const MessagesContainerHeader = memo(function MessagesContainerHeader({
         </button>
       );
     }
-    const Icon = getChannelTopicIcon(channel.basics.iconKey, Sparkles);
+    const Icon =
+      channel.basics.kind === 'group_dm'
+        ? Users
+        : getChannelTopicIcon(channel.basics.iconKey, Sparkles);
     return (
       <ThemedIconBadge icon={Icon} themeKey={channel.ui?.themeKey ?? null} size="sm" />
     );
@@ -516,6 +524,13 @@ export const MessagesContainerHeader = memo(function MessagesContainerHeader({
       );
     }
 
+    if (channel.basics.kind === 'group_dm') {
+      const people = `${participants.length} people`;
+      return startedFrom?.length
+        ? `${people} · Started from your conversation with ${startedFrom.join(' and ')}`
+        : people;
+    }
+
     if (channel.basics.purpose === 'learning-space') {
       return buildClassroomParticipantSubtitle(participants, currentUserId);
     }
@@ -526,6 +541,7 @@ export const MessagesContainerHeader = memo(function MessagesContainerHeader({
     channel.basics.purpose,
     participants,
     currentUserId,
+    startedFrom,
     otherParticipant?.presence?.displayStatus,
     otherParticipant?.presence?.lastSeenAt,
     otherParticipant?.prefs?.timezone,

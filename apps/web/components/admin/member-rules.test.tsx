@@ -68,3 +68,18 @@ it('says when the rules could not be loaded', async () => {
     await screen.findByText('Member rules are not available yet.'),
   ).toBeInTheDocument();
 });
+
+it('saves how long deleted messages are kept, 30 days unless changed', async () => {
+  const user = userEvent.setup();
+  render(<MessagingRulesSection orgId="org-1" />);
+  const kept = await screen.findByLabelText('Keep deleted messages and edits for');
+  expect(kept).toHaveValue('30');
+
+  await user.selectOptions(kept, '90');
+  await user.click(screen.getByRole('button', { name: 'Save messaging rules' }));
+
+  expect(put).toHaveBeenCalledWith('/org-member-policies/org-1/messaging', {
+    ...DEFAULT_ORG_MEMBER_POLICIES.messaging,
+    deletedMessageRetentionDays: 90,
+  });
+});

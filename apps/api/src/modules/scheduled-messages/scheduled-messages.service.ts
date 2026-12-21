@@ -12,6 +12,7 @@ import {
   isConversationActionAllowed,
   resolveConversationAccess,
 } from '@iconicedu/api/lib/conversations/conversation-access';
+import { eraseQueuedFiles } from '@iconicedu/api/lib/messages/erase-queued-files';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import {
@@ -513,6 +514,8 @@ export class ScheduledMessagesService {
         });
       }
     }
+    // Files of erased messages; this dispatcher is the one that runs every minute.
+    await eraseQueuedFiles(serviceSupabase);
     return { claimed: rows.length, sent, failed };
   }
 }

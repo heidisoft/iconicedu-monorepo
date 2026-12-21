@@ -19,11 +19,12 @@ Phase 0 fixes security problems that exist now. It does not depend on the rest a
 
 **Progress**
 
-| Phase              | State                                                                                                                                                   |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0. Security        | Built and tested locally on 2026-12-20. TASK-001 still has to be run against production by someone with access; the query is in §4.                     |
-| 1. One access rule | Built and tested locally on 2026-12-20, including the SQL, database and live suites. TASK-017's query still has to be run on production before release. |
-| 2–6                | In progress, in order.                                                                                                                                  |
+| Phase               | State                                                                                                                                                                                     |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0. Security         | Built and tested locally on 2026-12-20. TASK-001 still has to be run against production by someone with access; the query is in §4.                                                       |
+| 1. One access rule  | Built and tested locally on 2026-12-20, including the SQL, database and live suites. TASK-017's query still has to be run on production before release.                                   |
+| 2. Audit and groups | Built and tested locally on 2026-12-20, including the SQL, database and live suites. Both flags stay off until release; see the retention note before the first purge runs on production. |
+| 3–6                 | In progress, in order.                                                                                                                                                                    |
 
 ## 1. What works today
 
@@ -268,6 +269,8 @@ GOAL: private conversations are accountable, and can grow safely.
 | TASK-022 | Web audit screen: a "Read-only audit" banner, no composer or message menu, no read state, typing or presence. Add the staff-review notice to DMs on web and mobile.                                                                                                                                 |
 | TASK-023 | `POST /channels/groups` and `POST /channels/:id/add-people`, both applying ADR-028 §6, and `POST /channels/:id/leave`. Key groups by their sorted members (`gdm:<hash>`), and give the group a fresh key when someone leaves so the same people can start again. Store `continued_from_channel_id`. |
 | TASK-024 | Group screens on web and mobile: add people, explain who can't be added and why, member list, leave. Extend the class archive lifecycle and supervised DMs to groups.                                                                                                                               |
+
+**How it was built.** TASK-020 reads with `POST /conversation-audit/:orgId/:channelId/messages`, so the reason is never in a URL. Deleted messages keep their content in place until `purge_deleted_message_content()` erases it ([deleted-message-retention.md](../docs/operations/deleted-message-retention.md)); `message_revisions` holds edits only. TASK-023 added `GET /channels/group-options` (who can be added and why not) and `GET /channels/:id/origin`; the database side is `20261226150000_group_messages.sql`. TASK-024 names groups after their people, shows a group icon in lists, and offers Add people and Leave group from the conversation menu on web and the info sheet on mobile.
 
 **Done when** an audit leaves no trace in the conversation and exactly one record in the audit log,
 and no group can be made that crosses families or leaves a student without a guardian.

@@ -72,6 +72,8 @@ export type AdminMenuOptions = {
   billingOperations: boolean;
   /** Sign-up rules and the organization audit log. */
   memberPolicies?: boolean;
+  /** The screen for auditing direct messages. */
+  conversationAudit?: boolean;
   /** The assessment platform, for its report. */
   assessments?: boolean;
   /** The caller's admin permissions; null or omitted shows every page (the API decides). */
@@ -342,8 +344,8 @@ export function buildAdminAreaGroups(
         },
         {
           label: 'Records',
-          items:
-            options.memberPolicies && can('audit.view')
+          items: [
+            ...(options.memberPolicies && can('audit.view')
               ? [
                   {
                     id: 'org-audit',
@@ -352,7 +354,18 @@ export function buildAdminAreaGroups(
                     icon: ScrollText,
                   },
                 ]
-              : [],
+              : []),
+            ...(options.conversationAudit && can('messages.audit')
+              ? [
+                  {
+                    id: 'conversation-audit',
+                    label: 'Audit direct messages',
+                    href: `${admin}/settings/conversation-audit`,
+                    icon: ShieldCheck,
+                  },
+                ]
+              : []),
+          ],
         },
       ];
       return groups.filter((group) => group.items.length > 0);

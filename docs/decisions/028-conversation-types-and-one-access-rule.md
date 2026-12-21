@@ -113,10 +113,13 @@ ownership can only be changed by the API.
   deleting, marking read, typing indicator or presence. To speak, the auditor starts their own
   conversation or is added openly.
 - **Every audit is recorded.** Auditors read through an API endpoint that asks for a reason and
-  writes `conversation.audited` to `org_audit_events`. Direct database reads by observers are
+  writes `conversation.audited` to `org_audit_events`, at most once per auditor and conversation
+  every 30 minutes. The reason travels in a `POST` body so it stays out of URLs and logs. Direct database reads by observers are
   removed for these two types, because a direct read cannot be logged.
-- **The record can't be erased.** Edits and deletions keep the earlier text in an append-only
-  `message_revisions` table. Members see "Message deleted"; auditors see the original. Each
+- **The record can't be erased.** Edits keep the earlier text in an append-only
+  `message_revisions` table, written by a trigger. A deleted message keeps its content where it is,
+  hidden by row-level security, until the retention job erases it
+  ([deleted-message-retention.md](../operations/deleted-message-retention.md)). Members see "Message deleted"; auditors see the original. Each
   organization chooses how long it is kept, 30 days unless it changes it. Anything in an open
   report is kept until the report closes.
 - **People are told.** Direct and group messages show "Academy staff can review this conversation
@@ -141,6 +144,19 @@ Who can be added:
 5. When the class that connects them ends, the group is archived like a direct message.
 
 Beyond nine people, staff convert it to a private channel.
+
+How it is kept whole:
+
+- `start_group_message()` keys a group by its sorted members (`gdm:<sha256>`), so the same people
+  always open the same group, and a group the class lifecycle archived opens again. One archived
+  by hand stays closed.
+- `leave_group_message()` refuses the last guardian of a student who is still there, gives the
+  group a fresh key so the same people can start again, and closes a group left with one person.
+- `channels.continued_from_channel_id` records the origin. The API names it only to people who
+  were in the original conversation.
+- A trigger on `learning_spaces` archives a group when a tutor in it no longer teaches anyone
+  in it, and reopens it with the class. Groups of colleagues are never touched.
+- Leaving works while `enable-group-messages` is off; only starting a group needs the flag.
 
 ### 7. Direct messages follow the same reachability everywhere
 

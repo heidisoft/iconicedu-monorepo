@@ -6,7 +6,7 @@ import {
 import type { SupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 
 export const INACTIVE_ACCOUNT_MESSAGE =
-  'Your account is not active, so you can read but not take part. Contact the academy.';
+  'Your account is not active. Contact the academy.';
 
 export type ActingProfile = {
   id: string;

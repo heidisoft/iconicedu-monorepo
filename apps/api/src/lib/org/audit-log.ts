@@ -16,6 +16,7 @@ export type OrgAuditAction =
   | 'primary_owner.transferred'
   | 'member_policies.updated'
   | 'message.moderated'
+  | 'conversation.audited'
   | 'classroom_defaults.updated'
   | 'channel.created'
   | 'channel.updated'

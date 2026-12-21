@@ -22,6 +22,8 @@ export function buildAdminMenuSections(
     includePaymentSettings?: boolean;
     /** Sign-up rules and the organization audit log. */
     includeMemberPolicies?: boolean;
+    /** The screen for auditing direct messages. */
+    includeConversationAudit?: boolean;
     /** The caller's permissions; areas they lack are left out. Omit to show every area. */
     can?: AdminPermissionCheck;
   } = {},
@@ -34,7 +36,8 @@ export function buildAdminMenuSections(
       ({ path, permission }) =>
         can(permission) &&
         (path !== 'settings/payments' || options.includePaymentSettings) &&
-        (!MEMBER_POLICY_PATHS.has(path) || options.includeMemberPolicies),
+        (!MEMBER_POLICY_PATHS.has(path) || options.includeMemberPolicies) &&
+        (path !== 'settings/conversation-audit' || options.includeConversationAudit),
     );
     return page ? `${admin}/${page.path}` : null;
   };

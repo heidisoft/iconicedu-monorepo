@@ -2,10 +2,12 @@
 
 import * as React from 'react';
 import {
+  DELETED_MESSAGE_RETENTION_DAYS,
   PARENT_SIGNUP_RULES,
   STAFF_SIGNUP_RULES,
   STUDENT_DIRECT_MESSAGE_RULES,
   TUTOR_SIGNUP_RULES,
+  type DeletedMessageRetentionDays,
   type OrgMemberPolicies,
   type OrgMemberPoliciesVM,
   type OrgMemberPolicySection,
@@ -284,6 +286,31 @@ export function MessagingRulesSection({ orgId }: { orgId: string }) {
                 onCheckedChange={(studentAttachments) => update({ studentAttachments })}
               />
             </AdminSwitchField>
+          </AdminEditorCard>
+          <AdminEditorCard title="Safeguarding" bodyClassName="flex flex-col gap-4">
+            <AdminField
+              id="rules-message-retention"
+              label="Keep deleted messages and edits for"
+              description="People see a deleted message disappear at once. Staff who may audit direct messages can still read it for this long, then it is erased for good. A shorter time takes effect that night."
+            >
+              <AdminNativeSelect
+                id="rules-message-retention"
+                value={draft.deletedMessageRetentionDays}
+                onChange={(event) =>
+                  update({
+                    deletedMessageRetentionDays: Number(
+                      event.target.value,
+                    ) as DeletedMessageRetentionDays,
+                  })
+                }
+              >
+                {DELETED_MESSAGE_RETENTION_DAYS.map((days) => (
+                  <option key={days} value={days}>
+                    {days === 365 ? '1 year' : `${days} days`}
+                  </option>
+                ))}
+              </AdminNativeSelect>
+            </AdminField>
           </AdminEditorCard>
           <AdminFormActions>
             <AdminSubmitButton pending={saving}>Save messaging rules</AdminSubmitButton>

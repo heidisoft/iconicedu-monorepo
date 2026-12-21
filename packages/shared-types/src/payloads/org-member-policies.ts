@@ -22,10 +22,15 @@ export const STUDENT_DIRECT_MESSAGE_RULES = [
   'none',
 ] as const;
 
+/** How many days a deleted message, or a message's text before an edit, is kept. */
+export const DELETED_MESSAGE_RETENTION_DAYS = [7, 30, 90, 180, 365] as const;
+
 export type ParentSignupRule = (typeof PARENT_SIGNUP_RULES)[number];
 export type TutorSignupRule = (typeof TUTOR_SIGNUP_RULES)[number];
 export type StaffSignupRule = (typeof STAFF_SIGNUP_RULES)[number];
 export type StudentDirectMessageRule = (typeof STUDENT_DIRECT_MESSAGE_RULES)[number];
+
+export type DeletedMessageRetentionDays = (typeof DELETED_MESSAGE_RETENTION_DAYS)[number];
 
 export type OrgSignupPolicies = {
   parents: ParentSignupRule;
@@ -43,6 +48,11 @@ export type OrgMessagingPolicies = {
   studentDirectMessages: StudentDirectMessageRule;
   /** Students may send files and pictures in messages. */
   studentAttachments: boolean;
+  /**
+   * Days the content of deleted messages and earlier versions stays readable in an audit
+   * before it is erased. `purge_deleted_message_content` in the database applies it.
+   */
+  deletedMessageRetentionDays: DeletedMessageRetentionDays;
 };
 
 export type OrgMemberPolicies = {
@@ -58,10 +68,15 @@ export const DEFAULT_ORG_MEMBER_POLICIES: OrgMemberPolicies = {
     tutorDirectMessages: true,
     studentDirectMessages: 'tutors_and_family',
     studentAttachments: true,
+    deletedMessageRetentionDays: 30,
   },
 };
 
-function pick<T extends string>(allowed: readonly T[], value: unknown, fallback: T): T {
+function pick<T extends string | number>(
+  allowed: readonly T[],
+  value: unknown,
+  fallback: T,
+): T {
   return (allowed as readonly unknown[]).includes(value) ? (value as T) : fallback;
 }
 
@@ -97,6 +112,11 @@ export function normalizeOrgMemberPolicies(raw: unknown): OrgMemberPolicies {
         typeof messaging.studentAttachments === 'boolean'
           ? messaging.studentAttachments
           : defaults.messaging.studentAttachments,
+      deletedMessageRetentionDays: pick(
+        DELETED_MESSAGE_RETENTION_DAYS,
+        messaging.deletedMessageRetentionDays,
+        defaults.messaging.deletedMessageRetentionDays,
+      ),
     },
   };
 }

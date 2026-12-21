@@ -32,6 +32,7 @@ export const ADMIN_PATH_PERMISSIONS: ReadonlyArray<{
   { path: 'settings/messaging', permission: 'settings.messaging' },
   { path: 'settings/signup', permission: 'settings.signup' },
   { path: 'settings/audit', permission: 'audit.view' },
+  { path: 'settings/conversation-audit', permission: 'messages.audit' },
   { path: 'settings/activity', permission: 'settings.activity' },
   { path: 'settings/roles', permission: 'roles.manage' },
   { path: 'settings/payments', permission: 'billing.settings' },
@@ -78,6 +79,7 @@ export const SYSTEM_LANDING_ORDER = [
   'tools',
   'settings/activity',
   'settings/audit',
+  'settings/conversation-audit',
 ].map((path) => ({ path, permission: permissionForAdminPath(path)! }));
 
 export type AdminPermissionCheck = (permission: OrgPermissionKey) => boolean;

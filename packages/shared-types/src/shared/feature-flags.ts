@@ -12,6 +12,8 @@ export const platformFeatureFlagKeys = {
   enableScheduledSend: 'enable-scheduled-send',
   enableMessageMarkUnread: 'enable-message-mark-unread',
   enableMessageReplyReference: 'enable-message-reply-reference',
+  enableConversationAudit: 'enable-conversation-audit',
+  enableGroupMessages: 'enable-group-messages',
   enableMobileLinkPreviews: 'enable-mobile-link-previews',
   enableNotificationConversationControls: 'enable-notification-conversation-controls',
   enableMobileMessageComposerParity: 'enable-mobile-message-composer-parity',

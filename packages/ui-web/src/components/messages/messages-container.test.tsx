@@ -1129,6 +1129,15 @@ describe('MessagesContainer', () => {
     });
   });
 
+  it('says that staff can review the conversation only when asked to', () => {
+    const view = render(
+      <MessagesContainer channel={channel} currentUserId="profile-1" showReviewNotice />,
+    );
+    expect(screen.getByText(/staff can review this conversation/)).toBeInTheDocument();
+    view.rerender(<MessagesContainer channel={channel} currentUserId="profile-1" />);
+    expect(screen.queryByText(/staff can review/)).not.toBeInTheDocument();
+  });
+
   describe('send-failure retry (enableMessageSendReliability)', () => {
     it('keeps a failed send visible as "sendFailed" and retries with the same clientMessageId', async () => {
       const sendTextMessage = vi

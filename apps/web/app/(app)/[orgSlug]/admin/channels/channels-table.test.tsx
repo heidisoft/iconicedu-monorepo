@@ -84,6 +84,20 @@ describe('ChannelsTable', () => {
     expect(learningSpaceLink).toHaveAttribute('href', '/iconic-academy/s/channel-2');
   });
 
+  it('links direct and group messages to their details, not into the conversation', () => {
+    render(
+      <ChannelsTable
+        rows={[{ ...baseRow, kind: 'group_dm', topic: 'Group message' }]}
+        orgSlug="iconic-academy"
+        view="group-dms"
+      />,
+    );
+    expect(screen.getByRole('link', { name: 'Group message' })).toHaveAttribute(
+      'href',
+      '/iconic-academy/admin/channels/channel-1?from=group-dms',
+    );
+  });
+
   it('opens the editor remembering the list view it came from', () => {
     render(<ChannelsTable rows={[baseRow]} orgSlug="iconic-academy" view="group-dms" />);
 

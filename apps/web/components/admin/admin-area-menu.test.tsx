@@ -196,6 +196,14 @@ it('gathers jobs, tools, activity controls and the admin audit log under System'
   ]);
   expect(ids(['audit.view'])).toEqual([['Records', ['org-audit']]]);
   expect(ids(['audit.view'], false)).toEqual([]);
+  expect(ids(['messages.audit'])).toEqual([]);
+  expect(
+    buildAdminAreaGroups('system', {
+      ...OPTIONS,
+      conversationAudit: true,
+      permissions: ['messages.audit'],
+    }).map(({ items }) => items.map(({ id }) => id)),
+  ).toEqual([['conversation-audit']]);
 });
 
 it('adds sign-up rules only when member rules are on', () => {

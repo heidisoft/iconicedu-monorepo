@@ -104,6 +104,14 @@ export function describeAuditEvent(
         : 'Changed the messaging rules';
     case 'message.moderated':
       return 'Deleted someone else’s message';
+    case 'conversation.audited': {
+      const people = Array.isArray(details.participants)
+        ? details.participants.filter((name) => typeof name === 'string').join(', ')
+        : '';
+      const reason =
+        typeof details.reason === 'string' ? `. Reason: ${details.reason}` : '';
+      return `Read the private messages of ${people || 'a conversation'}${reason}`;
+    }
     case 'classroom_defaults.updated':
       return 'Changed the classroom defaults';
     case 'channel.created':

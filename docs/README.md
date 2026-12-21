@@ -51,6 +51,7 @@ Internal engineers, operators, and AI assistants.
 - [Parent Referrals](operations/parent-referrals.md)
 - [Tutoring Booking and Billing](operations/tutoring-booking-billing.md)
 - [Notification Job Retention](operations/notification-retention.md)
+- [Deleted Message Retention](operations/deleted-message-retention.md)
 - [Local Event Pipeline Testing](operations/local-event-pipeline-testing.md)
 
 ### AI Agent

@@ -1,6 +1,8 @@
 import { ForbiddenException } from '@nestjs/common';
 import { ChannelsService } from '@iconicedu/api/modules/channels/channels.service';
+import { GroupMessagesService } from '@iconicedu/api/modules/channels/group-messages.service';
 import { AdminChannelWriteService } from '@iconicedu/api/modules/channels/admin-channel-write.service';
+import { ConversationAuditService } from '@iconicedu/api/modules/conversation-audit/conversation-audit.service';
 import { MessagesService } from '@iconicedu/api/modules/messages/messages.service';
 import { ReactionsService } from '@iconicedu/api/modules/reactions/reactions.service';
 import {
@@ -16,6 +18,7 @@ describeLive('conversation boundaries (live)', () => {
   let parent: Person, otherParent: Person, tutor: Person, staff: Person, student: Person;
   let suspended: Person;
   const channels = new ChannelsService({} as never, {} as never);
+  const groups = new GroupMessagesService(channels);
   const messages = new MessagesService();
   const reactions = new ReactionsService();
   const admin = new AdminChannelWriteService();
@@ -185,5 +188,138 @@ describeLive('conversation boundaries (live)', () => {
     await expect(
       channels.join(otherParent.authUserId, { ...me, channelId: hidden }),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('audits a direct message once per sitting, with edits and deletions, unseen', async () => {
+    const audit = new ConversationAuditService();
+    const { channelId } = (await dm(parent, tutor))!;
+    const edited = await send(parent, channelId, 'Before the edit');
+    await messages.editTextMessage(parent.authUserId, parent.token, edited.id, {
+      orgId: world.orgId,
+      content: 'After the edit',
+    } as never);
+    const deleted = await send(tutor, channelId, 'Since deleted');
+    await messages.deleteMessage(tutor.authUserId, tutor.token, deleted.id, {
+      orgId: world.orgId,
+      profileId: tutor.profileId,
+    });
+    const traces = async () => ({
+      members: await world.rows('channel_members', { channel_id: channelId }),
+      read: await world.rows('channel_read_state', { channel_id: channelId }),
+    });
+    const before = await traces();
+
+    const reason = 'Checking a report from a parent';
+    const page = await audit.read(staff.authUserId, world.orgId, channelId, { reason });
+    await audit.read(staff.authUserId, world.orgId, channelId, { reason });
+    const byId = new Map(page.messages.map((message) => [message.id, message]));
+    expect(byId.get(edited.id)).toMatchObject({
+      text: 'After the edit',
+      earlierVersions: [{ text: 'Before the edit' }],
+    });
+    expect(byId.get(deleted.id)).toMatchObject({
+      text: 'Since deleted',
+      deletedAt: expect.any(String),
+      isErased: false,
+    });
+    expect(await traces()).toEqual(before);
+    const events = await world.rows('org_audit_events', {
+      target_id: channelId,
+      action: 'conversation.audited',
+    });
+    expect(events).toHaveLength(1);
+    expect(events[0]!.details).toMatchObject({ reason });
+
+    await expect(
+      audit.read(parent.authUserId, world.orgId, channelId, { reason }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    // The permission opens the audit, not the conversation itself.
+    await expect(
+      channels.getAccess(staff.authUserId, {
+        orgId: world.orgId,
+        profileId: staff.profileId,
+        channelId,
+      }),
+    ).resolves.toMatchObject({ mode: 'none', canRead: false });
+
+    const [person] = await world.rows('profiles', { id: parent.profileId });
+    const found = await audit.find(
+      staff.authUserId,
+      world.orgId,
+      String(person!.display_name),
+    );
+    expect(found.conversations.map((item) => item.channelId)).toContain(channelId);
+  });
+
+  it('starts a group from a chat, opens it for its people only, and lets them leave', async () => {
+    const as = (who: Person) => ({
+      authUserId: who.authUserId,
+      accessToken: who.token,
+      orgId: world.orgId,
+      profileId: who.profileId,
+    });
+    const { channelId: chat } = (await dm(parent, tutor))!;
+    await send(parent, chat, 'Only between us');
+
+    const options = await groups.options(as(parent), chat);
+    expect(options.members.map((member) => member.profileId).sort()).toEqual(
+      [parent.profileId, tutor.profileId].sort(),
+    );
+    expect(options.candidates).toEqual([
+      expect.objectContaining({ profileId: student.profileId, problem: null }),
+    ]);
+
+    const first = await groups.start(as(parent), [student.profileId], chat);
+    expect(first).toMatchObject({ created: true, addedGuardians: [] });
+    const group = first.channelId;
+    expect(group).not.toBe(chat);
+    // The same people have one group, whoever asks for it.
+    await expect(
+      groups.start(as(tutor), [parent.profileId, student.profileId]),
+    ).resolves.toMatchObject({ channelId: group, created: false });
+    await send(student, group, 'Hello both');
+    await expect(send(otherParent, group)).rejects.toBeInstanceOf(ForbiddenException);
+    // The chat it came from stays private to the two who had it.
+    await expect(groups.origin(as(parent), group)).resolves.toEqual({
+      startedFrom: [expect.stringMatching(/^educator/)],
+    });
+    await expect(groups.origin(as(student), group)).resolves.toEqual({
+      startedFrom: null,
+    });
+    const listed = await channels.getDirectMessages(student.token, {
+      orgId: world.orgId,
+      profileId: student.profileId,
+      accountId: student.accountId,
+    });
+    expect(listed.find((item) => item.id === group)).toMatchObject({
+      kind: 'group_dm',
+      last_message_text: 'Hello both',
+      participants: expect.arrayContaining([
+        expect.objectContaining({ id: parent.profileId }),
+        expect.objectContaining({ id: tutor.profileId }),
+      ]),
+    });
+
+    // Staff who pick a student and a tutor bring the student's parent along.
+    await expect(
+      groups.start(as(staff), [tutor.profileId, student.profileId]),
+    ).resolves.toMatchObject({ created: true, addedGuardians: [expect.any(String)] });
+    await expect(
+      groups.start(as(parent), [otherParent.profileId], chat),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      groups.start(as(otherParent), [student.profileId], chat),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    await expect(groups.leave(as(parent), group)).rejects.toThrow(/one parent has to/);
+    await groups.leave(as(student), group);
+    await expect(send(student, group)).rejects.toBeInstanceOf(ForbiddenException);
+    await groups.leave(as(parent), group);
+    expect(await world.rows('channels', { id: group })).toEqual([
+      expect.objectContaining({ status: 'archived' }),
+    ]);
+    const again = await groups.start(as(parent), [student.profileId], chat);
+    expect(again).toMatchObject({ created: true });
+    expect(again.channelId).not.toBe(group);
   });
 });
