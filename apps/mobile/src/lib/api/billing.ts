@@ -6,6 +6,9 @@ import type {
   BookableTutorsVM,
   BookingHoldVM,
   BookingOptionsVM,
+  CheckoutStartVM,
+  CheckoutStateVM,
+  CheckoutUi,
   FamilyBillingSummaryVM,
   ConfirmFamilySkipPayload,
   ConfirmFamilyReschedulePayload,
@@ -161,17 +164,18 @@ export const quoteFamilyPayAll = (orgId: string, familyId: string, currency: str
     payAll: true,
   });
 
-/** Stripe Checkout for everything owed; it opens in the browser (DEP-005). */
+/** Payment for everything owed: our own pay page or Stripe's (ADR-030). */
 export const startFamilyPayAll = (
   orgId: string,
   familyId: string,
-  input: { currency: string; quoteVersion: string; returnPath: string },
+  input: { currency: string; quoteVersion: string; returnPath: string; ui?: CheckoutUi },
 ) =>
-  apiPost<{ url: string }>(`${family(orgId, familyId)}/payments`, {
+  apiPost<CheckoutStartVM>(`${family(orgId, familyId)}/payments`, {
     currency: input.currency,
     payAll: true,
     quoteVersion: input.quoteVersion,
     returnPath: input.returnPath,
+    ...(input.ui ? { ui: input.ui } : {}),
   });
 
 /** Quote chosen items, for a notice's or a classroom's items (TASK-022, TASK-025). */
@@ -186,7 +190,7 @@ export const quoteFamilyItems = (
     itemIds,
   });
 
-/** Stripe Checkout for chosen items; owed lessons are always included (REQ-026). */
+/** Payment for chosen items; owed lessons are always included (REQ-026). */
 export const startFamilyItemsPayment = (
   orgId: string,
   familyId: string,
@@ -195,15 +199,16 @@ export const startFamilyItemsPayment = (
     itemIds: string[];
     quoteVersion: string;
     returnPath: string;
+    ui?: CheckoutUi;
   },
-) => apiPost<{ url: string }>(`${family(orgId, familyId)}/payments`, input);
+) => apiPost<CheckoutStartVM>(`${family(orgId, familyId)}/payments`, input);
 
-/** Add credit now; Stripe Checkout opens in the browser (DEP-005). */
+/** Add credit now, on our own pay page or Stripe's (ADR-030). */
 export const startAddFamilyCredit = (
   orgId: string,
   familyId: string,
   input: AddFamilyCreditPayload,
-) => apiPost<{ url: string }>(`${family(orgId, familyId)}/credit`, input);
+) => apiPost<CheckoutStartVM>(`${family(orgId, familyId)}/credit`, input);
 
 /** Autopay for bills on the saved card; returns the updated billing summary. */
 export const setFamilyAutopay = (
@@ -212,12 +217,17 @@ export const setFamilyAutopay = (
   input: { currency: string; enabled: boolean; consentText?: string },
 ) => apiPut<FamilyBillingSummaryVM>(`${family(orgId, familyId)}/autopay`, input);
 
-/** Stripe's page to save a card; nothing is charged. Consent also turns autopay on. */
+/** Saves a card; nothing is charged. Consent also turns autopay on. */
 export const startFamilyCardSetup = (
   orgId: string,
   familyId: string,
-  input: { currency: string; returnPath: string; autopayConsentText?: string },
-) => apiPost<{ url: string }>(`${family(orgId, familyId)}/card`, input);
+  input: {
+    currency: string;
+    returnPath: string;
+    autopayConsentText?: string;
+    ui?: CheckoutUi;
+  },
+) => apiPost<CheckoutStartVM>(`${family(orgId, familyId)}/card`, input);
 
 /** Auto-reload amounts and consent; returns the updated billing summary. */
 export const setFamilyAutoReload = (
@@ -295,13 +305,22 @@ export const confirmBookingWithCredit = (orgId: string, holdId: string) =>
     {},
   );
 
-/** Stripe Checkout for the first credit purchase; it opens in the browser (DEP-005). */
+/** Payment for the first credit purchase, on our own pay page or Stripe's (ADR-030). */
 export const startBookingCheckout = (
   orgId: string,
   holdId: string,
-  input: { quoteVersion: string; returnPath: string; autopayConsentText?: string },
+  input: {
+    quoteVersion: string;
+    returnPath: string;
+    autopayConsentText?: string;
+    ui?: CheckoutUi;
+  },
 ) =>
-  apiPost<{ url: string }>(
+  apiPost<CheckoutStartVM>(
     `${booking(orgId)}/holds/${encodeURIComponent(holdId)}/checkout`,
     input,
   );
+
+/** Where a payment started on IconicEdu's own page stands (ADR-030). */
+export const fetchCheckoutState = (orgId: string, sessionId: string) =>
+  apiGet<CheckoutStateVM>(`${billing(orgId)}/checkouts/${encodeURIComponent(sessionId)}`);

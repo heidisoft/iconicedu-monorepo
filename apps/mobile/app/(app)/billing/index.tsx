@@ -35,6 +35,7 @@ import {
 import { classroomCostLine } from '@/lib/billing/classroom-cost';
 import { ApiError } from '@/lib/api/http-client';
 import { formatMinor, webAppUrl, webReturnPath } from '@/lib/billing/billing-format';
+import { openCheckout } from '@/lib/billing/open-checkout';
 import { makeBillingStyles } from '@/lib/billing/billing-screen-styles';
 import { useFamilyView } from '@/providers/family-view-provider';
 import { useTheme } from '@/providers/theme-provider';
@@ -181,6 +182,17 @@ export default function BillingScreen() {
     queryFn: () => fetchFamilyCreditHistory(orgId, familyId!),
   });
 
+  // An in-page payment the API already reports as not taken (ADR-030).
+  const reportCheckout = useCallback(
+    (state: Awaited<ReturnType<typeof openCheckout>>) => {
+      if (state?.state === 'failed')
+        setProblem("The payment didn't go through. Nothing was charged.");
+      else if (state?.state === 'expired')
+        setProblem('That payment page closed. Start again to pay.');
+    },
+    [],
+  );
+
   const refresh = useCallback(async () => {
     await queryClient.invalidateQueries({ queryKey: ['family-billing-summary', orgId] });
   }, [orgId, queryClient]);
@@ -192,13 +204,14 @@ export default function BillingScreen() {
       setProblem('');
       try {
         const returnPath = webReturnPath(orgSlug, 'billing');
-        const { url } = itemIds?.length
+        const start = itemIds?.length
           ? await quoteFamilyItems(orgId, familyId, currency, itemIds).then((quote) =>
               startFamilyItemsPayment(orgId, familyId, {
                 currency,
                 itemIds,
                 quoteVersion: quote.quoteVersion,
                 returnPath,
+                ui: 'in_page',
               }),
             )
           : await quoteFamilyPayAll(orgId, familyId, currency).then((quote) =>
@@ -206,9 +219,10 @@ export default function BillingScreen() {
                 currency,
                 quoteVersion: quote.quoteVersion,
                 returnPath,
+                ui: 'in_page',
               }),
             );
-        await WebBrowser.openBrowserAsync(url);
+        reportCheckout(await openCheckout(orgId, start));
         await refresh();
       } catch (error) {
         setProblem(
@@ -220,7 +234,7 @@ export default function BillingScreen() {
         setBusy(false);
       }
     },
-    [familyId, orgId, orgSlug, refresh],
+    [familyId, orgId, orgSlug, refresh, reportCheckout],
   );
 
   const addCredit = useCallback(
@@ -229,12 +243,13 @@ export default function BillingScreen() {
       setBusy(true);
       setProblem('');
       try {
-        const { url } = await startAddFamilyCredit(orgId, familyId, {
+        const start = await startAddFamilyCredit(orgId, familyId, {
           currency,
           amountMinor,
           returnPath: webReturnPath(orgSlug, 'billing'),
+          ui: 'in_page',
         });
-        await WebBrowser.openBrowserAsync(url);
+        reportCheckout(await openCheckout(orgId, start));
         await refresh();
       } catch (error) {
         setProblem(
@@ -246,7 +261,7 @@ export default function BillingScreen() {
         setBusy(false);
       }
     },
-    [familyId, orgId, orgSlug, refresh],
+    [familyId, orgId, orgSlug, refresh, reportCheckout],
   );
 
   const saveAutomatic = useCallback(

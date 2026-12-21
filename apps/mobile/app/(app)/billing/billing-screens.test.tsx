@@ -58,6 +58,7 @@ const mockApi = {
   fetchFamilyCreditHistory: jest.fn(),
   quoteFamilyPayAll: jest.fn(),
   startFamilyPayAll: jest.fn(),
+  fetchCheckoutState: jest.fn(),
   quoteFamilyItems: jest.fn(),
   startFamilyItemsPayment: jest.fn(),
   fetchBookingOptions: jest.fn(),
@@ -97,6 +98,7 @@ jest.mock('@/lib/api/billing', () => ({
     mockApi.fetchFamilyCreditHistory(...args),
   quoteFamilyPayAll: (...args: unknown[]) => mockApi.quoteFamilyPayAll(...args),
   startFamilyPayAll: (...args: unknown[]) => mockApi.startFamilyPayAll(...args),
+  fetchCheckoutState: (...args: unknown[]) => mockApi.fetchCheckoutState(...args),
   quoteFamilyItems: (...args: unknown[]) => mockApi.quoteFamilyItems(...args),
   startFamilyItemsPayment: (...args: unknown[]) =>
     mockApi.startFamilyItemsPayment(...args),
@@ -406,6 +408,7 @@ it('pays everything owed in the browser and refreshes afterwards', async () => {
   });
   mockApi.quoteFamilyPayAll.mockResolvedValue({ quoteVersion: 'q1', totalMinor: 9000 });
   mockApi.startFamilyPayAll.mockResolvedValue({
+    kind: 'redirect',
     url: 'https://checkout.stripe.test/cs_1',
   });
 
@@ -420,8 +423,65 @@ it('pays everything owed in the browser and refreshes afterwards', async () => {
     currency: 'USD',
     quoteVersion: 'q1',
     returnPath: '/iconic-academy/billing',
+    ui: 'in_page',
   });
   await waitFor(() => expect(mockApi.fetchFamilyBillingSummary).toHaveBeenCalledTimes(2));
+});
+
+it('pays on IconicEdu’s own page and says when the payment did not go through (ADR-030)', async () => {
+  mockApi.fetchFamilyBillingSummary.mockResolvedValue({
+    familyId: 'family-1',
+    classrooms: [{ paymentOption: 'lesson_credit', currency: 'USD' }],
+    onlinePayments: true,
+    accounts: [
+      {
+        currency: 'USD',
+        availableCreditMinor: 0,
+        promoCreditMinor: 0,
+        reservedCreditMinor: 0,
+        totalDueMinor: 9000,
+        openItems: [
+          {
+            kind: 'document',
+            id: 'doc-1',
+            outstandingMinor: 9000,
+            dueDate: '2026-12-10',
+            description: 'Lessons bill #12',
+          },
+        ],
+        documents: [],
+        payments: [],
+        savedCard: null,
+      },
+    ],
+  });
+  mockApi.quoteFamilyPayAll.mockResolvedValue({ quoteVersion: 'q1', totalMinor: 9000 });
+  mockApi.startFamilyPayAll.mockResolvedValue({
+    kind: 'in_page',
+    sessionId: 'cs_test_1',
+    clientSecret: 'cs_test_1_secret_x',
+    publishableKey: 'pk_test_platform',
+    stripeAccount: 'acct_org',
+  });
+  mockApi.fetchCheckoutState.mockResolvedValue({
+    kind: 'payment',
+    state: 'failed',
+    bookingOutcome: null,
+  });
+
+  renderWithQuery(<BillingScreen />);
+  expect(await screen.findByText('Why you keep a month of credit')).toBeTruthy();
+  fireEvent.press(await screen.findByText('Pay $90.00'));
+
+  await waitFor(() =>
+    expect(mockOpenBrowser).toHaveBeenCalledWith(
+      expect.stringMatching(/\/pay#session=cs_test_1&secret=/),
+    ),
+  );
+  expect(mockApi.fetchCheckoutState).toHaveBeenCalledWith('org-1', 'cs_test_1');
+  expect(
+    await screen.findByText("The payment didn't go through. Nothing was charged."),
+  ).toBeTruthy();
 });
 
 it('opens on a notice’s family and items and a highlighted classroom with its cost (TASK-022, TASK-025)', async () => {
@@ -482,6 +542,7 @@ it('opens on a notice’s family and items and a highlighted classroom with its 
   });
   mockApi.quoteFamilyItems.mockResolvedValue({ quoteVersion: 'q2', totalMinor: 8000 });
   mockApi.startFamilyItemsPayment.mockResolvedValue({
+    kind: 'redirect',
     url: 'https://checkout.stripe.test/cs_2',
   });
 
@@ -502,6 +563,7 @@ it('opens on a notice’s family and items and a highlighted classroom with its 
       itemIds: ['doc-2'],
       quoteVersion: 'q2',
       returnPath: '/iconic-academy/billing',
+      ui: 'in_page',
     }),
   );
 });
@@ -765,7 +827,10 @@ describe('asking for a card on a pay-after booking', () => {
   const autopayBox = () => screen.getByLabelText(/Pay my bills automatically/);
 
   it('says trials and today are free, and opens the card page after booking', async () => {
-    mockApi.startFamilyCardSetup.mockResolvedValue({ url: 'https://stripe.test/card' });
+    mockApi.startFamilyCardSetup.mockResolvedValue({
+      kind: 'redirect',
+      url: 'https://stripe.test/card',
+    });
     await holdPayAfter({
       cardOffer: noCard,
       introductoryOffer: {
@@ -789,6 +854,7 @@ describe('asking for a card on a pay-after booking', () => {
       currency: 'USD',
       returnPath: '/iconic-academy/book?hold=hold-1',
       autopayConsentText: AUTOPAY_CONSENT_TEXT,
+      ui: 'in_page',
     });
     expect(await screen.findByText('Booked')).toBeTruthy();
   });

@@ -3,7 +3,6 @@ import { ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-nativ
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import * as WebBrowser from 'expo-web-browser';
 import { ChevronLeft } from 'lucide-react-native';
 import {
   AUTOPAY_CONSENT_TEXT,
@@ -46,6 +45,7 @@ import {
   weeklyLabel,
 } from '@/lib/billing/billing-format';
 import { makeBillingStyles } from '@/lib/billing/billing-screen-styles';
+import { openCheckout } from '@/lib/billing/open-checkout';
 import { useFamilyView } from '@/providers/family-view-provider';
 import { useTheme } from '@/providers/theme-provider';
 
@@ -334,12 +334,13 @@ export default function BookScreen() {
     const offer = hold?.cardOffer;
     try {
       if (offer && !offer.savedCard && withCard && orgSlug) {
-        const { url } = await startFamilyCardSetup(orgId, offer.familyId, {
+        const start = await startFamilyCardSetup(orgId, offer.familyId, {
           currency: confirmed.currency,
           returnPath: `${webReturnPath(orgSlug, 'book')}?hold=${encodeURIComponent(confirmed.holdId)}`,
           ...(autopay ? { autopayConsentText: AUTOPAY_CONSENT_TEXT } : {}),
+          ui: 'in_page',
         });
-        await WebBrowser.openBrowserAsync(url);
+        await openCheckout(orgId, start, { purpose: 'card' });
       } else if (offer?.savedCard && !offer.autopay && autopay) {
         await setFamilyAutopay(orgId, offer.familyId, {
           currency: confirmed.currency,
@@ -367,14 +368,15 @@ export default function BookScreen() {
           return;
         }
         if (!orgSlug) return;
-        const { url } = await startBookingCheckout(orgId, hold.holdId, {
+        const start = await startBookingCheckout(orgId, hold.holdId, {
           quoteVersion: hold.quoteVersion,
           returnPath: `${webReturnPath(orgSlug, 'book')}${fromSignup ? '?from=signup' : ''}`,
           ...(autopay && hold.cardOffer && !hold.cardOffer.autopay
             ? { autopayConsentText: AUTOPAY_CONSENT_TEXT }
             : {}),
+          ui: 'in_page',
         });
-        await WebBrowser.openBrowserAsync(url);
+        await openCheckout(orgId, start);
         setCheckoutOpened(true);
         setHold(await fetchBookingHold(orgId, hold.holdId));
       },

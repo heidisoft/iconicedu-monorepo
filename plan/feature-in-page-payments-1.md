@@ -26,7 +26,7 @@ yet in `main`.
 | 1. No platform fee                         | Built                                               |
 | 2. API: in-page sessions and keys          | Built (unproven in Stripe test mode until Phase 0)  |
 | 3. Web: the payment form                   | Built, except TASK-020 and the e2e part of TASK-021 |
-| 4. Mobile: our own payment page            | Planned                                             |
+| 4. Mobile: our own payment page            | Built (device testing pending Phase 0)              |
 | 5. Native payment sheet                    | Later                                               |
 | 6. Per-user platform pricing               | Later, own ADR                                      |
 
@@ -156,11 +156,11 @@ Secure, and the hosted fallback still works.
 
 ### Phase 4: mobile: our own payment page
 
-| Task     | Work                                                                                                                               |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| TASK-022 | Open `/[orgSlug]/pay/[sessionId]` in the in-app browser instead of Stripe's page, signed in through the existing session hand-off. |
-| TASK-023 | Return to the app by deep link when the page reports the payment settled, and refresh the billing screen.                          |
-| TASK-024 | Tests for opening, returning and the fallback.                                                                                     |
+| Task     | Work                                                                                                                                                                                                                                                 |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TASK-022 | Open `/pay#…` in the in-app browser instead of Stripe's page. **Built.** The page needs no sign-in, so no session hand-off.                                                                                                                          |
+| TASK-023 | **Built differently:** no deep link back. A deep link would also go through Expo Router, and `openAuthSessionAsync` shows iOS's sign-in prompt. The family closes the browser, then the app polls the state route for up to 6 seconds and refreshes. |
+| TASK-024 | Tests for opening, waiting and a failed payment. **Built.**                                                                                                                                                                                          |
 
 **Done when** a parent pays from the app on iOS and Android, sees IconicEdu's page, and lands back in the
 app with the payment shown.

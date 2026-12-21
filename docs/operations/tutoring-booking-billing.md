@@ -296,6 +296,8 @@ On the web, booking payment, the card offered after booking, bill payment, top-u
 
 `/pay#session=…&secret=…&key=…[&account=…][&return=…][&purpose=card]` (built with `payPagePath` from shared-types) shows the same form on its own page, for the mobile app's in-app browser. It needs no sign-in: the client secret in the fragment, which never reaches a server, opens that one session only. After Stripe takes the payment it opens the `return` link, which must be an app link (a custom scheme, never http or https). The app then checks settlement through the state route.
 
+The mobile app asks for `in_page` for booking payment, the card offered after booking, paying bills and top-ups. When the API returns a session, the app opens this page in the in-app browser (`EXPO_PUBLIC_WEB_URL` + `payPagePath`, with no return link). When the family closes it, the app polls the state route for up to 6 seconds, then refreshes the screen. A failed payment shows "The payment didn't go through". A `redirect` answer opens Stripe's page as before.
+
 ## Refunds (TASK-012)
 
 Guardians ask for a refund of unused paid credit at `billing/:orgId/families/:familyId/refund-requests`, and billing staff approve or reject at `billing/:orgId/refunds`. Approval posts the ledger refund at once, so the credit can't be spent twice. Each original purchase drawn on (newest first) gets a Stripe refund against its payment, or a manual payout that staff record (`POST /billing/:orgId/refunds/portions/:portionId/manual-payout`) when Stripe can't refund it. Refund status follows the webhook and a polling sweep. A checkout payment kept as credit because its booking lapsed, and still unused after 7 days, is refunded automatically (`refunds` in the dispatch response).
