@@ -19,6 +19,7 @@ type RequestRow = {
   root_message_id: string | null;
   requester_profile_id: string;
   assignee_profile_id: string | null;
+  first_response_at?: string | null;
   category: SupportRequestCategory;
 };
 
@@ -46,12 +47,27 @@ export async function listSupportHandlerProfileIds(
   return holders.map((holder) => holder.profileId);
 }
 
+async function isAvailableStaff(
+  supabase: SupabaseServiceClient,
+  orgId: string,
+  profileId: string,
+): Promise<boolean> {
+  const { data, error } = await supabase.rpc('is_available_org_staff', {
+    _org_id: orgId,
+    _profile_id: profileId,
+  });
+  if (error) throw new Error(error.message);
+  return data === true;
+}
+
 /**
  * Who hears about a support message (ADR-028 §9, TASK-034):
  *
  * - the requester's question: their family's dedicated staff who answer support, and its
  *   owner (ADR-029); with neither, everyone who may handle it, once;
- * - the requester's later messages: the assignee and followers;
+ * - the requester's later messages: the assignee and followers. While the assignee is away
+ *   or suspended, or when an answered request has nobody left, the same people as for a
+ *   new question, so nothing waits for someone who isn't there;
  * - a staff reply: the requester, the assignee and followers.
  *
  * Never the sender, and never staff who can't see the request. A confidential question
@@ -66,7 +82,7 @@ export async function resolveSupportMessageRecipients(input: {
   const { data: link, error } = await input.supabase
     .from('support_request_messages')
     .select(
-      'request:support_requests!inner(id, org_id, channel_id, root_message_id, requester_profile_id, assignee_profile_id, category)',
+      'request:support_requests!inner(id, org_id, channel_id, root_message_id, requester_profile_id, assignee_profile_id, first_response_at, category)',
     )
     .eq('message_id', input.messageId)
     .maybeSingle<{ request: RequestRow }>();
@@ -84,8 +100,23 @@ export async function resolveSupportMessageRecipients(input: {
   const fromRequester = input.senderProfileId === request.requester_profile_id;
   const confidential = request.category === 'confidential';
   const opens = fromRequester && request.root_message_id === input.messageId;
+  const ownerAbsent =
+    fromRequester && request.assignee_profile_id
+      ? !(await isAvailableStaff(
+          input.supabase,
+          input.orgId,
+          request.assignee_profile_id,
+        ))
+      : false;
+  const needsCover =
+    ownerAbsent ||
+    (fromRequester &&
+      !opens &&
+      !request.assignee_profile_id &&
+      !followers.length &&
+      Boolean(request.first_response_at));
   const dedicated =
-    opens && !confidential
+    (opens || needsCover) && !confidential
       ? (
           await resolveDedicatedRecipients({
             supabase: input.supabase,
@@ -98,19 +129,22 @@ export async function resolveSupportMessageRecipients(input: {
           })
         ).filter((id) => id !== input.senderProfileId)
       : [];
-  const opensUnowned = opens && !request.assignee_profile_id && !dedicated.length;
+  const tellEveryone =
+    ((opens && !request.assignee_profile_id) || needsCover) && !dedicated.length;
 
   const staff = new Set<string>([...followers, ...dedicated]);
-  if (request.assignee_profile_id) staff.add(request.assignee_profile_id);
+  if (request.assignee_profile_id && !ownerAbsent) {
+    staff.add(request.assignee_profile_id);
+  }
   const handlers =
-    opensUnowned || confidential
+    tellEveryone || confidential
       ? new Set(
           await listSupportHandlerProfileIds(input.supabase, input.orgId, {
             confidential,
           }),
         )
       : null;
-  if (opensUnowned) handlers!.forEach((id) => staff.add(id));
+  if (tellEveryone) handlers!.forEach((id) => staff.add(id));
   if (confidential) {
     // Someone may have followed it before it became confidential.
     for (const id of [...staff]) if (!handlers!.has(id)) staff.delete(id);

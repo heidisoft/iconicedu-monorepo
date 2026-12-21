@@ -41,6 +41,8 @@ export {
   getLocalDate,
   getLocalTime,
   isValidTimezone,
+  formatCalendarDay,
+  formatCalendarDays,
 } from './time';
 
 export {

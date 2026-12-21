@@ -23,6 +23,7 @@ import { participantDisplayName } from '@iconicedu/api/modules/channels/admin-ch
 import { avatarOf } from '@iconicedu/api/modules/support/support.service';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { uuidOf } from './staff-assignments.service';
+import { listAwayPeriods } from './staff-cover.service';
 
 type NameRow = {
   display_name: string | null;
@@ -36,6 +37,7 @@ type SummaryRow = NameRow & {
   staff_profile_id: string;
   avatar_url: string | null;
   active: boolean;
+  away_until: string | null;
   is_mine: boolean;
 };
 
@@ -54,6 +56,7 @@ export function summarizeAssignments(rows: SummaryRow[]): StaffAssignmentSummary
         displayName: participantDisplayName(row),
         avatarUrl: avatarOf(row.avatar_url),
         active: row.active,
+        awayUntil: row.away_until,
       };
     }
     if (row.is_mine && target.mine !== 'lead') target.mine = row.role;
@@ -96,12 +99,14 @@ export class StaffWorkService {
            and (s.family_id is not null) = ${families}
       ), people as materialized (
         select p.id, p.display_name, p.first_name, p.last_name, p.avatar_url,
-               public.is_active_org_staff(${orgId}::uuid, p.id) as active
+               public.is_active_org_staff(${orgId}::uuid, p.id) as active,
+               public.staff_away_until(${orgId}::uuid, p.id)::text as away_until
           from public.profiles p
          where p.id in (select staff_profile_id from assigned)
       )
       select a.target_id, a.role, a.staff_profile_id, a.is_mine, people.display_name,
-             people.first_name, people.last_name, people.avatar_url, people.active
+             people.first_name, people.last_name, people.avatar_url, people.active,
+             people.away_until
         from assigned a
         join people on people.id = a.staff_profile_id
        where a.role = 'lead' or a.is_mine`;
@@ -149,13 +154,19 @@ export class StaffWorkService {
     accountId: string,
     reader: OrgAccessVM,
   ): Promise<StaffAssignedWorkVM> {
-    const [families, classrooms] = await Promise.all([
+    const [families, classrooms, away] = await Promise.all([
       reader.permissions.includes('users.view') ? this.families(orgId, accountId) : null,
       reader.permissions.includes('classrooms.view')
         ? this.classrooms(orgId, accountId, reader)
         : null,
+      listAwayPeriods(this.prisma, orgId, accountId),
     ]);
-    return { families, classrooms };
+    return {
+      families,
+      classrooms,
+      away,
+      canAssign: reader.permissions.includes('staff.assign'),
+    };
   }
 
   private async families(orgId: string, accountId: string): Promise<AssignedFamilyVM[]> {

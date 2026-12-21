@@ -223,3 +223,15 @@ export function getLocalTime(isoUtc: string, timezone: string) {
   }
   return formatInTimeZone(utcDate, resolveViewerTimezone(timezone), 'HH:mm');
 }
+
+/** A calendar day (`YYYY-MM-DD`) in words, the same wherever it is read. */
+export function formatCalendarDay(day: string) {
+  return formatDate(`${day}T12:00:00.000Z`, 'UTC', 'natural');
+}
+
+/** Days from one calendar day to another, both included. */
+export function formatCalendarDays({ from, to }: { from: string; to: string }) {
+  return from === to
+    ? formatCalendarDay(from)
+    : `${formatCalendarDay(from)} to ${formatCalendarDay(to)}`;
+}

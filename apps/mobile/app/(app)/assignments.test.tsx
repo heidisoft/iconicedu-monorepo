@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AssignedWorkRow } from '@/components/home/assigned-work-row';
 import AssignmentsScreen from './assignments';
@@ -8,6 +8,17 @@ const mockPush = jest.fn();
 const mockFlag = jest.fn();
 const mockWork = jest.fn();
 const mockCan = jest.fn();
+const mockAdd = jest.fn();
+const mockRemove = jest.fn();
+
+jest.mock('@react-native-community/datetimepicker', () => {
+  const { View } = require('react-native');
+  return {
+    __esModule: true,
+    default: (props: object) => <View {...props} />,
+    DateTimePickerAndroid: { open: jest.fn() },
+  };
+});
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: mockPush, back: jest.fn() }),
@@ -26,6 +37,8 @@ jest.mock('@/hooks/use-org-permissions', () => ({
 }));
 jest.mock('@/lib/api/staff-assignments', () => ({
   fetchMyAssignedWork: (...args: unknown[]) => mockWork(...args),
+  addMyTimeAway: (...args: unknown[]) => mockAdd(...args),
+  removeMyTimeAway: (...args: unknown[]) => mockRemove(...args),
 }));
 
 const work = {
@@ -54,6 +67,8 @@ const work = {
     },
   ],
   openRequests: 0,
+  away: [{ id: 'w1', from: '2026-12-24', to: '2027-01-02' }],
+  canAssign: false,
 };
 
 let client: QueryClient;
@@ -116,4 +131,29 @@ it('is reached from Home by staff with something assigned', async () => {
     await screen.findByLabelText('My families and classrooms, 1 family · 2 classrooms'),
   );
   expect(mockPush).toHaveBeenCalledWith('/assignments');
+});
+
+it('sets and removes the reader’s own time away', async () => {
+  mockAdd.mockRejectedValueOnce(new Error('Choose a last day that hasn’t passed'));
+  mockAdd.mockResolvedValue([]);
+  mockRemove.mockResolvedValue([]);
+  show(<AssignmentsScreen />);
+  fireEvent.press(await screen.findByText('Add time away'));
+  const pick = (label: string, date: Date) =>
+    fireEvent(screen.getByLabelText(label), 'change', { type: 'set' }, date);
+  // Late evening here is the same day here, whatever it is in UTC.
+  pick('First day away', new Date(2030, 0, 10, 23, 30));
+  fireEvent.press(screen.getByText('Save time away'));
+  // A refused change stays on screen to be tried again.
+  expect(await screen.findByText('Choose a last day that hasn’t passed')).toBeTruthy();
+  pick('Last day away', new Date(2030, 0, 12, 23, 30));
+  fireEvent.press(screen.getByText('Save time away'));
+  await screen.findByText('Add time away');
+  expect(mockAdd.mock.calls).toEqual([
+    [{ orgId: 'org-1', from: '2030-01-10', to: '2030-01-10' }],
+    [{ orgId: 'org-1', from: '2030-01-10', to: '2030-01-12' }],
+  ]);
+  expect(mockWork).toHaveBeenCalledTimes(2);
+  fireEvent.press(screen.getByLabelText('Remove Dec 24, 2026 to Jan 2, 2027'));
+  await waitFor(() => expect(mockRemove).toHaveBeenCalledWith('org-1', 'w1'));
 });

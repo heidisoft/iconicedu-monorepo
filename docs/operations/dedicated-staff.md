@@ -3,12 +3,12 @@
 **Last Updated:** 2026-12-21
 
 Who looks after each family and classroom ([ADR-029](../decisions/029-dedicated-staff-for-families-and-classrooms.md)).
-Migrations: `20261227000000_staff_assignments.sql` and
-`20261227010000_route_to_dedicated_staff.sql`. API: `apps/api/src/modules/staff-assignments`.
+Migrations: `20261227000000_staff_assignments.sql`,
+`20261227010000_route_to_dedicated_staff.sql` and `20261227030000_staff_cover_and_handover.sql`. API: `apps/api/src/modules/staff-assignments`.
 
-Phases 1 to 3 of the [plan](../../plan/feature-dedicated-staff-1.md) are built: staff can be assigned, can
-see what is theirs, and hear about it first. There is no cover for holidays or handover yet (Phase 4),
-and families do not see who is assigned (Phase 5).
+Phases 1 to 4 of the [plan](../../plan/feature-dedicated-staff-1.md) are built: staff can be assigned, can
+see what is theirs, hear about it first, and are covered when they are away or leave. Families do not
+see who is assigned (Phase 5).
 
 ## Assigning Someone
 
@@ -62,7 +62,7 @@ The API routes are `GET /staff-assignments/summary`, `/mine` and `/person`, and 
 | A tutor asks support             | Everyone who answers support                                      | `support.answer`        |
 | A confidential question          | Holders of `support.confidential` only. Assignments are ignored   | `support.confidential`  |
 
-- Someone who is suspended, or whose role lacks the permission, is skipped. If the lead can't answer
+- Someone who is suspended or [away](#time-away), or whose role lacks the permission, is skipped. If the lead can't answer
   support, the first team member who can owns the question.
 - **If nobody assigned can act, everyone is told, as without assignments.** The same happens when any
   one of the families involved has nobody able to act, and when the lookup fails (logged by
@@ -81,6 +81,55 @@ The API routes are `GET /staff-assignments/summary`, `/mine` and `/person`, and 
 The database chooses a question's owner (`dedicated_support_owner()`), so it is set however the
 message was sent. `apps/api/src/lib/staff-assignments/dedicated-recipients.ts` chooses who is told,
 because the database doesn't know every permission.
+
+## Time Away
+
+A first and last day, both included. Staff set their own on Home (web) or **My families and
+classrooms** (mobile). Someone with `staff.assign` can set it for others, on the person's **Looks
+after** tab.
+
+- They keep their assignments and open requests. Being away is not **Needs a lead**; lists and the
+  staff editor show **Away until**.
+- New questions, disputes and unopened messages skip them, so the team hears, or everyone without one.
+- When a parent writes again in a request whose owner is away or suspended, the family's other staff
+  are told, or everyone. The owner doesn't change. A resolved request that is asked again goes to
+  someone who is here.
+- Days are whole days in the person's own timezone when they were saved. Changing the timezone later
+  doesn't move them.
+
+## Handover
+
+Admin → Users, open the person, **Looks after**, then **Hand over**. It shows what will move first:
+families, classrooms and open support requests. A family's requests go with it. It needs
+`staff.assign`, and `users.view` or `classrooms.view` for what is moved.
+
+- All of it moves, or none. If anything changed meanwhile, the save is refused and the list reloads.
+- The new person gets one notice, and the audit log one entry.
+- Someone already on the team who takes over as lead leaves the team.
+- Requests need a receiver with `support.answer`. By default an Admin doesn't have it, so they can take
+  the families and classrooms but not the requests.
+- Confidential requests are only counted and moved by someone with `support.confidential`. Nobody else
+  is told that any exist.
+
+## When Someone Leaves
+
+Deleting an account, or removing someone's last Owner, Admin or Staff role, ends their assignments
+straight away (database triggers, so it holds however it is done):
+
+- Families and classrooms they led show under **Needs a lead**.
+- Their open requests go to whoever covers the family, or back to **Unassigned**. Confidential ones
+  always go back to Unassigned.
+- When a parent writes again in a request that was answered and now has no owner or followers, their
+  staff or everyone is told. One that was never answered reminds everyone after 24 hours, as before.
+
+Users and Roles warn first, with a link to the handover. **To change someone's staff role, add the new
+role before removing the old one**; the other way round ends their assignments. A suspension ends
+nothing, because it can be lifted.
+
+Release the migration, then the API, before web and mobile: the new screens read days away from it.
+
+The API routes are `POST /staff-assignments/away`, `DELETE /staff-assignments/away/:id`, and `GET` and
+`POST /staff-assignments/handover`.
 
 ## Who Can Assign
 

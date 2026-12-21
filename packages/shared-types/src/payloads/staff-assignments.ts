@@ -33,6 +33,7 @@ export function missingStaffPermissions(
 }
 
 export type StaffCandidateVM = {
+  accountId: string;
   profileId: string;
   displayName: string;
   avatarUrl: string | null;
@@ -40,10 +41,12 @@ export type StaffCandidateVM = {
   permissions: OrgPermissionKey[];
 };
 
-export type StaffAssignmentVM = StaffCandidateVM & {
+export type StaffAssignmentVM = Omit<StaffCandidateVM, 'accountId'> & {
   role: StaffAssignmentRole;
   /** False when suspended, removed or no longer staff: others are told instead. */
   active: boolean;
+  /** The last day they are away (`YYYY-MM-DD`), while they are; others are told instead. */
+  awayUntil: string | null;
 };
 
 export type StaffAssignmentsResponse = {
@@ -71,7 +74,7 @@ export type StaffPersonVM = Pick<
 export type StaffAssignmentSummaryVM = {
   /** The family's or classroom's id. */
   targetId: string;
-  lead: (StaffPersonVM & { active: boolean }) | null;
+  lead: (StaffPersonVM & { active: boolean; awayUntil: string | null }) | null;
   /** The reader's own part, when they have one. */
   mine: StaffAssignmentRole | null;
 };
@@ -114,8 +117,24 @@ export type AssignedClassroomVM = {
   channelId: string | null;
 };
 
+/** Days someone is away, both included, as `YYYY-MM-DD` in their own timezone. */
+export type StaffAwayPeriodVM = { id: string; from: string; to: string };
+
+/** `POST /staff-assignments/away`: for oneself, or for others with `staff.assign`. */
+export type StaffAwayPayload = {
+  orgId: string;
+  /** Oneself when left out. */
+  accountId?: string;
+  from: string;
+  to: string;
+};
+
 /** What someone looks after, leads first. A list the reader may not see is null. */
 export type StaffAssignedWorkVM = {
+  /** Now and later, soonest first. */
+  away: StaffAwayPeriodVM[];
+  /** Whether the reader may hand this over, or set someone else's days away. */
+  canAssign: boolean;
   families: AssignedFamilyVM[] | null;
   classrooms: AssignedClassroomVM[] | null;
 };
@@ -124,4 +143,40 @@ export type StaffAssignedWorkVM = {
 export type MyAssignedWorkVM = StaffAssignedWorkVM & {
   /** Support requests they own that aren't resolved; null without the support queue. */
   openRequests: number | null;
+};
+
+export type StaffHandoverItemVM = {
+  assignmentId: string;
+  /** The family's or classroom's id. */
+  targetId: string;
+  name: string;
+  role: StaffAssignmentRole;
+};
+
+/** `GET /staff-assignments/handover`: what one person has, before any of it moves. */
+export type StaffHandoverVM = {
+  displayName: string;
+  /** Null when the reader may not see families or classrooms. */
+  families: StaffHandoverItemVM[] | null;
+  classrooms: StaffHandoverItemVM[] | null;
+  /**
+   * The open support requests they own. Only counted, as the reader may not be able to
+   * read them, and never confidential ones unless the reader handles those.
+   */
+  requests: Array<{ id: string; familyIds: string[]; confidential: boolean }>;
+};
+
+/** `POST /staff-assignments/handover`: all of it moves, or none. */
+export type StaffHandoverPayload = {
+  orgId: string;
+  accountId: string;
+  toProfileId: string;
+  assignmentIds: string[];
+  requestIds: string[];
+};
+
+export type StaffHandoverResult = {
+  families: number;
+  classrooms: number;
+  requests: number;
 };

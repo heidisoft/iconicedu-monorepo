@@ -1,8 +1,12 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Header,
+  HttpCode,
+  Param,
+  Post,
   Put,
   Query,
   Req,
@@ -11,6 +15,7 @@ import {
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
 import { StaffAssignmentsService } from './staff-assignments.service';
+import { StaffCoverService } from './staff-cover.service';
 import { StaffWorkService } from './staff-work.service';
 
 /** Who looks after each family and classroom (ADR-029). */
@@ -20,6 +25,7 @@ export class StaffAssignmentsController {
   constructor(
     private readonly assignments: StaffAssignmentsService,
     private readonly work: StaffWorkService,
+    private readonly cover: StaffCoverService,
   ) {}
 
   @Get()
@@ -59,6 +65,36 @@ export class StaffAssignmentsController {
     @Query() query: { orgId?: unknown; accountId?: unknown },
   ) {
     return this.work.person(req.user.id, query);
+  }
+
+  @Post('away')
+  @HttpCode(200)
+  addAway(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    return this.cover.addAway(req.user.id, body);
+  }
+
+  @Delete('away/:id')
+  removeAway(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Query('orgId') orgId: string,
+  ) {
+    return this.cover.removeAway(req.user.id, orgId, id);
+  }
+
+  @Get('handover')
+  @Header('Cache-Control', 'no-store')
+  handover(
+    @Req() req: AuthenticatedRequest,
+    @Query() query: { orgId?: unknown; accountId?: unknown },
+  ) {
+    return this.cover.handover(req.user.id, query);
+  }
+
+  @Post('handover')
+  @HttpCode(200)
+  handOver(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    return this.cover.handOver(req.user.id, body);
   }
 
   @Put()

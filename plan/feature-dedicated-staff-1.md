@@ -25,7 +25,7 @@ yet in `main`. Start the branch from there, or from `main` once it is merged.
 | 1. Assignments                   | Built 2026-12-21, behind the flag |
 | 2. My families and classrooms    | Built 2026-12-21, behind the flag |
 | 3. Send work to the right people | Built 2026-12-21                  |
-| 4. Cover and handover            | Not started                       |
+| 4. Cover and handover            | Built 2026-12-21, behind the flag |
 | 5. Families see their contact    | Not started. Needs DEC-04         |
 | 6. Suggestions and report        | Optional. Decide after Phase 5    |
 
@@ -91,7 +91,8 @@ so they can't disagree. The caller then checks the permission each kind of work 
 | `GET /staff-assignments/mine?orgId`                           | An owner, admin or staff member, for themselves  |
 | `GET /staff-assignments/summary?orgId&kind`                   | `users.view` or `classrooms.view`                |
 | `GET /staff-assignments/person?orgId&accountId`               | `users.view`                                     |
-| `POST /staff-assignments/handover`                            | `staff.assign`                                   |
+| `GET` and `POST /staff-assignments/handover`                  | `staff.assign`                                   |
+| `POST` and `DELETE /staff-assignments/away`                   | Oneself, or `staff.assign` for others            |
 | `GET /staff-assignments/my-contact?orgId&profileId`           | A parent, for their own family                   |
 
 `PUT` sends the version it was loaded with, so a stale save is refused rather than undoing someone
@@ -158,7 +159,7 @@ GOAL: the right person hears first, and nothing is ever left with nobody.
 **Done when** every row of "Real situations" about questions, disputes and confidentiality has a
 passing test, and an organization with no assignments behaves exactly as before.
 
-### Phase 4: cover and handover
+### Phase 4: cover and handover (built 2026-12-21)
 
 GOAL: holidays and leavers don't lose anything.
 

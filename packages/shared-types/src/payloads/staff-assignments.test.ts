@@ -26,13 +26,26 @@ it('lets Owner and Admin assign by default, and any role an organization chooses
 });
 
 it('puts a family in the views that fit who looks after it', () => {
-  const lead = { profileId: 'p', displayName: 'Sam', avatarUrl: null, active: true };
+  const lead = {
+    profileId: 'p',
+    displayName: 'Sam',
+    avatarUrl: null,
+    active: true,
+    awayUntil: null,
+  };
   expect(inStaffListView({ lead, mine: 'team' }, 'mine')).toBe(true);
   expect(inStaffListView({ lead, mine: null }, 'mine')).toBe(false);
   expect(inStaffListView({ lead, mine: null }, 'needs-lead')).toBe(false);
   expect(
     inStaffListView({ lead: { ...lead, active: false }, mine: null }, 'needs-lead'),
   ).toBe(true);
+  // Someone away comes back.
+  expect(
+    inStaffListView(
+      { lead: { ...lead, awayUntil: '2026-01-31' }, mine: null },
+      'needs-lead',
+    ),
+  ).toBe(false);
   // Nobody assigned: it isn't in the summary at all.
   expect(inStaffListView(undefined, 'needs-lead')).toBe(true);
   expect(inStaffListView(undefined, 'mine')).toBe(false);

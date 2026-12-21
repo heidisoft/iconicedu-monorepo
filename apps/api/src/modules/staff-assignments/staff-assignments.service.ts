@@ -180,11 +180,12 @@ export class StaffAssignmentsService {
       ).map((row) => [row.id, row]),
     );
     return members
-      .flatMap(({ profileId, permissions }) => {
+      .flatMap(({ accountId, profileId, permissions }) => {
         const row = people.get(profileId);
         return row
           ? [
               {
+                accountId,
                 profileId,
                 displayName: participantDisplayName(row),
                 avatarUrl: avatarOf(row.avatar_url),
@@ -273,6 +274,19 @@ export class StaffAssignmentsService {
     return new Set(rows.map((row) => row.id));
   }
 
+  private async awayUntil(
+    supabase: SupabaseServiceClient,
+    orgId: string,
+    profileId: string,
+  ): Promise<string | null> {
+    const { data, error } = await supabase.rpc('staff_away_until', {
+      _org_id: orgId,
+      _profile_id: profileId,
+    });
+    if (error) throw new InternalServerErrorException(error.message);
+    return (data as string | null) ?? null;
+  }
+
   /** Another organization's family or classroom is "not found", like a deleted one. */
   private async assertTarget(
     supabase: SupabaseServiceClient,
@@ -333,6 +347,7 @@ export class StaffAssignmentsService {
             ),
           ),
           permissions: relevant(member?.permissions ?? []),
+          awayUntil: await this.awayUntil(supabase, orgId, profile.id),
         };
       }),
     );

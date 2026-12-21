@@ -6,7 +6,12 @@ import type {
   StaffAssignmentTargetKind,
   StaffAssignmentsResponse,
   StaffAssignmentsSavePayload,
+  StaffAwayPayload,
+  StaffAwayPeriodVM,
   StaffCandidateVM,
+  StaffHandoverPayload,
+  StaffHandoverResult,
+  StaffHandoverVM,
 } from '@iconicedu/shared-types';
 
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
@@ -48,4 +53,19 @@ export const staffAssignmentsApi = {
     ),
   save: (api: ApiClient, payload: StaffAssignmentsSavePayload) =>
     api.put<StaffAssignmentsResponse>('/staff-assignments', payload),
+  /** Both return the days away that aren't over. */
+  addAway: (api: ApiClient, payload: StaffAwayPayload) =>
+    api.post<StaffAwayPeriodVM[]>('/staff-assignments/away', payload),
+  removeAway: (api: ApiClient, orgId: string, id: string) =>
+    api.delete<StaffAwayPeriodVM[]>(
+      `/staff-assignments/away/${encodeURIComponent(id)}?orgId=${encodeURIComponent(orgId)}`,
+    ),
+  handover: (api: ApiClient, orgId: string, accountId: string) =>
+    api.get<StaffHandoverVM>(
+      '/staff-assignments/handover',
+      { orgId, accountId },
+      { cache: 'no-store' },
+    ),
+  handOver: (api: ApiClient, payload: StaffHandoverPayload) =>
+    api.post<StaffHandoverResult>('/staff-assignments/handover', payload),
 };

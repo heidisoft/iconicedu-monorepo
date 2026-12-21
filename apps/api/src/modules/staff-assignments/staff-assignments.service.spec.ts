@@ -9,6 +9,8 @@ import {
   staffTargetViewPermission,
 } from './staff-assignments.service';
 
+import { parseHandover } from './staff-cover.service';
+
 const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
 const save = (changes: Record<string, unknown> = {}) =>
   parseStaffSave({
@@ -74,5 +76,40 @@ describe('staff assignments', () => {
       'You are now on the team for a classroom',
     );
     expect(staffAssignmentPath(team)).toBe(`/admin/classrooms/${id(3)}`);
+  });
+
+  it('says in one notice what a handover brought', () => {
+    const notice = (moved: Record<string, number>) => {
+      const payload = {
+        handover: { families: 0, classrooms: 0, requests: 0, ...moved },
+      };
+      return [staffAssignmentCopy(payload).summary, staffAssignmentPath(payload)];
+    };
+    expect(notice({ families: 12, classrooms: 1, requests: 4 })).toEqual([
+      'Now yours: 12 families, 1 classroom and 4 open support requests.',
+      '/admin/users/families/mine',
+    ]);
+    expect(notice({ classrooms: 2 })).toEqual([
+      'Now yours: 2 classrooms.',
+      '/admin/classrooms/mine',
+    ]);
+    expect(notice({ requests: 1 })).toEqual([
+      'Now yours: 1 open support request.',
+      '/admin/support?view=mine',
+    ]);
+  });
+
+  it('refuses a handover of nothing, or of things that are not ids', () => {
+    const body = { orgId: id(1), accountId: id(2), toProfileId: id(3) };
+    const good = { ...body, assignmentIds: [id(4), id(4)], requestIds: [] };
+    expect(parseHandover(good)).toEqual({ ...good, assignmentIds: [id(4)] });
+    for (const changes of [
+      { assignmentIds: [] },
+      { assignmentIds: ['x'] },
+      { requestIds: undefined },
+      { toProfileId: undefined },
+    ]) {
+      expect(() => parseHandover({ ...good, ...changes })).toThrow(BadRequestException);
+    }
   });
 });

@@ -21,12 +21,19 @@ const candidate = (
   profileId: string,
   displayName: string,
   permissions: StaffCandidateVM['permissions'] = ['support.answer'],
-): StaffCandidateVM => ({ profileId, displayName, avatarUrl: null, permissions });
+): StaffCandidateVM => ({
+  accountId: `${profileId}-account`,
+  profileId,
+  displayName,
+  avatarUrl: null,
+  permissions,
+});
 const assigned = (
   person: StaffCandidateVM,
   role: StaffAssignmentVM['role'],
   active = true,
-): StaffAssignmentVM => ({ ...person, role, active });
+  awayUntil: string | null = null,
+): StaffAssignmentVM => ({ ...person, role, active, awayUntil });
 
 const sam = candidate('sam', 'Sam');
 const ada = candidate('ada', 'Ada', []);
@@ -116,4 +123,11 @@ it('lets someone without the permission look but not change', async () => {
   expect(await screen.findByText('Sam')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Save staff' })).toBeNull();
   expect(get).toHaveBeenCalledTimes(1);
+});
+
+it('says when the lead is away, without calling them unable to act', async () => {
+  current.staff = [assigned(sam, 'lead', true, '2027-01-02')];
+  show();
+  expect(await screen.findByText(/Sam is away until Jan 2, 2027/)).toBeInTheDocument();
+  expect(screen.queryByText(/can’t act now/)).toBeNull();
 });

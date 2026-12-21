@@ -12,6 +12,7 @@ import {
   type StaffCandidateVM,
 } from '@iconicedu/shared-types';
 import { Badge, Button, toast } from '@iconicedu/ui-web';
+import { formatCalendarDay } from '@iconicedu/utils';
 
 import {
   AdminField,
@@ -24,7 +25,10 @@ import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { staffAssignmentsApi } from '@iconicedu/web/lib/api/staff-assignments';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 
-type Person = StaffCandidateVM & { active: boolean };
+type Person = Omit<StaffCandidateVM, 'accountId'> & {
+  active: boolean;
+  awayUntil?: string | null;
+};
 
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong. Try again.';
@@ -36,6 +40,15 @@ function isConflict(error: unknown) {
 
 const roleOf = (staff: StaffAssignmentVM[], role: StaffAssignmentVM['role']) =>
   staff.filter((person) => person.role === role).map((person) => person.profileId);
+
+function AwayNote({ person }: { person: Person }) {
+  return person.active && person.awayUntil ? (
+    <p className="text-xs text-muted-foreground">
+      {person.displayName} is away until {formatCalendarDay(person.awayUntil)}. Others are
+      told until then.
+    </p>
+  ) : null;
+}
 
 /** What this person can't act on, so an admin can choose someone else or fix the role. */
 function PersonWarning({
@@ -145,7 +158,17 @@ export function DedicatedStaffEditor({
   const people = new Map<string, Person>([
     ...current.staff.map((person) => [person.profileId, person] as const),
     ...candidates.map(
-      (person) => [person.profileId, { ...person, active: true }] as const,
+      (person) =>
+        [
+          person.profileId,
+          {
+            ...person,
+            active: true,
+            awayUntil: current.staff.find(
+              (assigned) => assigned.profileId === person.profileId,
+            )?.awayUntil,
+          },
+        ] as const,
     ),
   ]);
   const leadPerson = people.get(lead);
@@ -200,6 +223,7 @@ export function DedicatedStaffEditor({
                   {person.role === 'lead' ? 'Lead' : 'Team'}
                 </Badge>
                 {person.active ? null : <Badge variant="secondary">Not active</Badge>}
+                <AwayNote person={person} />
               </li>
             ))}
           </ul>
@@ -240,6 +264,7 @@ export function DedicatedStaffEditor({
               ))}
           </AdminNativeSelect>
           {leadPerson ? <PersonWarning person={leadPerson} kind={kind} /> : null}
+          {leadPerson ? <AwayNote person={leadPerson} /> : null}
         </AdminField>
         <AdminField
           id={`${fieldId}-team`}
@@ -269,6 +294,7 @@ export function DedicatedStaffEditor({
                       </Button>
                     </div>
                     <PersonWarning person={person} kind={kind} />
+                    <AwayNote person={person} />
                   </li>
                 );
               })}

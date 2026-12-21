@@ -16,5 +16,5 @@ export function useMyAssignedWork() {
     staleTime: 60_000,
     retry: 1,
   });
-  return { enabled, query };
+  return { enabled, orgId, query };
 }

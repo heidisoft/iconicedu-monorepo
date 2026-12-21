@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
 import { render, screen, within } from '@testing-library/react';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type { MyAssignedWorkVM } from '@iconicedu/shared-types';
 import { StaffHomeAssignedWork } from '@iconicedu/web/app/(app)/[orgSlug]/staff-home/staff-home-assigned-work';
 import { StaffLeadCell } from './staff-lead-cell';
+
+vi.mock('@iconicedu/web/lib/supabase/client', () => ({
+  createSupabaseBrowserClient: () => ({}),
+}));
 
 const family = (id: string) => ({
   familyId: id,
@@ -30,10 +34,12 @@ const work: MyAssignedWorkVM = {
     },
   ],
   openRequests: 2,
+  away: [],
+  canAssign: false,
 };
 
 it('opens each family and classroom from Home, and the full list', () => {
-  render(<StaffHomeAssignedWork work={work} orgSlug="i" />);
+  render(<StaffHomeAssignedWork work={work} orgId="o" orgSlug="i" />);
   const families = within(screen.getByRole('region', { name: 'Families' }));
   expect(families.getByRole('link', { name: /Family 1/ })).toHaveAttribute(
     'href',
@@ -58,28 +64,45 @@ it('opens each family and classroom from Home, and the full list', () => {
 
 it('leaves out a list the role can’t see, and the card when nothing is assigned', () => {
   const { rerender, container } = render(
-    <StaffHomeAssignedWork work={{ ...work, families: null }} orgSlug="i" />,
+    <StaffHomeAssignedWork work={{ ...work, families: null }} orgId="o" orgSlug="i" />,
   );
   expect(screen.queryByRole('region', { name: 'Families' })).toBeNull();
   rerender(
     <StaffHomeAssignedWork
-      work={{ families: [], classrooms: [], openRequests: 0 }}
+      work={{ ...work, families: [], classrooms: [], openRequests: 0 }}
+      orgId="o"
       orgSlug="i"
     />,
   );
   expect(container).toBeEmptyDOMElement();
-  rerender(<StaffHomeAssignedWork work={null} orgSlug="i" />);
+  rerender(<StaffHomeAssignedWork work={null} orgId="o" orgSlug="i" />);
   expect(screen.getByRole('status')).toHaveTextContent('could not be loaded');
 });
 
 it('tells no lead, a lead who can’t act, and unknown apart', () => {
-  const lead = { profileId: 'p', displayName: 'Sam', avatarUrl: null, active: false };
+  const lead = {
+    profileId: 'p',
+    displayName: 'Sam',
+    avatarUrl: null,
+    active: false,
+    awayUntil: null,
+  };
   const { rerender } = render(<StaffLeadCell staff={null} />);
   expect(screen.getByText('No lead')).toBeVisible();
   rerender(<StaffLeadCell staff={{ targetId: 't', lead, mine: 'team' }} />);
   expect(screen.getByText('Sam')).toBeVisible();
   expect(screen.getByText('Can’t act now')).toBeVisible();
   expect(screen.getByText('On your team')).toBeVisible();
+  rerender(
+    <StaffLeadCell
+      staff={{
+        targetId: 't',
+        lead: { ...lead, active: true, awayUntil: '2027-01-02' },
+        mine: null,
+      }}
+    />,
+  );
+  expect(screen.getByText('Away until Jan 2, 2027')).toBeVisible();
   rerender(<StaffLeadCell staff={undefined} />);
   expect(screen.queryByText('No lead')).toBeNull();
 });

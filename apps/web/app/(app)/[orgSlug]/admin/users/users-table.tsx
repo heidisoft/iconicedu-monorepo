@@ -60,6 +60,7 @@ import {
   Users,
 } from '@iconicedu/ui-web';
 import { Link2, MailPlus } from 'lucide-react';
+import { HandoverReminderFor } from '@iconicedu/web/components/admin/handover-reminder';
 import { AdminRowActions } from '@iconicedu/web/components/admin/admin-row-actions';
 
 import { AdminFilterBar } from '@iconicedu/web/components/admin/admin-filter-bar';
@@ -767,6 +768,13 @@ export function UsersTable({
               profiles and family links. This cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {confirmDeleteUser?.profileKind === 'staff' ? (
+            <HandoverReminderFor
+              orgId={confirmDeleteUser.orgId}
+              orgSlug={orgSlug}
+              accountId={confirmDeleteUser.id}
+            />
+          ) : null}
           <AlertDialogFooter>
             <AlertDialogCancel asChild>
               <Button variant="ghost" size="sm">

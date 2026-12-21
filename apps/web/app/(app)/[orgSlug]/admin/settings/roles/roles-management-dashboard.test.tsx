@@ -100,7 +100,7 @@ describe('RolesManagementDashboard', () => {
 
   it('lists the people who run the organization first, and finds anyone', async () => {
     const user = userEvent.setup();
-    render(<RolesManagementDashboard orgId={ORG_ID} />);
+    render(<RolesManagementDashboard orgId={ORG_ID} orgSlug="i" />);
 
     const table = await screen.findByRole('table', { name: 'People and their roles' });
     expect(api.get).toHaveBeenCalledWith('/org-roles/org-1', {}, { cache: 'no-store' });
@@ -117,7 +117,7 @@ describe('RolesManagementDashboard', () => {
 
   it('locks roles the viewer may not change and saves the ones they may', async () => {
     const user = userEvent.setup();
-    render(<RolesManagementDashboard orgId={ORG_ID} />);
+    render(<RolesManagementDashboard orgId={ORG_ID} orgSlug="i" />);
 
     await user.click(
       await screen.findByRole('button', { name: 'Manage roles for Sam Staff' }),
@@ -139,6 +139,40 @@ describe('RolesManagementDashboard', () => {
     expect(api.get).toHaveBeenCalledTimes(2);
   });
 
+  it('warns before the last staff role goes from someone who looks after families', async () => {
+    const leftover = {
+      families: [{ familyId: 'f1' }],
+      classrooms: [],
+      away: [],
+      canAssign: true,
+    };
+    api.get.mockImplementation(async (path: string) =>
+      path === '/staff-assignments/person' ? leftover : overview(),
+    );
+    api.delete.mockResolvedValue({ status: 'changed' });
+    const user = userEvent.setup();
+    render(<RolesManagementDashboard orgId={ORG_ID} orgSlug="i" />);
+    await user.click(
+      await screen.findByRole('button', { name: 'Manage roles for Sam Staff' }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('switch', { name: 'Staff' }));
+    const warning = await screen.findByRole('alertdialog');
+    expect(warning).toHaveTextContent('They look after 1 family');
+    expect(
+      within(warning).getByRole('link', { name: 'Hand over first' }),
+    ).toHaveAttribute('href', '/i/admin/users/staff?tab=assignments');
+    expect(api.delete).not.toHaveBeenCalled();
+    await user.click(
+      within(warning).getByRole('button', { name: 'Remove without handing over' }),
+    );
+    await waitFor(() =>
+      expect(api.delete).toHaveBeenCalledWith(
+        '/org-roles/org-1/members/staff/roles/staff',
+      ),
+    );
+  });
+
   it('keeps the primary owner an owner and offers the transfer to the primary owner', async () => {
     api.get.mockResolvedValue({
       ...overview({ accountId: 'owner', canManageOwners: true, canManageAdmins: true }),
@@ -148,7 +182,7 @@ describe('RolesManagementDashboard', () => {
       ],
     });
     const user = userEvent.setup();
-    render(<RolesManagementDashboard orgId={ORG_ID} />);
+    render(<RolesManagementDashboard orgId={ORG_ID} orgSlug="i" />);
 
     await user.click(
       await screen.findByRole('button', { name: 'Manage roles for Olive Owner' }),
@@ -173,7 +207,7 @@ describe('RolesManagementDashboard', () => {
 
   it('shows one grid and creates a custom role started from Staff', async () => {
     const user = userEvent.setup();
-    render(<RolesManagementDashboard orgId={ORG_ID} />);
+    render(<RolesManagementDashboard orgId={ORG_ID} orgSlug="i" />);
 
     await user.click(await screen.findByRole('tab', { name: 'Roles' }));
     const table = screen.getByRole('table', { name: 'Role permissions' });
@@ -206,7 +240,7 @@ describe('RolesManagementDashboard', () => {
 
   it('starts a role from the standard Moderator set', async () => {
     const user = userEvent.setup();
-    render(<RolesManagementDashboard orgId={ORG_ID} />);
+    render(<RolesManagementDashboard orgId={ORG_ID} orgSlug="i" />);
     await user.click(await screen.findByRole('tab', { name: 'Roles' }));
     await user.click(screen.getByRole('button', { name: 'New role' }));
     const dialog = await screen.findByRole('dialog');
@@ -228,7 +262,7 @@ describe('RolesManagementDashboard', () => {
 
   it('groups roles under Users, hosting under Classrooms and the logs together', async () => {
     const user = userEvent.setup();
-    render(<RolesManagementDashboard orgId={ORG_ID} />);
+    render(<RolesManagementDashboard orgId={ORG_ID} orgSlug="i" />);
     await user.click(await screen.findByRole('tab', { name: 'Roles' }));
     const table = screen.getByRole('table', { name: 'Role permissions' });
     const rows = within(table)
@@ -257,7 +291,7 @@ describe('RolesManagementDashboard', () => {
     api.get.mockResolvedValue({ ...overview(), customRoles: [role] });
     api.patch.mockResolvedValue({});
     const user = userEvent.setup();
-    render(<RolesManagementDashboard orgId={ORG_ID} />);
+    render(<RolesManagementDashboard orgId={ORG_ID} orgSlug="i" />);
 
     await user.click(await screen.findByRole('tab', { name: 'Roles' }));
     const table = screen.getByRole('table', { name: 'Role permissions' });
@@ -293,7 +327,7 @@ describe('RolesManagementDashboard', () => {
     api.get.mockResolvedValue({ ...overview(), customRoles: [role] });
     api.patch.mockResolvedValue({});
     const user = userEvent.setup();
-    const { unmount } = render(<RolesManagementDashboard orgId={ORG_ID} />);
+    const { unmount } = render(<RolesManagementDashboard orgId={ORG_ID} orgSlug="i" />);
     await user.click(await screen.findByRole('tab', { name: 'Roles' }));
     let table = screen.getByRole('table', { name: 'Role permissions' });
     // Not an owner: billing shows as fixed marks, not checkboxes.
@@ -311,7 +345,7 @@ describe('RolesManagementDashboard', () => {
       ...overview({ canChangeBilling: true }),
       customRoles: [role],
     });
-    render(<RolesManagementDashboard orgId={ORG_ID} />);
+    render(<RolesManagementDashboard orgId={ORG_ID} orgSlug="i" />);
     await user.click(await screen.findByRole('tab', { name: 'Roles' }));
     table = screen.getByRole('table', { name: 'Role permissions' });
     await user.click(
@@ -338,7 +372,7 @@ describe('RolesManagementDashboard', () => {
     api.get.mockResolvedValue({ ...overview(), customRoles: [role] });
     api.patch.mockResolvedValue({});
     const user = userEvent.setup();
-    render(<RolesManagementDashboard orgId={ORG_ID} />);
+    render(<RolesManagementDashboard orgId={ORG_ID} orgSlug="i" />);
     await user.click(await screen.findByRole('tab', { name: 'Roles' }));
     const table = screen.getByRole('table', { name: 'Role permissions' });
     expect(
@@ -369,7 +403,7 @@ describe('RolesManagementDashboard', () => {
     api.get.mockResolvedValue({ ...overview(), customRoles: [role] });
     api.patch.mockResolvedValue({});
     const user = userEvent.setup();
-    render(<RolesManagementDashboard orgId={ORG_ID} />);
+    render(<RolesManagementDashboard orgId={ORG_ID} orgSlug="i" />);
 
     await user.click(await screen.findByRole('tab', { name: 'Roles' }));
     const table = screen.getByRole('table', { name: 'Role permissions' });
@@ -388,7 +422,7 @@ describe('RolesManagementDashboard', () => {
 
   it('shows Admin and Staff as fixed to anyone but owners', async () => {
     const user = userEvent.setup();
-    render(<RolesManagementDashboard orgId={ORG_ID} />);
+    render(<RolesManagementDashboard orgId={ORG_ID} orgSlug="i" />);
     await user.click(await screen.findByRole('tab', { name: 'Roles' }));
     const table = screen.getByRole('table', { name: 'Role permissions' });
     expect(
@@ -414,7 +448,7 @@ describe('RolesManagementDashboard', () => {
     });
     api.delete.mockResolvedValue({});
     const user = userEvent.setup();
-    render(<RolesManagementDashboard orgId={ORG_ID} />);
+    render(<RolesManagementDashboard orgId={ORG_ID} orgSlug="i" />);
     await user.click(await screen.findByRole('tab', { name: 'Roles' }));
     const table = screen.getByRole('table', { name: 'Role permissions' });
 
@@ -446,7 +480,7 @@ describe('RolesManagementDashboard', () => {
     api.get.mockResolvedValue({ ...overview(), customRoles: [role] });
     api.patch.mockRejectedValue(new Error('nope'));
     const user = userEvent.setup();
-    render(<RolesManagementDashboard orgId={ORG_ID} />);
+    render(<RolesManagementDashboard orgId={ORG_ID} orgSlug="i" />);
 
     await user.click(await screen.findByRole('tab', { name: 'Roles' }));
     const box = screen.getByRole('checkbox', {
@@ -463,7 +497,7 @@ describe('RolesManagementDashboard', () => {
     api.get.mockRejectedValue(
       new ApiHttpError(403, 'Roles & permissions permission required'),
     );
-    render(<RolesManagementDashboard orgId={ORG_ID} />);
+    render(<RolesManagementDashboard orgId={ORG_ID} orgSlug="i" />);
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'You need the Roles & permissions permission to manage roles.',
     );

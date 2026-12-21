@@ -78,7 +78,8 @@ channel, on web and mobile. It covers text and files, and is kept if a failed me
 - A new question from a family with [dedicated staff](dedicated-staff.md#who-hears-first) notifies its
   lead, who owns it, and the team.
 - Any other new question that nobody owns notifies everyone who can handle it, once.
-- Later messages from the requester notify the owner and followers.
+- Later messages from the requester notify the owner and followers. While the owner is
+  [away](dedicated-staff.md#time-away) or suspended, others are told instead.
 - Replies from staff notify the requester, the owner and the followers.
 - Confidential requests notify holders of `support.confidential` only.
 - The sender is never notified.

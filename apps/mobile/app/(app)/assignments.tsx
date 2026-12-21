@@ -14,6 +14,7 @@ import { useRouter } from 'expo-router';
 import type { StaffAssignmentRole } from '@iconicedu/shared-types';
 import { QueryError } from '@/components/errors/query-error';
 import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
+import { TimeAwaySection } from '@/components/home/time-away-section';
 import { useMyAssignedWork } from '@/hooks/use-my-assigned-work';
 import { useOrgPermissions } from '@/hooks/use-org-permissions';
 import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
@@ -75,7 +76,7 @@ export default function AssignmentsScreen() {
   const router = useRouter();
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
-  const { enabled, query } = useMyAssignedWork();
+  const { enabled, orgId, query } = useMyAssignedWork();
   const { can } = useOrgPermissions();
   const supportQueue = useMobileFeatureFlag(mobileFeatureFlagKeys.enableSupportQueue);
   const canOpenFamily = supportQueue && can('support.answer');
@@ -121,7 +122,7 @@ export default function AssignmentsScreen() {
       return <ActivityIndicator style={s.loading} color={colors.text} />;
     }
     if (!query.data) return <QueryError onRetry={() => void query.refetch()} />;
-    const { families, classrooms } = query.data;
+    const { families, classrooms, away } = query.data;
     if (!families && !classrooms) {
       return (
         <Text style={s.notice}>{"Your role can't see families or classrooms."}</Text>
@@ -182,6 +183,11 @@ export default function AssignmentsScreen() {
             )}
           </View>
         ) : null}
+        <TimeAwaySection
+          orgId={orgId}
+          periods={away}
+          onChanged={() => void query.refetch()}
+        />
       </>
     );
   };

@@ -1,12 +1,27 @@
 'use client';
 
 import * as React from 'react';
-import type {
-  OrgRoleMemberVM,
-  OrgRolesOverviewResponse,
-  RoleKey,
+import {
+  ORG_ADMIN_ROLE_KEYS,
+  type OrgRoleMemberVM,
+  type OrgRolesOverviewResponse,
+  type RoleKey,
+  type StaffAssignedWorkVM,
 } from '@iconicedu/shared-types';
-import { Button, Tabs, TabsContent, toast } from '@iconicedu/ui-web';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  Button,
+  Tabs,
+  TabsContent,
+  toast,
+} from '@iconicedu/ui-web';
 import { KeyRound, Users } from 'lucide-react';
 import { ApiHttpError, createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
@@ -14,6 +29,10 @@ import {
   AdminEditorTabList,
   useAdminEditorTab,
 } from '@iconicedu/web/components/admin/admin-editor-tabs';
+import {
+  HandoverReminder,
+  loadLeftoverWork,
+} from '@iconicedu/web/components/admin/handover-reminder';
 import { AdminListSkeleton } from '@iconicedu/web/components/admin/admin-skeletons';
 import { RoleMembersPanel, type RoleMemberActions } from './role-members-panel';
 import {
@@ -25,6 +44,7 @@ import { roleLabel } from './role-labels';
 
 type RolesManagementDashboardProps = {
   orgId: string;
+  orgSlug: string;
 };
 
 const TAB_IDS = ['members', 'roles'] as const;
@@ -39,11 +59,20 @@ function errorMessage(error: unknown, fallback: string) {
  * Settings → Roles & permissions: who holds which role (members), and what each role
  * can do (built-in matrix and custom roles). apps/api enforces every rule shown here.
  */
-export function RolesManagementDashboard({ orgId }: RolesManagementDashboardProps) {
+export function RolesManagementDashboard({
+  orgId,
+  orgSlug,
+}: RolesManagementDashboardProps) {
   const api = React.useMemo(() => createApiClient(createSupabaseBrowserClient()), []);
   const base = `/org-roles/${encodeURIComponent(orgId)}`;
   const [overview, setOverview] = React.useState<OrgRolesOverviewResponse | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
+  /** Someone about to stop being staff who still looks after families or classrooms. */
+  const [leaving, setLeaving] = React.useState<{
+    target: OrgRoleMemberVM;
+    role: RoleKey;
+    work: StaffAssignedWorkVM;
+  } | null>(null);
   const [tab, setTab] = useAdminEditorTab(TAB_IDS, 'members');
 
   const load = React.useCallback(async () => {
@@ -71,21 +100,32 @@ export function RolesManagementDashboard({ orgId }: RolesManagementDashboardProp
   const member = (accountId: string) =>
     `${base}/members/${encodeURIComponent(accountId)}`;
 
+  const changeRole = async (target: OrgRoleMemberVM, role: RoleKey, on: boolean) => {
+    try {
+      const path = `${member(target.accountId)}/roles/${role}`;
+      if (on) await api.put(path, {});
+      else await api.delete(path);
+      toast.success(
+        on
+          ? `${target.displayName} is now ${roleLabel(role).toLowerCase()}`
+          : `${roleLabel(role)} role removed from ${target.displayName}`,
+      );
+      await load();
+    } catch (error) {
+      toast.error(errorMessage(error, 'Could not change the role.'));
+    }
+  };
+
   const actions: RoleMemberActions = {
-    async setRole(target: OrgRoleMemberVM, role: RoleKey, on: boolean) {
-      try {
-        const path = `${member(target.accountId)}/roles/${role}`;
-        if (on) await api.put(path, {});
-        else await api.delete(path);
-        toast.success(
-          on
-            ? `${target.displayName} is now ${roleLabel(role).toLowerCase()}`
-            : `${roleLabel(role)} role removed from ${target.displayName}`,
-        );
-        await load();
-      } catch (error) {
-        toast.error(errorMessage(error, 'Could not change the role.'));
-      }
+    async setRole(target, role, on) {
+      const staffRoles: readonly RoleKey[] = ORG_ADMIN_ROLE_KEYS;
+      const leaves =
+        !on &&
+        staffRoles.includes(role) &&
+        !target.roles.some((key) => key !== role && staffRoles.includes(key));
+      const work = leaves ? await loadLeftoverWork(api, orgId, target.accountId) : null;
+      if (work) setLeaving({ target, role, work });
+      else await changeRole(target, role, on);
     },
     async setCustomRole(target, customRoleId) {
       try {
@@ -194,6 +234,42 @@ export function RolesManagementDashboard({ orgId }: RolesManagementDashboardProp
       />
       <TabsContent value="members" className="mt-0">
         <RoleMembersPanel overview={overview} actions={actions} />
+        <AlertDialog
+          open={Boolean(leaving)}
+          onOpenChange={(open) => {
+            if (!open) setLeaving(null);
+          }}
+        >
+          <AlertDialogContent>
+            {leaving ? (
+              <>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>
+                    Remove {leaving.target.displayName} from staff?
+                  </AlertDialogTitle>
+                  <AlertDialogDescription>
+                    {roleLabel(leaving.role)} is their only role here. To change it to
+                    another staff role, add that one first.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <HandoverReminder
+                  work={leaving.work}
+                  orgSlug={orgSlug}
+                  accountId={leaving.target.accountId}
+                />
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction
+                    variant="destructive"
+                    onClick={() => void changeRole(leaving.target, leaving.role, false)}
+                  >
+                    Remove without handing over
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </>
+            ) : null}
+          </AlertDialogContent>
+        </AlertDialog>
       </TabsContent>
       <TabsContent value="roles" className="mt-0 flex flex-col gap-8">
         <RolesMatrix

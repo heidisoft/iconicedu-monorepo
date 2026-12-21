@@ -1,5 +1,6 @@
 import type { StaffAssignmentSummaryVM } from '@iconicedu/shared-types';
 import { Badge } from '@iconicedu/ui-web';
+import { formatCalendarDay } from '@iconicedu/utils';
 
 /** The lead of a family or classroom in an admin list, and whether the reader is on it. */
 export function StaffLeadCell({
@@ -23,6 +24,11 @@ export function StaffLeadCell({
           className="border-warning/30 bg-warning/10 font-normal text-warning"
         >
           Can’t act now
+        </Badge>
+      ) : null}
+      {lead?.active && lead.awayUntil ? (
+        <Badge variant="outline" className="font-normal">
+          Away until {formatCalendarDay(lead.awayUntil)}
         </Badge>
       ) : null}
       {staff?.mine ? (

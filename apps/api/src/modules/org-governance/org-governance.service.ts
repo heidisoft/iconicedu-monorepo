@@ -68,6 +68,10 @@ function channelName(details: Record<string, unknown>): string {
   return typeof details.topic === 'string' ? `“${details.topic}”` : 'a conversation';
 }
 
+function nameIn(value: unknown): string {
+  return typeof value === 'string' && value ? value : 'someone';
+}
+
 function hoursLabel(hours: number): string {
   return (
     POSTING_PAUSE_OPTIONS.find((option) => option.hours === hours)?.label ??
@@ -148,6 +152,12 @@ export function describeAuditEvent(
       return 'Changed the classroom defaults';
     case 'staff_assignments.updated':
       return `Changed the dedicated staff of ${typeof details.name === 'string' ? details.name : 'a family or classroom'}`;
+    case 'staff_assignments.handed_over':
+      return `Handed over the work of ${nameIn(details.fromName)} to ${nameIn(details.toName)}`;
+    case 'staff_away.added':
+      return `Set ${nameIn(details.name)} as away from ${String(details.from)} to ${String(details.to)}`;
+    case 'staff_away.removed':
+      return `Removed the time away of ${nameIn(details.name)}, ${String(details.from)} to ${String(details.to)}`;
     case 'channel.created':
       return `Created the channel ${channelName(details)}`;
     case 'channel.updated':

@@ -89,7 +89,7 @@ export async function StaffHomeContent({
       people={home?.people ?? null}
       assignedWork={
         assignedWork === undefined ? null : (
-          <StaffHomeAssignedWork work={assignedWork} orgSlug={orgSlug} />
+          <StaffHomeAssignedWork work={assignedWork} orgId={orgId} orgSlug={orgSlug} />
         )
       }
       attention={attentionRows(home?.attention ?? [], orgSlug)}

@@ -14,6 +14,8 @@ import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { staffAssignmentsApi } from '@iconicedu/web/lib/api/staff-assignments';
 import { enableDedicatedStaff } from '@iconicedu/web/flags';
 import { AssignedWorkLists } from '@iconicedu/web/components/admin/assigned-work-lists';
+import { StaffAwayEditor } from '@iconicedu/web/components/admin/staff-away-editor';
+import { StaffHandover } from '@iconicedu/web/components/admin/staff-handover';
 import { getAdminUserProfilePreview } from '@iconicedu/web/lib/admin/user-profile-preview';
 import { createSupabaseServiceClient } from '@iconicedu/web/lib/supabase/service';
 import { UserEditForm } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/[accountId]/user-edit-form';
@@ -264,7 +266,19 @@ export default async function EditUserPage({
         readOnly={!actions.users.update}
         assignmentsPanel={
           assignedWork === undefined ? undefined : assignedWork ? (
-            <AssignedWorkLists work={assignedWork} orgSlug={orgSlug} />
+            <div className="flex flex-col gap-6">
+              <AssignedWorkLists work={assignedWork} orgSlug={orgSlug} />
+              {assignedWork.canAssign ? (
+                <>
+                  <StaffHandover orgId={orgId} accountId={accountId} />
+                  <StaffAwayEditor
+                    orgId={orgId}
+                    accountId={accountId}
+                    initial={assignedWork.away}
+                  />
+                </>
+              ) : null}
+            </div>
           ) : (
             <p role="status" className="text-sm text-muted-foreground">
               This could not be loaded. Reload the page to try again.
