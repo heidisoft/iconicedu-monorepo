@@ -265,7 +265,11 @@ describe('MessagesService.resolveThreadContext', () => {
 });
 
 describe('resolveChannelWriteAccessForMessage', () => {
-  function makeSupabase(input: { membership?: { id: string } | null }) {
+  function makeSupabase(input: { membership?: { id: string } | null; status?: string }) {
+    const channelChain = makeAccessChain({
+      data: { status: input.status ?? 'active', deleted_at: null },
+      error: null,
+    });
     const membershipChain = makeAccessChain({
       data: input.membership ?? null,
       error: null,
@@ -275,6 +279,7 @@ describe('resolveChannelWriteAccessForMessage', () => {
       supabase: {
         from: jest.fn((table: string) => {
           if (table === 'channel_members') return membershipChain;
+          if (table === 'channels') return channelChain;
           throw new Error(`Unexpected table ${table}`);
         }),
       },
@@ -332,6 +337,17 @@ describe('resolveChannelWriteAccessForMessage', () => {
 
     expect(result).toEqual({ shouldEnsureMembership: true });
     expect(mockResolveAccountAccess).not.toHaveBeenCalled();
+  });
+
+  it('refuses members of an archived conversation', async () => {
+    const { supabase } = makeSupabase({ membership: { id: 'm-1' }, status: 'archived' });
+    await expect(
+      resolveChannelWriteAccessForMessage({
+        serviceSupabase: supabase as never,
+        activityContext: classroom as never,
+        ...baseInput,
+      }),
+    ).rejects.toThrow('archived');
   });
 
   it('rejects a private classroom post from a non-member who can’t post without joining', async () => {

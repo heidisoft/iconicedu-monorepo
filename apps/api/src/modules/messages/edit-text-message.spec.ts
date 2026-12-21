@@ -68,7 +68,7 @@ function setUpServiceClient(input: {
 
   const messageSelectChain = makeChain({ data: input.messageRow, error: null });
   const accountsChain = makeChain({
-    data: { id: accountId, org_id: ORG_ID },
+    data: { id: accountId, org_id: ORG_ID, status: 'active' },
     error: null,
   });
   const profilesChain = makeChain({

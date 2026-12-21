@@ -57,7 +57,7 @@ it('shows the messaging rules read-only to a role that cannot change them', asyn
   ).toBeInTheDocument();
   expect(within(form).getByRole('switch', { name: /Tutors can message/ })).toBeDisabled();
   expect(within(form).getByLabelText('Students can start messages with')).toHaveValue(
-    'anyone',
+    'tutors_and_family',
   );
 });
 

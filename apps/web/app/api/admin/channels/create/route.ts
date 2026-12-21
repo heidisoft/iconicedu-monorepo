@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { adminErrorStatus } from '@iconicedu/web/lib/admin/org-permission.server';
 import { ParentModeRequiredError } from '@iconicedu/web/lib/family-view/actor-context';
 import type { ChannelCreatePayload } from '@iconicedu/shared-types';
-import { createAdminChannel } from '@iconicedu/web/lib/admin/channel-create';
+import { createAdminChannel } from '@iconicedu/web/lib/admin/channel-writes';
 
 export async function POST(request: Request) {
   const payload = (await request.json()) as ChannelCreatePayload;

@@ -95,17 +95,18 @@ export default async function Page({
     enableMessageSendReliability.run({ identify }),
     enableChannelCommunications.run({ identify }),
   ]);
-  const isStaffReadOnly = isStaffObserverReadOnlyChannel(
-    channel,
-    account.id,
-    currentUserProfile,
-  );
 
   const threadReplyFocus = resolveThreadReplyFocusParams(
     await searchParams,
     threadReplyFocusEnabled,
   );
   const orgAccess = await orgAccessRequest;
+  const isStaffReadOnly = isStaffObserverReadOnlyChannel(
+    channel,
+    account.id,
+    currentUserProfile,
+    orgAccess?.permissions,
+  );
   // Staff who can edit conversations get a link to the admin editor in the ⋯ menu.
   const headerMenuLinks = channelMenuLinks(
     orgSlug,

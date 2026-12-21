@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, waitFor } from '@testing-library/react';
 
 import Page from '@iconicedu/web/app/(app)/[orgSlug]/dm/[channelId]/page';
+import { CannotMessage } from '@iconicedu/web/app/(app)/[orgSlug]/dm/cannot-message';
 
 const messagesShellMock = vi.fn(() => null);
 const enableThreadReplyFocusRunMock = vi.fn(async () => false);
@@ -31,6 +32,12 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('@iconicedu/ui-web', () => ({
   DashboardHeader: () => null,
+}));
+vi.mock('@iconicedu/web/app/(app)/[orgSlug]/dm/cannot-message', () => ({
+  CannotMessage: () => null,
+}));
+vi.mock('@iconicedu/web/lib/admin/org-access.server', () => ({
+  getOrgAccess: vi.fn(async () => null),
 }));
 
 vi.mock('@iconicedu/web/app/(app)/[orgSlug]/messages/messages-shell-client', () => ({
@@ -69,8 +76,8 @@ vi.mock('@iconicedu/web/lib/channels/builders/channel.builder', () => ({
   buildChannelByDmKey: (...args: unknown[]) => buildChannelByDmKeyMock(...args),
 }));
 
-vi.mock('@iconicedu/web/lib/channels/actions/ensure-direct-message-channel', () => ({
-  ensureDirectMessageChannel: (...args: unknown[]) => ensureDmMock(...args),
+vi.mock('@iconicedu/web/lib/channels/ensure-direct-message', () => ({
+  ensureDirectMessage: (...args: unknown[]) => ensureDmMock(...args),
 }));
 
 vi.mock('@iconicedu/web/lib/org/resolve-dashboard-path', () => ({
@@ -153,6 +160,20 @@ describe('d/dm/[channelId] page', () => {
     expect(redirectMock).toHaveBeenCalledWith('/iconic-academy/dm/channel-new');
   });
 
+  it('says so when the person may not be messaged', async () => {
+    buildChannelByIdMock.mockResolvedValueOnce(null);
+    buildChannelByDmKeyMock.mockResolvedValueOnce(null);
+    ensureDmMock.mockResolvedValueOnce(null);
+    redirectMock.mockClear();
+
+    const element = (await Page({
+      params: Promise.resolve({ orgSlug: 'iconic-academy', channelId: 'profile-2' }),
+    })) as React.ReactElement;
+
+    expect(element.type).toBe(CannotMessage);
+    expect(redirectMock).not.toHaveBeenCalled();
+  });
+
   it('enables read-only mode for supervised guardian dm channels', async () => {
     buildChannelByIdMock.mockResolvedValueOnce({
       ids: { id: 'channel-1', orgId: 'org-1' },
@@ -194,7 +215,7 @@ describe('d/dm/[channelId] page', () => {
     });
   });
 
-  it('keeps staff observers writable when observing a dm they do not participate in', async () => {
+  it('is read only for staff looking at a dm they are not part of', async () => {
     buildChannelByIdMock.mockResolvedValueOnce({
       ids: { id: 'channel-1', orgId: 'org-1' },
       basics: { kind: 'dm' },
@@ -224,7 +245,7 @@ describe('d/dm/[channelId] page', () => {
     await waitFor(() => {
       expect(messagesShellMock).toHaveBeenCalledWith(
         expect.objectContaining({
-          readOnly: false,
+          readOnly: true,
         }),
       );
     });

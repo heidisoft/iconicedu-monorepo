@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { adminErrorStatus } from '@iconicedu/web/lib/admin/org-permission.server';
 import { ParentModeRequiredError } from '@iconicedu/web/lib/family-view/actor-context';
 import type { ChannelCreatePayload } from '@iconicedu/shared-types';
-import { updateChannelFromPayload } from '@iconicedu/web/lib/admin/channel-update';
+import { updateAdminChannel } from '@iconicedu/web/lib/admin/channel-writes';
 
 type UpdateChannelRequest = {
   channelId?: string;
@@ -31,7 +31,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    await updateChannelFromPayload(channelId, payload!);
+    await updateAdminChannel(channelId, payload!);
     return NextResponse.json({ success: true });
   } catch (error) {
     if (error instanceof ParentModeRequiredError) {

@@ -178,14 +178,18 @@ export async function POST(request: Request) {
       });
     }
 
-    const statusResponse = await updateAccountStatus(
-      serviceSupabase,
-      account.id,
-      account.org_id,
-      'active',
-      data.user.id,
-    );
-    const activeAccount = statusResponse.data ?? account;
+    // Signing in accepts an invitation; it never lifts a suspension.
+    const statusResponse =
+      account.status === 'suspended'
+        ? null
+        : await updateAccountStatus(
+            serviceSupabase,
+            account.id,
+            account.org_id,
+            'active',
+            data.user.id,
+          );
+    const activeAccount = statusResponse?.data ?? account;
     const rolesResponse = await getUserRoles(serviceSupabase, account.id, account.org_id);
     if (rolesResponse.error) {
       throw rolesResponse.error;

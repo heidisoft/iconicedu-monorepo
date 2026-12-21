@@ -171,9 +171,11 @@ type DirectMessageParty = {
 };
 
 /**
- * The organization's messaging rules for starting a new direct message: whether tutors
- * may message tutors, and whom students may message. The class rule for tutors and
- * families is checked separately and always applies.
+ * Whether `from` may start a direct message with `to`: the same people
+ * getDirectMessageContacts lists, so knowing someone's id is not enough to write to them.
+ * Staff may message anyone. Everyone else needs an active class or family connection and
+ * has to be allowed by the organization's messaging rules. A student is only messaged by
+ * an adult when a guardian is linked who can see the conversation.
  */
 export async function mayStartDirectMessage(
   supabase: ReturnType<typeof createSupabaseServiceClient>,
@@ -181,23 +183,34 @@ export async function mayStartDirectMessage(
   from: DirectMessageParty,
   to: DirectMessageParty,
 ): Promise<boolean> {
-  if (from.kind !== 'educator' && from.kind !== 'child') return true;
-  const { messaging } = await loadOrgMemberPolicies(supabase, orgId);
-  if (!messagingRuleAllows(messaging, from.kind, to.kind)) return false;
-  if (
-    from.kind !== 'child' ||
-    to.kind !== 'guardian' ||
-    messaging.studentDirectMessages !== 'tutors_and_family'
-  ) {
-    return true;
+  if (from.kind !== 'staff') {
+    const { messaging } = await loadOrgMemberPolicies(supabase, orgId);
+    if (!messagingRuleAllows(messaging, from.kind, to.kind)) return false;
+
+    // A tutor or parent who also has a staff role may reach colleagues, parents and
+    // tutors, but their own class and family rules still apply.
+    const needsConnection =
+      to.kind === 'child' ||
+      resolveTutorContactPair(from, to) !== null ||
+      !(await hasRosterReadRole({ supabase, orgId, profileId: from.id }));
+    if (needsConnection) {
+      const { data, error } = await supabase.rpc('direct_message_connected_profile_ids', {
+        p_org_id: orgId,
+        p_profile_id: from.id,
+      });
+      if (error) throw new InternalServerErrorException(error.message);
+      if (!((data ?? []) as string[]).includes(to.id)) return false;
+    }
   }
-  if (!from.account_id || !to.account_id) return false;
+
+  const student = from.kind === 'child' ? from : to.kind === 'child' ? to : null;
+  if (!student) return true;
+  if (!student.account_id) return false;
   const { data, error } = await supabase
     .from('family_links')
     .select('id')
     .eq('org_id', orgId)
-    .eq('guardian_account_id', to.account_id)
-    .eq('child_account_id', from.account_id)
+    .eq('child_account_id', student.account_id)
     .is('deleted_at', null)
     .limit(1);
   if (error) throw new InternalServerErrorException(error.message);
@@ -206,7 +219,7 @@ export async function mayStartDirectMessage(
 
 /**
  * The messaging rules by kind of profile alone. Under `tutors_and_family` a student may
- * message a parent only if it is their own, which the caller has to check.
+ * message a parent only if it is their own, which the connection check makes sure of.
  */
 function messagingRuleAllows(
   messaging: OrgMemberPolicies['messaging'],
@@ -350,6 +363,8 @@ async function canAccessProfileAsActor(input: {
     .select('id')
     .eq('auth_user_id', authUserId)
     .eq('org_id', input.orgId)
+    // A suspended person can neither look people up nor start a conversation.
+    .eq('status', 'active')
     .is('deleted_at', null)
     .maybeSingle<{ id: string }>();
   if (accountError) throw new InternalServerErrorException(accountError.message);
@@ -1167,8 +1182,8 @@ export class ChannelsService {
       }
     }
 
-    // A new conversation: the organization's messaging rules decide whether this
-    // person may start one (Settings → Messaging). Existing ones stay open above.
+    // A new conversation: only with someone this person may message. Existing ones
+    // stay open above.
     if (
       !(await mayStartDirectMessage(
         writeSupabase,

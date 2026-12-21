@@ -152,6 +152,16 @@ export class MessagesController {
     return this.messagesService.editTextMessage(req.user.id, accessToken, id, body);
   }
 
+  @Patch(':id/hidden')
+  @UseGuards(AuthGuard)
+  setHidden(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: { orgId: string; profileId: string; isHidden: boolean },
+  ) {
+    return this.messagesService.setMessageHidden(req.user.id, id, body);
+  }
+
   @Delete(':id')
   @UseGuards(AuthGuard)
   remove(

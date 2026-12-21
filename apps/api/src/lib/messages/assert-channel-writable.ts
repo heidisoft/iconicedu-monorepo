@@ -5,9 +5,8 @@ export const ARCHIVED_CHANNEL_MESSAGE = 'This conversation is archived and read-
 
 /**
  * Archived channels (an archived class, or a tutor DM closed with its class)
- * are read-only. Message inserts are enforced by RLS
- * (public.can_post_to_channel_as_profile); service-role writes such as
- * reactions and edits call this instead.
+ * are read-only. The API writes with the service role, which skips row-level
+ * security, so sending, editing, hiding and reacting all call this.
  */
 export async function assertChannelWritable(
   supabase: SupabaseServiceClient,

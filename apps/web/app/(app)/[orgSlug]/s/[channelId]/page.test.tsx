@@ -108,7 +108,7 @@ describe('d/s/[channelId] page', () => {
     });
   });
 
-  it('keeps staff observers writable even when they are not class channel participants', async () => {
+  it('is read only for staff who are not in the class and cannot post in classrooms', async () => {
     const { getDashboardProfileContext } =
       await import('@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth');
     vi.mocked(getDashboardProfileContext).mockResolvedValueOnce({
@@ -120,6 +120,7 @@ describe('d/s/[channelId] page', () => {
     });
     buildChannelByIdMock.mockResolvedValueOnce({
       ids: { id: 'channel-1', orgId: 'org-1' },
+      basics: { kind: 'channel', purpose: 'learning-space' },
       collections: { participants: [{ ids: { accountId: 'account-2' } }] },
     });
 
@@ -130,7 +131,7 @@ describe('d/s/[channelId] page', () => {
     await waitFor(() => {
       expect(learningSpaceShellMock).toHaveBeenCalledWith(
         expect.objectContaining({
-          readOnly: false,
+          readOnly: true,
         }),
       );
     });

@@ -63,6 +63,10 @@ function roleLabel(value: unknown): string {
     : String(value ?? 'a role');
 }
 
+function channelName(details: Record<string, unknown>): string {
+  return typeof details.topic === 'string' ? `“${details.topic}”` : 'a conversation';
+}
+
 /** One sentence for an audit event, naming the people it concerns. */
 export function describeAuditEvent(
   row: Pick<AuditRow, 'action' | 'target_type' | 'target_id' | 'details'>,
@@ -102,6 +106,16 @@ export function describeAuditEvent(
       return 'Deleted someone else’s message';
     case 'classroom_defaults.updated':
       return 'Changed the classroom defaults';
+    case 'channel.created':
+      return `Created the channel ${channelName(details)}`;
+    case 'channel.updated':
+      return `Changed the channel ${channelName(details)}`;
+    case 'channel.archived':
+      return `Archived ${channelName(details)}`;
+    case 'channel.restored':
+      return `Restored ${channelName(details)}`;
+    case 'channel.deleted':
+      return `Deleted ${channelName(details)}`;
     default:
       return row.action;
   }

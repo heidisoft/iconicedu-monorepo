@@ -193,7 +193,9 @@ export class AccountsService {
     const { error } = await supabase
       .from('accounts')
       .update({ status: 'active', updated_at: new Date().toISOString() })
-      .eq('auth_user_id', user.id);
+      .eq('auth_user_id', user.id)
+      // Signing in accepts an invitation; it never lifts a suspension.
+      .eq('status', 'invited');
     if (error) throw new InternalServerErrorException(error.message);
   }
 

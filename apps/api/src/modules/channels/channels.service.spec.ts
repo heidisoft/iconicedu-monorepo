@@ -60,6 +60,12 @@ const mockServiceClient = {
   rpc: mockRpc,
 };
 
+jest.mock('@iconicedu/api/lib/org/member-policies', () => ({
+  loadOrgMemberPolicies: jest.fn(async () => ({
+    ...jest.requireActual('@iconicedu/shared-types').DEFAULT_ORG_MEMBER_POLICIES,
+    updatedAt: null,
+  })),
+}));
 jest.mock('@iconicedu/api/lib/supabase/session', () => ({
   createSupabaseSessionClient: jest.fn(() => mockSessionClient),
 }));
@@ -197,6 +203,10 @@ describe('ChannelsService.getChannelMembers', () => {
 describe('ChannelsService.ensureDirectMessageChannel', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    // Answers a refused case never asked for must not reach the next test.
+    mockMaybeSingle.mockReset();
+    mockServiceClient.limit.mockReset();
+    mockRpc.mockReset();
     const sessionMethods = [
       'from',
       'select',
@@ -244,6 +254,7 @@ describe('ChannelsService.ensureDirectMessageChannel', () => {
           id: 'staff-profile-1',
           org_id: 'org-1',
           account_id: 'staff-account-1',
+          kind: 'staff',
         },
         error: null,
       })
@@ -251,6 +262,7 @@ describe('ChannelsService.ensureDirectMessageChannel', () => {
         data: {
           id: 'student-profile-1',
           org_id: 'org-1',
+          account_id: 'student-account-1',
           display_name: 'Avery Student',
           first_name: null,
           last_name: null,
@@ -269,6 +281,7 @@ describe('ChannelsService.ensureDirectMessageChannel', () => {
         data: { id: 'staff-account-1' },
         error: null,
       });
+    mockServiceClient.limit.mockResolvedValueOnce({ data: [{ id: 'link-1' }] });
     mockServiceClient.insert
       .mockResolvedValueOnce({ error: null })
       .mockResolvedValueOnce({ error: null });
@@ -302,6 +315,7 @@ describe('ChannelsService.ensureDirectMessageChannel', () => {
           id: 'student-profile-1',
           org_id: 'org-1',
           account_id: 'student-account-1',
+          kind: 'child',
         },
         error: null,
       })
@@ -331,6 +345,11 @@ describe('ChannelsService.ensureDirectMessageChannel', () => {
         data: { id: 'family-link-1' },
         error: null,
       });
+    mockRpc
+      .mockResolvedValueOnce({ data: true, error: null })
+      .mockResolvedValueOnce({ data: ['educator-profile-1'], error: null });
+    // The organization's rules (defaults), then the student's linked guardian.
+    mockServiceClient.limit.mockResolvedValueOnce({ data: [{ id: 'link-1' }] });
     mockServiceClient.insert
       .mockResolvedValueOnce({ error: null })
       .mockResolvedValueOnce({ error: null });
@@ -476,10 +495,16 @@ describe('ChannelsService.ensureDirectMessageChannel', () => {
         error: null,
       })
       .mockResolvedValueOnce({
-        data: { id: 'student-profile-1', org_id: 'org-1', kind: 'child' },
+        data: {
+          id: 'student-profile-1',
+          org_id: 'org-1',
+          account_id: 'student-account-1',
+          kind: 'child',
+        },
         error: null,
       })
       .mockResolvedValueOnce({ data: { id: 'staff-account-1' }, error: null });
+    mockServiceClient.limit.mockResolvedValueOnce({ data: [{ id: 'link-1' }] });
     mockServiceClient.insert
       .mockResolvedValueOnce({ error: null })
       .mockResolvedValueOnce({ error: null });

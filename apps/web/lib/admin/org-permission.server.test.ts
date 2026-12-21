@@ -75,6 +75,7 @@ describe('assertOrgPermission', () => {
 describe('adminErrorStatus', () => {
   it('uses the permission error status, else the fallback', () => {
     expect(adminErrorStatus(new AdminPermissionError('no', 403))).toBe(403);
+    expect(adminErrorStatus(new ApiHttpError(400, 'A name is required'))).toBe(400);
     expect(adminErrorStatus(new Error('boom'))).toBe(500);
     expect(adminErrorStatus(new Error('boom'), 403)).toBe(403);
   });

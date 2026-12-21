@@ -44,6 +44,10 @@ import {
 import { recordOrgAuditEvent } from '@iconicedu/api/lib/org/audit-log';
 import { loadOrgMemberPolicies } from '@iconicedu/api/lib/org/member-policies';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
+import {
+  resolveActingProfile,
+  type ActingProfile,
+} from '@iconicedu/api/lib/actor/resolve-acting-profile';
 import { assertChannelWritable } from '@iconicedu/api/lib/messages/assert-channel-writable';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import {
@@ -106,18 +110,6 @@ type RawReadStateByThreadRow = {
   unread_count: number | null;
 };
 
-type WritableProfileRow = {
-  id: string;
-  org_id: string;
-  account_id: string;
-  display_name: string | null;
-  first_name: string | null;
-  last_name: string | null;
-  avatar_url: string | null;
-  avatar_seed: string | null;
-  kind: string | null;
-};
-
 type ActivityChannelContext = Awaited<ReturnType<typeof resolveActivityChannelContext>>;
 
 type HomeworkMessageIntent = {
@@ -129,7 +121,7 @@ type HomeworkMessageIntent = {
   subject: string;
 };
 
-function buildWritableProfileDisplayName(profile: WritableProfileRow) {
+function buildWritableProfileDisplayName(profile: ActingProfile) {
   const displayName = profile.display_name?.trim();
   if (displayName) {
     return displayName;
@@ -740,6 +732,8 @@ export async function resolveChannelWriteAccessForMessage(input: {
   accountId: string;
   profileId: string;
 }): Promise<{ shouldEnsureMembership: boolean }> {
+  await assertChannelWritable(input.serviceSupabase, input.orgId, input.channelId);
+
   const membershipResponse = await input.serviceSupabase
     .from('channel_members')
     .select('id')
@@ -1070,48 +1064,12 @@ export class MessagesService {
     orgId: string;
     senderProfileId: string;
   }) {
-    const supabase = createSupabaseServiceClient();
-
-    const { data: account, error: accountError } = await supabase
-      .from('accounts')
-      .select('id, org_id')
-      .eq('auth_user_id', input.authUserId)
-      .eq('org_id', input.orgId)
-      .is('deleted_at', null)
-      .maybeSingle<{ id: string; org_id: string }>();
-    if (accountError) throw new InternalServerErrorException(accountError.message);
-    if (!account) throw new ForbiddenException('Account not found');
-
-    const { data: senderProfile, error: profileError } = await supabase
-      .from('profiles')
-      .select(
-        'id, org_id, account_id, display_name, first_name, last_name, avatar_url, avatar_seed, kind',
-      )
-      .eq('id', input.senderProfileId)
-      .eq('org_id', input.orgId)
-      .is('deleted_at', null)
-      .maybeSingle<WritableProfileRow>();
-    if (profileError) throw new InternalServerErrorException(profileError.message);
-    if (!senderProfile) throw new NotFoundException('Profile not found');
-
-    if (senderProfile.account_id === account.id) {
-      return { accountId: account.id, profile: senderProfile };
-    }
-
-    const { data: familyLink, error: familyLinkError } = await supabase
-      .from('family_links')
-      .select('id')
-      .eq('org_id', input.orgId)
-      .eq('guardian_account_id', account.id)
-      .eq('child_account_id', senderProfile.account_id)
-      .is('deleted_at', null)
-      .maybeSingle<{ id: string }>();
-    if (familyLinkError) throw new InternalServerErrorException(familyLinkError.message);
-    if (!familyLink) {
-      throw new ForbiddenException('Sender profile is not available to this account');
-    }
-
-    return { accountId: account.id, profile: senderProfile };
+    return resolveActingProfile({
+      supabase: createSupabaseServiceClient(),
+      authUserId: input.authUserId,
+      orgId: input.orgId,
+      profileId: input.senderProfileId,
+    });
   }
 
   private async resolveReplyReference(input: {
@@ -1225,7 +1183,7 @@ export class MessagesService {
     accessToken: string;
     orgId: string;
     channelId: string;
-    currentProfile: WritableProfileRow;
+    currentProfile: ActingProfile;
     requestedThreadId?: string | null;
     threadParentId?: string | null;
     now: string;
@@ -2714,6 +2672,45 @@ export class MessagesService {
         },
       });
     }
+    return { success: true };
+  }
+
+  /** Collapses or shows a person's own message for everyone reading it. */
+  async setMessageHidden(
+    authUserId: string,
+    messageId: string,
+    body: { orgId: string; profileId: string; isHidden: boolean },
+  ) {
+    if (typeof body.isHidden !== 'boolean') {
+      throw new BadRequestException('isHidden is required');
+    }
+    const supabase = createSupabaseServiceClient();
+    const actor = await resolveActingProfile({
+      supabase,
+      authUserId,
+      orgId: body.orgId,
+      profileId: body.profileId,
+    });
+    const { data: message, error } = await supabase
+      .from('messages')
+      .select('id, channel_id, sender_profile_id')
+      .eq('id', messageId)
+      .eq('org_id', body.orgId)
+      .is('deleted_at', null)
+      .maybeSingle<{ id: string; channel_id: string; sender_profile_id: string }>();
+    if (error) throw new InternalServerErrorException(error.message);
+    if (!message) throw new NotFoundException('Message not found');
+    if (message.sender_profile_id !== actor.profile.id) {
+      throw new ForbiddenException('You can only hide your own messages');
+    }
+    await assertChannelWritable(supabase, body.orgId, message.channel_id);
+
+    const { error: updateError } = await supabase
+      .from('messages')
+      .update({ is_hidden: body.isHidden, updated_by: actor.profile.id })
+      .eq('id', messageId)
+      .eq('org_id', body.orgId);
+    if (updateError) throw new InternalServerErrorException(updateError.message);
     return { success: true };
   }
 

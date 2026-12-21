@@ -47,7 +47,7 @@ const STAFF_LABELS: Record<StaffSignupRule, string> = {
   invite_only: 'By invitation only',
 };
 const STUDENT_DM_LABELS: Record<StudentDirectMessageRule, string> = {
-  anyone: 'Anyone in the organization',
+  anyone: 'Anyone in their classes, and their own parents',
   tutors_and_family: 'Their tutors and their own parents',
   none: 'Nobody: students only reply in class and group chats',
 };

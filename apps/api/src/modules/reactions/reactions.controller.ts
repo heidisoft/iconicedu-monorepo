@@ -1,6 +1,9 @@
 import { Body, Controller, Delete, Post, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
-import { ReactionsService } from '@iconicedu/api/modules/reactions/reactions.service';
+import {
+  ReactionsService,
+  type ReactionInput,
+} from '@iconicedu/api/modules/reactions/reactions.service';
 import {
   extractBearerToken,
   type AuthenticatedRequest,
@@ -12,34 +15,19 @@ export class ReactionsController {
 
   @Post()
   @UseGuards(AuthGuard)
-  add(
-    @Req() req: AuthenticatedRequest,
-    @Body()
-    body: {
-      orgId: string;
-      messageId: string;
-      emoji: string;
-      accountId: string;
-      profileId: string;
-    },
-  ) {
-    return this.reactionsService.add(extractBearerToken(req.headers.authorization), body);
+  add(@Req() req: AuthenticatedRequest, @Body() body: ReactionInput) {
+    return this.reactionsService.add(
+      req.user.id,
+      extractBearerToken(req.headers.authorization),
+      body,
+    );
   }
 
   @Delete()
   @UseGuards(AuthGuard)
-  remove(
-    @Req() req: AuthenticatedRequest,
-    @Body()
-    body: {
-      orgId: string;
-      messageId: string;
-      emoji: string;
-      accountId: string;
-      profileId: string;
-    },
-  ) {
+  remove(@Req() req: AuthenticatedRequest, @Body() body: ReactionInput) {
     return this.reactionsService.remove(
+      req.user.id,
       extractBearerToken(req.headers.authorization),
       body,
     );

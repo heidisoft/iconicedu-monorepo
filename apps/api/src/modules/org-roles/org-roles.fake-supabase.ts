@@ -1,8 +1,9 @@
 /**
- * A small in-memory stand-in for the Supabase service client, for the org roles specs.
+ * A small in-memory stand-in for the Supabase service client, for the org roles and
+ * admin channel specs.
  * It supports the query shapes org-access.ts and OrgRolesService use: eq/is/in
  * filters, maybeSingle/single/returns, head counts, insert (one row or many),
- * update/upsert/delete.
+ * update/upsert (one or many)/delete.
  * Filters on embedded columns (`accounts.status`) are ignored.
  */
 type Row = Record<string, unknown>;
@@ -61,12 +62,16 @@ export function createFakeSupabase(tables: FakeTables) {
         return { data: hit, error: null };
       }
       if (op === 'upsert') {
-        const existing = rows().find((row) =>
-          onConflict.every((key) => row[key] === payload[key]),
-        );
-        if (existing) Object.assign(existing, payload);
-        else rows().push({ ...payload });
-        return { data: [existing ?? payload], error: null };
+        const data = inserts.map((value) => {
+          const existing = rows().find((row) =>
+            onConflict.every((key) => row[key] === value[key]),
+          );
+          if (existing) return Object.assign(existing, value);
+          const added = { ...value };
+          rows().push(added);
+          return added;
+        });
+        return { data, error: null };
       }
       const hit = rows().filter(matches);
       tables[table] = rows().filter((row) => !hit.includes(row));
@@ -87,9 +92,9 @@ export function createFakeSupabase(tables: FakeTables) {
         return query;
       },
       update: (value: Row) => ((op = 'update'), (payload = value), query),
-      upsert: (value: Row, options?: { onConflict?: string }) => {
+      upsert: (value: Row | Row[], options?: { onConflict?: string }) => {
         op = 'upsert';
-        payload = value;
+        inserts = Array.isArray(value) ? value : [value];
         onConflict = (options?.onConflict ?? '').split(',');
         return query;
       },

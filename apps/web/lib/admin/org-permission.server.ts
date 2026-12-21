@@ -24,9 +24,11 @@ export class AdminPermissionError extends Error {
   }
 }
 
-/** The HTTP status for an error thrown by an admin write: 403/503 for permissions. */
+/** The HTTP status for an error thrown by an admin write: the refusal's own, if it has one. */
 export function adminErrorStatus(error: unknown, fallback = 500): number {
-  return error instanceof AdminPermissionError ? error.status : fallback;
+  return error instanceof AdminPermissionError || error instanceof ApiHttpError
+    ? error.status
+    : fallback;
 }
 
 /**

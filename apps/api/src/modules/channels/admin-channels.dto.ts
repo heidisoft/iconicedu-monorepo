@@ -4,6 +4,7 @@ import {
   ADMIN_CHANNEL_PURPOSE_FILTERS,
   ADMIN_CHANNEL_STATUS_FILTERS,
   type AdminChannelListQuery,
+  type ChannelCreatePayload,
 } from '@iconicedu/shared-types';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -52,5 +53,121 @@ export function parseAdminChannelListQuery(
     purpose: oneOf(query.purpose, 'purpose', ADMIN_CHANNEL_PURPOSE_FILTERS),
     status: oneOf(query.status, 'status', ADMIN_CHANNEL_STATUS_FILTERS),
     participantId,
+  };
+}
+
+const CHANNEL_KINDS = ['channel', 'dm', 'group_dm'] as const;
+const CHANNEL_PURPOSES = [
+  'learning-space',
+  'general',
+  'support',
+  'announcements',
+  'chass-requests',
+] as const;
+const CHANNEL_VISIBILITIES = ['private', 'public'] as const;
+const CHANNEL_STATUSES = ['active', 'archived'] as const;
+const POSTING_POLICIES = [
+  'everyone',
+  'members-only',
+  'staff-only',
+  'read-only',
+  'owners_only',
+] as const;
+const CHANNEL_CAPABILITIES = ['has_schedule', 'has_homework', 'has_summaries'] as const;
+/** How a member is marked in a channel; a manager may post where only staff can. */
+export const CHANNEL_MEMBER_ROLES = ['manager', 'member'] as const;
+const MAX_TOPIC = 200;
+const MAX_DESCRIPTION = 2000;
+
+function record(value: unknown, key: string): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new BadRequestException(`${key} is required`);
+  return value as Record<string, unknown>;
+}
+
+function required<T extends string>(
+  value: unknown,
+  key: string,
+  allowed: readonly T[],
+): T {
+  const picked = oneOf(value, key, allowed);
+  if (picked === undefined) throw new BadRequestException(`${key} is required`);
+  return picked;
+}
+
+function optionalText(value: unknown, key: string, max: number): string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== 'string' || value.length > max)
+    throw new BadRequestException(`Invalid ${key}`);
+  return value;
+}
+
+function list(value: unknown, key: string): unknown[] {
+  if (value === null || value === undefined) return [];
+  if (!Array.isArray(value)) throw new BadRequestException(`Invalid ${key}`);
+  return value;
+}
+
+/** Validates a channel sent by the admin form, for both creating and changing one. */
+export function parseChannelPayload(body: unknown): ChannelCreatePayload {
+  const input = record(body, 'A channel');
+  const basics = record(input.basics, 'basics');
+  const posting = record(input.postingPolicy, 'postingPolicy');
+  const topic = optionalText(basics.topic, 'topic', MAX_TOPIC)?.trim();
+  if (!topic) throw new BadRequestException('A name is required');
+
+  const participants = new Map<string, ChannelCreatePayload['participants'][number]>();
+  for (const item of list(input.participants, 'participants')) {
+    const participant = record(item, 'participant');
+    const profileId = participant.profileId;
+    if (typeof profileId !== 'string' || !UUID_PATTERN.test(profileId))
+      throw new BadRequestException('Invalid participant');
+    participants.set(profileId, {
+      profileId,
+      roleInChannel:
+        oneOf(participant.roleInChannel ?? undefined, 'role', CHANNEL_MEMBER_ROLES) ??
+        null,
+    });
+  }
+
+  const flag = (value: unknown, key: string) => {
+    if (value === undefined || value === null) return true;
+    if (typeof value !== 'boolean') throw new BadRequestException(`Invalid ${key}`);
+    return value;
+  };
+  return {
+    basics: {
+      topic,
+      description:
+        optionalText(basics.description, 'description', MAX_DESCRIPTION)?.trim() || null,
+      iconKey: optionalText(basics.iconKey, 'icon', 100),
+      kind: required(basics.kind, 'kind', CHANNEL_KINDS),
+      purpose: required(basics.purpose, 'purpose', CHANNEL_PURPOSES),
+      visibility: required(basics.visibility, 'visibility', CHANNEL_VISIBILITIES),
+    },
+    ui: input.ui ? (record(input.ui, 'ui') as ChannelCreatePayload['ui']) : null,
+    liveSession: input.liveSession
+      ? (record(
+          input.liveSession,
+          'liveSession',
+        ) as unknown as ChannelCreatePayload['liveSession'])
+      : null,
+    postingPolicy: {
+      kind: required(posting.kind, 'posting policy', POSTING_POLICIES),
+      allowThreads: flag(posting.allowThreads, 'allowThreads'),
+      allowReactions: flag(posting.allowReactions, 'allowReactions'),
+    },
+    lifecycle: {
+      status:
+        oneOf(
+          input.lifecycle ? record(input.lifecycle, 'lifecycle').status : undefined,
+          'status',
+          CHANNEL_STATUSES,
+        ) ?? 'active',
+    },
+    participants: [...participants.values()],
+    capabilities: list(input.capabilities, 'capabilities').map((capability) =>
+      required(capability, 'capability', CHANNEL_CAPABILITIES),
+    ),
   };
 }

@@ -1,68 +1,51 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
+import type { ChannelVM, OrgPermissionKey, UserProfileVM } from '@iconicedu/shared-types';
 import { describe, expect, it } from 'vitest';
 
 import { isStaffObserverReadOnlyChannel } from '@iconicedu/web/lib/channels/read-only';
 
+function readOnly(
+  basics: Record<string, unknown>,
+  {
+    kind = 'staff',
+    account = 'outsider',
+    permissions = ['messages.view'],
+  }: { kind?: string; account?: string; permissions?: string[] } = {},
+) {
+  const channel = {
+    basics: { kind: 'channel', visibility: 'private', purpose: 'general', ...basics },
+    collections: { participants: [{ ids: { id: 'p-member', accountId: 'member' } }] },
+  } as unknown as ChannelVM;
+  const profile = { kind, ids: { id: `p-${account}` } } as unknown as UserProfileVM;
+  return isStaffObserverReadOnlyChannel(
+    channel,
+    account,
+    profile,
+    permissions as OrgPermissionKey[],
+  );
+}
+
 describe('isStaffObserverReadOnlyChannel', () => {
-  const baseChannel = {
-    basics: {
-      purpose: 'learning-space',
-    },
-    collections: {
-      participants: [
-        { ids: { accountId: 'account-1' } },
-        { ids: { accountId: 'account-2' } },
-      ],
-    },
-  } as any;
+  it('is read only for staff in a conversation they are not in', () => {
+    expect(readOnly({ kind: 'dm' })).toBe(true);
+    expect(readOnly({})).toBe(true);
+    // An owner whose own profile is a tutor's is still an observer.
+    expect(readOnly({ kind: 'dm' }, { kind: 'educator' })).toBe(true);
+  });
 
-  it('returns false for staff who are not participants', () => {
+  it('lets members, support staff and people in public channels write', () => {
+    expect(readOnly({ kind: 'dm' }, { account: 'member' })).toBe(false);
+    expect(readOnly({ purpose: 'support' })).toBe(false);
+    expect(readOnly({ visibility: 'public' })).toBe(false);
+  });
+
+  it('needs messages.post in a classroom', () => {
+    expect(readOnly({ purpose: 'learning-space' })).toBe(true);
     expect(
-      isStaffObserverReadOnlyChannel(baseChannel, 'account-staff', {
-        kind: 'staff',
-      } as any),
+      readOnly({ purpose: 'learning-space' }, { permissions: ['messages.post'] }),
     ).toBe(false);
   });
 
-  it('returns false for staff who are participants', () => {
-    expect(
-      isStaffObserverReadOnlyChannel(baseChannel, 'account-1', {
-        kind: 'staff',
-      } as any),
-    ).toBe(false);
-  });
-
-  it('returns false for non-staff', () => {
-    expect(
-      isStaffObserverReadOnlyChannel(baseChannel, 'account-staff', {
-        kind: 'educator',
-      } as any),
-    ).toBe(false);
-  });
-
-  it('returns false for support channels even when staff is not a participant', () => {
-    expect(
-      isStaffObserverReadOnlyChannel(
-        {
-          ...baseChannel,
-          basics: { purpose: 'support' },
-        } as any,
-        'account-staff',
-        { kind: 'staff' } as any,
-      ),
-    ).toBe(false);
-  });
-
-  it('supports legacy settings.purpose fallback for support channels', () => {
-    expect(
-      isStaffObserverReadOnlyChannel(
-        {
-          collections: baseChannel.collections,
-          settings: { purpose: 'support' },
-        } as any,
-        'account-staff',
-        { kind: 'staff' } as any,
-      ),
-    ).toBe(false);
+  it('says nothing about parents and tutors without a staff role', () => {
+    expect(readOnly({ kind: 'dm' }, { kind: 'guardian', permissions: [] })).toBe(false);
   });
 });

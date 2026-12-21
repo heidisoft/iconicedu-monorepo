@@ -16,7 +16,12 @@ export type OrgAuditAction =
   | 'primary_owner.transferred'
   | 'member_policies.updated'
   | 'message.moderated'
-  | 'classroom_defaults.updated';
+  | 'classroom_defaults.updated'
+  | 'channel.created'
+  | 'channel.updated'
+  | 'channel.archived'
+  | 'channel.restored'
+  | 'channel.deleted';
 
 export type OrgAuditEventInput = {
   orgId: string;

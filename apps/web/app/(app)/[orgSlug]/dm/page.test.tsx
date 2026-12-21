@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Page from '@iconicedu/web/app/(app)/[orgSlug]/dm/page';
 
 const redirectMock = vi.fn();
-const ensureDmMock = vi.fn();
 const getDashboardAccountContextMock = vi.fn();
 const getDashboardProfileContextMock = vi.fn();
 
@@ -51,10 +50,6 @@ vi.mock('@iconicedu/web/lib/profile/queries/profiles.query', () => ({
   getProfileById: vi.fn(async () => ({ data: { id: 'profile-2', org_id: 'org-1' } })),
 }));
 
-vi.mock('@iconicedu/web/lib/channels/actions/ensure-direct-message-channel', () => ({
-  ensureDirectMessageChannel: (...args: unknown[]) => ensureDmMock(...args),
-}));
-
 vi.mock('@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth', () => ({
   getDashboardAccountContext: (...args: unknown[]) =>
     getDashboardAccountContextMock(...args),
@@ -63,13 +58,11 @@ vi.mock('@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth', () => ({
 }));
 
 const buildChannelByIdMock = vi.fn();
-const buildChannelByDmKeyMock = vi.fn();
 const buildDirectMessageChannelsWithMessagesMock = vi.fn();
 const resolveOrgDashboardPathMock = vi.fn(async () => '/iconic-academy');
 
 vi.mock('@iconicedu/web/lib/channels/builders/channel.builder', () => ({
   buildChannelById: (...args: unknown[]) => buildChannelByIdMock(...args),
-  buildChannelByDmKey: (...args: unknown[]) => buildChannelByDmKeyMock(...args),
   buildDirectMessageChannelsWithMessages: (...args: unknown[]) =>
     buildDirectMessageChannelsWithMessagesMock(...args),
 }));
@@ -107,15 +100,13 @@ describe('d/dm page', () => {
     expect(redirectMock).toHaveBeenCalledWith('/iconic-academy/dm/channel-9');
   });
 
-  it('creates a dm channel when given a user id', async () => {
+  it('hands a user id to the conversation page, which opens or refuses it', async () => {
     buildChannelByIdMock.mockResolvedValueOnce(null);
-    buildChannelByDmKeyMock.mockResolvedValueOnce(null);
-    ensureDmMock.mockResolvedValueOnce({ channelId: 'channel-new' });
+    buildDirectMessageChannelsWithMessagesMock.mockResolvedValueOnce([]);
     await Page({
       params: Promise.resolve({ orgSlug: 'iconic-academy' }),
       searchParams: { userId: 'profile-2' },
     });
-    expect(ensureDmMock).toHaveBeenCalled();
-    expect(redirectMock).toHaveBeenCalledWith('/iconic-academy/dm/channel-new');
+    expect(redirectMock).toHaveBeenCalledWith('/iconic-academy/dm/profile-2');
   });
 });

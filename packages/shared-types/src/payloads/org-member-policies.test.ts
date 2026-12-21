@@ -6,13 +6,16 @@ import {
 } from './org-member-policies';
 
 describe('normalizeOrgMemberPolicies', () => {
-  it('fills anything missing with the defaults, which keep the old behaviour', () => {
+  it('fills anything missing with the defaults', () => {
     expect(normalizeOrgMemberPolicies(null)).toEqual(DEFAULT_ORG_MEMBER_POLICIES);
     expect(DEFAULT_ORG_MEMBER_POLICIES.signup).toEqual({
       parents: 'open',
       tutors: 'approval',
       staff: 'access_code',
     });
+    expect(DEFAULT_ORG_MEMBER_POLICIES.messaging.studentDirectMessages).toBe(
+      'tutors_and_family',
+    );
   });
 
   it('keeps known values and drops unknown ones', () => {

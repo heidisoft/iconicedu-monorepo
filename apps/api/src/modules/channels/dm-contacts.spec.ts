@@ -211,7 +211,7 @@ describe('everyone a tutor, parent or student may message', () => {
   it.each(['educator', 'guardian', 'child'])(
     'lists only people connected to a %s',
     async (kind) => {
-      expect((await contactIds(kind)).ids).toEqual([
+      expect((await contactIds(kind, { studentDirectMessages: 'anyone' })).ids).toEqual([
         'colleague',
         'parent',
         'student',

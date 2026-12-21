@@ -14,7 +14,8 @@ import {
 import { MessagesShellClient } from '@iconicedu/web/app/(app)/[orgSlug]/messages/messages-shell-client';
 
 import { getProfileById } from '@iconicedu/web/lib/profile/queries/profiles.query';
-import { ensureDirectMessageChannel } from '@iconicedu/web/lib/channels/actions/ensure-direct-message-channel';
+import { ensureDirectMessage } from '@iconicedu/web/lib/channels/ensure-direct-message';
+import { CannotMessage } from '@iconicedu/web/app/(app)/[orgSlug]/dm/cannot-message';
 import {
   buildChannelByDmKey,
   buildChannelById,
@@ -78,13 +79,13 @@ export default async function Page({
     const profileByIdResponse = await getProfileById(supabase, channelId);
     const dmProfile = profileByIdResponse.data;
     if (dmProfile && dmProfile.org_id === account.org_id) {
-      const { channelId: resolvedChannelId } = await ensureDirectMessageChannel(
-        supabase,
-        account.org_id,
-        currentProfileId,
-        dmProfile.id,
-      );
-      redirect(`${dashboardPath}/dm/${resolvedChannelId}`);
+      const opened = await ensureDirectMessage(supabase, {
+        orgId: account.org_id,
+        profileId: currentProfileId,
+        otherProfileId: dmProfile.id,
+      });
+      if (!opened) return <CannotMessage homePath={dashboardPath} />;
+      redirect(`${dashboardPath}/dm/${opened.channelId}`);
     }
   }
 
@@ -138,17 +139,17 @@ export default async function Page({
     (channel.basics.kind === 'dm' || channel.basics.kind === 'group_dm') &&
     !hasGuardianInChannel &&
     hasChildInChannel;
-  const isStaffReadOnly = isStaffObserverReadOnlyChannel(
-    channel,
-    account.id,
-    currentUserProfile,
-  );
-
   const threadReplyFocus = resolveThreadReplyFocusParams(
     await searchParams,
     threadReplyFocusEnabled,
   );
   const orgAccess = await orgAccessRequest;
+  const isStaffReadOnly = isStaffObserverReadOnlyChannel(
+    channel,
+    account.id,
+    currentUserProfile,
+    orgAccess?.permissions,
+  );
   // Staff who can edit conversations get a link to the admin editor in the ⋯ menu.
   const headerMenuLinks = channelMenuLinks(
     orgSlug,

@@ -39,20 +39,12 @@
     ],
     "apps/web/app/actions/family-invite.ts": ["family_link_invites"],
     "apps/web/app/actions/messages.ts": [
-      "<dynamic>",
       "activity_events",
       "activity_feed_items",
-      "channel_files",
-      "channel_media",
       "channel_members",
-      "channels",
       "message_reactions",
       "message_saves",
-      "message_text",
-      "messages",
-      "profiles",
-      "thread_participants",
-      "threads"
+      "messages"
     ],
     "apps/web/app/actions/remove-family-member.ts": ["accounts", "family_links"],
     "apps/web/app/api/activity-feed/read/route.ts": ["activity_feed_items"],
@@ -94,18 +86,6 @@
     "apps/web/lib/activity-feed/suppression/activity-verb-suppression.ts": [
       "activity_event_suppression_rules"
     ],
-    "apps/web/lib/admin/channel-create.ts": [
-      "channel_capabilities",
-      "channel_members",
-      "channels"
-    ],
-    "apps/web/lib/admin/channel-delete.ts": ["channels"],
-    "apps/web/lib/admin/channel-update.ts": [
-      "channel_capabilities",
-      "channel_members",
-      "channels"
-    ],
-    "apps/web/lib/admin/entity-status.ts": ["<dynamic>"],
     "apps/web/lib/admin/learning-space-detail.ts": [
       "channels",
       "class_schedule_recurrence",
@@ -133,11 +113,6 @@
       "learning_space_channels",
       "learning_spaces"
     ],
-    "apps/web/lib/channels/actions/ensure-direct-message-channel.ts": [
-      "channel_members",
-      "channels"
-    ],
-    "apps/web/lib/channels/actions/ensure-support-channel.ts": ["channels"],
     "apps/web/lib/channels/queries/channels.query.ts": [
       "channel_capabilities",
       "channel_members",
@@ -202,18 +177,6 @@
       "messages",
       "profiles",
       "support_thread_assignments",
-      "threads",
-      "user_roles"
-    ],
-    "apps/web/lib/messages/support-thread-staffing.ts": [
-      "profiles",
-      "support_thread_assignments",
-      "user_roles"
-    ],
-    "apps/web/lib/messages/support-visibility.ts": [
-      "accounts",
-      "messages",
-      "profiles",
       "threads",
       "user_roles"
     ],

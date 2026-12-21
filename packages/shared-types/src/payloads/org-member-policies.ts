@@ -4,8 +4,9 @@
  * Member roles carry no permissions (see org-access.ts): what a member may see comes
  * from their classrooms and family. These rules are organization settings that apply
  * to everyone of a member type, as Slack's workspace settings apply to its members.
- * apps/api enforces each rule where the action happens; the defaults are the
- * behaviour from before the rules existed, so nothing changes until an admin edits one.
+ * apps/api enforces each rule where the action happens. The defaults keep the behaviour
+ * from before the rules existed, except that students start out limited to their tutors
+ * and family (ADR-028).
  */
 
 /** How parents may join by signing up themselves. */
@@ -36,8 +37,8 @@ export type OrgMessagingPolicies = {
   /** Tutors may start direct messages with other tutors. */
   tutorDirectMessages: boolean;
   /**
-   * Whom students may start direct messages with. Tutors only ever while a class
-   * connects them, whatever this says.
+   * Whom students may start direct messages with. Only ever people a class or family
+   * connects them to, whatever this says.
    */
   studentDirectMessages: StudentDirectMessageRule;
   /** Students may send files and pictures in messages. */
@@ -55,7 +56,7 @@ export const DEFAULT_ORG_MEMBER_POLICIES: OrgMemberPolicies = {
   signup: { parents: 'open', tutors: 'approval', staff: 'access_code' },
   messaging: {
     tutorDirectMessages: true,
-    studentDirectMessages: 'anyone',
+    studentDirectMessages: 'tutors_and_family',
     studentAttachments: true,
   },
 };
