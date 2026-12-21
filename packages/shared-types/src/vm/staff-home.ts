@@ -9,6 +9,8 @@ export type StaffHomeAttentionKind =
   | 'billing_exceptions'
   /** Tutor rates waiting for a decision. */
   | 'tutor_rates'
+  /** Families whose dedicated lead is missing or can't act now (ADR-029). */
+  | 'families_need_lead'
   /** People invited who have not activated their account. */
   | 'invited_people'
   /** Subjects families cannot book yet because some setup is missing. */

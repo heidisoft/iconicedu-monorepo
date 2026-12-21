@@ -4,6 +4,10 @@ import { loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
 import { StaffHomeService } from './staff-home.service';
 
 jest.mock('@iconicedu/api/lib/auth/org-access', () => ({ loadOrgAccess: jest.fn() }));
+const mockStaffEnabled = jest.fn(async () => true);
+jest.mock('@iconicedu/api/lib/staff-assignments/dedicated-staff-flag', () => ({
+  isDedicatedStaffEnabled: () => mockStaffEnabled(),
+}));
 
 const ORG = '11111111-1111-4111-8111-111111111111';
 
@@ -12,6 +16,7 @@ function build(
   counts: {
     disputed?: number;
     invited?: number;
+    needLead?: number;
     classrooms?: number;
     students?: number;
     tutors?: number;
@@ -24,6 +29,7 @@ function build(
     const sql = strings.join('?');
     if (sql.includes('class_session_completions'))
       return [{ count: counts.disputed ?? 0 }];
+    if (sql.includes('staff_assignments')) return [{ count: counts.needLead ?? 0 }];
     if (sql.includes('learning_spaces')) return [{ count: counts.classrooms ?? 0 }];
     if (sql.includes('public.profiles'))
       return [{ students: counts.students ?? 0, tutors: counts.tutors ?? 0 }];
@@ -54,6 +60,18 @@ describe('StaffHomeService', () => {
     jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
   });
   afterEach(() => jest.restoreAllMocks());
+
+  it('counts families needing a lead, for people who can assign one', async () => {
+    const { service } = build({ needLead: 4 });
+    signIn(['users.view', 'staff.assign']);
+    expect((await service.get('auth-1', ORG)).attention).toEqual([
+      { kind: 'families_need_lead', count: 4 },
+    ]);
+    mockStaffEnabled.mockResolvedValueOnce(false);
+    expect((await service.get('auth-1', ORG)).attention).toEqual([]);
+    signIn(['users.view']);
+    expect((await service.get('auth-1', ORG)).attention).toEqual([]);
+  });
 
   it('lists what is waiting in order and leaves out what is clear', async () => {
     signIn(ORG_PERMISSION_KEYS, ['owner']);

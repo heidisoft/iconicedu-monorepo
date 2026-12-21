@@ -31,6 +31,12 @@ const ATTENTION: Record<
     description: 'New rates wait until you decide',
     path: 'billing/tutor-rates',
   },
+  families_need_lead: {
+    one: 'family needs a lead',
+    many: 'families need a lead',
+    description: 'Choose who looks after them',
+    path: 'users/families/needs-lead',
+  },
   invited_people: {
     one: 'invitation not accepted',
     many: 'invitations not accepted',

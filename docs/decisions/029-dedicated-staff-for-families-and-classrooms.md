@@ -75,7 +75,8 @@ if both have the same lead. Neither family is shown the other's contact.
 
 If no assigned person is active, available and permitted, the notice goes to everyone who gets it
 today. The 24-hour reminder for unanswered support questions still goes to everyone who can answer.
-An assignment changes who hears first, and can never leave a question with nobody.
+While a question has no owner and no followers, each later message from the person who asked is
+announced the same way as the question itself. An assignment changes who hears first, and can never leave a question with nobody.
 
 ### 6. Confidential requests ignore assignments
 
@@ -104,19 +105,39 @@ shows the staff member nothing new.
 `staff.assign` (**Assign dedicated staff**) is held by Owner and Admin by default, and can be given
 through any role. Changes are written to the organization audit log.
 
+### 9. A new family is noticed, and its waiting questions are picked up
+
+A parent has no family record until they add or invite their first child, so a family appears some time
+after sign-up, and nothing used to announce it.
+
+- **Staff Home counts families that need a lead**, for people who can assign one.
+- **An organization can choose a lead for new families.** It is off until someone is chosen. It covers
+  only families created after the choice, and each one once, so a lead removed by hand stays removed.
+  If that person can't act, the family needs a lead as before.
+- **Waiting questions follow the family.** When someone is assigned, or a parent or child joins a
+  family that has staff, its open questions without an owner go to whoever would own a new one. The
+  database does this, because staff and family members can arrive in either order. Confidential
+  questions never move (section 6), and a question that has an owner keeps them.
+
+A parent without a child still can't be assigned to anyone. Their questions go to everyone who answers
+support, and to the lead once there is one. New classrooms get no default lead: a classroom without
+staff already falls back to its families' (section 4).
+
 ## Alternatives considered
 
-| Option                                                            | Why rejected                                                                                                                                 |
-| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Add staff to classrooms as participants                           | Lists them as class members with its unread messages, and does nothing for families.                                                         |
-| Limit staff to the families and classrooms they are assigned      | Changes who can see what in every read path, and cover would need an access change. It can come later in its own ADR if an academy needs it. |
-| A `lead_staff_id` column on families and classrooms               | Holds one person, with no team and no history.                                                                                               |
-| One table with a target type and an id                            | The database can't check that the target exists or clean up after it.                                                                        |
-| Assign families only, and work out classrooms from their students | A group class has several families, and some academies organise staff by subject or classroom.                                               |
-| Assign classrooms only                                            | Billing and general questions belong to a family, and a new family has no classroom yet.                                                     |
-| Always a direct message between the parent and their contact      | No owner, status or cover. An academy can choose it, but it isn't the default.                                                               |
-| Several equal owners                                              | Nobody is clearly responsible, which is today's problem with fewer people.                                                                   |
-| Assign automatically from the start (round robin)                 | Needs capacity and working hours, which aren't recorded. Offered later as a suggestion.                                                      |
+| Option                                                            | Why rejected                                                                                                                                            |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Add staff to classrooms as participants                           | Lists them as class members with its unread messages, and does nothing for families.                                                                    |
+| Limit staff to the families and classrooms they are assigned      | Changes who can see what in every read path, and cover would need an access change. It can come later in its own ADR if an academy needs it.            |
+| A `lead_staff_id` column on families and classrooms               | Holds one person, with no team and no history.                                                                                                          |
+| One table with a target type and an id                            | The database can't check that the target exists or clean up after it.                                                                                   |
+| Assign families only, and work out classrooms from their students | A group class has several families, and some academies organise staff by subject or classroom.                                                          |
+| Assign classrooms only                                            | Billing and general questions belong to a family, and a new family has no classroom yet.                                                                |
+| Always a direct message between the parent and their contact      | No owner, status or cover. An academy can choose it, but it isn't the default.                                                                          |
+| Several equal owners                                              | Nobody is clearly responsible, which is today's problem with fewer people.                                                                              |
+| Create a family at sign-up                                        | Would let a parent without a child have a lead, but fills lists and reports with families that have no students. Everyone hears their questions anyway. |
+| Turn the lead for new families on by default                      | There is no safe guess at who it should be, and one person would get every new family without agreeing to it.                                           |
+| Assign automatically from the start (round robin)                 | Needs capacity and working hours, which aren't recorded. Offered later as a suggestion.                                                                 |
 
 ## Consequences
 
@@ -125,6 +146,7 @@ through any role. Changes are written to the organization audit log.
 - Every new question from an assigned family has an owner at once.
 - Staff see their own families and classrooms first, and get fewer notices meant for others.
 - Families have a named person, and questions keep their history when that person changes.
+- A new family is noticed, or has a lead from its first child.
 
 ### Negative / trade-offs
 
@@ -132,6 +154,9 @@ through any role. Changes are written to the organization audit log.
 - Assigned staff can still see families that aren't theirs, if their role allows it.
 - Fewer people see each new question straight away, so a slow lead is noticed later. The 24-hour
   reminder is the backstop.
+- A parent who sends several messages before anyone takes the question notifies everyone each time.
+  Before, only the first did. Missing one was judged worse; taking or following the question stops it.
+- A lead for new families collects all of them until someone reassigns some. There is no limit.
 
 ### Risks
 

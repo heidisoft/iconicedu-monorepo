@@ -151,7 +151,14 @@ export function describeAuditEvent(
     case 'classroom_defaults.updated':
       return 'Changed the classroom defaults';
     case 'staff_assignments.updated':
+      if (details.automatic === true) {
+        return `Gave ${nameIn(details.name)} the lead for new families`;
+      }
       return `Changed the dedicated staff of ${typeof details.name === 'string' ? details.name : 'a family or classroom'}`;
+    case 'staff_assignments.default_lead':
+      return details.profileId
+        ? `Chose ${nameIn(details.name)} as the lead for new families`
+        : 'Stopped giving new families a lead';
     case 'staff_assignments.handed_over':
       return `Handed over the work of ${nameIn(details.fromName)} to ${nameIn(details.toName)}`;
     case 'staff_away.added':

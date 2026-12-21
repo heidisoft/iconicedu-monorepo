@@ -13,6 +13,7 @@ import type {
   FamilyLinkInviteVM,
 } from '@iconicedu/shared-types';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
+import { assignDefaultFamilyLead } from '@iconicedu/api/lib/staff-assignments/default-family-lead';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { NotificationPreferencesService } from '@iconicedu/api/modules/notification-preferences/notification-preferences.service';
 
@@ -183,6 +184,7 @@ export class FamilyChildInvitesService {
         'Invitation email could not be sent. Please try again.',
       );
     }
+    await assignDefaultFamilyLead(service, account.org_id, prepared.invite.family_id);
     return toVM(prepared.invite);
   }
   async revoke(token: string, id: string) {

@@ -100,6 +100,16 @@ export type StaffPersonVM = Pick<
   'profileId' | 'displayName' | 'avatarUrl'
 >;
 
+/** `GET /staff-assignments/default-lead`: who leads families created from now on. */
+export type DefaultFamilyLeadResponse = {
+  /** Null when nobody is chosen, so new families need a lead. `active` as in an assignment. */
+  lead: (StaffPersonVM & { active: boolean }) | null;
+  canAssign: boolean;
+};
+
+/** `PUT /staff-assignments/default-lead`: null chooses nobody. */
+export type DefaultFamilyLeadPayload = { orgId: string; profileId: string | null };
+
 /** Who leads one family or classroom, for its row in a list. */
 export type StaffAssignmentSummaryVM = {
   /** The family's or classroom's id. */

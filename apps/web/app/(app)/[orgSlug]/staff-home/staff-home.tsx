@@ -19,6 +19,7 @@ import {
   Plus,
   Search,
   Tag,
+  UserRoundPlus,
   type LucideIcon,
 } from 'lucide-react';
 import { Button } from '@iconicedu/ui-web';
@@ -73,6 +74,7 @@ const ATTENTION_ICONS: Record<StaffHomeAttentionRow['kind'], LucideIcon> = {
   disputed_sessions: CircleAlert,
   billing_exceptions: Banknote,
   tutor_rates: BadgeCheck,
+  families_need_lead: UserRoundPlus,
   invited_people: Hourglass,
   subjects_not_bookable: Tag,
 };

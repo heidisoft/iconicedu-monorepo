@@ -1,4 +1,6 @@
 import type {
+  DefaultFamilyLeadPayload,
+  DefaultFamilyLeadResponse,
   FamilyContactRulePayload,
   FamilyContactsResponse,
   MyAssignedWorkVM,
@@ -67,6 +69,15 @@ export const staffAssignmentsApi = {
       '/staff-assignments/contact-rule',
       payload,
     ),
+  /** Who leads families created from now on. */
+  defaultLead: (api: ApiClient, orgId: string) =>
+    api.get<DefaultFamilyLeadResponse>(
+      '/staff-assignments/default-lead',
+      { orgId },
+      { cache: 'no-store' },
+    ),
+  setDefaultLead: (api: ApiClient, payload: DefaultFamilyLeadPayload) =>
+    api.put<DefaultFamilyLeadResponse>('/staff-assignments/default-lead', payload),
   /** Both return the days away that aren't over. */
   addAway: (api: ApiClient, payload: StaffAwayPayload) =>
     api.post<StaffAwayPeriodVM[]>('/staff-assignments/away', payload),

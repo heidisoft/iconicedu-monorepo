@@ -52,7 +52,7 @@ function AwayNote({ person }: { person: Person }) {
 }
 
 /** What this person can't act on, so an admin can choose someone else or fix the role. */
-function PersonWarning({
+export function PersonWarning({
   person,
   kind,
 }: {

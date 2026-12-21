@@ -22,6 +22,7 @@ import type {
 import { parseGradeLevel } from '@iconicedu/shared-types';
 import { isValidTimezone, isCurrencyCode } from '@iconicedu/utils';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
+import { assignDefaultFamilyLead } from '@iconicedu/api/lib/staff-assignments/default-family-lead';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { NotificationPreferencesService } from '@iconicedu/api/modules/notification-preferences/notification-preferences.service';
 
@@ -488,6 +489,7 @@ export class ProfilesService {
         throw new Error('Unable to load child profile');
       }
 
+      await assignDefaultFamilyLead(serviceClient, guardianAccount.org_id, familyId);
       return children[0];
     } catch (error) {
       await this.cleanupCreatedRecords(cleanupContext);

@@ -466,8 +466,8 @@ describeLive('cover and handover (live)', () => {
       expect((await requestOf(covered)).assignee_profile_id).toBe(second.profileId);
       expect((await requestOf(uncovered)).assignee_profile_id).toBeNull();
       const more = await say(dad, { thread_parent_id: uncovered });
-      // One never answered reminds everyone after 24 hours instead.
-      expect(await toldOf(dad, more)).toEqual(writes ? ids(owner, lead, second) : []);
+      // Whether or not anyone had answered it.
+      expect(await toldOf(dad, more)).toEqual(ids(owner, lead, second));
     });
 
     it('a suspension only skips them, as it can end', async () => {

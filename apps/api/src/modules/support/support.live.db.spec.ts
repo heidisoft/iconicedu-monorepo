@@ -222,8 +222,10 @@ describeLive('support queue (live)', () => {
     expect(everyone).not.toContain(admin.profileId);
     expect(everyone).not.toContain(tutor.profileId);
     expect(everyone).not.toContain(asker.profileId);
-    // A follow-up before anyone answers joins the request, and doesn't ring everyone again.
-    expect(await heard(asker, await send(asker, 'Thursdays would be best'))).toEqual([]);
+    // A follow-up joins the request. While nobody owns it, everyone hears that too.
+    expect(await heard(asker, await send(asker, 'Thursdays would be best'))).toEqual(
+      everyone,
+    );
 
     const [request] = await mine(asker);
     await support.update(staff.authUserId, world.orgId, request!.id, {

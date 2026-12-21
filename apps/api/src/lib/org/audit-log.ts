@@ -27,6 +27,7 @@ export type OrgAuditAction =
   // Recorded by the database functions, with the change.
   | 'staff_assignments.updated'
   | 'staff_assignments.handed_over'
+  | 'staff_assignments.default_lead'
   | 'staff_away.added'
   | 'staff_away.removed'
   | 'family_contact.updated'

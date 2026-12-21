@@ -19,7 +19,6 @@ type RequestRow = {
   root_message_id: string | null;
   requester_profile_id: string;
   assignee_profile_id: string | null;
-  first_response_at?: string | null;
   category: SupportRequestCategory;
 };
 
@@ -64,10 +63,10 @@ async function isAvailableStaff(
  * Who hears about a support message (ADR-028 §9, TASK-034):
  *
  * - the requester's question: their family's dedicated staff who answer support, and its
- *   owner (ADR-029); with neither, everyone who may handle it, once;
+ *   owner (ADR-029); with neither, everyone who may handle it;
  * - the requester's later messages: the assignee and followers. While the assignee is away
- *   or suspended, or when an answered request has nobody left, the same people as for a
- *   new question, so nothing waits for someone who isn't there;
+ *   or suspended, or when the request has nobody, the same people as for a new question,
+ *   so nothing waits for someone who isn't there;
  * - a staff reply: the requester, the assignee and followers.
  *
  * Never the sender, and never staff who can't see the request. A confidential question
@@ -82,7 +81,7 @@ export async function resolveSupportMessageRecipients(input: {
   const { data: link, error } = await input.supabase
     .from('support_request_messages')
     .select(
-      'request:support_requests!inner(id, org_id, channel_id, root_message_id, requester_profile_id, assignee_profile_id, first_response_at, category)',
+      'request:support_requests!inner(id, org_id, channel_id, root_message_id, requester_profile_id, assignee_profile_id, category)',
     )
     .eq('message_id', input.messageId)
     .maybeSingle<{ request: RequestRow }>();
@@ -110,11 +109,7 @@ export async function resolveSupportMessageRecipients(input: {
       : false;
   const needsCover =
     ownerAbsent ||
-    (fromRequester &&
-      !opens &&
-      !request.assignee_profile_id &&
-      !followers.length &&
-      Boolean(request.first_response_at));
+    (fromRequester && !opens && !request.assignee_profile_id && !followers.length);
   const dedicated =
     (opens || needsCover) && !confidential
       ? (

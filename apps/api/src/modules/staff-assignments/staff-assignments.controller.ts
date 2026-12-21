@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
+import { DefaultFamilyLeadService } from './default-family-lead.service';
 import { FamilyContactsService } from './family-contacts.service';
 import { StaffAssignmentsService } from './staff-assignments.service';
 import { StaffCoverService } from './staff-cover.service';
@@ -28,6 +29,7 @@ export class StaffAssignmentsController {
     private readonly work: StaffWorkService,
     private readonly cover: StaffCoverService,
     private readonly contacts: FamilyContactsService,
+    private readonly defaultLead: DefaultFamilyLeadService,
   ) {}
 
   @Get()
@@ -79,6 +81,18 @@ export class StaffAssignmentsController {
   @Put('contact-rule')
   setContactRule(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
     return this.contacts.setRule(req.user.id, body);
+  }
+
+  /** Who leads families created from now on. */
+  @Get('default-lead')
+  @Header('Cache-Control', 'no-store')
+  getDefaultLead(@Req() req: AuthenticatedRequest, @Query('orgId') orgId: string) {
+    return this.defaultLead.get(req.user.id, orgId);
+  }
+
+  @Put('default-lead')
+  setDefaultLead(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    return this.defaultLead.set(req.user.id, body);
   }
 
   @Post('away')

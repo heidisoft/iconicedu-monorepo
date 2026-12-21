@@ -267,6 +267,14 @@ describeLive('dedicated staff hear first (live)', () => {
       });
     });
 
+    it('nobody owns is heard again, and is the new lead’s once there is one', async () => {
+      const { messageId } = await ask(mum);
+      expect(await toldOf(mum, await say(mum, supportId))).toEqual(answerers());
+      await assign({ familyId: mumFamily }, lead, [second]);
+      expect((await requestOf(messageId)).assignee_profile_id).toBe(lead.profileId);
+      expect(await toldOf(mum, await say(mum, supportId))).toEqual(ids(lead));
+    });
+
     it('that becomes confidential leaves the lead and team', async () => {
       await assign({ familyId: mumFamily }, lead, [second]);
       const { messageId } = await ask(mum);
@@ -280,7 +288,8 @@ describeLive('dedicated staff hear first (live)', () => {
       expect((await requestOf(messageId)).assignee_profile_id).toBeNull();
       expect(await toldOf(mum, messageId)).toEqual(ids(owner));
       const later = await say(mum, supportId, { thread_parent_id: messageId });
-      expect(await toldOf(mum, later)).toEqual([]);
+      // Nobody owns it yet, so what they add is heard too, and still not by the lead.
+      expect(await toldOf(mum, later)).toEqual(ids(owner));
       const seen = await support.queue(lead.authUserId, world.orgId, 'families');
       expect(seen.requests).toEqual([]);
     });

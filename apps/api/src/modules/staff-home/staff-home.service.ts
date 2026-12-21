@@ -6,6 +6,7 @@ import type {
   StaffHomeVM,
 } from '@iconicedu/shared-types';
 import { loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
+import { isDedicatedStaffEnabled } from '@iconicedu/api/lib/staff-assignments/dedicated-staff-flag';
 import { BillingAdjustmentsService } from '@iconicedu/api/modules/billing/billing-adjustments.service';
 import { BillingStaffAreaService } from '@iconicedu/api/modules/billing/billing-staff-area.service';
 import { PENDING_TUTOR_RATE } from '@iconicedu/api/modules/billing/tutor-rate-approval';
@@ -59,6 +60,15 @@ export class StaffHomeService {
           this.prisma.tutoringPricingSetting.count({
             where: { orgId, ...PENDING_TUTOR_RATE },
           }),
+      },
+      {
+        kind: 'families_need_lead',
+        // Seeing one takes users.view; doing something about it takes the other.
+        permissions: ['users.view', 'staff.assign'],
+        count: async () =>
+          (await isDedicatedStaffEnabled(authUserId))
+            ? this.countFamiliesNeedingLead(orgId)
+            : 0,
       },
       {
         kind: 'invited_people',
@@ -133,6 +143,29 @@ export class StaffHomeService {
         having bool_or(status = 'disputed')
            and not bool_or(status in ('confirmed', 'auto_confirmed'))
       ) disputed`;
+    return row?.count ?? 0;
+  }
+
+  /** As the Needs a lead list: a lead who can't act now counts as none. */
+  private async countFamiliesNeedingLead(orgId: string): Promise<number> {
+    const [row] = await this.prisma.$queryRaw<Array<{ count: number }>>`
+      with leads as materialized (
+        select s.family_id, s.staff_profile_id
+          from public.staff_assignments s
+         where s.org_id = ${orgId}::uuid and s.family_id is not null
+           and s.role = 'lead' and s.ended_at is null
+      ), able as materialized (
+        select person.id
+          from (select distinct staff_profile_id as id from leads) person
+         where public.is_active_org_staff(${orgId}::uuid, person.id)
+      )
+      select count(*)::int as count
+        from public.families family
+       where family.org_id = ${orgId}::uuid and family.deleted_at is null
+         and not exists (
+           select 1 from leads join able on able.id = leads.staff_profile_id
+            where leads.family_id = family.id
+         )`;
     return row?.count ?? 0;
   }
 

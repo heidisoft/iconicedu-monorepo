@@ -22,6 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@iconicedu/ui-web';
+import { DefaultFamilyLeadSetting } from '@iconicedu/web/components/admin/default-family-lead-setting';
 import { DedicatedStaffEditor } from '@iconicedu/web/components/admin/dedicated-staff-editor';
 import type { AdminFamilyRow } from '@iconicedu/web/lib/admin/families';
 import { FamiliesTable } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/families/families-table';
@@ -110,6 +111,10 @@ export function FamiliesDashboard({
   return (
     <div className="flex flex-col gap-4">
       <AdminPageHeading title={preset.title} description={preset.description} />
+
+      {staffOrgId && view === 'needs-lead' ? (
+        <DefaultFamilyLeadSetting orgId={staffOrgId} />
+      ) : null}
 
       <div className="rounded-xl border bg-card overflow-hidden">
         <div className="relative">

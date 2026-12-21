@@ -188,6 +188,18 @@ GOAL: a parent knows who to ask.
 **Done when** each of two separated parents sees only their own contact, and a family without a lead
 sees normal support with no empty card.
 
+### Phase 5b: new families
+
+| Task     | Work                                                                                                                            |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| TASK-026 | Staff Home counts families that need a lead.                                                                                    |
+| TASK-027 | Open questions without an owner go to the family's staff when someone is assigned or joins the family. Never confidential ones. |
+| TASK-028 | Later messages in a question with no owner or followers are announced like the question.                                        |
+| TASK-029 | An optional lead for new families, off until someone is chosen.                                                                 |
+
+**Done when** a question a parent asked before adding a child belongs to their lead as soon as the family
+has one.
+
 ### Phase 6: suggestions and report (optional)
 
 | Task     | Work                                                                                                                                        |

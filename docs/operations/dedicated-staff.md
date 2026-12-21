@@ -4,11 +4,12 @@
 
 Who looks after each family and classroom ([ADR-029](../decisions/029-dedicated-staff-for-families-and-classrooms.md)).
 Migrations: `20261227000000_staff_assignments.sql`,
-`20261227010000_route_to_dedicated_staff.sql` and `20261227030000_staff_cover_and_handover.sql`. API: `apps/api/src/modules/staff-assignments`.
+`20261227010000_route_to_dedicated_staff.sql`, `20261227030000_staff_cover_and_handover.sql`,
+`20261227040000_family_contacts.sql` and `20261227050000_new_family_leads.sql`. API: `apps/api/src/modules/staff-assignments`.
 
-Phases 1 to 4 of the [plan](../../plan/feature-dedicated-staff-1.md) are built: staff can be assigned, can
-see what is theirs, hear about it first, and are covered when they are away or leave. Families do not
-see who is assigned (Phase 5).
+Phases 1 to 5 of the [plan](../../plan/feature-dedicated-staff-1.md) are built: staff can be assigned, can
+see what is theirs, hear about it first, and are covered when they are away or leave. Families can see
+their contact if the organization chooses.
 
 ## Assigning Someone
 
@@ -32,6 +33,33 @@ role lacks a permission the work needs:
 
 Admins do not hold `support.answer` or `messages.view` by default, so an admin chosen as a lead shows
 this warning until the organization adds them to the Admin role.
+
+## New Families
+
+Signing up creates no family. One is created when a parent adds or invites their first child, and it
+then needs a lead:
+
+- **Staff Home** (web) counts **families that need a lead**, for people with `users.view` and
+  `staff.assign`. It opens Admin → Users → Families → **Needs a lead**.
+- **Lead for new families**, at the top of that page, gives every family created from then on a lead at
+  once. It is **Nobody** until someone is chosen. The lead is told, and so is the parent if they can see
+  their contact.
+- Families that existed before the choice, or that have ever had staff, are left alone.
+- If the chosen person is suspended or no longer staff, new families need a lead again and the setting
+  says so. A handover does not change this setting.
+- If a child is invited by email, the lead is assigned at once, but the parent sees them only after the
+  child accepts, and gets no notice then.
+
+**Questions asked earlier** and still without an owner go to the family's staff when someone is
+assigned, or when the person who asked joins the family. A resolved or confidential question does not
+move, nor one that has an owner.
+
+A parent without a child can't be given a lead. New classrooms get no lead by default and are not
+counted on Home; see **Needs a lead** under Classrooms.
+
+The routes are `GET` and `PUT /staff-assignments/default-lead`. Changes to the setting and automatic
+assignments are in the audit log. The setting works with the flag off, so choose **Nobody** first when
+turning the feature off.
 
 ## Seeing What Is Yours
 
@@ -119,8 +147,8 @@ straight away (database triggers, so it holds however it is done):
 - Families and classrooms they led show under **Needs a lead**.
 - Their open requests go to whoever covers the family, or back to **Unassigned**. Confidential ones
   always go back to Unassigned.
-- When a parent writes again in a request that was answered and now has no owner or followers, their
-  staff or everyone is told. One that was never answered reminds everyone after 24 hours, as before.
+- When a parent writes again in a request that has no owner or followers, their staff or everyone is
+  told, whether or not it was ever answered.
 
 Users and Roles warn first, with a link to the handover. **To change someone's staff role, add the new
 role before removing the old one**; the other way round ends their assignments. A suspension ends
