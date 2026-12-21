@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChevronLeft } from 'lucide-react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import type { SupportQueueView } from '@iconicedu/shared-types';
 import {
@@ -49,11 +49,15 @@ function makeStyles(C: AppColors) {
 }
 
 /**
- * Support (ADR-028 §7). People who answer support see the queue; everyone else sees
- * their own requests. The API checks again.
+ * Support (ADR-028 §7). People who answer support see the queue, or one family's requests
+ * when opened from My families; everyone else sees their own. The API checks again.
  */
 export default function SupportScreen() {
   const router = useRouter();
+  const { familyId, familyName } = useLocalSearchParams<{
+    familyId?: string;
+    familyName?: string;
+  }>();
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
   const enabled = useMobileFeatureFlag(mobileFeatureFlagKeys.enableSupportQueue);
@@ -65,11 +69,11 @@ export default function SupportScreen() {
   const orgId = account?.org_id ?? '';
   const profileId =
     ((profile as Record<string, unknown> | undefined)?.id as string | undefined) ?? '';
-  const [view, setView] = useState<SupportQueueView>('unassigned');
+  const [view, setView] = useState<SupportQueueView>(familyId ? 'open' : 'unassigned');
 
   const queue = useQuery({
-    queryKey: ['supportQueue', orgId, view] as const,
-    queryFn: () => fetchSupportQueue(orgId, view),
+    queryKey: ['supportQueue', orgId, view, familyId ?? null] as const,
+    queryFn: () => fetchSupportQueue(orgId, view, familyId),
     enabled: enabled && staff && !!orgId,
   });
   const mine = useQuery({
@@ -138,7 +142,9 @@ export default function SupportScreen() {
         >
           <ChevronLeft size={24} color={colors.text} />
         </TouchableOpacity>
-        <Text style={s.navTitle}>{requester ? 'My requests' : 'Support'}</Text>
+        <Text style={s.navTitle}>
+          {requester ? 'My requests' : (familyId && familyName) || 'Support'}
+        </Text>
       </View>
       <ScrollView contentContainerStyle={s.body}>{content()}</ScrollView>
     </SafeAreaView>

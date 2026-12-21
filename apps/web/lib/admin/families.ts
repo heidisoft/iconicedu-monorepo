@@ -1,4 +1,5 @@
 import type {
+  StaffAssignmentSummaryVM,
   AccountRow,
   FamilyLinkInviteRow,
   FamilyLinkRow,
@@ -42,6 +43,8 @@ export type AdminFamilyRow = {
   familyLinkCount: number;
   createdAt: string;
   updatedAt: string;
+  /** Who leads it: null for nobody, undefined when not asked for or unknown. */
+  staff?: StaffAssignmentSummaryVM | null;
 };
 
 function getProfileName(profile?: ProfileRow | null) {

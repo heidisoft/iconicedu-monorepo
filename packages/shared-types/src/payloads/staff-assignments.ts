@@ -61,3 +61,67 @@ export type StaffAssignmentsSavePayload = StaffAssignmentTarget & {
   teamProfileIds: string[];
   version: string;
 };
+
+export type StaffPersonVM = Pick<
+  StaffCandidateVM,
+  'profileId' | 'displayName' | 'avatarUrl'
+>;
+
+/** Who leads one family or classroom, for its row in a list. */
+export type StaffAssignmentSummaryVM = {
+  /** The family's or classroom's id. */
+  targetId: string;
+  lead: (StaffPersonVM & { active: boolean }) | null;
+  /** The reader's own part, when they have one. */
+  mine: StaffAssignmentRole | null;
+};
+
+/** `GET /staff-assignments/summary`: those with a lead, or with the reader on their team. */
+export type StaffAssignmentSummaryResponse = { targets: StaffAssignmentSummaryVM[] };
+
+/** Which families or classrooms a list shows by who looks after them. */
+export const STAFF_LIST_VIEWS = ['mine', 'needs-lead'] as const;
+export type StaffListView = (typeof STAFF_LIST_VIEWS)[number];
+
+export function isStaffListView(value: unknown): value is StaffListView {
+  return (STAFF_LIST_VIEWS as readonly unknown[]).includes(value);
+}
+
+/**
+ * Whether a family or classroom belongs in a view. A lead who can't act now (suspended, or
+ * no longer staff) counts as none.
+ */
+export function inStaffListView(
+  summary: Pick<StaffAssignmentSummaryVM, 'lead' | 'mine'> | null | undefined,
+  view: StaffListView,
+): boolean {
+  return view === 'mine' ? Boolean(summary?.mine) : !summary?.lead?.active;
+}
+
+export type AssignedFamilyVM = {
+  familyId: string;
+  displayName: string;
+  role: StaffAssignmentRole;
+  guardians: Array<{ accountId: string; displayName: string }>;
+};
+
+export type AssignedClassroomVM = {
+  learningSpaceId: string;
+  title: string;
+  subject: string | null;
+  role: StaffAssignmentRole;
+  /** Its conversation; null when the reader may not open it. */
+  channelId: string | null;
+};
+
+/** What someone looks after, leads first. A list the reader may not see is null. */
+export type StaffAssignedWorkVM = {
+  families: AssignedFamilyVM[] | null;
+  classrooms: AssignedClassroomVM[] | null;
+};
+
+/** `GET /staff-assignments/mine` */
+export type MyAssignedWorkVM = StaffAssignedWorkVM & {
+  /** Support requests they own that aren't resolved; null without the support queue. */
+  openRequests: number | null;
+};

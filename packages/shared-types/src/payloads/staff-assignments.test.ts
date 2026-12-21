@@ -5,7 +5,7 @@ import {
   LEGACY_PERMISSION_ALIASES,
   normalizeCustomRolePermissions,
 } from './org-access';
-import { missingStaffPermissions } from './staff-assignments';
+import { inStaffListView, missingStaffPermissions } from './staff-assignments';
 
 it('says which permissions someone lacks for a family or a classroom', () => {
   expect(missingStaffPermissions('family', [])).toEqual(['support.answer']);
@@ -23,4 +23,17 @@ it('lets Owner and Admin assign by default, and any role an organization chooses
   expect(normalizeCustomRolePermissions(['staff.assign'])).toEqual(['staff.assign']);
   // A role stored before people were split into actions never meant this.
   expect(LEGACY_PERMISSION_ALIASES['users.manage']).not.toContain('staff.assign');
+});
+
+it('puts a family in the views that fit who looks after it', () => {
+  const lead = { profileId: 'p', displayName: 'Sam', avatarUrl: null, active: true };
+  expect(inStaffListView({ lead, mine: 'team' }, 'mine')).toBe(true);
+  expect(inStaffListView({ lead, mine: null }, 'mine')).toBe(false);
+  expect(inStaffListView({ lead, mine: null }, 'needs-lead')).toBe(false);
+  expect(
+    inStaffListView({ lead: { ...lead, active: false }, mine: null }, 'needs-lead'),
+  ).toBe(true);
+  // Nobody assigned: it isn't in the summary at all.
+  expect(inStaffListView(undefined, 'needs-lead')).toBe(true);
+  expect(inStaffListView(undefined, 'mine')).toBe(false);
 });

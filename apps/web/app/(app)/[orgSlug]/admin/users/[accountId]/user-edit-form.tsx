@@ -60,6 +60,7 @@ import {
   Users,
   X,
   type LucideIcon,
+  UserCheck,
 } from 'lucide-react';
 import { currencyOptionsWith, getTimezoneOptions } from '@iconicedu/utils';
 import {
@@ -171,7 +172,8 @@ export type UserEditTabId =
   | 'tutor'
   | 'availability'
   | 'rates'
-  | 'staff';
+  | 'staff'
+  | 'assignments';
 
 type TabDef = { id: UserEditTabId; label: string; icon: LucideIcon };
 
@@ -188,7 +190,12 @@ const GENERAL_TABS: TabDef[] = [
  */
 export function getRoleTabs(
   kind: string | null,
-  { hasTutorProfile = false, hasStaffProfile = false, hasTutorRates = false } = {},
+  {
+    hasTutorProfile = false,
+    hasStaffProfile = false,
+    hasTutorRates = false,
+    hasAssignments = false,
+  } = {},
 ): TabDef[] {
   switch (kind) {
     case 'child':
@@ -200,9 +207,14 @@ export function getRoleTabs(
     case 'guardian':
       return [{ id: 'family', label: 'Family', icon: Users }];
     case 'staff':
-      return hasStaffProfile
-        ? [{ id: 'staff', label: 'Staff profile', icon: BriefcaseBusiness }]
-        : [];
+      return [
+        ...(hasStaffProfile
+          ? [{ id: 'staff' as const, label: 'Staff profile', icon: BriefcaseBusiness }]
+          : []),
+        ...(hasAssignments
+          ? [{ id: 'assignments' as const, label: 'Looks after', icon: UserCheck }]
+          : []),
+      ];
     case 'educator':
       return hasTutorProfile
         ? [
@@ -552,6 +564,7 @@ export function UserEditForm({
   tutorRatesEnabled = false,
   tutorRatesEditable = true,
   readOnly = false,
+  assignmentsPanel,
 }: {
   orgSlug: string;
   initialData: UserEditInitialData;
@@ -562,6 +575,8 @@ export function UserEditForm({
   tutorRatesEditable?: boolean;
   /** The caller may see this person but not edit them (`users.update`). */
   readOnly?: boolean;
+  /** The families and classrooms this staff member looks after. */
+  assignmentsPanel?: React.ReactNode;
 }) {
   const router = useRouter();
   const kind = initialData.kind;
@@ -569,14 +584,16 @@ export function UserEditForm({
 
   const staffProfile = kind === 'staff' ? (initialData.staffProfile ?? null) : null;
 
+  const hasAssignments = Boolean(assignmentsPanel);
   const roleTabs = React.useMemo(
     () =>
       getRoleTabs(kind, {
         hasTutorProfile: Boolean(tutor),
         hasStaffProfile: Boolean(staffProfile),
         hasTutorRates: tutorRatesEnabled && Boolean(initialData.profileId),
+        hasAssignments,
       }),
-    [kind, tutor, staffProfile, tutorRatesEnabled, initialData.profileId],
+    [kind, tutor, staffProfile, tutorRatesEnabled, initialData.profileId, hasAssignments],
   );
   const allTabs = React.useMemo(() => [...GENERAL_TABS, ...roleTabs], [roleTabs]);
   const [activeTab, setActiveTab] = React.useState<UserEditTabId>(
@@ -1490,6 +1507,17 @@ export function UserEditForm({
               </AdminEditorPanel>
             </TabsContent>
           )}
+
+          {kind === 'staff' && assignmentsPanel ? (
+            <TabsContent value="assignments">
+              <AdminEditorPanel
+                title="Looks after"
+                description="The families and classrooms this person leads, or is on the team for. Change them from the family or classroom."
+              >
+                {assignmentsPanel}
+              </AdminEditorPanel>
+            </TabsContent>
+          ) : null}
 
           {SAVE_BAR_TABS.has(activeTab) && !readOnly && (
             <ProfileSaveBar

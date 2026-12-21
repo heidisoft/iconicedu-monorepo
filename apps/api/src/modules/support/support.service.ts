@@ -44,6 +44,7 @@ const ACTIVE_LIMIT = 500;
 const RESOLVED_LIMIT = 100;
 const MY_LIMIT = 50;
 const SNIPPET_LENGTH = 160;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STATUS_ORDER: Record<SupportRequestStatus, number> = {
   new: 0,
   open: 1,
@@ -462,16 +463,56 @@ export class SupportService {
     return found;
   }
 
+  /** Everyone in one family. Who is in it is shown only to people who can see users. */
+  private async familyProfileIds(
+    supabase: SupabaseServiceClient,
+    context: StaffContext,
+    orgId: string,
+    familyId: unknown,
+  ): Promise<string[]> {
+    if (typeof familyId !== 'string' || !UUID.test(familyId)) {
+      throw new BadRequestException('familyId must be an id');
+    }
+    if (!context.access.permissions.includes('users.view')) {
+      throw new ForbiddenException('Your role can’t see families');
+    }
+    const links = rowsOf(
+      await supabase
+        .from('family_links')
+        .select('guardian_account_id, child_account_id')
+        .eq('org_id', orgId)
+        .eq('family_id', familyId)
+        .is('deleted_at', null)
+        .returns<Array<{ guardian_account_id: string; child_account_id: string }>>(),
+    );
+    const accountIds = [
+      ...new Set(links.flatMap((l) => [l.guardian_account_id, l.child_account_id])),
+    ];
+    if (!accountIds.length) return [];
+    return rowsOf(
+      await supabase
+        .from('profiles')
+        .select('id')
+        .eq('org_id', orgId)
+        .in('account_id', accountIds)
+        .returns<Array<{ id: string }>>(),
+    ).map((row) => row.id);
+  }
+
   async queue(
     authUserId: string,
     orgId: string,
     viewInput: unknown,
+    familyId?: unknown,
   ): Promise<SupportQueueResponse> {
     const view: SupportQueueView = isSupportQueueView(viewInput)
       ? viewInput
       : 'unassigned';
     const context = await this.staffContext(authUserId, orgId);
     const supabase = createSupabaseServiceClient();
+    const family = familyId
+      ? await this.familyProfileIds(supabase, context, orgId, familyId)
+      : null;
     let active = supabase
       .from('support_requests')
       .select(REQUEST_COLUMNS)
@@ -489,6 +530,10 @@ export class SupportService {
     if (!context.confidential) {
       active = active.neq('category', 'confidential');
       resolved = resolved.neq('category', 'confidential');
+    }
+    if (family) {
+      active = active.in('requester_profile_id', family);
+      resolved = resolved.in('requester_profile_id', family);
     }
     const [activeRows, resolvedRows] = await Promise.all([
       active.returns<SupportRequestRow[]>(),

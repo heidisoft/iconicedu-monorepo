@@ -23,7 +23,7 @@ yet in `main`. Start the branch from there, or from `main` once it is merged.
 | Phase                            | State                             |
 | -------------------------------- | --------------------------------- |
 | 1. Assignments                   | Built 2026-12-21, behind the flag |
-| 2. My families and classrooms    | Not started                       |
+| 2. My families and classrooms    | Built 2026-12-21, behind the flag |
 | 3. Send work to the right people | Not started. Needs DEC-03         |
 | 4. Cover and handover            | Not started                       |
 | 5. Families see their contact    | Not started. Needs DEC-04         |
@@ -89,6 +89,8 @@ so they can't disagree. The caller then checks the permission each kind of work 
 | `PUT /staff-assignments` (whole team for one target)          | `staff.assign`, and the target's view permission |
 | `GET /staff-assignments/candidates?orgId`                     | `staff.assign`                                   |
 | `GET /staff-assignments/mine?orgId`                           | An owner, admin or staff member, for themselves  |
+| `GET /staff-assignments/summary?orgId&kind`                   | `users.view` or `classrooms.view`                |
+| `GET /staff-assignments/person?orgId&accountId`               | `users.view`                                     |
 | `POST /staff-assignments/handover`                            | `staff.assign`                                   |
 | `GET /staff-assignments/my-contact?orgId&profileId`           | A parent, for their own family                   |
 
@@ -127,7 +129,7 @@ GOAL: an admin can record who looks after a family or classroom.
 **Done when** a saved lead survives a reload, a second lead is refused by the database, and someone
 without `staff.assign` can look but not change.
 
-### Phase 2: my families and classrooms
+### Phase 2: my families and classrooms (built 2026-12-21)
 
 GOAL: staff can see what is theirs.
 

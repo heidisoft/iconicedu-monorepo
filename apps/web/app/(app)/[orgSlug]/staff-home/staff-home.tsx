@@ -54,6 +54,8 @@ export type StaffHomeProps = {
   completion: { completed: number; pending: number } | null;
   activeClassrooms: number | null;
   people: { students: number; tutors: number } | null;
+  /** The families and classrooms they look after (enable-dedicated-staff). */
+  assignedWork?: ReactNode;
   attention: StaffHomeAttentionRow[];
   attentionIncomplete: boolean;
   setup: StaffHomeSetupStep[];
@@ -95,6 +97,7 @@ export function StaffHome({
   completion,
   activeClassrooms,
   people,
+  assignedWork,
   attention,
   attentionIncomplete,
   setup,
@@ -177,6 +180,8 @@ export function StaffHome({
           ) : null}
         </div>
       ) : null}
+
+      {assignedWork}
 
       {/* On a phone: work to do, then the schedule, then shortcuts. */}
       <div className="grid items-start gap-4 lg:grid-cols-[13fr_7fr] lg:grid-rows-[auto_1fr]">

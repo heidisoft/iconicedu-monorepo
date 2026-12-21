@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { isSupportQueueView } from '@iconicedu/shared-types';
 
 import {
   AdminPageHeading,
@@ -16,10 +17,13 @@ export const metadata: Metadata = { title: 'Admin · Support queue' };
 
 export default async function SupportQueuePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ orgSlug: string }>;
+  searchParams: Promise<{ view?: string | string[] }>;
 }) {
   const { orgSlug } = await params;
+  const { view } = await searchParams;
   const org = await getRequestOrgBySlug(orgSlug);
   if (!org) notFound();
   const { supabase, account } = await getDashboardAccountContext(orgSlug);
@@ -33,6 +37,7 @@ export default async function SupportQueuePage({
       <SupportQueue
         orgId={org.id}
         orgSlug={orgSlug}
+        initialView={isSupportQueueView(view) ? view : undefined}
         meProfileId={profileResponse.data?.id ?? null}
       />
     </AdminPageShell>

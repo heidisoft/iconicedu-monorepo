@@ -1,9 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { StaffHomeVM, UserProfileVM } from '@iconicedu/shared-types';
 
+import { enableDedicatedStaff } from '@iconicedu/web/flags';
 import { adminPermissionCheck } from '@iconicedu/web/lib/admin/admin-permissions';
 import { getOrgAccess } from '@iconicedu/web/lib/admin/org-access.server';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { staffAssignmentsApi } from '@iconicedu/web/lib/api/staff-assignments';
 import type { DashboardHomeInfographicMetrics } from '@iconicedu/web/lib/dashboard/home-infographic-metrics';
 import {
   groupByDay,
@@ -12,6 +14,7 @@ import {
   toHomeSessions,
 } from '../home/home-model';
 import { StaffHome } from './staff-home';
+import { StaffHomeAssignedWork } from './staff-home-assigned-work';
 import { attentionRows, setupSteps, staffShortcuts } from './staff-home-model';
 
 type StaffHomeContentProps = {
@@ -32,9 +35,17 @@ export async function StaffHomeContent({
   metrics,
   now = new Date(),
 }: StaffHomeContentProps) {
-  const [home, access] = await Promise.all([
+  const api = createApiClient(supabase);
+  const loadAssignedWork = async () => {
+    const enabled = await enableDedicatedStaff.run({
+      identify: { profileId: profile?.ids.id },
+    });
+    if (!enabled) return undefined;
+    return staffAssignmentsApi.mine(api, orgId).catch(() => null);
+  };
+  const [home, access, assignedWork] = await Promise.all([
     // The sessions below still help when this fails, so the page says so instead of failing.
-    createApiClient(supabase)
+    api
       .get<StaffHomeVM>(
         `/orgs/${encodeURIComponent(orgId)}/staff-home`,
         {},
@@ -42,6 +53,7 @@ export async function StaffHomeContent({
       )
       .catch(() => null),
     getOrgAccess(orgId),
+    loadAssignedWork(),
   ]);
   const can = adminPermissionCheck(access?.permissions);
   const timezone = profile?.prefs.timezone ?? null;
@@ -75,6 +87,11 @@ export async function StaffHomeContent({
       completion={metrics.sessionCompletionSummary}
       activeClassrooms={home?.activeClassrooms ?? null}
       people={home?.people ?? null}
+      assignedWork={
+        assignedWork === undefined ? null : (
+          <StaffHomeAssignedWork work={assignedWork} orgSlug={orgSlug} />
+        )
+      }
       attention={attentionRows(home?.attention ?? [], orgSlug)}
       attentionIncomplete={home ? home.attentionIncomplete : true}
       setup={setupSteps(home, can, orgSlug)}

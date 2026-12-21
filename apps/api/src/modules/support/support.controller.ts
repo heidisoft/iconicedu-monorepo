@@ -30,8 +30,9 @@ export class SupportController {
     @Req() req: AuthenticatedRequest,
     @Query('orgId') orgId: string,
     @Query('view') view?: string,
+    @Query('familyId') familyId?: string,
   ) {
-    return this.support.queue(req.user.id, orgId, view);
+    return this.support.queue(req.user.id, orgId, view, familyId);
   }
 
   @Get('staff')

@@ -1,5 +1,6 @@
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 import type {
+  StaffAssignmentSummaryVM,
   ChannelRow,
   ClassScheduleRow,
   ClassScheduleRecurrenceRow,
@@ -31,6 +32,8 @@ export type AdminLearningSpaceRow = LearningSpaceRow & {
   scheduleSummary?: string | null;
   scheduleItems?: AdminLearningSpaceScheduleItem[] | null;
   updatedByDisplayName?: string | null;
+  /** Who leads it: null for nobody, undefined when not asked for or unknown. */
+  staff?: StaffAssignmentSummaryVM | null;
 };
 
 export type AdminLearningSpaceScheduleItem = {

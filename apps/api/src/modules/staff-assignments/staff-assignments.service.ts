@@ -11,7 +11,6 @@ import {
   ORG_PERMISSION_DETAILS,
   STAFF_ASSIGNMENT_PERMISSIONS,
   STAFF_ASSIGNMENT_TEAM_MAX,
-  platformFeatureFlagKeys,
   type OrgAccessVM,
   type OrgPermissionKey,
   type StaffAssignmentRole,
@@ -24,8 +23,8 @@ import {
   requireOrgPermission,
   resolveAccountAccess,
 } from '@iconicedu/api/lib/auth/org-access';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
 import { listOrgAdminMembers } from '@iconicedu/api/lib/org/permission-holders';
+import { assertDedicatedStaffEnabled } from '@iconicedu/api/lib/staff-assignments/dedicated-staff-flag';
 import { publishStaffAssignmentNotices } from '@iconicedu/api/lib/staff-assignments/staff-assignment-notices';
 import {
   createSupabaseServiceClient,
@@ -63,7 +62,7 @@ function rowsOf<T>(result: { data: T[] | null; error: { message: string } | null
   return result.data ?? [];
 }
 
-function uuidOf(value: unknown, name: string): string {
+export function uuidOf(value: unknown, name: string): string {
   if (typeof value !== 'string' || !UUID.test(value)) {
     throw new BadRequestException(`${name} must be an id`);
   }
@@ -141,11 +140,7 @@ export class StaffAssignmentsService {
     orgId: string,
     permission: OrgPermissionKey,
   ): Promise<OrgAccessVM> {
-    const enabled = await evaluateApiBooleanFlag({
-      flagKey: platformFeatureFlagKeys.enableDedicatedStaff,
-      distinctId: authUserId,
-    });
-    if (!enabled) throw new ForbiddenException('Dedicated staff is not available yet.');
+    await assertDedicatedStaffEnabled(authUserId);
     return requireOrgPermission(authUserId, orgId, permission);
   }
 

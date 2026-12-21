@@ -300,15 +300,17 @@ function RequestDetail({
 export function SupportQueue({
   orgId,
   orgSlug,
+  initialView = 'unassigned',
   meProfileId,
 }: {
   orgId: string;
   orgSlug: string;
+  initialView?: SupportQueueView;
   /** The reader's own profile, for "Take it". */
   meProfileId: string | null;
 }) {
   const api = React.useMemo(() => createApiClient(createSupabaseBrowserClient()), []);
-  const [view, setView] = React.useState<SupportQueueView>('unassigned');
+  const [view, setView] = React.useState<SupportQueueView>(initialView);
   const [queue, setQueue] = React.useState<SupportQueueResponse | null>(null);
   const [staff, setStaff] = React.useState<SupportStaffVM[]>([]);
   const [detail, setDetail] = React.useState<SupportRequestDetailVM | null>(null);

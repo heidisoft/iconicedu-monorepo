@@ -38,6 +38,12 @@ const mockFamilyActions = jest.fn(
     onRequestClass?: () => void;
   }) => null,
 );
+jest.mock('@/components/home/assigned-work-row', () => ({
+  AssignedWorkRow: () => {
+    const { Text } = require('react-native');
+    return <Text>Assigned work row</Text>;
+  },
+}));
 jest.mock('@/components/home/family-actions-tile', () => ({
   FamilyActionsTile: (props: Parameters<typeof mockFamilyActions>[0]) => {
     const { Text } = require('react-native');
@@ -601,4 +607,12 @@ it('keeps referrals gated in the permanent action list', () => {
   mockReferralEnabled = false;
   render(<HomeScreen />);
   expect(mockFamilyActions.mock.calls.at(-1)![0].onRefer).toBeUndefined();
+});
+it('shows staff, and only staff, the way into what they look after', () => {
+  mockProfileKind = 'staff';
+  const staff = render(<HomeScreen />);
+  expect(staff.getByText('Assigned work row')).toBeTruthy();
+  staff.unmount();
+  mockProfileKind = 'guardian';
+  expect(render(<HomeScreen />).queryByText('Assigned work row')).toBeNull();
 });

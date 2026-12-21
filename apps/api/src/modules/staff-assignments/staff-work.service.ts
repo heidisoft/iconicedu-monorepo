@@ -1,0 +1,266 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  ORG_ADMIN_ROLE_KEYS,
+  platformFeatureFlagKeys,
+  type AssignedClassroomVM,
+  type AssignedFamilyVM,
+  type MyAssignedWorkVM,
+  type OrgAccessVM,
+  type StaffAssignedWorkVM,
+  type StaffAssignmentRole,
+  type StaffAssignmentSummaryResponse,
+  type StaffAssignmentSummaryVM,
+} from '@iconicedu/shared-types';
+import { loadOrgAccess, requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
+import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
+import { assertDedicatedStaffEnabled } from '@iconicedu/api/lib/staff-assignments/dedicated-staff-flag';
+import { participantDisplayName } from '@iconicedu/api/modules/channels/admin-channels.service';
+import { avatarOf } from '@iconicedu/api/modules/support/support.service';
+import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
+import { uuidOf } from './staff-assignments.service';
+
+type NameRow = {
+  display_name: string | null;
+  first_name: string | null;
+  last_name: string | null;
+};
+
+type SummaryRow = NameRow & {
+  target_id: string;
+  role: StaffAssignmentRole;
+  staff_profile_id: string;
+  avatar_url: string | null;
+  active: boolean;
+  is_mine: boolean;
+};
+
+/** The lead of each target, and the reader's own part in it. */
+export function summarizeAssignments(rows: SummaryRow[]): StaffAssignmentSummaryVM[] {
+  const targets = new Map<string, StaffAssignmentSummaryVM>();
+  for (const row of rows) {
+    const target = targets.get(row.target_id) ?? {
+      targetId: row.target_id,
+      lead: null,
+      mine: null,
+    };
+    if (row.role === 'lead') {
+      target.lead = {
+        profileId: row.staff_profile_id,
+        displayName: participantDisplayName(row),
+        avatarUrl: avatarOf(row.avatar_url),
+        active: row.active,
+      };
+    }
+    if (row.is_mine && target.mine !== 'lead') target.mine = row.role;
+    targets.set(row.target_id, target);
+  }
+  return [...targets.values()];
+}
+
+/**
+ * What staff look after, for lists and home pages (ADR-029). Reads only. An assignment
+ * gives no access, so each list still needs the permission its own page needs.
+ */
+@Injectable()
+export class StaffWorkService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /** Who leads each family or classroom, for the admin lists. */
+  async summary(
+    authUserId: string,
+    query: { orgId?: unknown; kind?: unknown },
+  ): Promise<StaffAssignmentSummaryResponse> {
+    const orgId = uuidOf(query.orgId, 'orgId');
+    if (query.kind !== 'family' && query.kind !== 'classroom') {
+      throw new BadRequestException('kind must be family or classroom');
+    }
+    await assertDedicatedStaffEnabled(authUserId);
+    const families = query.kind === 'family';
+    const access = await requireOrgPermission(
+      authUserId,
+      orgId,
+      families ? 'users.view' : 'classrooms.view',
+    );
+    const rows = await this.prisma.$queryRaw<SummaryRow[]>`
+      with assigned as (
+        select coalesce(s.family_id, s.learning_space_id) as target_id, s.role,
+               s.staff_profile_id, p.account_id = ${access.accountId}::uuid as is_mine
+          from public.staff_assignments s
+          join public.profiles p on p.id = s.staff_profile_id
+         where s.org_id = ${orgId}::uuid and s.ended_at is null
+           and (s.family_id is not null) = ${families}
+      ), people as materialized (
+        select p.id, p.display_name, p.first_name, p.last_name, p.avatar_url,
+               public.is_active_org_staff(${orgId}::uuid, p.id) as active
+          from public.profiles p
+         where p.id in (select staff_profile_id from assigned)
+      )
+      select a.target_id, a.role, a.staff_profile_id, a.is_mine, people.display_name,
+             people.first_name, people.last_name, people.avatar_url, people.active
+        from assigned a
+        join people on people.id = a.staff_profile_id
+       where a.role = 'lead' or a.is_mine`;
+    return { targets: summarizeAssignments(rows) };
+  }
+
+  /** What the signed-in owner, admin or staff member looks after. */
+  async mine(authUserId: string, orgIdInput: unknown): Promise<MyAssignedWorkVM> {
+    const orgId = uuidOf(orgIdInput, 'orgId');
+    await assertDedicatedStaffEnabled(authUserId);
+    const access = await loadOrgAccess(authUserId, orgId);
+    if (
+      !access.roles.some((role) =>
+        (ORG_ADMIN_ROLE_KEYS as readonly string[]).includes(role),
+      )
+    ) {
+      throw new ForbiddenException('Staff access required');
+    }
+    const [work, openRequests] = await Promise.all([
+      this.assignedWork(orgId, access.accountId, access),
+      this.openRequests(authUserId, orgId, access),
+    ]);
+    return { ...work, openRequests };
+  }
+
+  /** What one staff member looks after, for their page in Users. */
+  async person(
+    authUserId: string,
+    query: { orgId?: unknown; accountId?: unknown },
+  ): Promise<StaffAssignedWorkVM> {
+    const orgId = uuidOf(query.orgId, 'orgId');
+    const accountId = uuidOf(query.accountId, 'accountId');
+    await assertDedicatedStaffEnabled(authUserId);
+    const access = await requireOrgPermission(authUserId, orgId, 'users.view');
+    const [known] = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      select id from public.accounts
+       where id = ${accountId}::uuid and org_id = ${orgId}::uuid`;
+    if (!known) throw new NotFoundException('Person not found');
+    return this.assignedWork(orgId, accountId, access);
+  }
+
+  /** `reader` decides what is shown, whoever the work belongs to. */
+  private async assignedWork(
+    orgId: string,
+    accountId: string,
+    reader: OrgAccessVM,
+  ): Promise<StaffAssignedWorkVM> {
+    const [families, classrooms] = await Promise.all([
+      reader.permissions.includes('users.view') ? this.families(orgId, accountId) : null,
+      reader.permissions.includes('classrooms.view')
+        ? this.classrooms(orgId, accountId, reader)
+        : null,
+    ]);
+    return { families, classrooms };
+  }
+
+  private async families(orgId: string, accountId: string): Promise<AssignedFamilyVM[]> {
+    const rows = await this.prisma.$queryRaw<
+      Array<{ family_id: string; name: string; role: StaffAssignmentRole }>
+    >`
+      select f.id as family_id, f.display_name as name, s.role
+        from public.staff_assignments s
+        join public.profiles p on p.id = s.staff_profile_id
+        join public.families f on f.id = s.family_id
+       where s.org_id = ${orgId}::uuid and s.ended_at is null
+         and p.account_id = ${accountId}::uuid and f.deleted_at is null
+       order by s.role <> 'lead', lower(f.display_name), f.id`;
+    if (!rows.length) return [];
+    const guardians = await this.prisma.$queryRaw<
+      Array<NameRow & { family_id: string; account_id: string }>
+    >`
+      select distinct on (l.family_id, a.id) l.family_id, a.id as account_id,
+             p.display_name, p.first_name, p.last_name
+        from public.family_links l
+        join public.accounts a on a.id = l.guardian_account_id and a.deleted_at is null
+        join public.profiles p
+          on p.account_id = a.id and p.org_id = l.org_id and p.kind = 'guardian'
+             and p.deleted_at is null
+       where l.org_id = ${orgId}::uuid and l.deleted_at is null
+         and l.family_id = any(${rows.map((row) => row.family_id)}::uuid[])
+       order by l.family_id, a.id, p.created_at`;
+    return rows.map((row) => ({
+      familyId: row.family_id,
+      displayName: row.name,
+      role: row.role,
+      guardians: guardians
+        .filter((guardian) => guardian.family_id === row.family_id)
+        .map((guardian) => ({
+          accountId: guardian.account_id,
+          displayName: participantDisplayName(guardian),
+        })),
+    }));
+  }
+
+  /** An archived classroom keeps its assignments and leaves everyone's lists. */
+  private async classrooms(
+    orgId: string,
+    accountId: string,
+    reader: OrgAccessVM,
+  ): Promise<AssignedClassroomVM[]> {
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        id: string;
+        title: string;
+        subject: string | null;
+        role: StaffAssignmentRole;
+        channel_id: string | null;
+      }>
+    >`
+      select l.id, l.title, l.subject, s.role, channel.id as channel_id
+        from public.staff_assignments s
+        join public.profiles p on p.id = s.staff_profile_id
+        join public.learning_spaces l on l.id = s.learning_space_id
+        left join lateral (
+          select c.id
+            from public.learning_space_channels lc
+            join public.channels c on c.id = lc.channel_id and c.deleted_at is null
+           where lc.learning_space_id = l.id and lc.deleted_at is null and lc.is_primary
+             and (${reader.permissions.includes('messages.view')} or exists (
+               select 1 from public.channel_members m
+                 join public.profiles mp on mp.id = m.profile_id
+                where m.channel_id = c.id and m.deleted_at is null
+                  and mp.account_id = ${reader.accountId}::uuid and mp.deleted_at is null
+             ))
+           limit 1
+        ) channel on true
+       where s.org_id = ${orgId}::uuid and s.ended_at is null
+         and p.account_id = ${accountId}::uuid
+         and l.deleted_at is null and l.status <> 'archived'
+       order by s.role <> 'lead', lower(l.title), l.id`;
+    return rows.map((row) => ({
+      learningSpaceId: row.id,
+      title: row.title,
+      subject: row.subject,
+      role: row.role,
+      channelId: row.channel_id,
+    }));
+  }
+
+  /** The same requests as Mine in the support queue. */
+  private async openRequests(
+    authUserId: string,
+    orgId: string,
+    access: OrgAccessVM,
+  ): Promise<number | null> {
+    if (!access.permissions.includes('support.answer')) return null;
+    const enabled = await evaluateApiBooleanFlag({
+      flagKey: platformFeatureFlagKeys.enableSupportQueue,
+      distinctId: authUserId,
+    });
+    if (!enabled) return null;
+    const [row] = await this.prisma.$queryRaw<Array<{ count: number }>>`
+      select count(*)::int as count
+        from public.support_requests r
+        join public.profiles p on p.id = r.assignee_profile_id
+       where r.org_id = ${orgId}::uuid and r.status <> 'resolved'
+         and p.account_id = ${access.accountId}::uuid
+         and (r.category <> 'confidential'
+              or ${access.permissions.includes('support.confidential')})`;
+    return row?.count ?? 0;
+  }
+}

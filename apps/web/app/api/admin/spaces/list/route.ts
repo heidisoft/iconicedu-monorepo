@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
+import { isStaffListView } from '@iconicedu/shared-types';
 
 import { getAdminLearningSpaceRows } from '@iconicedu/web/lib/admin/learning-spaces';
+import { withStaffSummaries } from '@iconicedu/web/lib/admin/staff-summaries.server';
 import { requireAdminOrgContext } from '@iconicedu/web/lib/admin/require-admin-org-context';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
@@ -13,6 +15,7 @@ export async function GET(request: Request) {
   const page = Math.max(1, Number(url.searchParams.get('page') ?? 1));
   const search = url.searchParams.get('search')?.trim() ?? '';
   const status = url.searchParams.get('status') ?? 'all';
+  const staff = url.searchParams.get('staff');
   const participantId = url.searchParams.get('participantId') ?? 'all';
 
   if (!orgSlug) {
@@ -43,7 +46,17 @@ export async function GET(request: Request) {
       );
     }
 
-    const allRows = await getAdminLearningSpaceRows(org.id);
+    const allRows = await withStaffSummaries(
+      supabase,
+      org.id,
+      'classroom',
+      staff,
+      (await getAdminLearningSpaceRows(org.id)).filter(
+        // The staff views leave out archived classrooms.
+        (row) => !isStaffListView(staff) || row.status !== 'archived',
+      ),
+      (row) => row.id,
+    );
 
     const normalizedSearch = search.toLowerCase();
     const filtered = allRows.filter((row) => {

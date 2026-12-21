@@ -5,8 +5,8 @@
 Who looks after each family and classroom ([ADR-029](../decisions/029-dedicated-staff-for-families-and-classrooms.md)).
 Migration: `20261227000000_staff_assignments.sql`. API: `apps/api/src/modules/staff-assignments`.
 
-Phase 1 of the [plan](../../plan/feature-dedicated-staff-1.md) is built: staff can be assigned and are
-told about it. **Questions, disputes and alerts do not follow assignments yet** (Phase 3), and families
+Phases 1 and 2 of the [plan](../../plan/feature-dedicated-staff-1.md) are built: staff can be assigned,
+are told about it, and can see what is theirs. **Questions, disputes and alerts do not follow assignments yet** (Phase 3), and families
 do not see who is assigned (Phase 5).
 
 ## Assigning Someone
@@ -31,6 +31,25 @@ role lacks a permission the work needs:
 
 Admins do not hold `support.answer` or `messages.view` by default, so an admin chosen as a lead shows
 this warning until the organization adds them to the Admin role.
+
+## Seeing What Is Yours
+
+| Where                        | What it shows                                                                             |
+| ---------------------------- | ----------------------------------------------------------------------------------------- |
+| Families and Classrooms      | A **Lead** column, and the **Mine** and **Needs a lead** views in the side menu           |
+| Staff Home (web)             | My families and classrooms, and my open support requests. Hidden with nothing assigned    |
+| A staff member's page, Users | A **Looks after** tab, with how many families and classrooms they lead                    |
+| Mobile Home, for staff       | **My families and classrooms**: a classroom opens its chat, a family its support requests |
+
+- **Needs a lead** includes a family or classroom whose lead can't act now, such as someone suspended.
+- Archived classrooms are left out of both views, Home and the mobile list.
+- Everything follows the reader's role: families need `users.view`, classrooms `classrooms.view`. A
+  classroom's chat opens only for its members and people with `messages.view`, and a family's requests
+  need `support.answer`, `users.view` and the support queue. Without them the row is shown but doesn't
+  open.
+
+The API routes are `GET /staff-assignments/summary`, `/mine` and `/person`, and `familyId` on
+`GET /support/requests`.
 
 ## Who Can Assign
 

@@ -51,6 +51,7 @@ it('says when there are no families', () => {
 it('opens a family’s dedicated staff, only when that is offered', async () => {
   const onOpenStaff = vi.fn();
   const { rerender } = render(<FamiliesTable rows={[row]} onOpenStaff={onOpenStaff} />);
+  expect(screen.getByRole('columnheader', { name: 'Lead' })).toBeInTheDocument();
   screen.getByRole('button', { name: 'Dedicated staff of Rivera family' }).click();
   expect(onOpenStaff).toHaveBeenCalledWith(row);
   rerender(<FamiliesTable rows={[row]} />);

@@ -27,6 +27,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from '@iconicedu/ui-web';
+import { StaffLeadCell } from '@iconicedu/web/components/admin/staff-lead-cell';
 import { AdminRowActions } from '@iconicedu/web/components/admin/admin-row-actions';
 import { summarizeNames } from '@iconicedu/web/components/admin/admin-row-identity';
 import { ThemedIconBadge } from '@iconicedu/ui-web/components/shared/themed-icon';
@@ -60,6 +61,8 @@ type LearningSpacesTableProps = {
   orgSlug: string;
   /** The classroom actions the caller may take; the rest are hidden. */
   actions?: ClassroomActionPermissions;
+  /** Adds a column with each classroom's lead. */
+  showStaff?: boolean;
 };
 
 const STATUS_BADGES: Record<string, { label: string; className: string }> = {
@@ -177,6 +180,7 @@ export function LearningSpacesTable({
   view = 'all',
   onChanged,
   actions = ALL_CLASSROOM_ACTIONS,
+  showStaff = false,
 }: LearningSpacesTableProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -285,6 +289,11 @@ export function LearningSpacesTable({
             <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'hidden md:table-cell')}>
               Schedule
             </TableHead>
+            {showStaff ? (
+              <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'hidden sm:table-cell')}>
+                Lead
+              </TableHead>
+            ) : null}
             <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pr-6 text-right')}>
               <span className="sr-only">Actions</span>
             </TableHead>
@@ -333,6 +342,11 @@ export function LearningSpacesTable({
                 <TableCell className="hidden py-3 md:table-cell">
                   <ScheduleList row={row} />
                 </TableCell>
+                {showStaff ? (
+                  <TableCell className="hidden py-3 sm:table-cell">
+                    <StaffLeadCell staff={row.staff} />
+                  </TableCell>
+                ) : null}
                 <TableCell className="py-3 pr-6">
                   <AdminRowActions
                     name={row.title}

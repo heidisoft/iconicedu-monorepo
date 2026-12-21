@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { getAdminFamilyRows } from '@iconicedu/web/lib/admin/families';
+import { withStaffSummaries } from '@iconicedu/web/lib/admin/staff-summaries.server';
 import { requireAdminOrgContext } from '@iconicedu/web/lib/admin/require-admin-org-context';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
@@ -42,7 +43,14 @@ export async function GET(request: Request) {
       );
     }
 
-    const allRows = await getAdminFamilyRows(org.id);
+    const allRows = await withStaffSummaries(
+      supabase,
+      org.id,
+      'family',
+      url.searchParams.get('staff'),
+      await getAdminFamilyRows(org.id),
+      (row) => row.familyId,
+    );
 
     const normalizedSearch = search.toLowerCase();
     const filtered = allRows.filter((row) => {

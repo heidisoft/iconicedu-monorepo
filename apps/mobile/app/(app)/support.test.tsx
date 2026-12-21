@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import SupportScreen from './support';
 
 const mockPush = jest.fn();
+const mockParams = jest.fn((): Record<string, string> => ({}));
 const mockFlag = jest.fn();
 const mockQueue = jest.fn();
 const mockUpdate = jest.fn();
@@ -13,6 +14,7 @@ const mockPermissions = jest.fn();
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: mockPush, back: jest.fn() }),
+  useLocalSearchParams: () => mockParams(),
 }));
 jest.mock('@/providers/theme-provider', () => ({
   useTheme: () => ({ colors: require('@/lib/theme').lightColors }),
@@ -96,7 +98,7 @@ it('loads nothing while the flag is off', () => {
 it('shows staff the queue and lets them take a request', async () => {
   renderScreen();
   expect(await screen.findByText('Invoice looks wrong')).toBeTruthy();
-  expect(mockQueue).toHaveBeenCalledWith('org-1', 'unassigned');
+  expect(mockQueue).toHaveBeenCalledWith('org-1', 'unassigned', undefined);
   fireEvent.press(screen.getByText('Take it'));
   await waitFor(() =>
     expect(mockUpdate).toHaveBeenCalledWith('r1', {
@@ -116,7 +118,9 @@ it('resolves a request, switches views and opens the conversation', async () => 
   fireEvent.press(screen.getByLabelText('Open Invoice looks wrong'));
   expect(mockPush).toHaveBeenCalledWith('/channel/support-1');
   fireEvent.press(screen.getByLabelText('Waiting, 0'));
-  await waitFor(() => expect(mockQueue).toHaveBeenCalledWith('org-1', 'waiting'));
+  await waitFor(() =>
+    expect(mockQueue).toHaveBeenCalledWith('org-1', 'waiting', undefined),
+  );
 });
 
 it('shows people who don’t answer support their own requests', async () => {
@@ -141,4 +145,13 @@ it('shows people who don’t answer support their own requests', async () => {
   expect(mockQueue).not.toHaveBeenCalled();
   fireEvent.press(screen.getByText('Still need help'));
   await waitFor(() => expect(mockReopen).toHaveBeenCalledWith('org-1', 'me', 'r2'));
+});
+
+it('shows one family’s open requests when opened from My families', async () => {
+  mockParams.mockReturnValue({ familyId: 'f1', familyName: 'Rivera family' });
+  renderScreen();
+  expect(await screen.findByText('Invoice looks wrong')).toBeTruthy();
+  expect(screen.getByText('Rivera family')).toBeTruthy();
+  expect(mockQueue).toHaveBeenCalledWith('org-1', 'open', 'f1');
+  mockParams.mockReturnValue({});
 });

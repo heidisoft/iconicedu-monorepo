@@ -10,7 +10,6 @@ import {
   ClipboardList,
   CreditCard,
   History,
-  House,
   ScrollText,
   LayoutDashboard,
   Library,
@@ -31,6 +30,7 @@ import { adminPermissionCheck } from '@iconicedu/web/lib/admin/admin-permissions
 import { billingOperationGroups } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/billing-sections';
 import {
   CLASSROOM_LIST_VIEW_IDS,
+  CLASSROOM_STAFF_VIEW_IDS,
   CLASSROOM_STATUS_VIEW_IDS,
   CLASSROOM_VIEWS,
   type ClassroomViewId,
@@ -43,6 +43,10 @@ import {
   CHANNEL_VIEWS,
   type ChannelViewId,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/channels/channel-views';
+import {
+  FAMILY_VIEWS,
+  type FamilyViewId,
+} from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/families/family-views';
 import {
   PEOPLE_VIEW_IDS,
   STATUS_VIEW_IDS,
@@ -76,6 +80,8 @@ export type AdminMenuOptions = {
   conversationAudit?: boolean;
   /** The assessment platform, for its report. */
   assessments?: boolean;
+  /** Dedicated staff: the Mine and Needs a lead lists. */
+  dedicatedStaff?: boolean;
   /** The caller's admin permissions; null or omitted shows every page (the API decides). */
   permissions?: readonly OrgPermissionKey[] | null;
 };
@@ -377,18 +383,20 @@ export function buildAdminAreaGroups(
         href: id === 'all' ? `${admin}/users` : `${admin}/users/${id}`,
         icon: USER_VIEWS[id].icon,
       });
+      const family = (id: FamilyViewId): AdminSideMenuItem => ({
+        id: id === 'all' ? 'families' : `families-${id}`,
+        label: FAMILY_VIEWS[id].label,
+        href: id === 'all' ? `${admin}/users/families` : `${admin}/users/families/${id}`,
+        icon: FAMILY_VIEWS[id].icon,
+      });
       return [
         { label: 'People', items: PEOPLE_VIEW_IDS.map(view) },
         { label: 'Status', items: STATUS_VIEW_IDS.map(view) },
         {
           label: 'Families',
           items: [
-            {
-              id: 'families',
-              label: 'Manage families',
-              href: `${admin}/users/families`,
-              icon: House,
-            },
+            family('all'),
+            ...(options.dedicatedStaff ? [family('mine'), family('needs-lead')] : []),
           ],
         },
       ];
@@ -401,7 +409,13 @@ export function buildAdminAreaGroups(
         icon: CLASSROOM_VIEWS[id].icon,
       });
       return [
-        { label: 'Classrooms', items: CLASSROOM_LIST_VIEW_IDS.map(view) },
+        {
+          label: 'Classrooms',
+          items: [
+            ...CLASSROOM_LIST_VIEW_IDS.map(view),
+            ...(options.dedicatedStaff ? CLASSROOM_STAFF_VIEW_IDS.map(view) : []),
+          ],
+        },
         { label: 'Status', items: CLASSROOM_STATUS_VIEW_IDS.map(view) },
         {
           label: 'Sessions',

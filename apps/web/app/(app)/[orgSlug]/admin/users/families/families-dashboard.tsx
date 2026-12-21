@@ -26,17 +26,28 @@ import { DedicatedStaffEditor } from '@iconicedu/web/components/admin/dedicated-
 import type { AdminFamilyRow } from '@iconicedu/web/lib/admin/families';
 import { FamiliesTable } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/families/families-table';
 
+import {
+  FAMILY_VIEWS,
+  type FamilyViewId,
+} from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/families/family-views';
+
 const PAGE_SIZE = 10;
 
 type FamiliesDashboardProps = {
   orgSlug: string;
-  /** Offers each family's dedicated staff (enable-dedicated-staff). */
+  view?: FamilyViewId;
+  /** Shows each family's lead, and offers each family's dedicated staff (enable-dedicated-staff). */
   staffOrgId?: string;
 };
 
 const LIST_DEFAULTS = { search: '', pageIndex: 1, invitesFilter: 'all' };
 
-export function FamiliesDashboard({ orgSlug, staffOrgId }: FamiliesDashboardProps) {
+export function FamiliesDashboard({
+  orgSlug,
+  view = 'all',
+  staffOrgId,
+}: FamiliesDashboardProps) {
+  const preset = FAMILY_VIEWS[view];
   const [rows, setRows] = React.useState<AdminFamilyRow[]>([]);
   const [total, setTotal] = React.useState(0);
   const [pageCount, setPageCount] = React.useState(1);
@@ -52,7 +63,10 @@ export function FamiliesDashboard({ orgSlug, staffOrgId }: FamiliesDashboardProp
     setPageIndex,
     debouncedSearch,
     ready,
-  } = useAdminListState(`families:${orgSlug}`, LIST_DEFAULTS);
+  } = useAdminListState(
+    view === 'all' ? `families:${orgSlug}` : `families:${orgSlug}:${view}`,
+    LIST_DEFAULTS,
+  );
   const setSearch = (value: string) => setFilter('search', value);
   const setInvitesFilter = (value: string) => setFilter('invitesFilter', value);
 
@@ -66,6 +80,7 @@ export function FamiliesDashboard({ orgSlug, staffOrgId }: FamiliesDashboardProp
           page: String(page),
           ...(debouncedSearch ? { search: debouncedSearch } : {}),
           ...(invitesFilter !== 'all' ? { invites: invitesFilter } : {}),
+          ...(staffOrgId ? { staff: view } : {}),
         });
         const res = await fetch(`/api/admin/families/list?${params.toString()}`);
         const json = (await res.json()) as {
@@ -85,7 +100,7 @@ export function FamiliesDashboard({ orgSlug, staffOrgId }: FamiliesDashboardProp
         setLoading(false);
       }
     },
-    [orgSlug, debouncedSearch, invitesFilter],
+    [orgSlug, debouncedSearch, invitesFilter, staffOrgId, view],
   );
 
   React.useEffect(() => {
@@ -94,16 +109,15 @@ export function FamiliesDashboard({ orgSlug, staffOrgId }: FamiliesDashboardProp
 
   return (
     <div className="flex flex-col gap-4">
-      <AdminPageHeading
-        title="Families"
-        description="View and manage family groups, guardians, and their children."
-      />
+      <AdminPageHeading title={preset.title} description={preset.description} />
 
       <div className="rounded-xl border bg-card overflow-hidden">
         <div className="relative">
           {loading && <AdminLoadingBar label="Loading families" />}
           <div className="flex flex-col gap-3 border-b bg-muted/30 px-6 py-4 lg:flex-row lg:items-center lg:justify-between">
-            <h2 className="shrink-0 text-sm font-semibold">Families ({total})</h2>
+            <h2 className="shrink-0 text-sm font-semibold">
+              {preset.title} ({total})
+            </h2>
             <AdminFilterBar
               embedded
               layout="toolbar"
@@ -131,7 +145,7 @@ export function FamiliesDashboard({ orgSlug, staffOrgId }: FamiliesDashboardProp
               {fetchError}
             </p>
           ) : loading && rows.length === 0 ? (
-            <AdminRowsSkeleton columns={5} />
+            <AdminRowsSkeleton columns={staffOrgId ? 6 : 5} />
           ) : !loading && rows.length === 0 ? (
             <p className="px-6 py-10 text-center text-sm text-muted-foreground">
               No families found.
@@ -171,7 +185,10 @@ export function FamiliesDashboard({ orgSlug, staffOrgId }: FamiliesDashboardProp
                 key={staffFamily.familyId}
                 orgId={staffOrgId}
                 target={{ familyId: staffFamily.familyId }}
-                onSaved={() => setStaffFamily(null)}
+                onSaved={() => {
+                  setStaffFamily(null);
+                  void fetchPage(pageIndex);
+                }}
               />
             ) : null}
           </DialogContent>

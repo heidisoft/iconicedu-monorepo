@@ -8,8 +8,17 @@ import type {
 import { apiGet, apiPatch, apiPost } from '@/lib/api/http-client';
 
 /** The staff queue; the API refuses people without `support.answer` (403). */
-export function fetchSupportQueue(orgId: string, view: SupportQueueView) {
-  return apiGet<SupportQueueResponse>('/support/requests', { orgId, view });
+export function fetchSupportQueue(
+  orgId: string,
+  view: SupportQueueView,
+  /** Only this family's requests. */
+  familyId?: string,
+) {
+  return apiGet<SupportQueueResponse>('/support/requests', {
+    orgId,
+    view,
+    ...(familyId ? { familyId } : {}),
+  });
 }
 
 export function updateSupportRequest(

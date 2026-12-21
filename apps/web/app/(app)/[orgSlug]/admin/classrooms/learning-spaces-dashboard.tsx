@@ -35,7 +35,7 @@ import {
   type ClassroomActionPermissions,
 } from '@iconicedu/web/lib/admin/admin-permissions';
 import { LearningSpacesTable } from '@iconicedu/web/app/(app)/[orgSlug]/admin/classrooms/learning-spaces-table';
-import type { UserProfileVM } from '@iconicedu/shared-types';
+import { isStaffListView, type UserProfileVM } from '@iconicedu/shared-types';
 import {
   CLASSROOM_VIEWS,
   classroomEditHref,
@@ -50,12 +50,15 @@ type LearningSpacesDashboardProps = {
   view?: ClassroomViewId;
   /** The classroom actions the caller may take; buttons for the rest are hidden. */
   actions?: ClassroomActionPermissions;
+  /** Shows who leads each classroom (enable-dedicated-staff). */
+  showStaff?: boolean;
 };
 
 export function LearningSpacesDashboard({
   orgSlug,
   view = 'all',
   actions = ALL_CLASSROOM_ACTIONS,
+  showStaff = false,
 }: LearningSpacesDashboardProps) {
   const preset = CLASSROOM_VIEWS[view];
   // Each view keeps its own saved filters; stable so the saved state restores once.
@@ -92,6 +95,7 @@ export function LearningSpacesDashboard({
     ...(debouncedSearch ? { search: debouncedSearch } : {}),
     ...(statusFilter !== 'all' ? { status: statusFilter } : {}),
     ...(participantFilter !== 'all' ? { participantId: participantFilter } : {}),
+    ...(showStaff ? { staff: isStaffListView(view) ? view : 'all' } : {}),
   }).toString();
   const {
     rows,
@@ -195,7 +199,10 @@ export function LearningSpacesDashboard({
                         options: [
                           { value: 'all', label: 'All' },
                           { value: 'active', label: 'Active' },
-                          { value: 'archived', label: 'Archived' },
+                          // The staff views never hold archived classrooms.
+                          ...(isStaffListView(view)
+                            ? []
+                            : [{ value: 'archived', label: 'Archived' }]),
                           { value: 'paused', label: 'Paused' },
                         ],
                         onChange: setStatusFilter,
@@ -286,7 +293,7 @@ export function LearningSpacesDashboard({
               {fetchError}
             </p>
           ) : loading && rows.length === 0 ? (
-            <AdminRowsSkeleton columns={3} />
+            <AdminRowsSkeleton columns={showStaff ? 4 : 3} />
           ) : !loading && rows.length === 0 ? (
             <p className="px-6 py-10 text-center text-sm text-muted-foreground">
               No classrooms found.
@@ -298,6 +305,7 @@ export function LearningSpacesDashboard({
                 orgSlug={orgSlug}
                 view={view}
                 actions={actions}
+                showStaff={showStaff}
                 onChanged={() => void reload()}
               />
             </div>

@@ -5,9 +5,15 @@ import { getAdminActions } from '@iconicedu/web/lib/admin/org-access.server';
 import { Badge } from '@iconicedu/ui-web';
 import { cn } from '@iconicedu/ui-web/lib/utils';
 
-import { getDashboardAccountContext } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
+import {
+  getDashboardAccountContext,
+  getDashboardProfileContext,
+} from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
 import type { AdminUserFamilyResponse } from '@iconicedu/shared-types';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { staffAssignmentsApi } from '@iconicedu/web/lib/api/staff-assignments';
+import { enableDedicatedStaff } from '@iconicedu/web/flags';
+import { AssignedWorkLists } from '@iconicedu/web/components/admin/assigned-work-lists';
 import { getAdminUserProfilePreview } from '@iconicedu/web/lib/admin/user-profile-preview';
 import { createSupabaseServiceClient } from '@iconicedu/web/lib/supabase/service';
 import { UserEditForm } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/[accountId]/user-edit-form';
@@ -89,6 +95,22 @@ export default async function EditUserPage({
   // Staff with billing view see a tutor's rates; the API checks the permission each
   // change needs.
   const tutorRatesEnabled = kind === 'educator' && actions.billing.view;
+
+  // What a staff member looks after; undefined leaves the tab out.
+  const loadAssignedWork = async () => {
+    const { profileResponse } = await getDashboardProfileContext(
+      sessionClient,
+      dashboardAccount.id,
+    );
+    const enabled = await enableDedicatedStaff.run({
+      identify: { profileId: profileResponse.data?.id },
+    });
+    if (!enabled) return undefined;
+    return staffAssignmentsApi
+      .person(createApiClient(sessionClient), dashboardAccount.org_id, accountId)
+      .catch(() => null);
+  };
+  const assignedWork = kind === 'staff' ? await loadAssignedWork() : undefined;
 
   const { data: rawAccount } = await supabase
     .from('accounts')
@@ -240,6 +262,15 @@ export default async function EditUserPage({
         tutorRatesEnabled={tutorRatesEnabled}
         tutorRatesEditable={actions.billing.settings}
         readOnly={!actions.users.update}
+        assignmentsPanel={
+          assignedWork === undefined ? undefined : assignedWork ? (
+            <AssignedWorkLists work={assignedWork} orgSlug={orgSlug} />
+          ) : (
+            <p role="status" className="text-sm text-muted-foreground">
+              This could not be loaded. Reload the page to try again.
+            </p>
+          )
+        }
       />
     </AdminPageShell>
   );

@@ -1,4 +1,11 @@
-import { Archive, CirclePause, CirclePlay, School } from 'lucide-react';
+import {
+  Archive,
+  CirclePause,
+  CirclePlay,
+  School,
+  UserCheck,
+  UserRoundX,
+} from 'lucide-react';
 
 import {
   editorHref,
@@ -8,6 +15,8 @@ import {
 /**
  * Preset views of the Classrooms list, opened from dedicated Status pages.
  * A view fixes the status filter; search and the participant filter stay available.
+ * `mine` and `needs-lead` follow dedicated staff (enable-dedicated-staff) and leave out
+ * archived classrooms.
  */
 export const CLASSROOM_VIEWS = {
   all: {
@@ -16,6 +25,20 @@ export const CLASSROOM_VIEWS = {
     description: 'Manage learning spaces, subjects, participants, and schedules.',
     status: 'all',
     icon: School,
+  },
+  mine: {
+    label: 'Mine',
+    title: 'My classrooms',
+    description: 'Classrooms you lead, or are on the team for.',
+    status: 'all',
+    icon: UserCheck,
+  },
+  'needs-lead': {
+    label: 'Needs a lead',
+    title: 'Classrooms that need a lead',
+    description: 'Nobody leads these, or their lead can’t act right now.',
+    status: 'all',
+    icon: UserRoundX,
   },
   active: {
     label: 'Active',
@@ -43,6 +66,7 @@ export const CLASSROOM_VIEWS = {
 export type ClassroomViewId = keyof typeof CLASSROOM_VIEWS;
 
 export const CLASSROOM_LIST_VIEW_IDS = ['all'] as const;
+export const CLASSROOM_STAFF_VIEW_IDS = ['mine', 'needs-lead'] as const;
 export const CLASSROOM_STATUS_VIEW_IDS = ['active', 'paused', 'archived'] as const;
 
 /** The view a `?view=` (or `?from=`) value names; anything unknown is all classrooms. */

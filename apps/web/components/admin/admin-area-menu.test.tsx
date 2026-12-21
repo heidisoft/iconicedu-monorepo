@@ -292,3 +292,20 @@ it('lists channel type views and returns the editor to its list', () => {
   expect(channelEditorListView(undefined, 'group_dm')).toBe('group-dms');
   expect(channelEditorListView('toString', 'channel')).toBe('channels');
 });
+
+it('lists the dedicated staff views only while they are on', () => {
+  const ids = (area: AdminArea, dedicatedStaff: boolean) =>
+    buildAdminAreaGroups(area, { ...OPTIONS, dedicatedStaff }).flatMap(({ items }) =>
+      items.map(({ href }) => href),
+    );
+  for (const [area, path] of [
+    ['users', '/i/admin/users/families'],
+    ['classrooms', '/i/admin/classrooms'],
+  ] as const) {
+    expect(ids(area, true)).toEqual(
+      expect.arrayContaining([`${path}/mine`, `${path}/needs-lead`]),
+    );
+    expect(ids(area, false)).not.toContain(`${path}/mine`);
+    expect(ids(area, false)).not.toContain(`${path}/needs-lead`);
+  }
+});

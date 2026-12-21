@@ -24,9 +24,11 @@ import type {
   AdminFamilyParticipant,
 } from '@iconicedu/web/lib/admin/families';
 
+import { StaffLeadCell } from '@iconicedu/web/components/admin/staff-lead-cell';
+
 type FamiliesTableProps = {
   rows: AdminFamilyRow[];
-  /** Shows a button on each family that opens its dedicated staff. */
+  /** Shows each family's lead, with a button that opens its dedicated staff. */
   onOpenStaff?: (family: AdminFamilyRow) => void;
 };
 
@@ -85,6 +87,11 @@ export function FamiliesTable({ rows, onOpenStaff }: FamiliesTableProps) {
           <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'hidden sm:table-cell')}>
             Members
           </TableHead>
+          {onOpenStaff ? (
+            <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'hidden sm:table-cell')}>
+              Lead
+            </TableHead>
+          ) : null}
           <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'hidden lg:table-cell pr-6')}>
             Pending invites
           </TableHead>
@@ -115,6 +122,11 @@ export function FamiliesTable({ rows, onOpenStaff }: FamiliesTableProps) {
             <TableCell className="hidden py-3 text-muted-foreground sm:table-cell">
               {row.familyLinkCount}
             </TableCell>
+            {onOpenStaff ? (
+              <TableCell className="hidden py-3 sm:table-cell">
+                <StaffLeadCell staff={row.staff} />
+              </TableCell>
+            ) : null}
             <TableCell className="hidden py-3 pr-6 lg:table-cell">
               {row.pendingInvites.length ? (
                 <div className="flex flex-col gap-1">
