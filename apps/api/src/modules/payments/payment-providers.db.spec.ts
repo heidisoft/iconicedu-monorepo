@@ -148,13 +148,23 @@ class FakeStripe implements StripeConnectGateway {
   forgetApiKeys() {
     this.forgotten += 1;
   }
+  platformPublishableKey: string | null = null;
+  formTests: string[] = [];
+  createFormTestSession(input: { accountId: string }) {
+    this.formTests.push(input.accountId);
+    return Promise.resolve({
+      id: 'cs_test_form',
+      url: null,
+      clientSecret: 'cs_test_form_secret_x',
+    });
+  }
 }
 
 describeDb('payment providers (database)', () => {
   let prisma: PrismaClient;
   let stripe: FakeStripe;
   let service: PaymentProvidersService;
-  const orgs = [randomUUID(), randomUUID(), randomUUID()];
+  const orgs = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
   const user = randomUUID();
   const onboarding = {
     returnPath: '/admin/billing/payments',
@@ -508,6 +518,47 @@ describeDb('payment providers (database)', () => {
     });
     await expect(store.apiKeyForAccount('acct_own_key')).resolves.toBeNull();
     expect(stripe.forgotten).toBeGreaterThanOrEqual(3);
+  });
+
+  it('opens a form test with the key the form loads with, for both kinds of account (TASK-020)', async () => {
+    const own = orgs[3]!;
+    await expect(service.testPaymentForm(user, own)).rejects.toThrow(
+      'No Stripe account is connected',
+    );
+    stripe.ownAccountId = 'acct_form_test';
+    await service.connectStripeApiKey(user, own, {
+      reason: 'Use our own Stripe account',
+      apiKey: 'rk_test_abcdefghijklmnop1234',
+      webhookSecret: 'whsec_from_dashboard_0123456789',
+    });
+    await expect(service.testPaymentForm(user, own)).rejects.toThrow(
+      'Add a publishable key first',
+    );
+    await service.setStripePublishableKey(user, own, {
+      publishableKey: 'pk_test_ownkeyabcdefghijklmnop',
+      reason: 'Payment form',
+    });
+    await expect(service.testPaymentForm(user, own)).resolves.toEqual({
+      kind: 'in_page',
+      sessionId: 'cs_test_form',
+      clientSecret: 'cs_test_form_secret_x',
+      publishableKey: 'pk_test_ownkeyabcdefghijklmnop',
+      stripeAccount: null,
+    });
+
+    const connect = orgs[4]!;
+    await service.startStripeOnboarding(user, connect, onboarding);
+    const { externalAccountId } = await stripeRow(connect);
+    await expect(service.testPaymentForm(user, connect)).rejects.toThrow(
+      'not available on this server',
+    );
+    stripe.platformPublishableKey = 'pk_test_platformabcdefghijkl';
+    await expect(service.testPaymentForm(user, connect)).resolves.toMatchObject({
+      kind: 'in_page',
+      publishableKey: 'pk_test_platformabcdefghijkl',
+      stripeAccount: externalAccountId,
+    });
+    expect(stripe.formTests).toEqual(['acct_form_test', externalAccountId]);
   });
 
   it('offers only the own-key path when the platform has no Stripe Connect key', async () => {

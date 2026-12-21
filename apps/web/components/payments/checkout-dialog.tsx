@@ -330,7 +330,7 @@ function Fallback({
 }
 
 /** The form in our own colours: Stripe draws it in an iframe, so it takes values, not CSS variables. */
-function themeAppearance(): Appearance {
+export function themeAppearance(): Appearance {
   if (typeof window === 'undefined') return { theme: 'stripe' };
   const style = getComputedStyle(document.documentElement);
   const token = (name: string) => style.getPropertyValue(name).trim() || undefined;

@@ -3,6 +3,7 @@ import {
   type ConnectStripeApiKeyPayload,
   type PaymentProviderStatus,
   type PaymentProvidersVM,
+  type CheckoutStartVM,
   type SetStripePublishableKeyPayload,
   type StripeConnectRedirectVM,
 } from '@iconicedu/shared-types';
@@ -41,6 +42,9 @@ export function paymentProvidersApi(api: ApiClient, orgId: string) {
         `${base(orgId)}/stripe/publishable-key`,
         input,
       ),
+    /** A session staff mount to check the payment form loads (ADR-030 TASK-020). */
+    testPaymentForm: () =>
+      api.post<CheckoutStartVM>(`${base(orgId)}/stripe/test-form`, {}),
     removeStripeApiKey: (input: { reason: string }) =>
       api.post<{ status: PaymentProviderStatus }>(
         `${base(orgId)}/stripe/api-key/remove`,

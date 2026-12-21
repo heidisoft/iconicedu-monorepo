@@ -33,6 +33,9 @@ import {
   type PendingStripeLink,
 } from '@iconicedu/web/lib/billing/payment-providers.api';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
+import { PaymentFormCheck } from '@iconicedu/web/components/payments/payment-form-check';
+import type { CheckoutDialogProps } from '@iconicedu/web/components/payments/checkout-dialog';
+import type { InPageCheckout } from '@iconicedu/web/lib/payments/checkout.api';
 import { StripeApiKeyPanel } from './stripe-api-key-panel';
 
 type PaymentProvidersSettingsProps = {
@@ -40,6 +43,8 @@ type PaymentProvidersSettingsProps = {
   orgSlug: string;
   /** Leaves the app for Stripe. Replaceable in tests. */
   navigate?: (url: string) => void;
+  /** Loads Stripe.js for the payment form test. Replaceable in tests. */
+  loadStripe?: CheckoutDialogProps['loadStripe'];
 };
 
 type LoadState =
@@ -74,6 +79,7 @@ export function PaymentProvidersSettings({
   orgId,
   orgSlug,
   navigate = (url) => window.location.assign(url),
+  loadStripe,
 }: PaymentProvidersSettingsProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -91,6 +97,7 @@ export function PaymentProvidersSettings({
   const [manualEnabled, setManualEnabled] = React.useState(false);
   const [instructions, setInstructions] = React.useState('');
   const [manualReason, setManualReason] = React.useState('');
+  const [formTest, setFormTest] = React.useState<InPageCheckout | null>(null);
 
   const load = React.useCallback(async () => {
     try {
@@ -171,6 +178,14 @@ export function PaymentProvidersSettings({
       },
       'Stripe status updated',
     );
+
+  const testPaymentForm = () =>
+    run('form-test', async () => {
+      setFormTest(null);
+      const start = await api.testPaymentForm();
+      if (start.kind !== 'in_page') throw new Error('The payment form is not available.');
+      setFormTest(start);
+    });
 
   const setStripeEnabled = (enabled: boolean) =>
     run(
@@ -378,7 +393,28 @@ export function PaymentProvidersSettings({
                   ) : null}
                   Refresh status
                 </Button>
+                {stripe.connectionMethod !== 'api_key' || stripe.publishableKeySet ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => void testPaymentForm()}
+                    disabled={busy !== null}
+                  >
+                    {busy === 'form-test' ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : null}
+                    Test the payment form
+                  </Button>
+                ) : null}
               </div>
+              {formTest ? (
+                <PaymentFormCheck
+                  key={formTest.sessionId}
+                  checkout={formTest}
+                  loadStripe={loadStripe}
+                  onClose={() => setFormTest(null)}
+                />
+              ) : null}
               {stripe.connectionMethod === 'api_key' ? (
                 <StripeApiKeyPanel
                   orgSlug={orgSlug}

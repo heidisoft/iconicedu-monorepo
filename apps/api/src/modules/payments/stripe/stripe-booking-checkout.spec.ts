@@ -153,6 +153,34 @@ describe('the payment form on our own page (ADR-030)', () => {
     await expect(gateway.openCheckoutSession(page)).resolves.toBeNull();
   });
 
+  it('opens a short-lived, card-only form test that belongs to no family (TASK-020)', async () => {
+    mockCreate.mockResolvedValue({ id: 'cs_form', client_secret: 'cs_form_secret' });
+    const before = Math.floor(Date.now() / 1000);
+    await expect(
+      gateway.createFormTestSession({ accountId: 'acct_fixture' }),
+    ).resolves.toEqual({ id: 'cs_form', url: null, clientSecret: 'cs_form_secret' });
+    const [params, options] = mockCreate.mock.calls[0]! as [
+      Record<string, unknown>,
+      Record<string, unknown>,
+    ];
+    expect(params).toMatchObject({
+      mode: 'setup',
+      ui_mode: 'elements',
+      allowed_payment_method_types: ['card'],
+    });
+    expect(params.expires_at).toBeGreaterThanOrEqual(before + 30 * 60);
+    expect(params.customer).toBeUndefined();
+    // No family metadata: a card saved through the test is never stored.
+    expect(
+      savedPaymentMethodEvent({
+        type: 'checkout.session.completed',
+        account: 'acct_fixture',
+        data: { object: { ...params, setup_intent: 'seti_1' } },
+      } as unknown as Stripe.Event),
+    ).toBeUndefined();
+    expect(options).toEqual({ stripeAccount: 'acct_fixture' });
+  });
+
   it('loads Connect forms with the platform key only when it matches the secret key’s mode', () => {
     const base = { STRIPE_SECRET_KEY: 'sk_test_fixture' };
     expect(

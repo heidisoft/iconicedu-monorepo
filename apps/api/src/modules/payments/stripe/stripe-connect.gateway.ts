@@ -652,6 +652,12 @@ export interface StripeConnectGateway {
     accountId: string;
     domain: string;
   }): Promise<void>;
+  /**
+   * A card setup session staff mount to check the form loads with the
+   * account's publishable key (ADR-030 TASK-020). It belongs to no family, so
+   * a card saved through it is never stored, and it closes after 30 minutes.
+   */
+  createFormTestSession?(input: { accountId: string }): Promise<CheckoutSessionHandle>;
 }
 
 /**
@@ -1359,6 +1365,23 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
       },
     );
     return customer.id;
+  }
+
+  async createFormTestSession(input: { accountId: string }) {
+    const { stripe, account } = await this.on(input.accountId);
+    const session = await stripe.checkout.sessions.create(
+      {
+        mode: 'setup',
+        ui_mode: 'elements',
+        // Card only, so the session never leaves for a bank and needs no return address.
+        allowed_payment_method_types: ['card'],
+        // Stripe's shortest lifetime.
+        expires_at: Math.floor(Date.now() / 1000) + 30 * 60,
+        metadata: { iconicedu_purpose: 'payment_form_test' },
+      },
+      account,
+    );
+    return checkoutSessionHandle(session, 'in_page');
   }
 
   async createSetupSession(input: {

@@ -8,6 +8,18 @@ import { PaymentProvidersSettings } from '@iconicedu/web/app/(app)/[orgSlug]/adm
 import { ApiHttpError } from '@iconicedu/web/lib/api/http-client';
 import { STRIPE_LINK_STORAGE_KEY } from '@iconicedu/web/lib/billing/payment-providers.api';
 
+const { checkoutResult } = vi.hoisted(() => ({
+  checkoutResult: { value: { type: 'loading' } as Record<string, unknown> },
+}));
+
+vi.mock('@stripe/react-stripe-js/checkout', () => ({
+  CheckoutElementsProvider: ({ children }: { children: React.ReactNode }) => (
+    <>{children}</>
+  ),
+  PaymentElement: () => <div data-testid="payment-element" />,
+  useCheckoutElements: () => checkoutResult.value,
+}));
+
 const { getMock, postMock, putMock, replaceMock, searchParams } = vi.hoisted(() => ({
   getMock: vi.fn(),
   postMock: vi.fn(),
@@ -68,12 +80,15 @@ const manual = provider({
   },
 });
 
+const loadStripe = vi.fn().mockResolvedValue({});
+
 function renderSettings(navigate = vi.fn()) {
   render(
     <PaymentProvidersSettings
       orgId="org-1"
       orgSlug="iconic-academy"
       navigate={navigate}
+      loadStripe={loadStripe}
     />,
   );
   return navigate;
@@ -383,6 +398,87 @@ describe('PaymentProvidersSettings', () => {
       ),
     );
     vi.unstubAllEnvs();
+  });
+
+  it('tests the payment form on the Connect account, without a submit button (TASK-020)', async () => {
+    getMock.mockResolvedValue({
+      providers: [
+        provider({
+          status: 'active',
+          connectionMethod: 'created',
+          externalAccountId: 'acct_org',
+          chargesEnabled: true,
+        }),
+        manual,
+      ],
+    });
+    postMock.mockResolvedValue({
+      kind: 'in_page',
+      sessionId: 'cs_test_form',
+      clientSecret: 'cs_test_form_secret',
+      publishableKey: 'pk_test_platform',
+      stripeAccount: 'acct_org',
+    });
+    checkoutResult.value = { type: 'success', checkout: {} };
+    renderSettings();
+    const user = userEvent.setup();
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Test the payment form' }),
+    );
+    expect(postMock).toHaveBeenCalledWith(
+      '/billing/org-1/payment-providers/stripe/test-form',
+      {},
+    );
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'The payment form works.',
+    );
+    expect(loadStripe).toHaveBeenCalledWith('pk_test_platform', {
+      stripeAccount: 'acct_org',
+    });
+    expect(screen.getByTestId('payment-element')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Close test' }));
+    expect(screen.queryByTestId('payment-element')).toBeNull();
+  });
+
+  it('reports a key from another account, and offers the test only once an own key has its publishable key', async () => {
+    const ownKey = provider({
+      status: 'active',
+      connectionMethod: 'api_key',
+      externalAccountId: 'acct_own',
+      apiKeyHint: 'rk_test_…a1b2',
+      livemode: false,
+      publishableKeySet: false,
+    });
+    getMock.mockResolvedValueOnce({ providers: [ownKey, manual] });
+    const { unmount } = render(
+      <PaymentProvidersSettings orgId="org-1" orgSlug="iconic-academy" />,
+    );
+    expect(await screen.findByText('rk_test_…a1b2')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Test the payment form' })).toBeNull();
+    unmount();
+
+    getMock.mockResolvedValue({
+      providers: [{ ...ownKey, publishableKeySet: true }, manual],
+    });
+    postMock.mockResolvedValue({
+      kind: 'in_page',
+      sessionId: 'cs_test_form',
+      clientSecret: 'cs_test_form_secret',
+      publishableKey: 'pk_test_other',
+      stripeAccount: null,
+    });
+    checkoutResult.value = {
+      type: 'error',
+      error: { message: 'No such checkout session.' },
+    };
+    renderSettings();
+    await userEvent
+      .setup()
+      .click(await screen.findByRole('button', { name: 'Test the payment form' }));
+    expect(await screen.findByText("The payment form didn't load.")).toBeTruthy();
+    expect(screen.getByText('No such checkout session.')).toBeTruthy();
+    expect(loadStripe).toHaveBeenCalledWith('pk_test_other', undefined);
   });
 
   it('explains when the organization does not have payments yet, or the user lacks billing permission', async () => {

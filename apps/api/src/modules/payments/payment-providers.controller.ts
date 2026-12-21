@@ -159,6 +159,16 @@ export class PaymentProvidersController {
     });
   }
 
+  /** A session staff mount to check the payment form loads (ADR-030 TASK-020). */
+  @Post('stripe/test-form')
+  @Header('Cache-Control', 'no-store')
+  testPaymentForm(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+  ) {
+    return this.providers.testPaymentForm(req.user.id, orgId);
+  }
+
   @Post('stripe/api-key/remove')
   @Header('Cache-Control', 'no-store')
   removeStripeApiKey(

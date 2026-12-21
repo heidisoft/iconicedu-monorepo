@@ -24,7 +24,7 @@ import {
 } from '@iconicedu/api/modules/billing/require-billing-staff';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { ManualPaymentProvider } from './manual-payment-provider';
-import type { CheckoutClient } from './checkout-start';
+import { toCheckoutStart, type CheckoutClient } from './checkout-start';
 import { describePaymentProvider, type PaymentProviderRecord } from './payment-provider';
 import type {
   SavedPaymentMethodEvent,
@@ -651,6 +651,35 @@ export class PaymentProvidersService {
         : null;
     const publishableKey = this.stripe.gateway?.platformPublishableKey ?? null;
     return publishableKey ? { publishableKey, stripeAccount: accountId } : null;
+  }
+
+  /**
+   * Opens a card setup session on the academy's account for staff to mount,
+   * proving the publishable key belongs to the same account as the secret key
+   * (ADR-030 TASK-020). Nothing is saved: the session belongs to no family.
+   */
+  async testPaymentForm(authUserId: string, orgId: string) {
+    await this.authorize(authUserId, orgId, 'billing.settings');
+    const gateway = this.requireStripe();
+    const row = await this.prisma.orgPaymentProvider.findUnique({
+      where: { orgId_provider: { orgId, provider: 'stripe' } },
+      select: { externalAccountId: true, connectionMethod: true, status: true },
+    });
+    if (!row?.externalAccountId || row.status === 'disconnected')
+      throw new NotFoundException('No Stripe account is connected.');
+    const client = await this.checkoutClient(orgId, row.externalAccountId);
+    if (!client)
+      throw new ConflictException(
+        row.connectionMethod === 'api_key'
+          ? 'Add a publishable key first.'
+          : 'The payment form is not available on this server yet.',
+      );
+    if (!gateway.createFormTestSession)
+      throw new ServiceUnavailableException('Stripe is not configured.');
+    const handle = await gateway.createFormTestSession({
+      accountId: row.externalAccountId,
+    });
+    return toCheckoutStart(handle, client);
   }
 
   /**

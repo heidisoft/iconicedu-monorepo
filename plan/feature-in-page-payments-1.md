@@ -20,15 +20,15 @@ yet in `main`.
 
 **Progress**
 
-| Phase                                      | State                                               |
-| ------------------------------------------ | --------------------------------------------------- |
-| 0. Prove the in-page form on both accounts | Planned                                             |
-| 1. No platform fee                         | Built                                               |
-| 2. API: in-page sessions and keys          | Built (unproven in Stripe test mode until Phase 0)  |
-| 3. Web: the payment form                   | Built, except TASK-020 and the e2e part of TASK-021 |
-| 4. Mobile: our own payment page            | Built (device testing pending Phase 0)              |
-| 5. Native payment sheet                    | Later                                               |
-| 6. Per-user platform pricing               | Later, own ADR                                      |
+| Phase                                      | State                                                  |
+| ------------------------------------------ | ------------------------------------------------------ |
+| 0. Prove the in-page form on both accounts | Planned                                                |
+| 1. No platform fee                         | Built                                                  |
+| 2. API: in-page sessions and keys          | Built (unproven in Stripe test mode until Phase 0)     |
+| 3. Web: the payment form                   | Built, except the e2e part of TASK-021 (needs Phase 0) |
+| 4. Mobile: our own payment page            | Built (device testing pending Phase 0)                 |
+| 5. Native payment sheet                    | Later                                                  |
+| 6. Per-user platform pricing               | Later, own ADR                                         |
 
 ## 1. What works today
 
@@ -141,15 +141,15 @@ can't, with unit tests for the choice and a database test for the key rules.
 
 ### Phase 3: web: the payment form
 
-| Task     | Work                                                                                                                                                                                                                                                              |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| TASK-015 | Add `@stripe/stripe-js` and `@stripe/react-stripe-js` to `apps/web`. One `PaymentForm` component in `apps/web/components/payments`: mounts the session, styles it from our tokens.                                                                                |
-| TASK-016 | Use it in the booking dialog (`book/booking-flow.tsx`), top-ups and bills (`billing/family-billing-screen.tsx`) and card setup.                                                                                                                                   |
-| TASK-017 | "Confirming…" until the API reports settlement, then the existing success state. A timeout message after 60 seconds.                                                                                                                                              |
-| TASK-018 | Fallback link to the hosted page when Stripe.js fails or the API answers `redirect`.                                                                                                                                                                              |
-| TASK-019 | `/pay#session=…&secret=…` (`payPagePath` in shared-types): the same form on a public page of its own, for the mobile app. The secret stays in the fragment. Once paid it opens the app's `return` link (custom schemes only), and the app checks settlement.      |
-| TASK-020 | Publishable key in settings, checked against the secret key's mode: **built**. Still to do: **Test the payment form**, which mounts a staff card-setup session to prove the keys belong to the same account. It needs a staff route that creates a setup session. |
-| TASK-021 | Tests: the form's states with Stripe.js mocked and the fallback: **built**. Still to do: an e2e payment in Stripe test mode with `4242…` and the 3-D Secure card `4000 0027 6000 3184` (needs Phase 0's test accounts).                                           |
+| Task     | Work                                                                                                                                                                                                                                                         |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| TASK-015 | Add `@stripe/stripe-js` and `@stripe/react-stripe-js` to `apps/web`. One `PaymentForm` component in `apps/web/components/payments`: mounts the session, styles it from our tokens.                                                                           |
+| TASK-016 | Use it in the booking dialog (`book/booking-flow.tsx`), top-ups and bills (`billing/family-billing-screen.tsx`) and card setup.                                                                                                                              |
+| TASK-017 | "Confirming…" until the API reports settlement, then the existing success state. A timeout message after 60 seconds.                                                                                                                                         |
+| TASK-018 | Fallback link to the hosted page when Stripe.js fails or the API answers `redirect`.                                                                                                                                                                         |
+| TASK-019 | `/pay#session=…&secret=…` (`payPagePath` in shared-types): the same form on a public page of its own, for the mobile app. The secret stays in the fragment. Once paid it opens the app's `return` link (custom schemes only), and the app checks settlement. |
+| TASK-020 | Publishable key in settings, checked against the secret key's mode, and **Test the payment form** (`POST .../stripe/test-form`): mounts a card setup session that belongs to no family, to prove the keys belong to one account. **Built.**                  |
+| TASK-021 | Tests: the form's states with Stripe.js mocked and the fallback: **built**. Still to do: an e2e payment in Stripe test mode with `4242…` and the 3-D Secure card `4000 0027 6000 3184` (needs Phase 0's test accounts).                                      |
 
 **Done when** a booking, a top-up and a card setup complete on the page in test mode, including 3-D
 Secure, and the hosted fallback still works.
@@ -201,8 +201,8 @@ Billing and a seat quantity. Nothing in family payments depends on it.
 
 - **Trusting the browser:** the page waits for the API, never the form's success callback alone.
 - **Mismatched keys:** the mode is checked when the key is saved. A key from another account of the same mode is
-  caught only once the settings test (TASK-020) exists. Until then the family's form shows Stripe's error and
-  offers Stripe's page.
+  caught by **Test the payment form** (TASK-020). If staff never run it, the family's form shows Stripe's error
+  and offers Stripe's page.
 - **Redirect payment methods on the pay page:** a method that leaves for a bank and comes back lands on the web
   `return_url` (the billing or booking page), which asks the in-app browser to sign in. Cards, Apple Pay and
   Google Pay confirm without leaving. Limit the pay page to those methods if this shows up in practice.
