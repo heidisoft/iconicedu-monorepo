@@ -23,7 +23,7 @@ Billing staff need to connect the organization's payment account from settings, 
 6. The IconicEdu **platform** Stripe account is separate from any organization's account, including ICONIC Academy's own.
 7. **Family payments, saved cards and autopay** use the same pattern (TASK-011, TASK-013). Families pay top-ups and bills through Checkout and save a card with Checkout in setup mode. Autopay charges the saved card off-session from the dispatch worker. Payments records verified results and notifies a `FamilyPaymentObservers` registry, which billing registers with to settle them.
 8. **Refunds go back through the provider that took the payment** where it can refund (TASK-012). Otherwise staff record a manual payout with its reference.
-9. **An optional platform application fee** (`org_payment_providers.application_fee_basis_points`, default 0) is added to each online direct charge and recorded on the payment. Only platform operations set it; no API writes it.
+9. **Superseded by [ADR-030](030-in-page-payments-on-the-academys-own-stripe.md): the platform takes no fee on payments.** As first decided: **an optional platform application fee** (`org_payment_providers.application_fee_basis_points`, default 0) is added to each online direct charge and recorded on the payment. Only platform operations set it; no API writes it.
 
 ## Alternatives considered
 

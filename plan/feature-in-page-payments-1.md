@@ -1,0 +1,214 @@
+---
+goal: Families pay on IconicEdu's own pages, into the academy's own Stripe account, with no platform fee
+version: '1.0'
+date_created: 2026-12-21
+last_updated: 2026-12-21
+owner: ICONIC Academy Engineering
+status: 'Planned'
+tags: [feature, billing, payments, stripe, web, mobile, api]
+---
+
+# Introduction
+
+![Status: Planned](https://img.shields.io/badge/status-Planned-blue)
+
+The design and its reasons are in [ADR-030](../docs/decisions/030-in-page-payments-on-the-academys-own-stripe.md).
+This plan lists the work.
+
+**Depends on** the billing work on `feat/tutoring-enrollment-billing` (ADR-008, ADR-011), which is not
+yet in `main`.
+
+**Progress**
+
+| Phase                                      | State          |
+| ------------------------------------------ | -------------- |
+| 0. Prove the in-page form on both accounts | Planned        |
+| 1. No platform fee                         | Planned        |
+| 2. API: in-page sessions and keys          | Planned        |
+| 3. Web: the payment form                   | Planned        |
+| 4. Mobile: our own payment page            | Planned        |
+| 5. Native payment sheet                    | Later          |
+| 6. Per-user platform pricing               | Later, own ADR |
+
+## 1. What works today
+
+| Area                    | Today                                                                       | Gap                                         |
+| ----------------------- | --------------------------------------------------------------------------- | ------------------------------------------- |
+| Booking payment         | `createBookingCheckoutSession`: hosted page, `success_url` and `cancel_url` | The family leaves for `checkout.stripe.com` |
+| Top-up and bill payment | The family checkout builder: hosted page                                    | The same                                    |
+| Saving a card           | Card setup builder (`mode: 'setup'`): hosted page                           | The same                                    |
+| Mobile                  | `WebBrowser.openBrowserAsync(url)` on Stripe's page                         | Shows Stripe, not IconicEdu                 |
+| Settlement              | Webhooks: `checkout.session.completed` and `async_payment_succeeded`        | None. Keep it exactly as it is              |
+| Platform fee            | `application_fee_basis_points`, 0 to 2000, Connect accounts only            | Should be none                              |
+| Publishable keys        | None stored, and refused in settings                                        | Needed to show a form on our page           |
+| Apple Pay domains       | Not registered (hosted Checkout doesn't need it)                            | Needed for an in-page form                  |
+
+## 2. Real situations
+
+| Situation                                                 | What should happen                                                                                     |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| A parent books a class and pays by card                   | The form opens in the booking dialog. They pay, see "Confirming…", then the booking is confirmed.      |
+| A parent pays with Apple Pay on an iPhone                 | The Apple Pay button shows in the same form, on production. Not on a preview deployment.               |
+| The card needs 3-D Secure                                 | Stripe's check opens over our page, and the parent returns to the same form.                           |
+| The card is declined                                      | The form says why and the parent tries another card. Nothing is booked.                                |
+| The form reports success but the webhook is late          | "Confirming…" stays until the API settles it. After 60 seconds: "We'll email you when it's confirmed." |
+| The parent closes the tab after paying                    | The webhook settles it anyway, as today.                                                               |
+| An own-key academy hasn't entered a publishable key       | The parent is sent to the hosted page, as today.                                                       |
+| Staff enter a publishable key from another Stripe account | **Test the payment form** in settings fails and says the keys don't match.                             |
+| Stripe.js doesn't load (blocked or offline)               | The page offers "Pay on Stripe's page instead", which opens the hosted page.                           |
+| A parent pays from the mobile app                         | Our own payment page opens in the in-app browser and returns to the app when done.                     |
+| A Connect academy had a platform fee                      | It is 0 from the migration on. Fees already taken stay on their payments.                              |
+
+## 3. Design
+
+### Contract
+
+```ts
+// packages/shared-types: what every "pay" or "save a card" route returns
+type CheckoutStart =
+  | {
+      kind: 'in_page';
+      sessionId: string;
+      clientSecret: string;
+      publishableKey: string;
+      stripeAccount: string | null;
+    }
+  | { kind: 'redirect'; url: string };
+```
+
+Clients send `ui: 'in_page' | 'redirect'`. The API answers `redirect` whenever the in-page form can't be
+used (§6 of the ADR), so an old client keeps working.
+
+### Data
+
+- `org_payment_providers.application_fee_basis_points`: set to 0, with the check changed to `= 0`.
+- `org_payment_providers.stripe_publishable_key text`: own-key accounts only, `pk_live_` or `pk_test_`
+  matching the secret key's mode.
+- `org_payment_providers.payment_method_domains_registered_at timestamptz`: when the web address was last
+  registered on the account.
+
+### Environment
+
+`STRIPE_PUBLISHABLE_KEY` (API, optional): the platform's publishable key, used for Connect accounts.
+Without it, Connect academies keep the hosted page. Wire it per
+[Adding A New Required Environment Variable](../docs/operations/deployment.md): `apps/api/.env.example`,
+`ops/env/production.env.json` (`railway`), both PR-preview steps in `.github/workflows/ci.yml`, and the
+reference table.
+
+## 4. Implementation
+
+Each phase works by itself. Finish its tests before starting the next.
+
+### Phase 0: prove the in-page form on both account types
+
+GOAL: know before building that `elements` works with Connect direct charges and with own-key accounts.
+
+| Task     | Work                                                                                                                                                                         |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TASK-001 | In Stripe test mode, create a `ui_mode: 'elements'` booking session on a Connect test account and on an own-key test account, and pay it from a scratch page with Stripe.js. |
+| TASK-002 | Confirm `checkout.session.completed` reaches each webhook and settles through the existing code, unchanged.                                                                  |
+| TASK-003 | Register a test domain on each account and confirm Apple Pay shows in Safari.                                                                                                |
+| TASK-004 | Record the result in ADR-030. If `elements` fails for an account type, switch the decision to `embedded_page` before Phase 2.                                                |
+
+**Done when** both account types pay in-page in test mode and the payment settles through today's webhook
+code.
+
+### Phase 1: no platform fee
+
+| Task     | Work                                                                                                                                           |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| TASK-005 | Migration: set `application_fee_basis_points` to 0 everywhere and change its check to `= 0`. Keep the column and past `application_fee_minor`. |
+| TASK-006 | Stop computing and sending `application_fee_amount` and `refund_application_fee` in the gateway, booking checkout and family billing.          |
+| TASK-007 | Update ADR-008 §9 to point to ADR-030, and the billing operations doc.                                                                         |
+
+**Done when** no Checkout Session or refund carries a platform fee, and pgTAP refuses a non-zero fee.
+
+### Phase 2: API: in-page sessions and keys
+
+| Task     | Work                                                                                                                                                                       |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TASK-008 | `CheckoutStart` in shared-types, and a `ui` choice on the booking, family payment and card setup routes.                                                                   |
+| TASK-009 | Gateway: the three session builders take `ui`. In-page sets `ui_mode: 'elements'` and `return_url` instead of `success_url` and `cancel_url`, and returns `client_secret`. |
+| TASK-010 | Choose the publishable key and `stripeAccount` per account (ADR-030 §3). Answer `redirect` when there isn't one.                                                           |
+| TASK-011 | Migration and settings: store an own-key academy's publishable key, check its mode, and never accept a secret key in that field.                                           |
+| TASK-012 | Register the web app's address on the academy's account when it connects or saves a key, and on **Refresh status**. Record when.                                           |
+| TASK-013 | `GET` a payment's settlement state by session, for the page's "Confirming…" step. Only the family that started it may read it.                                             |
+| TASK-014 | `STRIPE_PUBLISHABLE_KEY` wired into every consumer.                                                                                                                        |
+
+**Done when** each route returns an in-page session for both account types, and `redirect` where it
+can't, with unit tests for the choice and a database test for the key rules.
+
+### Phase 3: web: the payment form
+
+| Task     | Work                                                                                                                                                                               |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TASK-015 | Add `@stripe/stripe-js` and `@stripe/react-stripe-js` to `apps/web`. One `PaymentForm` component in `apps/web/components/payments`: mounts the session, styles it from our tokens. |
+| TASK-016 | Use it in the booking dialog (`book/booking-flow.tsx`), top-ups and bills (`billing/family-billing-screen.tsx`) and card setup.                                                    |
+| TASK-017 | "Confirming…" until the API reports settlement, then the existing success state. A timeout message after 60 seconds.                                                               |
+| TASK-018 | Fallback link to the hosted page when Stripe.js fails or the API answers `redirect`.                                                                                               |
+| TASK-019 | `/[orgSlug]/pay/[sessionId]`: the same form on a page of its own, for mobile and for `return_url`.                                                                                 |
+| TASK-020 | **Test the payment form** in Payments settings: mounts a card setup session and reports whether the keys match.                                                                    |
+| TASK-021 | Tests: the form's states with Stripe.js mocked, the fallback, and an e2e payment in Stripe test mode with `4242…` and the 3-D Secure card `4000 0027 6000 3184`.                   |
+
+**Done when** a booking, a top-up and a card setup complete on the page in test mode, including 3-D
+Secure, and the hosted fallback still works.
+
+### Phase 4: mobile: our own payment page
+
+| Task     | Work                                                                                                                               |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| TASK-022 | Open `/[orgSlug]/pay/[sessionId]` in the in-app browser instead of Stripe's page, signed in through the existing session hand-off. |
+| TASK-023 | Return to the app by deep link when the page reports the payment settled, and refresh the billing screen.                          |
+| TASK-024 | Tests for opening, returning and the fallback.                                                                                     |
+
+**Done when** a parent pays from the app on iOS and Android, sees IconicEdu's page, and lands back in the
+app with the payment shown.
+
+### Phase 5: native payment sheet (later)
+
+Adopt `@stripe/stripe-react-native` once Stripe's Checkout Session support for it is public. It needs a
+development build and a config plugin. Until then Phase 4 stands.
+
+### Phase 6: per-user platform pricing (later, its own ADR)
+
+The platform bills each academy per active user on the platform's own Stripe account, with Stripe
+Billing and a seat quantity. Nothing in family payments depends on it.
+
+## 5. Dependencies
+
+- Phase 0 decides between `elements` and `embedded_page` and comes first.
+- Phase 1 stands alone and can ship first.
+- Phase 3 needs Phase 2. Phase 4 needs the page from TASK-019.
+
+## 6. Decisions needed
+
+| ID     | Question                                                                 | Recommendation                                                                 | Blocks  |
+| ------ | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------ | ------- |
+| DEC-01 | Remove the platform fee entirely, or keep the column at 0?               | Keep the column at 0 for history, with a check that refuses anything else.     | Phase 1 |
+| DEC-02 | `elements` (our styling) or `embedded_page` (Stripe's form on our page)? | `elements`, if Phase 0 shows it works on both account types.                   | Phase 2 |
+| DEC-03 | Keep Connect onboarding, or own keys only?                               | Keep both. Connect is easier for staff and is still the academy's own account. | None    |
+
+## 7. Testing
+
+- **Database:** pgTAP for the fee check and the publishable key rules.
+- **API:** unit tests for choosing `in_page` or `redirect`, the session parameters per account type, and
+  who may read settlement state.
+- **Web:** the form's states, the fallback, and e2e payments in Stripe test mode.
+- **Unchanged:** the existing webhook and settlement tests pass without edits.
+
+## 8. Risks
+
+- **Trusting the browser:** the page waits for the API, never the form's success callback alone.
+- **Mismatched keys:** caught by the settings test before families see it.
+- **Apple Pay on previews:** not shown, by design. Test it on production or a registered staging domain.
+
+## 9. Files most affected
+
+- `apps/api/src/modules/payments/stripe/stripe-connect.gateway.ts`, `payment-providers.service.ts`
+- `apps/api/src/modules/booking/booking-checkout.service.ts`, `apps/api/src/modules/billing/family-billing.service.ts`
+- `packages/shared-types` (checkout contracts)
+- `apps/web/components/payments/` (new), `book/booking-flow.tsx`, `billing/family-billing-screen.tsx`,
+  `admin/settings/payments/stripe-api-key-panel.tsx`
+- `apps/mobile/app/(app)/billing/index.tsx`
+- `supabase/migrations/` (new) and `supabase/tests/`
+- `docs/operations/tutoring-booking-billing.md`, `docs/operations/deployment.md`
