@@ -33,7 +33,7 @@ import {
   AdminSubmitButton,
 } from '@iconicedu/web/components/admin/admin-form';
 import { Textarea } from '@iconicedu/ui-web/ui/textarea';
-import { CalendarDays, FileText, Palette, Users, Video } from 'lucide-react';
+import { CalendarDays, FileText, Palette, ReceiptText, Users, Video } from 'lucide-react';
 import {
   ADMIN_EDITOR_TAB_CONTENT_CLASS,
   AdminEditorCard,
@@ -74,7 +74,13 @@ const KIND_OPTIONS = [
   { value: 'large_class', label: 'Large class' },
 ];
 
-type ClassroomTabId = 'basics' | 'participants' | 'schedule' | 'live' | 'appearance';
+type ClassroomTabId =
+  | 'basics'
+  | 'participants'
+  | 'schedule'
+  | 'live'
+  | 'appearance'
+  | 'billing';
 
 const CLASSROOM_TABS: (AdminEditorTab & { id: ClassroomTabId })[] = [
   { id: 'basics', label: 'Basics', icon: FileText },
@@ -84,6 +90,13 @@ const CLASSROOM_TABS: (AdminEditorTab & { id: ClassroomTabId })[] = [
   { id: 'appearance', label: 'Appearance', icon: Palette },
 ];
 const CLASSROOM_TAB_IDS = CLASSROOM_TABS.map(({ id }) => id);
+/** Billing has its own audited forms, so it is not part of the classroom's Save. */
+const BILLING_TAB: AdminEditorTab & { id: ClassroomTabId } = {
+  id: 'billing',
+  label: 'Billing',
+  icon: ReceiptText,
+};
+const CLASSROOM_TAB_IDS_WITH_BILLING = [...CLASSROOM_TAB_IDS, BILLING_TAB.id];
 
 const mapParticipantsToPayload = (selected: UserProfileVM[]) =>
   selected.map((participant) => ({
@@ -141,6 +154,11 @@ type LearningSpaceFormProps = {
    * session, and the editor offers only its providers.
    */
   classroomDefaults?: ClassroomDefaults | null;
+  /**
+   * Edit only, for billing staff: the classroom's prices and their history.
+   * It saves on its own, outside the classroom form.
+   */
+  billingPanel?: React.ReactNode;
 };
 
 export function LearningSpaceForm({
@@ -153,11 +171,16 @@ export function LearningSpaceForm({
   backHref,
   canEditSchedule = true,
   classroomDefaults,
+  billingPanel,
 }: LearningSpaceFormProps) {
   const router = useRouter();
   const createdClassroomId = React.useRef<string | undefined>(undefined);
   const backUrl = backHref ?? `/${orgSlug}/admin/classrooms`;
-  const [tab, changeTab] = useAdminEditorTab(CLASSROOM_TAB_IDS, 'basics');
+  const showBilling = mode === 'edit' && Boolean(billingPanel);
+  const [tab, changeTab] = useAdminEditorTab<ClassroomTabId>(
+    showBilling ? CLASSROOM_TAB_IDS_WITH_BILLING : CLASSROOM_TAB_IDS,
+    'basics',
+  );
 
   const initialState = React.useMemo<FormState>(() => {
     const start = newClassroomStartingValues(classroomDefaults);
@@ -314,17 +337,23 @@ export function LearningSpaceForm({
   };
 
   return (
-    <form
-      id="learning-space-form"
-      noValidate
-      onSubmit={handleSubmit}
-      className="flex min-w-0 flex-col gap-6"
-    >
-      <Tabs value={tab} onValueChange={changeTab} className="gap-6">
-        <AdminEditorTabList
-          label="Classroom sections"
-          groups={[CLASSROOM_TABS.map((t) => ({ ...t, invalid: invalidTabs.has(t.id) }))]}
-        />
+    <Tabs value={tab} onValueChange={changeTab} className="min-w-0 gap-6">
+      <AdminEditorTabList
+        label="Classroom sections"
+        groups={[
+          [
+            ...CLASSROOM_TABS.map((t) => ({ ...t, invalid: invalidTabs.has(t.id) })),
+            ...(showBilling ? [BILLING_TAB] : []),
+          ],
+        ]}
+      />
+      <form
+        id="learning-space-form"
+        noValidate
+        onSubmit={handleSubmit}
+        hidden={tab === 'billing'}
+        className="flex min-w-0 flex-col gap-6"
+      >
         <TabsContent value="basics" forceMount className={ADMIN_EDITOR_TAB_CONTENT_CLASS}>
           <AdminEditorCard>
             <FieldSet>
@@ -552,24 +581,29 @@ export function LearningSpaceForm({
             />
           </AdminEditorCard>
         </TabsContent>
-      </Tabs>
 
-      <AdminFormActions divider>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => router.push(backUrl)}
-          disabled={isSaving}
-        >
-          Cancel
-        </Button>
-        <AdminSubmitButton
-          pending={isSaving}
-          pendingLabel={mode === 'edit' ? 'Saving…' : 'Creating…'}
-        >
-          {mode === 'edit' ? 'Save changes' : 'Create classroom'}
-        </AdminSubmitButton>
-      </AdminFormActions>
-    </form>
+        <AdminFormActions divider>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => router.push(backUrl)}
+            disabled={isSaving}
+          >
+            Cancel
+          </Button>
+          <AdminSubmitButton
+            pending={isSaving}
+            pendingLabel={mode === 'edit' ? 'Saving…' : 'Creating…'}
+          >
+            {mode === 'edit' ? 'Save changes' : 'Create classroom'}
+          </AdminSubmitButton>
+        </AdminFormActions>
+      </form>
+      {showBilling ? (
+        <TabsContent value="billing" className="min-w-0">
+          {billingPanel}
+        </TabsContent>
+      ) : null}
+    </Tabs>
   );
 }

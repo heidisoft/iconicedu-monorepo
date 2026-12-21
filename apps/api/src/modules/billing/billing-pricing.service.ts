@@ -7,6 +7,9 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type {
+  ClassroomBillingAuditEventVM,
+  ClassroomBillingEnrollmentVM,
+  ClassroomBillingVM,
   FamilyPriceVersionsVM,
   TutorMarginVersionsVM,
   PendingTutorRateVM,
@@ -21,6 +24,7 @@ import type {
   TutorRateBoundsVM,
   TutorOwnRatePreviewVM,
   TutorRateApprovalPreviewVM,
+  TutorRateVersionVM,
   TutorSubjectRateVM,
 } from '@iconicedu/shared-types';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
@@ -165,6 +169,24 @@ export interface ClassroomPriceOverride extends PricingAmountSubmission {
   kind: 'classroom_rate' | 'classroom_margin' | 'classroom_family_price';
   marginUnit?: 'fixed' | 'percentage';
   tutorAgreement?: string;
+}
+
+/** The most recent pricing changes shown on a classroom's billing tab. */
+const CLASSROOM_HISTORY_LIMIT = 50;
+
+interface ClassroomBillingRow {
+  classroomId: string;
+  priceable: boolean;
+  enrollmentId: string | null;
+  enrollmentStatus: string | null;
+  familyId: string | null;
+  familyName: string | null;
+  learnerName: string | null;
+  subject: string | null;
+  paymentOption: string | null;
+  billingStartDate: string | null;
+  tutorProfileId: string | null;
+  tutorName: string | null;
 }
 
 function requirePricingDate(date: string) {
@@ -1594,6 +1616,172 @@ export class BillingPricingService {
     } catch (error) {
       rethrowPricingConflict(error);
     }
+  }
+
+  /**
+   * Billing staff: one classroom's billing for its admin page. Prices come from
+   * the classroom's entry in its tutor's rates, so this page and the tutor's
+   * agree; the history is every audited pricing change for the classroom.
+   */
+  async getClassroomBilling(
+    authUserId: string,
+    orgId: string,
+    classroomId: string,
+    asOf: string,
+  ): Promise<ClassroomBillingVM> {
+    await this.requireBillingStaff(authUserId, orgId, 'billing.view');
+    requirePricingDate(asOf);
+    const [row] = await this.prisma.$queryRaw<ClassroomBillingRow[]>`
+      select space.id as "classroomId",
+             (space.kind = 'one_on_one' and space.status = 'active'
+               and space.deleted_at is null and space.archived_at is null) as priceable,
+             enrollment.id as "enrollmentId", enrollment.status as "enrollmentStatus",
+             enrollment.billing_family_id as "familyId", family.display_name as "familyName",
+             learner.display_name as "learnerName", taught.subject,
+             coalesce((
+               select change.to_option from public.tutoring_payment_option_changes change
+                where change.org_id = enrollment.org_id and change.enrollment_id = enrollment.id
+                  and change.effective_from <= current_date
+                order by change.effective_from desc, change.created_at desc
+                limit 1
+             ), enrollment.payment_option) as "paymentOption",
+             to_char(enrollment.billing_start_date, 'YYYY-MM-DD') as "billingStartDate",
+             tutor.id as "tutorProfileId", tutor.display_name as "tutorName"
+        from public.learning_spaces space
+        left join lateral (
+          select * from public.tutoring_enrollments candidate
+           where candidate.org_id = space.org_id and candidate.classroom_id = space.id
+           order by (candidate.status = 'active') desc, candidate.created_at desc
+           limit 1
+        ) enrollment on true
+        left join public.families family
+          on family.org_id = enrollment.org_id and family.id = enrollment.billing_family_id
+        left join public.profiles learner
+          on learner.org_id = enrollment.org_id and learner.id = enrollment.learner_profile_id
+        left join public.org_subject_catalog taught
+          on taught.org_id = enrollment.org_id and taught.id = ${TAUGHT_SUBJECT_SQL}
+        left join public.profiles tutor
+          on tutor.org_id = space.org_id and tutor.id = coalesce(
+            case when enrollment.id is not null then ${CURRENT_TUTOR_SQL} end,
+            (select member.profile_id from public.learning_space_participants member
+               join public.educator_profiles educator
+                 on educator.org_id = member.org_id and educator.profile_id = member.profile_id
+                and educator.deleted_at is null
+              where member.org_id = space.org_id and member.learning_space_id = space.id
+                and member.deleted_at is null
+              order by member.created_at
+              limit 1)
+          )
+       where space.org_id = ${orgId}::uuid and space.id = ${classroomId}::uuid
+    `;
+    if (!row) throw new NotFoundException('Classroom not found');
+
+    let rates: TutorClassroomRateVM | null = null;
+    let subjectRate: TutorRateVersionVM | null = null;
+    let hourlyPrice: TutorHourlyPriceVM | null = null;
+    let rateCurrency: string | null = null;
+    let billingCurrency: string | null = null;
+    if (row.tutorProfileId) {
+      const pricing = await this.withFamilyPrices(
+        orgId,
+        row.tutorProfileId,
+        await this.readTutorPricing(orgId, row.tutorProfileId, undefined, asOf),
+      );
+      rateCurrency = pricing.currency;
+      billingCurrency = pricing.billingCurrency ?? pricing.currency;
+      rates =
+        pricing.classrooms.find((entry) => entry.classroomId === classroomId) ?? null;
+      const subject = rates?.subjectId
+        ? pricing.subjects.find((entry) => entry.subjectId === rates?.subjectId)
+        : undefined;
+      subjectRate = subject?.currentRate ?? subject?.defaultRate ?? null;
+      hourlyPrice = subject?.hourlyPrice ?? null;
+    }
+
+    return {
+      classroomId,
+      asOf,
+      priceable: row.priceable,
+      enrollment: row.enrollmentId
+        ? {
+            id: row.enrollmentId,
+            status: row.enrollmentStatus as ClassroomBillingEnrollmentVM['status'],
+            familyId: row.familyId as string,
+            familyName: row.familyName,
+            learnerName: row.learnerName,
+            subject: row.subject,
+            paymentOption:
+              row.paymentOption as ClassroomBillingEnrollmentVM['paymentOption'],
+            billingStartDate: row.billingStartDate as string,
+          }
+        : null,
+      tutor: row.tutorProfileId
+        ? { profileId: row.tutorProfileId, name: row.tutorName }
+        : null,
+      rateCurrency,
+      billingCurrency,
+      rates,
+      subjectRate,
+      hourlyPrice,
+      history: await this.readClassroomPricingHistory(orgId, classroomId),
+    };
+  }
+
+  /** Audited pricing changes for one classroom, newest first, with who made them. */
+  private async readClassroomPricingHistory(
+    orgId: string,
+    classroomId: string,
+  ): Promise<ClassroomBillingAuditEventVM[]> {
+    const settings = await this.prisma.tutoringPricingSetting.findMany({
+      where: { orgId, classroomId },
+      select: { id: true },
+    });
+    const events = await this.prisma.billingAuditEvent.findMany({
+      where: {
+        orgId,
+        OR: [
+          { targetId: { in: settings.map((setting) => setting.id) } },
+          { afterValues: { path: ['classroomId'], equals: classroomId } },
+        ],
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      take: CLASSROOM_HISTORY_LIMIT,
+    });
+    const actorIds = [
+      ...new Set(events.flatMap((event) => (event.actorId ? [event.actorId] : []))),
+    ];
+    const actors = actorIds.length
+      ? await this.prisma.$queryRaw<Array<{ accountId: string; name: string | null }>>`
+          select distinct on (profile.account_id)
+                 profile.account_id as "accountId", profile.display_name as name
+            from public.profiles profile
+           where profile.org_id = ${orgId}::uuid and profile.deleted_at is null
+             and profile.account_id = any(${actorIds}::uuid[])
+           order by profile.account_id, profile.created_at
+        `
+      : [];
+    const nameOf = new Map(actors.map((actor) => [actor.accountId, actor.name]));
+    return events.map((event) => {
+      const after = (event.afterValues ?? {}) as Record<string, unknown>;
+      const text = (key: string) =>
+        typeof after[key] === 'string' ? (after[key] as string) : null;
+      const unit = text('marginUnit');
+      return {
+        id: event.id,
+        action: event.action,
+        createdAt: event.createdAt.toISOString(),
+        actorKind: event.actorKind,
+        actorName: event.actorId ? (nameOf.get(event.actorId) ?? null) : null,
+        reason: event.reason,
+        kind: text('kind'),
+        currency: text('currency'),
+        amountMinor: typeof after.amount === 'number' ? after.amount : null,
+        marginUnit: unit === 'fixed' || unit === 'percentage' ? unit : null,
+        effectiveFrom: text('effectiveFrom'),
+        requestedFrom: text('requestedFrom'),
+        tutorAgreement: text('tutorAgreement'),
+      };
+    });
   }
 
   async publishClassroomOverride(

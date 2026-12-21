@@ -466,3 +466,57 @@ export interface ApproveTutorPayRequestPayload {
 export interface DeclineTutorPayRequestPayload {
   reason: string;
 }
+
+/** One change in a classroom's pricing audit trail, newest first. */
+export interface ClassroomBillingAuditEventVM {
+  id: string;
+  action: string;
+  createdAt: string;
+  actorKind: string;
+  actorName: string | null;
+  reason: string;
+  kind: string | null;
+  currency: string | null;
+  amountMinor: number | null;
+  marginUnit: 'fixed' | 'percentage' | null;
+  effectiveFrom: string | null;
+  /** Set when a rise was moved later so the family gets notice first. */
+  requestedFrom: string | null;
+  tutorAgreement: string | null;
+}
+
+/** The family enrolled in a classroom through booking. */
+export interface ClassroomBillingEnrollmentVM {
+  id: string;
+  status: 'active' | 'paused' | 'withdrawn';
+  familyId: string;
+  familyName: string | null;
+  learnerName: string | null;
+  subject: string | null;
+  paymentOption: 'lesson_credit' | 'pay_after';
+  billingStartDate: string;
+}
+
+/**
+ * Billing staff: one classroom's billing on its admin page. `rates` is this
+ * classroom's entry in its tutor's rates, so both screens show the same
+ * prices; edits go through the same audited classroom overrides.
+ */
+export interface ClassroomBillingVM {
+  classroomId: string;
+  asOf: string;
+  /** Only active one-to-one classrooms are priced on their own. */
+  priceable: boolean;
+  enrollment: ClassroomBillingEnrollmentVM | null;
+  tutor: { profileId: string; name: string | null } | null;
+  /** The tutor's pay currency: classroom rates are in it. */
+  rateCurrency: string | null;
+  /** The currency families are billed in: classroom family prices are in it. */
+  billingCurrency: string | null;
+  rates: TutorClassroomRateVM | null;
+  /** The tutor's rate for the classroom's subject, used without a classroom rate. */
+  subjectRate: TutorRateVersionVM | null;
+  /** What one hour costs this family now, from the subject's pricing. */
+  hourlyPrice: TutorHourlyPriceVM | null;
+  history: ClassroomBillingAuditEventVM[];
+}

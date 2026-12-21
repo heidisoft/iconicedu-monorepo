@@ -1,5 +1,6 @@
 import type {
   ApproveTutorPayRequestPayload,
+  ClassroomBillingVM,
   DayAvailability,
   SubmitTutorPayRequestPayload,
   TutorPayRequestVM,
@@ -149,6 +150,12 @@ export function tutorRatesAdminApi(api: ApiClient, orgId: string) {
       api.post<{ id: string }>(
         `${pricingBase(orgId)}/tutors/${encodeURIComponent(tutorProfileId)}/pay-currency`,
         input,
+      ),
+    /** One classroom's billing: its enrollment, prices and pricing history. */
+    classroomBilling: (classroomId: string, asOf: string) =>
+      api.get<ClassroomBillingVM>(
+        `${pricingBase(orgId)}/classrooms/${encodeURIComponent(classroomId)}`,
+        { asOf },
       ),
     setClassroomRate: (
       classroomId: string,

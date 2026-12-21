@@ -41,8 +41,10 @@ describe('BillingPricingService', () => {
     tutorBookingTerm: { create: jest.fn() },
   };
   const queryTutor = jest.fn();
+  const findAuditEvents = jest.fn();
   const prisma = {
     $queryRaw: queryTutor,
+    billingAuditEvent: { findMany: findAuditEvents },
     tutoringPricingSetting: { findMany },
     tutorPayCurrency: { findFirst: jest.fn().mockResolvedValue(null) },
     tutoringRateBound: {
@@ -785,6 +787,208 @@ describe('BillingPricingService', () => {
         .mockRejectedValueOnce(new ForbiddenException('Billing permission required'));
       await expect(
         service.listTutorRates('auth-user', 'org-a', 'tutor-a', 'USD', '2026-12-06'),
+      ).rejects.toThrow(ForbiddenException);
+      expect(queryTutor).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("staff view of one classroom's billing", () => {
+    const classroomRow = {
+      classroomId: 'room-a',
+      priceable: true,
+      enrollmentId: 'enrollment-a',
+      enrollmentStatus: 'active',
+      familyId: 'family-a',
+      familyName: 'Rivera family',
+      learnerName: 'Mia',
+      subject: 'Maths',
+      paymentOption: 'pay_after',
+      billingStartDate: '2026-12-01',
+      tutorProfileId: 'tutor-a',
+      tutorName: 'Ana',
+    };
+    const roomRates = {
+      classroomId: 'room-a',
+      classroom: 'Mia · Maths',
+      learnerDisplayName: 'Mia',
+      subjectId: 'maths',
+      subject: 'Maths',
+      inBilling: true,
+      academyRate: { amountMinor: 4000, effectiveFrom: '2026-12-01' },
+      currentRate: null,
+      upcomingRate: null,
+      pendingRate: null,
+    };
+    const tutorPricing = {
+      currency: 'USD',
+      billingCurrency: 'USD',
+      asOf: '2026-12-20',
+      subjects: [
+        {
+          subjectId: 'maths',
+          subject: 'Maths',
+          defaultRate: { amountMinor: 3000, effectiveFrom: '2026-01-01' },
+          currentRate: { amountMinor: 3500, effectiveFrom: '2026-06-01' },
+          upcomingRate: null,
+          pendingRate: null,
+          bookingTerms: null,
+          hourlyPrice: {
+            familyMinor: 5000,
+            tutorPayMinor: 3500,
+            marginMinor: 1500,
+            source: 'organization',
+          },
+        },
+      ],
+      classrooms: [
+        { ...roomRates, classroomId: 'room-b', classroom: 'Other' },
+        roomRates,
+      ],
+    };
+
+    beforeEach(() => {
+      findAuditEvents.mockResolvedValue([]);
+      jest
+        .spyOn(service as never, 'readTutorPricing')
+        .mockResolvedValue(tutorPricing as never);
+      jest
+        .spyOn(service as never, 'withFamilyPrices')
+        .mockImplementation(
+          (async (_org: string, _tutor: string, pricing: unknown) => pricing) as never,
+        );
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it("shows the enrollment and this classroom's entry in its tutor's rates", async () => {
+      queryTutor.mockResolvedValueOnce([classroomRow]);
+      const result = await service.getClassroomBilling(
+        'auth-user',
+        'org-a',
+        'room-a',
+        '2026-12-20',
+      );
+      expect(result).toMatchObject({
+        classroomId: 'room-a',
+        priceable: true,
+        enrollment: {
+          id: 'enrollment-a',
+          familyName: 'Rivera family',
+          paymentOption: 'pay_after',
+          billingStartDate: '2026-12-01',
+        },
+        tutor: { profileId: 'tutor-a', name: 'Ana' },
+        rateCurrency: 'USD',
+        billingCurrency: 'USD',
+        rates: { classroomId: 'room-a', academyRate: { amountMinor: 4000 } },
+        subjectRate: { amountMinor: 3500 },
+        hourlyPrice: { familyMinor: 5000 },
+        history: [],
+      });
+      const [strings, ...values] = queryTutor.mock.calls[0];
+      expect(Prisma.sql(strings, ...values).values).toEqual(
+        expect.arrayContaining(['org-a', 'room-a']),
+      );
+    });
+
+    it('lists audited changes for the classroom with who made them', async () => {
+      queryTutor
+        .mockResolvedValueOnce([classroomRow])
+        .mockResolvedValueOnce([{ accountId: 'staff-account', name: 'Sam' }]);
+      findMany.mockResolvedValueOnce([{ id: 'setting-a' }]);
+      findAuditEvents.mockResolvedValueOnce([
+        {
+          id: 'event-a',
+          action: 'classroom_pricing_override_published',
+          createdAt: new Date('2026-12-19T10:00:00Z'),
+          actorKind: 'staff',
+          actorId: 'staff-account',
+          reason: 'Agreed with family',
+          afterValues: {
+            classroomId: 'room-a',
+            kind: 'classroom_family_price',
+            currency: 'USD',
+            amount: 4800,
+            effectiveFrom: '2027-01-05',
+            requestedFrom: '2026-12-21',
+            tutorAgreement: null,
+          },
+        },
+      ]);
+      const result = await service.getClassroomBilling(
+        'auth-user',
+        'org-a',
+        'room-a',
+        '2026-12-20',
+      );
+      expect(result.history).toEqual([
+        {
+          id: 'event-a',
+          action: 'classroom_pricing_override_published',
+          createdAt: '2026-12-19T10:00:00.000Z',
+          actorKind: 'staff',
+          actorName: 'Sam',
+          reason: 'Agreed with family',
+          kind: 'classroom_family_price',
+          currency: 'USD',
+          amountMinor: 4800,
+          marginUnit: null,
+          effectiveFrom: '2027-01-05',
+          requestedFrom: '2026-12-21',
+          tutorAgreement: null,
+        },
+      ]);
+      expect(findAuditEvents).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            orgId: 'org-a',
+            OR: [
+              { targetId: { in: ['setting-a'] } },
+              { afterValues: { path: ['classroomId'], equals: 'room-a' } },
+            ],
+          },
+        }),
+      );
+    });
+
+    it('has no prices for a classroom without a tutor', async () => {
+      queryTutor.mockResolvedValueOnce([
+        {
+          ...classroomRow,
+          enrollmentId: null,
+          tutorProfileId: null,
+          tutorName: null,
+        },
+      ]);
+      const result = await service.getClassroomBilling(
+        'auth-user',
+        'org-a',
+        'room-a',
+        '2026-12-20',
+      );
+      expect(result).toMatchObject({
+        enrollment: null,
+        tutor: null,
+        rates: null,
+        rateCurrency: null,
+      });
+    });
+
+    it('refuses a classroom outside this organization', async () => {
+      queryTutor.mockResolvedValueOnce([]);
+      await expect(
+        service.getClassroomBilling('auth-user', 'org-a', 'room-x', '2026-12-20'),
+      ).rejects.toThrow('Classroom not found');
+    });
+
+    it('needs billing staff', async () => {
+      jest
+        .mocked(requireOrgPermission)
+        .mockRejectedValueOnce(new ForbiddenException('Billing permission required'));
+      await expect(
+        service.getClassroomBilling('auth-user', 'org-a', 'room-a', '2026-12-20'),
       ).rejects.toThrow(ForbiddenException);
       expect(queryTutor).not.toHaveBeenCalled();
     });

@@ -4,7 +4,11 @@ import { Pencil } from 'lucide-react';
 import { Badge } from '@iconicedu/ui-web';
 
 import { getDashboardAccountContext } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
-import { getClassroomActions } from '@iconicedu/web/lib/admin/org-access.server';
+import {
+  getClassroomActions,
+  getOrgAccess,
+} from '@iconicedu/web/lib/admin/org-access.server';
+import { ClassroomBillingPanel } from '@iconicedu/web/app/(app)/[orgSlug]/admin/classrooms/[classroomId]/classroom-billing-panel';
 import { loadClassroomDefaults } from '@iconicedu/web/lib/admin/classroom-defaults.server';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { getActiveParticipantProfiles } from '@iconicedu/web/lib/admin/participants';
@@ -51,6 +55,7 @@ export default async function EditClassroomPage({
     subjectCatalogResponse,
     profileResponse,
     classroomDefaults,
+    orgAccess,
   ] = await Promise.all([
     getLearningSpaceDetail(classroomId).catch(() => null),
     getActiveParticipantProfiles(org.id),
@@ -63,12 +68,22 @@ export default async function EditClassroomPage({
       .limit(1)
       .maybeSingle<{ timezone: string | null }>(),
     loadClassroomDefaults(org.id),
+    getOrgAccess(org.id),
   ]);
 
   if (!detail) notFound();
 
   const subjectOptions = mapOrgSubjectRowsToOptions(subjectCatalogResponse.data);
   const defaultTimezone = profileResponse.data?.timezone ?? null;
+  // Billing staff see the classroom's prices here; the API checks again.
+  const permissions = orgAccess?.permissions ?? [];
+  const billingPanel = permissions.includes('billing.view') ? (
+    <ClassroomBillingPanel
+      orgId={org.id}
+      classroomId={classroomId}
+      canEdit={permissions.includes('billing.settings')}
+    />
+  ) : undefined;
 
   return (
     <AdminPageShell
@@ -96,6 +111,7 @@ export default async function EditClassroomPage({
         initialData={detail}
         canEditSchedule={actions.schedule}
         classroomDefaults={classroomDefaults}
+        billingPanel={billingPanel}
       />
     </AdminPageShell>
   );

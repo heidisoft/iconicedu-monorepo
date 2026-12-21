@@ -132,6 +132,11 @@ class TutorRatesQueryDto {
   asOf!: string;
 }
 
+class ClassroomBillingQueryDto {
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  asOf!: string;
+}
+
 class PublishPricingDefaultDto
   extends PricingAmountDto
   implements PricingDefaultSubmission
@@ -428,6 +433,17 @@ export class BillingPricingController {
       tutorProfileId,
       body,
     );
+  }
+
+  @Get('classrooms/:classroomId')
+  @Header('Cache-Control', 'no-store')
+  getClassroomBilling(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('classroomId', ParseUUIDPipe) classroomId: string,
+    @Query() query: ClassroomBillingQueryDto,
+  ) {
+    return this.pricing.getClassroomBilling(req.user.id, orgId, classroomId, query.asOf);
   }
 
   @Post('classrooms/:classroomId/overrides')
