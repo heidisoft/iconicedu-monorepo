@@ -5,13 +5,13 @@ import { ExternalLink, Loader2, Lock } from 'lucide-react';
 import {
   SUPPORT_CATEGORY_DETAILS,
   SUPPORT_PRIORITY_LABELS,
-  SUPPORT_QUEUE_VIEWS,
   SUPPORT_QUEUE_VIEW_LABELS,
   SUPPORT_REQUEST_CATEGORIES,
   SUPPORT_REQUEST_PRIORITIES,
   SUPPORT_STATUS_LABELS,
   SUPPORT_NOTE_MAX_LENGTH,
   isSupportRequestOverdue,
+  shownSupportQueueViews,
   type SupportQueueResponse,
   type SupportQueueView,
   type SupportRequestCategory,
@@ -371,7 +371,7 @@ export function SupportQueue({
   return (
     <div className="flex flex-col gap-4">
       <div role="tablist" aria-label="Queues" className="flex flex-wrap gap-2">
-        {SUPPORT_QUEUE_VIEWS.map((key) => (
+        {shownSupportQueueViews(queue, view).map((key) => (
           <Button
             key={key}
             type="button"

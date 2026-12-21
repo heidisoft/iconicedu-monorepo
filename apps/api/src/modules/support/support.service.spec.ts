@@ -48,6 +48,17 @@ describe('support queue rules', () => {
       supportQueueViewsOf(row({ assignee_profile_id: 'other', status: 'waiting' }), 'me'),
     ).toEqual(['open', 'waiting']);
     expect(supportQueueViewsOf(row({ status: 'resolved' }), 'me')).toEqual(['resolved']);
+    const mine = new Set(['asker']);
+    expect(
+      supportQueueViewsOf(row({ requester_profile_id: 'asker' }), 'me', mine),
+    ).toEqual(['open', 'unassigned', 'families']);
+    expect(
+      supportQueueViewsOf(
+        row({ requester_profile_id: 'asker', status: 'resolved' }),
+        'me',
+        mine,
+      ),
+    ).toEqual(['resolved']);
   });
 
   it('orders by priority, then new before answered, then oldest first', () => {

@@ -61,7 +61,9 @@ request, cannot move one there, and are removed as its owner if it becomes confi
 
 `publishSupportMessageActivity()` replaces the general message notification in support channels:
 
-- A new question that nobody owns notifies everyone who can handle it, once.
+- A new question from a family with [dedicated staff](dedicated-staff.md#who-hears-first) notifies its
+  lead, who owns it, and the team.
+- Any other new question that nobody owns notifies everyone who can handle it, once.
 - Later messages from the requester notify the owner and followers.
 - Replies from staff notify the requester, the owner and the followers.
 - Confidential requests notify holders of `support.confidential` only.
@@ -80,7 +82,7 @@ dispatcher.
 ## Screens
 
 - **Web staff**: `/[orgSlug]/admin/support`, which needs `support.answer`. It has Unassigned, Mine,
-  All open, Waiting and Resolved views with age and first-response time. Owner, topic and priority
+  My families (for people who look after some), All open, Waiting and Resolved views with age and first-response time. Owner, topic and priority
   can be changed, and staff can resolve, reopen, follow and add notes.
 - **Web requester**: `/[orgSlug]/support/requests` (**My requests**). It shows status, lets the
   requester choose a topic, and has **Still need help**.

@@ -123,6 +123,24 @@ it('resolves a request, switches views and opens the conversation', async () => 
   );
 });
 
+it('offers My families only to someone who has some', async () => {
+  renderScreen();
+  await screen.findByText('Invoice looks wrong');
+  expect(screen.queryByLabelText(/My families/)).toBeNull();
+  screen.unmount();
+
+  mockQueue.mockResolvedValue({
+    requests: [request],
+    counts: { ...counts, families: 1 },
+    hasFamilies: true,
+  });
+  renderScreen();
+  fireEvent.press(await screen.findByLabelText('My families, 1'));
+  await waitFor(() =>
+    expect(mockQueue).toHaveBeenCalledWith('org-1', 'families', undefined),
+  );
+});
+
 it('shows people who don’t answer support their own requests', async () => {
   mockPermissions.mockReturnValue({ can: () => false, isReady: true });
   mockMine.mockResolvedValue([

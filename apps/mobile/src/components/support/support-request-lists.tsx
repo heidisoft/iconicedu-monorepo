@@ -8,11 +8,11 @@ import {
 } from 'react-native';
 import {
   SUPPORT_CATEGORY_DETAILS,
-  SUPPORT_QUEUE_VIEWS,
   SUPPORT_QUEUE_VIEW_LABELS,
   SUPPORT_STATUS_LABELS,
   SUPPORT_STATUS_REQUESTER_LABELS,
   isSupportRequestOverdue,
+  shownSupportQueueViews,
   type MySupportRequestVM,
   type SupportQueueResponse,
   type SupportQueueView,
@@ -104,7 +104,7 @@ export function SupportQueueList({
   return (
     <View>
       <View style={styles.tabs} accessibilityRole="tablist">
-        {SUPPORT_QUEUE_VIEWS.map((key) => (
+        {shownSupportQueueViews(queue, view).map((key) => (
           <TouchableOpacity
             key={key}
             accessibilityRole="tab"

@@ -24,7 +24,7 @@ yet in `main`. Start the branch from there, or from `main` once it is merged.
 | -------------------------------- | --------------------------------- |
 | 1. Assignments                   | Built 2026-12-21, behind the flag |
 | 2. My families and classrooms    | Built 2026-12-21, behind the flag |
-| 3. Send work to the right people | Not started. Needs DEC-03         |
+| 3. Send work to the right people | Built 2026-12-21                  |
 | 4. Cover and handover            | Not started                       |
 | 5. Families see their contact    | Not started. Needs DEC-04         |
 | 6. Suggestions and report        | Optional. Decide after Phase 5    |
@@ -143,7 +143,7 @@ GOAL: staff can see what is theirs.
 **Done when** a staff member can reach any of their families in two steps on web and mobile, and
 nobody sees a family their permissions don't already show them.
 
-### Phase 3: send work to the right people
+### Phase 3: send work to the right people (built 2026-12-21)
 
 GOAL: the right person hears first, and nothing is ever left with nobody.
 
@@ -206,7 +206,7 @@ sees normal support with no empty card.
 | ------ | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ------- |
 | DEC-01 | One lead with a team, or several equal people?                   | **Decided:** one lead with a team. A single name means nobody assumes someone else has it.   | Phase 1 |
 | DEC-02 | May Staff assign people, or only Owner and Admin?                | **Decided:** Owner and Admin. An organization can add it to any role.                        | Phase 1 |
-| DEC-03 | When a lead owns a question, should everyone else still be told? | No. The team is told, and everyone is told after 24 hours without an answer.                 | Phase 3 |
+| DEC-03 | When a lead owns a question, should everyone else still be told? | **Decided:** no. The team is told, and everyone is told after 24 hours without an answer.    | Phase 3 |
 | DEC-04 | Can parents send their contact a direct message?                 | No. Messages go through support, so they have an owner and cover.                            | Phase 5 |
 | DEC-05 | Should staff see only the families they are assigned?            | Not in this plan. If it is wanted, it needs its own ADR, because it changes every read path. | None    |
 

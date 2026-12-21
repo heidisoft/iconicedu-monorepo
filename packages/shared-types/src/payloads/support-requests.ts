@@ -105,6 +105,7 @@ export const SUPPORT_NOTE_MAX_LENGTH = 4000;
 export const SUPPORT_QUEUE_VIEWS = [
   'unassigned',
   'mine',
+  'families',
   'open',
   'waiting',
   'resolved',
@@ -114,6 +115,7 @@ export type SupportQueueView = (typeof SUPPORT_QUEUE_VIEWS)[number];
 export const SUPPORT_QUEUE_VIEW_LABELS: Record<SupportQueueView, string> = {
   unassigned: 'Unassigned',
   mine: 'Mine',
+  families: 'My families',
   open: 'All open',
   waiting: 'Waiting',
   resolved: 'Resolved',
@@ -137,6 +139,16 @@ export function isSupportRequestPriority(
 
 export function isSupportQueueView(value: unknown): value is SupportQueueView {
   return (SUPPORT_QUEUE_VIEWS as readonly unknown[]).includes(value);
+}
+
+/** The views to offer. **My families** only for someone who has some, or is already on it. */
+export function shownSupportQueueViews(
+  queue: Pick<SupportQueueResponse, 'hasFamilies'> | null,
+  current: SupportQueueView,
+): SupportQueueView[] {
+  return SUPPORT_QUEUE_VIEWS.filter(
+    (view) => view !== 'families' || current === 'families' || queue?.hasFamilies,
+  );
 }
 
 /** Whether a request without a first response has passed its target. */
@@ -184,6 +196,8 @@ export type SupportRequestVM = {
 export type SupportQueueResponse = {
   requests: SupportRequestVM[];
   counts: Record<SupportQueueView, number>;
+  /** Whether the reader looks after any family, so **My families** is worth showing. */
+  hasFamilies: boolean;
 };
 
 export type SupportRequestEventKind =

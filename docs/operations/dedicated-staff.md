@@ -3,11 +3,12 @@
 **Last Updated:** 2026-12-21
 
 Who looks after each family and classroom ([ADR-029](../decisions/029-dedicated-staff-for-families-and-classrooms.md)).
-Migration: `20261227000000_staff_assignments.sql`. API: `apps/api/src/modules/staff-assignments`.
+Migrations: `20261227000000_staff_assignments.sql` and
+`20261227010000_route_to_dedicated_staff.sql`. API: `apps/api/src/modules/staff-assignments`.
 
-Phases 1 and 2 of the [plan](../../plan/feature-dedicated-staff-1.md) are built: staff can be assigned,
-are told about it, and can see what is theirs. **Questions, disputes and alerts do not follow assignments yet** (Phase 3), and families
-do not see who is assigned (Phase 5).
+Phases 1 to 3 of the [plan](../../plan/feature-dedicated-staff-1.md) are built: staff can be assigned, can
+see what is theirs, and hear about it first. There is no cover for holidays or handover yet (Phase 4),
+and families do not see who is assigned (Phase 5).
 
 ## Assigning Someone
 
@@ -51,6 +52,35 @@ this warning until the organization adds them to the Admin role.
 The API routes are `GET /staff-assignments/summary`, `/mine` and `/person`, and `familyId` on
 `GET /support/requests`.
 
+## Who Hears First
+
+| What happened                    | Who is told                                                       | Permission needed       |
+| -------------------------------- | ----------------------------------------------------------------- | ----------------------- |
+| A parent or student asks support | Their family's lead and team. The lead owns the request           | `support.answer`        |
+| A lesson is disputed or reported | The classroom's lead and team; if none, the staff of its family   | `classrooms.attendance` |
+| Nobody has opened a message      | The classroom's lead and team; if none, the staff of its families | `messages.view`         |
+| A tutor asks support             | Everyone who answers support                                      | `support.answer`        |
+| A confidential question          | Holders of `support.confidential` only. Assignments are ignored   | `support.confidential`  |
+
+- Someone who is suspended, or whose role lacks the permission, is skipped. If the lead can't answer
+  support, the first team member who can owns the question.
+- **If nobody assigned can act, everyone is told, as without assignments.** The same happens when any
+  one of the families involved has nobody able to act, and when the lookup fails (logged by
+  `DedicatedRecipients`).
+- Separated parents have a family each. A parent's question or dispute goes to their own family's
+  staff. A student's goes to both, and a question has an owner only if both would choose the same
+  person. A dispute reported by a tutor or by staff goes to the families of the lesson's students.
+- An unanswered question still reminds everyone who answers support after 24 hours.
+- A question first arrives as a general one, and a parent marks it confidential afterwards on **My
+  requests**. The lead then stops owning it and hears nothing more, but **has already had the first
+  notice**.
+- Class requests get an owner in the same way. Who is told about them is unchanged: every member of
+  the request's channel.
+
+The database chooses a question's owner (`dedicated_support_owner()`), so it is set however the
+message was sent. `apps/api/src/lib/staff-assignments/dedicated-recipients.ts` chooses who is told,
+because the database doesn't know every permission.
+
 ## Who Can Assign
 
 | Action                 | Permission                                                            |
@@ -74,7 +104,7 @@ Settings → Roles. The migration adds it to an organization's own Admin set if 
   is also the history. Unique indexes allow one active lead for each target.
 - Clients have no access to the table. The API reads it, and only the function writes it.
 - `dedicated_staff()` returns who can act now: the classroom's staff, then each family's, the lead
-  first. Nothing calls it until Phase 3.
+  first. The support trigger and the API's notices both use it.
 
 Each person given a new part gets one notice (`staff.assignment.added`), except the person who made the
 change. Removing someone sends nothing.
@@ -83,3 +113,6 @@ change. Removing someone sends nothing.
 
 `enable-dedicated-staff`, off by default. While it is off the screens are hidden and the API refuses
 `/staff-assignments`. The table and permission exist either way.
+
+Routing does not depend on the flag: it follows any assignments that exist. Turning the flag off after
+assigning people hides the screens but keeps sending work to them.

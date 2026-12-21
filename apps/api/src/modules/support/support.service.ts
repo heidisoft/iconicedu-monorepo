@@ -33,6 +33,7 @@ import {
   resolveAccountAccess,
 } from '@iconicedu/api/lib/auth/org-access';
 import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
+import { isDedicatedStaffEnabled } from '@iconicedu/api/lib/staff-assignments/dedicated-staff-flag';
 import {
   createSupabaseServiceClient,
   type SupabaseServiceClient,
@@ -128,13 +129,19 @@ export function canHandleCategory(
 
 /** Which queue views a request appears in, for the reader. */
 export function supportQueueViewsOf(
-  request: Pick<SupportRequestRow, 'status' | 'assignee_profile_id'>,
+  request: Pick<
+    SupportRequestRow,
+    'status' | 'assignee_profile_id' | 'requester_profile_id'
+  >,
   readerProfileId: string,
+  /** Everyone in the families the reader looks after. */
+  familyProfileIds: ReadonlySet<string> = new Set(),
 ): SupportQueueView[] {
   if (request.status === 'resolved') return ['resolved'];
   const views: SupportQueueView[] = ['open'];
   if (!request.assignee_profile_id) views.push('unassigned');
   if (request.assignee_profile_id === readerProfileId) views.push('mine');
+  if (familyProfileIds.has(request.requester_profile_id)) views.push('families');
   if (request.status === 'waiting') views.push('waiting');
   return views;
 }
@@ -499,6 +506,26 @@ export class SupportService {
     ).map((row) => row.id);
   }
 
+  /**
+   * Everyone in the families the reader is assigned to (ADR-029). Nobody without
+   * `users.view`, which is what shows someone's families everywhere else.
+   */
+  private async assignedFamilyProfileIds(
+    supabase: SupabaseServiceClient,
+    context: StaffContext,
+    authUserId: string,
+    orgId: string,
+  ): Promise<Set<string>> {
+    if (!context.access.permissions.includes('users.view')) return new Set();
+    if (!(await isDedicatedStaffEnabled(authUserId))) return new Set();
+    const { data, error } = await supabase.rpc('assigned_family_profile_ids', {
+      _org_id: orgId,
+      _account_id: context.access.accountId,
+    });
+    if (error) throw new InternalServerErrorException(error.message);
+    return new Set((data as string[] | null) ?? []);
+  }
+
   async queue(
     authUserId: string,
     orgId: string,
@@ -535,9 +562,10 @@ export class SupportService {
       active = active.in('requester_profile_id', family);
       resolved = resolved.in('requester_profile_id', family);
     }
-    const [activeRows, resolvedRows] = await Promise.all([
+    const [activeRows, resolvedRows, assignedFamilies] = await Promise.all([
       active.returns<SupportRequestRow[]>(),
       resolved.returns<SupportRequestRow[]>(),
+      this.assignedFamilyProfileIds(supabase, context, authUserId, orgId),
     ]);
     const rows = [...rowsOf(activeRows), ...rowsOf(resolvedRows)];
     const counts = Object.fromEntries(
@@ -545,14 +573,18 @@ export class SupportService {
     ) as Record<SupportQueueView, number>;
     const shown: SupportRequestRow[] = [];
     for (const row of rows) {
-      const views = supportQueueViewsOf(row, context.profileId);
+      const views = supportQueueViewsOf(row, context.profileId, assignedFamilies);
       views.forEach((key) => {
         counts[key] += 1;
       });
       if (views.includes(view)) shown.push(row);
     }
     shown.sort(compareQueueRows);
-    return { requests: await this.toVMs(supabase, shown, context.profileId), counts };
+    return {
+      requests: await this.toVMs(supabase, shown, context.profileId),
+      counts,
+      hasFamilies: assignedFamilies.size > 0,
+    };
   }
 
   async detail(

@@ -1,6 +1,10 @@
 import type { AudienceRuleVM, MessageMentionVM } from '@iconicedu/shared-types';
 
 import { publishActivityEvent } from '@iconicedu/api/lib/activity-feed/activity-publisher';
+import {
+  familyIdsOfProfiles,
+  resolveDedicatedRecipients,
+} from '@iconicedu/api/lib/staff-assignments/dedicated-recipients';
 import type { SupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { publishSupportMessageActivity } from '@iconicedu/api/lib/support/support-notifications';
 import { resolveUnviewedMessageAlertThresholdHours } from '@iconicedu/api/lib/messages/unviewed-message-alert-config';
@@ -1059,10 +1063,21 @@ export async function publishUnviewedClassroomMessageActivity(input: {
     return { suppressed: true, reason: 'all_intended_participants_viewed' };
   }
 
-  const staffProfileIds = await resolveStaffProfileIds({
-    supabase: readSupabase,
+  // The classroom's own staff, then those of the families in the conversation (ADR-029).
+  const dedicated = await resolveDedicatedRecipients({
+    supabase: input.supabase,
     orgId: input.orgId,
+    permission: 'messages.view',
+    learningSpaceId: activityContext.learningSpaceId,
+    families: () =>
+      familyIdsOfProfiles(input.supabase, input.orgId, [
+        message.sender_profile_id,
+        ...unviewedProfiles.map((profile) => profile.id),
+      ]),
   });
+  const staffProfileIds = dedicated.length
+    ? dedicated
+    : await resolveStaffProfileIds({ supabase: readSupabase, orgId: input.orgId });
 
   if (!staffProfileIds.length) {
     return { suppressed: true, reason: 'no_staff_recipients' };

@@ -156,9 +156,9 @@ describeLive('conversation boundaries (live)', () => {
     await admin.setStatus(staff.authUserId, world.orgId, channelId, 'archived');
     await expect(send(parent, channelId)).rejects.toBeTruthy();
     expect(
-      (await world.rows('org_audit_events', { target_id: channelId })).map(
-        (row) => row.action,
-      ),
+      (await world.rows('org_audit_events', { target_id: channelId }))
+        .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
+        .map((row) => row.action),
     ).toEqual(['channel.created', 'channel.updated', 'channel.archived']);
   });
 

@@ -240,6 +240,8 @@ export class LiveConversations {
         'threads',
         'messages',
         'channels',
+        'class_session_completions',
+        'class_schedules',
         'learning_spaces',
         'family_links',
         'profiles',

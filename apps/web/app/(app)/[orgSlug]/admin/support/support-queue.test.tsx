@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { SupportRequestDetailVM, SupportRequestVM } from '@iconicedu/shared-types';
@@ -76,6 +76,25 @@ it('lists the unassigned queue with counts', async () => {
   });
   expect(screen.getByRole('tab', { name: /Unassigned 1/ })).toBeTruthy();
   expect(screen.getByText('Not answered')).toBeTruthy();
+});
+
+it('offers My families only to someone who has some', async () => {
+  renderQueue();
+  await screen.findByText('My invoice is wrong');
+  expect(screen.queryByRole('tab', { name: /My families/ })).toBeNull();
+  cleanup();
+
+  get.mockImplementation(async (path: string) =>
+    path === '/support/requests'
+      ? { requests: [request], counts: { ...counts, families: 1 }, hasFamilies: true }
+      : [],
+  );
+  renderQueue();
+  await userEvent.click(await screen.findByRole('tab', { name: /My families 1/ }));
+  expect(get).toHaveBeenCalledWith('/support/requests', {
+    orgId: 'org',
+    view: 'families',
+  });
 });
 
 it('switches views', async () => {

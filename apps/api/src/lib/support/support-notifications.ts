@@ -4,6 +4,10 @@ import {
 } from '@iconicedu/shared-types';
 import { publishActivityEvent } from '@iconicedu/api/lib/activity-feed/activity-publisher';
 import { listPermissionHolders } from '@iconicedu/api/lib/org/permission-holders';
+import {
+  familyIdsOfProfiles,
+  resolveDedicatedRecipients,
+} from '@iconicedu/api/lib/staff-assignments/dedicated-recipients';
 import type { SupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 
 type PublishActivityFn = typeof publishActivityEvent;
@@ -45,11 +49,13 @@ export async function listSupportHandlerProfileIds(
 /**
  * Who hears about a support message (ADR-028 §9, TASK-034):
  *
- * - the requester's question, while nobody owns it: everyone who may handle it, once;
+ * - the requester's question: their family's dedicated staff who answer support, and its
+ *   owner (ADR-029); with neither, everyone who may handle it, once;
  * - the requester's later messages: the assignee and followers;
  * - a staff reply: the requester, the assignee and followers.
  *
- * Never the sender, and never staff who can't see the request.
+ * Never the sender, and never staff who can't see the request. A confidential question
+ * ignores dedicated staff, as it may be about them.
  */
 export async function resolveSupportMessageRecipients(input: {
   supabase: SupabaseServiceClient;
@@ -76,14 +82,26 @@ export async function resolveSupportMessageRecipients(input: {
       .returns<Array<{ profile_id: string }>>(),
   ).map((row) => row.profile_id);
   const fromRequester = input.senderProfileId === request.requester_profile_id;
-  const opensUnowned =
-    fromRequester &&
-    !request.assignee_profile_id &&
-    request.root_message_id === input.messageId;
-
-  const staff = new Set<string>(followers);
-  if (request.assignee_profile_id) staff.add(request.assignee_profile_id);
   const confidential = request.category === 'confidential';
+  const opens = fromRequester && request.root_message_id === input.messageId;
+  const dedicated =
+    opens && !confidential
+      ? (
+          await resolveDedicatedRecipients({
+            supabase: input.supabase,
+            orgId: input.orgId,
+            permission: 'support.answer',
+            families: () =>
+              familyIdsOfProfiles(input.supabase, input.orgId, [
+                request.requester_profile_id,
+              ]),
+          })
+        ).filter((id) => id !== input.senderProfileId)
+      : [];
+  const opensUnowned = opens && !request.assignee_profile_id && !dedicated.length;
+
+  const staff = new Set<string>([...followers, ...dedicated]);
+  if (request.assignee_profile_id) staff.add(request.assignee_profile_id);
   const handlers =
     opensUnowned || confidential
       ? new Set(

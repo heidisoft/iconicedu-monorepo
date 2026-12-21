@@ -3,6 +3,7 @@ import {
   SUPPORT_REQUESTER_CATEGORIES,
   isSupportRequestOverdue,
   isSupportQueueView,
+  shownSupportQueueViews,
 } from './support-requests';
 
 describe('support requests', () => {
@@ -31,5 +32,14 @@ describe('support requests', () => {
   it('knows the queue views', () => {
     expect(isSupportQueueView('mine')).toBe(true);
     expect(isSupportQueueView('everything')).toBe(false);
+    // An older API doesn't say, and nobody without families is offered the view.
+    expect(shownSupportQueueViews(null, 'mine')).not.toContain('families');
+    expect(shownSupportQueueViews({ hasFamilies: false }, 'mine')).not.toContain(
+      'families',
+    );
+    expect(shownSupportQueueViews({ hasFamilies: true }, 'mine')).toContain('families');
+    expect(shownSupportQueueViews({ hasFamilies: false }, 'families')).toContain(
+      'families',
+    );
   });
 });

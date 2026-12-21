@@ -47,6 +47,10 @@ describe('support queue format', () => {
     expect(describeEvent(event({ kind: 'assigned', toValue: 'Ana' }))).toBe(
       'Sam assigned it to Ana',
     );
+    // Given to a family's lead when it was asked.
+    expect(describeEvent(event({ kind: 'assigned', toValue: 'Ana', actor: null }))).toBe(
+      'Automatically assigned it to Ana',
+    );
     expect(describeEvent(event({ kind: 'assigned', toValue: null }))).toBe(
       'Sam unassigned it',
     );
