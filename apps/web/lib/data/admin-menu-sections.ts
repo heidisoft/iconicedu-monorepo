@@ -1,4 +1,4 @@
-import type { AdminMenuSectionVM } from '@iconicedu/shared-types';
+import { MODERATION_PERMISSIONS, type AdminMenuSectionVM } from '@iconicedu/shared-types';
 
 import {
   adminPermissionCheck,
@@ -26,6 +26,8 @@ export function buildAdminMenuSections(
     includeConversationAudit?: boolean;
     /** The support queue, for those who answer support. */
     includeSupportQueue?: boolean;
+    /** Reported messages, for those who handle them. */
+    includeModeration?: boolean;
     /** The caller's permissions; areas they lack are left out. Omit to show every area. */
     can?: AdminPermissionCheck;
   } = {},
@@ -73,6 +75,15 @@ export function buildAdminMenuSections(
       : []),
     ...(options.includeSupportQueue && can('support.answer')
       ? [{ title: 'Support queue', iconKey: 'support' as const, url: `${admin}/support` }]
+      : []),
+    ...(options.includeModeration && MODERATION_PERMISSIONS.some((key) => can(key))
+      ? [
+          {
+            title: 'Reported messages',
+            iconKey: 'moderation' as const,
+            url: `${admin}/moderation`,
+          },
+        ]
       : []),
     ...(options.includeBillingOperations && can('billing.view')
       ? [

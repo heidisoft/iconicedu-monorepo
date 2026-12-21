@@ -332,7 +332,8 @@ export type ConversationRefusal =
   | 'join_first'
   | 'staff_only'
   | 'owners_only'
-  | 'system_only';
+  | 'system_only'
+  | 'restricted';
 
 /**
  * What the caller may do in one conversation. Decided by the database function
@@ -395,4 +396,6 @@ export const CONVERSATION_REFUSAL_MESSAGES: Record<ConversationRefusal, string> 
   staff_only: 'Only staff and channel managers can post here.',
   owners_only: 'Only the organization’s owners can post here.',
   system_only: 'This channel only has automatic messages.',
+  restricted:
+    'The academy has paused your posting for now. You can still read, and ask about it in support.',
 };

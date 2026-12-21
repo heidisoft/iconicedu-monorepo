@@ -399,6 +399,21 @@ describe('API activity definitions context rendering', () => {
     expect(rendered.summary).toContain('Did not happen');
   });
 
+  it('says a message was reported without saying what or by whom', () => {
+    const definition = getActivityEventDefinition('message.reported')!;
+    const rendered = definition.render(
+      makeEvent('message.reported', {
+        orgSlug: 'academy',
+        reportId: 'report-1',
+        isChildSafety: true,
+      }),
+    );
+    expect(rendered.headline.primary).toBe('A child-safety concern was reported');
+    expect(rendered.actionButton?.href).toBe('/academy/admin/moderation?report=report-1');
+    // A muted preference must not lose a safety report.
+    expect(definition.notification?.mandatoryChannels).toEqual(['push', 'email']);
+  });
+
   it('only sets session expanded content when payload content exists', () => {
     const reminderDefinition = getActivityEventDefinition('session.reminder.sent');
     const feedbackDefinition = getActivityEventDefinition(

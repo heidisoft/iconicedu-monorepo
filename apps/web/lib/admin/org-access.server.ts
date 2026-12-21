@@ -51,7 +51,8 @@ export async function hasOrgPermission(
  */
 export async function requireAdminPermission(
   orgSlug: string,
-  permission: OrgPermissionKey,
+  /** One permission, or several of which any will do. */
+  permission: OrgPermissionKey | readonly OrgPermissionKey[],
 ): Promise<void> {
   const org = await getRequestOrgBySlug(orgSlug);
   if (!org) notFound();
@@ -59,7 +60,9 @@ export async function requireAdminPermission(
   // Unanswered means unknown, not allowed: a page is never opened on a guess.
   if (!access) redirect(`/${orgSlug}`);
   const can = adminPermissionCheck(access.permissions);
-  if (can(permission)) return;
+  const accepted: readonly OrgPermissionKey[] =
+    typeof permission === 'string' ? [permission] : permission;
+  if (accepted.some((key) => can(key))) return;
   redirect(firstAdminHref(`/${orgSlug}`, can) ?? `/${orgSlug}`);
 }
 

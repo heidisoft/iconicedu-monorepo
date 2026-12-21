@@ -47,7 +47,10 @@ const {
 
 vi.mock('@iconicedu/ui-web', () => ({
   SidebarProvider: ({ children }: { children: unknown }) => children,
+  MessageReportProvider: ({ children }: { children: unknown }) => children,
 }));
+
+vi.mock('@iconicedu/web/app/actions/messages', () => ({ reportMessageAction: vi.fn() }));
 
 vi.mock('@iconicedu/web/app/(app)/[orgSlug]/sidebar-shell', () => ({
   SidebarShell: (props: unknown) => sidebarShellMock(props),
@@ -109,6 +112,7 @@ vi.mock('@iconicedu/web/flags', () => ({
   enableConversationAudit: { run: async () => false },
   enableChannelDirectory: { run: async () => false },
   enableSupportQueue: { run: async () => false },
+  enableMessageReports: { run: async () => false },
   enableWorkspaceCreation: {
     run: (...args: unknown[]) => enableWorkspaceCreationRunMock(...args),
   },

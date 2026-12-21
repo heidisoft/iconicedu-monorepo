@@ -27,6 +27,7 @@ import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session
 import {
   canAccessProfileAsActor,
   ChannelsService,
+  assertMayOpenConversation,
   mayStartDirectMessage,
 } from './channels.service';
 import { planGroup, type GroupFacts, type GroupPerson } from './group-message-rules';
@@ -139,6 +140,11 @@ export class GroupMessagesService {
       throw new BadRequestException('Choose at least two people for a group.');
     }
 
+    await assertMayOpenConversation(service, actor.orgId, {
+      id: from.profileId,
+      account_id: from.accountId,
+      kind: from.kind,
+    });
     const { data, error } = await service.rpc('start_group_message', {
       p_org_id: actor.orgId,
       p_actor_profile_id: actor.profileId,

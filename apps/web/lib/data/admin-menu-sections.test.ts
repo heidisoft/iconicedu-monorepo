@@ -47,6 +47,15 @@ describe('buildAdminMenuSections', () => {
   it('adds the support queue for those who answer support, when it is on', () => {
     const titles = (options: Parameters<typeof buildAdminMenuSections>[1]) =>
       buildAdminMenuSections('/acme', options).map((section) => section.title);
+    expect(titles({ includeModeration: false })).not.toContain('Reported messages');
+    expect(
+      titles({ includeModeration: true, can: adminPermissionCheck(['users.view']) }),
+    ).not.toContain('Reported messages');
+    for (const permission of ['messages.moderate', 'support.confidential'] as const) {
+      expect(
+        titles({ includeModeration: true, can: adminPermissionCheck([permission]) }),
+      ).toContain('Reported messages');
+    }
     expect(titles({ includeSupportQueue: false })).not.toContain('Support queue');
     expect(
       titles({ includeSupportQueue: true, can: adminPermissionCheck(['users.view']) }),

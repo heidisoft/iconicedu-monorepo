@@ -12,6 +12,7 @@ export type ActivityVerbVM =
   | 'message.mentioned'
   | 'message.unviewed_intended_participants'
   | 'message.thread_reply.posted'
+  | 'message.reported'
   | 'file.uploaded'
   | 'image.uploaded'
   | 'audio.uploaded'

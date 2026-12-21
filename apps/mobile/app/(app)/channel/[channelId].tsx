@@ -21,6 +21,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MessageMentionVM, MessageVM, UserProfileVM } from '@iconicedu/shared-types';
 import { useAccount } from '@/hooks/use-account';
+import { useReportMessage } from '@/hooks/use-report-message';
 import { useProfile } from '@/hooks/use-profile';
 import { useMessages } from '@/hooks/use-messages';
 import { useSpaceSessions } from '@/hooks/use-space-sessions';
@@ -99,6 +100,7 @@ export default function ChannelConversationScreen() {
     channelId: string;
   }>();
   const router = useRouter();
+  const onReport = useReportMessage();
   const isFocused = useIsFocused();
   const queryClient = useQueryClient();
   const { data: account } = useAccount();
@@ -1444,6 +1446,7 @@ export default function ChannelConversationScreen() {
         onMarkUnread={enableMessageMarkUnread ? handleMarkUnread : undefined}
         isChannelUnread={isChannelUnread}
         onEdit={handleEditMessage}
+        onReport={onReport}
       />
 
       {/* Push notification nudge */}

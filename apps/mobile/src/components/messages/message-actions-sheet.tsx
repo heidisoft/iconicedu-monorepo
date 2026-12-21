@@ -12,6 +12,8 @@ import { MESSAGE_EDIT_WINDOW_MINUTES, type MessageVM } from '@iconicedu/shared-t
 import { useTheme } from '@/providers/theme-provider';
 import type { AppColors } from '@/lib/theme';
 import { EmojiPicker, QUICK_EMOJIS } from './emoji-picker';
+import { ReportMessageForm } from './report-message-form';
+import type { ReportMessageHandler } from '@/hooks/use-report-message';
 import { NativeSheet } from '@/components/sheets/native-sheet';
 import {
   OptionIcon,
@@ -24,6 +26,7 @@ import {
   Copy,
   Forward,
   EyeOff,
+  Flag,
   Trash2,
   SmilePlus,
   Pin,
@@ -87,6 +90,8 @@ type MessageActionsSheetProps = {
   /** Hides the "Mark unread" row when the channel is already showing as unread. */
   isChannelUnread?: boolean;
   onEdit?: (message: MessageVM) => void;
+  /** When provided (feature-flag gated by the caller), shows a "Report message" row. */
+  onReport?: ReportMessageHandler;
 };
 
 // ─── Animated reaction bubble (Facebook Messenger style) ──────────────────────
@@ -197,12 +202,15 @@ export const MessageActionsSheet: React.FC<MessageActionsSheetProps> = ({
   onMarkUnread,
   isChannelUnread = false,
   onEdit,
+  onReport,
 }) => {
   const { colors } = useTheme();
   const s = React.useMemo(() => makeStyles(colors), [colors]);
   const [emojiPickerVisible, setEmojiPickerVisible] = useState(false);
+  const [reporting, setReporting] = useState(false);
   useEffect(() => {
     setEmojiPickerVisible(false);
+    setReporting(false);
   }, [visible, message?.ids.id]);
   const [saved, setSaved] = useState(false);
   const [pinning, setPinning] = useState(false);
@@ -339,6 +347,13 @@ export const MessageActionsSheet: React.FC<MessageActionsSheetProps> = ({
             onClose={() => setEmojiPickerVisible(false)}
             onEmojiSelect={handleReact}
           />
+        ) : reporting && onReport ? (
+          <ReportMessageForm
+            colors={colors}
+            onSend={(reason, note) => onReport(message.ids.id, reason, note)}
+            onBack={() => setReporting(false)}
+            onDone={onClose}
+          />
         ) : (
           <>
             {/* Quick reactions — hidden in read-only mode */}
@@ -453,6 +468,15 @@ export const MessageActionsSheet: React.FC<MessageActionsSheetProps> = ({
                   leading={<OptionIcon Icon={EyeOff} tone="neutral" colors={colors} />}
                   label="Hide message"
                   onPress={handleHide}
+                  colors={colors}
+                />
+              )}
+              {/* Offered even in a conversation they can only read. */}
+              {!isOwn && !!onReport && (
+                <OptionRow
+                  leading={<OptionIcon Icon={Flag} tone="danger" colors={colors} />}
+                  label="Report message"
+                  onPress={() => setReporting(true)}
                   colors={colors}
                 />
               )}

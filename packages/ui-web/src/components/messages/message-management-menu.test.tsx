@@ -6,6 +6,10 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 
 import { MessageManagementMenu } from './message-management-menu';
 import { MessagesStateProvider } from './context/messages-state-provider';
+import {
+  MessageReportProvider,
+  type ReportMessageHandler,
+} from './message-report-provider';
 import type { ChannelVM, MessageVM } from '@iconicedu/shared-types';
 
 // Radix's DropdownMenu relies on pointer-event/portal behavior jsdom does not
@@ -365,5 +369,55 @@ describe('MessageManagementMenu edit action', () => {
     await user.click(screen.getByRole('button', { name: 'More actions' }));
 
     expect(screen.queryByText('Edit message')).not.toBeInTheDocument();
+  });
+});
+
+describe('MessageManagementMenu reporting', () => {
+  const renderMenu = (reportMessage?: ReportMessageHandler, currentUserId = 'someone') =>
+    render(
+      <MessageReportProvider reportMessage={reportMessage}>
+        <MessageManagementMenu
+          message={baseMessage}
+          currentUserId={currentUserId}
+          isReadOnly
+        />
+      </MessageReportProvider>,
+    );
+
+  it('is offered only where reporting is on, and never for your own message', () => {
+    const { unmount } = renderMenu();
+    expect(screen.queryByText('Report message')).toBeNull();
+    unmount();
+    renderMenu(vi.fn(), 'profile-1');
+    expect(screen.queryByText('Report message')).toBeNull();
+  });
+
+  it('sends the reason and note, from a conversation they can only read', async () => {
+    const user = userEvent.setup();
+    const reportMessage = vi.fn().mockResolvedValue({ error: null });
+    renderMenu(reportMessage);
+    await user.click(screen.getByText('Report message'));
+    const send = screen.getByRole('button', { name: 'Send report' });
+    expect((send as HTMLButtonElement).disabled).toBe(true);
+    await user.click(screen.getByRole('radio', { name: /A child may not be safe/ }));
+    await user.type(screen.getByLabelText(/Anything we should know/), ' Worrying ');
+    await user.click(send);
+    expect(reportMessage).toHaveBeenCalledWith({
+      orgId: 'org-1',
+      messageId: 'message-1',
+      reason: 'child_safety',
+      note: 'Worrying',
+    });
+    expect(await screen.findByText(/responsible for safety/)).toBeTruthy();
+  });
+
+  it('keeps the form and says why when it is refused', async () => {
+    const user = userEvent.setup();
+    renderMenu(vi.fn().mockResolvedValue({ error: 'You’ve reported a lot today.' }));
+    await user.click(screen.getByText('Report message'));
+    await user.click(screen.getByRole('radio', { name: /Spam/ }));
+    await user.click(screen.getByRole('button', { name: 'Send report' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('a lot today');
+    expect(screen.getByRole('button', { name: 'Send report' })).toBeTruthy();
   });
 });

@@ -20,7 +20,10 @@ import type {
   ReactionVM,
   ThreadVM,
 } from '@iconicedu/shared-types';
-import { MESSAGE_EDIT_WINDOW_MINUTES } from '@iconicedu/shared-types';
+import {
+  CONVERSATION_REFUSAL_MESSAGES,
+  MESSAGE_EDIT_WINDOW_MINUTES,
+} from '@iconicedu/shared-types';
 import {
   buildSenderProfile,
   mapRowToMessageVM,
@@ -42,6 +45,7 @@ import {
 } from '@iconicedu/api/lib/messages/message-audience-policy';
 import { resolveAccountAccess } from '@iconicedu/api/lib/auth/org-access';
 import { recordOrgAuditEvent } from '@iconicedu/api/lib/org/audit-log';
+import { enforceRateLimit } from '@iconicedu/api/lib/org/rate-limit';
 import { loadOrgMemberPolicies } from '@iconicedu/api/lib/org/member-policies';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import {
@@ -1670,6 +1674,7 @@ export class MessagesService {
         profileId: actor.profile.id,
         isReply: Boolean(input.threadParentId || input.threadId),
       });
+      await enforceRateLimit(serviceSupabase, actor.accountId, 'message.send');
       const { threadId, threadCreated } = await this.resolveThreadContext({
         accessToken,
         orgId: input.orgId,
@@ -1888,7 +1893,7 @@ export class MessagesService {
       orgId: input.orgId,
       senderProfileId: message.sender_profile_id,
     });
-    await assertConversationAccess(
+    const access = await assertConversationAccess(
       {
         supabase: serviceSupabase,
         orgId: input.orgId,
@@ -1898,6 +1903,10 @@ export class MessagesService {
       },
       'change-own',
     );
+    // Deleting stays possible during a pause; rewriting would be a way around it.
+    if (access.reason === 'restricted') {
+      throw new ForbiddenException(CONVERSATION_REFUSAL_MESSAGES.restricted);
+    }
 
     const editWindowMs = MESSAGE_EDIT_WINDOW_MINUTES * 60 * 1000;
     if (Date.now() - new Date(message.created_at).getTime() > editWindowMs) {
@@ -2024,6 +2033,7 @@ export class MessagesService {
         profileId: actor.profile.id,
         isReply: Boolean(input.threadParentId || input.threadId),
       });
+      await enforceRateLimit(serviceSupabase, actor.accountId, 'message.send');
       const { threadId, threadCreated } = await this.resolveThreadContext({
         accessToken,
         orgId: input.orgId,
@@ -2276,6 +2286,7 @@ export class MessagesService {
         profileId: actor.profile.id,
         isReply: Boolean(input.threadParentId || input.threadId),
       });
+      await enforceRateLimit(serviceSupabase, actor.accountId, 'message.send');
       const { threadId, threadCreated } = await this.resolveThreadContext({
         accessToken,
         orgId: input.orgId,

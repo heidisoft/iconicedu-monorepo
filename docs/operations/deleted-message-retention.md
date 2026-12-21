@@ -1,6 +1,6 @@
 # Deleted Message Retention
 
-**Last Updated:** 2026-12-20
+**Last Updated:** 2026-12-21
 
 What happens to a message after someone edits or deletes it, and how long it can still be
 audited (ADR-028 §5). Migration: `supabase/migrations/20261226140000_message_history_and_retention.sql`.
@@ -40,8 +40,10 @@ The API erases the queued files at the end of each scheduled-message dispatch ru
 
 - Copies of message text in activity-feed items and notifications. They follow
   [notification retention](notification-retention.md).
-- Messages in an open report. Reports arrive in Phase 5 of the conversation plan; until then
-  nothing holds a message back.
+- Messages in an open report, with their files and earlier versions. They wait until every report
+  of the message is closed. The copy a report keeps is erased one retention period after the report
+  closes; see [Message Reports](message-reports.md#retention).
+- Copies in notifications are removed early when a moderator removes the message through a report.
 
 ## First Run On Production
 
@@ -56,7 +58,7 @@ select count(*) from public.messages
 ## Operating It
 
 ```sql
--- Run it now; returns {"messages": n, "revisions": n}.
+-- Run it now; returns {"messages": n, "revisions": n, "reports": n}.
 select public.purge_deleted_message_content();
 
 -- Files still waiting to be erased.

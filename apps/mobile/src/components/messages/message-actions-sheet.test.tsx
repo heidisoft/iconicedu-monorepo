@@ -433,3 +433,52 @@ describe('MessageActionsSheet — Delete row', () => {
     expect(screen.getByText('Save message')).toBeTruthy();
   });
 });
+
+describe('reporting a message', () => {
+  const sheet = (props: Partial<React.ComponentProps<typeof MessageActionsSheet>>) =>
+    render(
+      <MessageActionsSheet
+        visible
+        message={baseMessage}
+        isOwn={false}
+        onClose={noop}
+        onReact={noop}
+        onThread={noop}
+        onDelete={noop}
+        {...props}
+      />,
+    );
+
+  it('is offered only where reporting is on, and never for your own message', () => {
+    const { unmount } = sheet({});
+    expect(screen.queryByText('Report message')).toBeNull();
+    unmount();
+    sheet({ onReport: jest.fn(), isOwn: true });
+    expect(screen.queryByText('Report message')).toBeNull();
+  });
+
+  it('sends the reason and note, even from a read-only conversation', async () => {
+    const onReport = jest.fn().mockResolvedValue(undefined);
+    const onClose = jest.fn();
+    sheet({ onReport, onClose, isReadOnly: true });
+    fireEvent.press(screen.getByText('Report message'));
+    fireEvent.press(screen.getByLabelText('Send report'));
+    expect(onReport).not.toHaveBeenCalled();
+    fireEvent.press(screen.getByLabelText('A child may not be safe'));
+    fireEvent.changeText(screen.getByLabelText(/Anything we should know/), ' Worrying ');
+    fireEvent.press(screen.getByLabelText('Send report'));
+    expect(await screen.findByText(/responsible for safety/)).toBeTruthy();
+    expect(onReport).toHaveBeenCalledWith('msg-1', 'child_safety', 'Worrying');
+    fireEvent.press(screen.getByLabelText('Done'));
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('says why a report was refused and keeps the form', async () => {
+    sheet({ onReport: jest.fn().mockRejectedValue(new Error('Too many today.')) });
+    fireEvent.press(screen.getByText('Report message'));
+    fireEvent.press(screen.getByLabelText('Spam or advertising'));
+    fireEvent.press(screen.getByLabelText('Send report'));
+    expect(await screen.findByText('Too many today.')).toBeTruthy();
+    expect(screen.getByLabelText('Send report')).toBeTruthy();
+  });
+});

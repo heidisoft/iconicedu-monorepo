@@ -11,9 +11,9 @@ import {
 } from '@/components/support/support-request-lists';
 import { QueryError } from '@/components/errors/query-error';
 import { useAccount } from '@/hooks/use-account';
+import { useOrgPermissions } from '@/hooks/use-org-permissions';
 import { useProfile } from '@/hooks/use-profile';
 import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
-import { ApiError } from '@/lib/api/http-client';
 import {
   fetchMySupportRequests,
   fetchSupportQueue,
@@ -48,17 +48,18 @@ function makeStyles(C: AppColors) {
   });
 }
 
-const isForbidden = (error: unknown) => error instanceof ApiError && error.status === 403;
-
 /**
- * Support (ADR-028 §7). Mobile has no permission list, so it asks for the staff
- * queue first; when the API refuses (403) the person sees their own requests.
+ * Support (ADR-028 §7). People who answer support see the queue; everyone else sees
+ * their own requests. The API checks again.
  */
 export default function SupportScreen() {
   const router = useRouter();
   const { colors } = useTheme();
   const s = useMemo(() => makeStyles(colors), [colors]);
   const enabled = useMobileFeatureFlag(mobileFeatureFlagKeys.enableSupportQueue);
+  const { can, isReady } = useOrgPermissions();
+  const staff = isReady && can('support.answer');
+  const requester = isReady && !staff;
   const { data: account } = useAccount();
   const { data: profile } = useProfile();
   const orgId = account?.org_id ?? '';
@@ -69,10 +70,8 @@ export default function SupportScreen() {
   const queue = useQuery({
     queryKey: ['supportQueue', orgId, view] as const,
     queryFn: () => fetchSupportQueue(orgId, view),
-    enabled: enabled && !!orgId,
-    retry: (count, error) => !isForbidden(error) && count < 2,
+    enabled: enabled && staff && !!orgId,
   });
-  const requester = isForbidden(queue.error);
   const mine = useQuery({
     queryKey: ['mySupportRequests', orgId, profileId] as const,
     queryFn: () => fetchMySupportRequests(orgId, profileId),

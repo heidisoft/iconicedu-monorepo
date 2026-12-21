@@ -8,6 +8,7 @@ import {
 import type {
   MessageAcknowledgementsVM,
   MessageEditTextInput,
+  MessageReportReason,
   MessageSendFileInput,
   MessageSendFilesInput,
   MessageSendTextInput,
@@ -334,6 +335,36 @@ export async function deleteMessageAction(input: {
     actorProfileId: actor.profile.id,
     now: new Date().toISOString(),
   });
+}
+
+/** Reports a message to the academy. The words of a refusal come back, not an exception. */
+export async function reportMessageAction(input: {
+  orgId: string;
+  messageId: string;
+  reason: MessageReportReason;
+  note: string;
+}): Promise<{ error: string | null }> {
+  const supabase = await createSupabaseServerClient();
+  const authUser = await requireAuthedUser(supabase);
+  const actor = await resolveEffectiveMessageActor({
+    supabase,
+    authUserId: authUser.id,
+    orgId: input.orgId,
+  });
+  try {
+    await createApiClient(supabase).post('/message-reports', {
+      ...input,
+      profileId: actor.profile.id,
+    });
+    return { error: null };
+  } catch (error) {
+    return {
+      error:
+        error instanceof Error && error.message
+          ? error.message
+          : 'The report could not be sent. Try again.',
+    };
+  }
 }
 
 export async function toggleSavedMessageAction(

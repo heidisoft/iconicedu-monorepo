@@ -8,6 +8,7 @@ import {
   Copy,
   CornerUpLeft,
   EyeOff,
+  Flag,
   Forward,
   Loader2,
   MoreHorizontal,
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { MessageVM, UUID } from '@iconicedu/shared-types';
 import { useOptionalMessagesState } from './context/messages-state-provider';
+import { useReportMessage } from './message-report-provider';
 import { Button } from '@iconicedu/ui-web/ui/button';
 import {
   DropdownMenu,
@@ -85,6 +87,7 @@ export function MessageManagementMenu({
   const itemClass =
     'relative flex cursor-default select-none items-center rounded-sm px-2 py-2 text-sm outline-none data-[highlighted]:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50';
 
+  const reportMessage = useReportMessage();
   const messagesState = useOptionalMessagesState();
   const readState = messagesState?.channel?.collections.readState;
   const channelAlreadyShowsUnread =
@@ -186,6 +189,16 @@ export function MessageManagementMenu({
               <Pin className="mr-2 h-4 w-4" />
             )}
             {isPinned ? 'Unpin message' : 'Pin message'}
+          </Item>
+        </>
+      )}
+      {/* Offered even in a conversation they can only read. */}
+      {reportMessage && !isOwn && (
+        <>
+          <Separator className="-mx-1 my-1 h-px bg-border" />
+          <Item className={itemClass} onSelect={() => reportMessage(message)}>
+            <Flag className="mr-2 h-4 w-4" />
+            Report message
           </Item>
         </>
       )}

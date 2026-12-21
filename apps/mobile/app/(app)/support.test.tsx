@@ -9,6 +9,7 @@ const mockQueue = jest.fn();
 const mockUpdate = jest.fn();
 const mockMine = jest.fn();
 const mockReopen = jest.fn();
+const mockPermissions = jest.fn();
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: mockPush, back: jest.fn() }),
@@ -23,14 +24,8 @@ jest.mock('@/hooks/use-profile', () => ({ useProfile: () => ({ data: { id: 'me' 
 jest.mock('@/hooks/use-mobile-feature-flag', () => ({
   useMobileFeatureFlag: () => mockFlag(),
 }));
-jest.mock('@/lib/api/http-client', () => ({
-  ApiError: class ApiError extends Error {
-    status: number;
-    constructor(message: string, code: number) {
-      super(message);
-      this.status = code;
-    }
-  },
+jest.mock('@/hooks/use-org-permissions', () => ({
+  useOrgPermissions: () => mockPermissions(),
 }));
 jest.mock('@/lib/api/support/requests', () => ({
   fetchSupportQueue: (...args: unknown[]) => mockQueue(...args),
@@ -85,6 +80,7 @@ afterEach(() => client?.clear());
 beforeEach(() => {
   jest.clearAllMocks();
   mockFlag.mockReturnValue(true);
+  mockPermissions.mockReturnValue({ can: () => true, isReady: true });
   mockQueue.mockResolvedValue({ requests: [request], counts });
   mockUpdate.mockResolvedValue({});
   mockReopen.mockResolvedValue([]);
@@ -123,9 +119,8 @@ it('resolves a request, switches views and opens the conversation', async () => 
   await waitFor(() => expect(mockQueue).toHaveBeenCalledWith('org-1', 'waiting'));
 });
 
-it('falls back to the person’s own requests when the queue is refused', async () => {
-  const { ApiError } = jest.requireMock('@/lib/api/http-client');
-  mockQueue.mockRejectedValue(new ApiError('Forbidden', 403));
+it('shows people who don’t answer support their own requests', async () => {
+  mockPermissions.mockReturnValue({ can: () => false, isReady: true });
   mockMine.mockResolvedValue([
     {
       id: 'r2',
@@ -143,6 +138,7 @@ it('falls back to the person’s own requests when the queue is refused', async 
   expect(await screen.findByText('Where is the timetable?')).toBeTruthy();
   expect(screen.getByText('My requests')).toBeTruthy();
   expect(mockMine).toHaveBeenCalledWith('org-1', 'me');
+  expect(mockQueue).not.toHaveBeenCalled();
   fireEvent.press(screen.getByText('Still need help'));
   await waitFor(() => expect(mockReopen).toHaveBeenCalledWith('org-1', 'me', 'r2'));
 });

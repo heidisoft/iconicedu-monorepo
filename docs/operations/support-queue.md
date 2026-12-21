@@ -1,6 +1,6 @@
 # Support Queue
 
-**Last Updated:** 2026-12-20
+**Last Updated:** 2026-12-21
 
 How questions in support channels become requests that someone owns and closes, who can read
 them, and who is notified (ADR-028 §9). Migration: `20261226200000_support_requests.sql`. API:
@@ -11,7 +11,7 @@ them, and who is notified (ADR-028 §9). Migration: `20261226200000_support_requ
 The requester keeps a normal chat. The database creates and updates requests from the messages, so
 every surface (web, mobile, older builds, the API) tracks them the same way. The
 `messages_track_support` trigger runs `support_track_message()` after each message in a `support`
-or `class_requests` channel. Other channels are never touched.
+or `chass-requests` channel. Other channels are never touched.
 
 | Message                                                          | What happens to the request                                                      |
 | ---------------------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -86,9 +86,9 @@ dispatcher.
   requester choose a topic, and has **Still need help**.
 - **Conversation menu**: a support channel shows **Support queue** to staff and **My requests** to
   everyone else.
-- **Mobile**: the `support` screen, from **Support requests** in the Messages tab footer. It asks
-  for the staff queue (with Take it, Resolve and Reopen). If the API refuses with 403, it shows the
-  person's own requests.
+- **Mobile**: the `support` screen, from **Support requests** in the Messages tab footer. People
+  with `support.answer` see the staff queue (with Take it, Resolve and Reopen). Everyone else sees
+  their own requests.
 
 All of these are behind `enable-support-queue`. Tracking, access and notifications do not depend on
 the flag, and run as soon as the migration is applied.

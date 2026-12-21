@@ -310,6 +310,23 @@ export const enableSupportQueue = flag<boolean, { profileId?: string | null }>({
   },
 });
 
+export const enableMessageReports = flag<boolean, { profileId?: string | null }>({
+  key: platformFeatureFlagKeys.enableMessageReports,
+  description:
+    'Report message in every conversation. The moderation queue opens for the people who handle reports.',
+  options: [
+    { label: 'Off', value: false },
+    { label: 'On', value: true },
+  ],
+  defaultValue: false,
+  async decide({ entities }) {
+    return evaluateWebBooleanFlag({
+      flagKey: platformFeatureFlagKeys.enableMessageReports,
+      profileId: entities?.profileId,
+    });
+  },
+});
+
 export const enableThreadReplyFocus = flag<boolean, { profileId?: string | null }>({
   key: platformFeatureFlagKeys.enableThreadReplyFocus,
   description:
@@ -500,6 +517,7 @@ export const webFlags = {
   enableAnnouncementTools,
   enableChannelDirectory,
   enableSupportQueue,
+  enableMessageReports,
   enableNotificationConversationControls,
   enableMobileAppleSignIn,
   enableMobileGoogleSignIn,

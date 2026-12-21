@@ -12,6 +12,7 @@ import {
   isConversationActionAllowed,
   resolveConversationAccess,
 } from '@iconicedu/api/lib/conversations/conversation-access';
+import { enforceRateLimit } from '@iconicedu/api/lib/org/rate-limit';
 import { eraseQueuedFiles } from '@iconicedu/api/lib/messages/erase-queued-files';
 import { notifyOverdueSupportRequests } from '@iconicedu/api/lib/support/support-notifications';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
@@ -219,6 +220,7 @@ export class ScheduledMessagesService {
       },
       input.threadParentId || input.threadId ? 'reply' : 'post',
     );
+    await enforceRateLimit(serviceSupabase, actor.accountId, 'message.send');
     const purpose = await this.channelPurpose(
       serviceSupabase,
       input.orgId,

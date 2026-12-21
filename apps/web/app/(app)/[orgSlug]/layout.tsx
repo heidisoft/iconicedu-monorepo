@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
-import { SidebarProvider } from '@iconicedu/ui-web';
+import { MessageReportProvider, SidebarProvider } from '@iconicedu/ui-web';
 
 import { SidebarShell } from '@iconicedu/web/app/(app)/[orgSlug]/sidebar-shell';
 import { buildAdminMenuSections } from '@iconicedu/web/lib/data/admin-menu-sections';
@@ -31,9 +31,12 @@ import {
   enableAssessments,
   enableChannelDirectory,
   enableSupportQueue,
+  enableMessageReports,
   enableConversationAudit,
   enableWorkspaceCreation,
 } from '@iconicedu/web/flags';
+
+import { reportMessageAction } from '@iconicedu/web/app/actions/messages';
 
 export const metadata: Metadata = {
   title: {
@@ -181,6 +184,9 @@ export default async function Layout({
     (await enableSupportQueue.run({
       identify: { profileId: familyViewResolution.effectiveProfile.id },
     }));
+  const messageReportsEnabled = await enableMessageReports.run({
+    identify: { profileId: familyViewResolution.effectiveProfile.id },
+  });
   const adminMenu: AdminMenuOptions = {
     basePath: `/${orgSlug}`,
     payments: paymentsEnabled,
@@ -207,6 +213,7 @@ export default async function Layout({
           includeMemberPolicies: memberPoliciesEnabled,
           includeConversationAudit: conversationAuditEnabled,
           includeSupportQueue: supportQueueEnabled,
+          includeModeration: isStaff && messageReportsEnabled,
           can: adminPermissionCheck(adminPermissions),
         })}
         adminMenu={adminMenu}
@@ -216,7 +223,13 @@ export default async function Layout({
         currencyEstimatesEnabled={currencyEstimatesEnabled}
         channelDirectoryEnabled={channelDirectoryEnabled}
       >
-        <AdminMenuProvider value={adminMenu}>{children}</AdminMenuProvider>
+        <AdminMenuProvider value={adminMenu}>
+          <MessageReportProvider
+            reportMessage={messageReportsEnabled ? reportMessageAction : undefined}
+          >
+            {children}
+          </MessageReportProvider>
+        </AdminMenuProvider>
       </SidebarShell>
     </SidebarProvider>
   );

@@ -195,7 +195,7 @@ export const ORG_PERMISSION_DETAILS: Record<
   'messages.moderate': {
     label: 'Moderate messages',
     description:
-      'Delete other people’s messages and pin messages in any channel they can see. Not in direct messages.',
+      'Handle reported messages, and delete or pin messages in any channel they can see. In direct messages, only a reported message can be removed.',
   },
   'messages.review': {
     label: 'Review private messages',
@@ -210,7 +210,7 @@ export const ORG_PERMISSION_DETAILS: Record<
   'support.confidential': {
     label: 'Handle confidential support requests',
     description:
-      'See and answer confidential requests, such as concerns about staff or a child’s safety. Needs Answer support questions.',
+      'See and answer confidential requests and reports, such as concerns about staff or a child’s safety. Requests also need Answer support questions.',
   },
   'sessions.host': {
     label: 'Host live sessions',

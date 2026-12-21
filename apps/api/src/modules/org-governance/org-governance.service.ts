@@ -7,6 +7,7 @@ import {
 import {
   ORG_PERMISSION_DETAILS,
   ORG_ROLE_DETAILS,
+  POSTING_PAUSE_OPTIONS,
   normalizeOrgMemberPolicies,
   type OrgAuditEventVM,
   type OrgAuditEventsResponse,
@@ -67,6 +68,13 @@ function channelName(details: Record<string, unknown>): string {
   return typeof details.topic === 'string' ? `“${details.topic}”` : 'a conversation';
 }
 
+function hoursLabel(hours: number): string {
+  return (
+    POSTING_PAUSE_OPTIONS.find((option) => option.hours === hours)?.label ??
+    `${hours} hours`
+  );
+}
+
 /** One sentence for an audit event, naming the people it concerns. */
 export function describeAuditEvent(
   row: Pick<AuditRow, 'action' | 'target_type' | 'target_id' | 'details'>,
@@ -103,7 +111,23 @@ export function describeAuditEvent(
         ? 'Changed the sign-up rules'
         : 'Changed the messaging rules';
     case 'message.moderated':
-      return 'Deleted someone else’s message';
+      return details.reportId
+        ? 'Removed a reported message'
+        : 'Deleted someone else’s message';
+    case 'message_report.viewed':
+      return 'Read a report about a private conversation';
+    case 'message_report.closed':
+      return details.outcome === 'actioned'
+        ? 'Closed a message report after acting on it'
+        : 'Closed a message report without action';
+    case 'member.posting_paused':
+      return `Paused posting for ${person}${typeof details.hours === 'number' ? ` for ${hoursLabel(details.hours)}` : ''}`;
+    case 'member.posting_resumed':
+      return `Let ${person} post again`;
+    case 'member.suspended':
+      return `Suspended ${person}`;
+    case 'member.unsuspended':
+      return `Restored ${person}’s account`;
     case 'conversation.audited': {
       const people = Array.isArray(details.participants)
         ? details.participants.filter((name) => typeof name === 'string').join(', ')

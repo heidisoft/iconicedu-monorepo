@@ -238,7 +238,11 @@ describe('ChannelsService.ensureDirectMessageChannel', () => {
         mockServiceClient,
       );
     }
-    mockRpc.mockResolvedValue({ data: true, error: null });
+    // Nobody's posting is paused; every other function says yes.
+    mockRpc.mockImplementation(async (name: string) => ({
+      data: name !== 'is_posting_restricted',
+      error: null,
+    }));
   });
 
   it('loads the target profile through the service client when creating a DM', async () => {
@@ -515,7 +519,14 @@ describe('ChannelsService.ensureDirectMessageChannel', () => {
       otherProfileId: 'student-profile-1',
     });
 
-    expect(mockRpc).not.toHaveBeenCalled();
+    expect(mockRpc).not.toHaveBeenCalledWith(
+      'tutor_contact_has_active_class',
+      expect.anything(),
+    );
+    expect(mockRpc).toHaveBeenCalledWith(
+      'take_rate_limit',
+      expect.objectContaining({ p_action: 'conversation.start.staff' }),
+    );
     expect(mockServiceClient.insert).toHaveBeenCalledTimes(2);
   });
 

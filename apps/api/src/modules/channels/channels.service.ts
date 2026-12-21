@@ -14,6 +14,7 @@ import {
 import { isUUID } from 'class-validator';
 import { requireAdminAccount } from '@iconicedu/api/lib/auth/require-admin-account';
 import {
+  CONVERSATION_REFUSAL_MESSAGES,
   platformFeatureFlagKeys,
   type ChannelDirectoryEntryVM,
 } from '@iconicedu/shared-types';
@@ -25,6 +26,7 @@ import {
   resolveConversationAccess,
 } from '@iconicedu/api/lib/conversations/conversation-access';
 import { loadOrgMemberPolicies } from '@iconicedu/api/lib/org/member-policies';
+import { enforceRateLimit } from '@iconicedu/api/lib/org/rate-limit';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { ThreadsService } from '@iconicedu/api/modules/threads/threads.service';
@@ -233,6 +235,31 @@ export async function mayStartDirectMessage(
     .limit(1);
   if (error) throw new InternalServerErrorException(error.message);
   return Boolean(data?.length);
+}
+
+/**
+ * Before a new conversation is created: not while their posting is paused, and not more
+ * in a day than a person starts by hand. Opening one that exists never comes here.
+ */
+export async function assertMayOpenConversation(
+  supabase: ReturnType<typeof createSupabaseServiceClient>,
+  orgId: string,
+  from: DirectMessageParty,
+): Promise<void> {
+  if (!from.account_id) return;
+  const { data: restricted, error } = await supabase.rpc('is_posting_restricted', {
+    _org_id: orgId,
+    _account_id: from.account_id,
+  });
+  if (error) throw new InternalServerErrorException(error.message);
+  if (restricted === true) {
+    throw new ForbiddenException(CONVERSATION_REFUSAL_MESSAGES.restricted);
+  }
+  await enforceRateLimit(
+    supabase,
+    from.account_id,
+    from.kind === 'staff' ? 'conversation.start.staff' : 'conversation.start',
+  );
 }
 
 /**
@@ -1218,6 +1245,7 @@ export class ChannelsService {
     ) {
       return null;
     }
+    await assertMayOpenConversation(writeSupabase, input.orgId, currentProfile);
 
     const dmKey = `dm:${[input.profileId, input.otherProfileId].sort().join('-')}`;
     const now = new Date().toISOString();

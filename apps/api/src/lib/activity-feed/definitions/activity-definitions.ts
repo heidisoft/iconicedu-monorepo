@@ -799,6 +799,16 @@ const DEFAULT_RECIPIENTS: ActivityEventDefinition['resolveRecipients'] = async (
   event,
 ) => resolveRecipientsForActivityEvent(supabase, event);
 
+export function messageReportedCopy(payload: Record<string, unknown>) {
+  return {
+    title:
+      payload.isChildSafety === true
+        ? 'A child-safety concern was reported'
+        : 'A message was reported',
+    summary: 'Open it on the web to see what happened and decide what to do.',
+  };
+}
+
 export const ACTIVITY_EVENT_DEFINITIONS: Record<string, ActivityEventDefinition> = {
   'message.posted': {
     eventType: 'message.posted',
@@ -844,6 +854,40 @@ export const ACTIVITY_EVENT_DEFINITIONS: Record<string, ActivityEventDefinition>
     resolveRecipients: DEFAULT_RECIPIENTS,
     render: (event) =>
       renderMessageItem(event, 'message.thread_reply.posted', 'thread_reply'),
+  },
+  // Never says what was reported or by whom: it is shown on lock screens.
+  'message.reported': {
+    eventType: 'message.reported',
+    tabKey: 'all',
+    importance: 'important',
+    notification: {
+      defaultChannels: ['push', 'email'],
+      // A preference can't silence it: someone may need help.
+      mandatoryChannels: ['push', 'email'],
+      timing: 'immediate',
+    },
+    resolveRecipients: DEFAULT_RECIPIENTS,
+    render: (event) => {
+      const payload = asRecord(event.payload);
+      const orgSlug = asOptionalString(payload.orgSlug);
+      const reportId = asOptionalString(payload.reportId);
+      const { title, summary } = messageReportedCopy(payload);
+      return {
+        verb: 'message.reported',
+        leading: { kind: 'icon', iconKey: 'AlertCircle', tone: 'warning' },
+        headline: { primary: title },
+        summary,
+        preview: { text: summary },
+        actionButton:
+          orgSlug && reportId
+            ? {
+                label: 'Open the report',
+                variant: 'outline',
+                href: `/${orgSlug}/admin/moderation?report=${reportId}`,
+              }
+            : undefined,
+      } satisfies ActivityRenderResult;
+    },
   },
   'file.uploaded': {
     eventType: 'file.uploaded',

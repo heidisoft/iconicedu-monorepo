@@ -3,7 +3,7 @@ import {
   type SupportRequestCategory,
 } from '@iconicedu/shared-types';
 import { publishActivityEvent } from '@iconicedu/api/lib/activity-feed/activity-publisher';
-import { resolveAccountAccess } from '@iconicedu/api/lib/auth/org-access';
+import { listPermissionHolders } from '@iconicedu/api/lib/org/permission-holders';
 import type { SupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 
 type PublishActivityFn = typeof publishActivityEvent;
@@ -32,53 +32,14 @@ export async function listSupportHandlerProfileIds(
   orgId: string,
   options: { confidential: boolean },
 ): Promise<string[]> {
-  const roleRows = rowsOf(
-    await supabase
-      .from('user_roles')
-      .select('account_id')
-      .eq('org_id', orgId)
-      .in('role_key', ['owner', 'admin', 'staff'])
-      .is('deleted_at', null)
-      .returns<Array<{ account_id: string }>>(),
+  const holders = await listPermissionHolders(
+    supabase,
+    orgId,
+    options.confidential
+      ? ['support.answer', 'support.confidential']
+      : ['support.answer'],
   );
-  const accountIds = [...new Set(roleRows.map((row) => row.account_id))];
-  if (!accountIds.length) return [];
-  const profiles = rowsOf(
-    await supabase
-      .from('profiles')
-      .select(
-        'id, account_id, created_at, account:accounts!profiles_account_id_fkey!inner(status, deleted_at)',
-      )
-      .eq('org_id', orgId)
-      .in('account_id', accountIds)
-      .is('deleted_at', null)
-      .order('created_at', { ascending: true })
-      .returns<
-        Array<{
-          id: string;
-          account_id: string;
-          account: { status: string; deleted_at: string | null };
-        }>
-      >(),
-  ).filter((row) => row.account.status === 'active' && !row.account.deleted_at);
-  const firstProfile = new Map<string, string>();
-  for (const profile of profiles) {
-    if (!firstProfile.has(profile.account_id)) {
-      firstProfile.set(profile.account_id, profile.id);
-    }
-  }
-  const handlers = await Promise.all(
-    [...firstProfile.entries()].map(async ([accountId, profileId]) => {
-      const { permissions } = await resolveAccountAccess(supabase, orgId, {
-        id: accountId,
-      });
-      const allowed =
-        permissions.includes('support.answer') &&
-        (!options.confidential || permissions.includes('support.confidential'));
-      return allowed ? profileId : null;
-    }),
-  );
-  return handlers.filter((id): id is string => id !== null);
+  return holders.map((holder) => holder.profileId);
 }
 
 /**

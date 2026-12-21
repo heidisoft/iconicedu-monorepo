@@ -255,6 +255,24 @@ describe('describeAuditEvent', () => {
     ).toBe('something.new');
   });
 
+  it('describes what was done about a report without giving the reason', () => {
+    const describeOne = (action: string, details: Record<string, unknown> = {}) =>
+      describeAuditEvent(
+        { action, target_type: 'account', target_id: 'x', details },
+        new Map([['x', 'Sam']]),
+      );
+    expect(describeOne('member.posting_paused', { hours: 24 })).toBe(
+      'Paused posting for Sam for 1 day',
+    );
+    expect(describeOne('member.suspended')).toBe('Suspended Sam');
+    expect(describeOne('message.moderated', { reportId: 'r' })).toBe(
+      'Removed a reported message',
+    );
+    expect(describeOne('message_report.closed', { outcome: 'dismissed' })).toBe(
+      'Closed a message report without action',
+    );
+  });
+
   it('names a change to the classroom defaults', () => {
     expect(
       describeAuditEvent(

@@ -17,6 +17,8 @@ export type OrgAuditAction =
   | 'member_policies.updated'
   | 'message.moderated'
   | 'conversation.audited'
+  // Closing, pausing and suspending are recorded by the database functions.
+  | 'message_report.viewed'
   | 'classroom_defaults.updated'
   | 'channel.created'
   | 'channel.updated'
