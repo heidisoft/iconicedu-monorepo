@@ -18,6 +18,7 @@ export const ORG_PERMISSION_KEYS = [
   'users.invite',
   'users.update',
   'users.remove',
+  'staff.assign',
   'classrooms.view',
   'classrooms.create',
   'classrooms.update',
@@ -87,6 +88,11 @@ export const ORG_PERMISSION_DETAILS: Record<
   'users.remove': {
     label: 'Remove people',
     description: 'Delete people from the organization.',
+  },
+  'staff.assign': {
+    label: 'Assign dedicated staff',
+    description:
+      'Choose who looks after each family and classroom they can open. Being chosen gives no permission.',
   },
   'classrooms.view': {
     label: 'View classrooms',
@@ -303,6 +309,9 @@ export const ORG_PERMISSION_AREAS = [
     view: 'users.view',
     permissions: ['users.view', 'users.invite', 'users.update', 'users.remove'],
   },
+  // Stands alone: it covers families and classrooms, each with its own view, and Staff
+  // hold everything in those two areas but not this.
+  { id: 'staffing', label: 'Dedicated staff', permissions: ['staff.assign'] },
   {
     id: 'classrooms',
     label: 'Classrooms',
@@ -420,7 +429,7 @@ export const ORG_PERMISSION_SECTIONS: ReadonlyArray<{
   {
     id: 'users',
     label: 'Users & families',
-    permissions: [...areaPermissions('users'), 'roles.manage'],
+    permissions: [...areaPermissions('users'), 'staff.assign', 'roles.manage'],
   },
   {
     id: 'classrooms',

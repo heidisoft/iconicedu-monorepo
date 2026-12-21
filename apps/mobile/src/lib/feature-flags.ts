@@ -87,6 +87,10 @@ export function getLocalMobileFeatureFlagFallback(key: MobileFeatureFlagKey): bo
     return parseBooleanFeatureFlag(process.env.EXPO_PUBLIC_ENABLE_COMMUNITY_CHANNELS);
   }
 
+  if (key === mobileFeatureFlagKeys.enableDedicatedStaff) {
+    return parseBooleanFeatureFlag(process.env.EXPO_PUBLIC_ENABLE_DEDICATED_STAFF);
+  }
+
   if (key === mobileFeatureFlagKeys.enableMobileLinkPreviews) {
     return parseBooleanFeatureFlag(process.env.EXPO_PUBLIC_ENABLE_MOBILE_LINK_PREVIEWS);
   }

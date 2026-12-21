@@ -1,5 +1,5 @@
 import { render, screen, within } from '@testing-library/react';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
 import type { AdminFamilyRow } from '@iconicedu/web/lib/admin/families';
 import { FamiliesTable } from './families-table';
@@ -46,4 +46,13 @@ it('lists each family as a table row with its people in columns', () => {
 it('says when there are no families', () => {
   render(<FamiliesTable rows={[]} />);
   expect(screen.getByText('No families found.')).toBeInTheDocument();
+});
+
+it('opens a family’s dedicated staff, only when that is offered', async () => {
+  const onOpenStaff = vi.fn();
+  const { rerender } = render(<FamiliesTable rows={[row]} onOpenStaff={onOpenStaff} />);
+  screen.getByRole('button', { name: 'Dedicated staff of Rivera family' }).click();
+  expect(onOpenStaff).toHaveBeenCalledWith(row);
+  rerender(<FamiliesTable rows={[row]} />);
+  expect(screen.queryByRole('button')).toBeNull();
 });

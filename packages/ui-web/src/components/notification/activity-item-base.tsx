@@ -122,6 +122,8 @@ const getDefaultIconKey = (activity: ActivityFeedItemVM): InboxIconKeyVM => {
       return 'CheckCircle2';
     case 'community.notice':
       return 'MessagesSquare';
+    case 'staff.assignment.added':
+      return 'Bell';
     case 'message.reported':
     case 'session.completion.dispute_reported':
       return 'AlertCircle';

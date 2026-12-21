@@ -24,6 +24,8 @@ export type OrgAuditAction =
   | 'community.published'
   | 'community.unpublished'
   | 'classroom_defaults.updated'
+  // Recorded by the database function, with the change.
+  | 'staff_assignments.updated'
   | 'channel.created'
   | 'channel.updated'
   | 'channel.archived'

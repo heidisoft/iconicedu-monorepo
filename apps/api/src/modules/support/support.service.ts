@@ -98,7 +98,7 @@ function rowsOf<T>(result: { data: T[] | null; error: { message: string } | null
 }
 
 /** Only absolute URLs: uploaded avatars are signed elsewhere, and a list doesn't need them. */
-function avatarOf(url: string | null): string | null {
+export function avatarOf(url: string | null): string | null {
   return url && /^https?:\/\//i.test(url) ? url : null;
 }
 

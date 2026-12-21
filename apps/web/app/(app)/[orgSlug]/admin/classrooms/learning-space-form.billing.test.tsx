@@ -41,6 +41,26 @@ describe('LearningSpaceForm billing tab', () => {
     ).not.toBeVisible();
   });
 
+  it('offers Dedicated staff the same way, before Billing', async () => {
+    render(
+      <LearningSpaceForm
+        orgSlug="acme"
+        mode="edit"
+        billingPanel={<p>Billing panel</p>}
+        staffPanel={<p>Staff panel</p>}
+      />,
+    );
+    expect(
+      screen
+        .getAllByRole('tab')
+        .slice(-2)
+        .map((tab) => tab.textContent),
+    ).toEqual(['Dedicated staff', 'Billing']);
+    await userEvent.click(screen.getByRole('tab', { name: 'Dedicated staff' }));
+    expect(screen.getByText('Staff panel').closest('form')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
+  });
+
   it('has no Billing tab when creating a classroom', () => {
     render(
       <LearningSpaceForm

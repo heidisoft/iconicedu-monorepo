@@ -344,6 +344,23 @@ export const enableCommunityChannels = flag<boolean, { profileId?: string | null
   },
 });
 
+export const enableDedicatedStaff = flag<boolean, { profileId?: string | null }>({
+  key: platformFeatureFlagKeys.enableDedicatedStaff,
+  description:
+    'Dedicated staff: a lead and a team for each family and classroom. The API checks it too.',
+  options: [
+    { label: 'Off', value: false },
+    { label: 'On', value: true },
+  ],
+  defaultValue: false,
+  async decide({ entities }) {
+    return evaluateWebBooleanFlag({
+      flagKey: platformFeatureFlagKeys.enableDedicatedStaff,
+      profileId: entities?.profileId,
+    });
+  },
+});
+
 export const enableThreadReplyFocus = flag<boolean, { profileId?: string | null }>({
   key: platformFeatureFlagKeys.enableThreadReplyFocus,
   description:
@@ -536,6 +553,7 @@ export const webFlags = {
   enableSupportQueue,
   enableMessageReports,
   enableCommunityChannels,
+  enableDedicatedStaff,
   enableNotificationConversationControls,
   enableMobileAppleSignIn,
   enableMobileGoogleSignIn,

@@ -435,6 +435,27 @@ describe('API activity definitions context rendering', () => {
       expect(rendered.summary).toBe('Please leave out the phone number.');
   });
 
+  it('leads a new assignment to the family or classroom', () => {
+    const render = (payload: Record<string, unknown>) =>
+      getActivityEventDefinition('staff.assignment.added')!.render(
+        makeEvent('staff.assignment.added', { orgSlug: 'academy', ...payload }),
+      );
+    const family = render({
+      role: 'lead',
+      targetName: 'Rivera family',
+      familyId: 'f1',
+      learningSpaceId: undefined,
+    });
+    expect(family.headline.primary).toBe('You are now the lead for Rivera family');
+    expect(family.actionButton?.href).toBe('/academy/admin/users/families');
+    const classroom = render({
+      role: 'team',
+      targetName: 'Maths',
+      learningSpaceId: 's1',
+    });
+    expect(classroom.actionButton?.href).toBe('/academy/admin/classrooms/s1');
+  });
+
   it('only sets session expanded content when payload content exists', () => {
     const reminderDefinition = getActivityEventDefinition('session.reminder.sent');
     const feedbackDefinition = getActivityEventDefinition(

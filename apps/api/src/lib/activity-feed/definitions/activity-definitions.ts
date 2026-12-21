@@ -15,6 +15,10 @@ import {
   communityNoticeCopy,
   communityNoticePath,
 } from '@iconicedu/api/lib/community/community-notices';
+import {
+  staffAssignmentCopy,
+  staffAssignmentPath,
+} from '@iconicedu/api/lib/staff-assignments/staff-assignment-notices';
 import { formatSessionReminderStartCopy } from '@iconicedu/api/lib/notifications/session-reminder-copy';
 import { buildSessionCompletionCopy } from '@iconicedu/api/lib/notifications/session-completion-copy';
 import { buildBillingNoticeDefinitions } from '@iconicedu/api/lib/activity-feed/definitions/billing-notice-definitions';
@@ -882,6 +886,32 @@ export const ACTIVITY_EVENT_DEFINITIONS: Record<string, ActivityEventDefinition>
               label: 'Open',
               variant: 'outline',
               href: `/${orgSlug}${communityNoticePath(payload)}`,
+            }
+          : undefined,
+      } satisfies ActivityRenderResult;
+    },
+  },
+  'staff.assignment.added': {
+    eventType: 'staff.assignment.added',
+    tabKey: 'all',
+    importance: 'normal',
+    notification: { defaultChannels: ['push'], timing: 'standard' },
+    resolveRecipients: DEFAULT_RECIPIENTS,
+    render: (event) => {
+      const payload = asRecord(event.payload);
+      const orgSlug = asOptionalString(payload.orgSlug);
+      const { title, summary } = staffAssignmentCopy(payload);
+      return {
+        verb: 'staff.assignment.added',
+        leading: { kind: 'icon', iconKey: 'Bell', tone: 'info' },
+        headline: { primary: title },
+        summary,
+        preview: { text: summary },
+        actionButton: orgSlug
+          ? {
+              label: 'Open',
+              variant: 'outline',
+              href: `/${orgSlug}${staffAssignmentPath(payload)}`,
             }
           : undefined,
       } satisfies ActivityRenderResult;

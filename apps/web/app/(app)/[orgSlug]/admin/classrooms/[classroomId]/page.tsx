@@ -8,6 +8,9 @@ import {
   getClassroomActions,
   getOrgAccess,
 } from '@iconicedu/web/lib/admin/org-access.server';
+import { enableDedicatedStaff } from '@iconicedu/web/flags';
+import { DedicatedStaffEditor } from '@iconicedu/web/components/admin/dedicated-staff-editor';
+import { AdminEditorCard } from '@iconicedu/web/components/admin/admin-editor-tabs';
 import { ClassroomBillingPanel } from '@iconicedu/web/app/(app)/[orgSlug]/admin/classrooms/[classroomId]/classroom-billing-panel';
 import { loadClassroomDefaults } from '@iconicedu/web/lib/admin/classroom-defaults.server';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
@@ -62,11 +65,11 @@ export default async function EditClassroomPage({
     listActiveOrgSubjectCatalog(supabase, org.id),
     supabase
       .from('profiles')
-      .select('timezone')
+      .select('id, timezone')
       .eq('account_id', account.id)
       .is('deleted_at', null)
       .limit(1)
-      .maybeSingle<{ timezone: string | null }>(),
+      .maybeSingle<{ id: string; timezone: string | null }>(),
     loadClassroomDefaults(org.id),
     getOrgAccess(org.id),
   ]);
@@ -84,6 +87,10 @@ export default async function EditClassroomPage({
       canEdit={permissions.includes('billing.settings')}
     />
   ) : undefined;
+
+  const staffEnabled = await enableDedicatedStaff.run({
+    identify: { profileId: profileResponse.data?.id },
+  });
 
   return (
     <AdminPageShell
@@ -112,6 +119,16 @@ export default async function EditClassroomPage({
         canEditSchedule={actions.schedule}
         classroomDefaults={classroomDefaults}
         billingPanel={billingPanel}
+        staffPanel={
+          staffEnabled ? (
+            <AdminEditorCard>
+              <DedicatedStaffEditor
+                orgId={org.id}
+                target={{ learningSpaceId: classroomId }}
+              />
+            </AdminEditorCard>
+          ) : undefined
+        }
       />
     </AdminPageShell>
   );

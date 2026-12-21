@@ -1,0 +1,320 @@
+'use client';
+
+import * as React from 'react';
+import { Loader2, TriangleAlert, X } from 'lucide-react';
+import {
+  ORG_PERMISSION_DETAILS,
+  STAFF_ASSIGNMENT_TEAM_MAX,
+  missingStaffPermissions,
+  type StaffAssignmentTarget,
+  type StaffAssignmentVM,
+  type StaffAssignmentsResponse,
+  type StaffCandidateVM,
+} from '@iconicedu/shared-types';
+import { Badge, Button, toast } from '@iconicedu/ui-web';
+
+import {
+  AdminField,
+  AdminFieldGroup,
+  AdminFormActions,
+  AdminNativeSelect,
+  AdminSubmitButton,
+} from '@iconicedu/web/components/admin/admin-form';
+import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { staffAssignmentsApi } from '@iconicedu/web/lib/api/staff-assignments';
+import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
+
+type Person = StaffCandidateVM & { active: boolean };
+
+function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : 'Something went wrong. Try again.';
+}
+
+function isConflict(error: unknown) {
+  return (error as { status?: number } | null)?.status === 409;
+}
+
+const roleOf = (staff: StaffAssignmentVM[], role: StaffAssignmentVM['role']) =>
+  staff.filter((person) => person.role === role).map((person) => person.profileId);
+
+/** What this person can't act on, so an admin can choose someone else or fix the role. */
+function PersonWarning({
+  person,
+  kind,
+}: {
+  person: Person;
+  kind: 'family' | 'classroom';
+}) {
+  const missing = person.active ? missingStaffPermissions(kind, person.permissions) : [];
+  if (person.active && !missing.length) return null;
+  return (
+    <p className="flex items-start gap-1.5 text-xs text-warning">
+      <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+      <span>
+        {person.active
+          ? `${person.displayName}’s role is missing: ${missing
+              .map((key) => ORG_PERMISSION_DETAILS[key].label)
+              .join(', ')}.`
+          : `${person.displayName} can’t act now: their account is suspended, removed or no longer staff.`}
+      </span>
+    </p>
+  );
+}
+
+/**
+ * The lead and team of one family or classroom (ADR-029). It loads and saves on its own.
+ * People without `staff.assign` see who is assigned; the API refuses their changes.
+ */
+export function DedicatedStaffEditor({
+  orgId,
+  target,
+  onSaved,
+}: {
+  orgId: string;
+  target: StaffAssignmentTarget;
+  onSaved?: () => void;
+}) {
+  const fieldId = React.useId();
+  const { familyId, learningSpaceId } = target;
+  const kind = familyId ? 'family' : 'classroom';
+  const api = React.useMemo(() => createApiClient(createSupabaseBrowserClient()), []);
+  const [current, setCurrent] = React.useState<StaffAssignmentsResponse | null>(null);
+  const [candidates, setCandidates] = React.useState<StaffCandidateVM[]>([]);
+  const [lead, setLead] = React.useState('');
+  const [team, setTeam] = React.useState<string[]>([]);
+  const [error, setError] = React.useState<string | null>(null);
+  const [stale, setStale] = React.useState(false);
+  const [saving, setSaving] = React.useState(false);
+
+  const show = React.useCallback((next: StaffAssignmentsResponse) => {
+    setCurrent(next);
+    setLead(roleOf(next.staff, 'lead')[0] ?? '');
+    setTeam(roleOf(next.staff, 'team'));
+    setStale(false);
+    setError(null);
+  }, []);
+
+  const load = React.useCallback(
+    async (isCurrent: () => boolean = () => true) => {
+      setError(null);
+      try {
+        const next = await staffAssignmentsApi.get(
+          api,
+          orgId,
+          familyId ? { familyId } : { learningSpaceId: learningSpaceId! },
+        );
+        const people = next.canAssign
+          ? await staffAssignmentsApi.candidates(api, orgId)
+          : [];
+        if (!isCurrent()) return;
+        setCandidates(people);
+        show(next);
+      } catch (cause) {
+        if (isCurrent()) setError(errorMessage(cause));
+      }
+    },
+    [api, orgId, familyId, learningSpaceId, show],
+  );
+
+  React.useEffect(() => {
+    let live = true;
+    void load(() => live);
+    return () => {
+      live = false;
+    };
+  }, [load]);
+
+  if (!current) {
+    return error ? (
+      <div className="flex flex-col items-start gap-3">
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+        <Button type="button" variant="outline" size="sm" onClick={() => void load()}>
+          Try again
+        </Button>
+      </div>
+    ) : (
+      <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Loader2 className="size-4 animate-spin" aria-hidden /> Loading dedicated staff
+      </p>
+    );
+  }
+
+  // Someone assigned who can no longer act isn't a candidate, but still has to show.
+  const people = new Map<string, Person>([
+    ...current.staff.map((person) => [person.profileId, person] as const),
+    ...candidates.map(
+      (person) => [person.profileId, { ...person, active: true }] as const,
+    ),
+  ]);
+  const leadPerson = people.get(lead);
+  const addable = candidates.filter(
+    ({ profileId }) => profileId !== lead && !team.includes(profileId),
+  );
+  const changed =
+    lead !== (roleOf(current.staff, 'lead')[0] ?? '') ||
+    [...team].sort().join() !== roleOf(current.staff, 'team').sort().join();
+
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      show(
+        await staffAssignmentsApi.save(api, {
+          orgId,
+          ...target,
+          leadProfileId: lead || null,
+          teamProfileIds: team,
+          version: current.version,
+        }),
+      );
+      toast.success('Dedicated staff saved.');
+      onSaved?.();
+    } catch (cause) {
+      setStale(isConflict(cause));
+      setError(errorMessage(cause));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const intro = (
+    <p className="text-sm text-muted-foreground">
+      The people who look after this {kind}. This doesn’t change what anyone can see or
+      do: that comes from their role.
+    </p>
+  );
+
+  if (!current.canAssign) {
+    return (
+      <div className="flex flex-col gap-4">
+        {intro}
+        {current.staff.length ? (
+          <ul className="flex flex-col gap-2">
+            {current.staff.map((person) => (
+              <li key={person.profileId} className="flex items-center gap-2 text-sm">
+                <span>{person.displayName}</span>
+                <Badge variant="outline">
+                  {person.role === 'lead' ? 'Lead' : 'Team'}
+                </Badge>
+                {person.active ? null : <Badge variant="secondary">Not active</Badge>}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm">Nobody is assigned yet.</p>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={save} className="flex flex-col gap-4">
+      {intro}
+      <AdminFieldGroup>
+        <AdminField
+          id={`${fieldId}-lead`}
+          label="Lead"
+          description="The one person responsible."
+        >
+          <AdminNativeSelect
+            id={`${fieldId}-lead`}
+            value={lead}
+            disabled={saving}
+            onChange={(event) => {
+              const next = event.target.value;
+              setLead(next);
+              setTeam((ids) => ids.filter((id) => id !== next));
+            }}
+          >
+            <option value="">No lead</option>
+            {[...people.values()]
+              // Only the current lead may be someone who can't act.
+              .filter((person) => person.active || person.profileId === lead)
+              .map((person) => (
+                <option key={person.profileId} value={person.profileId}>
+                  {person.displayName}
+                </option>
+              ))}
+          </AdminNativeSelect>
+          {leadPerson ? <PersonWarning person={leadPerson} kind={kind} /> : null}
+        </AdminField>
+        <AdminField
+          id={`${fieldId}-team`}
+          label="Team"
+          description="Optional. They help the lead and cover for them."
+        >
+          {team.length ? (
+            <ul className="flex flex-col gap-2">
+              {team.map((id) => {
+                const person = people.get(id);
+                if (!person) return null;
+                return (
+                  <li key={id} className="rounded-xl border px-3 py-2">
+                    <div className="flex items-center justify-between gap-2 text-sm">
+                      <span className="min-w-0 truncate">{person.displayName}</span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        disabled={saving}
+                        aria-label={`Remove ${person.displayName} from the team`}
+                        onClick={() =>
+                          setTeam((ids) => ids.filter((other) => other !== id))
+                        }
+                      >
+                        <X className="size-4" aria-hidden />
+                      </Button>
+                    </div>
+                    <PersonWarning person={person} kind={kind} />
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
+          <AdminNativeSelect
+            id={`${fieldId}-team`}
+            value=""
+            disabled={
+              saving || !addable.length || team.length >= STAFF_ASSIGNMENT_TEAM_MAX
+            }
+            onChange={(event) => {
+              const added = event.target.value;
+              if (added) setTeam((ids) => [...ids, added]);
+            }}
+          >
+            <option value="">
+              {addable.length ? 'Add someone to the team' : 'Nobody else to add'}
+            </option>
+            {addable.map((person) => (
+              <option key={person.profileId} value={person.profileId}>
+                {person.displayName}
+              </option>
+            ))}
+          </AdminNativeSelect>
+        </AdminField>
+      </AdminFieldGroup>
+      {error ? (
+        <div role="alert" className="flex flex-wrap items-center gap-3">
+          <p className="text-sm text-destructive">{error}</p>
+          {stale ? (
+            <Button type="button" variant="outline" size="sm" onClick={() => void load()}>
+              Reload
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      <AdminFormActions>
+        <AdminSubmitButton
+          pending={saving}
+          pendingLabel="Saving…"
+          disabled={!changed || stale}
+        >
+          Save staff
+        </AdminSubmitButton>
+      </AdminFormActions>
+    </form>
+  );
+}

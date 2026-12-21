@@ -2,6 +2,7 @@
 
 import {
   Badge,
+  Button,
   Table,
   TableBody,
   TableCell,
@@ -11,7 +12,7 @@ import {
 } from '@iconicedu/ui-web';
 import { Avatar, AvatarFallback, AvatarImage } from '@iconicedu/ui-web/ui/avatar';
 import { cn } from '@iconicedu/ui-web/lib/utils';
-import { Users } from 'lucide-react';
+import { UserCheck, Users } from 'lucide-react';
 import {
   ADMIN_TABLE_CLASS,
   ADMIN_TABLE_HEADER_CLASS,
@@ -25,6 +26,8 @@ import type {
 
 type FamiliesTableProps = {
   rows: AdminFamilyRow[];
+  /** Shows a button on each family that opens its dedicated staff. */
+  onOpenStaff?: (family: AdminFamilyRow) => void;
 };
 
 function getInitials(name: string) {
@@ -61,7 +64,7 @@ function Members({ people }: { people: AdminFamilyParticipant[] }) {
   );
 }
 
-export function FamiliesTable({ rows }: FamiliesTableProps) {
+export function FamiliesTable({ rows, onOpenStaff }: FamiliesTableProps) {
   if (!rows.length) {
     return (
       <p className="px-6 py-10 text-center text-sm text-muted-foreground">
@@ -85,6 +88,11 @@ export function FamiliesTable({ rows }: FamiliesTableProps) {
           <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'hidden lg:table-cell pr-6')}>
             Pending invites
           </TableHead>
+          {onOpenStaff ? (
+            <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pr-6')}>
+              <span className="sr-only">Actions</span>
+            </TableHead>
+          ) : null}
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -132,6 +140,20 @@ export function FamiliesTable({ rows }: FamiliesTableProps) {
                 <span className="text-muted-foreground">—</span>
               )}
             </TableCell>
+            {onOpenStaff ? (
+              <TableCell className="py-3 pr-6 text-right">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`Dedicated staff of ${row.displayName}`}
+                  onClick={() => onOpenStaff(row)}
+                >
+                  <UserCheck className="size-4" aria-hidden />
+                  <span className="hidden sm:inline">Staff</span>
+                </Button>
+              </TableCell>
+            ) : null}
           </TableRow>
         ))}
       </TableBody>

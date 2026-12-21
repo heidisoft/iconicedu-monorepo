@@ -3,18 +3,20 @@ import { resolveAccountAccess } from '@iconicedu/api/lib/auth/org-access';
 import type { SupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 
 export type PermissionHolder = { accountId: string; profileId: string };
+export type OrgAdminMember = PermissionHolder & {
+  permissions: readonly OrgPermissionKey[];
+};
 
 function rowsOf<T>(result: { data: T[] | null; error: { message: string } | null }): T[] {
   if (result.error) throw new Error(result.error.message);
   return result.data ?? [];
 }
 
-/** One profile for each active member who holds every one of these permissions. */
-export async function listPermissionHolders(
+/** One profile for each active owner, admin and staff member, with what they may do. */
+export async function listOrgAdminMembers(
   supabase: SupabaseServiceClient,
   orgId: string,
-  required: readonly OrgPermissionKey[],
-): Promise<PermissionHolder[]> {
+): Promise<OrgAdminMember[]> {
   const roleRows = rowsOf(
     await supabase
       .from('user_roles')
@@ -50,15 +52,24 @@ export async function listPermissionHolders(
       firstProfile.set(profile.account_id, profile.id);
     }
   }
-  const holders = await Promise.all(
+  return Promise.all(
     [...firstProfile].map(async ([accountId, profileId]) => {
       const { permissions } = await resolveAccountAccess(supabase, orgId, {
         id: accountId,
       });
-      return required.every((key) => permissions.includes(key))
-        ? { accountId, profileId }
-        : null;
+      return { accountId, profileId, permissions };
     }),
   );
-  return holders.filter((holder): holder is PermissionHolder => holder !== null);
+}
+
+/** One profile for each active member who holds every one of these permissions. */
+export async function listPermissionHolders(
+  supabase: SupabaseServiceClient,
+  orgId: string,
+  required: readonly OrgPermissionKey[],
+): Promise<PermissionHolder[]> {
+  const members = await listOrgAdminMembers(supabase, orgId);
+  return members
+    .filter(({ permissions }) => required.every((key) => permissions.includes(key)))
+    .map(({ accountId, profileId }) => ({ accountId, profileId }));
 }

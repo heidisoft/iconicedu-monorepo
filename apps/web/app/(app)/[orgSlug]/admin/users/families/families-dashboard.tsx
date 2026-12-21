@@ -15,6 +15,14 @@ import {
 import { AdminFilterBar } from '@iconicedu/web/components/admin/admin-filter-bar';
 import { AdminPageHeading } from '@iconicedu/web/components/admin/admin-page-layout';
 
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@iconicedu/ui-web';
+import { DedicatedStaffEditor } from '@iconicedu/web/components/admin/dedicated-staff-editor';
 import type { AdminFamilyRow } from '@iconicedu/web/lib/admin/families';
 import { FamiliesTable } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/families/families-table';
 
@@ -22,15 +30,18 @@ const PAGE_SIZE = 10;
 
 type FamiliesDashboardProps = {
   orgSlug: string;
+  /** Offers each family's dedicated staff (enable-dedicated-staff). */
+  staffOrgId?: string;
 };
 
 const LIST_DEFAULTS = { search: '', pageIndex: 1, invitesFilter: 'all' };
 
-export function FamiliesDashboard({ orgSlug }: FamiliesDashboardProps) {
+export function FamiliesDashboard({ orgSlug, staffOrgId }: FamiliesDashboardProps) {
   const [rows, setRows] = React.useState<AdminFamilyRow[]>([]);
   const [total, setTotal] = React.useState(0);
   const [pageCount, setPageCount] = React.useState(1);
   const [loading, setLoading] = React.useState(true);
+  const [staffFamily, setStaffFamily] = React.useState<AdminFamilyRow | null>(null);
   const [fetchError, setFetchError] = React.useState<string | null>(null);
 
   const {
@@ -127,7 +138,10 @@ export function FamiliesDashboard({ orgSlug }: FamiliesDashboardProps) {
             </p>
           ) : (
             <div className={cn(loading && ADMIN_LIST_REFRESHING_CLASS)}>
-              <FamiliesTable rows={rows} />
+              <FamiliesTable
+                rows={rows}
+                onOpenStaff={staffOrgId ? setStaffFamily : undefined}
+              />
             </div>
           )}
         </div>
@@ -139,6 +153,30 @@ export function FamiliesDashboard({ orgSlug }: FamiliesDashboardProps) {
           onPageChange={setPageIndex}
         />
       </div>
+
+      {staffOrgId ? (
+        <Dialog
+          open={staffFamily !== null}
+          onOpenChange={(open) => {
+            if (!open) setStaffFamily(null);
+          }}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Dedicated staff</DialogTitle>
+              <DialogDescription>{staffFamily?.displayName}</DialogDescription>
+            </DialogHeader>
+            {staffFamily ? (
+              <DedicatedStaffEditor
+                key={staffFamily.familyId}
+                orgId={staffOrgId}
+                target={{ familyId: staffFamily.familyId }}
+                onSaved={() => setStaffFamily(null)}
+              />
+            ) : null}
+          </DialogContent>
+        </Dialog>
+      ) : null}
     </div>
   );
 }

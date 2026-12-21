@@ -33,7 +33,15 @@ import {
   AdminSubmitButton,
 } from '@iconicedu/web/components/admin/admin-form';
 import { Textarea } from '@iconicedu/ui-web/ui/textarea';
-import { CalendarDays, FileText, Palette, ReceiptText, Users, Video } from 'lucide-react';
+import {
+  CalendarDays,
+  FileText,
+  Palette,
+  ReceiptText,
+  UserCheck,
+  Users,
+  Video,
+} from 'lucide-react';
 import {
   ADMIN_EDITOR_TAB_CONTENT_CLASS,
   AdminEditorCard,
@@ -80,6 +88,7 @@ type ClassroomTabId =
   | 'schedule'
   | 'live'
   | 'appearance'
+  | 'staff'
   | 'billing';
 
 const CLASSROOM_TABS: (AdminEditorTab & { id: ClassroomTabId })[] = [
@@ -90,13 +99,17 @@ const CLASSROOM_TABS: (AdminEditorTab & { id: ClassroomTabId })[] = [
   { id: 'appearance', label: 'Appearance', icon: Palette },
 ];
 const CLASSROOM_TAB_IDS = CLASSROOM_TABS.map(({ id }) => id);
-/** Billing has its own audited forms, so it is not part of the classroom's Save. */
+/** These have their own audited forms, so they are not part of the classroom's Save. */
+const STAFF_TAB: AdminEditorTab & { id: ClassroomTabId } = {
+  id: 'staff',
+  label: 'Dedicated staff',
+  icon: UserCheck,
+};
 const BILLING_TAB: AdminEditorTab & { id: ClassroomTabId } = {
   id: 'billing',
   label: 'Billing',
   icon: ReceiptText,
 };
-const CLASSROOM_TAB_IDS_WITH_BILLING = [...CLASSROOM_TAB_IDS, BILLING_TAB.id];
 
 const mapParticipantsToPayload = (selected: UserProfileVM[]) =>
   selected.map((participant) => ({
@@ -159,6 +172,8 @@ type LearningSpaceFormProps = {
    * It saves on its own, outside the classroom form.
    */
   billingPanel?: React.ReactNode;
+  /** Edit only: who looks after the classroom. It saves on its own too. */
+  staffPanel?: React.ReactNode;
 };
 
 export function LearningSpaceForm({
@@ -172,13 +187,17 @@ export function LearningSpaceForm({
   canEditSchedule = true,
   classroomDefaults,
   billingPanel,
+  staffPanel,
 }: LearningSpaceFormProps) {
   const router = useRouter();
   const createdClassroomId = React.useRef<string | undefined>(undefined);
   const backUrl = backHref ?? `/${orgSlug}/admin/classrooms`;
-  const showBilling = mode === 'edit' && Boolean(billingPanel);
+  const ownForms = [
+    { tab: STAFF_TAB, panel: staffPanel },
+    { tab: BILLING_TAB, panel: billingPanel },
+  ].filter(({ panel }) => mode === 'edit' && Boolean(panel));
   const [tab, changeTab] = useAdminEditorTab<ClassroomTabId>(
-    showBilling ? CLASSROOM_TAB_IDS_WITH_BILLING : CLASSROOM_TAB_IDS,
+    [...CLASSROOM_TAB_IDS, ...ownForms.map((own) => own.tab.id)],
     'basics',
   );
 
@@ -343,7 +362,7 @@ export function LearningSpaceForm({
         groups={[
           [
             ...CLASSROOM_TABS.map((t) => ({ ...t, invalid: invalidTabs.has(t.id) })),
-            ...(showBilling ? [BILLING_TAB] : []),
+            ...ownForms.map((own) => own.tab),
           ],
         ]}
       />
@@ -351,7 +370,7 @@ export function LearningSpaceForm({
         id="learning-space-form"
         noValidate
         onSubmit={handleSubmit}
-        hidden={tab === 'billing'}
+        hidden={ownForms.some((own) => own.tab.id === tab)}
         className="flex min-w-0 flex-col gap-6"
       >
         <TabsContent value="basics" forceMount className={ADMIN_EDITOR_TAB_CONTENT_CLASS}>
@@ -599,11 +618,11 @@ export function LearningSpaceForm({
           </AdminSubmitButton>
         </AdminFormActions>
       </form>
-      {showBilling ? (
-        <TabsContent value="billing" className="min-w-0">
-          {billingPanel}
+      {ownForms.map((own) => (
+        <TabsContent key={own.tab.id} value={own.tab.id} className="min-w-0">
+          {own.panel}
         </TabsContent>
-      ) : null}
+      ))}
     </Tabs>
   );
 }

@@ -14,6 +14,7 @@ export type ActivityVerbVM =
   | 'message.thread_reply.posted'
   | 'message.reported'
   | 'community.notice'
+  | 'staff.assignment.added'
   | 'file.uploaded'
   | 'image.uploaded'
   | 'audio.uploaded'

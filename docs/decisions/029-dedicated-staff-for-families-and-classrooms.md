@@ -1,0 +1,139 @@
+# ADR-029 — Dedicated staff for families and classrooms
+
+**Date:** 2026-12-21
+**Status:** Proposed
+
+Builds on [ADR-012](012-granular-permissions-and-editable-builtin-roles.md) (permissions),
+[ADR-016](016-review-support-and-hosting-follow-roles.md) (support follows a permission) and
+[ADR-028](028-conversation-types-and-one-access-rule.md) (support requests).
+
+The work is in [plan/feature-dedicated-staff-1.md](../../plan/feature-dedicated-staff-1.md).
+
+---
+
+## Context
+
+An academy wants one or a few staff members to look after each family and each classroom. Parents
+should know who to ask, and staff should know what is theirs.
+
+Nothing records this today:
+
+- **Everyone is told about everything.** A new support question goes to everyone who can answer it. A
+  message nobody has opened goes to every owner, admin and staff member. A disputed lesson goes to
+  every staff profile. In a larger academy, each person can assume someone else has it.
+- **Ownership starts again with each question.** A support request can have an owner, but the next
+  question from the same family starts with none.
+- **Staff can't list what is theirs.** Classrooms and families have no "mine" view.
+- **Parents don't know who to ask.** They can message staff only when that person is in their child's
+  class.
+
+The nearest workaround is to add staff to classrooms as participants. That gives them the
+classroom's unread messages and lists them as members, and it does nothing for families.
+
+## Decision
+
+### 1. An assignment records responsibility, never access
+
+Assigning someone gives them **no** permission and shows them nothing new. Permissions decide what a
+person may do; an assignment decides who is told first and whose list it appears in. Someone
+assigned without the right permission is skipped, and the admin screen says so.
+
+This keeps ADR-012's rule that access comes from roles alone. It also makes a wrong assignment
+harmless: the worst result is a misdirected notice.
+
+### 2. One lead, and a team of any size
+
+Each family and each classroom can have:
+
+- **one lead**, who owns its new questions; and
+- **any number of team members**, who see it in their lists, hear about new questions and cover for
+  the lead.
+
+A single lead avoids "I thought you had it". Both are optional, and an academy that assigns nobody
+keeps today's behaviour.
+
+### 3. One table with a real link to each target
+
+`staff_assignments` holds the staff profile, the role (`lead` or `team`), and exactly one of
+`family_id` or `learning_space_id`. A partial unique index allows one active lead for each target.
+Ending an assignment sets `ended_at` instead of deleting the row, so there is a history. Clients
+cannot read or write the table; the API does both.
+
+### 4. The classroom's staff come first, then the family's
+
+| What happened                               | Who it belongs to                                                 |
+| ------------------------------------------- | ----------------------------------------------------------------- |
+| Something in a classroom                    | That classroom's staff; if none, the staff of the family involved |
+| A support question from a parent or student | Their family's staff                                              |
+| A support question from a tutor             | Nobody in particular, as today                                    |
+
+When a student belongs to two families, such as separated parents, a parent's question goes to that
+parent's own family staff. A student's own question goes to both families' staff, and is owned only
+if both have the same lead. Neither family is shown the other's contact.
+
+### 5. There is always someone to hear about it
+
+If no assigned person is active, available and permitted, the notice goes to everyone who gets it
+today. The 24-hour reminder for unanswered support questions still goes to everyone who can answer.
+An assignment changes who hears first, and can never leave a question with nobody.
+
+### 6. Confidential requests ignore assignments
+
+A confidential request or a child-safety report may be about the family's own contact. These keep
+going to `support.confidential` holders only. An assigned person is not told that one exists.
+
+### 7. Families see a contact, and reach them through support
+
+Parents see the lead's name and photo as **Your contact**. **Send a message** opens the support
+channel, where the question becomes a request owned by that person. It does not open a direct
+message: those have no owner or status, and no one can pick them up when the contact is away.
+
+### 8. Assigning is its own permission
+
+`staff.assign` (**Assign dedicated staff**) is held by Owner and Admin by default, and can be given
+through any role. Changes are written to the organization audit log.
+
+## Alternatives considered
+
+| Option                                                            | Why rejected                                                                                                                                 |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Add staff to classrooms as participants                           | Lists them as class members with its unread messages, and does nothing for families.                                                         |
+| Limit staff to the families and classrooms they are assigned      | Changes who can see what in every read path, and cover would need an access change. It can come later in its own ADR if an academy needs it. |
+| A `lead_staff_id` column on families and classrooms               | Holds one person, with no team and no history.                                                                                               |
+| One table with a target type and an id                            | The database can't check that the target exists or clean up after it.                                                                        |
+| Assign families only, and work out classrooms from their students | A group class has several families, and some academies organise staff by subject or classroom.                                               |
+| Assign classrooms only                                            | Billing and general questions belong to a family, and a new family has no classroom yet.                                                     |
+| A direct message between the parent and their contact             | No owner, status or cover. Questions wait unseen when that person is away.                                                                   |
+| Several equal owners                                              | Nobody is clearly responsible, which is today's problem with fewer people.                                                                   |
+| Assign automatically from the start (round robin)                 | Needs capacity and working hours, which aren't recorded. Offered later as a suggestion.                                                      |
+
+## Consequences
+
+### Positive
+
+- Every new question from an assigned family has an owner at once.
+- Staff see their own families and classrooms first, and get fewer notices meant for others.
+- Families have a named person, and questions keep their history when that person changes.
+
+### Negative / trade-offs
+
+- Someone has to keep assignments up to date. Handover tools and an "unassigned" view limit the work.
+- Assigned staff can still see families that aren't theirs, if their role allows it.
+- Fewer people see each new question straight away, so a slow lead is noticed later. The 24-hour
+  reminder is the backstop.
+
+### Risks
+
+- **A lead leaves or is away.** Section 5 covers notices. Families see the lead's name only once
+  cover and handover are built.
+- **Staff take an assignment as a privacy limit.** The screens need to say that it isn't one.
+- **Routing hides a question.** Each routed notice needs a test in which no assigned person can act.
+
+## References
+
+- [Implementation plan](../../plan/feature-dedicated-staff-1.md)
+- [Support Queue](../operations/support-queue.md)
+- `apps/api/src/lib/support/support-notifications.ts`, `apps/api/src/lib/messages/message-activity.ts`
+  and `apps/api/src/modules/session-completions/session-completions.service.ts`: the notices sent to
+  all staff today
+- `supabase/migrations/20261226200000_support_requests.sql` (`support_track_message`)

@@ -129,7 +129,7 @@ export class LiveConversations {
     };
   }
 
-  async family(guardians: Person[], children: Person[]) {
+  async family(guardians: Person[], children: Person[]): Promise<string> {
     const familyId = randomUUID();
     must(
       await this.service
@@ -149,6 +149,7 @@ export class LiveConversations {
         ),
       ),
     );
+    return familyId;
   }
 
   /** An active class whose people are participants and members of its channel. */

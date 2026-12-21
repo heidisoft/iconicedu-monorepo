@@ -146,6 +146,8 @@ export function describeAuditEvent(
     }
     case 'classroom_defaults.updated':
       return 'Changed the classroom defaults';
+    case 'staff_assignments.updated':
+      return `Changed the dedicated staff of ${typeof details.name === 'string' ? details.name : 'a family or classroom'}`;
     case 'channel.created':
       return `Created the channel ${channelName(details)}`;
     case 'channel.updated':

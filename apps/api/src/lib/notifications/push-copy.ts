@@ -2,6 +2,7 @@ import { formatDateTime, formatTime, resolveViewerTimezone } from '@iconicedu/ut
 import { formatSessionReminderStartCopy } from '@iconicedu/api/lib/notifications/session-reminder-copy';
 import { buildSessionCompletionCopy } from '@iconicedu/api/lib/notifications/session-completion-copy';
 import { communityNoticeCopy } from '@iconicedu/api/lib/community/community-notices';
+import { staffAssignmentCopy } from '@iconicedu/api/lib/staff-assignments/staff-assignment-notices';
 import { messageReportedCopy } from '@iconicedu/api/lib/activity-feed/definitions/activity-definitions';
 import {
   BILLING_NOTICE_SPECS,
@@ -570,6 +571,10 @@ export function buildPersonalizedSessionCopy(
 
   if (eventType === 'community.notice') {
     return communityNoticeCopy(payload);
+  }
+
+  if (eventType === 'staff.assignment.added') {
+    return staffAssignmentCopy(payload);
   }
 
   if (eventType === 'message.reported') {

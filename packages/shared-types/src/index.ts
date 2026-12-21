@@ -74,6 +74,7 @@ export * from './payloads/admin-user-profile';
 export * from './payloads/admin-channels';
 export * from './payloads/org-access';
 export * from './payloads/support-requests';
+export * from './payloads/staff-assignments';
 export * from './payloads/message-reports';
 export * from './payloads/community';
 export * from './payloads/workspace';
