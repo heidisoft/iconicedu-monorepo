@@ -27,6 +27,7 @@ yet in `main`. Start the branch from there, or from `main` once it is merged.
 | 3. Send work to the right people | Built 2026-12-21                  |
 | 4. Cover and handover            | Built 2026-12-21, behind the flag |
 | 5. Families see their contact    | Built 2026-12-21, behind the flag |
+| 5b. New families                 | Built 2026-12-21                  |
 | 6. Suggestions and report        | Optional. Decide after Phase 5    |
 
 ## 1. What works today
@@ -174,7 +175,7 @@ GOAL: holidays and leavers don't lose anything.
 **Done when** removing a lead with 40 families leaves none of them without an owner or outside
 **Needs a lead**.
 
-### Phase 5: families see their contact
+### Phase 5: families see their contact (built 2026-12-21)
 
 GOAL: a parent knows who to ask.
 
@@ -188,7 +189,7 @@ GOAL: a parent knows who to ask.
 **Done when** each of two separated parents sees only their own contact, and a family without a lead
 sees normal support with no empty card.
 
-### Phase 5b: new families
+### Phase 5b: new families (built 2026-12-21)
 
 | Task     | Work                                                                                                                            |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------- |
