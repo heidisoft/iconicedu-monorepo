@@ -1,6 +1,7 @@
 import { formatDateTime, formatTime, resolveViewerTimezone } from '@iconicedu/utils';
 import { formatSessionReminderStartCopy } from '@iconicedu/api/lib/notifications/session-reminder-copy';
 import { buildSessionCompletionCopy } from '@iconicedu/api/lib/notifications/session-completion-copy';
+import { communityNoticeCopy } from '@iconicedu/api/lib/community/community-notices';
 import { messageReportedCopy } from '@iconicedu/api/lib/activity-feed/definitions/activity-definitions';
 import {
   BILLING_NOTICE_SPECS,
@@ -565,6 +566,10 @@ export function buildPersonalizedSessionCopy(
       title: `${sessionCount} classes ended — how did they go?`,
       summary: 'Tap to confirm whether each class took place',
     };
+  }
+
+  if (eventType === 'community.notice') {
+    return communityNoticeCopy(payload);
   }
 
   if (eventType === 'message.reported') {

@@ -1,5 +1,6 @@
+import { Alert } from 'react-native';
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 const mockUseLocalSearchParams = jest.fn();
 const mockRouterPush = jest.fn();
@@ -17,6 +18,10 @@ const mockQueryClient = {
   invalidateQueries: jest.fn(),
   refetchQueries: jest.fn(),
 };
+
+const mockSendTextMessage = jest.fn();
+const latestInputProps: { current: { onSend: (text: string) => Promise<void> } | null } =
+  { current: null };
 
 jest.mock('@/hooks/use-channels', () => ({ useChannels: () => ({ data: [] }) }));
 jest.mock('expo-router', () => ({
@@ -119,7 +124,7 @@ jest.mock('@/lib/api/queries', () => ({
   ensureDirectMessageChannelForProfiles: (...args: unknown[]) =>
     mockEnsureDirectMessageChannelForProfiles(...args),
   markChannelReadState: jest.fn(),
-  sendTextMessage: jest.fn(),
+  sendTextMessage: (...args: unknown[]) => mockSendTextMessage(...args),
   sendFileMessage: jest.fn(),
   sendFilesMessage: jest.fn(),
   uploadChannelFile: jest.fn(),
@@ -150,8 +155,9 @@ jest.mock('@/components/messages/message-list', () => ({
 }));
 
 jest.mock('@/components/messages/message-input', () => ({
-  MessageInput: () => {
+  MessageInput: (props: { onSend: (text: string) => Promise<void> }) => {
     const { Text } = require('react-native');
+    latestInputProps.current = props;
     return <Text>MessageInput</Text>;
   },
 }));
@@ -448,4 +454,29 @@ describe('ChannelConversationScreen', () => {
       }),
     );
   });
+
+  it.each([true, false])(
+    'clears a post a moderator has, and says so (reliable sending: %s)',
+    async (reliable) => {
+      const { ApiError } = jest.requireActual('@/lib/api/http-client');
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+      mockUseMobileFeatureFlag.mockImplementation(
+        (key: string) => reliable && key === 'enable-message-send-reliability',
+      );
+      mockUseLocalSearchParams.mockReturnValue({ channelId: 'channel-1' });
+      mockFetchIsChannelMember.mockReturnValue(true);
+      mockSendTextMessage.mockRejectedValue(
+        new ApiError('A moderator will look at it.', 403, { reason: 'held' }),
+      );
+      renderScreen();
+      await waitFor(() => expect(screen.getByText('MessageInput')).toBeTruthy());
+      // Resolving is what clears the composer.
+      await act(() => latestInputProps.current!.onSend('Hello'));
+      expect(alert).toHaveBeenCalledWith(
+        'Waiting for a moderator',
+        'A moderator will look at it.',
+      );
+      alert.mockRestore();
+    },
+  );
 });

@@ -9,11 +9,16 @@ import {
   createFakeSupabase,
   type FakeTables,
 } from '@iconicedu/api/modules/org-roles/org-roles.fake-supabase';
+import { assertCommunityEnabled } from '@iconicedu/api/lib/community/community-posts';
 import { AdminChannelWriteService } from './admin-channel-write.service';
 import { parseChannelPayload } from './admin-channels.dto';
 
 jest.mock('@iconicedu/api/lib/supabase/service', () => ({
   createSupabaseServiceClient: jest.fn(),
+}));
+
+jest.mock('@iconicedu/api/lib/community/community-posts', () => ({
+  assertCommunityEnabled: jest.fn(async () => undefined),
 }));
 
 const ORG = 'org-1';
@@ -235,6 +240,73 @@ describe('AdminChannelWriteService', () => {
       expect(
         tables.channel_members!.find((row) => row.profile_id === 'mum')?.role_in_channel,
       ).toBe('manager');
+    });
+  });
+
+  describe('a community', () => {
+    const community = (
+      settings = { slowModeSeconds: 60, approvalPosts: 3 },
+      audienceKinds: string[] = ['guardian', 'educator'],
+    ) =>
+      ({
+        ...payload(
+          { topic: 'Grade 6 maths', purpose: 'community', visibility: 'public' },
+          ['mum'],
+        ),
+        membership: { joinMode: 'open', audienceKinds },
+        community: settings,
+      }) as ChannelCreatePayload;
+
+    it('is created with its settings and nobody in it', async () => {
+      const tables = setup();
+      const { channelId } = await service.create('auth-1', ORG, community());
+      expect(tables.channels!.at(-1)).toMatchObject({
+        purpose: 'community',
+        join_mode: 'open',
+        slow_mode_seconds: 60,
+        approval_posts: 3,
+      });
+      expect(members(tables, channelId)).toEqual([]);
+    });
+
+    it('is never opened to students, and needs the feature on', async () => {
+      const tables = setup();
+      await expect(
+        service.create('auth-1', ORG, community(undefined, ['guardian', 'child'])),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      (assertCommunityEnabled as jest.Mock).mockRejectedValueOnce(
+        new ForbiddenException(),
+      );
+      await expect(service.create('auth-1', ORG, community())).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      expect(tables.channels).toHaveLength(1);
+    });
+
+    it('keeps its members and records when fewer posts are checked', async () => {
+      const tables = setup('staff', {
+        topic: 'Grade 6 maths',
+        purpose: 'community',
+        visibility: 'public',
+        join_mode: 'open',
+        audience_kinds: ['guardian', 'educator'],
+        slow_mode_seconds: 60,
+        approval_posts: 3,
+      });
+      await service.update(
+        'auth-1',
+        ORG,
+        'chan-1',
+        community({ slowModeSeconds: 60, approvalPosts: 0 }),
+      );
+      expect(tables.channels![0]).toMatchObject({ approval_posts: 0 });
+      expect(members(tables)).toEqual(['tutor', 'mum']);
+      expect(tables.org_audit_events!.at(-1)).toMatchObject({
+        details: expect.objectContaining({
+          changed: ['approval'],
+          approvalPosts: [3, 0],
+        }),
+      });
     });
   });
 

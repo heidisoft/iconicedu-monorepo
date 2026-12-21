@@ -28,6 +28,8 @@ export function buildAdminMenuSections(
     includeSupportQueue?: boolean;
     /** Reported messages, for those who handle them. */
     includeModeration?: boolean;
+    /** Community channels: waiting posts, public pages and how it is going. */
+    includeCommunity?: boolean;
     /** The caller's permissions; areas they lack are left out. Omit to show every area. */
     can?: AdminPermissionCheck;
   } = {},
@@ -84,6 +86,9 @@ export function buildAdminMenuSections(
             url: `${admin}/moderation`,
           },
         ]
+      : []),
+    ...(options.includeCommunity && can('community.moderate')
+      ? [{ title: 'Community', iconKey: 'community' as const, url: `${admin}/community` }]
       : []),
     ...(options.includeBillingOperations && can('billing.view')
       ? [

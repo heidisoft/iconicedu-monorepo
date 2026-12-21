@@ -65,6 +65,7 @@ const CHANNEL_PURPOSES = [
   'support',
   'announcements',
   'chass-requests',
+  'community',
 ] as const;
 const CHANNEL_VISIBILITIES = ['private', 'public'] as const;
 const CHANNEL_STATUSES = ['active', 'archived'] as const;
@@ -172,6 +173,22 @@ export function parseChannelPayload(body: unknown): ChannelCreatePayload {
       required(capability, 'capability', CHANNEL_CAPABILITIES),
     ),
     membership: parseMembership(input.membership),
+    community: parseCommunity(input.community),
+  };
+}
+
+function parseCommunity(value: unknown): ChannelCreatePayload['community'] {
+  if (value === undefined || value === null) return null;
+  const { slowModeSeconds, approvalPosts } = record(value, 'community');
+  const within = (number: unknown, max: number): number => {
+    if (!Number.isInteger(number) || (number as number) < 0 || (number as number) > max) {
+      throw new BadRequestException('Invalid community settings');
+    }
+    return number as number;
+  };
+  return {
+    slowModeSeconds: within(slowModeSeconds, 86_400),
+    approvalPosts: within(approvalPosts, 50),
   };
 }
 

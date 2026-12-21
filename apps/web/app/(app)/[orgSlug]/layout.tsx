@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
 import { MessageReportProvider, SidebarProvider } from '@iconicedu/ui-web';
+import { CommunityActions } from '@iconicedu/web/components/community/community-actions';
 
 import { SidebarShell } from '@iconicedu/web/app/(app)/[orgSlug]/sidebar-shell';
 import { buildAdminMenuSections } from '@iconicedu/web/lib/data/admin-menu-sections';
@@ -32,6 +33,7 @@ import {
   enableChannelDirectory,
   enableSupportQueue,
   enableMessageReports,
+  enableCommunityChannels,
   enableConversationAudit,
   enableWorkspaceCreation,
 } from '@iconicedu/web/flags';
@@ -187,6 +189,10 @@ export default async function Layout({
   const messageReportsEnabled = await enableMessageReports.run({
     identify: { profileId: familyViewResolution.effectiveProfile.id },
   });
+  const communityEnabled = await enableCommunityChannels.run({
+    identify: { profileId: familyViewResolution.effectiveProfile.id },
+  });
+  const adminCan = adminPermissionCheck(adminPermissions);
   const adminMenu: AdminMenuOptions = {
     basePath: `/${orgSlug}`,
     payments: paymentsEnabled,
@@ -214,7 +220,8 @@ export default async function Layout({
           includeConversationAudit: conversationAuditEnabled,
           includeSupportQueue: supportQueueEnabled,
           includeModeration: isStaff && messageReportsEnabled,
-          can: adminPermissionCheck(adminPermissions),
+          includeCommunity: isStaff && communityEnabled,
+          can: adminCan,
         })}
         adminMenu={adminMenu}
         canCreateWorkspace={canCreateWorkspace}
@@ -227,7 +234,20 @@ export default async function Layout({
           <MessageReportProvider
             reportMessage={messageReportsEnabled ? reportMessageAction : undefined}
           >
-            {children}
+            <CommunityActions
+              basePath={`/${orgSlug}`}
+              canBlock={
+                communityEnabled &&
+                !familyViewResolution.isViewingAsChild &&
+                familyViewResolution.effectiveProfile.kind !== 'child'
+              }
+              canPublish={
+                communityEnabled &&
+                Boolean(adminPermissions?.includes('community.moderate'))
+              }
+            >
+              {children}
+            </CommunityActions>
           </MessageReportProvider>
         </AdminMenuProvider>
       </SidebarShell>

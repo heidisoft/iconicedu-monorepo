@@ -285,7 +285,9 @@ describe('ChannelsService.ensureDirectMessageChannel', () => {
         data: { id: 'staff-account-1' },
         error: null,
       });
-    mockServiceClient.limit.mockResolvedValueOnce({ data: [{ id: 'link-1' }] });
+    mockServiceClient.limit
+      .mockResolvedValueOnce({ data: [], error: null }) // neither has blocked the other
+      .mockResolvedValueOnce({ data: [{ id: 'link-1' }] });
     mockServiceClient.insert
       .mockResolvedValueOnce({ error: null })
       .mockResolvedValueOnce({ error: null });
@@ -508,7 +510,9 @@ describe('ChannelsService.ensureDirectMessageChannel', () => {
         error: null,
       })
       .mockResolvedValueOnce({ data: { id: 'staff-account-1' }, error: null });
-    mockServiceClient.limit.mockResolvedValueOnce({ data: [{ id: 'link-1' }] });
+    mockServiceClient.limit
+      .mockResolvedValueOnce({ data: [], error: null }) // neither has blocked the other
+      .mockResolvedValueOnce({ data: [{ id: 'link-1' }] });
     mockServiceClient.insert
       .mockResolvedValueOnce({ error: null })
       .mockResolvedValueOnce({ error: null });

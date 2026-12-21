@@ -78,11 +78,12 @@ interface MessageListProps {
   };
   threadMessagesSource?: MessageVM[];
   onOpenThread: (thread: ThreadVM, parentMessage: MessageVM) => void | Promise<void>;
+  /** `false` when it was refused, so the text is kept. */
   onSendThreadReply?: (
     parentMessage: MessageVM,
     thread: ThreadVM,
     content: string,
-  ) => Promise<void> | void;
+  ) => void | false | Promise<void | false>;
   onProfileClick: (userId: string) => void;
   onToggleReaction?: (
     messageId: string,
@@ -833,7 +834,8 @@ export const MessageList = forwardRef<MessageListRef, MessageListProps>(
         if (!content) return;
         setSendingReplyByParent((prev) => ({ ...prev, [parentId]: true }));
         try {
-          await onSendThreadReply?.(parentMessage, thread, content);
+          const sent = await onSendThreadReply?.(parentMessage, thread, content);
+          if (sent === false) return;
           setDraftByParent((prev) => ({ ...prev, [parentId]: '' }));
           pendingInlineReplyScrollParentRef.current = parentId;
         } finally {

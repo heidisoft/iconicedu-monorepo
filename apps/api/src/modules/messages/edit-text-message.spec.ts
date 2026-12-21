@@ -102,6 +102,9 @@ function setUpServiceClient(input: {
       messagesCallCount += 1;
       return messagesCallCount === 1 ? messageSelectChain : messagesUpdateChain;
     }
+    if (table === 'channels') {
+      return makeChain({ data: { purpose: 'general' }, error: null });
+    }
     if (table === 'accounts') return accountsChain;
     if (table === 'profiles') return profilesChain;
     if (table === 'family_links') return familyLinksChain;

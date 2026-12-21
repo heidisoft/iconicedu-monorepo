@@ -18,7 +18,8 @@ export type ChannelPurpose =
   | 'general'
   | 'support'
   | 'announcements'
-  | 'chass-requests';
+  | 'chass-requests'
+  | 'community';
 export type ChannelVisibility = 'private' | 'public';
 export type ChannelStatus = 'active' | 'archived';
 

@@ -138,9 +138,10 @@ export class ChannelsController {
   join(
     @Req() req: AuthenticatedRequest,
     @Param('channelId') channelId: string,
-    @Body() body: { orgId?: string; profileId?: string },
+    @Body() body: { orgId?: string; profileId?: string; agreedToRules?: boolean },
   ) {
     return this.channelsService.join(req.user.id, {
+      agreedToRules: body?.agreedToRules === true,
       orgId: body?.orgId ?? '',
       profileId: body?.profileId ?? '',
       channelId,

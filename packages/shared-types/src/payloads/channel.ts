@@ -1,3 +1,4 @@
+import type { CommunitySettingsVM } from './community';
 import type { ChannelMembershipVM } from './conversation-access';
 import type {
   ChannelCapabilityVM,
@@ -23,4 +24,6 @@ export type ChannelCreatePayload = {
   capabilities?: ChannelCapabilityVM[] | null;
   /** How people come to be in it. Left out, a channel keeps what it has. */
   membership?: ChannelMembershipVM | null;
+  /** Only for a community. Left out, it keeps what it has. */
+  community?: CommunitySettingsVM | null;
 };

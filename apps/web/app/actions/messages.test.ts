@@ -1,7 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ApiHttpError } from '@iconicedu/web/lib/api/http-client';
 import {
+  blockMemberAction,
   deleteMessageAction,
   editTextMessageAction,
   joinChannelAction,
@@ -475,6 +477,63 @@ describe('joinChannelAction', () => {
       profileId: 'profile-1',
     });
   });
+
+  it('sends the agreement, and brings a refusal back in words', async () => {
+    const { createSupabaseServerClient } =
+      await import('@iconicedu/web/lib/supabase/server');
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({} as never);
+    apiPost.mockRejectedValueOnce(
+      new ApiHttpError(403, 'Agree to the community rules to take part.', {
+        reason: 'agree_first',
+      }),
+    );
+    await expect(
+      joinChannelAction({ orgId: 'org-1', channelId: 'channel-1' }),
+    ).resolves.toEqual({
+      reason: 'agree_first',
+      message: 'Agree to the community rules to take part.',
+    });
+    apiPost.mockResolvedValue({});
+    await expect(
+      joinChannelAction({
+        orgId: 'org-1',
+        channelId: 'channel-1',
+        agreedToRules: true,
+      }),
+    ).resolves.toBeNull();
+    expect(apiPost).toHaveBeenLastCalledWith('/channels/channel-1/join', {
+      orgId: 'org-1',
+      profileId: 'profile-1',
+      agreedToRules: true,
+    });
+  });
+});
+
+describe('blockMemberAction', () => {
+  it('blocks as the acting profile and says why it could not', async () => {
+    const { createSupabaseServerClient } =
+      await import('@iconicedu/web/lib/supabase/server');
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({} as never);
+    apiPost.mockResolvedValueOnce({ blocked: true });
+    await expect(
+      blockMemberAction({ orgId: 'org-1', profileId: 'other' }),
+    ).resolves.toEqual({ error: null });
+    expect(apiPost).toHaveBeenLastCalledWith('/community/blocks', {
+      orgId: 'org-1',
+      profileId: 'profile-1',
+      blockedProfileId: 'other',
+    });
+    apiPost.mockRejectedValueOnce(
+      new ApiHttpError(403, 'Academy staff can’t be blocked.'),
+    );
+    await expect(
+      blockMemberAction({ orgId: 'org-1', profileId: 'staff' }),
+    ).resolves.toEqual({ error: 'Academy staff can’t be blocked.' });
+    apiPost.mockRejectedValueOnce(new ApiHttpError(500, 'stack trace'));
+    await expect(
+      blockMemberAction({ orgId: 'org-1', profileId: 'other' }),
+    ).resolves.toEqual({ error: 'Could not block them. Try again.' });
+  });
 });
 
 describe('toggleSavedMessageAction', () => {
@@ -640,6 +699,7 @@ describe('send actions surface API refusals', () => {
       status: 403,
       message:
         'Students can only be messaged privately together with a parent in this channel',
+      reason: null,
     });
     expect(buildMessageById).not.toHaveBeenCalled();
   });

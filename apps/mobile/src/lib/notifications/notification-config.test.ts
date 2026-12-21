@@ -158,3 +158,18 @@ describe('NOTIFICATION_REGISTRY', () => {
     expect(DEFAULT_NOTIFICATION_ROUTE).toBe('/(app)/(tabs)/inbox');
   });
 });
+
+describe('community notices', () => {
+  const route = (actionHref?: string) =>
+    NOTIFICATION_REGISTRY['community.notice'].getRoute({ actionHref, channelId: 'c1' });
+
+  it('opens the post that is up, or what is waiting for the person', () => {
+    expect(route('/academy/c/c1')).toBe('/(app)/channel/c1');
+    expect(route('/academy/community')).toBe('/(app)/community');
+  });
+
+  it('leaves deciding to the web, and opens the notice itself from a push', () => {
+    expect(route('/academy/admin/community')).toBe('/(app)/(tabs)/inbox');
+    expect(route()).toBe('/(app)/(tabs)/inbox');
+  });
+});

@@ -23,6 +23,7 @@ import {
 } from '@iconicedu/utils';
 import { requireActiveAccount } from '@iconicedu/api/lib/actor/resolve-acting-profile';
 import { requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
+import { assertCommunityEnabled } from '@iconicedu/api/lib/community/community-posts';
 import { recordOrgAuditEvent } from '@iconicedu/api/lib/org/audit-log';
 import {
   createSupabaseServiceClient,
@@ -43,6 +44,8 @@ type ExistingChannel = {
   allow_reactions: boolean | null;
   join_mode: ChannelMembershipVM['joinMode'];
   audience_kinds: string[] | null;
+  slow_mode_seconds: number | null;
+  approval_posts: number | null;
 };
 
 type Actor = { accountId: string; profileId: string };
@@ -101,6 +104,7 @@ export class AdminChannelWriteService {
     const membership =
       payload.membership ?? defaultMembership(type, payload.basics.visibility);
     this.assertAllowed(payload, membership);
+    if (type === 'community') await assertCommunityEnabled(actor.profileId);
     await this.assertInOrg(
       supabase,
       orgId,
@@ -113,6 +117,7 @@ export class AdminChannelWriteService {
       id: channelId,
       org_id: orgId,
       ...this.settings(payload),
+      ...this.communitySettings(payload),
       join_mode: membership.joinMode,
       audience_kinds: membership.audienceKinds,
       kind: payload.basics.kind,
@@ -126,7 +131,9 @@ export class AdminChannelWriteService {
       updated_by: actor.profileId,
     });
     fail(error);
-    if (membership.joinMode === 'automatic') {
+    if (type === 'community') {
+      // Nobody is put into a community: people join by agreeing to its rules.
+    } else if (membership.joinMode === 'automatic') {
       const members = await this.members(supabase, orgId, channelId);
       await this.saveMembers(
         supabase,
@@ -194,9 +201,14 @@ export class AdminChannelWriteService {
     const membership = payload.membership ?? before;
     const automatic = membership.joinMode === 'automatic';
     const wanted = new Set(payload.participants.map((item) => item.profileId));
-    const added = automatic ? [] : [...wanted].filter((id) => !members.has(id));
-    const removed = automatic ? [] : [...members.keys()].filter((id) => !wanted.has(id));
+    // People join and leave a community themselves; the form only marks managers.
+    const joinsThemselves = automatic || channel.purpose === 'community';
+    const added = joinsThemselves ? [] : [...wanted].filter((id) => !members.has(id));
+    const removed = joinsThemselves
+      ? []
+      : [...members.keys()].filter((id) => !wanted.has(id));
     const settings = this.settings(payload);
+    const community = this.communitySettings(payload);
     const changed = Object.entries({
       topic: channel.topic !== settings.topic,
       description: (channel.description ?? null) !== settings.description,
@@ -207,6 +219,12 @@ export class AdminChannelWriteService {
       posting: channel.posting_policy_kind !== settings.posting_policy_kind,
       threads: (channel.allow_threads ?? true) !== settings.allow_threads,
       reactions: (channel.allow_reactions ?? true) !== settings.allow_reactions,
+      slowMode:
+        'slow_mode_seconds' in community &&
+        community.slow_mode_seconds !== channel.slow_mode_seconds,
+      approval:
+        'approval_posts' in community &&
+        community.approval_posts !== channel.approval_posts,
       members: added.length > 0 || removed.length > 0,
       membership:
         before.joinMode !== membership.joinMode ||
@@ -242,6 +260,7 @@ export class AdminChannelWriteService {
       .from('channels')
       .update({
         ...settings,
+        ...community,
         join_mode: membership.joinMode,
         audience_kinds: membership.audienceKinds,
         ui_defaults: this.uiDefaults(payload),
@@ -266,7 +285,7 @@ export class AdminChannelWriteService {
       orgId,
       channelId,
       actor,
-      automatic
+      joinsThemselves
         ? rolesOnly(payload.participants, current)
         : payload.participants.filter((item) => {
             if (!members.has(item.profileId)) return true;
@@ -309,6 +328,12 @@ export class AdminChannelWriteService {
           ...(removed.length ? { removedProfileIds: removed } : {}),
           ...(changed.includes('posting')
             ? { posting: [channel.posting_policy_kind, settings.posting_policy_kind] }
+            : {}),
+          ...(changed.includes('approval') && 'approval_posts' in community
+            ? { approvalPosts: [channel.approval_posts, community.approval_posts] }
+            : {}),
+          ...(changed.includes('slowMode') && 'slow_mode_seconds' in community
+            ? { slowMode: [channel.slow_mode_seconds, community.slow_mode_seconds] }
             : {}),
           ...(changed.includes('visibility')
             ? { visibility: [channel.visibility, settings.visibility] }
@@ -420,7 +445,7 @@ export class AdminChannelWriteService {
     const { data, error } = await supabase
       .from('channels')
       .select(
-        'id, kind, topic, description, icon_key, visibility, purpose, status, posting_policy_kind, allow_threads, allow_reactions, join_mode, audience_kinds',
+        'id, kind, topic, description, icon_key, visibility, purpose, status, posting_policy_kind, allow_threads, allow_reactions, join_mode, audience_kinds, slow_mode_seconds, approval_posts',
       )
       .eq('org_id', orgId)
       .eq('id', channelId)
@@ -500,6 +525,15 @@ export class AdminChannelWriteService {
       posting_policy_kind: payload.postingPolicy.kind,
       allow_threads: payload.postingPolicy.allowThreads ?? true,
       allow_reactions: payload.postingPolicy.allowReactions ?? true,
+    };
+  }
+
+  /** Written only when sent, so an older form leaves them as they are. */
+  private communitySettings({ basics, community }: ChannelCreatePayload) {
+    if (basics.purpose !== 'community' || !community) return {};
+    return {
+      slow_mode_seconds: community.slowModeSeconds,
+      approval_posts: community.approvalPosts,
     };
   }
 

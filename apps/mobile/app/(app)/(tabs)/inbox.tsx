@@ -335,6 +335,7 @@ export default function InboxScreen() {
           channelId,
           threadId,
           channelRouteKind,
+          actionHref,
           messageId:
             typeof metadata.messageId === 'string' && metadata.messageId.length > 0
               ? metadata.messageId

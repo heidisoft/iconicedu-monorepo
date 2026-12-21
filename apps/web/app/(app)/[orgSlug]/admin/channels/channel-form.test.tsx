@@ -322,3 +322,43 @@ it('uses the participants loaded with the page instead of fetching them', () => 
   render(<ChannelForm orgSlug="iconic-academy" mode="create" participantOptions={[]} />);
   expect(fetchMock).not.toHaveBeenCalled();
 });
+
+it('makes a community for adults, with its settings and nobody put in it', async () => {
+  const user = userEvent.setup();
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+    ok: true,
+    json: async () => ({ success: true, data: [] }),
+  } as Response);
+  render(<ChannelForm orgSlug="iconic-academy" mode="create" communityEnabled />);
+  await user.type(screen.getByLabelText(/Name/), 'Grade 6 maths');
+  await user.click(screen.getByRole('combobox', { name: 'Type' }));
+  await user.click(await screen.findByRole('option', { name: 'Community' }));
+
+  expect(screen.queryByRole('tab', { name: 'Participants' })).toBeNull();
+  expect(screen.queryByRole('checkbox', { name: /Students/ })).toBeNull();
+  expect(screen.getByRole('checkbox', { name: /Parents/ })).toBeChecked();
+  await user.click(screen.getByRole('button', { name: /Create|Save/ }));
+
+  await waitFor(() =>
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/admin/channels/create',
+      expect.anything(),
+    ),
+  );
+  const call = fetchMock.mock.calls.find(([url]) => url === '/api/admin/channels/create');
+  expect(JSON.parse(String(call![1]!.body))).toMatchObject({
+    basics: { purpose: 'community', visibility: 'public' },
+    membership: { joinMode: 'open', audienceKinds: ['guardian', 'educator', 'staff'] },
+    community: { slowModeSeconds: 0, approvalPosts: 3 },
+    participants: [],
+  });
+});
+
+it('offers Community only where it is switched on', async () => {
+  const user = userEvent.setup();
+  stubParticipants();
+  render(<ChannelForm orgSlug="iconic-academy" mode="create" />);
+  await user.click(screen.getByRole('combobox', { name: 'Type' }));
+  expect(await screen.findByRole('option', { name: 'Support' })).toBeInTheDocument();
+  expect(screen.queryByRole('option', { name: 'Community' })).toBeNull();
+});

@@ -45,6 +45,11 @@ import {
 } from '@iconicedu/api/lib/messages/message-audience-policy';
 import { resolveAccountAccess } from '@iconicedu/api/lib/auth/org-access';
 import { recordOrgAuditEvent } from '@iconicedu/api/lib/org/audit-log';
+import {
+  assertCommunityEditAllowed,
+  assertFilesAllowed,
+  holdOrAllowCommunityPost,
+} from '@iconicedu/api/lib/community/community-posts';
 import { enforceRateLimit } from '@iconicedu/api/lib/org/rate-limit';
 import { loadOrgMemberPolicies } from '@iconicedu/api/lib/org/member-policies';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
@@ -1675,6 +1680,19 @@ export class MessagesService {
         isReply: Boolean(input.threadParentId || input.threadId),
       });
       await enforceRateLimit(serviceSupabase, actor.accountId, 'message.send');
+      if (activityContext.channelPurpose === 'community') {
+        await holdOrAllowCommunityPost({
+          supabase: serviceSupabase,
+          orgId: input.orgId,
+          channelId: input.channelId,
+          accountId: actor.accountId,
+          profile: actor.profile,
+          content,
+          mentions: sanitizedMentions,
+          threadParentId: input.threadParentId,
+          clientMessageId: input.clientMessageId,
+        });
+      }
       const { threadId, threadCreated } = await this.resolveThreadContext({
         accessToken,
         orgId: input.orgId,
@@ -1907,6 +1925,13 @@ export class MessagesService {
     if (access.reason === 'restricted') {
       throw new ForbiddenException(CONVERSATION_REFUSAL_MESSAGES.restricted);
     }
+    await assertCommunityEditAllowed({
+      supabase: serviceSupabase,
+      orgId: input.orgId,
+      channelId: message.channel_id,
+      accountId: actor.accountId,
+      content,
+    });
 
     const editWindowMs = MESSAGE_EDIT_WINDOW_MINUTES * 60 * 1000;
     if (Date.now() - new Date(message.created_at).getTime() > editWindowMs) {
@@ -2033,6 +2058,7 @@ export class MessagesService {
         profileId: actor.profile.id,
         isReply: Boolean(input.threadParentId || input.threadId),
       });
+      assertFilesAllowed(activityContext.channelPurpose);
       await enforceRateLimit(serviceSupabase, actor.accountId, 'message.send');
       const { threadId, threadCreated } = await this.resolveThreadContext({
         accessToken,
@@ -2286,6 +2312,7 @@ export class MessagesService {
         profileId: actor.profile.id,
         isReply: Boolean(input.threadParentId || input.threadId),
       });
+      assertFilesAllowed(activityContext.channelPurpose);
       await enforceRateLimit(serviceSupabase, actor.accountId, 'message.send');
       const { threadId, threadCreated } = await this.resolveThreadContext({
         accessToken,

@@ -34,6 +34,12 @@ export function describeConversation(input: {
     };
   }
   const who = audienceWords(membership?.audienceKinds ?? null);
+  if (type === 'community') {
+    return {
+      see: `Members, and people who may moderate the community. ${who} can find it, and join by agreeing to its rules. Never students.`,
+      post: 'Members. A moderator checks first posts, links and contact details.',
+    };
+  }
   const open = membership ? membership.joinMode === 'open' : visibility === 'public';
   const see =
     membership?.joinMode === 'automatic'

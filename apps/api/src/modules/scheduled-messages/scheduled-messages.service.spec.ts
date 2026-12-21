@@ -271,7 +271,7 @@ describe('ScheduledMessagesService.create', () => {
     ).rejects.toThrow('Message text is required');
   });
 
-  it('refuses a conversation the sender cannot post in, and support', async () => {
+  it('refuses a conversation the sender cannot post in, support, and a community', async () => {
     const schedule = () =>
       service.create('auth-user-1', 'token', {
         orgId: 'org-1',
@@ -280,14 +280,16 @@ describe('ScheduledMessagesService.create', () => {
         content: 'hi',
         sendAt: new Date(Date.now() + 60_000).toISOString(),
       });
-    const client = (access: Partial<ConversationAccessVM>) =>
+    const client = (access: Partial<ConversationAccessVM>, purpose = 'support') =>
       jest.mocked(createSupabaseServiceClient).mockReturnValue({
-        from: () => makeChain({ data: { purpose: 'support' }, error: null }),
+        from: () => makeChain({ data: { purpose }, error: null }),
         rpc: accessRpc(access),
       } as never);
     client(ARCHIVED_ACCESS);
     await expect(schedule()).rejects.toThrow('archived');
     client({});
     await expect(schedule()).rejects.toThrow('Support messages can’t be scheduled');
+    client({}, 'community');
+    await expect(schedule()).rejects.toThrow('Posts in a community can’t be scheduled');
   });
 });

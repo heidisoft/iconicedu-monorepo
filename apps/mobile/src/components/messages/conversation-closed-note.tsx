@@ -10,6 +10,11 @@ import {
   CONVERSATION_REFUSAL_MESSAGES,
   type ConversationAccessVM,
 } from '@iconicedu/shared-types';
+import {
+  CommunityRulesSheet,
+  joinFailure,
+  needsRulesFirst,
+} from '@/components/messages/community-rules-sheet';
 import { useTheme } from '@/providers/theme-provider';
 
 /** Shown where the composer would be: why they can't post, and a way in if there is one. */
@@ -19,21 +24,27 @@ export function ConversationClosedNote({
   onContactSupport,
 }: {
   access: ConversationAccessVM | null;
-  onJoin?: () => Promise<void>;
+  onJoin?: (agreedToRules?: boolean) => Promise<void>;
   /** In announcements, where to take a question instead. */
   onContactSupport?: (() => void) | null;
 }) {
   const { colors } = useTheme();
   const [joining, setJoining] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [showRules, setShowRules] = useState(false);
+  const joinLabel = access?.isMember ? 'Read the rules' : 'Join channel';
 
-  const join = async () => {
+  const join = async (agreed = false) => {
     setJoining(true);
-    setFailed(false);
+    setFailure(null);
     try {
-      await onJoin?.();
-    } catch {
-      setFailed(true);
+      if (agreed) await onJoin?.(true);
+      else await onJoin?.();
+      setShowRules(false);
+    } catch (error) {
+      const askFirst = !agreed && needsRulesFirst(error);
+      setShowRules(askFirst);
+      if (!askFirst) setFailure(joinFailure(error));
     } finally {
       setJoining(false);
     }
@@ -51,11 +62,10 @@ export function ConversationClosedNote({
         style={[styles.text, { color: colors.teal }]}
         accessibilityLiveRegion="polite"
       >
-        {failed
-          ? 'Could not join. Try again.'
-          : access?.reason
+        {failure ??
+          (access?.reason
             ? CONVERSATION_REFUSAL_MESSAGES[access.reason]
-            : 'This conversation is read only'}
+            : 'This conversation is read only')}
       </Text>
       {onContactSupport && !access?.canJoin && access?.reason !== 'archived' ? (
         <TouchableOpacity
@@ -67,21 +77,28 @@ export function ConversationClosedNote({
           <Text style={[styles.buttonText, { color: colors.teal }]}>Contact support</Text>
         </TouchableOpacity>
       ) : null}
-      {access?.canJoin && onJoin ? (
+      {(access?.canJoin || access?.needsAgreement) && onJoin ? (
         <TouchableOpacity
           style={[styles.button, { backgroundColor: colors.teal }]}
-          onPress={() => void join()}
+          onPress={() => (access.needsAgreement ? setShowRules(true) : void join())}
           disabled={joining}
           accessibilityRole="button"
-          accessibilityLabel="Join channel"
+          accessibilityLabel={joinLabel}
         >
           {joining ? (
             <ActivityIndicator size="small" color="#fff" />
           ) : (
-            <Text style={styles.buttonText}>Join channel</Text>
+            <Text style={styles.buttonText}>{joinLabel}</Text>
           )}
         </TouchableOpacity>
       ) : null}
+      <CommunityRulesSheet
+        visible={showRules}
+        busy={joining}
+        colors={colors}
+        onAgree={() => void join(true)}
+        onClose={() => setShowRules(false)}
+      />
     </View>
   );
 }

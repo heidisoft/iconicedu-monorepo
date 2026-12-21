@@ -2,12 +2,16 @@
 
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
-import { Hash, Loader2 } from 'lucide-react';
+import { Hash } from 'lucide-react';
 import type { ChannelDirectoryEntryVM } from '@iconicedu/shared-types';
+import {
+  JoinChannelButton,
+  type JoinChannelHandler,
+} from '@iconicedu/ui-web/components/messages/join-channel-button';
 import { Button } from '@iconicedu/ui-web/ui/button';
 import { audienceWords } from '@iconicedu/web/app/(app)/[orgSlug]/admin/channels/channel-summary';
 
-type ChannelAction = (input: { orgId: string; channelId: string }) => Promise<void>;
+type ChannelInput = { orgId: string; channelId: string };
 
 const members = (count: number) => (count === 1 ? '1 member' : `${count} members`);
 
@@ -22,29 +26,33 @@ export function ChannelDirectory({
   orgSlug: string;
   orgId: string;
   entries: ChannelDirectoryEntryVM[];
-  joinChannel: ChannelAction;
-  leaveChannel: ChannelAction;
+  joinChannel: (
+    input: ChannelInput & { agreedToRules?: boolean },
+  ) => ReturnType<JoinChannelHandler>;
+  leaveChannel: (input: ChannelInput) => Promise<void>;
 }) {
   const router = useRouter();
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const href = (channelId: string) => `/${orgSlug}/c/${channelId}`;
 
-  const act = async (channelId: string, action: 'join' | 'leave') => {
+  const join =
+    (channelId: string): JoinChannelHandler =>
+    async (options) => {
+      const refusal = await joinChannel({ orgId, channelId, ...options });
+      if (refusal) return refusal;
+      router.push(href(channelId));
+      router.refresh();
+    };
+
+  const leave = async (channelId: string) => {
     setBusyId(channelId);
     setError(null);
     try {
-      if (action === 'join') {
-        await joinChannel({ orgId, channelId });
-        router.push(href(channelId));
-      } else {
-        await leaveChannel({ orgId, channelId });
-      }
+      await leaveChannel({ orgId, channelId });
       router.refresh();
     } catch {
-      setError(
-        action === 'join' ? 'Could not join. Try again.' : 'Could not leave. Try again.',
-      );
+      setError('Could not leave. Try again.');
     } finally {
       setBusyId(null);
     }
@@ -88,24 +96,20 @@ export function ChannelDirectory({
                     size="sm"
                     variant="ghost"
                     disabled={busyId === entry.channelId}
-                    onClick={() => void act(entry.channelId, 'leave')}
+                    onClick={() => void leave(entry.channelId)}
                     aria-label={`Leave ${entry.topic}`}
                   >
                     Leave
                   </Button>
                 </>
               ) : (
-                <Button
-                  size="sm"
-                  disabled={busyId === entry.channelId}
-                  onClick={() => void act(entry.channelId, 'join')}
+                <JoinChannelButton
+                  onJoin={join(entry.channelId)}
+                  onError={setError}
                   aria-label={`Join ${entry.topic}`}
                 >
-                  {busyId === entry.channelId ? (
-                    <Loader2 aria-hidden className="mr-1 h-3 w-3 animate-spin" />
-                  ) : null}
                   Join
-                </Button>
+                </JoinChannelButton>
               )}
             </div>
           </li>

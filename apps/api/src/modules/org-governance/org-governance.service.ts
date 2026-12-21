@@ -116,6 +116,14 @@ export function describeAuditEvent(
         : 'Deleted someone else’s message';
     case 'message_report.viewed':
       return 'Read a report about a private conversation';
+    case 'community.post_approved':
+      return 'Approved a community post';
+    case 'community.post_returned':
+      return 'Sent back a community post';
+    case 'community.published':
+      return 'Asked to publish a community answer';
+    case 'community.unpublished':
+      return 'Took down a published answer';
     case 'message_report.closed':
       return details.outcome === 'actioned'
         ? 'Closed a message report after acting on it'

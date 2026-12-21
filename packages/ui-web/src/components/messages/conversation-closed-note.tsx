@@ -1,12 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { Loader2 } from 'lucide-react';
 import {
   CONVERSATION_REFUSAL_MESSAGES,
   type ConversationAccessVM,
 } from '@iconicedu/shared-types';
 import { Button } from '@iconicedu/ui-web/ui/button';
+import { JoinChannelButton, type JoinChannelHandler } from './join-channel-button';
 
 /** Shown where the composer would be: why they can't post, and a way in if there is one. */
 export function ConversationClosedNote({
@@ -15,24 +15,11 @@ export function ConversationClosedNote({
   supportHref,
 }: {
   access?: ConversationAccessVM | null;
-  onJoin?: () => Promise<void>;
+  onJoin?: JoinChannelHandler;
   /** In announcements, where to take a question instead. */
   supportHref?: string | null;
 }) {
-  const [isJoining, setIsJoining] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const join = async () => {
-    setIsJoining(true);
-    setError(null);
-    try {
-      await onJoin?.();
-    } catch {
-      setError('Could not join. Try again.');
-    } finally {
-      setIsJoining(false);
-    }
-  };
 
   return (
     <div
@@ -50,11 +37,14 @@ export function ConversationClosedNote({
           <a href={supportHref}>Contact support</a>
         </Button>
       ) : null}
-      {access?.canJoin && onJoin ? (
-        <Button size="sm" onClick={() => void join()} disabled={isJoining}>
-          {isJoining ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-          Join channel
-        </Button>
+      {(access?.canJoin || access?.needsAgreement) && onJoin ? (
+        <JoinChannelButton
+          onJoin={onJoin}
+          onError={setError}
+          needsAgreement={access.needsAgreement}
+        >
+          {access.isMember ? 'Read the rules' : 'Join channel'}
+        </JoinChannelButton>
       ) : null}
     </div>
   );

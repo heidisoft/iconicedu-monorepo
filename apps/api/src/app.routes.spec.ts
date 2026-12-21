@@ -109,6 +109,9 @@ const PUBLIC_ROUTES: Record<string, string> = {
   'POST /live-sessions/:sessionId/feedback': 'guest feedback (token)',
   'POST /live-sessions/:sessionId/quality-events': 'guest telemetry (token)',
   'POST /live-sessions/:sessionId/audit-events': 'guest telemetry (token)',
+  'GET /community-pages':
+    'published community pages; checked and agreed to by each author',
+  'GET /community-pages/:slug': 'as above, one organization',
   'GET /whiteboards/current': 'whiteboard access token',
   'POST /whiteboards/current/operations': 'whiteboard access token',
   'GET /whiteboards/current/laser': 'whiteboard access token',

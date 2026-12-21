@@ -15,6 +15,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAccount } from '@/hooks/use-account';
+import { useBlockMember } from '@/hooks/use-block-member';
 import { useReportMessage } from '@/hooks/use-report-message';
 import { useProfile } from '@/hooks/use-profile';
 import { useMessages } from '@/hooks/use-messages';
@@ -119,6 +120,7 @@ export default function SpaceDetailScreen() {
   }>();
   const router = useRouter();
   const onReport = useReportMessage();
+  const onBlock = useBlockMember();
   const isFocused = useIsFocused();
   const queryClient = useQueryClient();
   const { data: account } = useAccount();
@@ -1215,6 +1217,7 @@ export default function SpaceDetailScreen() {
         isChannelUnread={isChannelUnread}
         onEdit={handleEditMessage}
         onReport={onReport}
+        onBlock={onBlock}
       />
 
       {/* Push notification nudge */}

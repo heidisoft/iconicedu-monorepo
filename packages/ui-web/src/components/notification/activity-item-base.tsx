@@ -120,6 +120,8 @@ const getDefaultIconKey = (activity: ActivityFeedItemVM): InboxIconKeyVM => {
     case 'session.completion_check.sent':
     case 'session.completion_check.batch.sent':
       return 'CheckCircle2';
+    case 'community.notice':
+      return 'MessagesSquare';
     case 'message.reported':
     case 'session.completion.dispute_reported':
       return 'AlertCircle';

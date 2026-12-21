@@ -7,6 +7,7 @@ export type AdminMenuIconKey =
   | 'channels'
   | 'settings'
   | 'moderation'
+  | 'community'
   | 'system'
   | 'assessments'
   | 'billing'

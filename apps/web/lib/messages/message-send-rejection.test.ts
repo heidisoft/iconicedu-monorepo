@@ -14,7 +14,11 @@ describe('message send rejections', () => {
       rejected: true,
       status: 403,
       message: 'Not allowed',
+      reason: null,
     });
+    expect(
+      toMessageSendRejection(new ApiHttpError(403, 'Waiting', { reason: 'held' })),
+    ).toMatchObject({ reason: 'held' });
   });
 
   it.each([new ApiHttpError(400, 'Bad'), new ApiHttpError(500, 'Down'), new Error('x')])(
@@ -44,5 +48,13 @@ describe('message send rejections', () => {
     }
     expect(isMessageSendRejectedError(caught)).toBe(true);
     expect((caught as Error).message).toBe('Blocked');
+    expect(() =>
+      unwrapMessageSendResult({
+        rejected: true,
+        status: 403,
+        message: 'Waiting',
+        reason: 'held',
+      }),
+    ).toThrow(expect.objectContaining({ reason: 'held' }));
   });
 });

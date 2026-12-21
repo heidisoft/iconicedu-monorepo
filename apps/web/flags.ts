@@ -327,6 +327,23 @@ export const enableMessageReports = flag<boolean, { profileId?: string | null }>
   },
 });
 
+export const enableCommunityChannels = flag<boolean, { profileId?: string | null }>({
+  key: platformFeatureFlagKeys.enableCommunityChannels,
+  description:
+    'Community channels for adults: rules to agree to, first posts checked by a moderator, blocking, and answers published with each author’s permission. The API checks it too.',
+  options: [
+    { label: 'Off', value: false },
+    { label: 'On', value: true },
+  ],
+  defaultValue: false,
+  async decide({ entities }) {
+    return evaluateWebBooleanFlag({
+      flagKey: platformFeatureFlagKeys.enableCommunityChannels,
+      profileId: entities?.profileId,
+    });
+  },
+});
+
 export const enableThreadReplyFocus = flag<boolean, { profileId?: string | null }>({
   key: platformFeatureFlagKeys.enableThreadReplyFocus,
   description:
@@ -518,6 +535,7 @@ export const webFlags = {
   enableChannelDirectory,
   enableSupportQueue,
   enableMessageReports,
+  enableCommunityChannels,
   enableNotificationConversationControls,
   enableMobileAppleSignIn,
   enableMobileGoogleSignIn,

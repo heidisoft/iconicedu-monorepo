@@ -32,6 +32,7 @@ export const RESERVED_WORKSPACE_SLUGS: readonly string[] = [
   'api',
   'auth',
   'code',
+  'community',
   'contact',
   'cookies',
   'dashboard',

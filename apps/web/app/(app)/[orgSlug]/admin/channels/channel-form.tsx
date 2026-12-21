@@ -59,6 +59,10 @@ import type {
 import {
   AUDIENCE_KIND_LABELS,
   CHANNEL_AUDIENCE_KINDS,
+  COMMUNITY_APPROVAL_POSTS_DEFAULT,
+  COMMUNITY_APPROVAL_POSTS_OPTIONS,
+  COMMUNITY_AUDIENCE_KINDS,
+  COMMUNITY_SLOW_MODE_OPTIONS,
   CHANNEL_TOPIC_ICON_GROUPS,
   CONVERSATION_PRESETS,
   JOIN_MODE_DETAILS,
@@ -68,6 +72,7 @@ import {
   defaultMembership,
   visibilityForJoinMode,
   type AdminChannelMember,
+  type CommunitySettingsVM,
   type ConversationType,
 } from '@iconicedu/shared-types';
 import { CHANNEL_TOPIC_ICON_MAP } from '@iconicedu/ui-web/lib/icons';
@@ -100,6 +105,13 @@ type ChannelFormState = {
   /** Members whose account isn't active; the form keeps them as they are. */
   unlistedMembers: AdminChannelMember[];
   capabilities: ChannelCapabilityVM[];
+  /** Used only when the channel is a community. */
+  community: CommunitySettingsVM;
+};
+
+const DEFAULT_COMMUNITY: CommunitySettingsVM = {
+  slowModeSeconds: 0,
+  approvalPosts: COMMUNITY_APPROVAL_POSTS_DEFAULT,
 };
 
 const CREATABLE_TYPES = (Object.keys(CONVERSATION_PRESETS) as ConversationType[]).filter(
@@ -179,6 +191,7 @@ function detailToFormState(detail: ChannelDetail): ChannelFormState {
     managerIds: detail.managerIds,
     unlistedMembers: detail.unlistedMembers,
     capabilities: detail.capabilities,
+    community: detail.community ?? DEFAULT_COMMUNITY,
   };
 }
 
@@ -201,6 +214,7 @@ function defaultFormState(createDefaults?: ChannelCreateDefaults): ChannelFormSt
     managerIds: [],
     unlistedMembers: [],
     capabilities: [],
+    community: DEFAULT_COMMUNITY,
   };
 }
 
@@ -227,6 +241,8 @@ type ChannelFormProps = {
   backHref?: string;
   /** Everyone who can be added, loaded with the page; fetched here when absent. */
   participantOptions?: UserProfileVM[];
+  /** Offers Community as a type (enable-community-channels). */
+  communityEnabled?: boolean;
 };
 
 export function ChannelForm({
@@ -237,6 +253,7 @@ export function ChannelForm({
   channelId,
   backHref,
   participantOptions: loadedParticipantOptions,
+  communityEnabled = false,
 }: ChannelFormProps) {
   const router = useRouter();
   const backUrl = backHref ?? `/${orgSlug}/admin/channels`;
@@ -250,6 +267,10 @@ export function ChannelForm({
   const isDirect = type === 'direct' || type === 'group';
   // Types with an audience choose how people join; visibility follows from that.
   const hasAudience = preset.allowed.audience;
+  const isCommunity = type === 'community';
+  const audienceOptions: readonly ChannelAudienceKind[] = isCommunity
+    ? COMMUNITY_AUDIENCE_KINDS
+    : CHANNEL_AUDIENCE_KINDS;
   const automatic = hasAudience && formState.joinMode === 'automatic';
   const joinModes = withSaved(preset.allowed.joinModes, formState.joinMode);
   const membership = hasAudience
@@ -267,7 +288,8 @@ export function ChannelForm({
   );
   const hasMessagingTab =
     !isDirect &&
-    (preset.allowed.switches ||
+    (isCommunity ||
+      preset.allowed.switches ||
       policies.length > 1 ||
       saved?.postingPolicy.allowThreads === false ||
       saved?.postingPolicy.allowReactions === false);
@@ -280,9 +302,12 @@ export function ChannelForm({
     () =>
       CHANNEL_TABS.filter(
         ({ id }) =>
-          (id !== 'messaging' || hasMessagingTab) && (id !== 'live' || hasLiveTab),
+          (id !== 'messaging' || hasMessagingTab) &&
+          (id !== 'live' || hasLiveTab) &&
+          // Nobody is put into a community: people join by agreeing to its rules.
+          (id !== 'participants' || !isCommunity || mode === 'edit'),
       ),
-    [hasMessagingTab, hasLiveTab],
+    [hasMessagingTab, hasLiveTab, isCommunity, mode],
   );
   const tabIds = React.useMemo(() => tabs.map(({ id }) => id), [tabs]);
   const [tab, changeTab] = useAdminEditorTab(tabIds, 'basics');
@@ -294,6 +319,9 @@ export function ChannelForm({
     membership,
   });
 
+  const creatableTypes = CREATABLE_TYPES.filter(
+    (option) => option !== 'community' || communityEnabled,
+  );
   const [template, setTemplate] = React.useState<GeneralTemplate>('blank');
   const applyTemplate = (next: GeneralTemplate) => {
     setTemplate(next);
@@ -364,14 +392,19 @@ export function ChannelForm({
         },
         lifecycle: { status: formState.status },
         participants: [
-          ...formState.participants.map((p) => ({
-            profileId: p.ids.id,
-            roleInChannel: formState.managerIds.includes(p.ids.id) ? 'manager' : 'member',
-          })),
+          ...(isCommunity && mode === 'create' ? [] : formState.participants).map(
+            (p) => ({
+              profileId: p.ids.id,
+              roleInChannel: formState.managerIds.includes(p.ids.id)
+                ? 'manager'
+                : 'member',
+            }),
+          ),
           ...formState.unlistedMembers,
         ],
         capabilities: formState.capabilities,
         membership,
+        ...(isCommunity ? { community: formState.community } : {}),
       };
 
       const endpoint =
@@ -455,7 +488,7 @@ export function ChannelForm({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {(mode === 'edit' ? [type] : CREATABLE_TYPES).map((option) => (
+                      {(mode === 'edit' ? [type] : creatableTypes).map((option) => (
                         <SelectItem key={option} value={option}>
                           {CONVERSATION_PRESETS[option].label}
                         </SelectItem>
@@ -527,7 +560,7 @@ export function ChannelForm({
                             : 'Only these people see it in Browse channels and can join.'}
                         </FieldDescription>
                         <AdminFieldGroup className="sm:grid-cols-2">
-                          {CHANNEL_AUDIENCE_KINDS.map((kind) => {
+                          {audienceOptions.map((kind) => {
                             const chosen =
                               formState.audienceKinds ?? CHANNEL_AUDIENCE_KINDS;
                             return (
@@ -540,7 +573,7 @@ export function ChannelForm({
                                   id={`channel-audience-${kind}`}
                                   checked={chosen.includes(kind)}
                                   onCheckedChange={(checked) => {
-                                    const next = CHANNEL_AUDIENCE_KINDS.filter((item) =>
+                                    const next = audienceOptions.filter((item) =>
                                       item === kind
                                         ? checked === true
                                         : chosen.includes(item),
@@ -661,14 +694,16 @@ export function ChannelForm({
               <FieldDescription>
                 {isDirect
                   ? 'Only the people in a direct message decide who is in it.'
-                  : automatic
-                    ? 'Everyone the channel is for is a member, so nobody is added or removed here. Mark managers below.'
-                    : type === 'classroom'
-                      ? 'These follow the class. Change them from the classroom where you can.'
-                      : 'Select the participants who should be members of this channel.'}
+                  : isCommunity
+                    ? 'People join and leave by themselves. Mark managers below.'
+                    : automatic
+                      ? 'Everyone the channel is for is a member, so nobody is added or removed here. Mark managers below.'
+                      : type === 'classroom'
+                        ? 'These follow the class. Change them from the classroom where you can.'
+                        : 'Select the participants who should be members of this channel.'}
               </FieldDescription>
               <AdminFieldGroup>
-                {automatic ? (
+                {automatic || isCommunity ? (
                   <p className="text-sm text-muted-foreground">
                     {formState.participants.length === 1
                       ? '1 member'
@@ -759,63 +794,144 @@ export function ChannelForm({
             forceMount
             className={ADMIN_EDITOR_TAB_CONTENT_CLASS}
           >
-            <AdminEditorCard>
-              <FieldSet>
-                <FieldLegend>Posting</FieldLegend>
-                <AdminFieldGroup>
-                  <AdminField
-                    id="channel-posting-policy"
-                    label="Who can post"
-                    description={
-                      POSTING_POLICY_DETAILS[formState.postingPolicyKind].description
-                    }
-                  >
-                    <Select
-                      value={formState.postingPolicyKind}
-                      onValueChange={(value) =>
-                        updateFormState({
-                          postingPolicyKind: value as ChannelPostingPolicyVM['kind'],
-                        })
+            {isCommunity ? (
+              <AdminEditorCard>
+                <FieldSet>
+                  <FieldLegend>Moderation</FieldLegend>
+                  <FieldDescription>
+                    Everyone whose role has “Moderate community” runs this channel. Posts
+                    with links or contact details always wait for them, and files can’t be
+                    shared.
+                  </FieldDescription>
+                  <AdminFieldGroup>
+                    <AdminField
+                      id="channel-approval-posts"
+                      label="Check each person’s first posts"
+                      description="A moderator sees these before anyone else does."
+                    >
+                      <Select
+                        value={String(formState.community.approvalPosts)}
+                        onValueChange={(value) =>
+                          updateFormState({
+                            community: {
+                              ...formState.community,
+                              approvalPosts: Number(value),
+                            },
+                          })
+                        }
+                      >
+                        <SelectTrigger id="channel-approval-posts">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {withSaved(
+                            COMMUNITY_APPROVAL_POSTS_OPTIONS.map(String),
+                            String(formState.community.approvalPosts),
+                          ).map((option) => (
+                            <SelectItem key={option} value={option}>
+                              {option === '0'
+                                ? 'None'
+                                : option === '1'
+                                  ? 'The first post'
+                                  : `The first ${option} posts`}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </AdminField>
+                    <AdminField
+                      id="channel-slow-mode"
+                      label="Slow mode"
+                      description="How long one person waits between posts. Moderators don’t wait."
+                    >
+                      <Select
+                        value={String(formState.community.slowModeSeconds)}
+                        onValueChange={(value) =>
+                          updateFormState({
+                            community: {
+                              ...formState.community,
+                              slowModeSeconds: Number(value),
+                            },
+                          })
+                        }
+                      >
+                        <SelectTrigger id="channel-slow-mode">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {COMMUNITY_SLOW_MODE_OPTIONS.map((option) => (
+                            <SelectItem
+                              key={option.seconds}
+                              value={String(option.seconds)}
+                            >
+                              {option.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </AdminField>
+                  </AdminFieldGroup>
+                </FieldSet>
+              </AdminEditorCard>
+            ) : (
+              <AdminEditorCard>
+                <FieldSet>
+                  <FieldLegend>Posting</FieldLegend>
+                  <AdminFieldGroup>
+                    <AdminField
+                      id="channel-posting-policy"
+                      label="Who can post"
+                      description={
+                        POSTING_POLICY_DETAILS[formState.postingPolicyKind].description
                       }
                     >
-                      <SelectTrigger id="channel-posting-policy">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {policies.map((option) => (
-                          <SelectItem key={option} value={option}>
-                            {POSTING_POLICY_DETAILS[option].label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </AdminField>
-                  <div className="flex flex-wrap gap-4 pt-2">
-                    <AdminToggleField id="channel-allow-threads" label="Allow threads">
-                      <Checkbox
-                        id="channel-allow-threads"
-                        checked={formState.allowThreads}
-                        onCheckedChange={(checked) =>
-                          updateFormState({ allowThreads: checked === true })
+                      <Select
+                        value={formState.postingPolicyKind}
+                        onValueChange={(value) =>
+                          updateFormState({
+                            postingPolicyKind: value as ChannelPostingPolicyVM['kind'],
+                          })
                         }
-                      />
-                    </AdminToggleField>
-                    <AdminToggleField
-                      id="channel-allow-reactions"
-                      label="Allow reactions"
-                    >
-                      <Checkbox
+                      >
+                        <SelectTrigger id="channel-posting-policy">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {policies.map((option) => (
+                            <SelectItem key={option} value={option}>
+                              {POSTING_POLICY_DETAILS[option].label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </AdminField>
+                    <div className="flex flex-wrap gap-4 pt-2">
+                      <AdminToggleField id="channel-allow-threads" label="Allow threads">
+                        <Checkbox
+                          id="channel-allow-threads"
+                          checked={formState.allowThreads}
+                          onCheckedChange={(checked) =>
+                            updateFormState({ allowThreads: checked === true })
+                          }
+                        />
+                      </AdminToggleField>
+                      <AdminToggleField
                         id="channel-allow-reactions"
-                        checked={formState.allowReactions}
-                        onCheckedChange={(checked) =>
-                          updateFormState({ allowReactions: checked === true })
-                        }
-                      />
-                    </AdminToggleField>
-                  </div>
-                </AdminFieldGroup>
-              </FieldSet>
-            </AdminEditorCard>
+                        label="Allow reactions"
+                      >
+                        <Checkbox
+                          id="channel-allow-reactions"
+                          checked={formState.allowReactions}
+                          onCheckedChange={(checked) =>
+                            updateFormState({ allowReactions: checked === true })
+                          }
+                        />
+                      </AdminToggleField>
+                    </div>
+                  </AdminFieldGroup>
+                </FieldSet>
+              </AdminEditorCard>
+            )}
             {type === 'general' || type === 'classroom' ? (
               <AdminEditorCard>
                 <FieldSet>

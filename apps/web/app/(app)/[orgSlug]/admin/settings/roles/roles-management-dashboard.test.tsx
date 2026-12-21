@@ -204,6 +204,28 @@ describe('RolesManagementDashboard', () => {
     );
   });
 
+  it('starts a role from the standard Moderator set', async () => {
+    const user = userEvent.setup();
+    render(<RolesManagementDashboard orgId={ORG_ID} />);
+    await user.click(await screen.findByRole('tab', { name: 'Roles' }));
+    await user.click(screen.getByRole('button', { name: 'New role' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('radio', { name: 'Moderator' }));
+    expect(within(dialog).getByLabelText('Name')).toHaveValue('Moderator');
+    // Choosing something else takes the ready-made name away again.
+    await user.click(within(dialog).getByRole('radio', { name: 'Nothing' }));
+    expect(within(dialog).getByLabelText('Name')).toHaveValue('');
+    await user.click(within(dialog).getByRole('radio', { name: 'Moderator' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create role' }));
+    await waitFor(() =>
+      expect(api.post).toHaveBeenCalledWith('/org-roles/org-1/custom-roles', {
+        name: 'Moderator',
+        description: 'Handles reported messages and runs the community channels.',
+        permissions: ['messages.moderate', 'community.moderate'],
+      }),
+    );
+  });
+
   it('groups roles under Users, hosting under Classrooms and the logs together', async () => {
     const user = userEvent.setup();
     render(<RolesManagementDashboard orgId={ORG_ID} />);

@@ -30,6 +30,8 @@ function makeStyles(C: AppColors) {
     navTitle: { flex: 1, fontSize: 19, fontWeight: '700', color: C.text, marginLeft: 4 },
     body: { padding: 16, gap: 12 },
     intro: { fontSize: 14, color: C.textMuted },
+    link: { minHeight: 44, justifyContent: 'center' },
+    linkText: { fontSize: 15, fontWeight: '600', color: C.action },
     empty: { fontSize: 15, color: C.textMuted, textAlign: 'center', paddingVertical: 32 },
   });
 }
@@ -51,6 +53,10 @@ export default function ChannelsBrowseScreen() {
     queryFn: () => fetchChannelDirectory(orgId, profileId),
     enabled: enabled && !!orgId && !!profileId,
   });
+
+  const community =
+    useMobileFeatureFlag(mobileFeatureFlagKeys.enableCommunityChannels) &&
+    (profile as { kind?: string } | undefined)?.kind !== 'child';
 
   const openChannel = (channelId: string) => router.push(`/channel/${channelId}`);
 
@@ -78,12 +84,23 @@ export default function ChannelsBrowseScreen() {
         ) : (
           <>
             <Text style={s.intro}>Open channels you can join. Leave any time.</Text>
+            {community ? (
+              <TouchableOpacity
+                accessibilityRole="link"
+                accessibilityLabel="Your community"
+                accessibilityHint="Your waiting posts, pages with your words, and people you blocked"
+                onPress={() => router.push('/community')}
+                style={s.link}
+              >
+                <Text style={s.linkText}>Your community</Text>
+              </TouchableOpacity>
+            ) : null}
             <ChannelDirectoryList
               entries={directory.data}
               colors={colors}
               onOpen={openChannel}
-              onJoin={async (channelId) => {
-                await joinConversation(orgId, channelId, profileId);
+              onJoin={async (channelId, agreedToRules) => {
+                await joinConversation(orgId, channelId, profileId, agreedToRules);
                 openChannel(channelId);
               }}
               onLeave={async (channelId) => {

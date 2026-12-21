@@ -18,6 +18,7 @@ export const platformFeatureFlagKeys = {
   enableChannelDirectory: 'enable-channel-directory',
   enableSupportQueue: 'enable-support-queue',
   enableMessageReports: 'enable-message-reports',
+  enableCommunityChannels: 'enable-community-channels',
   enableMobileLinkPreviews: 'enable-mobile-link-previews',
   enableNotificationConversationControls: 'enable-notification-conversation-controls',
   enableMobileMessageComposerParity: 'enable-mobile-message-composer-parity',

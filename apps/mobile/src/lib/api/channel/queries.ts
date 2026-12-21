@@ -127,8 +127,14 @@ export async function joinConversation(
   orgId: string,
   channelId: string,
   profileId: string,
+  /** A community is joined by agreeing to its rules. */
+  agreedToRules = false,
 ): Promise<ConversationAccessVM> {
-  return apiPost(`/channels/${channelId}/join`, { orgId, profileId });
+  return apiPost(`/channels/${channelId}/join`, {
+    orgId,
+    profileId,
+    ...(agreedToRules ? { agreedToRules } : {}),
+  });
 }
 
 export async function fetchIsChannelMember(

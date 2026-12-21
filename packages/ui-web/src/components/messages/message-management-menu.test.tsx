@@ -10,6 +10,10 @@ import {
   MessageReportProvider,
   type ReportMessageHandler,
 } from './message-report-provider';
+import {
+  CommunityMessageProvider,
+  type BlockMemberHandler,
+} from './community-message-provider';
 import type { ChannelVM, MessageVM } from '@iconicedu/shared-types';
 
 // Radix's DropdownMenu relies on pointer-event/portal behavior jsdom does not
@@ -419,5 +423,94 @@ describe('MessageManagementMenu reporting', () => {
     await user.click(screen.getByRole('button', { name: 'Send report' }));
     expect((await screen.findByRole('alert')).textContent).toContain('a lot today');
     expect(screen.getByRole('button', { name: 'Send report' })).toBeTruthy();
+  });
+});
+
+describe('MessageManagementMenu in the community', () => {
+  const renderMenu = ({
+    message = baseMessage,
+    currentUserId = 'someone',
+    purpose = 'community',
+    blockMember,
+    publishHref,
+  }: {
+    message?: MessageVM;
+    currentUserId?: string;
+    purpose?: string;
+    blockMember?: BlockMemberHandler;
+    publishHref?: (message: MessageVM) => string;
+  }) =>
+    render(
+      <MessagesStateProvider
+        channel={
+          {
+            ids: { id: 'channel-1', orgId: 'org-1' },
+            basics: { kind: 'channel', purpose },
+            collections: { participants: [] },
+          } as unknown as ChannelVM
+        }
+      >
+        <CommunityMessageProvider blockMember={blockMember} publishHref={publishHref}>
+          <MessageManagementMenu message={message} currentUserId={currentUserId} />
+        </CommunityMessageProvider>
+      </MessagesStateProvider>,
+    );
+
+  it('blocks someone after asking, and says why when it is refused', async () => {
+    const user = userEvent.setup();
+    const blockMember = vi
+      .fn()
+      .mockResolvedValueOnce({ error: 'Not possible.' })
+      .mockResolvedValueOnce({ error: null });
+    renderMenu({ blockMember });
+    await user.click(screen.getByText('Block User 1'));
+    expect(blockMember).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Block' }));
+    expect(await screen.findByText('Not possible.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Block' }));
+    expect(blockMember).toHaveBeenLastCalledWith({
+      orgId: 'org-1',
+      profileId: 'profile-1',
+    });
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  });
+
+  it('never offers to block yourself, staff or a student', () => {
+    const blockMember = vi.fn();
+    const from = (kind: string) =>
+      ({
+        ...baseMessage,
+        core: { ...baseMessage.core, sender: { ...baseMessage.core.sender, kind } },
+      }) as unknown as MessageVM;
+    for (const props of [
+      { currentUserId: 'profile-1' },
+      { message: from('staff') },
+      { message: from('child') },
+    ]) {
+      const { unmount } = renderMenu({ blockMember, ...props });
+      expect(screen.queryByText(/^Block/)).toBeNull();
+      unmount();
+    }
+  });
+
+  it('offers a public page only from a community question', () => {
+    const publishHref = (message: MessageVM) => `/publish/${message.ids.id}`;
+    const { unmount } = renderMenu({ publishHref });
+    expect(screen.getByText('Publish as a page').closest('a')).toHaveAttribute(
+      'href',
+      '/publish/message-1',
+    );
+    unmount();
+    const other = renderMenu({ publishHref, purpose: 'general' });
+    expect(screen.queryByText('Publish as a page')).toBeNull();
+    other.unmount();
+    renderMenu({
+      publishHref,
+      message: {
+        ...baseMessage,
+        social: { reactions: [], thread: { parent: { messageId: 'the-question' } } },
+      } as unknown as MessageVM,
+    });
+    expect(screen.queryByText('Publish as a page')).toBeNull();
   });
 });

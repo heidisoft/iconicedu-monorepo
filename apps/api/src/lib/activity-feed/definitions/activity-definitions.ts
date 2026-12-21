@@ -11,6 +11,10 @@ import type { ActivityEventRow } from '@iconicedu/shared-types';
 import type { SupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { resolveRecipientsForActivityEvent } from '@iconicedu/api/lib/activity-feed/projector/recipient-resolution';
 import { formatDateTime, resolveViewerTimezone } from '@iconicedu/utils';
+import {
+  communityNoticeCopy,
+  communityNoticePath,
+} from '@iconicedu/api/lib/community/community-notices';
 import { formatSessionReminderStartCopy } from '@iconicedu/api/lib/notifications/session-reminder-copy';
 import { buildSessionCompletionCopy } from '@iconicedu/api/lib/notifications/session-completion-copy';
 import { buildBillingNoticeDefinitions } from '@iconicedu/api/lib/activity-feed/definitions/billing-notice-definitions';
@@ -854,6 +858,34 @@ export const ACTIVITY_EVENT_DEFINITIONS: Record<string, ActivityEventDefinition>
     resolveRecipients: DEFAULT_RECIPIENTS,
     render: (event) =>
       renderMessageItem(event, 'message.thread_reply.posted', 'thread_reply'),
+  },
+  'community.notice': {
+    eventType: 'community.notice',
+    tabKey: 'all',
+    importance: 'normal',
+    notification: { defaultChannels: ['push'], timing: 'standard' },
+    resolveRecipients: DEFAULT_RECIPIENTS,
+    render: (event) => {
+      const payload = asRecord(event.payload);
+      const orgSlug = asOptionalString(payload.orgSlug);
+      const { title, summary } = communityNoticeCopy(payload);
+      return {
+        verb: 'community.notice',
+        leading: { kind: 'icon', iconKey: 'MessagesSquare', tone: 'info' },
+        headline: { primary: title },
+        summary,
+        preview: { text: summary },
+        // The mobile inbox opens the channel from here.
+        metadata: { channelId: asOptionalString(payload.channelId) ?? null },
+        actionButton: orgSlug
+          ? {
+              label: 'Open',
+              variant: 'outline',
+              href: `/${orgSlug}${communityNoticePath(payload)}`,
+            }
+          : undefined,
+      } satisfies ActivityRenderResult;
+    },
   },
   // Never says what was reported or by whom: it is shown on lock screens.
   'message.reported': {

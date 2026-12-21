@@ -46,7 +46,7 @@ describe('useConversationAccess', () => {
     mockUseQuery.mockReturnValue({ data: undefined });
     const { result } = renderHook(() => useConversationAccess(target));
     await act(() => result.current.join());
-    expect(mockJoin).toHaveBeenCalledWith('org-1', 'chan-1', 'prof-1');
+    expect(mockJoin).toHaveBeenCalledWith('org-1', 'chan-1', 'prof-1', false);
     expect(mockInvalidate).toHaveBeenCalled();
   });
 });

@@ -8,6 +8,7 @@ import type {
   ChannelUiDefaultsVM,
   ChannelVisibility,
 } from '../vm/channel';
+import type { CommunitySettingsVM } from './community';
 import type { ChannelMembershipVM } from './conversation-access';
 
 /**
@@ -28,6 +29,7 @@ export const ADMIN_CHANNEL_PURPOSE_FILTERS = [
   'support',
   'announcements',
   'chass-requests',
+  'community',
 ] as const;
 export type AdminChannelPurposeFilter = (typeof ADMIN_CHANNEL_PURPOSE_FILTERS)[number];
 
@@ -88,6 +90,8 @@ export type AdminChannelDetail = {
   ui: ChannelUiDefaultsVM | null;
   postingPolicy: Required<ChannelPostingPolicyVM>;
   membership: ChannelMembershipVM;
+  /** Null unless it is a community. */
+  community: CommunitySettingsVM | null;
   /** As stored; the editor checks it before showing it. */
   liveSession: unknown;
   status: ChannelStatus;

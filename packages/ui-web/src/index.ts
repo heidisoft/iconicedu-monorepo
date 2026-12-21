@@ -73,6 +73,8 @@ export * from '@iconicedu/ui-web/components/branding';
 export * from '@iconicedu/ui-web/components/messages/messages-container';
 export * from '@iconicedu/ui-web/components/messages/messages-shell';
 export * from '@iconicedu/ui-web/components/messages/message-report-provider';
+export * from '@iconicedu/ui-web/components/messages/community-message-provider';
+export * from '@iconicedu/ui-web/components/messages/join-channel-button';
 export * from '@iconicedu/ui-web/components/messages/panels/learning-space-info-panel';
 export * from '@iconicedu/ui-web/components/error-boundary';
 export * from '@iconicedu/ui-web/components/inbox/inbox-container';

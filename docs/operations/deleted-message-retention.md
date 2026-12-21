@@ -43,6 +43,8 @@ The API erases the queued files at the end of each scheduled-message dispatch ru
 - Messages in an open report, with their files and earlier versions. They wait until every report
   of the message is closed. The copy a report keeps is erased one retention period after the report
   closes; see [Message Reports](message-reports.md#retention).
+- Community posts that were never published. They are not messages, so the `held-post-retention` job
+  erases them after the same period; see [Community Channels](community-channels.md#retention).
 - Copies in notifications are removed early when a moderator removes the message through a report.
 
 ## First Run On Production

@@ -45,6 +45,7 @@ export const ORG_PERMISSION_KEYS = [
   'messages.post',
   'messages.moderate',
   'messages.review',
+  'community.moderate',
   'support.answer',
   'support.confidential',
   'sessions.host',
@@ -202,6 +203,11 @@ export const ORG_PERMISSION_DETAILS: Record<
     description:
       'Read messages sent to only some people in channels they can see, for safeguarding. Read only.',
   },
+  'community.moderate': {
+    label: 'Moderate community',
+    description:
+      'Run community channels: read them without joining, approve or send back posts that are waiting, and publish answers. Add Moderate messages to handle reports.',
+  },
   'support.answer': {
     label: 'Answer support questions',
     description:
@@ -357,6 +363,7 @@ export const ORG_PERMISSION_AREAS = [
       'messages.post',
       'messages.moderate',
       'messages.review',
+      'community.moderate',
       'support.answer',
       'support.confidential',
     ],
@@ -488,6 +495,7 @@ export const DATABASE_CHECKED_PERMISSION_KEYS = [
   'messages.post',
   'messages.moderate',
   'messages.review',
+  'community.moderate',
   'support.answer',
   'support.confidential',
   'sessions.host',
@@ -518,6 +526,24 @@ export const CUSTOM_ROLE_PERMISSION_KEYS = ORG_PERMISSION_KEYS.filter(
 );
 
 export type CustomRolePermissionKey = (typeof CUSTOM_ROLE_PERMISSION_KEYS)[number];
+
+/**
+ * Ready-made custom roles for common jobs. Choosing one only fills in the form: the
+ * organization owns the role from then on and can change it.
+ */
+export const STANDARD_ROLE_TEMPLATES: ReadonlyArray<{
+  id: 'moderator';
+  name: string;
+  description: string;
+  permissions: readonly CustomRolePermissionKey[];
+}> = [
+  {
+    id: 'moderator',
+    name: 'Moderator',
+    description: 'Handles reported messages and runs the community channels.',
+    permissions: ['messages.moderate', 'community.moderate'],
+  },
+];
 
 /** Roles that run the organization, highest first. */
 export const ORG_ADMIN_ROLE_KEYS = [

@@ -6,6 +6,7 @@ import {
 import {
   ADMIN_CHANNEL_LIST_PAGE_SIZE,
   CHANNEL_AUDIENCE_KINDS,
+  COMMUNITY_APPROVAL_POSTS_DEFAULT,
   type AdminChannelDetail,
   type AdminChannelListQuery,
   type AdminChannelListResponse,
@@ -129,6 +130,8 @@ type ChannelDetailRow = {
   allow_reactions: boolean | null;
   join_mode: AdminChannelDetail['membership']['joinMode'];
   audience_kinds: string[] | null;
+  slow_mode_seconds: number | null;
+  approval_posts: number | null;
   ui_theme_key: string | null;
   ui_defaults: AdminChannelDetail['ui'];
   live_session_config: unknown;
@@ -156,7 +159,7 @@ export class AdminChannelsService {
       supabase
         .from('channels')
         .select(
-          'kind, purpose, topic, icon_key, description, visibility, status, posting_policy_kind, allow_threads, allow_reactions, join_mode, audience_kinds, ui_theme_key, ui_defaults, live_session_config',
+          'kind, purpose, topic, icon_key, description, visibility, status, posting_policy_kind, allow_threads, allow_reactions, join_mode, audience_kinds, slow_mode_seconds, approval_posts, ui_theme_key, ui_defaults, live_session_config',
         )
         .eq('org_id', orgId)
         .eq('id', channelId)
@@ -208,6 +211,13 @@ export class AdminChannelsService {
         joinMode: row.join_mode ?? 'invite',
         audienceKinds: audienceOf(row.audience_kinds),
       },
+      community:
+        row.purpose === 'community'
+          ? {
+              slowModeSeconds: row.slow_mode_seconds ?? 0,
+              approvalPosts: row.approval_posts ?? COMMUNITY_APPROVAL_POSTS_DEFAULT,
+            }
+          : null,
       liveSession: row.live_session_config,
       status: row.status === 'archived' ? 'archived' : 'active',
       members: (members.data ?? []).map((member) => ({

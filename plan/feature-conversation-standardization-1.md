@@ -2,7 +2,7 @@
 goal: Standardize direct messages, group messages, announcements, general, classroom, support and community channels, and make every setting work
 version: '1.0'
 date_created: 2026-12-20
-last_updated: 2026-12-20
+last_updated: 2026-12-21
 owner: ICONIC Academy Engineering
 status: 'In progress'
 tags: [feature, messaging, security, safeguarding, web, mobile, api]
@@ -27,7 +27,7 @@ Phase 0 fixes security problems that exist now. It does not depend on the rest a
 | 3. Audiences and announcements | Built and tested locally on 2026-12-20, including the SQL, database and live suites. `enable-announcement-tools` and `enable-channel-directory` stay off until release; automatic membership and the Announcements bootstrap run without them.                    |
 | 4. Support queue               | Built and tested locally on 2026-12-20, including the SQL, database and live suites. `enable-support-queue` stays off until release; tracking, access and notifications run without it. Tell owners that Admin no longer reads support by default.                |
 | 5. Reports and moderation      | Built and tested locally on 2026-12-21, including the SQL, database and live suites. `enable-message-reports` stays off until release; moderation and sending limits run without it. Check that two people per organization can handle each kind of report first. |
-| 6. Community pilot             | Not started. Needs Phase 5 live and a named moderator (DEC-06).                                                                                                                                                                                                   |
+| 6. Community pilot             | Built and tested locally on 2026-12-21, including the SQL, database and live suites. `enable-community-channels` stays off. The 8-week pilot itself (TASK-042) has not started: it needs an organization, moderators and agreed measures.                         |
 
 ## 1. What works today
 
@@ -152,6 +152,7 @@ showing strangers a live feed of families. So the pilot measures published answe
 | `messages.audit`       | Audit direct messages       | Yes   | No    | Yes   |
 | `channels.announce`    | Post announcements          | Yes   | Yes   | Yes   |
 | `support.confidential` | Answer confidential support | Yes   | No    | No    |
+| `community.moderate`   | Moderate community          | Yes   | Yes   | No    |
 
 Any saved custom role or edited Staff set that has `messages.view` also gets `messages.audit`, so
 nobody loses access without someone deciding it.
@@ -327,13 +328,15 @@ GOAL: anyone can raise a concern, and staff can act on it.
 
 ### Phase 6: community pilot
 
-Start only when Phase 5 is live and someone is named as moderator.
+Start the pilot only when Phase 5 is live and at least two people hold `community.moderate`.
 
 | Task     | Work                                                                                                                                                             |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | TASK-040 | `community` purpose; adults only; held posts; contact-detail and link checks; slow mode; blocking.                                                               |
 | TASK-041 | Publish a thread to a public page from a reviewed copy, not from live messages. First names only, no files. Each published author agrees first and can withdraw. |
 | TASK-042 | Two staff-seeded topics for one organization, for 8 weeks.                                                                                                       |
+
+**How it was built.** `20261226220000_community_purpose.sql` and `20261226230000_community_channels.sql` add the type, its settings and five tables closed to clients. `resolve_conversation_access()` gives the reasons `verify_first`, `agree_first` and `blocked`, and a trigger on `channel_members` refuses anyone who isn't a verified adult who agreed. A post that needs a look is kept in `held_posts` and becomes a message only through `approve_held_post()`, so nothing unapproved can reach a feed, notification or live update. Blocking hides posts in one direction and closes direct messages in both (TASK-040). Publishing saves a reviewed copy with a consent for each author; `community_pages()` returns only agreed items whose message and author are still there, and the API serves them without opening any table to `anon` (TASK-041). For TASK-042, `community_measures()` and the **How it's going** tab report the pilot's numbers; moderation hours are written down by hand. The admin pages are web only. Operations and the pilot checklist: [community-channels.md](../docs/operations/community-channels.md).
 
 **Continue if** at least half of questions get a useful answer within a day, moderation stays under
 three hours a week, no child-safety incident occurs, and published pages lead to sign-ups. **Stop
@@ -349,14 +352,14 @@ if** any of the first three fails. These numbers are proposals to agree before t
 
 ## 6. Decisions needed
 
-| ID     | Question                                                                          | Recommendation                                                                                                                                                             | Blocks  |
-| ------ | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| DEC-01 | Should all Staff audit DMs by default?                                            | **Decided 2026-12-20:** it follows the permission. Any role that holds `messages.audit` can audit; Owner and Staff hold it by default and an organization can change that. | Phase 2 |
-| DEC-02 | Should **existing** organizations' students also be limited to tutors and family? | **Decided 2026-12-20:** yes, with the setting kept in Settings → Messaging. Done in `20261226110000_limit_student_direct_messages.sql`.                                    | Phase 1 |
-| DEC-03 | Must an auditor give a reason?                                                    | Yes, from a short list with an optional note.                                                                                                                              | Phase 2 |
-| DEC-04 | Can people react to announcements?                                                | Built as recommended: off by default, with a switch per channel.                                                                                                           | Phase 3 |
-| DEC-05 | How long are deleted messages and revisions kept?                                 | **Decided 2026-12-20:** 30 days by default, set per organization. A message in an open report is kept until the report closes.                                             | Phase 2 |
-| DEC-06 | Run the community pilot at all?                                                   | Decide after Phase 5, with a named moderator.                                                                                                                              | Phase 6 |
+| ID     | Question                                                                          | Recommendation                                                                                                                                                                   | Blocks  |
+| ------ | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| DEC-01 | Should all Staff audit DMs by default?                                            | **Decided 2026-12-20:** it follows the permission. Any role that holds `messages.audit` can audit; Owner and Staff hold it by default and an organization can change that.       | Phase 2 |
+| DEC-02 | Should **existing** organizations' students also be limited to tutors and family? | **Decided 2026-12-20:** yes, with the setting kept in Settings → Messaging. Done in `20261226110000_limit_student_direct_messages.sql`.                                          | Phase 1 |
+| DEC-03 | Must an auditor give a reason?                                                    | Yes, from a short list with an optional note.                                                                                                                                    | Phase 2 |
+| DEC-04 | Can people react to announcements?                                                | Built as recommended: off by default, with a switch per channel.                                                                                                                 | Phase 3 |
+| DEC-05 | How long are deleted messages and revisions kept?                                 | **Decided 2026-12-20:** 30 days by default, set per organization. A message in an open report is kept until the report closes.                                                   | Phase 2 |
+| DEC-06 | Run the community pilot at all?                                                   | **Decided 2026-12-21:** build it. Moderating is the permission `community.moderate`, given through roles, with a ready-made Moderator role. When the pilot starts is still open. | Phase 6 |
 
 ## 7. Testing
 

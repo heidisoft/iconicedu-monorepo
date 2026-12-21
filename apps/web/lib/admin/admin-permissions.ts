@@ -1,4 +1,5 @@
 import {
+  MODERATION_PERMISSIONS,
   REPORT_IDS,
   REPORT_PERMISSIONS,
   type OrgPermissionKey,
@@ -18,6 +19,7 @@ export const ADMIN_PATH_PERMISSIONS: ReadonlyArray<{
   { path: 'spaces', permission: 'classrooms.view' },
   { path: 'channels', permission: 'channels.view' },
   { path: 'assessments', permission: 'assessments.view' },
+  { path: 'community', permission: 'community.moderate' },
   { path: 'activity', permission: 'activity.view' },
   { path: 'billing', permission: 'billing.view' },
   { path: 'reports', permission: 'reports.view' },
@@ -109,7 +111,15 @@ export function firstAdminHref(
     const permission = permissionForAdminPath(candidate);
     return permission ? can(permission) : false;
   });
-  return path ? `${basePath}/admin/${path}` : null;
+  // A moderator's role opens nothing else, so their work is where they land.
+  const landing =
+    path ??
+    (MODERATION_PERMISSIONS.some(can)
+      ? 'moderation'
+      : can('community.moderate')
+        ? 'community'
+        : null);
+  return landing ? `${basePath}/admin/${landing}` : null;
 }
 
 /** What the caller may do with classrooms, for showing or hiding each action. */

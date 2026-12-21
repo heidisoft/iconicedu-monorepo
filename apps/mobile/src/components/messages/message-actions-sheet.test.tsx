@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { Alert, StyleSheet } from 'react-native';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import type { MessageVM } from '@iconicedu/shared-types';
 import { isMessageEditEligible, MessageActionsSheet } from './message-actions-sheet';
@@ -480,5 +480,54 @@ describe('reporting a message', () => {
     fireEvent.press(screen.getByLabelText('Send report'));
     expect(await screen.findByText('Too many today.')).toBeTruthy();
     expect(screen.getByLabelText('Send report')).toBeTruthy();
+  });
+});
+
+describe('blocking someone', () => {
+  const sheet = (props: Partial<React.ComponentProps<typeof MessageActionsSheet>>) =>
+    render(
+      <MessageActionsSheet
+        visible
+        message={baseMessage}
+        isOwn={false}
+        onClose={noop}
+        onReact={noop}
+        onThread={noop}
+        onDelete={noop}
+        {...props}
+      />,
+    );
+  const from = (kind: string) =>
+    ({
+      ...baseMessage,
+      core: { ...baseMessage.core, sender: { ...sender, kind } },
+    }) as unknown as MessageVM;
+
+  it('is offered for parents and tutors only, never for yourself', () => {
+    for (const props of [
+      {},
+      { onBlock: jest.fn(), isOwn: true },
+      { onBlock: jest.fn(), message: from('staff') },
+      { onBlock: jest.fn(), message: from('child') },
+    ]) {
+      const { unmount } = sheet(props);
+      expect(screen.queryByText('Block John Doe')).toBeNull();
+      unmount();
+    }
+  });
+
+  it('asks first, and says why it could not', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    const onBlock = jest.fn().mockRejectedValue(new Error('Not possible.'));
+    sheet({ onBlock });
+    fireEvent.press(screen.getByText('Block John Doe'));
+    expect(onBlock).not.toHaveBeenCalled();
+    const buttons = alert.mock.calls[0]![2]!;
+    buttons.find(({ text }) => text === 'Block')!.onPress!();
+    expect(onBlock).toHaveBeenCalledWith('user-1');
+    await waitFor(() =>
+      expect(alert).toHaveBeenLastCalledWith('Could not block them', 'Not possible.'),
+    );
+    alert.mockRestore();
   });
 });

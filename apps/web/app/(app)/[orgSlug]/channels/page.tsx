@@ -9,7 +9,7 @@ import {
   joinChannelAction,
   leaveChannelAction,
 } from '@iconicedu/web/app/actions/messages';
-import { enableChannelDirectory } from '@iconicedu/web/flags';
+import { enableChannelDirectory, enableCommunityChannels } from '@iconicedu/web/flags';
 import { getChannelDirectory } from '@iconicedu/web/lib/channels/channel-directory';
 import { ChannelDirectory } from './channel-directory';
 
@@ -26,6 +26,9 @@ export default async function Page({ params }: { params: Promise<{ orgSlug: stri
   if (!profileId || !(await enableChannelDirectory.run({ identify: { profileId } }))) {
     notFound();
   }
+  const showCommunity =
+    profileResponse.data?.kind !== 'child' &&
+    (await enableCommunityChannels.run({ identify: { profileId } }));
   const entries = await getChannelDirectory(supabase, {
     orgId: account.org_id,
     profileId,
@@ -38,6 +41,16 @@ export default async function Page({ params }: { params: Promise<{ orgSlug: stri
         <p className="mt-1 text-sm text-muted-foreground">
           Channels open to you. Join to read and take part; leave whenever you like.
         </p>
+        {showCommunity ? (
+          <p className="mt-1 text-sm">
+            <a href={`/${orgSlug}/community`} className="underline underline-offset-4">
+              Your community
+            </a>{' '}
+            <span className="text-muted-foreground">
+              has your waiting posts, pages with your words, and people you blocked.
+            </span>
+          </p>
+        ) : null}
         <ChannelDirectory
           orgSlug={orgSlug}
           orgId={account.org_id}

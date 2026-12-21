@@ -102,7 +102,7 @@ select public.act_on_message_report((select parent_report from r), pg_temp.id('s
 select is(pg_temp.access(c, 'tutor') ->> 'reason', 'restricted', 'a paused person cannot post in ' || c)
   from unnest(array['dm', 'general']) c;
 select is(pg_temp.access('general', 'tutor') - array['mode', 'reason', 'isMember', 'canLeave', 'canJoin'],
-  '{"canRead": true, "canPost": false, "canReply": false, "canReact": false, "canUpload": false, "canPin": false, "canModerate": false, "canAddPeople": false}'::jsonb,
+  '{"canRead": true, "canPost": false, "canReply": false, "canReact": false, "canUpload": false, "canPin": false, "canModerate": false, "canAddPeople": false, "needsAgreement": false}'::jsonb,
   'or do anything but read');
 select is(pg_temp.access('support', 'tutor') ->> 'canPost', 'true', 'but can still ask support');
 select is(pg_temp.access('general', 'parent') ->> 'canPost', 'true', 'and nobody else is affected');

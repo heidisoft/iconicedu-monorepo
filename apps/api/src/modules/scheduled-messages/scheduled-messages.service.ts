@@ -229,6 +229,9 @@ export class ScheduledMessagesService {
     if (purpose === 'support') {
       throw new BadRequestException(SUPPORT_NOT_SCHEDULED);
     }
+    if (purpose === 'community') {
+      throw new BadRequestException('Posts in a community can’t be scheduled.');
+    }
     await assertNoticeAllowed({
       urgent: input.urgent,
       askAcknowledgement: input.askAcknowledgement,

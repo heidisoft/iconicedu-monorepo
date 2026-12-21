@@ -34,7 +34,10 @@ export function createFakeSupabase(tables: FakeTables) {
       count?: number;
     } => {
       if (op === 'select') {
-        const data = rows().filter(matches);
+        // Copies, as a database gives: a later write must not change what was read.
+        const data = rows()
+          .filter(matches)
+          .map((row) => ({ ...row }));
         return { data, error: null, count: data.length };
       }
       if (op === 'insert') {

@@ -13,6 +13,7 @@ import { useTheme } from '@/providers/theme-provider';
 import type { AppColors } from '@/lib/theme';
 import { EmojiPicker, QUICK_EMOJIS } from './emoji-picker';
 import { ReportMessageForm } from './report-message-form';
+import type { BlockMemberHandler } from '@/hooks/use-block-member';
 import type { ReportMessageHandler } from '@/hooks/use-report-message';
 import { NativeSheet } from '@/components/sheets/native-sheet';
 import {
@@ -27,6 +28,7 @@ import {
   Forward,
   EyeOff,
   Flag,
+  Ban,
   Trash2,
   SmilePlus,
   Pin,
@@ -92,6 +94,8 @@ type MessageActionsSheetProps = {
   onEdit?: (message: MessageVM) => void;
   /** When provided (feature-flag gated by the caller), shows a "Report message" row. */
   onReport?: ReportMessageHandler;
+  /** When provided, offers to block a parent or tutor; staff and students can't be. */
+  onBlock?: BlockMemberHandler;
 };
 
 // ─── Animated reaction bubble (Facebook Messenger style) ──────────────────────
@@ -203,6 +207,7 @@ export const MessageActionsSheet: React.FC<MessageActionsSheetProps> = ({
   isChannelUnread = false,
   onEdit,
   onReport,
+  onBlock,
 }) => {
   const { colors } = useTheme();
   const s = React.useMemo(() => makeStyles(colors), [colors]);
@@ -329,6 +334,36 @@ export const MessageActionsSheet: React.FC<MessageActionsSheetProps> = ({
       ],
     );
   }, [message, onDelete, onClose]);
+
+  const sender = message?.core.sender;
+  const canBlock =
+    !isOwn && !!onBlock && (sender?.kind === 'guardian' || sender?.kind === 'educator');
+  const senderName = sender?.profile.displayName || 'this person';
+  const handleBlock = () => {
+    if (!sender || !onBlock) return;
+    Alert.alert(
+      `Block ${senderName}?`,
+      'You won’t see what they post in the community, and neither of you can message the other directly. Class channels stay as they are. They aren’t told. You can undo this in Your community.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Block',
+          style: 'destructive',
+          onPress: () => {
+            onClose();
+            onBlock(sender.ids.id).catch((error: unknown) =>
+              Alert.alert(
+                'Could not block them',
+                error instanceof Error
+                  ? error.message
+                  : 'Something went wrong. Please try again.',
+              ),
+            );
+          },
+        },
+      ],
+    );
+  };
 
   const textContent = (message as { content?: { text?: string } })?.content?.text ?? '';
   const canEdit = !isReadOnly && !!message && isMessageEditEligible(message, isOwn);
@@ -477,6 +512,14 @@ export const MessageActionsSheet: React.FC<MessageActionsSheetProps> = ({
                   leading={<OptionIcon Icon={Flag} tone="danger" colors={colors} />}
                   label="Report message"
                   onPress={() => setReporting(true)}
+                  colors={colors}
+                />
+              )}
+              {canBlock && (
+                <OptionRow
+                  leading={<OptionIcon Icon={Ban} tone="danger" colors={colors} />}
+                  label={`Block ${senderName}`}
+                  onPress={handleBlock}
                   colors={colors}
                 />
               )}

@@ -21,7 +21,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 import { createSupabaseServiceClient } from '@iconicedu/web/lib/supabase/service';
 import { requireAuthedUser } from '@iconicedu/web/lib/auth/requireAuthedUser';
-import { createApiClient } from '../../lib/api/http-client';
+import { ApiHttpError, createApiClient } from '../../lib/api/http-client';
 import { resolveEffectiveProfileForAuthUserInOrg } from '@iconicedu/web/lib/family-view/effective-profile';
 import { buildMessageById } from '@iconicedu/web/lib/messages/builders/message.builder';
 
@@ -244,11 +244,15 @@ export async function leaveChannelAction(input: {
   );
 }
 
-/** Adds the person to a channel they may join. */
+/**
+ * Adds the person to a channel they may join. A refusal comes back in words, with
+ * `agree_first` when a community's rules have to be agreed to.
+ */
 export async function joinChannelAction(input: {
   orgId: string;
   channelId: string;
-}): Promise<void> {
+  agreedToRules?: boolean;
+}): Promise<{ reason: string | null; message: string } | null> {
   const supabase = await createSupabaseServerClient();
   const authUser = await requireAuthedUser(supabase);
   const actor = await resolveEffectiveMessageActor({
@@ -256,10 +260,20 @@ export async function joinChannelAction(input: {
     authUserId: authUser.id,
     orgId: input.orgId,
   });
-  await createApiClient(supabase).post(
-    `/channels/${encodeURIComponent(input.channelId)}/join`,
-    { orgId: input.orgId, profileId: actor.profile.id },
-  );
+  try {
+    await createApiClient(supabase).post(
+      `/channels/${encodeURIComponent(input.channelId)}/join`,
+      {
+        orgId: input.orgId,
+        profileId: actor.profile.id,
+        ...(input.agreedToRules ? { agreedToRules: true } : {}),
+      },
+    );
+    return null;
+  } catch (error) {
+    const { reason, message } = toMessageSendRejection(error);
+    return { reason: reason ?? null, message };
+  }
 }
 
 export async function toggleMessageReactionAction(
@@ -335,6 +349,33 @@ export async function deleteMessageAction(input: {
     actorProfileId: actor.profile.id,
     now: new Date().toISOString(),
   });
+}
+
+/** Hides someone's community posts and closes direct messages between the two. */
+export async function blockMemberAction(input: {
+  orgId: string;
+  profileId: string;
+}): Promise<{ error: string | null }> {
+  const supabase = await createSupabaseServerClient();
+  const authUser = await requireAuthedUser(supabase);
+  const actor = await resolveEffectiveMessageActor({
+    supabase,
+    authUserId: authUser.id,
+    orgId: input.orgId,
+  });
+  try {
+    await createApiClient(supabase).post('/community/blocks', {
+      orgId: input.orgId,
+      profileId: actor.profile.id,
+      blockedProfileId: input.profileId,
+    });
+    return { error: null };
+  } catch (error) {
+    if (error instanceof ApiHttpError && error.status < 500) {
+      return { error: error.message };
+    }
+    return { error: 'Could not block them. Try again.' };
+  }
 }
 
 /** Reports a message to the academy. The words of a refusal come back, not an exception. */

@@ -8,6 +8,7 @@ import {
   isOwnerGrantedPermissionKey,
   ORG_PERMISSION_DETAILS,
   ORG_ROLE_DETAILS,
+  STANDARD_ROLE_TEMPLATES,
   normalizeCustomRolePermissions,
   setPermission,
   type CustomRolePermissionKey,
@@ -80,24 +81,28 @@ import { permissionLabel, roleLabel } from './role-labels';
 const NON_ADMIN_ROLES: RoleKey[] = ['educator', 'guardian', 'child'];
 
 /** Where a new custom role's switches start. */
-export type CustomRoleStart = 'blank' | 'staff' | 'admin';
+export type CustomRoleStart = 'blank' | 'staff' | 'admin' | StandardRoleId;
+type StandardRoleId = (typeof STANDARD_ROLE_TEMPLATES)[number]['id'];
 
 const START_OPTIONS: Array<{ value: CustomRoleStart; label: string }> = [
   { value: 'blank', label: 'Nothing' },
+  ...STANDARD_ROLE_TEMPLATES.map(({ id, name }) => ({ value: id, label: name })),
   { value: 'staff', label: 'Staff' },
   { value: 'admin', label: 'Admin' },
 ];
 
-/** The permissions a custom role may hold, copied from a built-in role. */
+/** The permissions a custom role may hold, copied from a standard or built-in role. */
 export function startingPermissions(
   start: CustomRoleStart,
   builtinRoles: readonly OrgBuiltinRoleVM[] = [],
   { withBilling = true }: { withBilling?: boolean } = {},
 ): CustomRolePermissionKey[] {
   if (start === 'blank') return [];
+  const standard = STANDARD_ROLE_TEMPLATES.find((role) => role.id === start);
+  if (standard) return [...standard.permissions];
   const current = builtinRoles.find((role) => role.roleKey === start);
   return normalizeCustomRolePermissions(
-    current?.permissions ?? BUILTIN_ROLE_PERMISSIONS[start],
+    current?.permissions ?? BUILTIN_ROLE_PERMISSIONS[start as 'staff' | 'admin'],
   ).filter((key) => withBilling || !isOwnerGrantedPermissionKey(key));
 }
 
@@ -534,6 +539,13 @@ function CustomRoleDialog({
   const [start, setStart] = React.useState<CustomRoleStart>('blank');
 
   const chooseStart = (value: CustomRoleStart) => {
+    // A standard role brings its name and description; what someone typed is kept.
+    const from = STANDARD_ROLE_TEMPLATES.find((item) => item.id === start);
+    const to = STANDARD_ROLE_TEMPLATES.find((item) => item.id === value);
+    if (!name.trim() || name === from?.name) setName(to?.name ?? '');
+    if (!description.trim() || description === from?.description) {
+      setDescription(to?.description ?? '');
+    }
     setStart(value);
     setPermissions(
       startingPermissions(value, builtinRoles, { withBilling: canChangeBilling }),

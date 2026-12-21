@@ -14,6 +14,7 @@ import {
 import { isUUID } from 'class-validator';
 import { requireAdminAccount } from '@iconicedu/api/lib/auth/require-admin-account';
 import {
+  COMMUNITY_RULES_VERSION,
   CONVERSATION_REFUSAL_MESSAGES,
   platformFeatureFlagKeys,
   type ChannelDirectoryEntryVM,
@@ -26,6 +27,10 @@ import {
   resolveConversationAccess,
 } from '@iconicedu/api/lib/conversations/conversation-access';
 import { loadOrgMemberPolicies } from '@iconicedu/api/lib/org/member-policies';
+import {
+  assertCommunityEnabled,
+  isBlockedPair,
+} from '@iconicedu/api/lib/community/community-posts';
 import { enforceRateLimit } from '@iconicedu/api/lib/org/rate-limit';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
@@ -203,6 +208,7 @@ export async function mayStartDirectMessage(
   from: DirectMessageParty,
   to: DirectMessageParty,
 ): Promise<boolean> {
+  if (await isBlockedPair(supabase, orgId, from.account_id, to.account_id)) return false;
   if (from.kind !== 'staff') {
     const { messaging } = await loadOrgMemberPolicies(supabase, orgId);
     if (!messagingRuleAllows(messaging, from.kind, to.kind)) return false;
@@ -1574,7 +1580,10 @@ export class ChannelsService {
   /** Adds the caller to a channel they may join; joining twice changes nothing. */
   async join(
     authUserId: string,
-    input: { orgId: string; profileId: string; channelId: string },
+    {
+      agreedToRules,
+      ...input
+    }: { orgId: string; profileId: string; channelId: string; agreedToRules?: boolean },
   ): Promise<ConversationAccessVM> {
     requireIds(input);
     const target = {
@@ -1583,8 +1592,10 @@ export class ChannelsService {
       ...input,
     };
     const current = await resolveConversationAccess(target);
-    if (current.isMember) return current;
-    await assertConversationAccess(target, 'join');
+    if (current.isMember && !(current.needsAgreement && agreedToRules)) return current;
+    if (!current.isMember) await assertConversationAccess(target, 'join');
+    await this.agreeToCommunityRules(target, current, agreedToRules === true);
+    if (current.isMember) return resolveConversationAccess(target);
 
     const now = new Date().toISOString();
     const { error } = await target.supabase.from('channel_members').upsert(
@@ -1603,6 +1614,53 @@ export class ChannelsService {
     );
     if (error) throw new InternalServerErrorException(error.message);
     return resolveConversationAccess(target);
+  }
+
+  /** A community is joined by agreeing to its rules, and only while it is switched on. */
+  private async agreeToCommunityRules(
+    target: {
+      supabase: ReturnType<typeof createSupabaseServiceClient>;
+      authUserId: string;
+      orgId: string;
+      profileId: string;
+      channelId: string;
+    },
+    access: ConversationAccessVM,
+    agreed: boolean,
+  ): Promise<void> {
+    const { supabase, orgId, profileId } = target;
+    const { data: channel, error } = await supabase
+      .from('channels')
+      .select('purpose')
+      .eq('id', target.channelId)
+      .maybeSingle<{ purpose: string }>();
+    if (error) throw new InternalServerErrorException(error.message);
+    if (channel?.purpose !== 'community') return;
+    await assertCommunityEnabled(profileId);
+    if (!access.needsAgreement) return;
+    if (!agreed) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        error: 'Forbidden',
+        message: CONVERSATION_REFUSAL_MESSAGES.agree_first,
+        reason: 'agree_first',
+      });
+    }
+    const { accountId } = await resolveActingProfile({
+      supabase,
+      authUserId: target.authUserId,
+      orgId,
+      profileId,
+    });
+    const { error: agreeError } = await supabase.from('community_agreements').insert({
+      org_id: orgId,
+      account_id: accountId,
+      rules_version: COMMUNITY_RULES_VERSION,
+    });
+    // Agreeing twice, from two tabs, is still agreeing.
+    if (agreeError && agreeError.code !== '23505') {
+      throw new InternalServerErrorException(agreeError.message);
+    }
   }
 
   /** Open channels the person may find (ADR-028 §8), behind enable-channel-directory. */

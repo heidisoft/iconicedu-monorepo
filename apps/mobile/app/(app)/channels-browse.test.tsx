@@ -3,6 +3,11 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import ChannelsBrowseScreen from './channels-browse';
 
+jest.mock('@/components/sheets/native-sheet', () => ({
+  NativeSheet: (props: { visible: boolean; children: React.ReactNode }) =>
+    props.visible ? props.children : null,
+}));
+
 const mockPush = jest.fn();
 const mockFlag = jest.fn();
 const mockFetchDirectory = jest.fn();
@@ -71,7 +76,9 @@ it('does not load the directory while the flag is off', () => {
 it('joins a channel and opens it', async () => {
   renderScreen();
   fireEvent.press(await screen.findByLabelText('Join Parents lounge'));
-  await waitFor(() => expect(mockJoin).toHaveBeenCalledWith('org-1', 'c1', 'me'));
+  await waitFor(() =>
+    expect(mockJoin).toHaveBeenCalledWith('org-1', 'c1', 'me', undefined),
+  );
   expect(mockPush).toHaveBeenCalledWith('/channel/c1');
   expect(mockFetchDirectory).toHaveBeenCalledWith('org-1', 'me');
 });
@@ -93,4 +100,33 @@ it('says when there is nothing to join', async () => {
   expect(
     await screen.findByText('There are no open channels for you to join yet.'),
   ).toBeTruthy();
+});
+
+it('shows a community’s rules when joining asks for them, then joins', async () => {
+  const { ApiError } = jest.requireActual('@/lib/api/http-client');
+  mockJoin.mockRejectedValueOnce(
+    new ApiError('Agree to the community rules.', 403, { reason: 'agree_first' }),
+  );
+  renderScreen();
+  fireEvent.press(await screen.findByLabelText('Join Parents lounge'));
+  fireEvent.press(await screen.findByLabelText('I agree'));
+  await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/channel/c1'));
+  expect(mockJoin).toHaveBeenLastCalledWith('org-1', 'c1', 'me', true);
+});
+
+it('says in the API’s words why someone can’t join', async () => {
+  const { ApiError } = jest.requireActual('@/lib/api/http-client');
+  mockJoin.mockRejectedValue(
+    new ApiError('Confirm your email first.', 403, { reason: 'verify_first' }),
+  );
+  renderScreen();
+  fireEvent.press(await screen.findByLabelText('Join Parents lounge'));
+  expect(await screen.findByText('Confirm your email first.')).toBeTruthy();
+  expect(mockPush).not.toHaveBeenCalled();
+});
+
+it('leads to their own community page', async () => {
+  renderScreen();
+  fireEvent.press(await screen.findByLabelText('Your community'));
+  expect(mockPush).toHaveBeenCalledWith('/community');
 });

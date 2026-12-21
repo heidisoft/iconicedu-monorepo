@@ -25,6 +25,7 @@ import type {
   ProfilePresenceRow,
   UserProfileVM,
 } from '@iconicedu/shared-types';
+import type { JoinChannelHandler } from '@iconicedu/ui-web/components/messages/join-channel-button';
 import {
   MessagesShell,
   type MessagesAnnouncementControls,
@@ -206,7 +207,11 @@ type MessagesShellClientProps = {
     messageId: string;
     isHidden: boolean;
   }) => Promise<void>;
-  joinChannel?: (input: { orgId: string; channelId: string }) => Promise<void>;
+  joinChannel?: (input: {
+    orgId: string;
+    channelId: string;
+    agreedToRules?: boolean;
+  }) => ReturnType<JoinChannelHandler>;
   /** Says that staff can review this conversation, for direct and group messages. */
   showReviewNotice?: boolean;
   /** Lets the viewer start a group from a direct or group message. */
@@ -267,10 +272,18 @@ export function MessagesShellClient({
   listMessageAcknowledgements,
 }: MessagesShellClientProps) {
   const router = useRouter();
-  const joinChannel = useCallback(async () => {
-    await joinChannelAction?.({ orgId: channel.ids.orgId, channelId: channel.ids.id });
-    router.refresh();
-  }, [channel.ids.id, channel.ids.orgId, joinChannelAction, router]);
+  const joinChannel = useCallback<JoinChannelHandler>(
+    async (options) => {
+      const refusal = await joinChannelAction?.({
+        orgId: channel.ids.orgId,
+        channelId: channel.ids.id,
+        ...options,
+      });
+      if (!refusal) router.refresh();
+      return refusal;
+    },
+    [channel.ids.id, channel.ids.orgId, joinChannelAction, router],
+  );
   // Server actions return safeguarding/permission refusals instead of throwing
   // (Next.js hides thrown messages in production); surface them as a
   // MessageSendRejectedError so the composer can show the reason.

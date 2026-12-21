@@ -113,6 +113,7 @@ vi.mock('@iconicedu/web/flags', () => ({
   enableChannelDirectory: { run: async () => false },
   enableSupportQueue: { run: async () => false },
   enableMessageReports: { run: async () => false },
+  enableCommunityChannels: { run: async () => false },
   enableWorkspaceCreation: {
     run: (...args: unknown[]) => enableWorkspaceCreationRunMock(...args),
   },

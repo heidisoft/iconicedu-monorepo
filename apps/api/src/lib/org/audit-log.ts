@@ -19,6 +19,10 @@ export type OrgAuditAction =
   | 'conversation.audited'
   // Closing, pausing and suspending are recorded by the database functions.
   | 'message_report.viewed'
+  // Approving a post is recorded by the database function.
+  | 'community.post_returned'
+  | 'community.published'
+  | 'community.unpublished'
   | 'classroom_defaults.updated'
   | 'channel.created'
   | 'channel.updated'

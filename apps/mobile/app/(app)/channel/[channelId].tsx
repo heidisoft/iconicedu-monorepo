@@ -16,11 +16,16 @@ import { useChannelMessageAudience } from '@/hooks/use-channel-message-audience'
 import { useInstantSend } from '@/hooks/use-instant-send';
 import { usePendingMessageHandoff } from '@/hooks/use-pending-message-handoff';
 import { buildReplyReference } from '@/lib/messages/optimistic-message';
-import { getMessageSendRefusal } from '@/components/messages/message-send-refusal';
+import {
+  getMessageSendRefusal,
+  HELD_POST_TITLE,
+  isHeldPost,
+} from '@/components/messages/message-send-refusal';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MessageMentionVM, MessageVM, UserProfileVM } from '@iconicedu/shared-types';
 import { useAccount } from '@/hooks/use-account';
+import { useBlockMember } from '@/hooks/use-block-member';
 import { useReportMessage } from '@/hooks/use-report-message';
 import { useProfile } from '@/hooks/use-profile';
 import { useMessages } from '@/hooks/use-messages';
@@ -101,6 +106,7 @@ export default function ChannelConversationScreen() {
   }>();
   const router = useRouter();
   const onReport = useReportMessage();
+  const onBlock = useBlockMember();
   const isFocused = useIsFocused();
   const queryClient = useQueryClient();
   const { data: account } = useAccount();
@@ -632,6 +638,11 @@ export default function ChannelConversationScreen() {
             // on retry: explain why and drop the "Not sent" row. The composer
             // keeps the draft so the audience can be changed.
             setPendingUploads((prev) => prev.filter((p) => p.id !== clientMessageId));
+            if (isHeldPost(error)) {
+              Alert.alert(HELD_POST_TITLE, refusal);
+              setThreadReplyTarget(null);
+              return;
+            }
             Alert.alert('Message not sent', refusal);
             throw error;
           }
@@ -719,6 +730,11 @@ export default function ChannelConversationScreen() {
       } catch (error) {
         if (threadReplyTarget) threadReplyFailed(threadReplyTarget.ids.id);
         instant?.rollback();
+        const refusal = getMessageSendRefusal(error);
+        if (refusal) {
+          Alert.alert(isHeldPost(error) ? HELD_POST_TITLE : 'Message not sent', refusal);
+          return;
+        }
         reportMobileObservedError({
           error,
           source: 'mobile.messages.channel.send_text',
@@ -803,6 +819,14 @@ export default function ChannelConversationScreen() {
         void refetch();
       } catch (error) {
         if (pending.threadParentId) threadReplyFailed(pending.threadParentId);
+        const refusal = getMessageSendRefusal(error);
+        if (refusal) {
+          // Trying again can't help, or a moderator has it now.
+          instant?.rollback();
+          setPendingUploads((prev) => prev.filter((p) => p.id !== pendingId));
+          Alert.alert(isHeldPost(error) ? HELD_POST_TITLE : 'Message not sent', refusal);
+          return;
+        }
         reportMobileObservedError({
           error,
           source: 'mobile.messages.channel.retry_text',
@@ -1447,6 +1471,7 @@ export default function ChannelConversationScreen() {
         isChannelUnread={isChannelUnread}
         onEdit={handleEditMessage}
         onReport={onReport}
+        onBlock={onBlock}
       />
 
       {/* Push notification nudge */}

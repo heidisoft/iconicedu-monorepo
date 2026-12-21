@@ -202,6 +202,11 @@ limits:
 - It starts with one or two staff-seeded topics and continues only if it meets the measures in the
   plan.
 
+- **Moderating is a permission**, `community.moderate`, held by Owner and Admin by default. An
+  organization gives it to anyone else through a role, and a ready-made Moderator role holds only
+  that and `messages.moderate`. No person is named on the channel, so cover for a moderator is a
+  role change, and the access rule needs no special case.
+
 Reporting a message, and the moderation queue behind it, comes first and works in every type.
 
 ## Alternatives considered

@@ -11,6 +11,11 @@ import {
   CHANNEL_AUDIENCE_KINDS,
   type ChannelDirectoryEntryVM,
 } from '@iconicedu/shared-types';
+import {
+  CommunityRulesSheet,
+  joinFailure,
+  needsRulesFirst,
+} from '@/components/messages/community-rules-sheet';
 import type { AppColors } from '@/lib/theme';
 
 const members = (count: number) => (count === 1 ? '1 member' : `${count} members`);
@@ -38,27 +43,50 @@ export function ChannelDirectoryList({
 }: {
   entries: ChannelDirectoryEntryVM[];
   colors: AppColors;
-  onJoin: (channelId: string) => Promise<void>;
+  onJoin: (channelId: string, agreedToRules?: boolean) => Promise<void>;
   onLeave: (channelId: string) => Promise<void>;
   onOpen: (channelId: string) => void;
 }) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The community whose rules are being read before joining it. */
+  const [askingId, setAskingId] = useState<string | null>(null);
   const run = async (
     channelId: string,
-    action: (id: string) => Promise<void>,
-    failed: string,
+    action: () => Promise<void>,
+    onFailure: (failure: unknown) => void,
   ) => {
     setBusyId(channelId);
     setError(null);
     try {
-      await action(channelId);
-    } catch {
-      setError(failed);
+      await action();
+    } catch (failure) {
+      onFailure(failure);
     } finally {
       setBusyId(null);
     }
   };
+  const join = (channelId: string) =>
+    run(
+      channelId,
+      () => onJoin(channelId),
+      (failure) => {
+        if (needsRulesFirst(failure)) setAskingId(channelId);
+        else setError(joinFailure(failure));
+      },
+    );
+  const agreeAndJoin = (channelId: string) =>
+    run(
+      channelId,
+      async () => {
+        await onJoin(channelId, true);
+        setAskingId(null);
+      },
+      (failure) => {
+        setAskingId(null);
+        setError(joinFailure(failure));
+      },
+    );
 
   if (!entries.length) {
     return (
@@ -106,7 +134,11 @@ export function ChannelDirectoryList({
                 accessibilityRole="button"
                 accessibilityLabel={`Leave ${entry.topic}`}
                 onPress={() =>
-                  void run(entry.channelId, onLeave, 'Could not leave. Try again.')
+                  void run(
+                    entry.channelId,
+                    () => onLeave(entry.channelId),
+                    () => setError('Could not leave. Try again.'),
+                  )
                 }
                 style={styles.button}
               >
@@ -119,9 +151,7 @@ export function ChannelDirectoryList({
             <TouchableOpacity
               accessibilityRole="button"
               accessibilityLabel={`Join ${entry.topic}`}
-              onPress={() =>
-                void run(entry.channelId, onJoin, 'Could not join. Try again.')
-              }
+              onPress={() => void join(entry.channelId)}
               style={[styles.button, { backgroundColor: colors.action }]}
             >
               <Text style={[styles.buttonText, { color: colors.actionForeground }]}>
@@ -131,6 +161,15 @@ export function ChannelDirectoryList({
           )}
         </View>
       ))}
+      <CommunityRulesSheet
+        visible={askingId !== null}
+        busy={busyId !== null}
+        colors={colors}
+        onAgree={() => {
+          if (askingId) void agreeAndJoin(askingId);
+        }}
+        onClose={() => setAskingId(null)}
+      />
     </View>
   );
 }

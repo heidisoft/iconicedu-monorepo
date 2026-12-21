@@ -45,6 +45,21 @@ it('says who a channel is for, and joins it', async () => {
   expect(push).toHaveBeenCalledWith('/academy/c/lounge');
 });
 
+it('shows a community’s rules when joining asks for them', async () => {
+  const join = vi.fn(async (input: { agreedToRules?: boolean }) =>
+    input.agreedToRules ? null : { reason: 'agree_first', message: 'Agree first' },
+  );
+  setup([entry({})], join as never);
+  fireEvent.click(screen.getByRole('button', { name: 'Join Parents lounge' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'I agree' }));
+  await waitFor(() => expect(push).toHaveBeenCalledWith('/academy/c/lounge'));
+  expect(join).toHaveBeenLastCalledWith({
+    orgId: 'org',
+    channelId: 'lounge',
+    agreedToRules: true,
+  });
+});
+
 it('opens or leaves a channel they are in', async () => {
   const { leave } = setup([entry({ isMember: true })]);
   expect(screen.getByRole('link', { name: 'Open' })).toHaveAttribute(

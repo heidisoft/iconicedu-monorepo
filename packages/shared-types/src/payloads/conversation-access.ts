@@ -1,3 +1,4 @@
+import { COMMUNITY_AUDIENCE_KINDS } from './community';
 import type {
   ChannelKind,
   ChannelPostingPolicyVM,
@@ -15,7 +16,8 @@ export type ConversationType =
   | 'announcement'
   | 'general'
   | 'classroom'
-  | 'support';
+  | 'support'
+  | 'community';
 
 export type PostingPolicyKind = ChannelPostingPolicyVM['kind'];
 
@@ -95,6 +97,8 @@ export function conversationTypeOf(
     case 'support':
     case 'chass-requests':
       return 'support';
+    case 'community':
+      return 'community';
     default:
       return 'general';
   }
@@ -233,6 +237,22 @@ export const CONVERSATION_PRESETS: Record<ConversationType, ConversationPreset> 
     },
     createdInAdmin: true,
   },
+  community: {
+    label: 'Community',
+    description:
+      'Questions and answers between adults who agreed to the rules, with moderators.',
+    kind: 'channel',
+    purpose: 'community',
+    defaults: { visibility: 'public', postingPolicy: OPEN_CONVERSATION },
+    allowed: {
+      visibility: ['public'],
+      postingPolicies: ['members-only'],
+      switches: false,
+      joinModes: ['open'],
+      audience: true,
+    },
+    createdInAdmin: true,
+  },
 };
 
 export const POSTING_POLICY_DETAILS: Record<
@@ -265,6 +285,9 @@ export function defaultMembership(
   if (type === 'announcement') {
     return { joinMode: 'automatic', audienceKinds: [...GENERAL_DEFAULT_AUDIENCE] };
   }
+  if (type === 'community') {
+    return { joinMode: 'open', audienceKinds: [...COMMUNITY_AUDIENCE_KINDS] };
+  }
   if (type === 'general') {
     return { joinMode: visibility === 'public' ? 'open' : 'invite', audienceKinds: null };
   }
@@ -291,6 +314,12 @@ export function conversationSettingsProblem(input: {
     }
     if (membership.audienceKinds?.length === 0) {
       return 'Choose who the channel is for';
+    }
+    if (
+      input.type === 'community' &&
+      (!membership.audienceKinds || membership.audienceKinds.includes('child'))
+    ) {
+      return 'A community is for adults: parents, tutors and staff';
     }
     if (
       preset.allowed.audience &&
@@ -333,7 +362,10 @@ export type ConversationRefusal =
   | 'staff_only'
   | 'owners_only'
   | 'system_only'
-  | 'restricted';
+  | 'restricted'
+  | 'blocked'
+  | 'verify_first'
+  | 'agree_first';
 
 /**
  * What the caller may do in one conversation. Decided by the database function
@@ -355,6 +387,8 @@ export type ConversationAccessVM = {
   canJoin: boolean;
   /** Members of an open channel or a group message may leave; automatic members can't. */
   canLeave: boolean;
+  /** A community whose rules they haven't agreed to; joining asks them to. */
+  needsAgreement?: boolean;
 };
 
 /**
@@ -398,4 +432,7 @@ export const CONVERSATION_REFUSAL_MESSAGES: Record<ConversationRefusal, string> 
   system_only: 'This channel only has automatic messages.',
   restricted:
     'The academy has paused your posting for now. You can still read, and ask about it in support.',
+  blocked: 'You can’t message this person.',
+  verify_first: 'Confirm your email and finish signing up to take part in the community.',
+  agree_first: 'Agree to the community rules to take part.',
 };

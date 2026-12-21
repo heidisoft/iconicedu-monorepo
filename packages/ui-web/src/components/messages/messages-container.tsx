@@ -7,12 +7,16 @@ import type { MessageListRef } from '@iconicedu/ui-web/components/messages/messa
 import { resolveWebMessageUiTheme } from '@iconicedu/ui-web/components/messages/themes/registry';
 import { MessageInput } from '@iconicedu/ui-web/components/messages/message-input';
 import { isHiddenStaffReviewMessage } from '@iconicedu/ui-web/components/messages/staff-review.utils';
-import { isMessageSendRejectedError } from '@iconicedu/ui-web/components/messages/message-send-rejected-error';
+import {
+  isMessageSendRejectedError,
+  type MessageSendRejectedError,
+} from '@iconicedu/ui-web/components/messages/message-send-rejected-error';
 import { TypingIndicator } from '@iconicedu/ui-web/components/messages/typing-indicator';
 import { useMessages } from '@iconicedu/ui-web/hooks/use-messages';
 import { getProfileDisplayName } from '@iconicedu/ui-web/lib/display-name';
 import { canTakePart, CONVERSATION_REVIEW_NOTICE } from '@iconicedu/shared-types';
 import { ConversationClosedNote } from './conversation-closed-note';
+import type { JoinChannelHandler } from './join-channel-button';
 import {
   AnnouncementOptions,
   NO_ANNOUNCEMENT_NOTICE,
@@ -141,7 +145,7 @@ export interface MessagesContainerProps {
    */
   access?: ConversationAccessVM | null;
   /** Adds the viewer to a channel they may join. */
-  joinChannel?: () => Promise<void>;
+  joinChannel?: JoinChannelHandler;
   /** Says that staff can review this conversation, for direct and group messages. */
   showReviewNotice?: boolean;
   showCreateMessageTypeButton?: boolean;
@@ -458,6 +462,12 @@ function getFilesTabIcon(item: ChannelFileItemVM) {
     default:
       return FileText;
   }
+}
+
+/** Why a message wasn't posted; a held one is news, not an error. */
+function tellRefusal(error: MessageSendRejectedError) {
+  if (error.reason === 'held') toast.info(error.message);
+  else toast.error(error.message);
 }
 
 export function MessagesContainer({
@@ -1079,9 +1089,12 @@ export function MessagesContainer({
               // A refused send (e.g. an audience the safeguarding rules do not
               // allow) cannot succeed on retry: show why and drop the bubble.
               // The composer keeps the text and audience so it can be changed.
-              toast.error(error.message);
               deleteMessage(optimisticMessage.ids.id);
-              throw error;
+              tellRefusal(error);
+              if (error.reason !== 'held') throw error;
+              // A moderator has it: nothing failed, so the composer is cleared.
+              if (replyToMessageId) clearReplyTo();
+              return;
             }
             reportObservedError({
               error,
@@ -1167,6 +1180,16 @@ export function MessagesContainer({
             updateMessage(messageId, created);
           }
         } catch (error) {
+          if (isMessageSendRejectedError(error)) {
+            // Trying again can't help, or a moderator has it now.
+            tellRefusal(error);
+            clearFailedSend(messageId);
+            deleteMessage(messageId);
+            if (error.reason !== 'held') {
+              setComposerPrefillRequest({ value: failed.content, nonce: Date.now() });
+            }
+            return;
+          }
           reportObservedError({
             error,
             source: 'web.messages.retry_send_message',
@@ -1221,7 +1244,7 @@ export function MessagesContainer({
       const trimmed = content.trim();
       if (!trimmed) return;
 
-      const createdMessage =
+      const send = async () =>
         messageWriteClient && currentUserId
           ? await runWithNetworkActivity(() =>
               messageWriteClient.sendTextMessage({
@@ -1250,6 +1273,15 @@ export function MessagesContainer({
               },
               content: { text: trimmed, mentions },
             } as TextMessageVM);
+      let createdMessage: MessageVM;
+      try {
+        createdMessage = await send();
+      } catch (error) {
+        if (!isMessageSendRejectedError(error)) throw error;
+        tellRefusal(error);
+        // The reply box keeps the text unless a moderator has it now.
+        return error.reason === 'held' ? undefined : false;
+      }
 
       const exists = messagesRef.current.some(
         (message) => message.ids.id === createdMessage.ids.id,

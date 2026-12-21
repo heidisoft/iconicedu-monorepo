@@ -414,6 +414,27 @@ describe('API activity definitions context rendering', () => {
     expect(definition.notification?.mandatoryChannels).toEqual(['push', 'email']);
   });
 
+  it.each([
+    ['held', 'A post is waiting for a moderator', '/academy/admin/community'],
+    ['approved', 'Your post is up', '/academy/c/channel-1'],
+    ['returned', 'Your post was not published', '/academy/community'],
+    ['publish_request', 'May we publish what you wrote?', '/academy/community'],
+  ])('leads a %s community notice to the right place', (kind, title, href) => {
+    const rendered = getActivityEventDefinition('community.notice')!.render(
+      makeEvent('community.notice', {
+        orgSlug: 'academy',
+        kind,
+        channelTopic: 'Grade 6 maths',
+        response: kind === 'returned' ? 'Please leave out the phone number.' : undefined,
+      }),
+    );
+    expect(rendered.headline.primary).toBe(title);
+    expect(rendered.metadata).toEqual({ channelId: 'channel-1' });
+    expect(rendered.actionButton?.href).toBe(href);
+    if (kind === 'returned')
+      expect(rendered.summary).toBe('Please leave out the phone number.');
+  });
+
   it('only sets session expanded content when payload content exists', () => {
     const reminderDefinition = getActivityEventDefinition('session.reminder.sent');
     const feedbackDefinition = getActivityEventDefinition(

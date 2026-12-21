@@ -20,7 +20,7 @@ export function useConversationAccess({ orgId, channelId, profileId }: Target): 
   canReact: boolean;
   canPin: boolean;
   canModerate: boolean;
-  join: () => Promise<void>;
+  join: (agreedToRules?: boolean) => Promise<void>;
 } {
   const queryClient = useQueryClient();
   const query = useQuery({
@@ -31,11 +31,14 @@ export function useConversationAccess({ orgId, channelId, profileId }: Target): 
   });
   const access = query.data ?? null;
 
-  const join = useCallback(async () => {
-    await joinConversation(orgId, channelId, profileId);
-    // Joining opens the messages, the member list and the composer.
-    await queryClient.invalidateQueries();
-  }, [channelId, orgId, profileId, queryClient]);
+  const join = useCallback(
+    async (agreedToRules = false) => {
+      await joinConversation(orgId, channelId, profileId, agreedToRules);
+      // Joining opens the messages, the member list and the composer.
+      await queryClient.invalidateQueries();
+    },
+    [channelId, orgId, profileId, queryClient],
+  );
 
   return {
     access,
