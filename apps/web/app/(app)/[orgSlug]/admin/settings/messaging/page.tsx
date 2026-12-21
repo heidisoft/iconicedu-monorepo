@@ -10,6 +10,7 @@ import { requireAdminOrgContext } from '@iconicedu/web/lib/admin/require-admin-o
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
+import { enableDedicatedStaff } from '@iconicedu/web/flags';
 import { MessagingRulesSection } from '@iconicedu/web/components/admin/member-rules';
 
 export const metadata: Metadata = {
@@ -30,13 +31,17 @@ export default async function AdminMessagingSettingsPage({
   const adminContext = await requireAdminOrgContext(org.id);
   if (!adminContext.ok) notFound();
 
+  const showFamilyContact = await enableDedicatedStaff.run({
+    identify: { profileId: adminContext.actorProfileId },
+  });
+
   return (
     <AdminPageShell title="Messaging" menu={<AdminAreaMenu area="settings" />}>
       <AdminPageHeading
         title="Messaging"
         description="How messages work in this organization."
       />
-      <MessagingRulesSection orgId={org.id} />
+      <MessagingRulesSection orgId={org.id} showFamilyContact={showFamilyContact} />
       <AiSettingsSection orgId={org.id} />
     </AdminPageShell>
   );

@@ -16,6 +16,7 @@ import {
   communityNoticePath,
 } from '@iconicedu/api/lib/community/community-notices';
 import {
+  contactChangedCopy,
   staffAssignmentCopy,
   staffAssignmentPath,
 } from '@iconicedu/api/lib/staff-assignments/staff-assignment-notices';
@@ -887,6 +888,28 @@ export const ACTIVITY_EVENT_DEFINITIONS: Record<string, ActivityEventDefinition>
               variant: 'outline',
               href: `/${orgSlug}${communityNoticePath(payload)}`,
             }
+          : undefined,
+      } satisfies ActivityRenderResult;
+    },
+  },
+  'staff.contact.changed': {
+    eventType: 'staff.contact.changed',
+    tabKey: 'all',
+    importance: 'normal',
+    notification: { defaultChannels: ['push'], timing: 'standard' },
+    resolveRecipients: DEFAULT_RECIPIENTS,
+    render: (event) => {
+      const payload = asRecord(event.payload);
+      const orgSlug = asOptionalString(payload.orgSlug);
+      const { title, summary } = contactChangedCopy(payload);
+      return {
+        verb: 'staff.contact.changed',
+        leading: { kind: 'icon', iconKey: 'Bell', tone: 'info' },
+        headline: { primary: title },
+        summary,
+        preview: { text: summary },
+        actionButton: orgSlug
+          ? { label: 'Open Home', variant: 'outline', href: `/${orgSlug}` }
           : undefined,
       } satisfies ActivityRenderResult;
     },

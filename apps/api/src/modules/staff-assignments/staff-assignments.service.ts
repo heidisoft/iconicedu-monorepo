@@ -11,6 +11,7 @@ import {
   ORG_PERMISSION_DETAILS,
   STAFF_ASSIGNMENT_PERMISSIONS,
   STAFF_ASSIGNMENT_TEAM_MAX,
+  type FamilyContactRule,
   type OrgAccessVM,
   type OrgPermissionKey,
   type StaffAssignmentRole,
@@ -23,9 +24,13 @@ import {
   requireOrgPermission,
   resolveAccountAccess,
 } from '@iconicedu/api/lib/auth/org-access';
+import { loadOrgMemberPolicies } from '@iconicedu/api/lib/org/member-policies';
 import { listOrgAdminMembers } from '@iconicedu/api/lib/org/permission-holders';
 import { assertDedicatedStaffEnabled } from '@iconicedu/api/lib/staff-assignments/dedicated-staff-flag';
-import { publishStaffAssignmentNotices } from '@iconicedu/api/lib/staff-assignments/staff-assignment-notices';
+import {
+  publishContactChangedNotices,
+  publishStaffAssignmentNotices,
+} from '@iconicedu/api/lib/staff-assignments/staff-assignment-notices';
 import {
   createSupabaseServiceClient,
   type SupabaseServiceClient,
@@ -254,6 +259,15 @@ export class StaffAssignmentsService {
             role: row.role,
           })),
       });
+      const lead = added.find((row) => row.role === 'lead');
+      if (lead) {
+        await publishContactChangedNotices(supabase, {
+          orgId: input.orgId,
+          staffProfileId: lead.staff_profile_id,
+          familyIds: target.familyId ? [target.familyId] : [],
+          learningSpaceIds: target.learningSpaceId ? [target.learningSpaceId] : [],
+        });
+      }
     }
     return saved;
   }
@@ -285,6 +299,30 @@ export class StaffAssignmentsService {
     });
     if (error) throw new InternalServerErrorException(error.message);
     return (data as string | null) ?? null;
+  }
+
+  private async contactRules(
+    supabase: SupabaseServiceClient,
+    orgId: string,
+    target: StaffAssignmentTarget,
+  ) {
+    const [own, { messaging }] = await Promise.all([
+      supabase
+        .from('family_contact_rules')
+        .select('rule')
+        .eq('org_id', orgId)
+        .eq(
+          target.familyId ? 'family_id' : 'learning_space_id',
+          (target.familyId ?? target.learningSpaceId)!,
+        )
+        .maybeSingle<{ rule: FamilyContactRule }>(),
+      loadOrgMemberPolicies(supabase, orgId),
+    ]);
+    if (own.error) throw new InternalServerErrorException(own.error.message);
+    return {
+      contactRule: own.data?.rule ?? null,
+      organizationContactRule: messaging.familyContact,
+    };
   }
 
   /** Another organization's family or classroom is "not found", like a deleted one. */
@@ -358,6 +396,7 @@ export class StaffAssignmentsService {
       ],
       version: versionOf(rows),
       canAssign: access.permissions.includes('staff.assign'),
+      ...(await this.contactRules(supabase, orgId, target)),
     };
   }
 }

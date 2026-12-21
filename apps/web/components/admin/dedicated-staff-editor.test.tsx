@@ -42,7 +42,13 @@ let current: StaffAssignmentsResponse;
 
 beforeEach(() => {
   vi.resetAllMocks();
-  current = { staff: [assigned(sam, 'lead')], version: 'v1', canAssign: true };
+  current = {
+    staff: [assigned(sam, 'lead')],
+    version: 'v1',
+    canAssign: true,
+    contactRule: null,
+    organizationContactRule: 'support',
+  };
   get.mockImplementation(async (path: string) =>
     path === '/staff-assignments' ? current : [ada, olive, sam],
   );
@@ -130,4 +136,38 @@ it('says when the lead is away, without calling them unable to act', async () =>
   show();
   expect(await screen.findByText(/Sam is away until Jan 2, 2027/)).toBeInTheDocument();
   expect(screen.queryByText(/can’t act now/)).toBeNull();
+});
+
+it('gives one family its own choice of what it sees, and takes it back', async () => {
+  const user = userEvent.setup();
+  put.mockResolvedValue({});
+  show();
+  const sees = await screen.findByLabelText('What this family sees');
+  expect(sees).toHaveValue('');
+  expect(sees).toHaveTextContent(
+    'Same as the organization: Their contact, with messages through support',
+  );
+  await user.selectOptions(sees, 'direct');
+  expect(put).toHaveBeenLastCalledWith('/staff-assignments/contact-rule', {
+    orgId: 'org',
+    familyId: 'fam',
+    rule: 'direct',
+  });
+  expect(screen.getByText(/Direct messages have no status/)).toBeInTheDocument();
+  await waitFor(() => expect(sees).toBeEnabled());
+  await user.selectOptions(sees, '');
+  expect(put).toHaveBeenLastCalledWith(
+    '/staff-assignments/contact-rule',
+    expect.objectContaining({ rule: null }),
+  );
+});
+
+it('puts the choice back when it can’t be saved', async () => {
+  const user = userEvent.setup();
+  put.mockRejectedValue(new Error('Not now'));
+  show();
+  const sees = await screen.findByLabelText('What this family sees');
+  await user.selectOptions(sees, 'hidden');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Not now');
+  expect(sees).toHaveValue('');
 });

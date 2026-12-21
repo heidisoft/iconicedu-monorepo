@@ -1,4 +1,6 @@
 import type {
+  FamilyContactRulePayload,
+  FamilyContactsResponse,
   MyAssignedWorkVM,
   StaffAssignedWorkVM,
   StaffAssignmentSummaryResponse,
@@ -53,6 +55,18 @@ export const staffAssignmentsApi = {
     ),
   save: (api: ApiClient, payload: StaffAssignmentsSavePayload) =>
     api.put<StaffAssignmentsResponse>('/staff-assignments', payload),
+  /** For a parent: who looks after their family and classrooms. */
+  myContacts: (api: ApiClient, orgId: string) =>
+    api.get<FamilyContactsResponse>(
+      '/staff-assignments/my-contacts',
+      { orgId },
+      { cache: 'no-store' },
+    ),
+  setContactRule: (api: ApiClient, payload: FamilyContactRulePayload) =>
+    api.put<{ rule: FamilyContactRulePayload['rule'] }>(
+      '/staff-assignments/contact-rule',
+      payload,
+    ),
   /** Both return the days away that aren't over. */
   addAway: (api: ApiClient, payload: StaffAwayPayload) =>
     api.post<StaffAwayPeriodVM[]>('/staff-assignments/away', payload),

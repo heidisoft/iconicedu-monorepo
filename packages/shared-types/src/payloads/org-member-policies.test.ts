@@ -26,6 +26,7 @@ describe('normalizeOrgMemberPolicies', () => {
           studentDirectMessages: 'none',
           studentAttachments: 'no',
           deletedMessageRetentionDays: 90,
+          familyContact: 'direct',
         },
       }),
     ).toEqual({
@@ -36,8 +37,13 @@ describe('normalizeOrgMemberPolicies', () => {
         studentDirectMessages: 'none',
         studentAttachments: true,
         deletedMessageRetentionDays: 90,
+        familyContact: 'direct',
       },
     });
+    expect(
+      normalizeOrgMemberPolicies({ messaging: { familyContact: 'open' } }).messaging
+        .familyContact,
+    ).toBe('hidden');
     // Keeping messages for ever, or for no time at all, isn't on offer.
     for (const days of [0, 9999, '30'])
       expect(

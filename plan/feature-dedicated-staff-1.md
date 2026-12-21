@@ -26,7 +26,7 @@ yet in `main`. Start the branch from there, or from `main` once it is merged.
 | 2. My families and classrooms    | Built 2026-12-21, behind the flag |
 | 3. Send work to the right people | Built 2026-12-21                  |
 | 4. Cover and handover            | Built 2026-12-21, behind the flag |
-| 5. Families see their contact    | Not started. Needs DEC-04         |
+| 5. Families see their contact    | Built 2026-12-21, behind the flag |
 | 6. Suggestions and report        | Optional. Decide after Phase 5    |
 
 ## 1. What works today
@@ -93,7 +93,8 @@ so they can't disagree. The caller then checks the permission each kind of work 
 | `GET /staff-assignments/person?orgId&accountId`               | `users.view`                                     |
 | `GET` and `POST /staff-assignments/handover`                  | `staff.assign`                                   |
 | `POST` and `DELETE /staff-assignments/away`                   | Oneself, or `staff.assign` for others            |
-| `GET /staff-assignments/my-contact?orgId&profileId`           | A parent, for their own family                   |
+| `GET /staff-assignments/my-contacts?orgId`                    | A parent, for themselves                         |
+| `PUT /staff-assignments/contact-rule`                         | `staff.assign`, and the target's view permission |
 
 `PUT` sends the version it was loaded with, so a stale save is refused rather than undoing someone
 else's change.
@@ -177,12 +178,12 @@ GOAL: holidays and leavers don't lose anything.
 
 GOAL: a parent knows who to ask.
 
-| Task     | Work                                                                                                                                                       |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| TASK-020 | `GET /staff-assignments/my-contact`: the lead's display name and photo, and a cover name while they are away. No email address, phone number or team list. |
-| TASK-021 | Web and mobile: a **Your contact** card on parent Home and in support. **Send a message** opens the support channel.                                       |
-| TASK-022 | Tell the family when their contact changes: one notice, naming the new person and not saying why.                                                          |
-| TASK-023 | A setting in Settings → Messaging: show families their contact, off by default, so an academy can use assignments internally first.                        |
+| Task     | Work                                                                                                                                                        |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TASK-020 | `GET /staff-assignments/my-contacts`: the lead's display name and photo, and a cover name while they are away. No email address, phone number or team list. |
+| TASK-021 | Web and mobile: a **Your contact** card on parent Home and in support. It opens support, or a direct message where that is allowed.                         |
+| TASK-022 | Tell the family when their contact changes: one notice, naming the new person and not saying why.                                                           |
+| TASK-023 | A setting in Settings → Messaging: hidden (default), through support, or with direct messages, which a family or classroom can override.                    |
 
 **Done when** each of two separated parents sees only their own contact, and a family without a lead
 sees normal support with no empty card.
@@ -208,7 +209,7 @@ sees normal support with no empty card.
 | DEC-01 | One lead with a team, or several equal people?                   | **Decided:** one lead with a team. A single name means nobody assumes someone else has it.   | Phase 1 |
 | DEC-02 | May Staff assign people, or only Owner and Admin?                | **Decided:** Owner and Admin. An organization can add it to any role.                        | Phase 1 |
 | DEC-03 | When a lead owns a question, should everyone else still be told? | **Decided:** no. The team is told, and everyone is told after 24 hours without an answer.    | Phase 3 |
-| DEC-04 | Can parents send their contact a direct message?                 | No. Messages go through support, so they have an owner and cover.                            | Phase 5 |
+| DEC-04 | Can parents send their contact a direct message?                 | **Decided:** the academy chooses, for everyone and for each family or classroom.             | Phase 5 |
 | DEC-05 | Should staff see only the families they are assigned?            | Not in this plan. If it is wanted, it needs its own ADR, because it changes every read path. | None    |
 
 ## 7. Testing

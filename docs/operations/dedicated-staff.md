@@ -131,6 +131,42 @@ Release the migration, then the API, before web and mobile: the new screens read
 The API routes are `POST /staff-assignments/away`, `DELETE /staff-assignments/away/:id`, and `GET` and
 `POST /staff-assignments/handover`.
 
+## What Families See
+
+A parent can see the lead of their family, and of each of their children's classrooms, as **Your
+contact** on Home and on their support requests. Settings → Messaging → **Parents see** chooses for the
+organization:
+
+| Setting                                      | Stored as | What a parent gets                                   |
+| -------------------------------------------- | --------- | ---------------------------------------------------- |
+| Nothing (the default)                        | `hidden`  | No card, and no sign that a contact exists           |
+| Their contact, with messages through support | `support` | The card, with **Message support**                   |
+| Their contact, with direct messages          | `direct`  | The card, with **Message**, which opens a direct one |
+
+A family or classroom can have its own choice, where its staff are assigned (**What this family sees**).
+It needs `staff.assign`; the organization's needs `settings.messaging`.
+
+- A family's own choice covers its lead, and the leads of its children's classrooms that have none.
+- When the family and the classroom both have one, the **stricter** applies to that classroom's lead.
+- Both parents of one family see the same. Separated parents with a family each see only their own
+  family's lead. A classroom's lead is shown to every parent in it.
+- Parents see a name, a photo if it is a public link (otherwise an initial), what the person looks
+  after, and while they are away, until when and who covers. Never an email address, a phone number or
+  the team.
+- While the contact is away, **Message** becomes **Message support**.
+- **Message support** opens the support channel. The question goes to the _family's_ staff, as any other
+  does, even from a classroom lead's entry.
+- Turning `direct` off stops new direct messages. **Ones already started stay open**, as with the other
+  messaging rules. Parents can always message staff who are participants in their child's class.
+- A lead whose profile is a tutor's is never opened to direct messages here; parents reach tutors
+  through an active class.
+- Parents get one notice (`staff.contact.changed`) when someone becomes their visible contact, by an
+  assignment or a handover. Changing the setting sends nothing.
+
+`family_contacts()` in the database decides all of this, for the card and for who may be messaged. The
+routes are `GET /staff-assignments/my-contacts` and `PUT /staff-assignments/contact-rule`; changes are
+in the audit log.
+
 ## Who Can Assign
 
 | Action                 | Permission                                                            |
@@ -165,4 +201,5 @@ change. Removing someone sends nothing.
 `/staff-assignments`. The table and permission exist either way.
 
 Routing does not depend on the flag: it follows any assignments that exist. Turning the flag off after
-assigning people hides the screens but keeps sending work to them.
+assigning people hides the screens but keeps sending work to them. It also leaves contacts set to
+`direct` open to new direct messages from the contact list, so choose **Nothing** first.

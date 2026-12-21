@@ -9,6 +9,7 @@ import {
   MySupportRequestList,
   SupportQueueList,
 } from '@/components/support/support-request-lists';
+import { FamilyContactsCard } from '@/components/home/family-contacts-card';
 import { QueryError } from '@/components/errors/query-error';
 import { useAccount } from '@/hooks/use-account';
 import { useOrgPermissions } from '@/hooks/use-org-permissions';
@@ -44,6 +45,7 @@ function makeStyles(C: AppColors) {
       paddingHorizontal: 16,
       paddingVertical: 8,
     },
+    contacts: { paddingHorizontal: 16, paddingVertical: 8 },
     empty: { fontSize: 15, color: C.textMuted, textAlign: 'center', paddingVertical: 32 },
   });
 }
@@ -69,6 +71,7 @@ export default function SupportScreen() {
   const orgId = account?.org_id ?? '';
   const profileId =
     ((profile as Record<string, unknown> | undefined)?.id as string | undefined) ?? '';
+  const parent = (profile as { kind?: string } | undefined)?.kind === 'guardian';
   const [view, setView] = useState<SupportQueueView>(familyId ? 'open' : 'unassigned');
 
   const queue = useQuery({
@@ -101,6 +104,11 @@ export default function SupportScreen() {
           <Text style={s.intro}>
             Your questions to support. Ask a new one in the support channel.
           </Text>
+          {parent ? (
+            <View style={s.contacts}>
+              <FamilyContactsCard orgId={orgId} profileId={profileId} />
+            </View>
+          ) : null}
           <MySupportRequestList
             requests={mine.data}
             colors={colors}

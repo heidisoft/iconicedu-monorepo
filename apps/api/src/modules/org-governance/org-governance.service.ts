@@ -158,6 +158,8 @@ export function describeAuditEvent(
       return `Set ${nameIn(details.name)} as away from ${String(details.from)} to ${String(details.to)}`;
     case 'staff_away.removed':
       return `Removed the time away of ${nameIn(details.name)}, ${String(details.from)} to ${String(details.to)}`;
+    case 'family_contact.updated':
+      return `Changed what families see of their contact for ${nameIn(details.name)}`;
     case 'channel.created':
       return `Created the channel ${channelName(details)}`;
     case 'channel.updated':
@@ -234,7 +236,11 @@ export class OrgGovernanceService {
     };
     const next: OrgMemberPolicies = normalizeOrgMemberPolicies({
       ...current,
-      [section]: value,
+      // A page from before a rule existed leaves that rule as it is.
+      [section]: {
+        ...current[section],
+        ...(value && typeof value === 'object' ? value : {}),
+      },
     });
     const now = new Date().toISOString();
     const { error } = await supabase.from('org_member_policies').upsert(

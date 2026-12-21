@@ -22,6 +22,13 @@ export const STUDENT_DIRECT_MESSAGE_RULES = [
   'none',
 ] as const;
 
+/**
+ * What families see of the staff who lead their family and classrooms (ADR-029), strictest
+ * first. `support` shows them, and messages go through support; `direct` also lets the
+ * family start a direct message.
+ */
+export const FAMILY_CONTACT_RULES = ['hidden', 'support', 'direct'] as const;
+
 /** How many days a deleted message, or a message's text before an edit, is kept. */
 export const DELETED_MESSAGE_RETENTION_DAYS = [7, 30, 90, 180, 365] as const;
 
@@ -30,6 +37,7 @@ export type TutorSignupRule = (typeof TUTOR_SIGNUP_RULES)[number];
 export type StaffSignupRule = (typeof STAFF_SIGNUP_RULES)[number];
 export type StudentDirectMessageRule = (typeof STUDENT_DIRECT_MESSAGE_RULES)[number];
 
+export type FamilyContactRule = (typeof FAMILY_CONTACT_RULES)[number];
 export type DeletedMessageRetentionDays = (typeof DELETED_MESSAGE_RETENTION_DAYS)[number];
 
 export type OrgSignupPolicies = {
@@ -53,6 +61,8 @@ export type OrgMessagingPolicies = {
    * before it is erased. `purge_deleted_message_content` in the database applies it.
    */
   deletedMessageRetentionDays: DeletedMessageRetentionDays;
+  /** For families and classrooms without a setting of their own. */
+  familyContact: FamilyContactRule;
 };
 
 export type OrgMemberPolicies = {
@@ -69,6 +79,7 @@ export const DEFAULT_ORG_MEMBER_POLICIES: OrgMemberPolicies = {
     studentDirectMessages: 'tutors_and_family',
     studentAttachments: true,
     deletedMessageRetentionDays: 30,
+    familyContact: 'hidden',
   },
 };
 
@@ -116,6 +127,11 @@ export function normalizeOrgMemberPolicies(raw: unknown): OrgMemberPolicies {
         DELETED_MESSAGE_RETENTION_DAYS,
         messaging.deletedMessageRetentionDays,
         defaults.messaging.deletedMessageRetentionDays,
+      ),
+      familyContact: pick(
+        FAMILY_CONTACT_RULES,
+        messaging.familyContact,
+        defaults.messaging.familyContact,
       ),
     },
   };

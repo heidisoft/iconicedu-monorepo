@@ -82,11 +82,22 @@ An assignment changes who hears first, and can never leave a question with nobod
 A confidential request or a child-safety report may be about the family's own contact. These keep
 going to `support.confidential` holders only. An assigned person is not told that one exists.
 
-### 7. Families see a contact, and reach them through support
+### 7. The academy chooses what families see of their contact
 
-Parents see the lead's name and photo as **Your contact**. **Send a message** opens the support
-channel, where the question becomes a request owned by that person. It does not open a direct
-message: those have no owner or status, and no one can pick them up when the contact is away.
+Parents can see the lead of their family, and of their children's classrooms, as **Your contact**. A
+setting has three values, strictest first:
+
+- **hidden** (the default): nothing is shown;
+- **support**: the contact is shown and messages go through support, where a question has an owner,
+  a status and cover. This is the recommended choice;
+- **direct**: the parent may also start a direct message with them.
+
+The organization sets it, and a family or a classroom can have its own. When both have one, the
+stricter applies to that classroom's contact, so opening a group class never overrides a limit set on
+one family. While a contact is away, new messages from the card go to support whatever the setting.
+
+Assignments still give staff no access (section 1). `direct` lets the parent start a conversation; it
+shows the staff member nothing new.
 
 ### 8. Assigning is its own permission
 
@@ -103,7 +114,7 @@ through any role. Changes are written to the organization audit log.
 | One table with a target type and an id                            | The database can't check that the target exists or clean up after it.                                                                        |
 | Assign families only, and work out classrooms from their students | A group class has several families, and some academies organise staff by subject or classroom.                                               |
 | Assign classrooms only                                            | Billing and general questions belong to a family, and a new family has no classroom yet.                                                     |
-| A direct message between the parent and their contact             | No owner, status or cover. Questions wait unseen when that person is away.                                                                   |
+| Always a direct message between the parent and their contact      | No owner, status or cover. An academy can choose it, but it isn't the default.                                                               |
 | Several equal owners                                              | Nobody is clearly responsible, which is today's problem with fewer people.                                                                   |
 | Assign automatically from the start (round robin)                 | Needs capacity and working hours, which aren't recorded. Offered later as a suggestion.                                                      |
 

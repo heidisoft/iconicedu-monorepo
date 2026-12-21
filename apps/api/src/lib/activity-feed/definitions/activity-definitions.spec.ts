@@ -456,6 +456,14 @@ describe('API activity definitions context rendering', () => {
     expect(classroom.actionButton?.href).toBe('/academy/admin/classrooms/s1');
   });
 
+  it('tells a parent who their contact is, and leads them Home', () => {
+    const rendered = getActivityEventDefinition('staff.contact.changed')!.render(
+      makeEvent('staff.contact.changed', { orgSlug: 'academy', contactName: 'Lee' }),
+    );
+    expect(rendered.headline.primary).toBe('Lee is now your contact');
+    expect(rendered.actionButton?.href).toBe('/academy');
+  });
+
   it('only sets session expanded content when payload content exists', () => {
     const reminderDefinition = getActivityEventDefinition('session.reminder.sent');
     const feedbackDefinition = getActivityEventDefinition(

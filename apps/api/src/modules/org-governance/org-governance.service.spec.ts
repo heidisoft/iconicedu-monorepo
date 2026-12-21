@@ -135,6 +135,26 @@ describe('OrgGovernanceService', () => {
       );
     });
 
+    it('leaves a rule alone when an older page doesn’t send it', async () => {
+      grant('settings.messaging');
+      mockLoadPolicies.mockResolvedValueOnce({
+        ...DEFAULT_ORG_MEMBER_POLICIES,
+        messaging: {
+          ...DEFAULT_ORG_MEMBER_POLICIES.messaging,
+          familyContact: 'support',
+        },
+        updatedAt: null,
+      });
+      fakeClient({ org_member_policies: [{ error: null }] });
+      const { policies } = await service.updateSection('auth', 'org', 'messaging', {
+        studentAttachments: false,
+      });
+      expect(policies.messaging).toMatchObject({
+        familyContact: 'support',
+        studentAttachments: false,
+      });
+    });
+
     it('records nothing when the save fails', async () => {
       grant('settings.signup');
       fakeClient({ org_member_policies: [{ error: { message: 'boom' } }] });

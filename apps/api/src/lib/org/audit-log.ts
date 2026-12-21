@@ -29,6 +29,7 @@ export type OrgAuditAction =
   | 'staff_assignments.handed_over'
   | 'staff_away.added'
   | 'staff_away.removed'
+  | 'family_contact.updated'
   | 'channel.created'
   | 'channel.updated'
   | 'channel.archived'

@@ -123,6 +123,7 @@ const getDefaultIconKey = (activity: ActivityFeedItemVM): InboxIconKeyVM => {
     case 'community.notice':
       return 'MessagesSquare';
     case 'staff.assignment.added':
+    case 'staff.contact.changed':
       return 'Bell';
     case 'message.reported':
     case 'session.completion.dispute_reported':

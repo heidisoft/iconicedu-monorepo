@@ -1,4 +1,5 @@
 import type {
+  FamilyContactsResponse,
   MyAssignedWorkVM,
   StaffAwayPayload,
   StaffAwayPeriodVM,
@@ -8,6 +9,11 @@ import { apiDelete, apiGet, apiPost } from '@/lib/api/http-client';
 /** What the signed-in staff member looks after; the API refuses everyone else (403). */
 export function fetchMyAssignedWork(orgId: string) {
   return apiGet<MyAssignedWorkVM>('/staff-assignments/mine', { orgId });
+}
+
+/** For a parent: who looks after their family and their children's classrooms. */
+export function fetchMyContacts(orgId: string) {
+  return apiGet<FamilyContactsResponse>('/staff-assignments/my-contacts', { orgId });
 }
 
 /** Both return the days away that aren't over. */

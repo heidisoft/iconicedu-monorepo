@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { InternalServerErrorException } from '@nestjs/common';
 import type {
   StaffAssignmentRole,
   StaffAssignmentTarget,
@@ -48,6 +49,75 @@ export async function publishStaffHandoverNotice(
     payload: { handover: { ...input.moved } },
     dedupeKey: `staff.assignment.handover:${randomUUID()}`,
   });
+}
+
+const NOTICES_AT_ONCE = 10;
+
+/**
+ * Tells the parents who can see this person as a contact that they now are: one notice for
+ * each parent, however much moved, and without saying why.
+ */
+export async function publishContactChangedNotices(
+  supabase: SupabaseServiceClient,
+  input: {
+    orgId: string;
+    staffProfileId: string;
+    familyIds: string[];
+    learningSpaceIds: string[];
+  },
+): Promise<void> {
+  if (!input.familyIds.length && !input.learningSpaceIds.length) return;
+  const [parents, person] = await Promise.all([
+    supabase.rpc('parents_with_contact', {
+      _org_id: input.orgId,
+      _staff_profile_id: input.staffProfileId,
+      _family_ids: input.familyIds,
+      _learning_space_ids: input.learningSpaceIds,
+    }),
+    supabase
+      .from('profiles')
+      .select('display_name, first_name, last_name')
+      .eq('id', input.staffProfileId)
+      .maybeSingle<{
+        display_name: string | null;
+        first_name: string | null;
+        last_name: string | null;
+      }>(),
+  ]);
+  const error = parents.error ?? person.error;
+  if (error) throw new InternalServerErrorException(error.message);
+  const contactName =
+    person.data?.display_name?.trim() ||
+    [person.data?.first_name, person.data?.last_name].filter(Boolean).join(' ').trim();
+  const parentIds = (parents.data ?? []) as string[];
+  const change = randomUUID();
+  for (let start = 0; start < parentIds.length; start += NOTICES_AT_ONCE) {
+    await Promise.all(
+      parentIds.slice(start, start + NOTICES_AT_ONCE).map((userId) =>
+        publishActivityEvent({
+          supabase,
+          orgId: input.orgId,
+          eventType: 'staff.contact.changed',
+          sourceKind: 'system',
+          scope: { kind: 'user', userId },
+          audienceRules: [{ kind: 'users_only', userIds: [userId] }],
+          payload: { contactName },
+          dedupeKey: `staff.contact.changed:${change}:${userId}`,
+        }),
+      ),
+    );
+  }
+}
+
+export function contactChangedCopy(payload: Record<string, unknown>) {
+  const name =
+    typeof payload.contactName === 'string' && payload.contactName
+      ? payload.contactName
+      : 'Someone new';
+  return {
+    title: `${name} is now your contact`,
+    summary: 'You can reach them from Home.',
+  };
 }
 
 const HANDOVER_WORDS = [

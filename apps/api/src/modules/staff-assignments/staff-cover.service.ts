@@ -20,7 +20,10 @@ import {
 } from '@iconicedu/shared-types';
 import { loadOrgAccess, requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
 import { assertDedicatedStaffEnabled } from '@iconicedu/api/lib/staff-assignments/dedicated-staff-flag';
-import { publishStaffHandoverNotice } from '@iconicedu/api/lib/staff-assignments/staff-assignment-notices';
+import {
+  publishContactChangedNotices,
+  publishStaffHandoverNotice,
+} from '@iconicedu/api/lib/staff-assignments/staff-assignment-notices';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { participantDisplayName } from '@iconicedu/api/modules/channels/admin-channels.service';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
@@ -239,6 +242,22 @@ export class StaffCoverService {
         moved,
       });
     }
+    const [led] = await this.prisma.$queryRaw<
+      Array<{ families: string[]; classrooms: string[] }>
+    >`
+      select coalesce(array_agg(family_id::text) filter (where family_id is not null), '{}')
+               as families,
+             coalesce(array_agg(learning_space_id::text)
+               filter (where learning_space_id is not null), '{}') as classrooms
+        from public.staff_assignments
+       where org_id = ${input.orgId}::uuid and role = 'lead'
+         and id = any(${input.assignmentIds}::uuid[])`;
+    await publishContactChangedNotices(supabase, {
+      orgId: input.orgId,
+      staffProfileId: input.toProfileId,
+      familyIds: led?.families ?? [],
+      learningSpaceIds: led?.classrooms ?? [],
+    });
     return moved;
   }
 

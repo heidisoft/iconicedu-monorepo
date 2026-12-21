@@ -47,6 +47,9 @@ vi.mock('./member-home/member-home-content', () => ({
 }));
 
 const getUserRolesMock = vi.fn(async () => ({ data: [], error: null }));
+vi.mock('@iconicedu/web/lib/api/family-contacts.server', () => ({
+  loadFamilyContacts: vi.fn(async () => []),
+}));
 vi.mock('@iconicedu/web/lib/profile/queries/roles.query', () => ({
   getUserRoles: (...args: unknown[]) => getUserRolesMock(...args),
 }));

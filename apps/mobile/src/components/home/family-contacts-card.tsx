@@ -1,0 +1,159 @@
+import React, { useState } from 'react';
+import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useQuery } from '@tanstack/react-query';
+import { useRouter } from 'expo-router';
+import type { FamilyContactVM } from '@iconicedu/shared-types';
+import { formatCalendarDay } from '@iconicedu/utils';
+import { AvatarImage } from '@/components/profile/avatar-image';
+import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
+import { useOpenSupport } from '@/hooks/use-open-support';
+import { ensureDirectMessageChannelForProfiles } from '@/lib/api/channel/queries';
+import { fetchMyContacts } from '@/lib/api/staff-assignments';
+import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
+import { useTheme } from '@/providers/theme-provider';
+
+/** Who a parent can ask (ADR-029). Nothing at all when there is nobody to show. */
+export function FamilyContactsCard({
+  orgId,
+  profileId,
+}: {
+  orgId: string;
+  /** The parent's own profile. */
+  profileId: string;
+}) {
+  const router = useRouter();
+  const { colors } = useTheme();
+  const enabled = useMobileFeatureFlag(mobileFeatureFlagKeys.enableDedicatedStaff);
+  const openSupport = useOpenSupport(orgId);
+  const [opening, setOpening] = useState(false);
+  const { data } = useQuery({
+    queryKey: ['myContacts', orgId, profileId] as const,
+    queryFn: () => fetchMyContacts(orgId),
+    enabled: enabled && Boolean(orgId && profileId),
+    staleTime: 60_000,
+    retry: 1,
+  });
+  const contacts = enabled ? (data?.contacts ?? []) : [];
+  if (!contacts.length) return null;
+
+  const message = async (contact: FamilyContactVM) => {
+    if (contact.messaging !== 'direct') {
+      openSupport?.();
+      return;
+    }
+    setOpening(true);
+    try {
+      const result = await ensureDirectMessageChannelForProfiles(
+        orgId,
+        profileId,
+        contact.profileId,
+      );
+      if (!result) {
+        // No longer allowed since this loaded: support still takes the question.
+        openSupport?.();
+        return;
+      }
+      router.push({
+        pathname: '/(app)/dm/[channelId]',
+        params: {
+          ...result,
+          presenceProfileId: contact.profileId,
+          messageUiThemeKey: 'classic',
+          subtitle: 'Direct Message',
+        },
+      } as never);
+    } catch {
+      Alert.alert('Unable to open conversation', 'Please try again.');
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  const muted = [styles.detail, { color: colors.textMuted }];
+  return (
+    <View
+      style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
+    >
+      <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>
+        {contacts.length === 1 ? 'Your contact' : 'Your contacts'}
+      </Text>
+      {contacts.map((contact) => {
+        const direct = contact.messaging === 'direct';
+        const initial = (
+          <View style={[styles.avatar, { backgroundColor: colors.tealBg }]}>
+            <Text style={[styles.title, { color: colors.teal }]}>
+              {contact.displayName.slice(0, 1).toUpperCase()}
+            </Text>
+          </View>
+        );
+        return (
+          <View key={contact.profileId} style={styles.row}>
+            {contact.avatarUrl ? (
+              <AvatarImage
+                uri={contact.avatarUrl}
+                fallback={initial}
+                style={styles.avatar}
+              />
+            ) : (
+              initial
+            )}
+            <View style={styles.text}>
+              <Text style={[styles.name, { color: colors.text }]}>
+                {contact.displayName}
+              </Text>
+              <Text style={muted}>
+                {`Looks after ${[
+                  ...(contact.forFamily ? ['your family'] : []),
+                  ...contact.classrooms,
+                ].join(', ')}`}
+              </Text>
+              {contact.awayUntil ? (
+                <Text style={muted}>
+                  {[
+                    `Away until ${formatCalendarDay(contact.awayUntil)}.`,
+                    contact.coverName ? `${contact.coverName} is covering.` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                </Text>
+              ) : null}
+              {direct || openSupport ? (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    direct ? `Message ${contact.displayName}` : 'Message support'
+                  }
+                  accessibilityState={{ disabled: opening }}
+                  disabled={opening}
+                  onPress={() => void message(contact)}
+                  style={styles.action}
+                >
+                  <Text style={[styles.name, { color: colors.teal }]}>
+                    {direct ? 'Message' : 'Message support'}
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: { padding: 16, borderRadius: 16, borderWidth: 1, gap: 14 },
+  title: { fontSize: 16, fontWeight: '700' },
+  row: { flexDirection: 'row', gap: 12 },
+  avatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  text: { flex: 1, minWidth: 0, gap: 2 },
+  name: { fontSize: 15, fontWeight: '600' },
+  detail: { fontSize: 14 },
+  action: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
+});

@@ -8,6 +8,7 @@ import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
 import { mobileFeatureFlagKeys } from '@/lib/feature-flags';
 import { ParentReferralExplainer } from '@/components/home/parent-referral-explainer';
 import { AssignedWorkRow } from '@/components/home/assigned-work-row';
+import { FamilyContactsCard } from '@/components/home/family-contacts-card';
 import { ParentHomeTiles } from '@/components/home/parent-home-tiles';
 import React, { useState, useCallback, useRef } from 'react';
 import {
@@ -1184,6 +1185,9 @@ export default function HomeScreen() {
         </View>
 
         {profileData?.kind === 'staff' ? <AssignedWorkRow /> : null}
+        {profileData?.kind === 'guardian' && guardianProfileId && orgId ? (
+          <FamilyContactsCard orgId={orgId} profileId={guardianProfileId} />
+        ) : null}
 
         {enableCompletedSessionsList ? null : showRecentlyCompletedSkeleton ? (
           <View style={{ gap: 10 }}>

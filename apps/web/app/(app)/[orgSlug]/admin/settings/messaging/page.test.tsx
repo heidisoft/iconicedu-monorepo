@@ -28,6 +28,9 @@ vi.mock(
     ),
   }),
 );
+vi.mock('@iconicedu/web/flags', () => ({
+  enableDedicatedStaff: { run: vi.fn(async () => false) },
+}));
 vi.mock('@iconicedu/web/components/admin/member-rules', () => ({
   MessagingRulesSection: ({ orgId }: { orgId: string }) => (
     <div data-testid="messaging-rules">{orgId}</div>

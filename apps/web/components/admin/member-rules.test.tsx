@@ -83,3 +83,21 @@ it('saves how long deleted messages are kept, 30 days unless changed', async () 
     deletedMessageRetentionDays: 90,
   });
 });
+
+it('chooses what parents see of their contacts, once dedicated staff is on', async () => {
+  const user = userEvent.setup();
+  const { unmount } = render(<MessagingRulesSection orgId="org-1" />);
+  await screen.findByRole('form', { name: 'Messaging rules' });
+  expect(screen.queryByLabelText('Parents see')).toBeNull();
+  unmount();
+
+  render(<MessagingRulesSection orgId="org-1" showFamilyContact />);
+  const sees = await screen.findByLabelText('Parents see');
+  expect(sees).toHaveValue('hidden');
+  await user.selectOptions(sees, 'support');
+  await user.click(screen.getByRole('button', { name: 'Save messaging rules' }));
+  expect(put).toHaveBeenCalledWith('/org-member-policies/org-1/messaging', {
+    ...DEFAULT_ORG_MEMBER_POLICIES.messaging,
+    familyContact: 'support',
+  });
+});

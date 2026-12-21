@@ -1,4 +1,5 @@
 import type { OrgPermissionKey } from './org-access';
+import type { FamilyContactRule } from './org-member-policies';
 
 /**
  * Dedicated staff (ADR-029): the people who look after a family or a classroom. An
@@ -55,7 +56,36 @@ export type StaffAssignmentsResponse = {
   /** Sent back when saving, so a save made from an old view is refused. */
   version: string;
   canAssign: boolean;
+  /** What families see of the lead: this target's own rule, or null for the organization's. */
+  contactRule: FamilyContactRule | null;
+  organizationContactRule: FamilyContactRule;
 };
+
+/** `PUT /staff-assignments/contact-rule`: null goes back to the organization's rule. */
+export type FamilyContactRulePayload = StaffAssignmentTarget & {
+  orgId: string;
+  rule: FamilyContactRule | null;
+};
+
+/** Someone who looks after a parent's family or their children's classrooms. */
+export type FamilyContactVM = {
+  profileId: string;
+  displayName: string;
+  avatarUrl: string | null;
+  /** They lead the family itself. */
+  forFamily: boolean;
+  /** The classrooms they lead, by title. */
+  classrooms: string[];
+  /** Whether a message opens a conversation with them, or support. */
+  messaging: 'support' | 'direct';
+  /** The last day they are away (`YYYY-MM-DD`), while they are. */
+  awayUntil: string | null;
+  /** Who covers meanwhile, when someone does. */
+  coverName: string | null;
+};
+
+/** `GET /staff-assignments/my-contacts`, for a parent. */
+export type FamilyContactsResponse = { contacts: FamilyContactVM[] };
 
 /** Everyone who looks after one family or classroom, replacing who did. */
 export type StaffAssignmentsSavePayload = StaffAssignmentTarget & {

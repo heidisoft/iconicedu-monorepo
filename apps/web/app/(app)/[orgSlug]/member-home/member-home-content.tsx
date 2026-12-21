@@ -1,4 +1,4 @@
-import type { UserProfileVM } from '@iconicedu/shared-types';
+import type { FamilyContactVM, UserProfileVM } from '@iconicedu/shared-types';
 
 import {
   groupByDay,
@@ -20,6 +20,7 @@ export function MemberHomeContent({
   orgSlug,
   profile,
   metrics,
+  contacts = [],
   isOrgAdmin,
   canManageSessions = false,
   now = new Date(),
@@ -28,6 +29,8 @@ export function MemberHomeContent({
   orgSlug: string;
   profile: UserProfileVM | null;
   metrics: DashboardHomeInfographicMetrics;
+  /** Parents only: the staff who look after them. */
+  contacts?: FamilyContactVM[];
   /** Also holds an admin role, so the completion totals cover the academy. */
   isOrgAdmin: boolean;
   /** Their admin role may also manage schedules. */
@@ -72,6 +75,7 @@ export function MemberHomeContent({
       activeStudents={
         viewer === 'tutor' ? metrics.metricsByRole.tutors.activeSubjectsCount : null
       }
+      contacts={viewer === 'parent' ? contacts : []}
       shortcuts={memberShortcuts(viewer, orgSlug)}
     />
   );

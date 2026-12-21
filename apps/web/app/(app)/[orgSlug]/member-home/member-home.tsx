@@ -12,7 +12,7 @@ import {
   Wallet,
   type LucideIcon,
 } from 'lucide-react';
-import type { SessionCompletionVM } from '@iconicedu/shared-types';
+import type { FamilyContactVM, SessionCompletionVM } from '@iconicedu/shared-types';
 import { Button, SessionCompletedCarousel } from '@iconicedu/ui-web';
 import { cn } from '@iconicedu/ui-web/lib/utils';
 
@@ -35,6 +35,7 @@ import type {
   MemberViewer,
 } from './member-home-model';
 import { NextSessionCard } from './next-session-card';
+import { FamilyContactsCard } from '@iconicedu/web/components/family/family-contacts-card';
 import { MyLessonActionsProvider } from '@iconicedu/web/components/lessons/my-lesson-actions-provider';
 
 export type MemberHomeProps = {
@@ -58,6 +59,8 @@ export type MemberHomeProps = {
   toConfirm: SessionCompletionVM[];
   /** Parents only. */
   childrenList: MemberHomeChild[];
+  /** The staff who look after a parent's family and classrooms. */
+  contacts: FamilyContactVM[];
   activeStudents: number | null;
   shortcuts: MemberHomeShortcut[];
 };
@@ -101,6 +104,7 @@ export function MemberHome({
   completionOrgWide,
   toConfirm,
   childrenList,
+  contacts,
   activeStudents,
   shortcuts,
 }: MemberHomeProps) {
@@ -165,6 +169,15 @@ export function MemberHome({
         <div className="flex min-w-0 flex-col gap-4">
           {viewer === 'parent' ? (
             <ChildrenCard list={childrenList} orgSlug={orgSlug} />
+          ) : null}
+          {profileId ? (
+            <FamilyContactsCard
+              contacts={contacts}
+              orgId={orgId}
+              orgSlug={orgSlug}
+              profileId={profileId}
+              className={HOME_CARD}
+            />
           ) : null}
 
           <section aria-labelledby="home-progress" className={HOME_CARD}>

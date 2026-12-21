@@ -5,6 +5,7 @@ import {
   getDashboardProfileContext,
 } from './_shared/dashboard-auth';
 import { buildDashboardHomeInfographicMetrics } from '../../../lib/dashboard/home-infographic-metrics';
+import { loadFamilyContacts } from '@iconicedu/web/lib/api/family-contacts.server';
 import { MemberHomeContent } from './member-home/member-home-content';
 import { StaffHomeContent } from './staff-home/staff-home-content';
 import { hasOrgPermission } from '@iconicedu/web/lib/admin/org-access.server';
@@ -26,14 +27,24 @@ export async function HomePageContent({ orgSlug }: { orgSlug: string }) {
   );
   roleKeys.add(account.primary_role);
   const isOrgAdminView = [...roleKeys].some(isAllowedAdminRole);
-  const metrics = await buildDashboardHomeInfographicMetrics({
-    supabase,
-    orgId: account.org_id,
-    orgSlug,
-    currentUserProfile,
-    timezone: currentUserProfile?.prefs.timezone ?? null,
-    isOrgAdminView,
-  });
+  const [metrics, contacts] = await Promise.all([
+    buildDashboardHomeInfographicMetrics({
+      supabase,
+      orgId: account.org_id,
+      orgSlug,
+      currentUserProfile,
+      timezone: currentUserProfile?.prefs.timezone ?? null,
+      isOrgAdminView,
+    }),
+    loadFamilyContacts(
+      supabase,
+      account.org_id,
+      currentUserProfile && {
+        id: currentUserProfile.ids.id,
+        kind: currentUserProfile.kind,
+      },
+    ),
+  ]);
 
   return metrics.isStaffView ? (
     <StaffHomeContent
@@ -49,6 +60,7 @@ export async function HomePageContent({ orgSlug }: { orgSlug: string }) {
       orgSlug={orgSlug}
       profile={currentUserProfile}
       metrics={metrics}
+      contacts={contacts}
       isOrgAdmin={isOrgAdminView}
       canManageSessions={
         isOrgAdminView &&

@@ -44,6 +44,9 @@ jest.mock('@/components/home/assigned-work-row', () => ({
     return <Text>Assigned work row</Text>;
   },
 }));
+jest.mock('@/components/home/family-contacts-card', () => ({
+  FamilyContactsCard: () => null,
+}));
 jest.mock('@/components/home/family-actions-tile', () => ({
   FamilyActionsTile: (props: Parameters<typeof mockFamilyActions>[0]) => {
     const { Text } = require('react-native');

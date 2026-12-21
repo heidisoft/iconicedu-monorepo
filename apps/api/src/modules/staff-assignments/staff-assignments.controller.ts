@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
+import { FamilyContactsService } from './family-contacts.service';
 import { StaffAssignmentsService } from './staff-assignments.service';
 import { StaffCoverService } from './staff-cover.service';
 import { StaffWorkService } from './staff-work.service';
@@ -26,6 +27,7 @@ export class StaffAssignmentsController {
     private readonly assignments: StaffAssignmentsService,
     private readonly work: StaffWorkService,
     private readonly cover: StaffCoverService,
+    private readonly contacts: FamilyContactsService,
   ) {}
 
   @Get()
@@ -65,6 +67,18 @@ export class StaffAssignmentsController {
     @Query() query: { orgId?: unknown; accountId?: unknown },
   ) {
     return this.work.person(req.user.id, query);
+  }
+
+  /** For a parent: who looks after their family and their children's classrooms. */
+  @Get('my-contacts')
+  @Header('Cache-Control', 'no-store')
+  myContacts(@Req() req: AuthenticatedRequest, @Query('orgId') orgId: string) {
+    return this.contacts.mine(req.user.id, orgId);
+  }
+
+  @Put('contact-rule')
+  setContactRule(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    return this.contacts.setRule(req.user.id, body);
   }
 
   @Post('away')

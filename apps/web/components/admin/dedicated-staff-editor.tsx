@@ -21,6 +21,7 @@ import {
   AdminNativeSelect,
   AdminSubmitButton,
 } from '@iconicedu/web/components/admin/admin-form';
+import { FamilyContactSetting } from '@iconicedu/web/components/admin/family-contact-setting';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { staffAssignmentsApi } from '@iconicedu/web/lib/api/staff-assignments';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
@@ -210,6 +211,17 @@ export function DedicatedStaffEditor({
     </p>
   );
 
+  const contactSetting = (
+    <FamilyContactSetting
+      key={current.contactRule ?? ''}
+      orgId={orgId}
+      target={target}
+      initial={current.contactRule}
+      organizationRule={current.organizationContactRule}
+      canChange={current.canAssign}
+    />
+  );
+
   if (!current.canAssign) {
     return (
       <div className="flex flex-col gap-4">
@@ -230,117 +242,126 @@ export function DedicatedStaffEditor({
         ) : (
           <p className="text-sm">Nobody is assigned yet.</p>
         )}
+        {contactSetting}
       </div>
     );
   }
 
   return (
-    <form onSubmit={save} className="flex flex-col gap-4">
-      {intro}
-      <AdminFieldGroup>
-        <AdminField
-          id={`${fieldId}-lead`}
-          label="Lead"
-          description="The one person responsible."
-        >
-          <AdminNativeSelect
+    <div className="flex flex-col gap-4">
+      <form onSubmit={save} className="flex flex-col gap-4">
+        {intro}
+        <AdminFieldGroup>
+          <AdminField
             id={`${fieldId}-lead`}
-            value={lead}
-            disabled={saving}
-            onChange={(event) => {
-              const next = event.target.value;
-              setLead(next);
-              setTeam((ids) => ids.filter((id) => id !== next));
-            }}
+            label="Lead"
+            description="The one person responsible."
           >
-            <option value="">No lead</option>
-            {[...people.values()]
-              // Only the current lead may be someone who can't act.
-              .filter((person) => person.active || person.profileId === lead)
-              .map((person) => (
+            <AdminNativeSelect
+              id={`${fieldId}-lead`}
+              value={lead}
+              disabled={saving}
+              onChange={(event) => {
+                const next = event.target.value;
+                setLead(next);
+                setTeam((ids) => ids.filter((id) => id !== next));
+              }}
+            >
+              <option value="">No lead</option>
+              {[...people.values()]
+                // Only the current lead may be someone who can't act.
+                .filter((person) => person.active || person.profileId === lead)
+                .map((person) => (
+                  <option key={person.profileId} value={person.profileId}>
+                    {person.displayName}
+                  </option>
+                ))}
+            </AdminNativeSelect>
+            {leadPerson ? <PersonWarning person={leadPerson} kind={kind} /> : null}
+            {leadPerson ? <AwayNote person={leadPerson} /> : null}
+          </AdminField>
+          <AdminField
+            id={`${fieldId}-team`}
+            label="Team"
+            description="Optional. They help the lead and cover for them."
+          >
+            {team.length ? (
+              <ul className="flex flex-col gap-2">
+                {team.map((id) => {
+                  const person = people.get(id);
+                  if (!person) return null;
+                  return (
+                    <li key={id} className="rounded-xl border px-3 py-2">
+                      <div className="flex items-center justify-between gap-2 text-sm">
+                        <span className="min-w-0 truncate">{person.displayName}</span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          disabled={saving}
+                          aria-label={`Remove ${person.displayName} from the team`}
+                          onClick={() =>
+                            setTeam((ids) => ids.filter((other) => other !== id))
+                          }
+                        >
+                          <X className="size-4" aria-hidden />
+                        </Button>
+                      </div>
+                      <PersonWarning person={person} kind={kind} />
+                      <AwayNote person={person} />
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : null}
+            <AdminNativeSelect
+              id={`${fieldId}-team`}
+              value=""
+              disabled={
+                saving || !addable.length || team.length >= STAFF_ASSIGNMENT_TEAM_MAX
+              }
+              onChange={(event) => {
+                const added = event.target.value;
+                if (added) setTeam((ids) => [...ids, added]);
+              }}
+            >
+              <option value="">
+                {addable.length ? 'Add someone to the team' : 'Nobody else to add'}
+              </option>
+              {addable.map((person) => (
                 <option key={person.profileId} value={person.profileId}>
                   {person.displayName}
                 </option>
               ))}
-          </AdminNativeSelect>
-          {leadPerson ? <PersonWarning person={leadPerson} kind={kind} /> : null}
-          {leadPerson ? <AwayNote person={leadPerson} /> : null}
-        </AdminField>
-        <AdminField
-          id={`${fieldId}-team`}
-          label="Team"
-          description="Optional. They help the lead and cover for them."
-        >
-          {team.length ? (
-            <ul className="flex flex-col gap-2">
-              {team.map((id) => {
-                const person = people.get(id);
-                if (!person) return null;
-                return (
-                  <li key={id} className="rounded-xl border px-3 py-2">
-                    <div className="flex items-center justify-between gap-2 text-sm">
-                      <span className="min-w-0 truncate">{person.displayName}</span>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        disabled={saving}
-                        aria-label={`Remove ${person.displayName} from the team`}
-                        onClick={() =>
-                          setTeam((ids) => ids.filter((other) => other !== id))
-                        }
-                      >
-                        <X className="size-4" aria-hidden />
-                      </Button>
-                    </div>
-                    <PersonWarning person={person} kind={kind} />
-                    <AwayNote person={person} />
-                  </li>
-                );
-              })}
-            </ul>
-          ) : null}
-          <AdminNativeSelect
-            id={`${fieldId}-team`}
-            value=""
-            disabled={
-              saving || !addable.length || team.length >= STAFF_ASSIGNMENT_TEAM_MAX
-            }
-            onChange={(event) => {
-              const added = event.target.value;
-              if (added) setTeam((ids) => [...ids, added]);
-            }}
+            </AdminNativeSelect>
+          </AdminField>
+        </AdminFieldGroup>
+        {error ? (
+          <div role="alert" className="flex flex-wrap items-center gap-3">
+            <p className="text-sm text-destructive">{error}</p>
+            {stale ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void load()}
+              >
+                Reload
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        <AdminFormActions>
+          <AdminSubmitButton
+            pending={saving}
+            pendingLabel="Saving…"
+            disabled={!changed || stale}
           >
-            <option value="">
-              {addable.length ? 'Add someone to the team' : 'Nobody else to add'}
-            </option>
-            {addable.map((person) => (
-              <option key={person.profileId} value={person.profileId}>
-                {person.displayName}
-              </option>
-            ))}
-          </AdminNativeSelect>
-        </AdminField>
-      </AdminFieldGroup>
-      {error ? (
-        <div role="alert" className="flex flex-wrap items-center gap-3">
-          <p className="text-sm text-destructive">{error}</p>
-          {stale ? (
-            <Button type="button" variant="outline" size="sm" onClick={() => void load()}>
-              Reload
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-      <AdminFormActions>
-        <AdminSubmitButton
-          pending={saving}
-          pendingLabel="Saving…"
-          disabled={!changed || stale}
-        >
-          Save staff
-        </AdminSubmitButton>
-      </AdminFormActions>
-    </form>
+            Save staff
+          </AdminSubmitButton>
+        </AdminFormActions>
+      </form>
+      {contactSetting}
+    </div>
   );
 }

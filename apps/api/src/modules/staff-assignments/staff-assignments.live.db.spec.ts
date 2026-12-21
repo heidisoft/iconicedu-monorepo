@@ -86,7 +86,13 @@ describeLive('dedicated staff (live)', () => {
 
   it('saves a lead and team that survive a reload, and tells each of them once', async () => {
     const empty = await list(admin);
-    expect(empty).toEqual({ staff: [], version: '', canAssign: true });
+    expect(empty).toEqual({
+      staff: [],
+      version: '',
+      canAssign: true,
+      contactRule: null,
+      organizationContactRule: 'hidden',
+    });
     const saved = await save(admin, staff, [owner, admin], empty.version);
     expect(saved.staff.map((p) => [p.displayName, p.role, p.active])).toEqual([
       ['Sam', 'lead', true],
