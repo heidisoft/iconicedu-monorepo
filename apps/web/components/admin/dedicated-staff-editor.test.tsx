@@ -21,12 +21,15 @@ const candidate = (
   profileId: string,
   displayName: string,
   permissions: StaffCandidateVM['permissions'] = ['support.answer'],
+  familiesLed = 0,
 ): StaffCandidateVM => ({
   accountId: `${profileId}-account`,
   profileId,
   displayName,
   avatarUrl: null,
   permissions,
+  familiesLed,
+  awayUntil: null,
 });
 const assigned = (
   person: StaffCandidateVM,
@@ -35,9 +38,9 @@ const assigned = (
   awayUntil: string | null = null,
 ): StaffAssignmentVM => ({ ...person, role, active, awayUntil });
 
-const sam = candidate('sam', 'Sam');
+const sam = candidate('sam', 'Sam', ['support.answer'], 4);
 const ada = candidate('ada', 'Ada', []);
-const olive = candidate('olive', 'Olive');
+const olive = candidate('olive', 'Olive', ['support.answer'], 1);
 let current: StaffAssignmentsResponse;
 
 beforeEach(() => {
@@ -170,4 +173,40 @@ it('puts the choice back when it can’t be saved', async () => {
   await user.selectOptions(sees, 'hidden');
   expect(await screen.findByRole('alert')).toHaveTextContent('Not now');
   expect(sees).toHaveValue('');
+});
+
+it('suggests a lead for a family without one, and leaves the choice to the admin', async () => {
+  const user = userEvent.setup();
+  current.staff = [assigned(olive, 'team')];
+  show();
+  // Ada leads nobody but can't answer support; Olive leads fewer families than Sam.
+  expect(
+    await screen.findByText(/Suggested: Olive, who leads 1 family/),
+  ).toBeInTheDocument();
+  expect(put).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Make Olive the lead' }));
+  expect(screen.getByLabelText('Lead')).toHaveValue('olive');
+  // Off the team, and no suggestion once there is a lead.
+  expect(screen.queryByRole('button', { name: 'Remove Olive from the team' })).toBeNull();
+  expect(screen.queryByText(/Suggested:/)).toBeNull();
+  expect(put).not.toHaveBeenCalled();
+});
+
+it('says when someone chosen is away, before they are saved', async () => {
+  const user = userEvent.setup();
+  get.mockImplementation(async (path: string) =>
+    path === '/staff-assignments'
+      ? current
+      : [ada, { ...olive, awayUntil: '2027-01-02' }, sam],
+  );
+  show();
+  await user.selectOptions(await screen.findByLabelText('Lead'), 'olive');
+  expect(screen.getByText(/Olive is away until Jan 2, 2027/)).toBeInTheDocument();
+});
+
+it('suggests nobody for a classroom', async () => {
+  current.staff = [];
+  render(<DedicatedStaffEditor orgId="org" target={{ learningSpaceId: 'room' }} />);
+  await screen.findByLabelText('Lead');
+  expect(screen.queryByText(/Suggested:/)).toBeNull();
 });

@@ -29,6 +29,7 @@ const SHAPES: Record<
   enrollments: { metrics: 6, charts: ['trend', 'bars', 'bars', 'bars'], tables: [5] },
   tutors: { metrics: 6, charts: ['trend', 'bars', 'bars'], tables: [8] },
   learning: { metrics: 5, charts: ['trend', 'bars', 'bars', 'bars'], tables: [5, 6] },
+  staff: { metrics: 6, charts: ['trend', 'bars'], tables: [7, 4] },
   finance: {
     metrics: 8,
     charts: ['trend', 'trend', 'bars', 'bars', 'bars'],

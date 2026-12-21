@@ -460,3 +460,155 @@ export async function loadUnusedCredit(
        and line.bucket in ('paid_available', 'promo_available')`;
   return num(row?.total);
 }
+
+// --- Dedicated staff -------------------------------------------------------------------
+
+export interface StaffLoadRow {
+  profileId: string;
+  name: string | null;
+  familiesLed: number;
+  familiesTeam: number;
+  classroomsLed: number;
+  classroomsTeam: number;
+  /** Support requests they own that aren't resolved, confidential ones left out. */
+  openRequests: number;
+  /** The last day they are away, while they are. */
+  awayUntil: string | null;
+}
+
+/** Everyone who runs the organization now, with what they look after today. */
+export async function loadStaffLoad(
+  db: ReportDb,
+  scope: ReportScope,
+): Promise<StaffLoadRow[]> {
+  const { orgId } = scope;
+  const rows = await db.$queryRaw<
+    Array<
+      Omit<
+        StaffLoadRow,
+        | 'familiesLed'
+        | 'familiesTeam'
+        | 'classroomsLed'
+        | 'classroomsTeam'
+        | 'openRequests'
+      > &
+        Record<
+          | 'familiesLed'
+          | 'familiesTeam'
+          | 'classroomsLed'
+          | 'classroomsTeam'
+          | 'openRequests',
+          bigint | number
+        >
+    >
+  >`
+    select profile.id as "profileId",
+           coalesce(nullif(btrim(profile.display_name), ''),
+                    nullif(btrim(concat_ws(' ', profile.first_name, profile.last_name)), '')) as name,
+           count(*) filter (where s.family_id is not null and s.role = 'lead') as "familiesLed",
+           count(*) filter (where s.family_id is not null and s.role = 'team') as "familiesTeam",
+           count(*) filter (where s.learning_space_id is not null and s.role = 'lead') as "classroomsLed",
+           count(*) filter (where s.learning_space_id is not null and s.role = 'team') as "classroomsTeam",
+           (select count(*) from public.support_requests r
+             where r.org_id = profile.org_id and r.assignee_profile_id = profile.id
+               and r.status <> 'resolved' and r.category <> 'confidential') as "openRequests",
+           public.staff_away_until(profile.org_id, profile.id)::text as "awayUntil"
+      from public.profiles profile
+      left join public.staff_assignments s
+        on s.org_id = profile.org_id and s.staff_profile_id = profile.id and s.ended_at is null
+     where profile.org_id = ${orgId}::uuid
+       and public.is_active_org_staff(profile.org_id, profile.id)
+     group by profile.id`;
+  return rows.map((row) => ({
+    ...row,
+    familiesLed: num(row.familiesLed),
+    familiesTeam: num(row.familiesTeam),
+    classroomsLed: num(row.classroomsLed),
+    classroomsTeam: num(row.classroomsTeam),
+    openRequests: num(row.openRequests),
+  }));
+}
+
+export interface FamilyLeadRow {
+  familyId: string;
+  family: string | null;
+  /** Its parents' names, joined. */
+  parents: string | null;
+  added: string;
+  /** Whether its lead can act now. Someone away still counts: they come back. */
+  hasLead: boolean;
+  /** Questions from its members that aren't resolved, confidential ones left out. */
+  openRequests: number;
+}
+
+/** Every family now, and whether someone leads it, as the Families list's views decide. */
+export async function loadFamilyLeads(
+  db: ReportDb,
+  scope: ReportScope,
+): Promise<FamilyLeadRow[]> {
+  const { orgId, timezone } = scope;
+  const rows = await db.$queryRaw<
+    Array<Omit<FamilyLeadRow, 'openRequests'> & { openRequests: bigint | number }>
+  >`
+    select family.id as "familyId", nullif(btrim(family.display_name), '') as family,
+           (select string_agg(distinct coalesce(nullif(btrim(parent.display_name), ''),
+                   nullif(btrim(concat_ws(' ', parent.first_name, parent.last_name)), '')), ', ')
+              from public.family_links link
+              join public.profiles parent
+                on parent.org_id = link.org_id and parent.account_id = link.guardian_account_id
+               and parent.kind = 'guardian' and parent.deleted_at is null
+             where link.org_id = family.org_id and link.family_id = family.id
+               and link.deleted_at is null) as parents,
+           to_char(family.created_at at time zone ${timezone}::text, 'YYYY-MM-DD') as added,
+           exists (select 1 from public.staff_assignments s
+                    where s.org_id = family.org_id and s.family_id = family.id
+                      and s.role = 'lead' and s.ended_at is null
+                      and public.is_active_org_staff(s.org_id, s.staff_profile_id)) as "hasLead",
+           (select count(*) from public.support_requests r
+             where r.org_id = family.org_id and r.status <> 'resolved'
+               and r.category <> 'confidential'
+               and family.id = any(public.profile_family_ids(r.org_id, array[r.requester_profile_id])))
+             as "openRequests"
+      from public.families family
+     where family.org_id = ${orgId}::uuid and family.deleted_at is null`;
+  return rows.map((row) => ({ ...row, openRequests: num(row.openRequests) }));
+}
+
+export interface SupportResponseRow {
+  /** The day the question was asked. */
+  date: string;
+  /** Hours to the first staff reply; null while unanswered. */
+  hours: number | null;
+  /** Whether the asker's family had a lead when they asked. */
+  hadLead: boolean;
+}
+
+/**
+ * New questions from parents and students over both periods, by whether their family had
+ * a lead then. Tutors have no family, so they are left out, as are confidential questions
+ * (ADR-029: assignments ignore them) and continuations of earlier ones.
+ */
+export function loadSupportResponses(
+  db: ReportDb,
+  scope: ReportScope,
+): Promise<SupportResponseRow[]> {
+  const { orgId, timezone, instants } = scope;
+  return db.$queryRaw<SupportResponseRow[]>`
+    with asked as (
+      select r.created_at, r.first_response_at,
+             public.profile_family_ids(r.org_id, array[r.requester_profile_id]) as family_ids
+        from public.support_requests r
+       where r.org_id = ${orgId}::uuid and r.category <> 'confidential'
+         and r.continued_from_request_id is null
+         and r.created_at >= ${instants.previousFrom} and r.created_at < ${instants.until}
+    )
+    select to_char(asked.created_at at time zone ${timezone}::text, 'YYYY-MM-DD') as date,
+           (extract(epoch from asked.first_response_at - asked.created_at) / 3600)::float8
+             as hours,
+           exists (select 1 from public.staff_assignments s
+                    where s.org_id = ${orgId}::uuid and s.family_id = any(asked.family_ids)
+                      and s.role = 'lead' and s.created_at <= asked.created_at
+                      and (s.ended_at is null or s.ended_at > asked.created_at)) as "hadLead"
+      from asked
+     where cardinality(asked.family_ids) > 0`;
+}

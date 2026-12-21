@@ -6,6 +6,10 @@ import {
   type ReportVM,
 } from '@iconicedu/shared-types';
 
+import {
+  getDashboardAccountContext,
+  getDashboardProfileContext,
+} from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
 import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 import {
   AdminPageHeading,
@@ -17,6 +21,7 @@ import {
   requireAdminPermission,
 } from '@iconicedu/web/lib/admin/org-access.server';
 import { ApiHttpError, createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { enableDedicatedStaff } from '@iconicedu/web/flags';
 import { getRequestOrgBySlug } from '@iconicedu/web/lib/org/request-org.server';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
 
@@ -33,6 +38,7 @@ export async function renderReportPage(
   const org = await getRequestOrgBySlug(orgSlug);
   if (!org) notFound();
   await requireAdminPermission(orgSlug, REPORT_PERMISSIONS[report]);
+  if (report === 'staff' && !(await dedicatedStaffEnabled(orgSlug))) notFound();
   const { label, description } = reportSection(report);
   const query = readReportQuery(searchParams);
   return (
@@ -51,6 +57,12 @@ export async function renderReportPage(
       </Suspense>
     </AdminPageShell>
   );
+}
+
+async function dedicatedStaffEnabled(orgSlug: string): Promise<boolean> {
+  const { supabase, account } = await getDashboardAccountContext(orgSlug);
+  const { profileResponse } = await getDashboardProfileContext(supabase, account.id);
+  return enableDedicatedStaff.run({ identify: { profileId: profileResponse.data?.id } });
 }
 
 async function ReportContent({

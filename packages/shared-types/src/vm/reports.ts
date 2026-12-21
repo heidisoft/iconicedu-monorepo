@@ -9,6 +9,7 @@ export const REPORT_IDS = [
   'tutors',
   'learning',
   'finance',
+  'staff',
 ] as const;
 
 export type ReportId = (typeof REPORT_IDS)[number];
@@ -22,6 +23,8 @@ export const REPORT_PERMISSIONS: Record<ReportId, OrgPermissionKey> = {
   tutors: 'reports.tutors',
   learning: 'reports.learning',
   finance: 'reports.finance',
+  // Names staff and families, which `reports.view` promises not to (ADR-029).
+  staff: 'reports.people',
 };
 
 export function isReportId(value: unknown): value is ReportId {

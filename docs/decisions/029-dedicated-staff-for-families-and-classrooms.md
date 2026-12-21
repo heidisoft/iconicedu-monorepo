@@ -123,6 +123,16 @@ A parent without a child still can't be assigned to anyone. Their questions go t
 support, and to the lead once there is one. New classrooms get no default lead: a classroom without
 staff already falls back to its families' (section 4).
 
+### 10. Suggest a lead, and measure whether leads help
+
+- **A suggestion, never an assignment.** A family without a lead is offered the person who can answer
+  support, isn't away and leads the fewest families. An admin confirms it. Load is the only signal
+  recorded, so anything automatic would guess.
+- **A Dedicated staff report** under `reports.people`, not `reports.view`, because it names staff and
+  families (ADR-022 keeps names out of the overview). It shows each person's families and classrooms,
+  the families that need a lead, and the median first reply for families with and without a lead
+  when they asked, read from the assignment history.
+
 ## Alternatives considered
 
 | Option                                                            | Why rejected                                                                                                                                            |

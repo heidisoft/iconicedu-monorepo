@@ -6,6 +6,7 @@ import {
   ORG_PERMISSION_DETAILS,
   STAFF_ASSIGNMENT_TEAM_MAX,
   missingStaffPermissions,
+  suggestFamilyLead,
   type StaffAssignmentTarget,
   type StaffAssignmentVM,
   type StaffAssignmentsResponse,
@@ -26,7 +27,7 @@ import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { staffAssignmentsApi } from '@iconicedu/web/lib/api/staff-assignments';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 
-type Person = Omit<StaffCandidateVM, 'accountId'> & {
+type Person = Omit<StaffCandidateVM, 'accountId' | 'familiesLed' | 'awayUntil'> & {
   active: boolean;
   awayUntil?: string | null;
 };
@@ -165,14 +166,21 @@ export function DedicatedStaffEditor({
           {
             ...person,
             active: true,
-            awayUntil: current.staff.find(
-              (assigned) => assigned.profileId === person.profileId,
-            )?.awayUntil,
+            awayUntil:
+              person.awayUntil ??
+              current.staff.find((assigned) => assigned.profileId === person.profileId)
+                ?.awayUntil,
           },
         ] as const,
     ),
   ]);
   const leadPerson = people.get(lead);
+  // Only a suggestion for a family with no lead: the admin still chooses and saves.
+  const suggested = kind === 'family' && !lead ? suggestFamilyLead(candidates) : null;
+  const chooseLead = (next: string) => {
+    setLead(next);
+    setTeam((ids) => ids.filter((id) => id !== next));
+  };
   const addable = candidates.filter(
     ({ profileId }) => profileId !== lead && !team.includes(profileId),
   );
@@ -261,11 +269,7 @@ export function DedicatedStaffEditor({
               id={`${fieldId}-lead`}
               value={lead}
               disabled={saving}
-              onChange={(event) => {
-                const next = event.target.value;
-                setLead(next);
-                setTeam((ids) => ids.filter((id) => id !== next));
-              }}
+              onChange={(event) => chooseLead(event.target.value)}
             >
               <option value="">No lead</option>
               {[...people.values()]
@@ -277,6 +281,27 @@ export function DedicatedStaffEditor({
                   </option>
                 ))}
             </AdminNativeSelect>
+            {suggested ? (
+              <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                <span>
+                  Suggested: {suggested.displayName}, who leads{' '}
+                  {suggested.familiesLed === 1
+                    ? '1 family'
+                    : `${suggested.familiesLed} families`}
+                  , the fewest of those who answer support.
+                </span>
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  className="h-auto p-0 text-xs"
+                  disabled={saving}
+                  onClick={() => chooseLead(suggested.profileId)}
+                >
+                  Make {suggested.displayName} the lead
+                </Button>
+              </p>
+            ) : null}
             {leadPerson ? <PersonWarning person={leadPerson} kind={kind} /> : null}
             {leadPerson ? <AwayNote person={leadPerson} /> : null}
           </AdminField>

@@ -7,6 +7,7 @@ import {
   House,
   LayoutDashboard,
   Presentation,
+  UserCheck,
 } from 'lucide-react';
 import {
   REPORT_PERMISSIONS,
@@ -72,6 +73,13 @@ export const REPORT_GROUPS: ReadonlyArray<{
         icon: House,
       },
       {
+        id: 'staff',
+        label: 'Dedicated staff',
+        description:
+          'What each person looks after, families without a lead, and how fast families get a first reply.',
+        icon: UserCheck,
+      },
+      {
         id: 'enrollments',
         label: 'Bookings & enrollments',
         description: 'Enrollments won and lost, and how bookings end.',
@@ -102,12 +110,15 @@ export function reportHref(basePath: string, id: ReportId): string {
 /** The menu groups, keeping only the reports the caller may open. */
 export function reportGroups(
   can: (permission: OrgPermissionKey) => boolean,
-  { assessments }: { assessments: boolean },
+  { assessments, dedicatedStaff }: { assessments: boolean; dedicatedStaff: boolean },
 ) {
   return REPORT_GROUPS.map(({ label, reports }) => ({
     label,
     reports: reports.filter(
-      ({ id }) => can(REPORT_PERMISSIONS[id]) && (id !== 'learning' || assessments),
+      ({ id }) =>
+        can(REPORT_PERMISSIONS[id]) &&
+        (id !== 'learning' || assessments) &&
+        (id !== 'staff' || dedicatedStaff),
     ),
   })).filter(({ reports }) => reports.length > 0);
 }

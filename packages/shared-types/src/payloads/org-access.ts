@@ -250,7 +250,7 @@ export const ORG_PERMISSION_DETAILS: Record<
   'reports.people': {
     label: 'Students & families report',
     description:
-      'Sign-ups, active and returning students, and each student’s recent activity.',
+      'Sign-ups, active and returning students, and each student’s recent activity. Also the Dedicated staff report: who looks after which families, and how fast they get a reply.',
   },
   'reports.enrollments': {
     label: 'Bookings & enrollments report',

@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
+import { suggestFamilyLead } from '@iconicedu/shared-types';
 import { OrgGovernanceService } from '@iconicedu/api/modules/org-governance/org-governance.service';
 import {
   LiveConversations,
@@ -135,6 +136,40 @@ describeLive('dedicated staff (live)', () => {
       'rejected',
     ]);
     expect((await list(owner, { learningSpaceId })).staff).toHaveLength(1);
+  });
+
+  it('says how many families each candidate leads and who is away, to suggest a lead', async () => {
+    const byName = async () =>
+      new Map(
+        (await service.candidates(admin.authUserId, world.orgId)).map((person) => [
+          person.displayName,
+          person,
+        ]),
+      );
+    let people = await byName();
+    // Leading a classroom doesn't count.
+    expect(people.get('Sam')).toMatchObject({ familiesLed: 1, awayUntil: null });
+    expect(people.get('Olive')).toMatchObject({ familiesLed: 0, awayUntil: null });
+    expect(suggestFamilyLead([...people.values()])?.displayName).toBe('Olive');
+
+    const day = (offset: number) =>
+      new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+    const { data: periodId, error } = await world.service.rpc('add_staff_away_period', {
+      p_org_id: world.orgId,
+      p_account_id: owner.accountId,
+      p_starts_on: day(-1),
+      p_ends_on: day(3),
+      p_actor_account_id: owner.accountId,
+    });
+    expect(error).toBeNull();
+    people = await byName();
+    expect(people.get('Olive')?.awayUntil).toBe(day(3));
+    expect(suggestFamilyLead([...people.values()])?.displayName).toBe('Sam');
+    await world.service.rpc('remove_staff_away_period', {
+      p_org_id: world.orgId,
+      p_period_id: periodId,
+      p_actor_account_id: owner.accountId,
+    });
   });
 
   it('lets staff look but not change, and shows others nothing', async () => {

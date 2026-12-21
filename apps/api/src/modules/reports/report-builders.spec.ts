@@ -15,11 +15,15 @@ import type {
   AttemptRow,
   ChargeRow,
   EnrollmentRow,
+  FamilyLeadRow,
   LessonChangeRow,
   PersonRow,
   SessionRow,
+  StaffLoadRow,
+  SupportResponseRow,
 } from './report-data';
-import { topBars } from './report-math';
+import { median, topBars } from './report-math';
+import { buildStaffReport } from './staff-reports';
 import type { ReportRange } from './report-range';
 
 const RANGE: ReportRange = {
@@ -376,5 +380,98 @@ describe('topBars', () => {
       ['Other (2)', 5],
     ]);
     expect(topBars('n', entries, 4)).toHaveLength(4);
+  });
+});
+
+describe('dedicated staff report', () => {
+  const person = (over: Partial<StaffLoadRow> = {}): StaffLoadRow => ({
+    profileId: 'sam',
+    name: 'Sam',
+    familiesLed: 0,
+    familiesTeam: 0,
+    classroomsLed: 0,
+    classroomsTeam: 0,
+    openRequests: 0,
+    awayUntil: null,
+    ...over,
+  });
+  const family = (over: Partial<FamilyLeadRow> = {}): FamilyLeadRow => ({
+    familyId: 'f',
+    family: 'Rivera',
+    parents: 'Ana Rivera',
+    added: '2026-12-01',
+    hasLead: true,
+    openRequests: 0,
+    ...over,
+  });
+  const asked = (over: Partial<SupportResponseRow> = {}): SupportResponseRow => ({
+    date: '2026-12-09',
+    hours: 2,
+    hadLead: true,
+    ...over,
+  });
+  const report = buildStaffReport(RANGE, {
+    staff: [
+      person({ profileId: 'ada', name: 'Ada', classroomsLed: 2 }),
+      person({
+        familiesLed: 2,
+        familiesTeam: 1,
+        openRequests: 3,
+        awayUntil: '2026-12-20',
+      }),
+    ],
+    families: [
+      family(),
+      family({ familyId: 'g', family: 'Old', added: '2026-11-01' }),
+      family({ familyId: 'h', family: 'Quiet', hasLead: false, added: '2026-11-02' }),
+      family({ familyId: 'i', family: 'Waiting', hasLead: false, openRequests: 2 }),
+    ],
+    responses: [
+      asked({ hours: 1 }),
+      asked({ hours: 3 }),
+      asked({ hadLead: false, hours: 30 }),
+      asked({ hadLead: false, hours: null }),
+      asked({ date: '2026-12-02', hadLead: false, hours: 50 }),
+    ],
+  });
+  const values = Object.fromEntries(
+    report.metrics.map(({ key, value, previous }) => [key, [value, previous]]),
+  );
+
+  it('compares first replies with and without a lead, counting unanswered as late', () => {
+    expect(values).toMatchObject({
+      families_with_lead: [2, undefined],
+      needs_lead: [2, undefined],
+      questions: [4, 1],
+      // Two of four within a day; the unanswered one counts against it.
+      answered_in_day: [50, 0],
+      first_reply_lead: [2, null],
+      first_reply_no_lead: [30, 50],
+    });
+  });
+
+  it('lists the busiest people and the families waiting longest for a lead first', () => {
+    const [people, waiting] = report.tables;
+    expect(people!.rows).toEqual([
+      ['Sam', 2, 1, 0, 0, 3, '2026-12-20'],
+      ['Ada', 0, 0, 2, 0, 0, null],
+    ]);
+    expect(waiting!.rows.map((row) => row[0])).toEqual(['Waiting', 'Quiet']);
+  });
+
+  it('splits questions by whether the family had a lead when it asked', () => {
+    const chart = report.charts[0] as Extract<ReportChartVM, { kind: 'stacked' }>;
+    expect(chart.points.find(({ key }) => key === '2026-12-09')!.values).toEqual({
+      lead: 2,
+      none: 2,
+    });
+  });
+});
+
+describe('median', () => {
+  it('takes the middle, or the mean of the two middle values', () => {
+    expect(median([])).toBeNull();
+    expect(median([5, 1, 3])).toBe(3);
+    expect(median([4, 1, 3, 2])).toBe(2.5);
   });
 });

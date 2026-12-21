@@ -17,6 +17,9 @@ import { ReportsService } from './reports.service';
 jest.mock('@iconicedu/api/lib/auth/org-access', () => ({
   requireOrgPermission: jest.fn(),
 }));
+jest.mock('@iconicedu/api/lib/flags/posthog-openfeature', () => ({
+  evaluateApiBooleanFlag: async () => true,
+}));
 
 const databaseUrl = process.env.LEDGER_TEST_DATABASE_URL;
 const describeDb = databaseUrl ? describe : describe.skip;
@@ -43,7 +46,7 @@ describeDb('reports (database)', () => {
     const ids = Object.fromEntries(
       ['org', 'staff', 'family', 'tutor', 'tutorAccount', 'learner', 'learnerAccount']
         .concat(['guardian', 'guardianAccount', 'subject', 'offering', 'classroom'])
-        .concat(['schedule', 'hold', 'enrollment', 'channel', 'live'])
+        .concat(['schedule', 'hold', 'enrollment', 'channel', 'live', 'staffProfile'])
         .map((key) => [key, randomUUID()]),
     ) as Record<string, string>;
     const joined = new Date('2026-12-02T12:00:00Z');
@@ -133,6 +136,19 @@ describeDb('reports (database)', () => {
         (org_id, billing_account_id, currency, provider, origin, quote_version, amount_minor, status, paid_at, external_reference)
       values (${ids.org}::uuid, ${account.id}::uuid, 'USD', 'manual', 'staff_record', ${'b'.repeat(64)}, 3000, 'paid', '2026-12-03T10:00:00Z', 'REF-1')`;
 
+    // A lead from 4 December: one question before (answered in 10 hours), one after (in 2).
+    await tx.$executeRaw`insert into public.profiles (id, org_id, account_id, kind, display_name)
+      values (${ids.staffProfile}::uuid, ${ids.org}::uuid, ${ids.staff}::uuid, 'staff', ${name + ' lead'})`;
+    await tx.$executeRaw`insert into public.user_roles (org_id, account_id, role_key)
+      values (${ids.org}::uuid, ${ids.staff}::uuid, 'staff')`;
+    await tx.$executeRaw`insert into public.support_requests (org_id, channel_id, requester_profile_id, created_at, first_response_at, category)
+      values (${ids.org}::uuid, ${ids.channel}::uuid, ${ids.guardian}::uuid, '2026-12-03T12:00:00Z', '2026-12-03T22:00:00Z', 'general'),
+             (${ids.org}::uuid, ${ids.channel}::uuid, ${ids.guardian}::uuid, '2026-12-05T12:00:00Z', '2026-12-05T14:00:00Z', 'general'),
+             (${ids.org}::uuid, ${ids.channel}::uuid, ${ids.guardian}::uuid, '2026-12-06T12:00:00Z', null, 'confidential'),
+             (${ids.org}::uuid, ${ids.channel}::uuid, ${ids.tutor}::uuid, '2026-12-06T12:00:00Z', null, 'general')`;
+    await tx.$executeRaw`insert into public.staff_assignments (org_id, staff_profile_id, role, family_id, created_at)
+      values (${ids.org}::uuid, ${ids.staffProfile}::uuid, 'lead', ${ids.family}::uuid, '2026-12-04T00:00:00Z')`;
+
     const test = randomUUID();
     const delivery = randomUUID();
     const attempt = randomUUID();
@@ -219,6 +235,18 @@ describeDb('reports (database)', () => {
             overdue: 5000,
           });
           expect(reports.finance!.tables[1]!.rows[0]![0]).toBe('Rivera family');
+          // Tutors and confidential questions are left out.
+          expect(values('staff')).toMatchObject({
+            families_with_lead: 1,
+            needs_lead: 0,
+            questions: 2,
+            answered_in_day: 100,
+            first_reply_lead: 2,
+            first_reply_no_lead: 10,
+          });
+          expect(reports.staff!.tables[0]!.rows).toEqual([
+            ['Rivera lead', 1, 0, 0, 0, 0, null],
+          ]);
           throw new Rollback();
         },
         { timeout: 30_000 },

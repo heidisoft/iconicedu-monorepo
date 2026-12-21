@@ -28,7 +28,7 @@ yet in `main`. Start the branch from there, or from `main` once it is merged.
 | 4. Cover and handover            | Built 2026-12-21, behind the flag |
 | 5. Families see their contact    | Built 2026-12-21, behind the flag |
 | 5b. New families                 | Built 2026-12-21                  |
-| 6. Suggestions and report        | Optional. Decide after Phase 5    |
+| 6. Suggestions and report        | Built 2026-12-21, behind the flag |
 
 ## 1. What works today
 
@@ -201,12 +201,16 @@ sees normal support with no empty card.
 **Done when** a question a parent asked before adding a child belongs to their lead as soon as the family
 has one.
 
-### Phase 6: suggestions and report (optional)
+### Phase 6: suggestions and report (built 2026-12-21)
 
-| Task     | Work                                                                                                                                        |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| TASK-024 | When a family needs a lead, suggest the person with the fewest families who has `support.answer`. An admin confirms.                        |
-| TASK-025 | Report under `reports.view`: families and classrooms for each person, unassigned families, and first-response time with and without a lead. |
+| Task     | Work                                                                                                                                          |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| TASK-024 | When a family needs a lead, suggest the person with the fewest families who has `support.answer`. An admin confirms.                          |
+| TASK-025 | Report under `reports.people`: families and classrooms for each person, unassigned families, and first-response time with and without a lead. |
+
+The plan first put the report under `reports.view`, but that permission promises totals without
+names, and this report names staff and families. It shares `reports.people` instead, as ADR-022's
+students and families report does.
 
 ## 5. Dependencies
 

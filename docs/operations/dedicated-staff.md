@@ -34,6 +34,11 @@ role lacks a permission the work needs:
 Admins do not hold `support.answer` or `messages.view` by default, so an admin chosen as a lead shows
 this warning until the organization adds them to the Admin role.
 
+**A suggested lead.** On a family with no lead, the picker suggests someone: of the people who hold
+`support.answer` and aren't away, whoever leads the fewest families, then by name. **Make them the
+lead** fills in the choice; nothing is saved until **Save staff**. Nothing is assigned automatically,
+as nobody's capacity or working hours are recorded. Classrooms get no suggestion.
+
 ## New Families
 
 Signing up creates no family. One is created when a parent adds or invites their first child, and it
@@ -79,6 +84,21 @@ turning the feature off.
 
 The API routes are `GET /staff-assignments/summary`, `/mine` and `/person`, and `familyId` on
 `GET /support/requests`.
+
+## Report
+
+Admin → Reports → **Dedicated staff** needs `reports.people` (Staff, Admin and Owner have it by
+default) and the flag. It names staff and families, which `reports.view` alone promises not to.
+
+- **Today:** families with a lead who can act, families that need a lead, and for each person the
+  families and classrooms they lead or are on the team of, their open questions, and when they are
+  back if away. Confidential questions are not counted.
+- **Over the chosen period:** new questions from parents and students, the share answered within 24
+  hours, and the median time to a first staff reply for families that had a lead when they asked and
+  for those that didn't. Tutors' questions, confidential ones and continuations are left out.
+
+The first-reply split uses who led the family at the moment of asking, from the assignment history, so
+reassigning a family later doesn't move its old questions.
 
 ## Who Hears First
 

@@ -16,6 +16,7 @@ import {
 } from '@iconicedu/shared-types';
 import { getLocalDate, minorToMajor } from '@iconicedu/utils';
 import { requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
+import { assertDedicatedStaffEnabled } from '@iconicedu/api/lib/staff-assignments/dedicated-staff-flag';
 import { toCsv } from '@iconicedu/api/modules/billing/billing-staff-area';
 import { BillingStaffAreaService } from '@iconicedu/api/modules/billing/billing-staff-area.service';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
@@ -40,6 +41,7 @@ import {
   loadCurrencies,
   loadEnrollments,
   loadFamilyDates,
+  loadFamilyLeads,
   loadLessonChanges,
   loadMastery,
   loadPayments,
@@ -47,10 +49,13 @@ import {
   loadRefunds,
   loadSessions,
   loadSkillScores,
+  loadStaffLoad,
+  loadSupportResponses,
   loadUnusedCredit,
   type ReportScope,
 } from './report-data';
 import { reportInstants, resolveReportRange } from './report-range';
+import { buildStaffReport } from './staff-reports';
 
 /**
  * The admin reports. Each has its own permission, and all of them need
@@ -71,6 +76,7 @@ export class ReportsService {
     now = new Date(),
   ): Promise<ReportVM> {
     const can = await this.authorize(authUserId, orgId, [REPORT_PERMISSIONS[report]]);
+    if (report === 'staff') await assertDedicatedStaffEnabled(authUserId);
     return this.build(orgId, report, query, can, now);
   }
 
@@ -87,6 +93,7 @@ export class ReportsService {
       REPORT_PERMISSIONS[report],
       'reports.export',
     ]);
+    if (report === 'staff') await assertDedicatedStaffEnabled(authUserId);
     const data = await this.build(orgId, report, query, can, now);
     const table = data.tables.find(({ id }) => id === tableId);
     if (!table) throw new NotFoundException('That report has no such table.');
@@ -224,6 +231,14 @@ export class ReportsService {
           loadMastery(db, scope),
         ]);
         return buildLearningReport(range, { attempts, skills, mastery });
+      }
+      case 'staff': {
+        const [staff, families, responses] = await Promise.all([
+          loadStaffLoad(db, scope),
+          loadFamilyLeads(db, scope),
+          loadSupportResponses(db, scope),
+        ]);
+        return buildStaffReport(range, { staff, families, responses });
       }
       case 'finance': {
         const [finance, unpaid, unusedCredit] = await Promise.all([

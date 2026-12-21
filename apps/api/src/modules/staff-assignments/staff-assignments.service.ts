@@ -171,19 +171,41 @@ export class StaffAssignmentsService {
     const supabase = createSupabaseServiceClient();
     const members = await listOrgAdminMembers(supabase, orgId);
     if (!members.length) return [];
-    const people = new Map(
-      rowsOf(
-        await supabase
-          .from('profiles')
-          .select(PERSON_COLUMNS)
-          .eq('org_id', orgId)
-          .in(
-            'id',
-            members.map((member) => member.profileId),
-          )
-          .returns<PersonRow[]>(),
-      ).map((row) => [row.id, row]),
-    );
+    const now = new Date().toISOString();
+    const [profiles, leads, away] = await Promise.all([
+      supabase
+        .from('profiles')
+        .select(PERSON_COLUMNS)
+        .eq('org_id', orgId)
+        .in(
+          'id',
+          members.map((member) => member.profileId),
+        )
+        .returns<PersonRow[]>(),
+      // For suggesting a lead: how many families each person leads now.
+      supabase
+        .from('staff_assignments')
+        .select('staff_profile_id')
+        .eq('org_id', orgId)
+        .eq('role', 'lead')
+        .is('ended_at', null)
+        .not('family_id', 'is', null)
+        .returns<Array<{ staff_profile_id: string }>>(),
+      supabase
+        .from('staff_away_periods')
+        .select('account_id, ends_on')
+        .eq('org_id', orgId)
+        .lte('starts_at', now)
+        .gt('ends_at', now)
+        .returns<Array<{ account_id: string; ends_on: string }>>(),
+    ]);
+    const people = new Map(rowsOf(profiles).map((row) => [row.id, row]));
+    const familiesLed = new Map<string, number>();
+    for (const { staff_profile_id: id } of rowsOf(leads))
+      familiesLed.set(id, (familiesLed.get(id) ?? 0) + 1);
+    const awayUntil = new Map<string, string>();
+    for (const { account_id: id, ends_on: until } of rowsOf(away))
+      if (until > (awayUntil.get(id) ?? '')) awayUntil.set(id, until);
     return members
       .flatMap(({ accountId, profileId, permissions }) => {
         const row = people.get(profileId);
@@ -195,6 +217,8 @@ export class StaffAssignmentsService {
                 displayName: participantDisplayName(row),
                 avatarUrl: avatarOf(row.avatar_url),
                 permissions: relevant(permissions),
+                familiesLed: familiesLed.get(profileId) ?? 0,
+                awayUntil: awayUntil.get(accountId) ?? null,
               },
             ]
           : [];

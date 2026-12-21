@@ -40,9 +40,41 @@ export type StaffCandidateVM = {
   avatarUrl: string | null;
   /** Their permissions, of those in STAFF_ASSIGNMENT_PERMISSIONS. */
   permissions: OrgPermissionKey[];
+  /** How many families they lead now. */
+  familiesLed: number;
+  /** The last day they are away (`YYYY-MM-DD`), while they are. */
+  awayUntil: string | null;
 };
 
-export type StaffAssignmentVM = Omit<StaffCandidateVM, 'accountId'> & {
+/**
+ * Who to suggest as a family's lead: of those who can answer its questions and aren't
+ * away, whoever leads the fewest families, then by name. Only a suggestion: an admin
+ * chooses (ADR-029 rejects assigning automatically, as capacity isn't recorded).
+ */
+export function suggestFamilyLead<
+  T extends Pick<
+    StaffCandidateVM,
+    'displayName' | 'permissions' | 'familiesLed' | 'awayUntil'
+  >,
+>(candidates: readonly T[]): T | null {
+  return (
+    candidates
+      .filter(
+        (person) =>
+          !person.awayUntil &&
+          !missingStaffPermissions('family', person.permissions).length,
+      )
+      .sort(
+        (a, b) =>
+          a.familiesLed - b.familiesLed || a.displayName.localeCompare(b.displayName),
+      )[0] ?? null
+  );
+}
+
+export type StaffAssignmentVM = Omit<
+  StaffCandidateVM,
+  'accountId' | 'familiesLed' | 'awayUntil'
+> & {
   role: StaffAssignmentRole;
   /** False when suspended, removed or no longer staff: others are told instead. */
   active: boolean;

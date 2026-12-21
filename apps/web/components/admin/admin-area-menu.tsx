@@ -233,6 +233,7 @@ export function buildAdminAreaGroups(
     case 'reports':
       return reportGroups(adminPermissionCheck(options.permissions), {
         assessments: options.assessments ?? false,
+        dedicatedStaff: options.dedicatedStaff ?? false,
       }).map(({ label, reports }) => ({
         label,
         items: reports.map(({ id, label: name, icon }) => ({

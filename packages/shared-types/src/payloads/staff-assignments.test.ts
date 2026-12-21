@@ -5,7 +5,11 @@ import {
   LEGACY_PERMISSION_ALIASES,
   normalizeCustomRolePermissions,
 } from './org-access';
-import { inStaffListView, missingStaffPermissions } from './staff-assignments';
+import {
+  inStaffListView,
+  missingStaffPermissions,
+  suggestFamilyLead,
+} from './staff-assignments';
 
 it('says which permissions someone lacks for a family or a classroom', () => {
   expect(missingStaffPermissions('family', [])).toEqual(['support.answer']);
@@ -49,4 +53,30 @@ it('puts a family in the views that fit who looks after it', () => {
   // Nobody assigned: it isn't in the summary at all.
   expect(inStaffListView(undefined, 'needs-lead')).toBe(true);
   expect(inStaffListView(undefined, 'mine')).toBe(false);
+});
+
+it('suggests the able person who leads the fewest families, and nobody else', () => {
+  const person = (displayName: string, familiesLed: number, more = {}) => ({
+    displayName,
+    familiesLed,
+    awayUntil: null as string | null,
+    permissions: ['support.answer' as const],
+    ...more,
+  });
+  const busy = person('Ann', 12);
+  const quiet = person('Ben', 3);
+  const tie = person('Abe', 3);
+  expect(suggestFamilyLead([busy, quiet])).toBe(quiet);
+  // Equal load: by name, so the same person is suggested each time.
+  expect(suggestFamilyLead([busy, quiet, tie])).toBe(tie);
+  // Someone away, or who can't answer support, is never suggested.
+  expect(
+    suggestFamilyLead([
+      busy,
+      { ...quiet, awayUntil: '2026-12-31' },
+      { ...tie, permissions: [] },
+    ]),
+  ).toBe(busy);
+  expect(suggestFamilyLead([{ ...busy, permissions: [] }])).toBeNull();
+  expect(suggestFamilyLead([])).toBeNull();
 });
