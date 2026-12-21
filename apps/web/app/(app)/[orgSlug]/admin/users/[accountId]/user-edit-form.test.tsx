@@ -284,6 +284,28 @@ describe('UserEditForm', () => {
     expect(body).toHaveProperty('weeklyAvailability');
   });
 
+  it('adds a History tab, for any person, when given one (ADR-031)', () => {
+    const { unmount } = render(<UserEditForm orgSlug="i" initialData={initialData} />);
+    expect(screen.queryByRole('tab', { name: 'History' })).not.toBeInTheDocument();
+    unmount();
+
+    render(
+      <UserEditForm
+        orgSlug="i"
+        initialData={initialData}
+        initialTab="history"
+        historyPanel={<p>Made Pat Staff</p>}
+      />,
+    );
+    expect(
+      screen.getByRole('tab', { name: 'History', selected: true }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Made Pat Staff')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Save changes' }),
+    ).not.toBeInTheDocument();
+  });
+
   it('hides the staff tab when the staff profile has not been created', () => {
     render(<UserEditForm orgSlug="i" initialData={{ ...initialData, kind: 'staff' }} />);
     expect(screen.queryByRole('tab', { name: 'Staff profile' })).not.toBeInTheDocument();

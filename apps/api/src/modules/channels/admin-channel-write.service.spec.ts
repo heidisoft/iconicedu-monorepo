@@ -81,7 +81,7 @@ function setup(role: string | null = 'staff', channel: Record<string, unknown> =
       },
     ],
     channel_capabilities: [],
-    org_audit_events: [],
+    audit_events: [],
   };
   (createSupabaseServiceClient as jest.Mock).mockReturnValue(createFakeSupabase(tables));
   return tables;
@@ -132,7 +132,7 @@ describe('AdminChannelWriteService', () => {
       created_by_profile_id: 'me',
     });
     expect(members(tables, channelId)).toEqual(['mum']);
-    expect(tables.org_audit_events).toEqual([
+    expect(tables.audit_events).toEqual([
       expect.objectContaining({ action: 'channel.created', target_id: channelId }),
     ]);
   });
@@ -157,7 +157,7 @@ describe('AdminChannelWriteService', () => {
       });
       // The database fills it from the audience; the list only marks managers.
       expect(members(tables, channelId)).toEqual([]);
-      expect(tables.org_audit_events!.at(-1)).toMatchObject({
+      expect(tables.audit_events!.at(-1)).toMatchObject({
         details: expect.objectContaining({ joinMode: 'automatic' }),
       });
     });
@@ -196,7 +196,7 @@ describe('AdminChannelWriteService', () => {
         join_mode: 'open',
         audience_kinds: ['guardian', 'staff'],
       });
-      expect(tables.org_audit_events!.at(-1)).toMatchObject({
+      expect(tables.audit_events!.at(-1)).toMatchObject({
         details: expect.objectContaining({
           changed: expect.arrayContaining(['membership']),
           joinMode: ['invite', 'open'],
@@ -301,7 +301,7 @@ describe('AdminChannelWriteService', () => {
       );
       expect(tables.channels![0]).toMatchObject({ approval_posts: 0 });
       expect(members(tables)).toEqual(['tutor', 'mum']);
-      expect(tables.org_audit_events!.at(-1)).toMatchObject({
+      expect(tables.audit_events!.at(-1)).toMatchObject({
         details: expect.objectContaining({
           changed: ['approval'],
           approvalPosts: [3, 0],
@@ -348,7 +348,7 @@ describe('AdminChannelWriteService', () => {
       joined_at: 'long ago',
       role_in_channel: 'manager',
     });
-    expect(tables.org_audit_events).toEqual([
+    expect(tables.audit_events).toEqual([
       expect.objectContaining({
         action: 'channel.updated',
         details: expect.objectContaining({
@@ -378,7 +378,7 @@ describe('AdminChannelWriteService', () => {
   it('records nothing when nothing changed', async () => {
     const tables = setup();
     await service.update('auth-1', ORG, 'chan-1', payload());
-    expect(tables.org_audit_events).toEqual([]);
+    expect(tables.audit_events).toEqual([]);
   });
 
   it('leaves a direct message to the people in it, except for archiving', async () => {

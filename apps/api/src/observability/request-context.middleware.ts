@@ -1,6 +1,16 @@
 import { randomUUID } from 'node:crypto';
 
+import { pathOnly } from '@iconicedu/api/observability/logger';
 import { runWithRequestContext } from '@iconicedu/api/observability/request-context';
+
+/**
+ * A caller's request id is kept only if it looks like one, because it is written
+ * to logs and to audit records (ADR-031).
+ */
+export function acceptedRequestId(value: string | string[] | undefined): string | null {
+  const id = typeof value === 'string' ? value.trim() : '';
+  return /^[A-Za-z0-9._:-]{1,128}$/.test(id) ? id : null;
+}
 
 export function requestContextMiddleware(
   req: {
@@ -14,11 +24,7 @@ export function requestContextMiddleware(
   },
   next: () => void,
 ) {
-  const headerValue = req.headers['x-request-id'];
-  const requestId =
-    typeof headerValue === 'string' && headerValue.trim().length > 0
-      ? headerValue.trim()
-      : randomUUID();
+  const requestId = acceptedRequestId(req.headers['x-request-id']) ?? randomUUID();
 
   req.headers['x-request-id'] = requestId;
   res.setHeader('x-request-id', requestId);
@@ -27,7 +33,7 @@ export function requestContextMiddleware(
     {
       requestId,
       method: req.method,
-      path: req.originalUrl ?? req.url,
+      path: pathOnly(req.originalUrl ?? req.url),
       startedAt: new Date().toISOString(),
     },
     () => next(),

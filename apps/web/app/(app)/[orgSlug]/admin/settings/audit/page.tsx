@@ -9,11 +9,13 @@ import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 import { requireAdminOrgContext } from '@iconicedu/web/lib/admin/require-admin-org-context';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
 import { createSupabaseServerClient } from '@iconicedu/web/lib/supabase/server';
+import { enableActivityHistory } from '@iconicedu/web/flags';
+import { AuditRetention } from './audit-retention';
 import { OrgAuditLog } from './org-audit-log';
 
 export const metadata: Metadata = {
   title: 'Admin · Audit log',
-  description: 'Changes to roles, permissions and member rules.',
+  description: 'Every recorded change in the organization.',
 };
 
 export default async function AdminAuditLogPage({
@@ -28,13 +30,17 @@ export default async function AdminAuditLogPage({
 
   const adminContext = await requireAdminOrgContext(org.id);
   if (!adminContext.ok) notFound();
+  const retentionEnabled = await enableActivityHistory.run({
+    identify: { profileId: adminContext.actorProfileId },
+  });
 
   return (
     <AdminPageShell title="Audit log" menu={<AdminAreaMenu area="system" />}>
       <AdminPageHeading
         title="Admin audit log"
-        description="Who changed roles, permissions and member rules, and who deleted other people's messages. Billing changes have their own log under Settings → Payments."
+        description="Who changed what across the organization: roles and rules, billing, classrooms, people, moderation and safeguarding reviews. Billing shows for people who can see billing."
       />
+      {retentionEnabled ? <AuditRetention orgId={org.id} /> : null}
       <OrgAuditLog orgId={org.id} />
     </AdminPageShell>
   );

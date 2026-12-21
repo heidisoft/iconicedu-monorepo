@@ -5,6 +5,7 @@ import {
   type ClassOfferingSubmission,
 } from './billing-settings.service';
 import { requireBillingStaff } from './require-billing-staff';
+import { fakeBillingAuditWriter } from '../../../test/billing-audit';
 
 jest.mock('./require-billing-staff');
 
@@ -34,7 +35,7 @@ describe('BillingSettingsService', () => {
   const tx = {
     orgBillingSetting: { create: jest.fn() },
     tutoringClassOffering: { create: jest.fn() },
-    billingAuditEvent: { create: jest.fn() },
+    auditEvent: fakeBillingAuditWriter(jest.fn()),
   };
   const transaction = jest.fn((run: (inner: typeof tx) => unknown) => run(tx));
   const service = new BillingSettingsService({
@@ -60,7 +61,7 @@ describe('BillingSettingsService', () => {
     expect(tx.orgBillingSetting.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ orgId: 'org-a', rateChangeNoticeDays: 30 }),
     });
-    expect(tx.billingAuditEvent.create).toHaveBeenCalledWith({
+    expect(tx.auditEvent.recorded).toHaveBeenCalledWith({
       data: expect.objectContaining({
         actorId: 'staff-a',
         action: 'billing_settings_published',
@@ -96,7 +97,7 @@ describe('BillingSettingsService', () => {
     expect(tx.tutoringClassOffering.create).toHaveBeenCalledWith({
       data: expect.objectContaining(allowance),
     });
-    expect(tx.billingAuditEvent.create).toHaveBeenCalledWith({
+    expect(tx.auditEvent.recorded).toHaveBeenCalledWith({
       data: expect.objectContaining({
         action: 'class_offering_published',
         afterValues: expect.objectContaining(allowance),

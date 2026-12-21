@@ -17,6 +17,7 @@ import {
   readBalances,
   readLessonReservation,
 } from './credit-ledger.repository';
+import { billingAudit } from '../../../test/billing-audit';
 
 const databaseUrl = process.env.LEDGER_TEST_DATABASE_URL;
 const describeDb = databaseUrl ? describe : describe.skip;
@@ -75,7 +76,7 @@ describeDb('credit ledger repository (database)', () => {
         operation: { type: 'purchase', amountMinor: 9000 },
       });
       expect(replay).toEqual({ status: 'duplicate', postingId: purchase.postingId });
-      const audit = await tx.billingAuditEvent.findMany({
+      const audit = await billingAudit(tx).findMany({
         where: { orgId: ids.org, targetId: purchase.postingId },
       });
       expect(audit).toHaveLength(1);
@@ -197,7 +198,7 @@ describeDb('credit ledger repository (database)', () => {
         reason: 'Goodwill for a missed lesson',
         operation: { type: 'staff_adjustment', credit: 'promo', deltaMinor: 1000 },
       });
-      const audit = await tx.billingAuditEvent.findFirst({
+      const audit = await billingAudit(tx).findFirst({
         where: { targetId: posted.postingId },
       });
       expect(audit).toMatchObject({

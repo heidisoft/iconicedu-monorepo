@@ -361,6 +361,23 @@ export const enableDedicatedStaff = flag<boolean, { profileId?: string | null }>
   },
 });
 
+export const enableActivityHistory = flag<boolean, { profileId?: string | null }>({
+  key: platformFeatureFlagKeys.enableActivityHistory,
+  description:
+    'The audit log for everyone (ADR-031): a History tab on people and classrooms, and Your activity in settings.',
+  options: [
+    { label: 'Off', value: false },
+    { label: 'On', value: true },
+  ],
+  defaultValue: false,
+  async decide({ entities }) {
+    return evaluateWebBooleanFlag({
+      flagKey: platformFeatureFlagKeys.enableActivityHistory,
+      profileId: entities?.profileId,
+    });
+  },
+});
+
 export const enableThreadReplyFocus = flag<boolean, { profileId?: string | null }>({
   key: platformFeatureFlagKeys.enableThreadReplyFocus,
   description:
@@ -554,6 +571,7 @@ export const webFlags = {
   enableMessageReports,
   enableCommunityChannels,
   enableDedicatedStaff,
+  enableActivityHistory,
   enableNotificationConversationControls,
   enableMobileAppleSignIn,
   enableMobileGoogleSignIn,

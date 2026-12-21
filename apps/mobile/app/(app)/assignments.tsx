@@ -57,6 +57,17 @@ function makeStyles(C: AppColors) {
     title: { fontSize: 16, fontWeight: '600', color: C.text },
     detail: { fontSize: 14, color: C.textMuted },
     role: { fontSize: 13, fontWeight: '600', color: C.textMuted },
+    history: {
+      fontSize: 13,
+      fontWeight: '600',
+      color: C.text,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 8,
+      borderWidth: 1,
+      borderColor: C.border,
+      overflow: 'hidden',
+    },
     empty: {
       fontSize: 15,
       color: C.textMuted,
@@ -80,6 +91,14 @@ export default function AssignmentsScreen() {
   const { can } = useOrgPermissions();
   const supportQueue = useMobileFeatureFlag(mobileFeatureFlagKeys.enableSupportQueue);
   const canOpenFamily = supportQueue && can('support.answer');
+  const activityHistory = useMobileFeatureFlag(
+    mobileFeatureFlagKeys.enableActivityHistory,
+  );
+  // ADR-031: a family's or classroom's History, for readers who can open that record.
+  const historyOf = (target: 'family' | 'classroom', id: string, title: string) =>
+    activityHistory && can(target === 'family' ? 'users.view' : 'classrooms.view')
+      ? () => router.push({ pathname: '/history', params: { target, id, title } })
+      : null;
 
   const row = (
     key: string,
@@ -88,6 +107,7 @@ export default function AssignmentsScreen() {
     role: StaffAssignmentRole,
     hint: string,
     open: (() => void) | null,
+    history: (() => void) | null = null,
   ) => {
     const roleLabel = role === 'lead' ? 'Lead' : 'Team';
     return (
@@ -111,6 +131,16 @@ export default function AssignmentsScreen() {
           ) : null}
         </View>
         <Text style={s.role}>{roleLabel}</Text>
+        {history ? (
+          <TouchableOpacity
+            onPress={history}
+            accessibilityRole="button"
+            accessibilityLabel={`History of ${title}`}
+            hitSlop={8}
+          >
+            <Text style={s.history}>History</Text>
+          </TouchableOpacity>
+        ) : null}
         {open ? <ChevronRight size={18} color={colors.textMuted} /> : null}
       </TouchableOpacity>
     );
@@ -153,6 +183,7 @@ export default function AssignmentsScreen() {
                           },
                         })
                     : null,
+                  historyOf('family', family.familyId, family.displayName),
                 ),
               )
             ) : (
@@ -176,6 +207,7 @@ export default function AssignmentsScreen() {
                   classroom.channelId
                     ? () => router.push(`/spaces/${classroom.channelId}`)
                     : null,
+                  historyOf('classroom', classroom.learningSpaceId, classroom.title),
                 ),
               )
             ) : (

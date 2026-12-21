@@ -32,6 +32,7 @@ import { BillingDocumentsService } from './billing-documents.service';
 import { readBalances } from './credit-ledger.repository';
 import { LegacyPaymentsService } from './legacy-payments.service';
 import { LessonChargesService } from './lesson-charges.service';
+import { billingAudit } from '../../../test/billing-audit';
 
 jest.mock('@iconicedu/api/modules/billing/require-billing-staff', () => ({
   requireBillingStaff: jest.fn(),
@@ -217,7 +218,7 @@ describeDb('legacy Stripe payments (database)', () => {
       });
       expect(await readBalances(tx, account.id)).toMatchObject({ paid_available: 9000 });
       await expect(
-        tx.billingAuditEvent.count({
+        billingAudit(tx).count({
           where: { orgId: ids.org, action: 'legacy_payment_recorded' },
         }),
       ).resolves.toBe(1);

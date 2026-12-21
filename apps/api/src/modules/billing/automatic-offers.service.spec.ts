@@ -8,6 +8,7 @@ import {
   type OfferDb,
 } from './automatic-offers.reader';
 import { requireBillingStaff } from './require-billing-staff';
+import { fakeBillingAuditWriter } from '../../../test/billing-audit';
 
 jest.mock('./require-billing-staff');
 
@@ -29,7 +30,7 @@ describe('AutomaticOffersService', () => {
     $queryRaw: jest.fn(),
     tutoringAutomaticOffer: { create: jest.fn() },
     tutoringOfferCombinationRule: { create: jest.fn() },
-    billingAuditEvent: { create: jest.fn() },
+    auditEvent: fakeBillingAuditWriter(jest.fn()),
   };
   const service = new AutomaticOffersService({
     $transaction: jest.fn((run: (inner: typeof tx) => unknown) => run(tx)),
@@ -63,7 +64,7 @@ describe('AutomaticOffersService', () => {
       }),
       select: { id: true },
     });
-    expect(tx.billingAuditEvent.create).toHaveBeenCalledWith({
+    expect(tx.auditEvent.recorded).toHaveBeenCalledWith({
       data: expect.objectContaining({
         action: 'automatic_offer_published',
         targetId: 'offer-a',
@@ -159,7 +160,7 @@ describe('AutomaticOffersService', () => {
       data: expect.objectContaining({ mode: 'add_up', capBasisPoints: 2000 }),
       select: { id: true },
     });
-    expect(tx.billingAuditEvent.create).toHaveBeenCalledWith({
+    expect(tx.auditEvent.recorded).toHaveBeenCalledWith({
       data: expect.objectContaining({ action: 'offer_combination_published' }),
     });
   });

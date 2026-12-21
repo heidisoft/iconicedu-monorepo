@@ -1,4 +1,5 @@
 'use client';
+import { YourActivity } from '@iconicedu/web/components/audit/your-activity';
 import { LiveSessionJoinProvider } from '@iconicedu/web/components/live-sessions/live-session-join-provider';
 import { ClassRequestBookingBoundary } from '@iconicedu/web/components/booking/class-request-booking-boundary';
 
@@ -187,6 +188,7 @@ export function SidebarShell({
   teachingEnabled = false,
   currencyEstimatesEnabled = false,
   channelDirectoryEnabled = false,
+  activityHistoryEnabled = false,
 }: {
   children: ReactNode;
   data: SidebarLeftDataVM;
@@ -208,6 +210,8 @@ export function SidebarShell({
   currencyEstimatesEnabled?: boolean;
   /** Browse channels in the sidebar (enable-channel-directory). */
   channelDirectoryEnabled?: boolean;
+  /** Your activity in settings (enable-activity-history, ADR-031). */
+  activityHistoryEnabled?: boolean;
 }) {
   const pathname = usePathname();
   const supabase = React.useMemo(() => createSupabaseBrowserClient(), []);
@@ -2716,6 +2720,14 @@ export function SidebarShell({
     [supabase, sidebarOrgId, teachingEnabled],
   );
 
+  const activityContent = React.useMemo(
+    () =>
+      activityHistoryEnabled && sidebarOrgId ? (
+        <YourActivity orgId={sidebarOrgId} />
+      ) : undefined,
+    [activityHistoryEnabled, sidebarOrgId],
+  );
+
   // Children are listed in the order the family added them.
   const firstChild =
     sidebarData.user.profile.kind === 'guardian'
@@ -2768,6 +2780,7 @@ export function SidebarShell({
           onEducatorProfileSave={handleEducatorProfileSave}
           onEducatorAvailabilitySave={handleEducatorAvailabilitySave}
           educatorRatesContent={educatorRatesContent}
+          activityContent={activityContent}
           onPreferredCurrencySave={
             currencyEstimatesEnabled ? handlePreferredCurrencySave : undefined
           }

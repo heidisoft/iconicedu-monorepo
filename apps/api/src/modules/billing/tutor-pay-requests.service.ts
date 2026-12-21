@@ -24,6 +24,7 @@ import {
   notifyPayRequestDecided,
   notifyPayRequestSubmitted,
 } from './tutor-pay-request-notices';
+import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 const REQUEST_SOURCE = 'billing-api';
 /** Hourly rates above this (in minor units) are a typing mistake, not a rate. */
@@ -196,18 +197,16 @@ export class TutorPayRequestsService {
           createdByAccountId: tutor.accountId,
         },
       });
-      await tx.billingAuditEvent.create({
-        data: {
-          orgId,
-          actorId: tutor.accountId,
-          actorKind: 'tutor',
-          action: 'tutor_pay_request_submitted',
-          targetId: created.id,
-          reason: note ?? 'Pay asked for at sign-up',
-          requestSource: REQUEST_SOURCE,
-          beforeValues: {},
-          afterValues: { currency, hourlyRateMinor },
-        },
+      await recordBillingAudit(tx, {
+        orgId,
+        actorId: tutor.accountId,
+        actorKind: 'tutor',
+        action: 'tutor_pay_request_submitted',
+        targetId: created.id,
+        reason: note ?? 'Pay asked for at sign-up',
+        requestSource: REQUEST_SOURCE,
+        beforeValues: {},
+        afterValues: { currency, hourlyRateMinor },
       });
       await notifyPayRequestSubmitted(tx, orgId, created, tutor.accountId);
       return created;
@@ -386,27 +385,25 @@ export class TutorPayRequestsService {
             approvedEffectiveMonth: effectiveMonth,
           },
         });
-        await tx.billingAuditEvent.create({
-          data: {
-            orgId,
-            actorId,
-            actorKind: 'staff',
-            action: 'tutor_pay_request_approved',
-            targetId: request.id,
-            reason,
-            requestSource: REQUEST_SOURCE,
-            beforeValues: {
-              currency: request.currency,
-              hourlyRateMinor: Number(request.hourlyRateMinor),
-              payCurrency: payCurrencyBefore,
-            },
-            afterValues: {
-              currency,
-              hourlyRateMinor,
-              effectiveMonth: input.effectiveMonth,
-              ratesFrom: ratesFrom.toISOString().slice(0, 10),
-              rates,
-            },
+        await recordBillingAudit(tx, {
+          orgId,
+          actorId,
+          actorKind: 'staff',
+          action: 'tutor_pay_request_approved',
+          targetId: request.id,
+          reason,
+          requestSource: REQUEST_SOURCE,
+          beforeValues: {
+            currency: request.currency,
+            hourlyRateMinor: Number(request.hourlyRateMinor),
+            payCurrency: payCurrencyBefore,
+          },
+          afterValues: {
+            currency,
+            hourlyRateMinor,
+            effectiveMonth: input.effectiveMonth,
+            ratesFrom: ratesFrom.toISOString().slice(0, 10),
+            rates,
           },
         });
         await notifyPayRequestDecided(tx, orgId, decided, 'approved');
@@ -446,18 +443,16 @@ export class TutorPayRequestsService {
           decisionReason: reason,
         },
       });
-      await tx.billingAuditEvent.create({
-        data: {
-          orgId,
-          actorId,
-          actorKind: 'staff',
-          action: 'tutor_pay_request_declined',
-          targetId: request.id,
-          reason,
-          requestSource: REQUEST_SOURCE,
-          beforeValues: { status: 'pending' },
-          afterValues: { status: 'declined' },
-        },
+      await recordBillingAudit(tx, {
+        orgId,
+        actorId,
+        actorKind: 'staff',
+        action: 'tutor_pay_request_declined',
+        targetId: request.id,
+        reason,
+        requestSource: REQUEST_SOURCE,
+        beforeValues: { status: 'pending' },
+        afterValues: { status: 'declined' },
       });
       await notifyPayRequestDecided(tx, orgId, decided, 'declined');
       return toVM(decided, await billingCurrencyOf(tx, orgId), null);

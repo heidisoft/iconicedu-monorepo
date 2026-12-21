@@ -14,6 +14,7 @@ import {
   type OccurrenceLookup,
 } from './lesson-charge.reader';
 import { requireBillingStaff } from './require-billing-staff';
+import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 const SWEEP_LIMIT = 50;
 
@@ -201,22 +202,20 @@ export class LessonChargesService {
         on conflict (org_id, enrollment_id, occurrence_key) do update
           set next_check_at = excluded.next_check_at
       `;
-      await tx.billingAuditEvent.create({
-        data: {
-          orgId,
-          actorKind: 'staff',
-          actorId,
-          action: 'lesson_outcome_resolved',
-          targetId: row.id,
-          reason: row.reason,
-          requestSource: 'billing-api',
-          beforeValues: {},
-          afterValues: {
-            enrollmentId: input.enrollmentId,
-            occurrenceKey: input.occurrenceKey.toISOString(),
-            decision: row.decision,
-            verifiedMinutes: row.verifiedMinutes,
-          },
+      await recordBillingAudit(tx, {
+        orgId,
+        actorKind: 'staff',
+        actorId,
+        action: 'lesson_outcome_resolved',
+        targetId: row.id,
+        reason: row.reason,
+        requestSource: 'billing-api',
+        beforeValues: {},
+        afterValues: {
+          enrollmentId: input.enrollmentId,
+          occurrenceKey: input.occurrenceKey.toISOString(),
+          decision: row.decision,
+          verifiedMinutes: row.verifiedMinutes,
         },
       });
       return row;

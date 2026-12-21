@@ -247,7 +247,6 @@ export class LiveConversations {
         'learning_spaces',
         'family_links',
         'profiles',
-        'profile_change_events',
       ]) {
         await db.query(`delete from public.${table} where org_id = $1`, [this.orgId]);
       }

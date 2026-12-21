@@ -11,6 +11,7 @@ import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { requireBillingStaff } from './require-billing-staff';
 import { bookableTutorExistsSql, subjectSetupGaps } from './subject-setup';
 import { parsePricingDate } from './tutoring-pricing-reader';
+import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 export interface DiscountSubmission {
   scope: DiscountScopeVM;
@@ -165,25 +166,23 @@ export class BillingAdjustmentsService {
           },
           select: { id: true },
         });
-        await tx.billingAuditEvent.create({
-          data: {
-            orgId,
-            actorId,
-            actorKind: 'staff',
-            action: 'discount_published',
-            targetId: setting.id,
-            reason: input.reason.trim(),
-            requestSource: 'billing-api',
-            beforeValues: {},
-            afterValues: {
-              scope: input.scope,
-              scopeId,
-              currency: input.currency,
-              unit: input.unit,
-              amount: input.amount,
-              label,
-              effectiveFrom: input.effectiveFrom,
-            },
+        await recordBillingAudit(tx, {
+          orgId,
+          actorId,
+          actorKind: 'staff',
+          action: 'discount_published',
+          targetId: setting.id,
+          reason: input.reason.trim(),
+          requestSource: 'billing-api',
+          beforeValues: {},
+          afterValues: {
+            scope: input.scope,
+            scopeId,
+            currency: input.currency,
+            unit: input.unit,
+            amount: input.amount,
+            label,
+            effectiveFrom: input.effectiveFrom,
           },
         });
         return setting;
@@ -213,23 +212,21 @@ export class BillingAdjustmentsService {
           },
           select: { id: true },
         });
-        await tx.billingAuditEvent.create({
-          data: {
-            orgId,
-            actorId,
-            actorKind: 'staff',
-            action: 'tax_rate_published',
-            targetId: setting.id,
-            reason: input.reason.trim(),
-            requestSource: 'billing-api',
-            beforeValues: {},
-            afterValues: {
-              currency: input.currency,
-              basisPoints: input.basisPoints,
-              inclusive: input.inclusive,
-              label,
-              effectiveFrom: input.effectiveFrom,
-            },
+        await recordBillingAudit(tx, {
+          orgId,
+          actorId,
+          actorKind: 'staff',
+          action: 'tax_rate_published',
+          targetId: setting.id,
+          reason: input.reason.trim(),
+          requestSource: 'billing-api',
+          beforeValues: {},
+          afterValues: {
+            currency: input.currency,
+            basisPoints: input.basisPoints,
+            inclusive: input.inclusive,
+            label,
+            effectiveFrom: input.effectiveFrom,
           },
         });
         return setting;
@@ -261,18 +258,16 @@ export class BillingAdjustmentsService {
           data: { orgId, effectiveFrom, createdByAccountId: actorId, ...values },
           select: { id: true },
         });
-        await tx.billingAuditEvent.create({
-          data: {
-            orgId,
-            actorId,
-            actorKind: 'staff',
-            action: 'receipt_identity_published',
-            targetId: identity.id,
-            reason: input.reason.trim(),
-            requestSource: 'billing-api',
-            beforeValues: {},
-            afterValues: { ...values, effectiveFrom: input.effectiveFrom },
-          },
+        await recordBillingAudit(tx, {
+          orgId,
+          actorId,
+          actorKind: 'staff',
+          action: 'receipt_identity_published',
+          targetId: identity.id,
+          reason: input.reason.trim(),
+          requestSource: 'billing-api',
+          beforeValues: {},
+          afterValues: { ...values, effectiveFrom: input.effectiveFrom },
         });
         return identity;
       });

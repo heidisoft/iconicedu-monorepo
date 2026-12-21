@@ -29,6 +29,7 @@ import {
 import { readUpcomingCreditLessons } from './upcoming-lessons.reader';
 import { settleMonthlyOffers } from './monthly-offers.reader';
 import { lockTutorPayAndNotify } from './tutor-pay.repository';
+import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 type Tx = Prisma.TransactionClient;
 
@@ -827,23 +828,21 @@ export class BillingDocumentsService {
         totalDueMinor: BigInt(totalDue),
       },
     });
-    await tx.billingAuditEvent.create({
-      data: {
-        orgId: document.orgId,
-        actorKind: actor.kind,
-        actorId: actor.id,
-        action: 'billing_document_issued',
-        targetId: document.id,
-        reason: `${document.kind.replace(/_/g, ' ')} ${sequence!.number} issued`,
-        requestSource: actor.kind === 'staff' ? 'billing-api' : RUN_SOURCE,
-        beforeValues: { status: 'draft' },
-        afterValues: {
-          number: Number(sequence!.number),
-          subtotalMinor: subtotal,
-          creditAppliedMinor: creditApplied,
-          totalDueMinor: totalDue,
-          dueDate: document.kind === 'credit_note' ? null : dueDate,
-        },
+    await recordBillingAudit(tx, {
+      orgId: document.orgId,
+      actorKind: actor.kind,
+      actorId: actor.id,
+      action: 'billing_document_issued',
+      targetId: document.id,
+      reason: `${document.kind.replace(/_/g, ' ')} ${sequence!.number} issued`,
+      requestSource: actor.kind === 'staff' ? 'billing-api' : RUN_SOURCE,
+      beforeValues: { status: 'draft' },
+      afterValues: {
+        number: Number(sequence!.number),
+        subtotalMinor: subtotal,
+        creditAppliedMinor: creditApplied,
+        totalDueMinor: totalDue,
+        dueDate: document.kind === 'credit_note' ? null : dueDate,
       },
     });
     // TASK-031: an approved statement fixes its month's tutor pay; later
@@ -977,18 +976,16 @@ export class BillingDocumentsService {
           generationKey: `${document.generationKey}#void:${documentId}`,
         },
       });
-      await tx.billingAuditEvent.create({
-        data: {
-          orgId,
-          actorKind: 'staff',
-          actorId: staffId,
-          action: 'billing_document_voided',
-          targetId: documentId,
-          reason: reason.trim(),
-          requestSource: 'billing-api',
-          beforeValues: { status: document.status },
-          afterValues: { status: 'void' },
-        },
+      await recordBillingAudit(tx, {
+        orgId,
+        actorKind: 'staff',
+        actorId: staffId,
+        action: 'billing_document_voided',
+        targetId: documentId,
+        reason: reason.trim(),
+        requestSource: 'billing-api',
+        beforeValues: { status: document.status },
+        afterValues: { status: 'void' },
       });
     });
     return { voided: documentId };

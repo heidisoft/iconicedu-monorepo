@@ -12,6 +12,7 @@ import { stripeTaxRate } from '@iconicedu/api/modules/payments/stripe/stripe-tax
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { requireBillingStaff } from './require-billing-staff';
 import { parsePricingDate } from './tutoring-pricing-reader';
+import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 export interface StripeTaxSyncSubmission {
   currency: string;
@@ -114,31 +115,29 @@ export class StripeTaxRateService {
           },
           select: { id: true },
         });
-        await tx.billingAuditEvent.create({
-          data: {
-            orgId,
-            actorId,
-            actorKind: 'staff',
-            action: 'tax_rate_synced_from_stripe',
-            targetId: setting.id,
-            reason: input.reason.trim(),
-            requestSource: 'billing-api',
-            beforeValues: inEffect
-              ? {
-                  basisPoints: inEffect.amount,
-                  inclusive: inEffect.taxInclusive,
-                  label: inEffect.label,
-                  source: inEffect.taxSource ?? 'manual',
-                }
-              : {},
-            afterValues: {
-              currency: input.currency,
-              basisPoints,
-              inclusive: input.inclusive,
-              label,
-              effectiveFrom: input.effectiveFrom,
-              stripeTaxCalculationId: calculation.calculationId,
-            },
+        await recordBillingAudit(tx, {
+          orgId,
+          actorId,
+          actorKind: 'staff',
+          action: 'tax_rate_synced_from_stripe',
+          targetId: setting.id,
+          reason: input.reason.trim(),
+          requestSource: 'billing-api',
+          beforeValues: inEffect
+            ? {
+                basisPoints: inEffect.amount,
+                inclusive: inEffect.taxInclusive,
+                label: inEffect.label,
+                source: inEffect.taxSource ?? 'manual',
+              }
+            : {},
+          afterValues: {
+            currency: input.currency,
+            basisPoints,
+            inclusive: input.inclusive,
+            label,
+            effectiveFrom: input.effectiveFrom,
+            stripeTaxCalculationId: calculation.calculationId,
           },
         });
         return { ...result, published: true, settingId: setting.id };

@@ -46,6 +46,7 @@ import {
   recordFamilyPaymentResult,
   recordSavedPaymentMethod,
 } from './verified-family-payment';
+import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 type Tx = Prisma.TransactionClient;
 type Actor = { kind: 'staff'; id: string } | { kind: 'stripe' };
@@ -853,18 +854,16 @@ export class PaymentProvidersService {
       after: Prisma.InputJsonObject;
     },
   ) {
-    await tx.billingAuditEvent.create({
-      data: {
-        orgId,
-        actorKind: actor.kind,
-        actorId: actor.kind === 'staff' ? actor.id : null,
-        action: entry.action,
-        targetId: entry.targetId,
-        reason: entry.reason,
-        requestSource: actor.kind === 'stripe' ? 'stripe-webhook' : 'billing-api',
-        beforeValues: entry.before,
-        afterValues: entry.after,
-      },
+    await recordBillingAudit(tx, {
+      orgId,
+      actorKind: actor.kind,
+      actorId: actor.kind === 'staff' ? actor.id : null,
+      action: entry.action,
+      targetId: entry.targetId,
+      reason: entry.reason,
+      requestSource: actor.kind === 'stripe' ? 'stripe-webhook' : 'billing-api',
+      beforeValues: entry.before,
+      afterValues: entry.after,
     });
   }
 

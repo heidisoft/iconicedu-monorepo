@@ -111,6 +111,7 @@ vi.mock('@iconicedu/web/flags', () => ({
   },
   enableConversationAudit: { run: async () => false },
   enableDedicatedStaff: { run: async () => false },
+  enableActivityHistory: { run: async () => false },
   enableChannelDirectory: { run: async () => false },
   enableSupportQueue: { run: async () => false },
   enableMessageReports: { run: async () => false },

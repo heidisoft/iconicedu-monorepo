@@ -11,7 +11,7 @@ describe('BillingAuditController', () => {
   const findMany = jest.fn();
   const findAccounts = jest.fn();
   const prisma = {
-    billingAuditEvent: { findMany },
+    auditEvent: { findMany },
     familyBillingAccount: { findMany: findAccounts },
   } as unknown as PrismaService;
   const controller = new BillingAuditController(prisma);
@@ -63,13 +63,15 @@ describe('BillingAuditController', () => {
     findMany.mockResolvedValue([
       {
         id: 'event-a',
-        createdAt: new Date('2026-12-01T00:00:00Z'),
-        actorKind: 'staff',
-        actorId: 'staff-a',
-        action: 'ledger_staff_adjustment_posted',
+        orgId: 'org-a',
+        occurredAt: new Date('2026-12-01T00:00:00Z'),
+        actorKind: 'account',
+        actorRole: 'staff',
+        actorAccountId: 'staff-a',
+        action: 'billing.ledger_staff_adjustment_posted',
         targetId: 'posting-a',
         reason: '  =HYPERLINK("example")',
-        requestSource: 'billing-api',
+        details: { requestSource: 'billing-api' },
         beforeValues: { paid_available: 0 },
         afterValues: { paid_available: 100 },
       },
@@ -79,7 +81,12 @@ describe('BillingAuditController', () => {
     });
     expect(authorize).toHaveBeenCalledWith('user-a', 'org-a', 'billing.view');
     expect(findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ actorId: 'staff-a' }) }),
+      expect.objectContaining({
+        where: expect.objectContaining({ actorAccountId: 'staff-a' }),
+      }),
+    );
+    expect(csv).toContain(
+      '"event-a","2026-12-01T00:00:00.000Z","staff","staff-a","ledger_staff_adjustment_posted"',
     );
     expect(csv).toContain(`"'  =HYPERLINK(""example"")"`);
     expect(csv).toContain('"{""paid_available"":100}"');
@@ -87,7 +94,21 @@ describe('BillingAuditController', () => {
 
   it('scopes filtered pages to the authorized organization', async () => {
     authorize.mockResolvedValue('staff-a');
-    findMany.mockResolvedValue([{ id: 'first' }, { id: 'second' }]);
+    const row = (id: string) => ({
+      id,
+      orgId: 'org-a',
+      occurredAt: new Date('2026-12-02T00:00:00Z'),
+      actorKind: 'account',
+      actorRole: 'staff',
+      actorAccountId: 'staff-a',
+      action: 'billing.ledger_purchase_posted',
+      targetId: 'posting-a',
+      reason: 'Bought credit',
+      details: { requestSource: 'billing-api' },
+      beforeValues: {},
+      afterValues: {},
+    });
+    findMany.mockResolvedValue([row('first'), row('second')]);
     await expect(
       controller.list(request, 'org-a', {
         actorId: 'staff-a',
@@ -95,16 +116,27 @@ describe('BillingAuditController', () => {
         from: '2026-12-01T00:00:00Z',
         limit: 1,
       }),
-    ).resolves.toEqual({ events: [{ id: 'first' }], nextOffset: 1 });
+    ).resolves.toEqual({
+      events: [
+        expect.objectContaining({
+          id: 'first',
+          action: 'ledger_purchase_posted',
+          actorKind: 'staff',
+          actorId: 'staff-a',
+          requestSource: 'billing-api',
+        }),
+      ],
+      nextOffset: 1,
+    });
     expect(authorize).toHaveBeenCalledWith('user-a', 'org-a', 'billing.view');
     expect(findMany).toHaveBeenCalledWith({
       where: {
         orgId: 'org-a',
-        actorId: 'staff-a',
-        action: 'ledger_purchase_posted',
-        createdAt: { gte: new Date('2026-12-01T00:00:00Z') },
+        actorAccountId: 'staff-a',
+        action: 'billing.ledger_purchase_posted',
+        occurredAt: { gte: new Date('2026-12-01T00:00:00Z') },
       },
-      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      orderBy: [{ occurredAt: 'desc' }, { id: 'asc' }],
       skip: 0,
       take: 2,
     });

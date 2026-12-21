@@ -3,6 +3,7 @@ import { BookingFunnel } from './booking-funnel';
 import * as lessonContext from './lesson-change-context';
 import { LessonChangesService } from './lesson-changes.service';
 import { readMonthlyProgress } from '@iconicedu/api/modules/billing/monthly-offers.reader';
+import { fakeBillingAuditWriter } from '../../../test/billing-audit';
 
 jest.mock('@iconicedu/api/modules/billing/monthly-offers.reader', () => ({
   readMonthlyProgress: jest.fn(),
@@ -29,7 +30,7 @@ describe('guardian skip preview', () => {
         count: jest.fn(),
         create: jest.fn(),
       },
-      billingAuditEvent: { create: audit },
+      auditEvent: fakeBillingAuditWriter(audit),
       lessonBillingState: { findUnique: jest.fn().mockResolvedValue(null) },
     };
     const service = new LessonChangesService(
@@ -355,7 +356,7 @@ describe('tutor lesson changes and my lessons', () => {
           id: 'change',
         })),
       },
-      billingAuditEvent: { create: audit },
+      auditEvent: fakeBillingAuditWriter(audit),
       lessonBillingState: { findUnique: jest.fn().mockResolvedValue(null) },
     };
     const service = new LessonChangesService(

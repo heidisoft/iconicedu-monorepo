@@ -19,6 +19,7 @@ import { TutorEarningsService } from './tutor-earnings.service';
 import { lockTutorPayAndNotify } from './tutor-pay.repository';
 import { readEffectiveLessonQuotes } from './tutoring-pricing-reader';
 import { readTutorPay } from './tutor-pay-fx';
+import { billingAudit } from '../../../test/billing-audit';
 
 jest.mock('./require-billing-staff', () => ({
   requireBillingStaff: jest.fn(),
@@ -303,7 +304,7 @@ describeDb('tutors paid in their own currency (database)', () => {
         hourlyPrice: { familyMinor: 700, source: 'tutor_margin' },
       });
       expect(
-        await _tx.billingAuditEvent.findFirst({
+        await billingAudit(_tx).findFirst({
           where: { orgId: ids.org, action: 'tutor_margin_published' },
         }),
       ).toMatchObject({ reason: 'Standard 10% for this tutor' });
@@ -652,7 +653,7 @@ describeDb('tutors paid in their own currency (database)', () => {
         reason: 'Moved to Australia',
       });
       expect(
-        await tx.billingAuditEvent.findFirst({
+        await billingAudit(tx).findFirst({
           where: { orgId: ids.org, targetId: row!.id },
           select: { action: true, afterValues: true },
         }),

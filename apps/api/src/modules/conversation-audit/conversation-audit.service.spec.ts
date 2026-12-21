@@ -28,7 +28,7 @@ function setup(role: string | null, channel: Record<string, unknown> = {}) {
     accounts: [{ ...row, id: 'acct-1', auth_user_id: 'auth-1', status: 'active' }],
     user_roles: role ? [{ ...row, account_id: 'acct-1', role_key: role }] : [],
     channels: [{ ...row, id: 'dm-1', kind: 'dm', status: 'active', ...channel }],
-    org_audit_events: [],
+    audit_events: [],
   };
   (createSupabaseServiceClient as jest.Mock).mockReturnValue(createFakeSupabase(tables));
   return tables;
@@ -45,7 +45,7 @@ describe('ConversationAuditService', () => {
     await expect(service.find('auth-1', ORG, 'Mia')).rejects.toBeInstanceOf(
       ForbiddenException,
     );
-    expect(tables.org_audit_events).toEqual([]);
+    expect(tables.audit_events).toEqual([]);
   });
 
   it('refuses suspended staff', async () => {
@@ -59,7 +59,7 @@ describe('ConversationAuditService', () => {
     await expect(read('because')).rejects.toBeInstanceOf(BadRequestException);
     tables = setup('staff', { kind: 'channel' });
     await expect(read()).rejects.toBeInstanceOf(NotFoundException);
-    expect(tables.org_audit_events).toEqual([]);
+    expect(tables.audit_events).toEqual([]);
     setup('staff', { org_id: 'org-2' });
     await expect(read()).rejects.toBeInstanceOf(NotFoundException);
   });

@@ -5,6 +5,7 @@ import type {
   SavedCard,
   SavedPaymentMethodEvent,
 } from './stripe/stripe-connect.gateway';
+import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 /**
  * Records a family payment's verified result before anything reacts to it,
@@ -102,18 +103,16 @@ export async function recordSavedPaymentMethod(
     `;
     // Consent given with the card takes effect now that the card can be charged.
     if (method.consentedBy)
-      await tx.billingAuditEvent.create({
-        data: {
-          orgId: method.orgId,
-          actorKind: 'guardian',
-          actorId: method.consentedBy,
-          action: 'autopay_enabled',
-          targetId: event.methodId,
-          reason: 'Guardian turned on autopay while adding a card',
-          requestSource: 'stripe-webhook',
-          beforeValues: { autopay: false },
-          afterValues: { autopay: true },
-        },
+      await recordBillingAudit(tx, {
+        orgId: method.orgId,
+        actorKind: 'guardian',
+        actorId: method.consentedBy,
+        action: 'autopay_enabled',
+        targetId: event.methodId,
+        reason: 'Guardian turned on autopay while adding a card',
+        requestSource: 'stripe-webhook',
+        beforeValues: { autopay: false },
+        afterValues: { autopay: true },
       });
   });
 }

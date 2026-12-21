@@ -5,7 +5,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { suggestFamilyLead } from '@iconicedu/shared-types';
-import { OrgGovernanceService } from '@iconicedu/api/modules/org-governance/org-governance.service';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from '@prisma/client';
+import { AuditService } from '@iconicedu/api/modules/audit/audit.service';
+import type { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import {
   LiveConversations,
   liveTestsEnabled,
@@ -111,10 +114,12 @@ describeLive('dedicated staff (live)', () => {
     // Saving again changes nothing and tells nobody.
     expect(await save(admin, staff, [owner, admin], saved.version)).toEqual(saved);
     expect(await notices(staff)).toHaveLength(1);
-    const audit = await new OrgGovernanceService().listAuditEvents(
-      owner.authUserId,
-      world.orgId,
-    );
+    const prisma = new PrismaClient({
+      adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }),
+    });
+    const audit = await new AuditService(prisma as unknown as PrismaService)
+      .listOrg(owner.authUserId, world.orgId, { category: 'staffing' })
+      .finally(() => prisma.$disconnect());
     expect(audit.events.map((event) => event.summary)).toEqual([
       'Changed the dedicated staff of Family',
     ]);

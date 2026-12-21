@@ -45,6 +45,7 @@ import {
 } from './tutor-earnings.reader';
 import { parsePricingDate, readEffectiveLessonQuotes } from './tutoring-pricing-reader';
 import { payToBillingMinor, readTutorPay } from './tutor-pay-fx';
+import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 const SOURCE = 'billing-api';
 
@@ -536,22 +537,20 @@ export class TutorEarningsService {
       await tx.tutorPayoutVoid.create({
         data: { orgId, payoutId, reason, voidedByAccountId: actorId },
       });
-      await tx.billingAuditEvent.create({
-        data: {
-          orgId,
-          actorKind: 'staff',
-          actorId,
-          action: 'tutor_payout_voided',
-          targetId: payoutId,
-          reason,
-          requestSource: SOURCE,
-          beforeValues: {
-            tutorProfileId: payout.tutorProfileId,
-            currency: payout.currency,
-            amountMinor: Number(payout.amountMinor),
-          },
-          afterValues: { voided: true },
+      await recordBillingAudit(tx, {
+        orgId,
+        actorKind: 'staff',
+        actorId,
+        action: 'tutor_payout_voided',
+        targetId: payoutId,
+        reason,
+        requestSource: SOURCE,
+        beforeValues: {
+          tutorProfileId: payout.tutorProfileId,
+          currency: payout.currency,
+          amountMinor: Number(payout.amountMinor),
         },
+        afterValues: { voided: true },
       });
       const replacement = input.replacement
         ? await this.writePayout(
@@ -596,28 +595,26 @@ export class TutorEarningsService {
         },
         select: { id: true },
       });
-      await tx.billingAuditEvent.create({
-        data: {
-          orgId,
-          actorKind: 'staff',
-          actorId,
-          action: replacesPayoutId ? 'tutor_payout_corrected' : 'tutor_payout_recorded',
-          targetId: payout.id,
-          reason:
-            input.note?.trim() ||
-            (replacesPayoutId ? 'Corrected tutor payout' : 'Tutor payout recorded'),
-          requestSource: SOURCE,
-          beforeValues: {},
-          afterValues: {
-            tutorProfileId: input.tutorProfileId,
-            currency: input.currency,
-            amountMinor: input.amountMinor,
-            paidOn: input.paidOn,
-            method: input.method,
-            reference: input.reference ?? null,
-            periodMonth: input.periodMonth ?? null,
-            replacesPayoutId,
-          },
+      await recordBillingAudit(tx, {
+        orgId,
+        actorKind: 'staff',
+        actorId,
+        action: replacesPayoutId ? 'tutor_payout_corrected' : 'tutor_payout_recorded',
+        targetId: payout.id,
+        reason:
+          input.note?.trim() ||
+          (replacesPayoutId ? 'Corrected tutor payout' : 'Tutor payout recorded'),
+        requestSource: SOURCE,
+        beforeValues: {},
+        afterValues: {
+          tutorProfileId: input.tutorProfileId,
+          currency: input.currency,
+          amountMinor: input.amountMinor,
+          paidOn: input.paidOn,
+          method: input.method,
+          reference: input.reference ?? null,
+          periodMonth: input.periodMonth ?? null,
+          replacesPayoutId,
         },
       });
       return { id: payout.id };
@@ -916,18 +913,16 @@ export class TutorEarningsService {
         });
         after = { status: 'credited', creditedMinor: amount };
       }
-      await tx.billingAuditEvent.create({
-        data: {
-          orgId,
-          actorKind: 'staff',
-          actorId,
-          action: `cover_up_${input.action === 'credit' ? 'credited' : input.action === 'confirm' ? 'confirmed' : 'scheduled'}`,
-          targetId: cover.id,
-          reason: input.reason.trim(),
-          requestSource: SOURCE,
-          beforeValues: before,
-          afterValues: after,
-        },
+      await recordBillingAudit(tx, {
+        orgId,
+        actorKind: 'staff',
+        actorId,
+        action: `cover_up_${input.action === 'credit' ? 'credited' : input.action === 'confirm' ? 'confirmed' : 'scheduled'}`,
+        targetId: cover.id,
+        reason: input.reason.trim(),
+        requestSource: SOURCE,
+        beforeValues: before,
+        afterValues: after,
       });
       return { id: cover.id, ...after };
     });
@@ -991,22 +986,20 @@ export class TutorEarningsService {
         },
         select: { id: true },
       });
-      await tx.billingAuditEvent.create({
-        data: {
-          orgId,
-          actorKind: 'staff',
-          actorId,
-          action: 'tutor_pay_timing_published',
-          targetId: row.id,
-          reason: input.reason.trim(),
-          requestSource: SOURCE,
-          beforeValues: {},
-          afterValues: {
-            tutorProfileId: tutorProfileId ?? null,
-            classroomId: classroomId ?? null,
-            payTiming: input.payTiming,
-            effectiveFrom: input.effectiveFrom,
-          },
+      await recordBillingAudit(tx, {
+        orgId,
+        actorKind: 'staff',
+        actorId,
+        action: 'tutor_pay_timing_published',
+        targetId: row.id,
+        reason: input.reason.trim(),
+        requestSource: SOURCE,
+        beforeValues: {},
+        afterValues: {
+          tutorProfileId: tutorProfileId ?? null,
+          classroomId: classroomId ?? null,
+          payTiming: input.payTiming,
+          effectiveFrom: input.effectiveFrom,
         },
       });
       return { id: row.id };

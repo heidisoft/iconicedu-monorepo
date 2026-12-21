@@ -97,12 +97,13 @@ name and class details. Do not manually delete class participation to bypass thi
 check. Assignment writes and removal lock the profile to prevent concurrent
 enrollment from assigning a removed child.
 
-`profile_change_events` records actor account, entity, timestamp and before/after
-snapshots for profile, child detail, grade, family-link and invitation writes,
-including account creation and email assignment. Triggers write
-history in the same transaction as each mutation. This contains personal data:
-only organization administrators may read history; authenticated users cannot
-insert, update or delete events. Service-originated changes attribute the actor
+The `record_profile_change` trigger writes `profile.created`, `profile.updated` and
+`profile.deleted` events to `audit_events` ([audit log](audit-log.md)) for profile,
+child detail, grade, family-link and invitation writes, including account creation
+and email assignment. Each event keeps the actor account, the entity, the time and
+only the fields that changed, in the same transaction as the change. This contains
+personal data: only the API reads it, through the audit log's permission rules, and
+no role may change or delete events. Service-originated changes attribute the actor
 through server-owned audit fields. Profile settings and child-detail edits use a
 single database transaction; child creation uses the existing API's compensating
 cleanup on failure, whose writes are also audited. Never copy audit snapshots

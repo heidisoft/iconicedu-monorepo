@@ -14,6 +14,7 @@ import { planJoinCoverage } from './join-coverage';
 import { listScheduledOccurrences, type OccurrenceLister } from './lesson-charge.reader';
 import { requireBillingStaff } from './require-billing-staff';
 import { readUpcomingCreditLessons } from './upcoming-lessons.reader';
+import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 /** A lesson can be joined from this long before it starts. */
 const JOIN_LEAD_MS = 60 * 60_000;
@@ -230,20 +231,18 @@ export class JoinCoverageService {
           actorAccountId: staffId,
         },
       });
-      await tx.billingAuditEvent.create({
-        data: {
-          orgId,
-          actorKind: 'staff',
-          actorId: staffId,
-          action: 'lesson_join_overridden',
-          targetId: enrollmentId,
-          reason: input.reason.trim(),
-          requestSource: 'billing-api',
-          beforeValues: {},
-          afterValues: {
-            occurrenceKey: occurrenceKey.toISOString(),
-            overrideId: override.id,
-          },
+      await recordBillingAudit(tx, {
+        orgId,
+        actorKind: 'staff',
+        actorId: staffId,
+        action: 'lesson_join_overridden',
+        targetId: enrollmentId,
+        reason: input.reason.trim(),
+        requestSource: 'billing-api',
+        beforeValues: {},
+        afterValues: {
+          occurrenceKey: occurrenceKey.toISOString(),
+          overrideId: override.id,
         },
       });
     });
@@ -278,21 +277,19 @@ export class JoinCoverageService {
           actorAccountId: staffId,
         },
       });
-      await tx.billingAuditEvent.create({
-        data: {
-          orgId,
-          actorKind: 'staff',
-          actorId: staffId,
-          action: 'payment_allowance_overridden',
-          targetId: (input.enrollmentId ?? input.familyId)!,
-          reason: input.reason.trim(),
-          requestSource: 'billing-api',
-          beforeValues: {},
-          afterValues: {
-            scope: input.enrollmentId ? 'classroom' : 'family',
-            allowanceWeeks: input.allowanceWeeks,
-            overrideId: override.id,
-          },
+      await recordBillingAudit(tx, {
+        orgId,
+        actorKind: 'staff',
+        actorId: staffId,
+        action: 'payment_allowance_overridden',
+        targetId: (input.enrollmentId ?? input.familyId)!,
+        reason: input.reason.trim(),
+        requestSource: 'billing-api',
+        beforeValues: {},
+        afterValues: {
+          scope: input.enrollmentId ? 'classroom' : 'family',
+          allowanceWeeks: input.allowanceWeeks,
+          overrideId: override.id,
         },
       });
       return { overrideId: override.id, allowanceWeeks: override.allowanceWeeks };

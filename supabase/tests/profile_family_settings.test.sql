@@ -20,7 +20,7 @@ select lives_ok($$select public.save_profile_settings('d4000000-0000-4000-8000-0
 reset role;
 select is((select kind::text from public.profiles where id = 'd4000000-0000-4000-8000-000000000003'),'child','presentation update cannot change role');
 select is((select birth_year from public.child_profiles where profile_id = 'd4000000-0000-4000-8000-000000000003'),2014,'child details saved');
-select ok(exists(select 1 from public.profile_change_events where entity_id = 'd4000000-0000-4000-8000-000000000003' and operation = 'UPDATE' and actor_account_id = 'd3000000-0000-4000-8000-000000000001' and before_data->>'display_name' = 'Student' and after_data->>'display_name' = 'New name'),'API save records verified actor and before/after');
+select ok(exists(select 1 from public.audit_events where target_id = 'd4000000-0000-4000-8000-000000000003' and action = 'profile.updated' and actor_account_id = 'd3000000-0000-4000-8000-000000000001' and before_values->>'display_name' = 'Student' and after_values->>'display_name' = 'New name'),'API save records verified actor and before/after');
 select set_config('request.jwt.claims','{"role":"service_role"}',true);
 set local role service_role;
 select lives_ok($$select public.save_profile_settings('d4000000-0000-4000-8000-000000000003','{"timezone":"Asia/Colombo","locale":"si-LK","languages_spoken":["English","Sinhala"]}','d3000000-0000-4000-8000-000000000001')$$,'section save accepts only regional fields');
@@ -37,7 +37,7 @@ select ok(not public.can_edit_family_profile('d4000000-0000-4000-8000-0000000000
 select is(public.get_profile_settings('d4000000-0000-4000-8000-000000000003')->>'canEdit','true','details include permissions');
 select throws_ok($$select public.save_profile_settings('d4000000-0000-4000-8000-000000000003','{}','d3000000-0000-4000-8000-000000000001')$$,'42501',null,'client cannot bypass API validation');
 select throws_ok($$select public.can_edit_family_profile_as('d4000000-0000-4000-8000-000000000003','d3000000-0000-4000-8000-000000000001')$$,'42501',null,'users cannot query permissions as another actor');
-select throws_ok($$delete from public.profile_change_events$$,'42501',null,'history is immutable for users');
+select throws_ok($$delete from public.audit_events$$,'42501',null,'history is immutable for users');
 reset role;
 update public.family_links set permissions_scope = array['view'] where child_account_id = 'd3000000-0000-4000-8000-000000000003';
 select ok(not public.can_edit_family_profile('d4000000-0000-4000-8000-000000000003'),'restricted link cannot edit');
@@ -55,7 +55,7 @@ update public.learning_space_participants set deleted_at = now() where profile_i
 select lives_ok($$select public.remove_family_child('d4000000-0000-4000-8000-000000000003')$$,'unassigned child can be removed');
 select ok((select deleted_at is not null from public.profiles where id = 'd4000000-0000-4000-8000-000000000003'),'removal soft deletes profile');
 select ok((select deleted_at is not null from public.family_links where child_account_id = 'd3000000-0000-4000-8000-000000000003'),'removal soft deletes family link');
-select ok(exists(select 1 from public.profile_change_events where entity_id = 'd4000000-0000-4000-8000-000000000003' and operation = 'UPDATE' and actor_account_id = 'd3000000-0000-4000-8000-000000000001' and after_data->>'deleted_at' is not null),'removal audit includes actor and history');
+select ok(exists(select 1 from public.audit_events where target_id = 'd4000000-0000-4000-8000-000000000003' and action = 'profile.updated' and actor_account_id = 'd3000000-0000-4000-8000-000000000001' and after_values->>'deleted_at' is not null),'removal audit includes actor and history');
 select throws_ok($$update public.learning_space_participants set deleted_at = null where profile_id = 'd4000000-0000-4000-8000-000000000003'$$,'23503',null,'removed child cannot be assigned again');
 select * from finish();
 rollback;

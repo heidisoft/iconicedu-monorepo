@@ -97,6 +97,10 @@ import {
   type LessonPricingProvenance,
 } from './weekly-slot-pricing';
 import { readTutorPay } from '@iconicedu/api/modules/billing/tutor-pay-fx';
+import {
+  billingAction,
+  recordBillingAudit,
+} from '@iconicedu/api/modules/audit/billing-audit';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -698,21 +702,19 @@ export class BookingHoldsService {
               (option) => option.option === vm.selectedFirstPurchase,
             )?.chargeTodayMinor ?? null)
           : null;
-      const audit = await tx.billingAuditEvent.create({
-        data: {
-          orgId,
-          actorKind: 'staff',
-          actorId: staffAccountId,
-          action: 'booking_payment_requested',
-          targetId: holdId,
-          reason: 'Staff sent the family a link to finish the booking',
-          requestSource: 'booking-api',
-          beforeValues: {},
-          afterValues: {
-            paymentOption: vm.paymentOption,
-            chargeTodayMinor: chargeToday,
-            expiresAt: vm.expiresAt,
-          },
+      const audit = await recordBillingAudit(tx, {
+        orgId,
+        actorKind: 'staff',
+        actorId: staffAccountId,
+        action: 'booking_payment_requested',
+        targetId: holdId,
+        reason: 'Staff sent the family a link to finish the booking',
+        requestSource: 'booking-api',
+        beforeValues: {},
+        afterValues: {
+          paymentOption: vm.paymentOption,
+          chargeTodayMinor: chargeToday,
+          expiresAt: vm.expiresAt,
         },
       });
       const sent = await enqueueBillingNotice(tx, {
@@ -932,24 +934,22 @@ export class BookingHoldsService {
             requestSource: 'booking-api',
           });
         }
-        await tx.billingAuditEvent.create({
-          data: {
-            orgId,
-            actorKind: actor.kind,
-            actorId: actor.id,
-            action: 'booking_confirmed_with_credit',
-            targetId: enrollment.id,
-            reason: staff
-              ? 'Staff confirmed the booking with the family’s credit on hand'
-              : 'Family confirmed the booking with credit on hand',
-            requestSource: 'booking-api',
-            beforeValues: { holdStatus: hold.status },
-            afterValues: {
-              holdId,
-              reservedMinor: needed,
-              lessonCount: covered.length,
-              currency: hold.currency,
-            },
+        await recordBillingAudit(tx, {
+          orgId,
+          actorKind: actor.kind,
+          actorId: actor.id,
+          action: 'booking_confirmed_with_credit',
+          targetId: enrollment.id,
+          reason: staff
+            ? 'Staff confirmed the booking with the family’s credit on hand'
+            : 'Family confirmed the booking with credit on hand',
+          requestSource: 'booking-api',
+          beforeValues: { holdStatus: hold.status },
+          afterValues: {
+            holdId,
+            reservedMinor: needed,
+            lessonCount: covered.length,
+            currency: hold.currency,
           },
         });
         const confirmedHold = await tx.bookingHold.update({
@@ -1048,10 +1048,10 @@ export class BookingHoldsService {
       select after_values ->> 'familyId' as "familyId",
              after_values ->> 'guardianAccountId' as "guardianAccountId",
              after_values ->> 'termsVersion' as "termsVersion"
-        from public.billing_audit_events
-       where org_id = ${orgId}::uuid and target_id = ${holdId}::uuid
-         and action = 'pay_after_approval_requested'
-       order by created_at desc limit 1
+        from public.audit_events
+       where org_id = ${orgId}::uuid and target_id = ${holdId}
+         and action = 'billing.pay_after_approval_requested'
+       order by occurred_at desc limit 1
     `;
     if (!request) throw new NotFoundException('No approval request for this booking');
     const hold = await this.prisma.bookingHold.findUnique({
@@ -1067,27 +1067,25 @@ export class BookingHoldsService {
           code: 'approval_declined',
           message: 'This booking request was already declined.',
         });
-      const previous = await tx.billingAuditEvent.findFirst({
+      const previous = await tx.auditEvent.findFirst({
         where: {
           orgId,
           targetId: request.familyId,
-          action: 'pay_after_past_due_approved',
+          action: billingAction('pay_after_past_due_approved'),
           afterValues: { path: ['holdId'], equals: holdId },
         },
       });
       if (previous) return;
-      await tx.billingAuditEvent.create({
-        data: {
-          orgId,
-          actorKind: 'staff',
-          actorId: staffAccountId,
-          action: 'pay_after_past_due_approved',
-          targetId: request.familyId,
-          reason: note,
-          requestSource: 'booking-api',
-          beforeValues: {},
-          afterValues: { holdId, guardianAccountId: request.guardianAccountId },
-        },
+      await recordBillingAudit(tx, {
+        orgId,
+        actorKind: 'staff',
+        actorId: staffAccountId,
+        action: 'pay_after_past_due_approved',
+        targetId: request.familyId,
+        reason: note,
+        requestSource: 'booking-api',
+        beforeValues: {},
+        afterValues: { holdId, guardianAccountId: request.guardianAccountId },
       });
       if (hold && !canConfirm && hold.status !== 'confirmed')
         await enqueueBillingNotice(tx, {
@@ -1141,10 +1139,10 @@ export class BookingHoldsService {
     >`
       select after_values ->> 'familyId' as "familyId",
              after_values ->> 'guardianAccountId' as "guardianAccountId"
-        from public.billing_audit_events
-       where org_id = ${orgId}::uuid and target_id = ${holdId}::uuid
-         and action = 'pay_after_approval_requested'
-       order by created_at desc limit 1
+        from public.audit_events
+       where org_id = ${orgId}::uuid and target_id = ${holdId}
+         and action = 'billing.pay_after_approval_requested'
+       order by occurred_at desc limit 1
     `;
     if (!request) throw new NotFoundException('No approval request for this booking');
     await this.prisma.$transaction(async (tx) => {
@@ -1167,21 +1165,19 @@ export class BookingHoldsService {
           where: { orgId_id: { orgId, id: holdId } },
           data: { status: 'released', resolvedAt: new Date() },
         });
-      await tx.billingAuditEvent.create({
-        data: {
-          orgId,
-          actorKind: 'staff',
-          actorId: staffAccountId,
-          action: 'pay_after_past_due_declined',
-          targetId: request.familyId,
-          reason: note,
-          requestSource: 'booking-api',
-          beforeValues: { holdStatus: hold.status },
-          afterValues: {
-            holdId,
-            guardianAccountId: request.guardianAccountId,
-            holdStatus: hold.status === 'held' ? 'released' : hold.status,
-          },
+      await recordBillingAudit(tx, {
+        orgId,
+        actorKind: 'staff',
+        actorId: staffAccountId,
+        action: 'pay_after_past_due_declined',
+        targetId: request.familyId,
+        reason: note,
+        requestSource: 'booking-api',
+        beforeValues: { holdStatus: hold.status },
+        afterValues: {
+          holdId,
+          guardianAccountId: request.guardianAccountId,
+          holdStatus: hold.status === 'held' ? 'released' : hold.status,
         },
       });
       await enqueueBillingNotice(tx, {
@@ -1204,8 +1200,8 @@ export class BookingHoldsService {
     action: 'pay_after_past_due_approved' | 'pay_after_past_due_declined',
   ) {
     const [row] = await tx.$queryRaw<Array<{ id: string }>>`
-      select id from public.billing_audit_events
-       where org_id = ${orgId}::uuid and action = ${action}
+      select id from public.audit_events
+       where org_id = ${orgId}::uuid and action = ${billingAction(action)}
          and after_values ->> 'holdId' = ${holdId}
        limit 1
     `;
@@ -1387,22 +1383,20 @@ export class BookingHoldsService {
       });
       // REQ-023: staff record who agreed to the terms, how, and when.
       if (staff)
-        await tx.billingAuditEvent.create({
-          data: {
-            orgId,
-            actorKind: 'staff',
-            actorId: staff.staffAccountId,
-            action: 'pay_after_consent_recorded',
-            targetId: enrollment.id,
-            reason: staff.consentNote,
-            requestSource: 'booking-api',
-            beforeValues: { holdStatus: hold.status },
-            afterValues: {
-              holdId,
-              payingGuardianAccountId: guardianAccountId,
-              acceptedTermsVersion: termsVersion,
-              method: staff.pastDueApproval ? 'past_due_approval' : 'staff_phone_terms',
-            },
+        await recordBillingAudit(tx, {
+          orgId,
+          actorKind: 'staff',
+          actorId: staff.staffAccountId,
+          action: 'pay_after_consent_recorded',
+          targetId: enrollment.id,
+          reason: staff.consentNote,
+          requestSource: 'booking-api',
+          beforeValues: { holdStatus: hold.status },
+          afterValues: {
+            holdId,
+            payingGuardianAccountId: guardianAccountId,
+            acceptedTermsVersion: termsVersion,
+            method: staff.pastDueApproval ? 'past_due_approval' : 'staff_phone_terms',
           },
         });
       const confirmedHold = await tx.bookingHold.update({
@@ -1521,11 +1515,11 @@ export class BookingHoldsService {
       // credit; the family is offered another time for the same learner and
       // subject. A lapsed pay-after hold may have a staff approval (TASK-023).
       if (hold.paymentOption === 'pay_after') {
-        const approval = await this.prisma.billingAuditEvent.findFirst({
+        const approval = await this.prisma.auditEvent.findFirst({
           where: {
             orgId: hold.orgId,
             targetId: hold.billingFamilyId,
-            action: 'pay_after_past_due_approved',
+            action: billingAction('pay_after_past_due_approved'),
             afterValues: { path: ['holdId'], equals: hold.id },
           },
           select: { id: true },

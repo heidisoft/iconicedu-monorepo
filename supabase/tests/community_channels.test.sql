@@ -163,7 +163,7 @@ select throws_ok($$ select pg_temp.approve('late') $$, 'P0001', null, 'someone p
 select ok(not exists (select 1 from public.messages where id = pg_temp.id('late')), 'and nothing is left behind');
 delete from public.posting_restrictions where org_id = pg_temp.id('org');
 select throws_ok($$ select public.approve_held_post(md5('other')::uuid, pg_temp.id('late'), pg_temp.id('mod')) $$, 'P0002', null, 'another organization cannot');
-select is((select count(*) from public.org_audit_events where org_id = pg_temp.id('org') and action = 'community.post_approved'), 2::bigint, 'approvals are recorded');
+select is((select count(*) from public.audit_events where org_id = pg_temp.id('org') and action = 'community.post_approved'), 2::bigint, 'approvals are recorded');
 
 -- ─── Published answers ───
 create function pg_temp.publish(slug text, variadic items text[]) returns uuid language sql as $$

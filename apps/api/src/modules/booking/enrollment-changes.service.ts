@@ -62,6 +62,10 @@ import {
   type ClassroomContext,
 } from './lesson-change-context';
 import { payOn } from '@iconicedu/api/modules/billing/tutor-pay-fx';
+import {
+  billingAction,
+  recordBillingAudit,
+} from '@iconicedu/api/modules/audit/billing-audit';
 
 type Tx = Prisma.TransactionClient;
 
@@ -254,34 +258,32 @@ export class EnrollmentChangesService {
          where org_id = ${orgId}::uuid and enrollment_id = ${enrollmentId}::uuid
            and occurrence_key >= ${input.effectiveFrom}::date - interval '1 day'
       `;
-    await tx.billingAuditEvent.create({
-      data: {
-        orgId,
-        actorKind: actor.kind,
-        actorId: actor.id,
-        action: 'enrollment_changed',
-        targetId: enrollmentId,
-        reason: input.reason.trim(),
-        requestSource: REQUEST_SOURCE,
-        beforeValues: {
-          tutorProfileId: context.tutorProfileId,
-          subjectId: context.subjectId,
-          billingFamilyId: context.familyId,
-        },
-        afterValues: {
-          changeId: change.id,
-          kind: input.kind,
-          effectiveFrom: input.effectiveFrom,
-          tutorProfileId: change.tutorProfileId,
-          subjectId: change.subjectId,
-          billingFamilyId: change.billingFamilyId,
-          applyNewRate: change.applyNewRate,
-          releasedCreditMinor: preview.releasedCreditMinor,
-          movedCredit: moved,
-          slotReleasedOn: preview.slotReleasedOn,
-          creditChoice: change.creditChoice,
-          affectedDates: preview.lessons.map((lesson) => lesson.startAt),
-        },
+    await recordBillingAudit(tx, {
+      orgId,
+      actorKind: actor.kind,
+      actorId: actor.id,
+      action: 'enrollment_changed',
+      targetId: enrollmentId,
+      reason: input.reason.trim(),
+      requestSource: REQUEST_SOURCE,
+      beforeValues: {
+        tutorProfileId: context.tutorProfileId,
+        subjectId: context.subjectId,
+        billingFamilyId: context.familyId,
+      },
+      afterValues: {
+        changeId: change.id,
+        kind: input.kind,
+        effectiveFrom: input.effectiveFrom,
+        tutorProfileId: change.tutorProfileId,
+        subjectId: change.subjectId,
+        billingFamilyId: change.billingFamilyId,
+        applyNewRate: change.applyNewRate,
+        releasedCreditMinor: preview.releasedCreditMinor,
+        movedCredit: moved,
+        slotReleasedOn: preview.slotReleasedOn,
+        creditChoice: change.creditChoice,
+        affectedDates: preview.lessons.map((lesson) => lesson.startAt),
       },
     });
     const families =
@@ -473,8 +475,8 @@ export class EnrollmentChangesService {
   ) {
     if (input.refundMinor <= 0) return false;
     const action = 'introductory_guarantee_refund_requested';
-    const done = await this.prisma.billingAuditEvent.findFirst({
-      where: { orgId, action, targetId: input.id },
+    const done = await this.prisma.auditEvent.findFirst({
+      where: { orgId, action: billingAction(action), targetId: input.id },
       select: { id: true },
     });
     if (done) return true;
@@ -484,20 +486,18 @@ export class EnrollmentChangesService {
         amountMinor: input.refundMinor,
         reason: GUARANTEE_REASON,
       });
-      await this.prisma.billingAuditEvent.create({
-        data: {
-          orgId,
-          actorKind: 'guardian',
-          actorId: input.actorId,
-          action,
-          targetId: input.id,
-          reason: GUARANTEE_REASON,
-          requestSource: REQUEST_SOURCE,
-          beforeValues: {},
-          afterValues: {
-            refundRequestId: (refund as { id?: string }).id ?? null,
-            amountMinor: input.refundMinor,
-          },
+      await recordBillingAudit(this.prisma, {
+        orgId,
+        actorKind: 'guardian',
+        actorId: input.actorId,
+        action,
+        targetId: input.id,
+        reason: GUARANTEE_REASON,
+        requestSource: REQUEST_SOURCE,
+        beforeValues: {},
+        afterValues: {
+          refundRequestId: (refund as { id?: string }).id ?? null,
+          amountMinor: input.refundMinor,
         },
       });
       return true;
@@ -947,8 +947,12 @@ export class EnrollmentChangesService {
     });
     if (!change || change.kind !== 'withdrawal' || change.creditChoice !== 'refund')
       return null;
-    const done = await this.prisma.billingAuditEvent.findFirst({
-      where: { orgId, action: 'enrollment_withdrawal_refunded', targetId: changeId },
+    const done = await this.prisma.auditEvent.findFirst({
+      where: {
+        orgId,
+        action: billingAction('enrollment_withdrawal_refunded'),
+        targetId: changeId,
+      },
       select: { afterValues: true },
     });
     if (done)
@@ -968,18 +972,16 @@ export class EnrollmentChangesService {
         (refund as { id?: string; requestId?: string }).id ??
         (refund as { requestId?: string }).requestId ??
         null;
-      await this.prisma.billingAuditEvent.create({
-        data: {
-          orgId,
-          actorKind: 'staff',
-          actorId: change.actorAccountId,
-          action: 'enrollment_withdrawal_refunded',
-          targetId: changeId,
-          reason: change.reason,
-          requestSource: REQUEST_SOURCE,
-          beforeValues: {},
-          afterValues: { refundRequestId, amountMinor: balances.paid_available },
-        },
+      await recordBillingAudit(this.prisma, {
+        orgId,
+        actorKind: 'staff',
+        actorId: change.actorAccountId,
+        action: 'enrollment_withdrawal_refunded',
+        targetId: changeId,
+        reason: change.reason,
+        requestSource: REQUEST_SOURCE,
+        beforeValues: {},
+        afterValues: { refundRequestId, amountMinor: balances.paid_available },
       });
       return refundRequestId;
     } catch (error) {

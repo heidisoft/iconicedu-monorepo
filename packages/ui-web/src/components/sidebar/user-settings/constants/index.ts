@@ -5,6 +5,7 @@ import {
   Briefcase,
   CalendarDays,
   Coins,
+  History,
   Lightbulb,
   MapPin,
   SlidersHorizontal,
@@ -25,7 +26,8 @@ export type UserSettingsTab =
   | 'preferences'
   | 'location'
   | 'family'
-  | 'notifications';
+  | 'notifications'
+  | 'activity';
 
 export type OnboardingStep = SharedOnboardingStep;
 
@@ -45,6 +47,7 @@ export const SETTINGS_TABS: Array<{
   { value: 'location', label: 'Location', icon: MapPin },
   { value: 'family', label: 'Family', icon: Users },
   { value: 'notifications', label: 'Notifications', icon: Bell },
+  { value: 'activity', label: 'Activity', icon: History },
 ];
 
 export const PROFILE_THEME_OPTIONS = [

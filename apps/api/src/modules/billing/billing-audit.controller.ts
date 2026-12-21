@@ -14,6 +14,11 @@ import { IsISO8601, IsInt, IsOptional, IsUUID, Matches, Max, Min } from 'class-v
 import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
+import {
+  BILLING_ACTION_PREFIX,
+  billingAction,
+  toBillingAuditRow,
+} from '@iconicedu/api/modules/audit/billing-audit';
 import { requireBillingStaff } from './require-billing-staff';
 
 class BillingAuditQuery {
@@ -104,25 +109,27 @@ export class BillingAuditController {
         })
       : undefined;
     if (accounts?.length === 0) return { events: [], nextOffset: null };
-    const events = await this.prisma.billingAuditEvent.findMany({
+    const events = await this.prisma.auditEvent.findMany({
       where: {
         orgId,
-        actorId: query.actorId,
+        action: query.action
+          ? billingAction(query.action)
+          : { startsWith: BILLING_ACTION_PREFIX },
+        actorAccountId: query.actorId,
         targetId: query.targetId,
-        action: query.action,
-        createdAt: { gte: from, lt: before },
+        occurredAt: { gte: from, lt: before },
         ...(accounts && {
           OR: accounts.map(({ id }) => ({
             afterValues: { path: ['billingAccountId'], equals: id },
           })),
         }),
       },
-      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      orderBy: [{ occurredAt: 'desc' }, { id: 'asc' }],
       skip: offset,
       take: limit + 1,
     });
     return {
-      events: events.slice(0, limit),
+      events: events.slice(0, limit).map(toBillingAuditRow),
       nextOffset:
         events.length > limit && offset + limit <= 10000 ? offset + limit : null,
     };

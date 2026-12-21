@@ -9,6 +9,7 @@ import {
   declineTutorRateWithAudit,
 } from './tutor-rate-approval';
 import { notifyTutorRateSubmitted } from './tutor-rate-notices';
+import { fakeBillingAuditWriter } from '../../../test/billing-audit';
 
 jest.mock('@iconicedu/api/lib/auth/org-access');
 jest.mock('@iconicedu/api/lib/supabase/service');
@@ -37,14 +38,14 @@ describe('BillingPricingService', () => {
       findFirst: jest.fn().mockResolvedValue(null),
       findMany: findRateBounds,
     },
-    billingAuditEvent: { create: jest.fn() },
+    auditEvent: fakeBillingAuditWriter(jest.fn()),
     tutorBookingTerm: { create: jest.fn() },
   };
   const queryTutor = jest.fn();
   const findAuditEvents = jest.fn();
   const prisma = {
     $queryRaw: queryTutor,
-    billingAuditEvent: { findMany: findAuditEvents },
+    auditEvent: { findMany: findAuditEvents },
     tutoringPricingSetting: { findMany },
     tutorPayCurrency: { findFirst: jest.fn().mockResolvedValue(null) },
     tutoringRateBound: {
@@ -148,7 +149,7 @@ describe('BillingPricingService', () => {
       }),
       select: { id: true },
     });
-    expect(tx.billingAuditEvent.create).toHaveBeenCalledWith({
+    expect(tx.auditEvent.recorded).toHaveBeenCalledWith({
       data: expect.objectContaining({
         action: 'tutor_booking_terms_published',
         reason: 'Tutor agreement',
@@ -209,7 +210,7 @@ describe('BillingPricingService', () => {
           }),
         }),
       );
-      expect(tx.billingAuditEvent.create).toHaveBeenCalledWith({
+      expect(tx.auditEvent.recorded).toHaveBeenCalledWith({
         data: expect.objectContaining({ actorKind: 'tutor', actorId: 'tutor-account' }),
       });
       // Staff are told only when the rate waits for them.
@@ -270,7 +271,7 @@ describe('BillingPricingService', () => {
     await expect(
       service.publishClassroomOverride('auth-user', 'org-a', 'class-a', input),
     ).resolves.toEqual({ id: 'override-a' });
-    expect(tx.billingAuditEvent.create).toHaveBeenCalledWith({
+    expect(tx.auditEvent.recorded).toHaveBeenCalledWith({
       data: expect.objectContaining({
         action: 'classroom_pricing_override_published',
         afterValues: expect.objectContaining({
@@ -298,7 +299,7 @@ describe('BillingPricingService', () => {
       }),
     ).resolves.toEqual({ id: 'default' });
     expect(tx.$queryRaw).not.toHaveBeenCalled();
-    expect(tx.billingAuditEvent.create).toHaveBeenCalledWith({
+    expect(tx.auditEvent.recorded).toHaveBeenCalledWith({
       data: expect.objectContaining({
         orgId: 'org-a',
         targetId: 'default',
@@ -325,7 +326,7 @@ describe('BillingPricingService', () => {
       }),
     ).rejects.toThrow('Active subject required');
     expect(tx.tutoringPricingSetting.create).not.toHaveBeenCalled();
-    expect(tx.billingAuditEvent.create).not.toHaveBeenCalled();
+    expect(tx.auditEvent.recorded).not.toHaveBeenCalled();
   });
 
   it.each([true, false])(
@@ -348,7 +349,7 @@ describe('BillingPricingService', () => {
       if (!qualified) {
         await expect(submission).rejects.toThrow('Tutor is not qualified');
         expect(tx.tutoringPricingSetting.create).not.toHaveBeenCalled();
-        expect(tx.billingAuditEvent.create).not.toHaveBeenCalled();
+        expect(tx.auditEvent.recorded).not.toHaveBeenCalled();
         return;
       }
       await expect(submission).resolves.toEqual({ id: 'new-rate' });
@@ -363,7 +364,7 @@ describe('BillingPricingService', () => {
           }),
         }),
       );
-      expect(tx.billingAuditEvent.create).toHaveBeenCalledWith({
+      expect(tx.auditEvent.recorded).toHaveBeenCalledWith({
         data: expect.objectContaining({
           actorId: 'staff-account',
           targetId: 'new-rate',
@@ -667,7 +668,7 @@ describe('BillingPricingService', () => {
           }),
           select: { id: true },
         });
-        expect(tx.billingAuditEvent.create).toHaveBeenCalledWith({
+        expect(tx.auditEvent.recorded).toHaveBeenCalledWith({
           data: expect.objectContaining({
             actorKind: 'tutor',
             actorId: 'tutor-account',
@@ -901,11 +902,16 @@ describe('BillingPricingService', () => {
       findAuditEvents.mockResolvedValueOnce([
         {
           id: 'event-a',
-          action: 'classroom_pricing_override_published',
-          createdAt: new Date('2026-12-19T10:00:00Z'),
-          actorKind: 'staff',
-          actorId: 'staff-account',
+          orgId: 'org-a',
+          action: 'billing.classroom_pricing_override_published',
+          occurredAt: new Date('2026-12-19T10:00:00Z'),
+          actorKind: 'account',
+          actorRole: 'staff',
+          actorAccountId: 'staff-account',
+          targetId: 'setting-a',
           reason: 'Agreed with family',
+          details: { requestSource: 'billing-api' },
+          beforeValues: {},
           afterValues: {
             classroomId: 'room-a',
             kind: 'classroom_family_price',
@@ -944,6 +950,7 @@ describe('BillingPricingService', () => {
         expect.objectContaining({
           where: {
             orgId: 'org-a',
+            action: { startsWith: 'billing.' },
             OR: [
               { targetId: { in: ['setting-a'] } },
               { afterValues: { path: ['classroomId'], equals: 'room-a' } },

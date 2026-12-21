@@ -9,7 +9,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import { inStaffListView } from '@iconicedu/shared-types';
 import { resolveSupportMessageRecipients } from '@iconicedu/api/lib/support/support-notifications';
-import { OrgGovernanceService } from '@iconicedu/api/modules/org-governance/org-governance.service';
+import { AuditService } from '@iconicedu/api/modules/audit/audit.service';
 import { OrgRolesService } from '@iconicedu/api/modules/org-roles/org-roles.service';
 import type { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import {
@@ -332,9 +332,10 @@ describeLive('cover and handover (live)', () => {
       expect(notices.map((row) => row.scope)).toEqual([
         expect.objectContaining({ userId: second.profileId }),
       ]);
-      const audit = await new OrgGovernanceService().listAuditEvents(
+      const audit = await new AuditService(prisma as PrismaService).listOrg(
         owner.authUserId,
         world.orgId,
+        {},
       );
       expect(audit.events.map((event) => event.summary)).toContain(
         'Handed over the work of Lee to Sam',

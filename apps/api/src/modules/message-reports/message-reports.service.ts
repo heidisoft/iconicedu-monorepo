@@ -825,14 +825,14 @@ export class MessageReportsService {
   ) {
     const recent = rowsOf(
       await supabase
-        .from('org_audit_events')
+        .from('audit_events')
         .select('id')
         .eq('org_id', access.orgId)
         .eq('actor_account_id', access.accountId)
         .eq('action', 'message_report.viewed')
         .eq('target_id', reportId)
         .gte(
-          'created_at',
+          'occurred_at',
           new Date(Date.now() - AUDIT_SESSION_MINUTES * 60_000).toISOString(),
         )
         .limit(1)

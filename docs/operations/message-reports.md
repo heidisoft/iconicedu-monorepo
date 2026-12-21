@@ -53,7 +53,7 @@ mobile queue: the notification appears in the mobile inbox, and the report is ha
   staff.
 - An open report is the only way to remove someone else's direct or group message.
 - Pauses and suspensions are listed on the same page, where they can be ended early.
-- Every action is written to the report's history and to `org_audit_events`. Opening a report from
+- Every action is written to the report's history and to `audit_events` ([audit log](audit-log.md)). Opening a report from
   a direct or group message is recorded too, at most once per person and report every 30 minutes.
   The audit log never includes the reason, so its readers cannot tell which reports are
   confidential.

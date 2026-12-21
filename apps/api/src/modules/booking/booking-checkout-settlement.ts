@@ -9,6 +9,7 @@ import { DEFAULT_NEW_CLASS_NOTICE_DAYS, meetsNewClassNotice } from './booking-no
 import { toHoldVM } from './booking-holds.service';
 import { bookingLockKeys, takeBookingLocks } from './booking-conflict-guard';
 import { mayUseIntroductoryOffer, redeemIntroductoryOffer } from './introductory-offer';
+import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 export type CheckoutSettlement =
   | {
@@ -272,25 +273,23 @@ export async function settleVerifiedCheckout(
           settlementLastError: null,
         },
       });
-      await tx.billingAuditEvent.create({
-        data: {
-          orgId,
-          actorKind: 'stripe',
-          actorId: null,
-          action: 'booking_checkout_settled',
-          targetId: attempt.id,
-          reason: blocker
-            ? `Payment kept as credit: ${blocker.replace(/_/g, ' ')}`
-            : 'Payment confirmed the booking',
-          requestSource: 'stripe-webhook',
-          beforeValues: { holdStatus: hold.status },
-          afterValues: {
-            outcome,
-            enrollmentId,
-            amountMinor: Number(attempt.amountMinor),
-            currency: attempt.currency,
-            unreservedLessonCount,
-          },
+      await recordBillingAudit(tx, {
+        orgId,
+        actorKind: 'stripe',
+        actorId: null,
+        action: 'booking_checkout_settled',
+        targetId: attempt.id,
+        reason: blocker
+          ? `Payment kept as credit: ${blocker.replace(/_/g, ' ')}`
+          : 'Payment confirmed the booking',
+        requestSource: 'stripe-webhook',
+        beforeValues: { holdStatus: hold.status },
+        afterValues: {
+          outcome,
+          enrollmentId,
+          amountMinor: Number(attempt.amountMinor),
+          currency: attempt.currency,
+          unreservedLessonCount,
         },
       });
       return enrollmentId

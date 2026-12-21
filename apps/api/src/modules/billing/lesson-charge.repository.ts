@@ -19,6 +19,7 @@ import {
 import type { LessonEvaluation } from './lesson-charge.reader';
 import { refreshDraftLessonLines } from './draft-bill-refresh';
 import { recordLessonCoverUp, resolvePayTiming } from './tutor-pay.repository';
+import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 type Tx = Prisma.TransactionClient;
 
@@ -331,36 +332,34 @@ export async function applyLessonEvaluation(
           amountMinor: billable ? chargeTotalMinor(billable.price) : 0,
         },
       });
-      await tx.billingAuditEvent.create({
-        data: {
-          orgId: scope.orgId,
-          actorKind: 'system',
-          actorId: null,
-          action: 'lesson_charge_recorded',
-          targetId: charge.id,
-          reason: target
-            ? `Lesson ${target.outcome.replace('_', ' ')}`
-            : 'Lesson outcome no longer final; charge reversed',
-          requestSource: REQUEST_SOURCE,
-          beforeValues: standing
-            ? {
-                version: standing.version,
-                outcome: standing.outcome,
-                familyPriceMinor: Number(standing.familyPriceMinor),
-                owedMinor: Number(standing.owedMinor),
-              }
-            : {},
-          afterValues: {
-            enrollmentId: scope.enrollmentId,
-            occurrenceKey: scope.occurrenceKey.toISOString(),
-            version,
-            outcome: target?.outcome ?? 'reversed',
-            paymentOption: enrollment.paymentOption,
-            familyPriceMinor: billable?.price.familyPriceMinor ?? 0,
-            tutorPayMinor: billable?.price.tutorPayMinor ?? 0,
-            ...settlement,
-            ...(draftChanges.length ? { draftBills: draftChanges } : {}),
-          },
+      await recordBillingAudit(tx, {
+        orgId: scope.orgId,
+        actorKind: 'system',
+        actorId: null,
+        action: 'lesson_charge_recorded',
+        targetId: charge.id,
+        reason: target
+          ? `Lesson ${target.outcome.replace('_', ' ')}`
+          : 'Lesson outcome no longer final; charge reversed',
+        requestSource: REQUEST_SOURCE,
+        beforeValues: standing
+          ? {
+              version: standing.version,
+              outcome: standing.outcome,
+              familyPriceMinor: Number(standing.familyPriceMinor),
+              owedMinor: Number(standing.owedMinor),
+            }
+          : {},
+        afterValues: {
+          enrollmentId: scope.enrollmentId,
+          occurrenceKey: scope.occurrenceKey.toISOString(),
+          version,
+          outcome: target?.outcome ?? 'reversed',
+          paymentOption: enrollment.paymentOption,
+          familyPriceMinor: billable?.price.familyPriceMinor ?? 0,
+          tutorPayMinor: billable?.price.tutorPayMinor ?? 0,
+          ...settlement,
+          ...(draftChanges.length ? { draftBills: draftChanges } : {}),
         },
       });
       return finish(version, true);

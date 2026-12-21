@@ -22,6 +22,7 @@ import {
   switchRefusal,
 } from './payment-option-schedule';
 import { requireBillingStaff } from './require-billing-staff';
+import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 type Tx = Prisma.TransactionClient;
 type Db = Pick<Tx, '$queryRaw'>;
@@ -202,25 +203,23 @@ export class PaymentOptionSwitchService {
             releasedCreditMinor: BigInt(releasedCreditMinor),
           },
         });
-        await tx.billingAuditEvent.create({
-          data: {
-            orgId,
-            actorKind: 'staff',
-            actorId: staffAccountId,
-            action: 'payment_option_switched',
-            targetId: enrollmentId,
-            reason: input.reason.trim(),
-            requestSource: REQUEST_SOURCE,
-            beforeValues: { paymentOption: fromOption },
-            afterValues: {
-              paymentOption: input.toOption,
-              effectiveFrom: input.effectiveFrom,
-              changeId: change.id,
-              releasedCreditMinor,
-              releasedLessonCount: released.length,
-              payingGuardianAccountId: change.payingGuardianAccountId,
-              acceptedTermsVersion: change.acceptedTermsVersion,
-            },
+        await recordBillingAudit(tx, {
+          orgId,
+          actorKind: 'staff',
+          actorId: staffAccountId,
+          action: 'payment_option_switched',
+          targetId: enrollmentId,
+          reason: input.reason.trim(),
+          requestSource: REQUEST_SOURCE,
+          beforeValues: { paymentOption: fromOption },
+          afterValues: {
+            paymentOption: input.toOption,
+            effectiveFrom: input.effectiveFrom,
+            changeId: change.id,
+            releasedCreditMinor,
+            releasedLessonCount: released.length,
+            payingGuardianAccountId: change.payingGuardianAccountId,
+            acceptedTermsVersion: change.acceptedTermsVersion,
           },
         });
         await enqueueBillingNotice(tx, {

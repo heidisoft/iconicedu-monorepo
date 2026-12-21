@@ -80,11 +80,9 @@ select lives_ok($$ delete from public.accounts where id = pg_temp.id('gus-accoun
   'an account can still be deleted');
 select is((select count(*) from public.staff_assignments
             where org_id = pg_temp.id('org') and ended_at is null), 0::bigint, 'and nothing is left with it');
--- Contact history has always had to go before its organization.
+-- The audit log keeps no foreign key to the organization (ADR-031).
 select lives_ok($$ do $do$ begin
-    alter table public.profile_change_events disable trigger user;
     delete from public.profiles where org_id = pg_temp.id('org');
-    delete from public.profile_change_events where org_id = pg_temp.id('org');
     delete from public.orgs where id = pg_temp.id('org');
   end $do$ $$, 'and so can an organization and everyone in it');
 

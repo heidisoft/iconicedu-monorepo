@@ -1,5 +1,7 @@
 /* global Deno, Response, crypto */
 
+import { startRun } from '../_shared/request-log.ts';
+
 // Supabase Edge Function: scheduled-messages-dispatch
 // Triggers the API-owned scheduled-message dispatcher endpoint.
 //
@@ -57,7 +59,7 @@ function requireApiDispatchUrl(): string {
 }
 
 Deno.serve(async () => {
-  const runId = crypto.randomUUID();
+  const run = startRun('scheduled-messages-dispatch');
   const startedAt = Date.now();
   try {
     const dispatchUrl = requireApiDispatchUrl();
@@ -67,8 +69,7 @@ Deno.serve(async () => {
     const leaseOwner =
       asOptionalString('SCHEDULED_MESSAGES_DISPATCH_LEASE_OWNER') ?? 'supabase-edge-cron';
 
-    console.log('scheduled_messages_dispatch.started', {
-      runId,
+    run.log('info', 'scheduled_messages_dispatch.started', {
       dispatchUrl,
       limit: limit ?? null,
       leaseSeconds: leaseSeconds ?? null,
@@ -86,14 +87,14 @@ Deno.serve(async () => {
       headers: {
         ...jsonHeaders,
         Authorization: `Bearer ${internalToken}`,
+        'x-request-id': run.requestId,
       },
       body: JSON.stringify(body),
     });
 
     const text = await response.text();
     if (!response.ok) {
-      console.warn('scheduled_messages_dispatch.failed_upstream', {
-        runId,
+      run.log('warn', 'scheduled_messages_dispatch.failed_upstream', {
         status: response.status,
         durationMs: Date.now() - startedAt,
       });
@@ -109,8 +110,7 @@ Deno.serve(async () => {
     }
 
     const parsedBody = parseJsonOrRaw(text);
-    console.log('scheduled_messages_dispatch.succeeded', {
-      runId,
+    run.log('info', 'scheduled_messages_dispatch.succeeded', {
       status: response.status,
       durationMs: Date.now() - startedAt,
     });
@@ -124,8 +124,7 @@ Deno.serve(async () => {
       { headers: jsonHeaders },
     );
   } catch (error) {
-    console.error('scheduled_messages_dispatch.exception', {
-      runId,
+    run.log('error', 'scheduled_messages_dispatch.exception', {
       durationMs: Date.now() - startedAt,
       error: toErrorMessage(error),
     });

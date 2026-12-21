@@ -157,22 +157,3 @@ export type OrgMemberPoliciesVM = {
   /** Which sections the caller may change (settings.signup, settings.messaging). */
   canEdit: Record<OrgMemberPolicySection, boolean>;
 };
-
-/** One recorded change to who can do what in an organization. */
-export type OrgAuditEventVM = {
-  id: string;
-  action: string;
-  /** What changed, in a sentence. */
-  summary: string;
-  actorName: string | null;
-  targetType: string | null;
-  targetId: string | null;
-  details: Record<string, unknown>;
-  createdAt: string;
-};
-
-export type OrgAuditEventsResponse = {
-  events: OrgAuditEventVM[];
-  /** Pass as `before` for the next, older page; null on the last page. */
-  nextCursor: string | null;
-};

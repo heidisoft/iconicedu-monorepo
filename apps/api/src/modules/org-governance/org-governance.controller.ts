@@ -57,20 +57,3 @@ export class OrgMemberPoliciesController {
     );
   }
 }
-
-/** The organization audit log (`audit.view`). */
-@Controller('org-audit/:orgId')
-@UseGuards(AuthGuard)
-export class OrgAuditController {
-  constructor(private readonly governance: OrgGovernanceService) {}
-
-  @Get()
-  @Header('Cache-Control', 'no-store')
-  list(
-    @Req() req: AuthenticatedRequest,
-    @Param('orgId', ParseUUIDPipe) orgId: string,
-    @Query('before') before?: string,
-  ) {
-    return this.governance.listAuditEvents(req.user.id, orgId, before ?? null);
-  }
-}

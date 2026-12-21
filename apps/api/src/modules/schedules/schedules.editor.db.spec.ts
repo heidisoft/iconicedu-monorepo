@@ -133,7 +133,6 @@ describeDb('classroom editor schedule saves (database)', () => {
     await prisma.$executeRaw`delete from public.class_session_completions where org_id = ${ids.org}::uuid`;
     await prisma.$executeRaw`delete from public.class_schedules where org_id = ${ids.org}::uuid`;
     await prisma.$executeRaw`delete from public.accounts where org_id = ${ids.org}::uuid`;
-    await prisma.$executeRaw`delete from public.profile_change_events where org_id = ${ids.org}::uuid`;
     await prisma.$executeRaw`delete from public.orgs where id = ${ids.org}::uuid`;
     await prisma.$executeRaw`delete from auth.users where id = ${ids.user}::uuid`;
     await prisma.$disconnect();

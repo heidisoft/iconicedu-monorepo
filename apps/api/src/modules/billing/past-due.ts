@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 type Db = Pick<Prisma.TransactionClient, '$queryRaw'>;
 
@@ -58,10 +59,10 @@ export async function readFamilyPastDue(
 /** Whether staff approved pay-after bookings for this family recently. */
 export async function hasPastDueApproval(db: Db, orgId: string, familyId: string) {
   const [row] = await db.$queryRaw<Array<{ id: string }>>`
-    select id from public.billing_audit_events
-     where org_id = ${orgId}::uuid and target_id = ${familyId}::uuid
-       and action = 'pay_after_past_due_approved'
-       and created_at > now() - make_interval(days => ${PAST_DUE_APPROVAL_DAYS}::int)
+    select id from public.audit_events
+     where org_id = ${orgId}::uuid and target_id = ${familyId}
+       and action = 'billing.pay_after_past_due_approved'
+       and occurred_at > now() - make_interval(days => ${PAST_DUE_APPROVAL_DAYS}::int)
      limit 1
   `;
   return Boolean(row);
@@ -85,31 +86,29 @@ export async function requestPastDueApproval(
   },
 ) {
   const [existing] = await tx.$queryRaw<Array<{ id: string }>>`
-    select id from public.billing_audit_events
-     where org_id = ${input.orgId}::uuid and target_id = ${input.holdId}::uuid
-       and action = 'pay_after_approval_requested'
+    select id from public.audit_events
+     where org_id = ${input.orgId}::uuid and target_id = ${input.holdId}
+       and action = 'billing.pay_after_approval_requested'
      limit 1
   `;
   if (existing) return existing.id;
   const first = input.pastDue[0]!;
-  const event = await tx.billingAuditEvent.create({
-    data: {
-      orgId: input.orgId,
-      actorKind: 'guardian',
-      actorId: input.guardianAccountId,
-      action: 'pay_after_approval_requested',
-      targetId: input.holdId,
-      reason: 'Pay-after booking from a family with a past-due balance',
-      requestSource: 'booking-api',
-      beforeValues: {},
-      afterValues: {
-        familyId: input.familyId,
-        guardianAccountId: input.guardianAccountId,
-        termsVersion: input.termsVersion,
-        currency: first.currency,
-        pastDueMinor: first.pastDueMinor,
-        oldestDueDate: first.oldestDueDate,
-      },
+  const event = await recordBillingAudit(tx, {
+    orgId: input.orgId,
+    actorKind: 'guardian',
+    actorId: input.guardianAccountId,
+    action: 'pay_after_approval_requested',
+    targetId: input.holdId,
+    reason: 'Pay-after booking from a family with a past-due balance',
+    requestSource: 'booking-api',
+    beforeValues: {},
+    afterValues: {
+      familyId: input.familyId,
+      guardianAccountId: input.guardianAccountId,
+      termsVersion: input.termsVersion,
+      currency: first.currency,
+      pastDueMinor: first.pastDueMinor,
+      oldestDueDate: first.oldestDueDate,
     },
   });
   return event.id;

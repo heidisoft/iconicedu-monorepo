@@ -25,6 +25,7 @@ import {
 import { readBalances } from '../billing/credit-ledger.repository';
 import { readMonthlyProgress } from '../billing/monthly-offers.reader';
 import { ExtraLessonsService } from './extra-lessons.service';
+import { billingAudit } from '../../../test/billing-audit';
 
 jest.mock('@iconicedu/api/modules/billing/require-billing-staff', () => ({
   requireBillingStaff: jest.fn(),
@@ -305,7 +306,7 @@ describeDb('one-off extra lessons (database)', () => {
         where: { id: booked.extraLessonId },
       });
       expect(extra).toMatchObject({ bookedBy: 'staff', bookedByAccountId: ids.staff });
-      const audit = await tx.billingAuditEvent.findFirstOrThrow({
+      const audit = await billingAudit(tx).findFirstOrThrow({
         where: { orgId: ids.org, action: 'extra_lesson_booked' },
       });
       expect(audit).toMatchObject({

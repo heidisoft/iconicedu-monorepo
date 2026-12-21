@@ -34,6 +34,7 @@ import {
   UNPLACED_CREDIT_WARNING_DAYS,
 } from './credit-refund-plan';
 import { requireBillingStaff } from './require-billing-staff';
+import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 type Tx = Prisma.TransactionClient;
 type Decider = { kind: 'staff'; accountId: string } | { kind: 'system' };
@@ -148,18 +149,16 @@ export class CreditRefundsService implements OnModuleInit {
     `;
     if (!updated)
       throw new ConflictException('This refund request can no longer be cancelled.');
-    await this.prisma.billingAuditEvent.create({
-      data: {
-        orgId,
-        actorKind: 'guardian',
-        actorId: guardianId,
-        action: 'credit_refund_cancelled',
-        targetId: requestId,
-        reason: 'Family cancelled the refund request',
-        requestSource: 'billing-api',
-        beforeValues: { status: 'requested' },
-        afterValues: { status: 'cancelled' },
-      },
+    await recordBillingAudit(this.prisma, {
+      orgId,
+      actorKind: 'guardian',
+      actorId: guardianId,
+      action: 'credit_refund_cancelled',
+      targetId: requestId,
+      reason: 'Family cancelled the refund request',
+      requestSource: 'billing-api',
+      beforeValues: { status: 'requested' },
+      afterValues: { status: 'cancelled' },
     });
     return this.toVM(requestId, orgId, true);
   }
@@ -191,18 +190,16 @@ export class CreditRefundsService implements OnModuleInit {
           decisionReason: reason.trim(),
         },
       });
-      await tx.billingAuditEvent.create({
-        data: {
-          orgId,
-          actorKind: 'staff',
-          actorId: staffId,
-          action: 'credit_refund_rejected',
-          targetId: requestId,
-          reason: reason.trim(),
-          requestSource: 'billing-api',
-          beforeValues: { status: 'requested' },
-          afterValues: { status: 'rejected' },
-        },
+      await recordBillingAudit(tx, {
+        orgId,
+        actorKind: 'staff',
+        actorId: staffId,
+        action: 'credit_refund_rejected',
+        targetId: requestId,
+        reason: reason.trim(),
+        requestSource: 'billing-api',
+        beforeValues: { status: 'requested' },
+        afterValues: { status: 'rejected' },
       });
     });
     return this.toVM(requestId, orgId);
@@ -233,18 +230,16 @@ export class CreditRefundsService implements OnModuleInit {
           paidOutAt: new Date(),
         },
       });
-      await tx.billingAuditEvent.create({
-        data: {
-          orgId,
-          actorKind: 'staff',
-          actorId: staffId,
-          action: 'credit_refund_paid_out',
-          targetId: portionId,
-          reason: `Manual payout ${reference.trim()}`,
-          requestSource: 'billing-api',
-          beforeValues: { status: 'manual_payout_required' },
-          afterValues: { status: 'paid_out', reference: reference.trim() },
-        },
+      await recordBillingAudit(tx, {
+        orgId,
+        actorKind: 'staff',
+        actorId: staffId,
+        action: 'credit_refund_paid_out',
+        targetId: portionId,
+        reason: `Manual payout ${reference.trim()}`,
+        requestSource: 'billing-api',
+        beforeValues: { status: 'manual_payout_required' },
+        afterValues: { status: 'paid_out', reference: reference.trim() },
       });
       return portion.requestId;
     });
@@ -527,18 +522,16 @@ export class CreditRefundsService implements OnModuleInit {
           bookingCheckoutAttemptId: by.bookingCheckoutAttemptId ?? null,
         },
       });
-      await tx.billingAuditEvent.create({
-        data: {
-          orgId,
-          actorKind: by.requestedByKind,
-          actorId: by.requestedByAccountId,
-          action: 'credit_refund_requested',
-          targetId: request.id,
-          reason: input.reason?.trim() || 'Refund of unused credit requested',
-          requestSource: 'billing-api',
-          beforeValues: { paidAvailableMinor: balances.paid_available },
-          afterValues: { amountMinor: input.amountMinor, currency, origin: by.origin },
-        },
+      await recordBillingAudit(tx, {
+        orgId,
+        actorKind: by.requestedByKind,
+        actorId: by.requestedByAccountId,
+        action: 'credit_refund_requested',
+        targetId: request.id,
+        reason: input.reason?.trim() || 'Refund of unused credit requested',
+        requestSource: 'billing-api',
+        beforeValues: { paidAvailableMinor: balances.paid_available },
+        afterValues: { amountMinor: input.amountMinor, currency, origin: by.origin },
       });
       return request;
     });
@@ -656,27 +649,25 @@ export class CreditRefundsService implements OnModuleInit {
             sendBy: addBusinessDays(now, await refundTargetDays(tx, orgId, now)),
           },
         });
-        await tx.billingAuditEvent.create({
-          data: {
-            orgId,
-            actorKind: by.kind,
-            actorId: by.kind === 'staff' ? by.accountId : null,
-            action: 'credit_refund_approved',
-            targetId: requestId,
-            reason: decisionReason,
-            requestSource: by.kind === 'system' ? 'refund-sweep' : 'billing-api',
-            beforeValues: {
-              status: 'requested',
-              paidAvailableMinor: balances.paid_available,
-            },
-            afterValues: {
-              status: 'approved',
-              amountMinor,
-              portions: portions.map((portion) => ({
-                sourcePostingId: portion.sourcePostingId,
-                amountMinor: portion.amount,
-              })),
-            },
+        await recordBillingAudit(tx, {
+          orgId,
+          actorKind: by.kind,
+          actorId: by.kind === 'staff' ? by.accountId : null,
+          action: 'credit_refund_approved',
+          targetId: requestId,
+          reason: decisionReason,
+          requestSource: by.kind === 'system' ? 'refund-sweep' : 'billing-api',
+          beforeValues: {
+            status: 'requested',
+            paidAvailableMinor: balances.paid_available,
+          },
+          afterValues: {
+            status: 'approved',
+            amountMinor,
+            portions: portions.map((portion) => ({
+              sourcePostingId: portion.sourcePostingId,
+              amountMinor: portion.amount,
+            })),
           },
         });
       },
@@ -749,18 +740,16 @@ export class CreditRefundsService implements OnModuleInit {
         where: { id: requestId },
         data: { status: 'completed', completedAt: new Date() },
       });
-      await tx.billingAuditEvent.create({
-        data: {
-          orgId,
-          actorKind: 'system',
-          actorId: null,
-          action: 'credit_refund_completed',
-          targetId: requestId,
-          reason: 'Every part of the refund was sent',
-          requestSource: 'refund-sweep',
-          beforeValues: { status: 'approved' },
-          afterValues: { status: 'completed' },
-        },
+      await recordBillingAudit(tx, {
+        orgId,
+        actorKind: 'system',
+        actorId: null,
+        action: 'credit_refund_completed',
+        targetId: requestId,
+        reason: 'Every part of the refund was sent',
+        requestSource: 'refund-sweep',
+        beforeValues: { status: 'approved' },
+        afterValues: { status: 'completed' },
       });
       // TASK-025: a mandatory notice once every part of the refund has gone out.
       const [account] = await tx.$queryRaw<Array<{ familyId: string; currency: string }>>`

@@ -4,6 +4,7 @@ import { isValidTimezone } from '@iconicedu/utils';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { requireBillingStaff } from './require-billing-staff';
 import { parsePricingDate } from './tutoring-pricing-reader';
+import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 export interface BillingSettingsSubmission {
   effectiveFrom: string;
@@ -140,18 +141,16 @@ export class BillingSettingsService {
             ),
           },
         });
-        await tx.billingAuditEvent.create({
-          data: {
-            orgId,
-            actorKind: 'staff',
-            actorId,
-            action: 'billing_settings_published',
-            targetId: setting.id,
-            reason: reason.trim(),
-            requestSource: 'billing-api',
-            beforeValues: {},
-            afterValues: { ...values, effectiveFrom: input.effectiveFrom },
-          },
+        await recordBillingAudit(tx, {
+          orgId,
+          actorKind: 'staff',
+          actorId,
+          action: 'billing_settings_published',
+          targetId: setting.id,
+          reason: reason.trim(),
+          requestSource: 'billing-api',
+          beforeValues: {},
+          afterValues: { ...values, effectiveFrom: input.effectiveFrom },
         });
         return { id: setting.id };
       });
@@ -228,21 +227,19 @@ export class BillingSettingsService {
             ...values,
           },
         });
-        await tx.billingAuditEvent.create({
-          data: {
-            orgId,
-            actorKind: 'staff',
-            actorId,
-            action: 'class_offering_published',
-            targetId: offering.id,
-            reason: reason.trim(),
-            requestSource: 'billing-api',
-            beforeValues: {},
-            afterValues: {
-              ...values,
-              allowedFirstPurchases: allowed,
-              effectiveFrom: input.effectiveFrom,
-            },
+        await recordBillingAudit(tx, {
+          orgId,
+          actorKind: 'staff',
+          actorId,
+          action: 'class_offering_published',
+          targetId: offering.id,
+          reason: reason.trim(),
+          requestSource: 'billing-api',
+          beforeValues: {},
+          afterValues: {
+            ...values,
+            allowedFirstPurchases: allowed,
+            effectiveFrom: input.effectiveFrom,
           },
         });
         return { id: offering.id };

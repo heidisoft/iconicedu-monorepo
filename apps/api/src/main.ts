@@ -2,12 +2,15 @@ import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from '@iconicedu/api/app.module';
 import { Logger, ValidationPipe } from '@nestjs/common';
+import { Logger as PinoLogger } from 'nestjs-pino';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { requestContextMiddleware } from '@iconicedu/api/observability/request-context.middleware';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    // Startup lines wait for pino (ADR-031), so every line is JSON.
+    bufferLogs: true,
     cors: true,
     // Keeps the exact request bytes on req.rawBody for webhook signature checks (Stripe).
     rawBody: true,
@@ -16,6 +19,7 @@ async function bootstrap() {
   // so req.ip reflects the real client IP rather than the proxy's, and
   // so a client can't spoof X-Forwarded-For to defeat IP-keyed rate
   // limiting (see LiveSessionsPublicController's guest-join endpoint).
+  app.useLogger(app.get(PinoLogger));
   app.set('trust proxy', 1);
   app.use(requestContextMiddleware);
   // Whiteboard batches are bounded to 1 MB by the API codec; allow parser overhead.

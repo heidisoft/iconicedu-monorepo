@@ -14,6 +14,7 @@ import { Prisma, PrismaClient } from '@prisma/client';
 import type { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { BillingPricingService } from './billing-pricing.service';
 import { TutorPayRequestsService } from './tutor-pay-requests.service';
+import { billingAudit } from '../../../test/billing-audit';
 
 jest.mock('./require-billing-staff', () => ({
   requireBillingStaff: jest.fn(),
@@ -174,7 +175,7 @@ describeDb('tutor pay requests (database)', () => {
       ]);
       expect(rates[0]!.effectiveFrom.toISOString().slice(0, 10)).toBe('2038-01-01');
       expect(
-        await tx.billingAuditEvent.count({
+        await billingAudit(tx).count({
           where: {
             orgId: ids.org,
             action: 'tutor_pay_request_approved',

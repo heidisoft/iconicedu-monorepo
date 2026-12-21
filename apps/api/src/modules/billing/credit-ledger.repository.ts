@@ -16,6 +16,7 @@ import {
   type LedgerOperation,
   type LessonReservation,
 } from './credit-ledger';
+import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 type Tx = Prisma.TransactionClient;
 
@@ -345,22 +346,20 @@ async function auditPosting(
   if (input.actor.kind === 'staff' && (!input.actor.id || !reason)) {
     throw new RangeError('Staff ledger changes require an actor and a reason');
   }
-  await tx.billingAuditEvent.create({
-    data: {
-      orgId: input.orgId,
-      actorKind: input.actor.kind,
-      actorId: input.actor.id,
-      action: `ledger_${entryType}_posted`,
-      targetId: postingId,
-      reason: reason || `Ledger ${entryType.replace(/_/g, ' ')} posted`,
-      requestSource: input.requestSource ?? 'billing-api',
-      beforeValues: { balances },
-      afterValues: {
-        billingAccountId: input.billingAccountId,
-        operationKey: input.operationKey,
-        balances: applyLines(balances, lines),
-        lines: lines.map((line) => ({ bucket: line.bucket, amount: line.amount })),
-      },
+  await recordBillingAudit(tx, {
+    orgId: input.orgId,
+    actorKind: input.actor.kind,
+    actorId: input.actor.id,
+    action: `ledger_${entryType}_posted`,
+    targetId: postingId,
+    reason: reason || `Ledger ${entryType.replace(/_/g, ' ')} posted`,
+    requestSource: input.requestSource ?? 'billing-api',
+    beforeValues: { balances },
+    afterValues: {
+      billingAccountId: input.billingAccountId,
+      operationKey: input.operationKey,
+      balances: applyLines(balances, lines),
+      lines: lines.map((line) => ({ bucket: line.bucket, amount: line.amount })),
     },
   });
 }

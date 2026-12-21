@@ -3,6 +3,7 @@
 **Date:** 2026-12-06
 **Status:** Proposed
 **Changed by:** [ADR-030](030-in-page-payments-on-the-academys-own-stripe.md). Stripe Connect is retired: academies connect Stripe only with their own key ([ADR-011](011-org-stripe-api-keys.md)), and the platform takes no fee (§9).
+**Changed by:** [ADR-031](031-one-audit-log-for-everyone.md). `billing_audit_events` moves into the shared `audit_events` table.
 
 ---
 

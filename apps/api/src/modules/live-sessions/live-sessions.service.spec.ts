@@ -644,7 +644,7 @@ describe('LiveSessionsService.logLiveSessionAuditEvent', () => {
     createSupabaseServiceClientMock.mockReturnValue({
       rpc: jest.fn(async () => ({ data: true, error: null })),
       from: jest.fn((table: string) => {
-        if (table === 'channel_live_session_audit_events') {
+        if (table === 'audit_events') {
           return { insert };
         }
         return {
@@ -698,11 +698,16 @@ describe('LiveSessionsService.logLiveSessionAuditEvent', () => {
     expect(insert).toHaveBeenCalledWith(
       expect.objectContaining({
         org_id: 'org-1',
-        live_session_id: 'session-1',
-        channel_id: 'channel-1',
-        actor_profile_id: 'host-profile',
-        action: 'mute_participant',
-        metadata: { targetDisplayName: 'Riley Student' },
+        actor_kind: 'account',
+        actor_account_id: 'account-1',
+        action: 'live_session.mute_participant',
+        target_type: 'live_session',
+        target_id: 'session-1',
+        details: {
+          channelId: 'channel-1',
+          actorProfileId: 'host-profile',
+          targetDisplayName: 'Riley Student',
+        },
         occurred_at: '2026-01-01T00:00:00.000Z',
       }),
     );
@@ -755,7 +760,10 @@ describe('LiveSessionsService.logLiveSessionAuditEvent', () => {
       ),
     ).resolves.toEqual({ success: true });
     expect(insert).toHaveBeenCalledWith(
-      expect.objectContaining({ actor_profile_id: 'host-profile' }),
+      expect.objectContaining({
+        actor_account_id: 'account-1',
+        details: expect.objectContaining({ actorProfileId: 'host-profile' }),
+      }),
     );
   });
   it('does not accept a shared invitation as host authentication', async () => {

@@ -61,6 +61,11 @@ import {
   rateString,
   readTutorPay,
 } from './tutor-pay-fx';
+import {
+  BILLING_ACTION_PREFIX,
+  recordBillingAudit,
+  toBillingAuditRow,
+} from '@iconicedu/api/modules/audit/billing-audit';
 
 interface PricingAmountSubmission {
   currency: string;
@@ -697,21 +702,19 @@ export class BillingPricingService {
           },
           select: { id: true },
         });
-        await tx.billingAuditEvent.create({
-          data: {
-            orgId,
-            actorId,
-            actorKind: 'staff',
-            action: 'tutor_pay_currency_set',
-            targetId: row.id,
-            reason: input.reason.trim(),
-            requestSource: 'billing-api',
-            beforeValues: {},
-            afterValues: {
-              tutorProfileId,
-              currency,
-              effectiveMonth: input.effectiveMonth,
-            },
+        await recordBillingAudit(tx, {
+          orgId,
+          actorId,
+          actorKind: 'staff',
+          action: 'tutor_pay_currency_set',
+          targetId: row.id,
+          reason: input.reason.trim(),
+          requestSource: 'billing-api',
+          beforeValues: {},
+          afterValues: {
+            tutorProfileId,
+            currency,
+            effectiveMonth: input.effectiveMonth,
           },
         });
         return row;
@@ -827,22 +830,20 @@ export class BillingPricingService {
           },
           select: { id: true },
         });
-        await tx.billingAuditEvent.create({
-          data: {
-            orgId,
-            actorId,
-            actorKind: 'staff',
-            action: 'tutor_pay_fx_rate_set',
-            targetId: row.id,
-            reason: input.reason.trim(),
-            requestSource: 'billing-api',
-            beforeValues: {},
-            afterValues: {
-              payCurrency,
-              billingCurrency: billing.currency,
-              month: input.month,
-              rate,
-            },
+        await recordBillingAudit(tx, {
+          orgId,
+          actorId,
+          actorKind: 'staff',
+          action: 'tutor_pay_fx_rate_set',
+          targetId: row.id,
+          reason: input.reason.trim(),
+          requestSource: 'billing-api',
+          beforeValues: {},
+          afterValues: {
+            payCurrency,
+            billingCurrency: billing.currency,
+            month: input.month,
+            rate,
           },
         });
         return row;
@@ -946,25 +947,23 @@ export class BillingPricingService {
           },
           select: { id: true },
         });
-        await tx.billingAuditEvent.create({
-          data: {
-            orgId,
-            actorId,
-            actorKind: 'staff',
-            action: input.action,
-            targetId: setting.id,
-            reason: input.reason.trim(),
-            requestSource: 'billing-api',
-            beforeValues: {},
-            afterValues: {
-              kind,
-              tutorProfileId,
-              subjectId: input.subjectId ?? null,
-              currency: input.currency,
-              amount: input.amount,
-              ...(input.marginUnit ? { marginUnit: input.marginUnit } : {}),
-              effectiveFrom: input.effectiveFrom,
-            },
+        await recordBillingAudit(tx, {
+          orgId,
+          actorId,
+          actorKind: 'staff',
+          action: input.action,
+          targetId: setting.id,
+          reason: input.reason.trim(),
+          requestSource: 'billing-api',
+          beforeValues: {},
+          afterValues: {
+            kind,
+            tutorProfileId,
+            subjectId: input.subjectId ?? null,
+            currency: input.currency,
+            amount: input.amount,
+            ...(input.marginUnit ? { marginUnit: input.marginUnit } : {}),
+            effectiveFrom: input.effectiveFrom,
           },
         });
         return setting;
@@ -1015,23 +1014,21 @@ export class BillingPricingService {
           },
           select: { id: true },
         });
-        await tx.billingAuditEvent.create({
-          data: {
-            orgId,
-            actorKind: 'staff',
-            actorId,
-            action: 'tutor_booking_terms_published',
-            targetId: terms.id,
-            reason: input.reason.trim(),
-            requestSource: 'billing-api',
-            beforeValues: {},
-            afterValues: {
-              tutorProfileId,
-              subjectId: input.subjectId,
-              effectiveFrom: input.effectiveFrom,
-              paymentOption: input.paymentOption,
-              introductoryOffer: input.introductoryOffer,
-            },
+        await recordBillingAudit(tx, {
+          orgId,
+          actorKind: 'staff',
+          actorId,
+          action: 'tutor_booking_terms_published',
+          targetId: terms.id,
+          reason: input.reason.trim(),
+          requestSource: 'billing-api',
+          beforeValues: {},
+          afterValues: {
+            tutorProfileId,
+            subjectId: input.subjectId,
+            effectiveFrom: input.effectiveFrom,
+            paymentOption: input.paymentOption,
+            introductoryOffer: input.introductoryOffer,
           },
         });
         return { id: terms.id };
@@ -1335,25 +1332,23 @@ export class BillingPricingService {
           },
           select: { id: true },
         });
-        await tx.billingAuditEvent.create({
-          data: {
-            orgId,
-            actorId: tutor.account_id,
-            actorKind: 'tutor',
-            action: 'tutor_classroom_rate_submitted',
-            targetId: rate.id,
-            reason: input.reason.trim(),
-            requestSource: 'billing-api',
-            beforeValues: {},
-            afterValues: {
-              classroomId,
-              tutorProfileId: tutor.id,
-              effectiveFrom: moved.effectiveFrom ?? input.effectiveFrom,
-              ...(moved.effectiveFrom ? { requestedFrom: input.effectiveFrom } : {}),
-              currency: input.currency,
-              amount: input.amount,
-              approvedAt: approvedAt?.toISOString() ?? null,
-            },
+        await recordBillingAudit(tx, {
+          orgId,
+          actorId: tutor.account_id,
+          actorKind: 'tutor',
+          action: 'tutor_classroom_rate_submitted',
+          targetId: rate.id,
+          reason: input.reason.trim(),
+          requestSource: 'billing-api',
+          beforeValues: {},
+          afterValues: {
+            classroomId,
+            tutorProfileId: tutor.id,
+            effectiveFrom: moved.effectiveFrom ?? input.effectiveFrom,
+            ...(moved.effectiveFrom ? { requestedFrom: input.effectiveFrom } : {}),
+            currency: input.currency,
+            amount: input.amount,
+            approvedAt: approvedAt?.toISOString() ?? null,
           },
         });
         await notifyClassroomRateChange(
@@ -1527,24 +1522,22 @@ export class BillingPricingService {
           },
           select: { id: true },
         });
-        await tx.billingAuditEvent.create({
-          data: {
-            orgId,
-            actorId: actor.id,
-            actorKind: actor.kind,
-            action: 'tutor_rate_submitted',
-            targetId: rate.id,
-            reason: input.reason.trim(),
-            requestSource: 'billing-api',
-            beforeValues: {},
-            afterValues: {
-              subjectId: input.subjectId,
-              tutorProfileId: input.tutorProfileId,
-              effectiveFrom: input.effectiveFrom,
-              currency: input.currency,
-              amount: input.amount,
-              approvedAt: approvedAt?.toISOString() ?? null,
-            },
+        await recordBillingAudit(tx, {
+          orgId,
+          actorId: actor.id,
+          actorKind: actor.kind,
+          action: 'tutor_rate_submitted',
+          targetId: rate.id,
+          reason: input.reason.trim(),
+          requestSource: 'billing-api',
+          beforeValues: {},
+          afterValues: {
+            subjectId: input.subjectId,
+            tutorProfileId: input.tutorProfileId,
+            effectiveFrom: input.effectiveFrom,
+            currency: input.currency,
+            amount: input.amount,
+            approvedAt: approvedAt?.toISOString() ?? null,
           },
         });
         if (!approvedAt) await notifyTutorRateSubmitted(tx, orgId, rate.id, actor.id);
@@ -1591,24 +1584,22 @@ export class BillingPricingService {
           data: { orgId, kind, subjectId, marginUnit, currency, amount, effectiveFrom },
           select: { id: true },
         });
-        await tx.billingAuditEvent.create({
-          data: {
-            orgId,
-            actorId,
-            actorKind: 'staff',
-            action: 'pricing_default_published',
-            targetId: setting.id,
-            reason: input.reason.trim(),
-            requestSource: 'billing-api',
-            beforeValues: {},
-            afterValues: {
-              kind,
-              subjectId: subjectId ?? null,
-              marginUnit: marginUnit ?? null,
-              currency,
-              amount,
-              effectiveFrom: input.effectiveFrom,
-            },
+        await recordBillingAudit(tx, {
+          orgId,
+          actorId,
+          actorKind: 'staff',
+          action: 'pricing_default_published',
+          targetId: setting.id,
+          reason: input.reason.trim(),
+          requestSource: 'billing-api',
+          beforeValues: {},
+          afterValues: {
+            kind,
+            subjectId: subjectId ?? null,
+            marginUnit: marginUnit ?? null,
+            currency,
+            amount,
+            effectiveFrom: input.effectiveFrom,
           },
         });
         return setting;
@@ -1736,17 +1727,19 @@ export class BillingPricingService {
       where: { orgId, classroomId },
       select: { id: true },
     });
-    const events = await this.prisma.billingAuditEvent.findMany({
+    const rows = await this.prisma.auditEvent.findMany({
       where: {
         orgId,
+        action: { startsWith: BILLING_ACTION_PREFIX },
         OR: [
           { targetId: { in: settings.map((setting) => setting.id) } },
           { afterValues: { path: ['classroomId'], equals: classroomId } },
         ],
       },
-      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      orderBy: [{ occurredAt: 'desc' }, { id: 'asc' }],
       take: CLASSROOM_HISTORY_LIMIT,
     });
+    const events = rows.map(toBillingAuditRow);
     const actorIds = [
       ...new Set(events.flatMap((event) => (event.actorId ? [event.actorId] : []))),
     ];
@@ -1845,26 +1838,24 @@ export class BillingPricingService {
           },
           select: { id: true },
         });
-        await tx.billingAuditEvent.create({
-          data: {
-            orgId,
-            actorId,
-            actorKind: 'staff',
-            action: 'classroom_pricing_override_published',
-            targetId: setting.id,
-            reason: input.reason.trim(),
-            requestSource: 'billing-api',
-            beforeValues: {},
-            afterValues: {
-              classroomId,
-              kind,
-              marginUnit: marginUnit ?? null,
-              currency,
-              amount,
-              effectiveFrom: moved.effectiveFrom ?? input.effectiveFrom,
-              ...(moved.effectiveFrom ? { requestedFrom: input.effectiveFrom } : {}),
-              tutorAgreement: tutorAgreement ?? null,
-            },
+        await recordBillingAudit(tx, {
+          orgId,
+          actorId,
+          actorKind: 'staff',
+          action: 'classroom_pricing_override_published',
+          targetId: setting.id,
+          reason: input.reason.trim(),
+          requestSource: 'billing-api',
+          beforeValues: {},
+          afterValues: {
+            classroomId,
+            kind,
+            marginUnit: marginUnit ?? null,
+            currency,
+            amount,
+            effectiveFrom: moved.effectiveFrom ?? input.effectiveFrom,
+            ...(moved.effectiveFrom ? { requestedFrom: input.effectiveFrom } : {}),
+            tutorAgreement: tutorAgreement ?? null,
           },
         });
         await notifyClassroomRateChange(
@@ -1921,25 +1912,23 @@ export class BillingPricingService {
           },
           select: { id: true },
         });
-        await tx.billingAuditEvent.create({
-          data: {
-            orgId,
-            actorId,
-            actorKind: 'staff',
-            action: 'tutor_rate_bounds_published',
-            targetId: bounds.id,
-            reason: input.reason.trim(),
-            requestSource: 'billing-api',
-            beforeValues: {},
-            afterValues: {
-              subjectId,
-              currency,
-              effectiveFrom: input.effectiveFrom,
-              minimum,
-              maximum,
-              allowTutorSubmission,
-              requireStaffApproval,
-            },
+        await recordBillingAudit(tx, {
+          orgId,
+          actorId,
+          actorKind: 'staff',
+          action: 'tutor_rate_bounds_published',
+          targetId: bounds.id,
+          reason: input.reason.trim(),
+          requestSource: 'billing-api',
+          beforeValues: {},
+          afterValues: {
+            subjectId,
+            currency,
+            effectiveFrom: input.effectiveFrom,
+            minimum,
+            maximum,
+            allowTutorSubmission,
+            requireStaffApproval,
           },
         });
         return bounds;

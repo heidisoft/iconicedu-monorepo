@@ -36,6 +36,7 @@ import { Textarea } from '@iconicedu/ui-web/ui/textarea';
 import {
   CalendarDays,
   FileText,
+  History,
   Palette,
   ReceiptText,
   UserCheck,
@@ -89,7 +90,8 @@ type ClassroomTabId =
   | 'live'
   | 'appearance'
   | 'staff'
-  | 'billing';
+  | 'billing'
+  | 'history';
 
 const CLASSROOM_TABS: (AdminEditorTab & { id: ClassroomTabId })[] = [
   { id: 'basics', label: 'Basics', icon: FileText },
@@ -109,6 +111,11 @@ const BILLING_TAB: AdminEditorTab & { id: ClassroomTabId } = {
   id: 'billing',
   label: 'Billing',
   icon: ReceiptText,
+};
+const HISTORY_TAB: AdminEditorTab & { id: ClassroomTabId } = {
+  id: 'history',
+  label: 'History',
+  icon: History,
 };
 
 const mapParticipantsToPayload = (selected: UserProfileVM[]) =>
@@ -174,6 +181,8 @@ type LearningSpaceFormProps = {
   billingPanel?: React.ReactNode;
   /** Edit only: who looks after the classroom. It saves on its own too. */
   staffPanel?: React.ReactNode;
+  /** Edit only: what changed in the classroom (ADR-031). */
+  historyPanel?: React.ReactNode;
 };
 
 export function LearningSpaceForm({
@@ -188,6 +197,7 @@ export function LearningSpaceForm({
   classroomDefaults,
   billingPanel,
   staffPanel,
+  historyPanel,
 }: LearningSpaceFormProps) {
   const router = useRouter();
   const createdClassroomId = React.useRef<string | undefined>(undefined);
@@ -195,6 +205,7 @@ export function LearningSpaceForm({
   const ownForms = [
     { tab: STAFF_TAB, panel: staffPanel },
     { tab: BILLING_TAB, panel: billingPanel },
+    { tab: HISTORY_TAB, panel: historyPanel },
   ].filter(({ panel }) => mode === 'edit' && Boolean(panel));
   const [tab, changeTab] = useAdminEditorTab<ClassroomTabId>(
     [...CLASSROOM_TAB_IDS, ...ownForms.map((own) => own.tab.id)],

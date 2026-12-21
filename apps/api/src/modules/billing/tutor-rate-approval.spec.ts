@@ -4,6 +4,7 @@ import {
   declineTutorRateWithAudit,
 } from './tutor-rate-approval';
 import { notifyTutorRateDecided } from './tutor-rate-notices';
+import { fakeBillingAuditWriter } from '../../../test/billing-audit';
 
 jest.mock('./tutor-rate-notices');
 
@@ -70,7 +71,7 @@ describe('approveTutorRateWithAudit', () => {
           }),
         },
         tutoringRateBound: { findFirst: jest.fn().mockResolvedValue(null) },
-        billingAuditEvent: { create },
+        auditEvent: fakeBillingAuditWriter(create),
       };
       const $transaction = jest.fn((callback: (client: typeof tx) => Promise<unknown>) =>
         callback(tx),
@@ -116,7 +117,7 @@ describe('declineTutorRateWithAudit', () => {
         updateMany: jest.fn().mockResolvedValue({ count }),
         findFirst: jest.fn().mockResolvedValue(found),
       },
-      billingAuditEvent: { create: jest.fn() },
+      auditEvent: fakeBillingAuditWriter(jest.fn()),
     };
     const run = () =>
       declineTutorRateWithAudit(
@@ -139,7 +140,7 @@ describe('declineTutorRateWithAudit', () => {
       },
       data: { declinedAt: input.approvedAt, declineReason: 'Too high' },
     });
-    expect(tx.billingAuditEvent.create).toHaveBeenCalledWith({
+    expect(tx.auditEvent.recorded).toHaveBeenCalledWith({
       data: expect.objectContaining({
         action: 'tutor_rate_declined',
         actorId: 'staff-a',
@@ -160,7 +161,7 @@ describe('declineTutorRateWithAudit', () => {
   ])('refuses a rate that is not waiting (%p)', async (found, message) => {
     const { tx, run } = setup(0, found);
     await expect(run()).rejects.toThrow(message);
-    expect(tx.billingAuditEvent.create).not.toHaveBeenCalled();
+    expect(tx.auditEvent.recorded).not.toHaveBeenCalled();
     expect(notifyTutorRateDecided).not.toHaveBeenCalled();
   });
 });

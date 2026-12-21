@@ -8,7 +8,8 @@ import {
   getClassroomActions,
   getOrgAccess,
 } from '@iconicedu/web/lib/admin/org-access.server';
-import { enableDedicatedStaff } from '@iconicedu/web/flags';
+import { enableActivityHistory, enableDedicatedStaff } from '@iconicedu/web/flags';
+import { AuditEventList } from '@iconicedu/web/components/audit/audit-event-list';
 import { DedicatedStaffEditor } from '@iconicedu/web/components/admin/dedicated-staff-editor';
 import { AdminEditorCard } from '@iconicedu/web/components/admin/admin-editor-tabs';
 import { ClassroomBillingPanel } from '@iconicedu/web/app/(app)/[orgSlug]/admin/classrooms/[classroomId]/classroom-billing-panel';
@@ -91,6 +92,9 @@ export default async function EditClassroomPage({
   const staffEnabled = await enableDedicatedStaff.run({
     identify: { profileId: profileResponse.data?.id },
   });
+  const historyEnabled = await enableActivityHistory.run({
+    identify: { profileId: profileResponse.data?.id },
+  });
 
   return (
     <AdminPageShell
@@ -119,6 +123,16 @@ export default async function EditClassroomPage({
         canEditSchedule={actions.schedule}
         classroomDefaults={classroomDefaults}
         billingPanel={billingPanel}
+        historyPanel={
+          historyEnabled ? (
+            <AuditEventList
+              path={`/audit/${encodeURIComponent(org.id)}/history/classroom/${encodeURIComponent(classroomId)}`}
+              ariaLabel="Classroom history"
+              emptyTitle="Nothing recorded yet"
+              emptyDescription="Changes to this classroom, its staff and its prices appear here."
+            />
+          ) : undefined
+        }
         staffPanel={
           staffEnabled ? (
             <AdminEditorCard>

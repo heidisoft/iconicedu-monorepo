@@ -52,6 +52,7 @@ Internal engineers, operators, and AI assistants.
 - [Tutoring Booking and Billing](operations/tutoring-booking-billing.md)
 - [Notification Job Retention](operations/notification-retention.md)
 - [Deleted Message Retention](operations/deleted-message-retention.md)
+- [Audit Log And Application Logs](operations/audit-log.md)
 - [Channel Audiences And Announcements](operations/channel-audiences.md)
 - [Support Queue](operations/support-queue.md)
 - [Dedicated Staff](operations/dedicated-staff.md)

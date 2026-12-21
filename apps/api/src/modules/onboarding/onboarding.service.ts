@@ -1038,15 +1038,14 @@ export class OnboardingService {
 
   /**
    * A half-made workspace would hold its address and appear in the owner's list. Only
-   * what bootstrapOrg adds is in it. Profiles go before their change history, because
-   * removing one adds to the history, and the history keeps the org from being deleted.
+   * what bootstrapOrg adds is in it. The audit log keeps its record of the attempt; it
+   * has no foreign key to the org (ADR-031).
    */
   private async removeUnfinishedOrg(supabase: SupabaseClient, orgId: string) {
     for (const [table, column] of [
       ['channels', 'org_id'],
       ['profiles', 'org_id'],
       ['accounts', 'org_id'],
-      ['profile_change_events', 'org_id'],
       ['orgs', 'id'],
     ] as const) {
       const { error } = await supabase.from(table).delete().eq(column, orgId);

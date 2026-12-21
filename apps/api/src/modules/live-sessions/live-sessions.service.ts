@@ -1,3 +1,4 @@
+import { getRequestContext } from '@iconicedu/api/observability/request-context';
 import { requireMeetingAdmission, meetingAdmissionStatus } from './meeting-admissions';
 import {
   issueMeetingLink,
@@ -1396,21 +1397,26 @@ export class LiveSessionsService {
     }
     if (!identity?.profileId || !(await this.isMeetingHost(session.id, identity)))
       throw new ForbiddenException('Meeting host access required');
-    const actorProfileId = identity.profileId;
-
-    const insertResponse = await serviceSupabase
-      .from('channel_live_session_audit_events')
-      .insert({
-        org_id: session.org_id,
-        live_session_id: session.id,
-        channel_id: session.channel_id,
-        actor_profile_id: actorProfileId,
-        action: input.action,
-        metadata: input.targetDisplayName
+    const context = getRequestContext();
+    // ADR-031: what a host did in a live session goes to the one audit log.
+    const insertResponse = await serviceSupabase.from('audit_events').insert({
+      org_id: session.org_id,
+      actor_kind: identity.accountId ? 'account' : 'system',
+      actor_account_id: identity.accountId,
+      action: `live_session.${input.action}`,
+      target_type: 'live_session',
+      target_id: session.id,
+      details: {
+        channelId: session.channel_id,
+        actorProfileId: identity.profileId,
+        ...(input.targetDisplayName
           ? { targetDisplayName: input.targetDisplayName }
-          : {},
-        occurred_at: input.occurredAt,
-      });
+          : {}),
+      },
+      occurred_at: input.occurredAt,
+      source: 'api',
+      request_id: context?.requestId ?? null,
+    });
 
     if (insertResponse.error) {
       throw new InternalServerErrorException(insertResponse.error.message);

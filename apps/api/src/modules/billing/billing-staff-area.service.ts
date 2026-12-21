@@ -43,6 +43,7 @@ import {
 import { UNPLACED_CREDIT_REFUND_DAYS } from './credit-refund-plan';
 import { FamilyBillingService } from './family-billing.service';
 import { requireBillingStaff } from './require-billing-staff';
+import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 type Tx = Prisma.TransactionClient;
 type Db = Pick<Tx, '$queryRaw'>;
@@ -1416,18 +1417,16 @@ export class BillingStaffAreaService {
         dueDate: document.dueDate,
       });
       if (!sent) return { documentId, resent: false, reason: 'no_recipient' as const };
-      await tx.billingAuditEvent.create({
-        data: {
-          orgId,
-          actorKind: 'staff',
-          actorId: staffId,
-          action: 'billing_document_resent',
-          targetId: documentId,
-          reason: 'Notice sent to the family again',
-          requestSource: 'billing-api',
-          beforeValues: { status: document.status },
-          afterValues: { operationKey, outstandingMinor: outstanding },
-        },
+      await recordBillingAudit(tx, {
+        orgId,
+        actorKind: 'staff',
+        actorId: staffId,
+        action: 'billing_document_resent',
+        targetId: documentId,
+        reason: 'Notice sent to the family again',
+        requestSource: 'billing-api',
+        beforeValues: { status: document.status },
+        afterValues: { operationKey, outstandingMinor: outstanding },
       });
       return { documentId, resent: true, reason: 'sent' as const };
     });

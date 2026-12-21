@@ -87,9 +87,6 @@ test('concurrent identical projections return the same row with one insert', asy
       await first.query('delete from public.activity_events where org_id=$1', [org]);
       await first.query('delete from public.profiles where org_id=$1', [org]);
       await first.query('delete from public.accounts where org_id=$1', [org]);
-      await first.query('delete from public.profile_change_events where org_id=$1', [
-        org,
-      ]);
       await first.query('delete from public.orgs where id=$1', [org]);
       await first.query('delete from auth.users where id=$1', [user]);
     } finally {

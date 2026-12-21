@@ -18,6 +18,7 @@ import { addDays } from './billing-documents-plan';
 import { defaultSwitchDate } from './payment-option-schedule';
 import { PaymentOptionSwitchService } from './payment-option-switch.service';
 import { requireBillingStaff } from './require-billing-staff';
+import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 const REQUEST_SOURCE = 'billing-api';
 const APPROVAL_LIST_DAYS = 14;
@@ -90,10 +91,10 @@ export class PastDueService {
         left join public.profiles learner on learner.id = enrollment.learner_profile_id
         left join public.learning_spaces space on space.id = enrollment.classroom_id
         left join lateral (
-          select after_values, reason, created_at from public.billing_audit_events
-           where org_id = ${orgId}::uuid and target_id = enrollment.id
-             and action = 'past_due_decision'
-           order by created_at desc limit 1
+          select after_values, reason, occurred_at as created_at from public.audit_events
+           where org_id = ${orgId}::uuid and target_id = enrollment.id::text
+             and action = 'billing.past_due_decision'
+           order by occurred_at desc limit 1
         ) decision on true
        order by past_due.oldest, family.display_name nulls last, space.title nulls last
        limit 500
@@ -137,23 +138,23 @@ export class PastDueService {
              coalesce(nullif(learner.display_name, ''), learner.first_name) as "learnerName",
              request.after_values ->> 'guardianAccountId' as "requestedByAccountId",
              request.after_values ->> 'termsVersion' as "termsVersion",
-             request.created_at as "requestedAt", hold.expires_at as "expiresAt",
+             request.occurred_at as "requestedAt", hold.expires_at as "expiresAt",
              request.after_values ->> 'pastDueMinor' as "pastDueMinor",
              request.after_values ->> 'currency' as currency
-        from public.billing_audit_events request
-        join public.booking_holds hold on hold.org_id = request.org_id and hold.id = request.target_id
+        from public.audit_events request
+        join public.booking_holds hold on hold.org_id = request.org_id and hold.id::text = request.target_id
         left join public.families family on family.org_id = hold.org_id and family.id = hold.billing_family_id
         left join public.profiles learner on learner.id = hold.learner_profile_id
-       where request.org_id = ${orgId}::uuid and request.action = 'pay_after_approval_requested'
-         and request.created_at > now() - make_interval(days => ${APPROVAL_LIST_DAYS}::int)
+       where request.org_id = ${orgId}::uuid and request.action = 'billing.pay_after_approval_requested'
+         and request.occurred_at > now() - make_interval(days => ${APPROVAL_LIST_DAYS}::int)
          and hold.status <> 'confirmed'
          and not exists (
-           select 1 from public.billing_audit_events approval
+           select 1 from public.audit_events approval
             where approval.org_id = request.org_id
-              and approval.action in ('pay_after_past_due_approved', 'pay_after_past_due_declined')
-              and approval.after_values ->> 'holdId' = request.target_id::text
+              and approval.action in ('billing.pay_after_past_due_approved', 'billing.pay_after_past_due_declined')
+              and approval.after_values ->> 'holdId' = request.target_id
          )
-       order by request.created_at desc
+       order by request.occurred_at desc
        limit 200
     `;
     return rows.map((row) => ({
@@ -250,29 +251,27 @@ export class PastDueService {
   ) {
     if (input.dedupe) {
       const [existing] = await tx.$queryRaw<Array<{ id: string }>>`
-        select id from public.billing_audit_events
-         where org_id = ${orgId}::uuid and target_id = ${enrollmentId}::uuid
-           and action = 'past_due_decision' and after_values ->> 'operationKey' = ${input.dedupe}
+        select id from public.audit_events
+         where org_id = ${orgId}::uuid and target_id = ${enrollmentId}
+           and action = 'billing.past_due_decision' and after_values ->> 'operationKey' = ${input.dedupe}
          limit 1
       `;
       if (existing) return;
     }
-    await tx.billingAuditEvent.create({
-      data: {
-        orgId,
-        actorKind: 'staff',
-        actorId: staffAccountId,
-        action: 'past_due_decision',
-        targetId: enrollmentId,
-        reason: input.reason,
-        requestSource: REQUEST_SOURCE,
-        beforeValues: input.before as Prisma.InputJsonValue,
-        afterValues: {
-          decision: input.decision,
-          ...input.after,
-          ...(input.dedupe ? { operationKey: input.dedupe } : {}),
-        } as Prisma.InputJsonValue,
-      },
+    await recordBillingAudit(tx, {
+      orgId,
+      actorKind: 'staff',
+      actorId: staffAccountId,
+      action: 'past_due_decision',
+      targetId: enrollmentId,
+      reason: input.reason,
+      requestSource: REQUEST_SOURCE,
+      beforeValues: input.before as Prisma.InputJsonValue,
+      afterValues: {
+        decision: input.decision,
+        ...input.after,
+        ...(input.dedupe ? { operationKey: input.dedupe } : {}),
+      } as Prisma.InputJsonValue,
     });
   }
 

@@ -88,7 +88,7 @@ select is(pg_temp.default_for('early'), 0::bigint, 'nobody is assigned until som
 select throws_ok($$ select pg_temp.choose('mum') $$, 'P0001', null, 'only staff can be chosen');
 select pg_temp.choose('lead');
 select pg_temp.choose('lead');
-select is((select count(*) from public.org_audit_events where org_id = pg_temp.id('org')
+select is((select count(*) from public.audit_events where org_id = pg_temp.id('org')
     and action = 'staff_assignments.default_lead'), 1::bigint, 'the choice is in the audit log, once');
 select pg_temp.family('old', '1 day');
 select is(pg_temp.default_for('old'), 0::bigint, 'a family from before the choice is left alone');

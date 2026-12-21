@@ -10,6 +10,7 @@ import {
 import { assertTutorRateWithinBounds, readClassroomSubjectId } from './tutor-rate-bounds';
 import { notifyTutorRateDecided } from './tutor-rate-notices';
 import { parsePricingDate } from './tutoring-pricing-reader';
+import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 type PricingWriter = Pick<PrismaClient['tutoringPricingSetting'], 'updateMany'>;
 
@@ -104,23 +105,21 @@ export async function approveTutorRateWithAudit(
       ...(moved.effectiveFrom ? { effectiveFrom } : {}),
     });
     if (outcome === 'approved') {
-      await tx.billingAuditEvent.create({
-        data: {
-          orgId: input.orgId,
-          actorKind: 'staff',
-          actorId: input.staffActorId,
-          action: 'tutor_rate_approved',
-          targetId: input.settingId,
-          reason,
-          requestSource,
-          beforeValues: {
-            approvedAt: null,
-            ...(change && moved.effectiveFrom
-              ? { effectiveFrom: change.requestedFrom }
-              : {}),
-          },
-          afterValues: { approvedAt: input.approvedAt.toISOString(), ...moved },
+      await recordBillingAudit(tx, {
+        orgId: input.orgId,
+        actorKind: 'staff',
+        actorId: input.staffActorId,
+        action: 'tutor_rate_approved',
+        targetId: input.settingId,
+        reason,
+        requestSource,
+        beforeValues: {
+          approvedAt: null,
+          ...(change && moved.effectiveFrom
+            ? { effectiveFrom: change.requestedFrom }
+            : {}),
         },
+        afterValues: { approvedAt: input.approvedAt.toISOString(), ...moved },
       });
       if (classroomId) {
         await notifyClassroomRateChange(
@@ -170,18 +169,16 @@ export async function declineTutorRateWithAudit(
         'This rate was already approved or declined. Reload the list.',
       );
     }
-    await tx.billingAuditEvent.create({
-      data: {
-        orgId,
-        actorKind: 'staff',
-        actorId: input.staffActorId,
-        action: 'tutor_rate_declined',
-        targetId: settingId,
-        reason,
-        requestSource: input.requestSource,
-        beforeValues: { declinedAt: null },
-        afterValues: { declinedAt: declinedAt.toISOString() },
-      },
+    await recordBillingAudit(tx, {
+      orgId,
+      actorKind: 'staff',
+      actorId: input.staffActorId,
+      action: 'tutor_rate_declined',
+      targetId: settingId,
+      reason,
+      requestSource: input.requestSource,
+      beforeValues: { declinedAt: null },
+      afterValues: { declinedAt: declinedAt.toISOString() },
     });
     await notifyTutorRateDecided(tx, orgId, settingId, 'declined');
     return { status: 'declined' };

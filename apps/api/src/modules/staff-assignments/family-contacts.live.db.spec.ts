@@ -192,7 +192,7 @@ describeLive('families see their contact (live)', () => {
     expect(
       await assignments.list(owner.authUserId, { orgId: world.orgId, ...target }),
     ).toMatchObject({ contactRule: 'hidden', organizationContactRule: 'support' });
-    const events = await world.rows('org_audit_events', {
+    const events = await world.rows('audit_events', {
       org_id: world.orgId,
       action: 'family_contact.updated',
       target_id: mumFamily,

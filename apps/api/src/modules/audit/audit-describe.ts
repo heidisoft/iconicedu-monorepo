@@ -1,0 +1,217 @@
+import {
+  ORG_ROLE_DETAILS,
+  POSTING_PAUSE_OPTIONS,
+  type AuditChangeVM,
+  type RoleKey,
+} from '@iconicedu/shared-types';
+
+/** What a sentence about an event needs. */
+export type AuditDescribable = {
+  action: string;
+  target_type: string | null;
+  target_id: string | null;
+  details: Record<string, unknown> | null;
+  after_values?: unknown;
+};
+
+/** `billing.payment_method_removed` → `Payment method removed`. */
+export function humanizeAction(action: string): string {
+  const name = action.includes('.') ? action.slice(action.indexOf('.') + 1) : action;
+  const words = name.replace(/[._]+/g, ' ').trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : action;
+}
+
+function humanizeField(field: string): string {
+  return field
+    .replace(/_/g, ' ')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .toLowerCase();
+}
+
+const PROFILE_TABLE_LABELS: Record<string, string> = {
+  profiles: 'a profile',
+  families: 'a family',
+  family_links: 'a family link',
+  accounts: 'account details',
+};
+
+function describeOtherEvent(row: AuditDescribable): string {
+  const details = row.details ?? {};
+  if (row.action.startsWith('profile.')) {
+    const table = typeof details.table === 'string' ? details.table : '';
+    const what = PROFILE_TABLE_LABELS[table] ?? 'profile details';
+    const fields = Array.isArray(details.fields)
+      ? details.fields.filter((field): field is string => typeof field === 'string')
+      : [];
+    if (row.action === 'profile.created') return `Added ${what}`;
+    if (row.action === 'profile.deleted') return `Removed ${what}`;
+    return fields.length
+      ? `Changed ${what}: ${fields.map(humanizeField).join(', ')}`
+      : `Changed ${what}`;
+  }
+  switch (row.action) {
+    case 'live_session.mute_participant':
+      return `Muted ${nameIn(details.targetDisplayName)} in a live session`;
+    case 'live_session.end_session_for_all':
+      return 'Ended a live session for everyone';
+    case 'live_session.recording_started':
+      return 'Started recording a live session';
+    case 'audit.exported':
+      return 'Exported the audit log';
+    case 'audit.retention_changed': {
+      const years = (row.after_values as { keepYears?: unknown } | null)?.keepYears;
+      return typeof years === 'number'
+        ? `Set the audit log to be kept for ${years} years`
+        : 'Set the audit log to be kept for the minimum time';
+    }
+    case 'account.email_changed':
+      return 'Changed the account email';
+    case 'account.password_changed':
+      return 'Changed the account password';
+    case 'account.sessions_revoked':
+      return 'Signed out of every device';
+    default:
+      return humanizeAction(row.action);
+  }
+}
+
+const MAX_CHANGES = 20;
+
+/** The fields that differ between two snapshots, in the order they appear. */
+export function auditChanges(before: unknown, after: unknown): AuditChangeVM[] {
+  const from = isRecord(before) ? before : {};
+  const to = isRecord(after) ? after : {};
+  const fields = [...new Set([...Object.keys(from), ...Object.keys(to)])];
+  return fields
+    .filter((field) => JSON.stringify(from[field]) !== JSON.stringify(to[field]))
+    .slice(0, MAX_CHANGES)
+    .map((field) => ({ field, before: from[field] ?? null, after: to[field] ?? null }));
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function roleLabel(value: unknown): string {
+  return typeof value === 'string' && value in ORG_ROLE_DETAILS
+    ? ORG_ROLE_DETAILS[value as RoleKey].label
+    : String(value ?? 'a role');
+}
+
+function channelName(details: Record<string, unknown>): string {
+  return typeof details.topic === 'string' ? `“${details.topic}”` : 'a conversation';
+}
+
+function nameIn(value: unknown): string {
+  return typeof value === 'string' && value ? value : 'someone';
+}
+
+function hoursLabel(hours: number): string {
+  return (
+    POSTING_PAUSE_OPTIONS.find((option) => option.hours === hours)?.label ??
+    `${hours} hours`
+  );
+}
+
+/** One sentence for an audit event, naming the people it concerns. */
+export function describeAuditEvent(
+  row: AuditDescribable,
+  names: ReadonlyMap<string, string>,
+): string {
+  const details = row.details ?? {};
+  const person =
+    (row.target_type === 'account' && row.target_id && names.get(row.target_id)) ||
+    'someone';
+  const roleName = typeof details.name === 'string' ? details.name : 'a custom role';
+  switch (row.action) {
+    case 'role.assigned':
+      return `Made ${person} ${roleLabel(details.roleKey)}`;
+    case 'role.removed':
+      return `Removed ${roleLabel(details.roleKey)} from ${person}`;
+    case 'custom_role.created':
+      return `Created the custom role ${roleName}`;
+    case 'custom_role.updated':
+      return `Changed the custom role ${roleName}`;
+    case 'custom_role.deleted':
+      return `Deleted the custom role ${roleName}`;
+    case 'custom_role.assigned':
+      return details.customRoleId
+        ? `Gave ${person} a custom role`
+        : `Removed ${person}’s custom role`;
+    case 'builtin_role.updated':
+      return `Changed what ${roleLabel(row.target_id)} can do`;
+    case 'builtin_role.reset':
+      return `Reset ${roleLabel(row.target_id)} to its default permissions`;
+    case 'primary_owner.transferred':
+      return `Made ${person} the primary owner`;
+    case 'member_policies.updated':
+      return details.section === 'signup'
+        ? 'Changed the sign-up rules'
+        : 'Changed the messaging rules';
+    case 'message.moderated':
+      return details.reportId
+        ? 'Removed a reported message'
+        : 'Deleted someone else’s message';
+    case 'message_report.viewed':
+      return 'Read a report about a private conversation';
+    case 'community.post_approved':
+      return 'Approved a community post';
+    case 'community.post_returned':
+      return 'Sent back a community post';
+    case 'community.published':
+      return 'Asked to publish a community answer';
+    case 'community.unpublished':
+      return 'Took down a published answer';
+    case 'message_report.closed':
+      return details.outcome === 'actioned'
+        ? 'Closed a message report after acting on it'
+        : 'Closed a message report without action';
+    case 'member.posting_paused':
+      return `Paused posting for ${person}${typeof details.hours === 'number' ? ` for ${hoursLabel(details.hours)}` : ''}`;
+    case 'member.posting_resumed':
+      return `Let ${person} post again`;
+    case 'member.suspended':
+      return `Suspended ${person}`;
+    case 'member.unsuspended':
+      return `Restored ${person}’s account`;
+    case 'conversation.audited': {
+      const people = Array.isArray(details.participants)
+        ? details.participants.filter((name) => typeof name === 'string').join(', ')
+        : '';
+      const reason =
+        typeof details.reason === 'string' ? `. Reason: ${details.reason}` : '';
+      return `Read the private messages of ${people || 'a conversation'}${reason}`;
+    }
+    case 'classroom_defaults.updated':
+      return 'Changed the classroom defaults';
+    case 'staff_assignments.updated':
+      if (details.automatic === true) {
+        return `Gave ${nameIn(details.name)} the lead for new families`;
+      }
+      return `Changed the dedicated staff of ${typeof details.name === 'string' ? details.name : 'a family or classroom'}`;
+    case 'staff_assignments.default_lead':
+      return details.profileId
+        ? `Chose ${nameIn(details.name)} as the lead for new families`
+        : 'Stopped giving new families a lead';
+    case 'staff_assignments.handed_over':
+      return `Handed over the work of ${nameIn(details.fromName)} to ${nameIn(details.toName)}`;
+    case 'staff_away.added':
+      return `Set ${nameIn(details.name)} as away from ${String(details.from)} to ${String(details.to)}`;
+    case 'staff_away.removed':
+      return `Removed the time away of ${nameIn(details.name)}, ${String(details.from)} to ${String(details.to)}`;
+    case 'family_contact.updated':
+      return `Changed what families see of their contact for ${nameIn(details.name)}`;
+    case 'channel.created':
+      return `Created the channel ${channelName(details)}`;
+    case 'channel.updated':
+      return `Changed the channel ${channelName(details)}`;
+    case 'channel.archived':
+      return `Archived ${channelName(details)}`;
+    case 'channel.restored':
+      return `Restored ${channelName(details)}`;
+    case 'channel.deleted':
+      return `Deleted ${channelName(details)}`;
+    default:
+      return describeOtherEvent(row);
+  }
+}

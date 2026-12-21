@@ -55,6 +55,7 @@ ADRs are written when a decision is made and are **never deleted** — if a deci
 | [028](028-conversation-types-and-one-access-rule.md)          | Conversation types with fixed rules, and one place that decides access                           | Proposed |
 | [029](029-dedicated-staff-for-families-and-classrooms.md)     | Dedicated staff for families and classrooms: responsibility, never access                        | Proposed |
 | [030](030-in-page-payments-on-the-academys-own-stripe.md)     | In-page payments on the academy's own Stripe account, with no platform fee or Stripe Connect     | Proposed |
+| [031](031-one-audit-log-for-everyone.md)                      | One audit log for the whole product, shown to admins, staff and everyone else, with pino logs    | Proposed |
 
 ## Creating a new ADR
 

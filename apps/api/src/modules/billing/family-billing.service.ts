@@ -75,6 +75,7 @@ import {
   readCreditBounds,
   readCreditVM,
 } from './family-credit.repository';
+import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 type Tx = Prisma.TransactionClient;
 type Db = Pick<Tx, '$queryRaw'>;
@@ -682,20 +683,18 @@ export class FamilyBillingService implements OnModuleInit {
               autopayConsentText: null,
             },
       });
-      await tx.billingAuditEvent.create({
-        data: {
-          orgId,
-          actorKind: 'guardian',
-          actorId: guardianId,
-          action: input.enabled ? 'autopay_enabled' : 'autopay_disabled',
-          targetId: method.id,
-          reason: input.enabled
-            ? 'Guardian turned on autopay'
-            : 'Guardian turned off autopay',
-          requestSource: 'billing-api',
-          beforeValues: { autopay: Boolean(method.autopayConsentedAt) },
-          afterValues: { autopay: input.enabled },
-        },
+      await recordBillingAudit(tx, {
+        orgId,
+        actorKind: 'guardian',
+        actorId: guardianId,
+        action: input.enabled ? 'autopay_enabled' : 'autopay_disabled',
+        targetId: method.id,
+        reason: input.enabled
+          ? 'Guardian turned on autopay'
+          : 'Guardian turned off autopay',
+        requestSource: 'billing-api',
+        beforeValues: { autopay: Boolean(method.autopayConsentedAt) },
+        afterValues: { autopay: input.enabled },
       });
     });
     return this.summaryOf(orgId, familyId);
@@ -792,27 +791,25 @@ export class FamilyBillingService implements OnModuleInit {
             ...values,
           },
         });
-      await tx.billingAuditEvent.create({
-        data: {
-          orgId,
-          actorKind: 'guardian',
-          actorId: guardianId,
-          action: input.enabled ? 'auto_reload_enabled' : 'auto_reload_disabled',
-          targetId: account.id,
-          reason: input.enabled
-            ? 'Guardian turned on auto-reload'
-            : 'Guardian turned off auto-reload',
-          requestSource: 'billing-api',
-          beforeValues: existing
-            ? {
-                enabled: existing.enabled,
-                thresholdMinor: Number(existing.thresholdMinor),
-                reloadMinor: Number(existing.reloadMinor),
-                weeklyCapMinor: Number(existing.weeklyCapMinor),
-              }
-            : {},
-          afterValues: input.enabled ? { enabled: true, ...amounts } : { enabled: false },
-        },
+      await recordBillingAudit(tx, {
+        orgId,
+        actorKind: 'guardian',
+        actorId: guardianId,
+        action: input.enabled ? 'auto_reload_enabled' : 'auto_reload_disabled',
+        targetId: account.id,
+        reason: input.enabled
+          ? 'Guardian turned on auto-reload'
+          : 'Guardian turned off auto-reload',
+        requestSource: 'billing-api',
+        beforeValues: existing
+          ? {
+              enabled: existing.enabled,
+              thresholdMinor: Number(existing.thresholdMinor),
+              reloadMinor: Number(existing.reloadMinor),
+              weeklyCapMinor: Number(existing.weeklyCapMinor),
+            }
+          : {},
+        afterValues: input.enabled ? { enabled: true, ...amounts } : { enabled: false },
       });
     });
     return this.summaryOf(orgId, familyId);
@@ -868,18 +865,16 @@ export class FamilyBillingService implements OnModuleInit {
           updatedAt: new Date(),
         },
       });
-      await tx.billingAuditEvent.create({
-        data: {
-          orgId,
-          actorKind: 'guardian',
-          actorId: guardianId,
-          action: 'payment_method_removed',
-          targetId: method.id,
-          reason: 'Guardian removed the saved card',
-          requestSource: 'billing-api',
-          beforeValues: { status: 'active' },
-          afterValues: { status: 'removed' },
-        },
+      await recordBillingAudit(tx, {
+        orgId,
+        actorKind: 'guardian',
+        actorId: guardianId,
+        action: 'payment_method_removed',
+        targetId: method.id,
+        reason: 'Guardian removed the saved card',
+        requestSource: 'billing-api',
+        beforeValues: { status: 'active' },
+        afterValues: { status: 'removed' },
       });
     });
     if (method.paymentMethodId)
@@ -1036,21 +1031,19 @@ export class FamilyBillingService implements OnModuleInit {
           reconciliationNote: note.slice(0, 1000),
         },
       });
-      await tx.billingAuditEvent.create({
-        data: {
-          orgId,
-          actorKind: 'staff',
-          actorId: staffId,
-          action: 'family_payment_reconciled',
-          targetId: paymentId,
-          reason: note.slice(0, 1000),
-          requestSource: 'billing-api',
-          beforeValues: {
-            unappliedMinor: Number(payment.unappliedMinor),
-            unreservedLessonCount: payment.unreservedLessonCount,
-          },
-          afterValues: { reconciled: true },
+      await recordBillingAudit(tx, {
+        orgId,
+        actorKind: 'staff',
+        actorId: staffId,
+        action: 'family_payment_reconciled',
+        targetId: paymentId,
+        reason: note.slice(0, 1000),
+        requestSource: 'billing-api',
+        beforeValues: {
+          unappliedMinor: Number(payment.unappliedMinor),
+          unreservedLessonCount: payment.unreservedLessonCount,
         },
+        afterValues: { reconciled: true },
       });
     });
     return { reconciled: paymentId };
@@ -1151,21 +1144,19 @@ export class FamilyBillingService implements OnModuleInit {
         },
       });
       await this.createItems(tx, payment.id, orgId, quote);
-      await tx.billingAuditEvent.create({
-        data: {
-          orgId,
-          actorKind: 'staff',
-          actorId: staffId,
-          action: 'family_payment_recorded',
-          targetId: payment.id,
-          reason: input.reason?.trim() || `Payment ${reference}`,
-          requestSource: 'billing-api',
-          beforeValues: {},
-          afterValues: {
-            amountMinor: input.amountMinor,
-            currency: account.currency,
-            externalReference: reference,
-          },
+      await recordBillingAudit(tx, {
+        orgId,
+        actorKind: 'staff',
+        actorId: staffId,
+        action: 'family_payment_recorded',
+        targetId: payment.id,
+        reason: input.reason?.trim() || `Payment ${reference}`,
+        requestSource: 'billing-api',
+        beforeValues: {},
+        afterValues: {
+          amountMinor: input.amountMinor,
+          currency: account.currency,
+          externalReference: reference,
         },
       });
       return payment.id;

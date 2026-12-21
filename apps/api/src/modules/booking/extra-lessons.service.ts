@@ -33,6 +33,7 @@ import {
   type ClassroomContext,
 } from './lesson-change-context';
 import { moveNoticeHours } from './lesson-changes.service';
+import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 type Tx = Prisma.TransactionClient;
 type Db = Pick<Tx, '$queryRaw' | 'orgClosure'>;
@@ -333,24 +334,21 @@ export class ExtraLessonsService {
             operationKey: input.operationKey,
           },
         });
-        await tx.billingAuditEvent.create({
-          data: {
-            orgId,
-            actorKind: by.kind === 'family' ? 'guardian' : 'staff',
-            actorId,
-            action: 'extra_lesson_booked',
-            targetId: enrollmentId,
-            reason:
-              by.kind === 'family' ? 'Extra lesson booked by the family' : by.reason,
-            requestSource: REQUEST_SOURCE,
-            beforeValues: {},
-            afterValues: {
-              extraLessonId: row.id,
-              scheduleId,
-              startAt: chosen.startAt,
-              endAt: chosen.endAt,
-              reservedMinor,
-            },
+        await recordBillingAudit(tx, {
+          orgId,
+          actorKind: by.kind === 'family' ? 'guardian' : 'staff',
+          actorId,
+          action: 'extra_lesson_booked',
+          targetId: enrollmentId,
+          reason: by.kind === 'family' ? 'Extra lesson booked by the family' : by.reason,
+          requestSource: REQUEST_SOURCE,
+          beforeValues: {},
+          afterValues: {
+            extraLessonId: row.id,
+            scheduleId,
+            startAt: chosen.startAt,
+            endAt: chosen.endAt,
+            reservedMinor,
           },
         });
         await enqueueProfileBillingNotice(tx, {

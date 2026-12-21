@@ -15,6 +15,7 @@ import {
   type LedgerActivity,
 } from './provider-reconciliation';
 import { requireBillingStaff } from './require-billing-staff';
+import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 /** Organizations reconciled per worker call; the worker runs every minute. */
 const RUNS_PER_SWEEP = 3;
@@ -310,18 +311,16 @@ export class ProviderReconciliationService {
         if (!exists) throw new NotFoundException('Difference not found');
         throw new ConflictException('This difference is already resolved.');
       }
-      await tx.billingAuditEvent.create({
-        data: {
-          orgId,
-          actorKind: 'staff',
-          actorId: staffId,
-          action: 'reconciliation_difference_resolved',
-          targetId: differenceId,
-          reason: trimmed,
-          requestSource: 'billing-api',
-          beforeValues: { resolved: false },
-          afterValues: { resolved: true },
-        },
+      await recordBillingAudit(tx, {
+        orgId,
+        actorKind: 'staff',
+        actorId: staffId,
+        action: 'reconciliation_difference_resolved',
+        targetId: differenceId,
+        reason: trimmed,
+        requestSource: 'billing-api',
+        beforeValues: { resolved: false },
+        afterValues: { resolved: true },
       });
     });
     return this.overview(authUserId, orgId, 'all');

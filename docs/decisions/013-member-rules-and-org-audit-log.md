@@ -2,6 +2,7 @@
 
 **Date:** 2026-12-12
 **Status:** Proposed
+**Changed by:** [ADR-031](031-one-audit-log-for-everyone.md). The organization audit log and the billing audit log move into one `audit_events` table (§3).
 
 ---
 

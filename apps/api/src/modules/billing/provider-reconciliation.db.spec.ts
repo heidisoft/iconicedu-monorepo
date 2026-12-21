@@ -17,6 +17,7 @@ import type { StripePaymentProvider } from '@iconicedu/api/modules/payments/stri
 import type { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { ensureBillingAccount } from './credit-ledger.repository';
 import { ProviderReconciliationService } from './provider-reconciliation.service';
+import { billingAudit } from '../../../test/billing-audit';
 
 jest.mock('./require-billing-staff', () => ({
   requireBillingStaff: jest.fn(),
@@ -184,7 +185,7 @@ describeDb('provider reconciliation (database)', () => {
         'already resolved',
       );
       await expect(
-        tx.billingAuditEvent.count({
+        billingAudit(tx).count({
           where: { orgId: ids.org, action: 'reconciliation_difference_resolved' },
         }),
       ).resolves.toBe(1);

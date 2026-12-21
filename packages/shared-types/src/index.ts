@@ -34,6 +34,7 @@ export * from './vm/tutor-pricing';
 export * from './vm/tutor-calendar';
 export * from './vm/tutoring-booking';
 export * from './vm/payment-providers';
+export * from './vm/audit';
 export * from './vm/fx-rates';
 export * from './vm/billing-lookups';
 export * from './vm/family-billing';

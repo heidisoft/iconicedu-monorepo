@@ -3,6 +3,7 @@ import type { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import type { PaymentProvidersService } from '@iconicedu/api/modules/payments/payment-providers.service';
 import type { StripePaymentProvider } from '@iconicedu/api/modules/payments/stripe/stripe-payment-provider';
 import { StripeTaxRateService } from './stripe-tax-rate.service';
+import { fakeBillingAuditWriter } from '../../../test/billing-audit';
 
 jest.mock('./require-billing-staff', () => ({
   requireBillingStaff: jest.fn().mockResolvedValue('staff-1'),
@@ -23,7 +24,7 @@ function setup(inEffect: Record<string, unknown> | null = null) {
       findFirst: jest.fn().mockResolvedValue(inEffect),
       create: jest.fn().mockResolvedValue({ id: 'setting-1' }),
     },
-    billingAuditEvent: { create: jest.fn().mockResolvedValue({}) },
+    auditEvent: fakeBillingAuditWriter(jest.fn().mockResolvedValue({})),
   };
   const prisma = {
     $transaction: jest.fn((run: (client: typeof tx) => unknown) => run(tx)),
@@ -84,7 +85,7 @@ describe('StripeTaxRateService.sync (ADR-009)', () => {
       }),
       select: { id: true },
     });
-    expect(tx.billingAuditEvent.create).toHaveBeenCalledWith({
+    expect(tx.auditEvent.recorded).toHaveBeenCalledWith({
       data: expect.objectContaining({
         action: 'tax_rate_synced_from_stripe',
         beforeValues: {
@@ -112,7 +113,7 @@ describe('StripeTaxRateService.sync (ADR-009)', () => {
 
     expect(result.published).toBe(false);
     expect(tx.tutoringPricingSetting.create).not.toHaveBeenCalled();
-    expect(tx.billingAuditEvent.create).not.toHaveBeenCalled();
+    expect(tx.auditEvent.recorded).not.toHaveBeenCalled();
   });
 
   it('asks staff to finish Stripe Tax setup before calculating', async () => {

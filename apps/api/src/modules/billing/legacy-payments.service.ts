@@ -35,6 +35,7 @@ import {
   type LegacySplit,
 } from './legacy-payments';
 import { requireBillingStaff } from './require-billing-staff';
+import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 type Tx = Prisma.TransactionClient;
 
@@ -730,31 +731,29 @@ export class LegacyPaymentsService {
         reason,
       },
     });
-    await tx.billingAuditEvent.create({
-      data: {
-        orgId,
-        actorKind: 'staff',
-        actorId: staffId,
-        action: 'legacy_payment_recorded',
-        targetId: row.id,
-        reason,
-        requestSource: source.kind === 'csv' ? 'legacy-payment-import' : 'billing-api',
-        beforeValues: {},
-        afterValues: {
-          familyId: input.familyId,
-          sourceAccountId: verified.sourceAccountId,
-          transactionId: verified.transactionId,
-          amountMinor: verified.amountMinor,
-          refundedMinor: verified.refundedMinor,
-          currency: verified.currency,
-          paidOn: verified.paidOn,
-          ...split,
-          verification: verified.verification,
-          importSource: source.kind,
-          importBatchId: source.batchId ?? null,
-          importFileName: source.fileName ?? null,
-          familyPaymentId,
-        },
+    await recordBillingAudit(tx, {
+      orgId,
+      actorKind: 'staff',
+      actorId: staffId,
+      action: 'legacy_payment_recorded',
+      targetId: row.id,
+      reason,
+      requestSource: source.kind === 'csv' ? 'legacy-payment-import' : 'billing-api',
+      beforeValues: {},
+      afterValues: {
+        familyId: input.familyId,
+        sourceAccountId: verified.sourceAccountId,
+        transactionId: verified.transactionId,
+        amountMinor: verified.amountMinor,
+        refundedMinor: verified.refundedMinor,
+        currency: verified.currency,
+        paidOn: verified.paidOn,
+        ...split,
+        verification: verified.verification,
+        importSource: source.kind,
+        importBatchId: source.batchId ?? null,
+        importFileName: source.fileName ?? null,
+        familyPaymentId,
       },
     });
     return { payment: legacyPaymentVM(row, classroomTitle), duplicate: false };

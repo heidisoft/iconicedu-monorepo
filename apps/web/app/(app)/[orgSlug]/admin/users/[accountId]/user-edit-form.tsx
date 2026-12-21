@@ -51,6 +51,7 @@ import {
   Coins,
   ChevronRight,
   GraduationCap,
+  History,
   Lightbulb,
   MapPin,
   School,
@@ -173,7 +174,8 @@ export type UserEditTabId =
   | 'availability'
   | 'rates'
   | 'staff'
-  | 'assignments';
+  | 'assignments'
+  | 'history';
 
 type TabDef = { id: UserEditTabId; label: string; icon: LucideIcon };
 
@@ -565,6 +567,7 @@ export function UserEditForm({
   tutorRatesEditable = true,
   readOnly = false,
   assignmentsPanel,
+  historyPanel,
 }: {
   orgSlug: string;
   initialData: UserEditInitialData;
@@ -577,6 +580,8 @@ export function UserEditForm({
   readOnly?: boolean;
   /** The families and classrooms this staff member looks after. */
   assignmentsPanel?: React.ReactNode;
+  /** What was done to this person and their family (ADR-031). */
+  historyPanel?: React.ReactNode;
 }) {
   const router = useRouter();
   const kind = initialData.kind;
@@ -595,7 +600,14 @@ export function UserEditForm({
       }),
     [kind, tutor, staffProfile, tutorRatesEnabled, initialData.profileId, hasAssignments],
   );
-  const allTabs = React.useMemo(() => [...GENERAL_TABS, ...roleTabs], [roleTabs]);
+  const historyTabs = React.useMemo<TabDef[]>(
+    () => (historyPanel ? [{ id: 'history', label: 'History', icon: History }] : []),
+    [historyPanel],
+  );
+  const allTabs = React.useMemo(
+    () => [...GENERAL_TABS, ...roleTabs, ...historyTabs],
+    [roleTabs, historyTabs],
+  );
   const [activeTab, setActiveTab] = React.useState<UserEditTabId>(
     () => allTabs.find(({ id }) => id === initialTab)?.id ?? ('account' as UserEditTabId),
   );
@@ -844,7 +856,7 @@ export function UserEditForm({
       <div className="flex min-w-0 flex-col gap-6">
         <AdminEditorTabList
           label="Edit user sections"
-          groups={[GENERAL_TABS, roleTabs].map((group) =>
+          groups={[GENERAL_TABS, roleTabs, historyTabs].map((group) =>
             group.map((tab) => ({ ...tab, dirty: dirtyTabs.has(tab.id) })),
           )}
         />
@@ -1515,6 +1527,17 @@ export function UserEditForm({
                 description="The families and classrooms this person leads, or is on the team for. Change them from the family or classroom."
               >
                 {assignmentsPanel}
+              </AdminEditorPanel>
+            </TabsContent>
+          ) : null}
+
+          {historyPanel ? (
+            <TabsContent value="history">
+              <AdminEditorPanel
+                title="History"
+                description="Changes to this person, their family and their billing, newest first."
+              >
+                {historyPanel}
               </AdminEditorPanel>
             </TabsContent>
           ) : null}

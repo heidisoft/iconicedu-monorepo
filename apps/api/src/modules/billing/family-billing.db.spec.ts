@@ -34,6 +34,7 @@ import { readFamilyStatement } from './family-statement';
 import { readFamilyPastDue } from './past-due';
 import { recordSavedPaymentMethod } from '@iconicedu/api/modules/payments/verified-family-payment';
 import { PastDueService } from './past-due.service';
+import { billingAudit } from '../../../test/billing-audit';
 
 jest.mock('./require-billing-staff', () => ({
   requireBillingStaff: jest.fn(),
@@ -340,7 +341,7 @@ describeDb('family billing (database)', () => {
         lastDecision: { decision: 'release', reason: 'Family called; paying Friday' },
       });
       expect(
-        await tx.billingAuditEvent.count({
+        await billingAudit(tx).count({
           where: {
             orgId: ids.org,
             action: 'past_due_decision',
@@ -518,7 +519,7 @@ describeDb('family billing (database)', () => {
         '2027-01-05',
         '2027-01-12',
       ]);
-      const [audit] = await tx.billingAuditEvent.findMany({
+      const [audit] = await billingAudit(tx).findMany({
         where: { orgId: ids.org, action: 'payment_option_switched' },
       });
       expect(audit).toMatchObject({ actorId: ids.staff, targetId: ids.enrollment });
@@ -587,7 +588,7 @@ describeDb('family billing (database)', () => {
         reason: 'Payment promised by phone',
       });
       await expect(join(beforeLesson)).resolves.toBeUndefined();
-      const actions = await tx.billingAuditEvent.findMany({
+      const actions = await billingAudit(tx).findMany({
         where: { orgId: ids.org },
         select: { action: true },
       });
@@ -977,7 +978,7 @@ describeDb('family billing (database)', () => {
         autopay: true,
       });
       await expect(
-        tx.billingAuditEvent.count({
+        billingAudit(tx).count({
           where: { orgId: ids.org, action: 'autopay_enabled', targetId: pending.id },
         }),
       ).resolves.toBe(1);

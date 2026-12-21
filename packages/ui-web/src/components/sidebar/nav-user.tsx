@@ -9,6 +9,7 @@ import {
   Coins,
   ChevronsUpDown,
   Clock3,
+  History,
   Lightbulb,
   Loader2,
   LogOut,
@@ -113,6 +114,7 @@ export function NavUser({
   onEducatorProfileSave,
   onEducatorAvailabilitySave,
   educatorRatesContent,
+  activityContent,
   onStaffProfileSave,
   onStatusOverrideSave,
   availablePersonas,
@@ -216,6 +218,8 @@ export function NavUser({
   onEducatorProfileSave?: (input: EducatorProfileSaveInput) => Promise<void> | void;
   onEducatorAvailabilitySave?: (input: EducatorAvailabilityInput) => Promise<void> | void;
   educatorRatesContent?: React.ReactNode;
+  /** Your activity (ADR-031), rendered by the app; the Activity tab shows only when given. */
+  activityContent?: React.ReactNode;
   onStaffProfileSave?: (input: StaffProfileSaveInput) => Promise<void> | void;
   onStatusOverrideSave?: (input: {
     status?: 'online' | 'away' | 'offline';
@@ -597,6 +601,12 @@ export function NavUser({
                   Rates
                 </DropdownMenuItem>
               ) : null}
+              {activityContent ? (
+                <DropdownMenuItem onSelect={() => openSettings('activity')}>
+                  <History />
+                  Your activity
+                </DropdownMenuItem>
+              ) : null}
               <DropdownMenuItem onSelect={() => openSettings('preferences')}>
                 <SlidersHorizontal />
                 Preferences
@@ -648,6 +658,7 @@ export function NavUser({
           onEducatorProfileSave={onEducatorProfileSave}
           onEducatorAvailabilitySave={onEducatorAvailabilitySave}
           educatorRatesContent={educatorRatesContent}
+          activityContent={activityContent}
           onStaffProfileSave={onStaffProfileSave}
           onboardingStep={onboardingStatus?.currentStep ?? null}
           onOnboardingComplete={onOnboardingComplete}

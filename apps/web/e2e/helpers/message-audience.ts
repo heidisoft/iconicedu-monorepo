@@ -69,9 +69,8 @@ export async function createAudienceFixture() {
   const users: string[] = [];
   const members: Persona[] = [];
   const cleanup = async () => {
-    // Profile audit triggers write profile_change_events (which references orgs
-    // without cascading) on every profile/account delete, so a plain org delete
-    // fails. Remove audited rows while the org exists, then the events, then the org.
+    // Remove the org's rows, then the org. Profile changes are recorded in
+    // audit_events, which keeps no foreign key to the org (ADR-031).
     const orgs = `('${org}','${otherOrg}')`;
     sql(`begin;
       update public.messages set thread_id = null where org_id in ${orgs};
@@ -82,7 +81,6 @@ export async function createAudienceFixture() {
       delete from public.family_link_invites where org_id in ${orgs};
       delete from public.family_links where org_id in ${orgs};
       delete from public.accounts where org_id in ${orgs};
-      delete from public.profile_change_events where org_id in ${orgs};
       delete from public.orgs where id in ${orgs};
       commit;`);
     for (const id of users) {

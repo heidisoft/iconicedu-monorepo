@@ -8,6 +8,7 @@ import type {
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { requireBillingStaff } from './require-billing-staff';
 import { parsePricingDate } from './tutoring-pricing-reader';
+import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 const PERSON_NAME = Prisma.raw(
   `coalesce(nullif(btrim(p.display_name), ''), nullif(btrim(concat_ws(' ', p.first_name, p.last_name)), ''), 'Unnamed')`,
@@ -134,21 +135,19 @@ export class AutomaticOffersService {
           },
           select: { id: true },
         });
-        await tx.billingAuditEvent.create({
-          data: {
-            orgId,
-            actorId,
-            actorKind: 'staff',
-            action: 'automatic_offer_published',
-            targetId: offer.id,
-            reason: input.reason.trim(),
-            requestSource: 'billing-api',
-            beforeValues: {},
-            afterValues: {
-              ...values,
-              minAmountMinor: input.minAmountMinor ?? null,
-              effectiveFrom: input.effectiveFrom,
-            },
+        await recordBillingAudit(tx, {
+          orgId,
+          actorId,
+          actorKind: 'staff',
+          action: 'automatic_offer_published',
+          targetId: offer.id,
+          reason: input.reason.trim(),
+          requestSource: 'billing-api',
+          beforeValues: {},
+          afterValues: {
+            ...values,
+            minAmountMinor: input.minAmountMinor ?? null,
+            effectiveFrom: input.effectiveFrom,
           },
         });
         return offer;
@@ -172,18 +171,16 @@ export class AutomaticOffersService {
           data: { orgId, effectiveFrom, createdByAccountId: actorId, ...values },
           select: { id: true },
         });
-        await tx.billingAuditEvent.create({
-          data: {
-            orgId,
-            actorId,
-            actorKind: 'staff',
-            action: 'offer_combination_published',
-            targetId: rule.id,
-            reason: input.reason.trim(),
-            requestSource: 'billing-api',
-            beforeValues: {},
-            afterValues: { ...values, effectiveFrom: input.effectiveFrom },
-          },
+        await recordBillingAudit(tx, {
+          orgId,
+          actorId,
+          actorKind: 'staff',
+          action: 'offer_combination_published',
+          targetId: rule.id,
+          reason: input.reason.trim(),
+          requestSource: 'billing-api',
+          beforeValues: {},
+          afterValues: { ...values, effectiveFrom: input.effectiveFrom },
         });
         return rule;
       });

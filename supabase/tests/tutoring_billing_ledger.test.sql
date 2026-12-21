@@ -4,7 +4,7 @@ select plan(19);
 select ok(not has_table_privilege('authenticated', 'public.billing_ledger_postings', 'SELECT'), 'Frontend roles cannot read ledger postings');
 select ok(not has_table_privilege('authenticated', 'public.booking_holds', 'INSERT'), 'Frontend roles cannot create booking holds');
 select ok(not has_table_privilege('service_role', 'public.billing_ledger_lines', 'UPDATE'), 'Even the API role cannot update ledger lines');
-select ok(not has_table_privilege('service_role', 'public.billing_audit_events', 'DELETE'), 'The API role cannot delete audit events');
+select ok(not has_table_privilege('service_role', 'public.audit_events', 'DELETE'), 'The API role cannot delete audit events');
 
 create temporary table ids as
 select gen_random_uuid() as org_a, gen_random_uuid() as org_b,
@@ -133,7 +133,7 @@ select throws_ok(
   format($$delete from public.billing_ledger_postings where id = %L$$, purchase),
   '42501', null, 'Posted ledger entries cannot be deleted'
 ) from ids;
-select throws_ok('truncate public.billing_audit_events', '42501', null, 'The billing audit log cannot be truncated');
+select throws_ok('truncate public.audit_events', '42501', null, 'The audit log, billing included, cannot be truncated');
 
 select throws_ok(
   format($$

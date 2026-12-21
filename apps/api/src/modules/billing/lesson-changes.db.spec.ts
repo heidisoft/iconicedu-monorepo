@@ -35,6 +35,7 @@ import { readApprovedCancellationTerms } from './tutor-cancellation-terms';
 import { TutorCancellationTermsService } from './tutor-cancellation-terms.service';
 import * as supabaseService from '@iconicedu/api/lib/supabase/service';
 import * as orgAccess from '@iconicedu/api/lib/auth/org-access';
+import { billingAudit } from '../../../test/billing-audit';
 
 const databaseUrl = process.env.LEDGER_TEST_DATABASE_URL;
 const describeDb = databaseUrl ? describe : describe.skip;
@@ -1169,7 +1170,7 @@ describeDb('lesson changes through billing (database)', () => {
       `;
       expect(exceptions).toEqual([{ occurrence_key: FIRST }]);
       expect(
-        await tx.billingAuditEvent.findMany({
+        await billingAudit(tx).findMany({
           where: { orgId: ids.org, action: 'lesson_cancelled' },
           select: { actorKind: true, actorId: true },
         }),
@@ -1646,7 +1647,7 @@ describeDb('lesson changes through billing (database)', () => {
         paid_reserved: 4500,
       });
       expect(
-        await tx.billingAuditEvent.findMany({
+        await billingAudit(tx).findMany({
           where: { orgId: ids.org, action: { startsWith: 'lesson_' } },
           select: { action: true, actorKind: true },
           orderBy: { action: 'asc' },

@@ -402,21 +402,52 @@ model OrgBillingStaff {
   @@map("org_billing_staff")
 }
 
-model BillingAuditEvent {
-  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  orgId         String   @map("org_id") @db.Uuid
-  actorKind     String   @map("actor_kind")
-  actorId       String?  @map("actor_id") @db.Uuid
-  action        String
-  targetId      String   @map("target_id") @db.Uuid
-  reason        String
-  requestSource String   @map("request_source")
-  beforeValues  Json     @map("before_values")
-  afterValues   Json     @map("after_values")
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+/// ADR-031: every action the audit log may record, and who may see it.
+model AuditAction {
+  action            String  @id
+  category          String
+  reasonRequired    Boolean @default(false) @map("reason_required")
+  visibleToSubjects Boolean @default(false) @map("visible_to_subjects")
+  recordHistory     Boolean @default(true) @map("record_history")
+  retention         String  @default("standard")
 
-  @@index([orgId, createdAt(sort: Desc), id], map: "billing_audit_events_org_created_idx")
-  @@map("billing_audit_events")
+  @@map("audit_actions")
+}
+
+/// ADR-031: the append-only audit log. Insert and read only; never update or delete.
+/// ADR-031 §7: how long an organization keeps its audit log beyond the minimums.
+model OrgAuditSetting {
+  orgId              String   @id @map("org_id") @db.Uuid
+  keepYears          Int?     @map("keep_years")
+  updatedAt          DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedByAccountId String?  @map("updated_by_account_id") @db.Uuid
+
+  @@map("org_audit_settings")
+}
+
+model AuditEvent {
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  occurredAt          DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  orgId               String?  @map("org_id") @db.Uuid
+  actorKind           String   @map("actor_kind")
+  actorAccountId      String?  @map("actor_account_id") @db.Uuid
+  actorRole           String?  @map("actor_role")
+  actorLabel          String?  @map("actor_label")
+  onBehalfOfAccountId String?  @map("on_behalf_of_account_id") @db.Uuid
+  action              String
+  targetType          String?  @map("target_type")
+  targetId            String?  @map("target_id")
+  familyId            String?  @map("family_id") @db.Uuid
+  subjectAccountIds   String[] @default([]) @map("subject_account_ids") @db.Uuid
+  reason              String?
+  beforeValues        Json?    @map("before_values")
+  afterValues         Json?    @map("after_values")
+  details             Json     @default("{}")
+  source              String   @default("api")
+  requestId           String?  @map("request_id")
+
+  @@index([orgId, occurredAt(sort: Desc), id(sort: Desc)], map: "audit_events_org_time_idx")
+  @@map("audit_events")
 }
 
 model OrgPaymentProvider {

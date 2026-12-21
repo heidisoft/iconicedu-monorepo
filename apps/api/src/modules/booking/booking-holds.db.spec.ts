@@ -43,6 +43,7 @@ import { BookingSlotsService } from './booking-slots.service';
 import { BillingAdjustmentsService } from '@iconicedu/api/modules/billing/billing-adjustments.service';
 import { ClassroomMemberSyncService } from './classroom-member-sync.service';
 import { ClassroomProvisioningService } from './classroom-provisioning.service';
+import { billingAudit } from '../../../test/billing-audit';
 
 jest.mock('@iconicedu/api/lib/flags/posthog-openfeature', () => ({
   evaluateApiBooleanFlag: jest.fn().mockResolvedValue(true),
@@ -281,7 +282,6 @@ describeDb('booking holds (database)', () => {
         await tx.$executeRaw`delete from public.billing_ledger_postings where org_id = ${org}::uuid`;
         await tx.$executeRaw`delete from public.billing_documents where org_id = ${org}::uuid`;
         await tx.$executeRaw`delete from public.family_billing_accounts where org_id = ${org}::uuid`;
-        await tx.$executeRaw`delete from public.billing_audit_events where org_id = ${org}::uuid`;
         await tx.$executeRaw`delete from public.lesson_charges where org_id = ${org}::uuid`;
         await tx.$executeRaw`delete from public.lesson_billing_states where org_id = ${org}::uuid`;
         await tx.$executeRaw`delete from public.tutoring_lesson_changes where org_id = ${org}::uuid`;
@@ -326,7 +326,6 @@ describeDb('booking holds (database)', () => {
       await prisma.$executeRaw`delete from public.child_profiles where org_id = ${org}::uuid`;
       await prisma.$executeRaw`delete from public.profiles where org_id = ${org}::uuid`;
       await prisma.$executeRaw`delete from public.accounts where org_id = ${org}::uuid`;
-      await prisma.$executeRaw`delete from public.profile_change_events where org_id = ${org}::uuid`;
       await prisma.$executeRaw`delete from public.orgs where id = ${org}::uuid`;
       await prisma.$executeRaw`delete from auth.users where id = any(${authUsers}::uuid[])`;
     } finally {
@@ -656,7 +655,7 @@ describeDb('booking holds (database)', () => {
         paid_reserved: coveredMinor,
         paid_available: option.chargeTodayMinor - coveredMinor,
       });
-      const audit = await prisma.billingAuditEvent.findMany({
+      const audit = await billingAudit(prisma).findMany({
         where: { orgId: ids.org, targetId: attempt.id },
       });
       expect(audit.map((row) => row.action)).toEqual(['booking_checkout_settled']);
@@ -737,7 +736,7 @@ describeDb('booking holds (database)', () => {
         paid_available: (before.paid_available ?? 0) - coveredMinor,
       });
       await expect(
-        prisma.billingAuditEvent.count({
+        billingAudit(prisma).count({
           where: { orgId: ids.org, action: 'booking_confirmed_with_credit' },
         }),
       ).resolves.toBe(1);
@@ -1427,7 +1426,7 @@ describeDb('booking holds (database)', () => {
       confirmationMethod: 'staff_phone_terms',
       payingGuardianAccountId: ids.guardians[0],
     });
-    const consent = await prisma.billingAuditEvent.findFirst({
+    const consent = await billingAudit(prisma).findFirst({
       where: { orgId: ids.org, action: 'pay_after_consent_recorded' },
     });
     expect(consent).toMatchObject({
@@ -1686,7 +1685,7 @@ describeDb('booking holds (database)', () => {
     ).toBe(0);
     // One request per hold, however often the guardian retries.
     expect(
-      await prisma.billingAuditEvent.count({
+      await billingAudit(prisma).count({
         where: {
           orgId: ids.org,
           action: 'pay_after_approval_requested',
@@ -1763,7 +1762,7 @@ describeDb('booking holds (database)', () => {
       prisma.bookingHold.findUniqueOrThrow({ where: { id: hold.holdId } }),
     ).resolves.toMatchObject({ status: 'released' });
     expect(
-      await prisma.billingAuditEvent.count({
+      await billingAudit(prisma).count({
         where: {
           orgId: ids.org,
           action: 'pay_after_past_due_declined',

@@ -73,7 +73,6 @@ describeDb('calendar series edits (database)', () => {
     // so both go while the organization is still there.
     await prisma.$executeRaw`delete from public.class_schedules where org_id = ${mockIds.org}::uuid`;
     await prisma.$executeRaw`delete from public.accounts where org_id = ${mockIds.org}::uuid`;
-    await prisma.$executeRaw`delete from public.profile_change_events where org_id = ${mockIds.org}::uuid`;
     await prisma.$executeRaw`delete from public.orgs where id = ${mockIds.org}::uuid`;
     await prisma.$executeRaw`delete from auth.users where id = ${mockIds.user}::uuid`;
     await prisma.$disconnect();

@@ -156,8 +156,8 @@ describeLive('conversation boundaries (live)', () => {
     await admin.setStatus(staff.authUserId, world.orgId, channelId, 'archived');
     await expect(send(parent, channelId)).rejects.toBeTruthy();
     expect(
-      (await world.rows('org_audit_events', { target_id: channelId }))
-        .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
+      (await world.rows('audit_events', { target_id: channelId }))
+        .sort((a, b) => String(a.occurred_at).localeCompare(String(b.occurred_at)))
         .map((row) => row.action),
     ).toEqual(['channel.created', 'channel.updated', 'channel.archived']);
   });
@@ -234,7 +234,7 @@ describeLive('conversation boundaries (live)', () => {
       isErased: false,
     });
     expect(await traces()).toEqual(before);
-    const events = await world.rows('org_audit_events', {
+    const events = await world.rows('audit_events', {
       target_id: channelId,
       action: 'conversation.audited',
     });

@@ -1,6 +1,9 @@
 import { ReferralsModule } from '@iconicedu/api/modules/referrals/referrals.module';
 import { WhiteboardsModule } from './modules/whiteboards/whiteboards.module';
 import { Module } from '@nestjs/common';
+import { LoggerModule } from 'nestjs-pino';
+import { loggerParams } from '@iconicedu/api/observability/logger';
+import { AuditModule } from '@iconicedu/api/modules/audit/audit.module';
 import { AdminToolsModule } from '@iconicedu/api/modules/admin-tools/admin-tools.module';
 import { AdminUsersModule } from '@iconicedu/api/modules/admin-users/admin-users.module';
 import { ConfigModule } from '@nestjs/config';
@@ -58,7 +61,9 @@ import { RequestLoggingInterceptor } from '@iconicedu/api/observability/request-
   imports: [
     WhiteboardsModule,
     ConfigModule.forRoot({ isGlobal: true }),
+    LoggerModule.forRoot(loggerParams()),
     PrismaModule,
+    AuditModule,
     AnalyticsModule,
     AuthModule,
     AdminToolsModule,

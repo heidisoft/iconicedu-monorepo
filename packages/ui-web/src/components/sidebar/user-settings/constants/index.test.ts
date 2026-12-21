@@ -6,6 +6,10 @@ describe('user settings constants', () => {
     expect(SETTINGS_TABS.every((tab) => Boolean(tab.icon))).toBe(true);
   });
 
+  it('ends with the Activity tab, which shows only when the app gives it content', () => {
+    expect(SETTINGS_TABS.at(-1)).toMatchObject({ value: 'activity', label: 'Activity' });
+  });
+
   it('defines a shared soft accent style for helper pick buttons', () => {
     expect(SOFT_ACCENT_PICK_BUTTON_CLASSNAME).toContain('bg-primary/5');
     expect(SOFT_ACCENT_PICK_BUTTON_CLASSNAME).toContain('hover:bg-primary/10');

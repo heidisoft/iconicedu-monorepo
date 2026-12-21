@@ -17,6 +17,7 @@ import {
   notifyCancellationTermsDecided,
   notifyCancellationTermsSubmitted,
 } from './tutor-cancellation-terms-notices';
+import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 const REQUEST_SOURCE = 'billing-api';
 
@@ -54,18 +55,16 @@ export class TutorCancellationTermsService {
             submittedAt: now,
           },
         });
-        await tx.billingAuditEvent.create({
-          data: {
-            orgId,
-            actorId: tutor.accountId,
-            actorKind: 'tutor',
-            action: 'tutor_cancellation_terms_submitted',
-            targetId: row.id,
-            reason: 'Cancellation terms submitted by the tutor',
-            requestSource: REQUEST_SOURCE,
-            beforeValues: {},
-            afterValues: { tutorProfileId: tutor.profileId, ...values },
-          },
+        await recordBillingAudit(tx, {
+          orgId,
+          actorId: tutor.accountId,
+          actorKind: 'tutor',
+          action: 'tutor_cancellation_terms_submitted',
+          targetId: row.id,
+          reason: 'Cancellation terms submitted by the tutor',
+          requestSource: REQUEST_SOURCE,
+          beforeValues: {},
+          afterValues: { tutorProfileId: tutor.profileId, ...values },
         });
         await notifyCancellationTermsSubmitted(tx, orgId, row, tutor.accountId);
       });
@@ -138,21 +137,19 @@ export class TutorCancellationTermsService {
         throw new ConflictException(
           'These terms were already decided, or the tutor sent new ones. Reload the list.',
         );
-      await tx.billingAuditEvent.create({
-        data: {
-          orgId,
-          actorId: staffId,
-          actorKind: 'staff',
-          action: `tutor_cancellation_terms_${input.decision}`,
-          targetId: id,
-          reason,
-          requestSource: REQUEST_SOURCE,
-          beforeValues: { status: 'pending' },
-          afterValues: {
-            status: input.decision,
-            tutorProfileId: row.tutorProfileId,
-            ...cancellationTermsValues(row),
-          },
+      await recordBillingAudit(tx, {
+        orgId,
+        actorId: staffId,
+        actorKind: 'staff',
+        action: `tutor_cancellation_terms_${input.decision}`,
+        targetId: id,
+        reason,
+        requestSource: REQUEST_SOURCE,
+        beforeValues: { status: 'pending' },
+        afterValues: {
+          status: input.decision,
+          tutorProfileId: row.tutorProfileId,
+          ...cancellationTermsValues(row),
         },
       });
       await notifyCancellationTermsDecided(tx, orgId, row, input.decision, reason);

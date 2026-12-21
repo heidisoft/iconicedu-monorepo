@@ -554,7 +554,7 @@ async function run() {
           '-At',
         ],
         {
-          input: `delete from public.family_links where org_id='${referralFixture.orgId}'; delete from public.profiles where org_id='${referralFixture.orgId}'; delete from public.parent_referral_events where org_id='${referralFixture.orgId}'; delete from public.parent_referrals where org_id='${referralFixture.orgId}'; delete from public.parent_referral_links where org_id='${referralFixture.orgId}'; delete from public.profile_change_events where org_id='${referralFixture.orgId}'; delete from public.orgs where id='${referralFixture.orgId}';`,
+          input: `delete from public.family_links where org_id='${referralFixture.orgId}'; delete from public.profiles where org_id='${referralFixture.orgId}'; delete from public.parent_referral_events where org_id='${referralFixture.orgId}'; delete from public.parent_referrals where org_id='${referralFixture.orgId}'; delete from public.parent_referral_links where org_id='${referralFixture.orgId}'; delete from public.orgs where id='${referralFixture.orgId}';`,
           stdio: ['pipe', 'ignore', 'pipe'],
         },
       );

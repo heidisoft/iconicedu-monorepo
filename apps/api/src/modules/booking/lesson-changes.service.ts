@@ -76,6 +76,7 @@ import {
   reservationToRestore,
   resolutionOfCorrection,
 } from './lesson-change-policy';
+import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 type Tx = Prisma.TransactionClient;
 type ChangeActor = { kind: 'guardian' | 'staff' | 'tutor'; id: string };
@@ -1939,18 +1940,16 @@ export class LessonChangesService {
     reason: string,
     afterValues: Record<string, unknown>,
   ) {
-    await tx.billingAuditEvent.create({
-      data: {
-        orgId,
-        actorKind: actor.kind,
-        actorId: actor.id,
-        action,
-        targetId,
-        reason: reason.trim(),
-        requestSource: REQUEST_SOURCE,
-        beforeValues: {},
-        afterValues: afterValues as Prisma.InputJsonValue,
-      },
+    await recordBillingAudit(tx, {
+      orgId,
+      actorKind: actor.kind,
+      actorId: actor.id,
+      action,
+      targetId,
+      reason: reason.trim(),
+      requestSource: REQUEST_SOURCE,
+      beforeValues: {},
+      afterValues: afterValues as Prisma.InputJsonValue,
     });
   }
 }

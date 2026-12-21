@@ -19,6 +19,7 @@ import {
   ClassroomActivationService,
   type ClassroomActivationInput,
 } from './classroom-activation.service';
+import { billingAudit } from '../../../test/billing-audit';
 
 jest.mock('@iconicedu/api/modules/billing/require-billing-staff', () => ({
   requireBillingStaff: jest.fn(),
@@ -164,7 +165,7 @@ describeDb('classroom activation (database)', () => {
       const balances = await readBalances(tx, account.id);
       expect(balances.paid_available).toBe(9000);
       await expect(
-        tx.billingAuditEvent.count({
+        billingAudit(tx).count({
           where: { orgId: ids.org, action: 'classroom_billing_activated' },
         }),
       ).resolves.toBe(1);

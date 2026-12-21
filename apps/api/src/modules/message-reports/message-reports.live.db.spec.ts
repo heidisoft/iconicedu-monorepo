@@ -130,7 +130,7 @@ describeLive('message reports (live)', () => {
     // Opening it showed part of a private conversation, so it is on record, once.
     await reports.detail(staff.authUserId, world.orgId, id);
     expect(
-      await world.rows('org_audit_events', {
+      await world.rows('audit_events', {
         org_id: world.orgId,
         action: 'message_report.viewed',
       }),

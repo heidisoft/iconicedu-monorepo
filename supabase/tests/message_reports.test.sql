@@ -42,7 +42,7 @@ create function pg_temp.access(channel text, person text) returns jsonb language
 create function pg_temp.events(p_report uuid) returns text language sql as $$
   select string_agg(kind, ',' order by kind) from public.message_report_events where report_id = p_report $$;
 create function pg_temp.audits(p_action text) returns bigint language sql as $$
-  select count(*) from public.org_audit_events where org_id = pg_temp.id('org') and action = p_action $$;
+  select count(*) from public.audit_events where org_id = pg_temp.id('org') and action = p_action $$;
 
 -- ─── Privileges ───
 select ok(not has_table_privilege('authenticated', 'public.message_reports', 'select'),
@@ -89,7 +89,7 @@ select is((select deleted_by from public.messages where id = pg_temp.id('bad')),
 select isnt((select deleted_at from public.activity_events where id = pg_temp.id('event')), null,
   'its copies in notifications go too');
 select is(pg_temp.audits('message.moderated'), 1::bigint, 'and the audit log says so');
-select ok((select not details ? 'reason' from public.org_audit_events
+select ok((select not details ? 'reason' from public.audit_events
   where org_id = pg_temp.id('org') and action = 'message.moderated'), 'without giving the reason away');
 select throws_ok($$ select public.act_on_message_report((select parent_report from r), pg_temp.id('staff'), 'remove') $$,
   'P0001', 'This message is already deleted', 'it cannot be removed twice');

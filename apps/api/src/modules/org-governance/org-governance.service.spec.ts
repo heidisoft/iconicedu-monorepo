@@ -8,11 +8,7 @@ import {
   type OrgPermissionKey,
 } from '@iconicedu/shared-types';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
-import {
-  OrgGovernanceService,
-  describeAuditEvent,
-  parseAuditCursor,
-} from './org-governance.service';
+import { OrgGovernanceService } from './org-governance.service';
 
 jest.mock('@iconicedu/api/lib/supabase/service', () => ({
   createSupabaseServiceClient: jest.fn(),
@@ -29,9 +25,6 @@ const mockLoadPolicies = jest.fn();
 jest.mock('@iconicedu/api/lib/org/member-policies', () => ({
   loadOrgMemberPolicies: (...args: unknown[]) => mockLoadPolicies(...args),
 }));
-
-const ID_A = '00000000-0000-4000-8000-00000000000a';
-const ID_B = '00000000-0000-4000-8000-00000000000b';
 
 function grant(...permissions: OrgPermissionKey[]) {
   mockLoadAccess.mockResolvedValue({ accountId: 'admin-acct', permissions });
@@ -163,147 +156,5 @@ describe('OrgGovernanceService', () => {
       ).rejects.toThrow('Could not save the rules');
       expect(mockRecordAudit).not.toHaveBeenCalled();
     });
-  });
-
-  describe('listAuditEvents', () => {
-    const row = (id: string, createdAt: string) => ({
-      id,
-      actor_account_id: 'admin-acct',
-      action: 'role.assigned',
-      target_type: 'account',
-      target_id: 'tutor-acct',
-      details: { roleKey: 'staff' },
-      created_at: createdAt,
-    });
-
-    it('needs audit.view', async () => {
-      grant('roles.manage');
-      await expect(service.listAuditEvents('auth', 'org')).rejects.toBeInstanceOf(
-        ForbiddenException,
-      );
-    });
-
-    it('names the people involved and pages by timestamp and id', async () => {
-      grant('audit.view');
-      const rows = Array.from({ length: 51 }, (_, i) =>
-        row(
-          i === 49 ? ID_B : `${ID_A.slice(0, -2)}${String(i).padStart(2, '0')}`,
-          `2026-12-12T10:00:${String(59 - i).padStart(2, '0')}.000Z`,
-        ),
-      );
-      const calls = fakeClient({
-        org_audit_events: [{ data: rows, error: null }],
-        profiles: [
-          {
-            data: [
-              {
-                account_id: 'admin-acct',
-                display_name: 'Ada Admin',
-                first_name: null,
-                last_name: null,
-              },
-              {
-                account_id: 'tutor-acct',
-                display_name: null,
-                first_name: 'Tom',
-                last_name: 'Tutor',
-              },
-            ],
-            error: null,
-          },
-        ],
-      });
-
-      const page = await service.listAuditEvents(
-        'auth',
-        'org',
-        `2026-12-12T11:00:00Z|${ID_A}`,
-      );
-      expect(calls.org_audit_events.or).toHaveBeenCalledWith(
-        `created_at.lt.2026-12-12T11:00:00.000Z,and(created_at.eq.2026-12-12T11:00:00.000Z,id.lt.${ID_A})`,
-      );
-      expect(page.events).toHaveLength(50);
-      expect(page.events[0]).toMatchObject({
-        summary: 'Made Tom Tutor Staff',
-        actorName: 'Ada Admin',
-      });
-      expect(page.nextCursor).toBe(`${rows[49].created_at}|${ID_B}`);
-    });
-
-    it('has no next page when the last one is short', async () => {
-      grant('audit.view');
-      fakeClient({ org_audit_events: [{ data: [], error: null }] });
-      await expect(service.listAuditEvents('auth', 'org')).resolves.toEqual({
-        events: [],
-        nextCursor: null,
-      });
-    });
-  });
-});
-
-describe('parseAuditCursor', () => {
-  it('refuses anything but a timestamp and a uuid', () => {
-    expect(() => parseAuditCursor('nope')).toThrow(BadRequestException);
-    expect(() => parseAuditCursor(`2026-12-12T00:00:00Z|${ID_A}),id.gt.0`)).toThrow(
-      BadRequestException,
-    );
-    expect(() => parseAuditCursor('2026-12-12T00:00:00Z|not-a-uuid')).toThrow(
-      BadRequestException,
-    );
-  });
-});
-
-describe('describeAuditEvent', () => {
-  it('falls back to someone and to the raw action', () => {
-    const names = new Map<string, string>();
-    expect(
-      describeAuditEvent(
-        {
-          action: 'role.removed',
-          target_type: 'account',
-          target_id: 'x',
-          details: { roleKey: 'admin' },
-        },
-        names,
-      ),
-    ).toBe('Removed Admin from someone');
-    expect(
-      describeAuditEvent(
-        { action: 'something.new', target_type: null, target_id: null, details: null },
-        names,
-      ),
-    ).toBe('something.new');
-  });
-
-  it('describes what was done about a report without giving the reason', () => {
-    const describeOne = (action: string, details: Record<string, unknown> = {}) =>
-      describeAuditEvent(
-        { action, target_type: 'account', target_id: 'x', details },
-        new Map([['x', 'Sam']]),
-      );
-    expect(describeOne('member.posting_paused', { hours: 24 })).toBe(
-      'Paused posting for Sam for 1 day',
-    );
-    expect(describeOne('member.suspended')).toBe('Suspended Sam');
-    expect(describeOne('message.moderated', { reportId: 'r' })).toBe(
-      'Removed a reported message',
-    );
-    expect(describeOne('message_report.closed', { outcome: 'dismissed' })).toBe(
-      'Closed a message report without action',
-    );
-  });
-
-  it('names a change to the classroom defaults', () => {
-    expect(
-      describeAuditEvent(
-        {
-          action: 'classroom_defaults.updated',
-          target_type: 'classroom_defaults',
-          target_id: 'org',
-          details: {},
-        },
-        new Map(),
-      ),
-    ).toBe('Changed the classroom defaults');
   });
 });

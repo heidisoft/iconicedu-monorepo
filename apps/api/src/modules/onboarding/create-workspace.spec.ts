@@ -252,7 +252,6 @@ it('leaves nothing behind when setting it up fails', async () => {
     'channels',
     'profiles',
     'accounts',
-    'profile_change_events',
     'orgs',
   ]);
 });

@@ -12,7 +12,8 @@ import {
 import type { AdminUserFamilyResponse } from '@iconicedu/shared-types';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { staffAssignmentsApi } from '@iconicedu/web/lib/api/staff-assignments';
-import { enableDedicatedStaff } from '@iconicedu/web/flags';
+import { enableActivityHistory, enableDedicatedStaff } from '@iconicedu/web/flags';
+import { AuditEventList } from '@iconicedu/web/components/audit/audit-event-list';
 import { AssignedWorkLists } from '@iconicedu/web/components/admin/assigned-work-lists';
 import { StaffAwayEditor } from '@iconicedu/web/components/admin/staff-away-editor';
 import { StaffHandover } from '@iconicedu/web/components/admin/staff-handover';
@@ -113,6 +114,12 @@ export default async function EditUserPage({
       .catch(() => null);
   };
   const assignedWork = kind === 'staff' ? await loadAssignedWork() : undefined;
+  const historyEnabled = await enableActivityHistory.run({
+    identify: {
+      profileId: (await getDashboardProfileContext(sessionClient, dashboardAccount.id))
+        .profileResponse.data?.id,
+    },
+  });
 
   const { data: rawAccount } = await supabase
     .from('accounts')
@@ -264,6 +271,16 @@ export default async function EditUserPage({
         tutorRatesEnabled={tutorRatesEnabled}
         tutorRatesEditable={actions.billing.settings}
         readOnly={!actions.users.update}
+        historyPanel={
+          historyEnabled ? (
+            <AuditEventList
+              path={`/audit/${encodeURIComponent(orgId)}/history/account/${encodeURIComponent(accountId)}`}
+              ariaLabel="History"
+              emptyTitle="Nothing recorded yet"
+              emptyDescription="Changes to this person, their family and their billing appear here."
+            />
+          ) : undefined
+        }
         assignmentsPanel={
           assignedWork === undefined ? undefined : assignedWork ? (
             <div className="flex flex-col gap-6">

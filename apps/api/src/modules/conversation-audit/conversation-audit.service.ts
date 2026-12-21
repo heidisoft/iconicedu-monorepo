@@ -25,7 +25,7 @@ import {
   toSearchTerm,
 } from '@iconicedu/api/modules/channels/admin-channels.service';
 import { TYPE_TABLE } from '@iconicedu/api/modules/messages/messages.service';
-import { parseAuditCursor } from '@iconicedu/api/modules/org-governance/org-governance.service';
+import { parseAuditCursor } from '@iconicedu/api/modules/audit/audit.service';
 
 const PAGE_SIZE = 50;
 const MAX_CONVERSATIONS = 50;
@@ -156,7 +156,8 @@ export class ConversationAuditService {
   ): Promise<ConversationAuditPage> {
     const { accountId } = await requireOrgPermission(authUserId, orgId, 'messages.audit');
     const reason = parseAuditReason(request?.reason);
-    const cursor = request.before ? parseAuditCursor(request.before) : null;
+    const parsed = request.before ? parseAuditCursor(request.before) : null;
+    const cursor = parsed ? { createdAt: parsed.occurredAt, id: parsed.id } : null;
     const supabase = createSupabaseServiceClient();
     const { data: channel, error } = await supabase
       .from('channels')
@@ -216,13 +217,13 @@ export class ConversationAuditService {
   ) {
     const since = new Date(Date.now() - AUDIT_SESSION_MINUTES * 60_000).toISOString();
     const { data, error } = await supabase
-      .from('org_audit_events')
+      .from('audit_events')
       .select('id')
       .eq('org_id', input.orgId)
       .eq('actor_account_id', input.accountId)
       .eq('action', 'conversation.audited')
       .eq('target_id', input.conversation.channelId)
-      .gte('created_at', since)
+      .gte('occurred_at', since)
       .limit(1)
       .maybeSingle<{ id: string }>();
     if (error) throw new InternalServerErrorException('Could not record the audit');

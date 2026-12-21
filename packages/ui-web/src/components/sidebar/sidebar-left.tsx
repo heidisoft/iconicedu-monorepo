@@ -275,6 +275,7 @@ export function SidebarLeft({
   onEducatorProfileSave,
   onEducatorAvailabilitySave,
   educatorRatesContent,
+  activityContent,
   onStaffProfileSave,
   onStatusOverrideSave,
   onPersonaSwitch,
@@ -372,6 +373,8 @@ export function SidebarLeft({
   onEducatorProfileSave?: (input: EducatorProfileSaveInput) => Promise<void> | void;
   onEducatorAvailabilitySave?: (input: EducatorAvailabilityInput) => Promise<void> | void;
   educatorRatesContent?: React.ReactNode;
+  /** Your activity (ADR-031), rendered by the app; the Activity tab shows only when given. */
+  activityContent?: React.ReactNode;
   /** Administration for the menu under the logo, and the message and classroom searches. */
   workspace?: WorkspaceNavigation;
   /** Shows Browse channels under Channels (enable-channel-directory). */
@@ -1205,6 +1208,7 @@ export function SidebarLeft({
           onEducatorProfileSave={onEducatorProfileSave}
           onEducatorAvailabilitySave={onEducatorAvailabilitySave}
           educatorRatesContent={educatorRatesContent}
+          activityContent={activityContent}
           onStaffProfileSave={onStaffProfileSave}
           onStatusOverrideSave={onStatusOverrideSave}
           availablePersonas={data.user.availablePersonas ?? null}

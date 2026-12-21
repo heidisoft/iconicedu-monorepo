@@ -151,6 +151,8 @@ export type UserSettingsTabsProps = {
    * Rates tab shows only for a tutor and only when this is given.
    */
   educatorRatesContent?: React.ReactNode;
+  /** Your activity (ADR-031), rendered by the app; the Activity tab shows only when given. */
+  activityContent?: React.ReactNode;
   onStaffProfileSave?: (input: StaffProfileSaveInput) => Promise<void> | void;
   onboardingStep?: OnboardingStep | null;
   scrollToken?: number;
@@ -201,6 +203,7 @@ export function UserSettingsTabs({
   onEducatorProfileSave,
   onEducatorAvailabilitySave,
   educatorRatesContent,
+  activityContent,
   onStaffProfileSave,
   onboardingStep,
   scrollToken = 0,
@@ -398,6 +401,9 @@ export function UserSettingsTabs({
     if (tab.value === 'staff-profile') {
       return profile.kind === 'staff';
     }
+    if (tab.value === 'activity') {
+      return Boolean(activityContent);
+    }
     return true;
   });
   const accountTabDisabled = shouldDisableAccountTabInChildView({
@@ -538,6 +544,11 @@ export function UserSettingsTabs({
           {profile.kind === 'educator' && educatorRatesContent ? (
             <TabsContent value="educator-rates" className="mt-0 space-y-8 w-full px-1">
               {educatorRatesContent}
+            </TabsContent>
+          ) : null}
+          {activityContent ? (
+            <TabsContent value="activity" className="mt-0 space-y-8 w-full px-1">
+              {activityContent}
             </TabsContent>
           ) : null}
           {childProfile ? (

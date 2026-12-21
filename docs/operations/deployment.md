@@ -256,6 +256,7 @@ The current production host is Railway. Repository CI configures the Railway ser
 | `DAILY_REST_BASE_URL`       | Daily.co REST API base URL. Optional — defaults to `https://api.daily.co/v1`                                                                                                                          |
 | `DAILY_WEBHOOK_SECRET`      | Verifies incoming Daily webhook signatures. Optional — verification is skipped when unset                                                                                                             |
 | `PORT`                      | HTTP port (default `3001`)                                                                                                                                                                            |
+| `LOG_LEVEL`                 | pino log level: `trace`, `debug`, `info`, `warn`, `error` or `silent`. Optional — defaults to `info` (`silent` under tests). Logs are JSON lines on stdout; see [audit-log.md](audit-log.md)          |
 
 Prisma does not own production migrations. Generate the client during the build, apply the forward-only files in `supabase/migrations`, then start the API. Never run `prisma migrate dev`, `prisma migrate deploy`, or `prisma db push` against a repository environment.
 

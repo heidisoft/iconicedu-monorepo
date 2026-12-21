@@ -98,6 +98,28 @@ it('opens a family’s requests and a classroom’s conversation', async () => {
   expect(mockPush).toHaveBeenCalledWith('/spaces/c1');
 });
 
+it('opens the History of a family or classroom the reader can open', async () => {
+  mockCan.mockImplementation((key: string) => key !== 'support.answer');
+  show(<AssignmentsScreen />);
+  fireEvent.press(await screen.findByLabelText('History of Rivera family'));
+  expect(mockPush).toHaveBeenCalledWith({
+    pathname: '/history',
+    params: { target: 'family', id: 'f1', title: 'Rivera family' },
+  });
+  fireEvent.press(screen.getByLabelText('History of Algebra'));
+  expect(mockPush).toHaveBeenCalledWith({
+    pathname: '/history',
+    params: { target: 'classroom', id: 'l1', title: 'Algebra' },
+  });
+});
+
+it('offers no History without the activity history flag', async () => {
+  mockFlag.mockImplementation((key: string) => key !== 'enable-activity-history');
+  show(<AssignmentsScreen />);
+  expect(await screen.findByText('Algebra')).toBeTruthy();
+  expect(screen.queryByText('History')).toBeNull();
+});
+
 it('lists, without opening, what the role can’t open', async () => {
   mockCan.mockReturnValue(false);
   show(<AssignmentsScreen />);

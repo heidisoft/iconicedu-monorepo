@@ -36,6 +36,7 @@ import {
 import { utcDay } from './booking-slots.service';
 import { subjectKeySql } from '@iconicedu/api/lib/subjects/subject-key-sql';
 import { readTutorPay } from '@iconicedu/api/modules/billing/tutor-pay-fx';
+import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 
 export interface ClassroomActivationInput {
   billingFamilyId: string;
@@ -397,28 +398,26 @@ export class ClassroomActivationService {
             requestSource: 'classroom-activation',
           });
         }
-        await tx.billingAuditEvent.create({
-          data: {
-            orgId,
-            actorKind: 'staff',
-            actorId: staffId,
-            action: 'classroom_billing_activated',
-            targetId: enrollment.id,
-            reason,
-            requestSource: 'billing-api',
-            beforeValues: { learningSpaceId, enrolled: false },
-            afterValues: {
-              learningSpaceId,
-              billingFamilyId: input.billingFamilyId,
-              paymentOption,
-              billingStartDate,
-              currency: settings.currency,
-              payingGuardianAccountId: input.payingGuardianAccountId ?? null,
-              termsVersion: termsVersion ?? null,
-              openingCreditMinor: openingCredit,
-              openingCreditReference: openingReference ?? null,
-              legacyCollectionClosed: true,
-            },
+        await recordBillingAudit(tx, {
+          orgId,
+          actorKind: 'staff',
+          actorId: staffId,
+          action: 'classroom_billing_activated',
+          targetId: enrollment.id,
+          reason,
+          requestSource: 'billing-api',
+          beforeValues: { learningSpaceId, enrolled: false },
+          afterValues: {
+            learningSpaceId,
+            billingFamilyId: input.billingFamilyId,
+            paymentOption,
+            billingStartDate,
+            currency: settings.currency,
+            payingGuardianAccountId: input.payingGuardianAccountId ?? null,
+            termsVersion: termsVersion ?? null,
+            openingCreditMinor: openingCredit,
+            openingCreditReference: openingReference ?? null,
+            legacyCollectionClosed: true,
           },
         });
         return {

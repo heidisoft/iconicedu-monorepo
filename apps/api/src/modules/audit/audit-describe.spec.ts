@@ -1,0 +1,105 @@
+import { auditChanges, describeAuditEvent, humanizeAction } from './audit-describe';
+
+describe('describeAuditEvent', () => {
+  it('falls back to someone and to the raw action', () => {
+    const names = new Map<string, string>();
+    expect(
+      describeAuditEvent(
+        {
+          action: 'role.removed',
+          target_type: 'account',
+          target_id: 'x',
+          details: { roleKey: 'admin' },
+        },
+        names,
+      ),
+    ).toBe('Removed Admin from someone');
+    expect(
+      describeAuditEvent(
+        { action: 'something.new', target_type: null, target_id: null, details: null },
+        names,
+      ),
+    ).toBe('New');
+  });
+
+  it('describes what was done about a report without giving the reason', () => {
+    const describeOne = (action: string, details: Record<string, unknown> = {}) =>
+      describeAuditEvent(
+        { action, target_type: 'account', target_id: 'x', details },
+        new Map([['x', 'Sam']]),
+      );
+    expect(describeOne('member.posting_paused', { hours: 24 })).toBe(
+      'Paused posting for Sam for 1 day',
+    );
+    expect(describeOne('member.suspended')).toBe('Suspended Sam');
+    expect(describeOne('message.moderated', { reportId: 'r' })).toBe(
+      'Removed a reported message',
+    );
+    expect(describeOne('message_report.closed', { outcome: 'dismissed' })).toBe(
+      'Closed a message report without action',
+    );
+  });
+
+  it('names a change to the classroom defaults', () => {
+    expect(
+      describeAuditEvent(
+        {
+          action: 'classroom_defaults.updated',
+          target_type: 'classroom_defaults',
+          target_id: 'org',
+          details: {},
+        },
+        new Map(),
+      ),
+    ).toBe('Changed the classroom defaults');
+  });
+});
+
+describe('describing other events', () => {
+  const describeOne = (action: string, details: Record<string, unknown> = {}) =>
+    describeAuditEvent(
+      { action, target_type: null, target_id: null, details },
+      new Map(),
+    );
+
+  it('names billing actions in plain words', () => {
+    expect(describeOne('billing.payment_method_removed')).toBe('Payment method removed');
+    expect(humanizeAction('billing.ledger_staff_adjustment_posted')).toBe(
+      'Ledger staff adjustment posted',
+    );
+  });
+
+  it('lists the profile fields that changed', () => {
+    expect(
+      describeOne('profile.updated', {
+        table: 'profiles',
+        fields: ['display_name', 'timezone'],
+      }),
+    ).toBe('Changed a profile: display name, timezone');
+    expect(describeOne('profile.created', { table: 'families' })).toBe('Added a family');
+  });
+
+  it('describes live session actions', () => {
+    expect(
+      describeOne('live_session.mute_participant', { targetDisplayName: 'Ana' }),
+    ).toBe('Muted Ana in a live session');
+  });
+});
+
+describe('auditChanges', () => {
+  it('lists only the fields that differ', () => {
+    expect(
+      auditChanges(
+        { price: 10, currency: 'USD' },
+        { price: 12, currency: 'USD', label: 'New' },
+      ),
+    ).toEqual([
+      { field: 'price', before: 10, after: 12 },
+      { field: 'label', before: null, after: 'New' },
+    ]);
+  });
+
+  it('treats missing snapshots as empty', () => {
+    expect(auditChanges(null, undefined)).toEqual([]);
+  });
+});

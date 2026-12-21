@@ -15,6 +15,7 @@ import { ensureBillingAccount } from './credit-ledger.repository';
 import { LessonChargesService } from './lesson-charges.service';
 import { TutorEarningsService } from './tutor-earnings.service';
 import { lockTutorPayAndNotify, resolvePayTiming } from './tutor-pay.repository';
+import { billingAudit } from '../../../test/billing-audit';
 
 jest.mock('./require-billing-staff', () => ({
   requireBillingStaff: jest.fn(),
@@ -246,7 +247,7 @@ describeDb('tutor earnings (database)', () => {
         ),
       ).rejects.toThrow('already confirmed');
       expect(
-        await tx.billingAuditEvent.count({
+        await billingAudit(tx).count({
           where: { orgId: ids.org, action: 'cover_up_confirmed', targetId: cover.id },
         }),
       ).toBe(1);
@@ -379,7 +380,7 @@ describeDb('tutor earnings (database)', () => {
       const withPayout = await earnings.report('auth', ids.org, '2038-01', now);
       expect(withPayout.rows[0]!.paidOutMinor).toBe(8000);
       expect(
-        await tx.billingAuditEvent.count({
+        await billingAudit(tx).count({
           where: { orgId: ids.org, action: 'tutor_payout_recorded' },
         }),
       ).toBe(1);
@@ -434,7 +435,7 @@ describeDb('tutor earnings (database)', () => {
       });
       const report = await earnings.report('auth', ids.org, '2038-01', now);
       expect(report.rows[0]?.paidOutMinor ?? 0).toBe(8000);
-      const actions = await tx.billingAuditEvent.findMany({
+      const actions = await billingAudit(tx).findMany({
         where: { orgId: ids.org, action: { startsWith: 'tutor_payout_' } },
         select: { action: true },
         orderBy: { createdAt: 'asc' },

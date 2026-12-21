@@ -68,11 +68,12 @@ select ok((select relrowsecurity from pg_class where oid = 'public.staff_assignm
 select is(pg_temp.save('fam1', 'ann', array['cat', 'ben']), 3::bigint, 'a lead and a team are saved');
 select is(pg_temp.staff(null, array['fam1']), array['ann:lead', 'cat:team', 'ben:team'],
   'the lead comes first, then the team in the order given');
-select is((select details ->> 'name' from public.org_audit_events
+select is((select details ->> 'name' from public.audit_events
             where org_id = pg_temp.id('org') and action = 'staff_assignments.updated'),
   'First', 'the change is in the audit log');
 select is(pg_temp.save('fam1', 'ann', array['ben', 'cat']), 0::bigint, 'the same people are not a change');
-select is((select count(*) from public.org_audit_events where org_id = pg_temp.id('org')), 1::bigint,
+select is((select count(*) from public.audit_events where org_id = pg_temp.id('org')
+            and action like 'staff_assignments.%'), 1::bigint,
   'so nothing more is recorded');
 select is(pg_temp.save('fam1', 'cat', array['ann']), 2::bigint, 'the lead and a team member swap parts');
 select is(pg_temp.staff(null, array['fam1']), array['cat:lead', 'ann:team'], 'and whoever was left out is gone');

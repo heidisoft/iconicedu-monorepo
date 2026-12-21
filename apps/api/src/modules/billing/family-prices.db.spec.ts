@@ -19,6 +19,7 @@ import {
 } from '../../../test/existing-classroom.db-fixture';
 import { BillingPricingService } from './billing-pricing.service';
 import { readEffectiveLessonQuotes } from './tutoring-pricing-reader';
+import { billingAudit } from '../../../test/billing-audit';
 
 jest.mock('@iconicedu/api/modules/billing/require-billing-staff', () => ({
   requireBillingStaff: jest.fn(),
@@ -123,7 +124,7 @@ describeDb('family prices set separately from tutor pay (database)', () => {
         marginSettingId: published!.id,
       });
 
-      const audit = await tx.billingAuditEvent.findFirstOrThrow({
+      const audit = await billingAudit(tx).findFirstOrThrow({
         where: { orgId: ids.org, action: 'tutor_family_price_published' },
       });
       expect(audit).toMatchObject({

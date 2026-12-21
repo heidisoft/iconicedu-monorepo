@@ -206,7 +206,6 @@ describeDb('tutor away periods (database)', () => {
       await prisma.$executeRaw`delete from public.child_profiles where org_id = ${org}::uuid`;
       await prisma.$executeRaw`delete from public.profiles where org_id = ${org}::uuid`;
       await prisma.$executeRaw`delete from public.accounts where org_id = ${org}::uuid`;
-      await prisma.$executeRaw`delete from public.profile_change_events where org_id = ${org}::uuid`;
       await prisma.$executeRaw`delete from public.orgs where id = ${org}::uuid`;
       await prisma.$executeRaw`delete from auth.users where id = any(${authUsers}::uuid[])`;
     } finally {

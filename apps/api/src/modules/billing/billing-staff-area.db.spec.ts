@@ -15,6 +15,7 @@ import type { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { BillingStaffAreaService } from './billing-staff-area.service';
 import { ensureBillingAccount } from './credit-ledger.repository';
 import type { FamilyBillingService } from './family-billing.service';
+import { billingAudit } from '../../../test/billing-audit';
 
 jest.mock('./require-billing-staff', () => ({
   requireBillingStaff: jest.fn(),
@@ -248,7 +249,7 @@ describeDb('staff billing area (database)', () => {
         select count(*)::bigint as count from public.event_outbox
          where org_id = ${ids.org}::uuid and dedupe_key like ${`billing_notice:${ids.document}:resend:%`}`;
       expect(Number(outbox!.count)).toBe(2);
-      const audits = await tx.billingAuditEvent.findMany({
+      const audits = await billingAudit(tx).findMany({
         where: {
           orgId: ids.org,
           action: 'billing_document_resent',

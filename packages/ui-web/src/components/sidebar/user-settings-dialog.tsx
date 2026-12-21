@@ -140,6 +140,8 @@ type UserSettingsDialogProps = {
   onEducatorProfileSave?: (input: EducatorProfileSaveInput) => Promise<void> | void;
   onEducatorAvailabilitySave?: (input: EducatorAvailabilityInput) => Promise<void> | void;
   educatorRatesContent?: React.ReactNode;
+  /** Your activity (ADR-031), rendered by the app; the Activity tab shows only when given. */
+  activityContent?: React.ReactNode;
   onStaffProfileSave?: (input: StaffProfileSaveInput) => Promise<void> | void;
   onboardingStep?: OnboardingStep | null;
   /** Return true to close the dialog when onboarding continues on another page. */
@@ -178,6 +180,7 @@ export function UserSettingsDialog({
   onEducatorProfileSave,
   onEducatorAvailabilitySave,
   educatorRatesContent,
+  activityContent,
   onStaffProfileSave,
   onboardingStep,
   onOnboardingComplete,
@@ -291,6 +294,7 @@ export function UserSettingsDialog({
       onEducatorProfileSave={onEducatorProfileSave}
       onEducatorAvailabilitySave={onEducatorAvailabilitySave}
       educatorRatesContent={educatorRatesContent}
+      activityContent={activityContent}
       onStaffProfileSave={onStaffProfileSave}
       onboardingStep={onboardingStep}
       scrollToken={scrollToken}

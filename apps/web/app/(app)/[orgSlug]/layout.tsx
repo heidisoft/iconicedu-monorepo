@@ -36,6 +36,7 @@ import {
   enableCommunityChannels,
   enableConversationAudit,
   enableDedicatedStaff,
+  enableActivityHistory,
   enableWorkspaceCreation,
 } from '@iconicedu/web/flags';
 
@@ -192,6 +193,9 @@ export default async function Layout({
     (await enableDedicatedStaff.run({
       identify: { profileId: familyViewResolution.effectiveProfile.id },
     }));
+  const activityHistoryEnabled = await enableActivityHistory.run({
+    identify: { profileId: familyViewResolution.effectiveProfile.id },
+  });
   const messageReportsEnabled = await enableMessageReports.run({
     identify: { profileId: familyViewResolution.effectiveProfile.id },
   });
@@ -236,6 +240,7 @@ export default async function Layout({
         teachingEnabled={teachingEnabled}
         currencyEstimatesEnabled={currencyEstimatesEnabled}
         channelDirectoryEnabled={channelDirectoryEnabled}
+        activityHistoryEnabled={activityHistoryEnabled}
       >
         <AdminMenuProvider value={adminMenu}>
           <MessageReportProvider

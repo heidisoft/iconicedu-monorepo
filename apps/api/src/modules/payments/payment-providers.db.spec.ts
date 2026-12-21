@@ -26,6 +26,7 @@ import type {
   StripeConnectGateway,
 } from './stripe/stripe-connect.gateway';
 import { StripePaymentProvider } from './stripe/stripe-payment-provider';
+import { billingAudit } from '../../../test/billing-audit';
 
 const mockStaffAccountId = randomUUID();
 jest.mock('@iconicedu/api/modules/billing/require-billing-staff', () => ({
@@ -155,7 +156,6 @@ describeDb('payment providers (database)', () => {
     try {
       await prisma.$transaction(async (tx) => {
         await tx.$executeRaw`set local session_replication_role = replica`;
-        await tx.$executeRaw`delete from public.billing_audit_events where org_id = any(${orgs}::uuid[])`;
         await tx.$executeRaw`delete from vault.secrets where id in (
           select api_key_secret_id from public.org_payment_providers where org_id = any(${orgs}::uuid[])
           union select webhook_secret_id from public.org_payment_providers where org_id = any(${orgs}::uuid[]))`;
@@ -175,7 +175,7 @@ describeDb('payment providers (database)', () => {
   }
 
   async function auditActions(org: string) {
-    const rows = await prisma.billingAuditEvent.findMany({
+    const rows = await billingAudit(prisma).findMany({
       where: { orgId: org },
       orderBy: { createdAt: 'asc' },
     });
@@ -376,7 +376,7 @@ describeDb('payment providers (database)', () => {
     const [stored] = await prisma.$queryRaw<Array<{ secret: string }>>`
       select secret from vault.secrets where id = ${row.apiKeySecretId}::uuid`;
     expect(stored!.secret).not.toContain('abcdefghijklmnop');
-    const [audit] = await prisma.billingAuditEvent.findMany({
+    const [audit] = await billingAudit(prisma).findMany({
       where: { orgId: org, action: 'payment_provider_stripe_api_key_connected' },
     });
     expect(JSON.stringify(audit)).not.toContain('abcdefghijklmnop');
