@@ -157,8 +157,9 @@ export function CheckoutDialog({
 type LoadStripe = NonNullable<CheckoutDialogProps['loadStripe']>;
 
 /**
- * Stripe's form for one session, on the academy's account: the Connect
- * account with the platform's key, or the academy's own key. Reused by the
+ * Stripe's form for one session, on the academy's own account with its own
+ * publishable key (ADR-030). `stripeAccount` stays in the contract for a
+ * session on another account, and is null for every academy today. Reused by the
  * standalone pay page the mobile app opens.
  */
 export function CheckoutPanel({

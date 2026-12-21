@@ -5,7 +5,6 @@ import {
   type PaymentProvidersVM,
   type CheckoutStartVM,
   type SetStripePublishableKeyPayload,
-  type StripeConnectRedirectVM,
 } from '@iconicedu/shared-types';
 
 type ApiClient = {
@@ -20,15 +19,6 @@ const base = (orgId: string) => `/billing/${encodeURIComponent(orgId)}/payment-p
 export function paymentProvidersApi(api: ApiClient, orgId: string) {
   return {
     list: () => api.get<PaymentProvidersVM>(base(orgId)),
-    startStripeOnboarding: (input: { returnPath: string; refreshPath: string }) =>
-      api.post<StripeConnectRedirectVM>(`${base(orgId)}/stripe/onboarding`, input),
-    startStripeOAuth: () =>
-      api.post<StripeConnectRedirectVM>(`${base(orgId)}/stripe/oauth`, {}),
-    completeStripeOAuth: (input: { code: string; state: string }) =>
-      api.post<{ status: PaymentProviderStatus }>(
-        `${base(orgId)}/stripe/oauth/complete`,
-        input,
-      ),
     refreshStripe: () =>
       api.post<{ status: PaymentProviderStatus }>(`${base(orgId)}/stripe/refresh`, {}),
     setStripeEnabled: (input: { enabled: boolean; reason: string }) =>
@@ -82,44 +72,6 @@ export function canRegisterWebhook(url: string | null) {
     );
   } catch {
     return false;
-  }
-}
-
-/**
- * Stripe returns to one fixed callback page for every organization, so the
- * settings page remembers which organization started the link. The API still
- * checks the single-use state against that organization.
- */
-export const STRIPE_LINK_STORAGE_KEY = 'iconicedu.stripe-connect.pending';
-
-export interface PendingStripeLink {
-  orgId: string;
-  orgSlug: string;
-  startedAt: number;
-}
-
-const PENDING_LINK_TTL_MS = 15 * 60_000;
-
-export function readPendingStripeLink(
-  storage: Pick<Storage, 'getItem'>,
-  now = Date.now(),
-): PendingStripeLink | null {
-  try {
-    const value = JSON.parse(
-      storage.getItem(STRIPE_LINK_STORAGE_KEY) ?? 'null',
-    ) as Partial<PendingStripeLink> | null;
-    if (
-      !value ||
-      typeof value.orgId !== 'string' ||
-      typeof value.orgSlug !== 'string' ||
-      !/^[a-z0-9-]+$/i.test(value.orgSlug) ||
-      typeof value.startedAt !== 'number' ||
-      now - value.startedAt > PENDING_LINK_TTL_MS
-    )
-      return null;
-    return { orgId: value.orgId, orgSlug: value.orgSlug, startedAt: value.startedAt };
-  } catch {
-    return null;
   }
 }
 

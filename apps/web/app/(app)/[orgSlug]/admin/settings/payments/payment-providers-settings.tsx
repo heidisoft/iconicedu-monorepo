@@ -1,7 +1,6 @@
 'use client';
 
 import * as React from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
 import type { PaymentProviderVM, PaymentProvidersVM } from '@iconicedu/shared-types';
 import {
   Badge,
@@ -28,9 +27,7 @@ import { AdminEmptyState } from '@iconicedu/web/components/admin/admin-table-car
 import { ApiHttpError, createApiClient } from '@iconicedu/web/lib/api/http-client';
 import {
   PAYMENT_STATUS_LABELS,
-  STRIPE_LINK_STORAGE_KEY,
   paymentProvidersApi,
-  type PendingStripeLink,
 } from '@iconicedu/web/lib/billing/payment-providers.api';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 import { PaymentFormCheck } from '@iconicedu/web/components/payments/payment-form-check';
@@ -41,8 +38,6 @@ import { StripeApiKeyPanel } from './stripe-api-key-panel';
 type PaymentProvidersSettingsProps = {
   orgId: string;
   orgSlug: string;
-  /** Leaves the app for Stripe. Replaceable in tests. */
-  navigate?: (url: string) => void;
   /** Loads Stripe.js for the payment form test. Replaceable in tests. */
   loadStripe?: CheckoutDialogProps['loadStripe'];
 };
@@ -78,18 +73,13 @@ function StatusBadge({ provider }: { provider: PaymentProviderVM }) {
 export function PaymentProvidersSettings({
   orgId,
   orgSlug,
-  navigate = (url) => window.location.assign(url),
   loadStripe,
 }: PaymentProvidersSettingsProps) {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const stripeReturn = searchParams.get('stripe');
   const supabase = React.useMemo(() => createSupabaseBrowserClient(), []);
   const api = React.useMemo(
     () => paymentProvidersApi(createApiClient(supabase), orgId),
     [orgId, supabase],
   );
-  const settingsPath = `/${orgSlug}/admin/settings/payments`;
 
   const [state, setState] = React.useState<LoadState>({ kind: 'loading' });
   const [busy, setBusy] = React.useState<string | null>(null);
@@ -138,36 +128,8 @@ export function PaymentProvidersSettings({
 
   // Coming back from Stripe: re-read the account so staff see where setup stands.
   React.useEffect(() => {
-    void (async () => {
-      if (stripeReturn === 'return') {
-        await api.refreshStripe().catch(() => undefined);
-        router.replace(settingsPath);
-      } else if (stripeReturn === 'linked') {
-        toast.success('Stripe account linked');
-        router.replace(settingsPath);
-      }
-      await load();
-    })();
-    // Runs once per return from Stripe.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stripeReturn]);
-
-  const startOnboarding = () =>
-    run('onboarding', async () => {
-      const { url } = await api.startStripeOnboarding({
-        returnPath: `${settingsPath}?stripe=return`,
-        refreshPath: `${settingsPath}?stripe=refresh`,
-      });
-      navigate(url);
-    });
-
-  const startLink = () =>
-    run('link', async () => {
-      const { url } = await api.startStripeOAuth();
-      const pending: PendingStripeLink = { orgId, orgSlug, startedAt: Date.now() };
-      window.sessionStorage.setItem(STRIPE_LINK_STORAGE_KEY, JSON.stringify(pending));
-      navigate(url);
-    });
+    void load();
+  }, [load]);
 
   const refresh = () =>
     run(
@@ -296,39 +258,9 @@ export function PaymentProvidersSettings({
             <>
               <p className="text-muted-foreground">
                 {stripe.status === 'disconnected'
-                  ? 'Stripe access was revoked or your key was removed. Connect again to take card payments.'
-                  : stripe.connectAvailable
-                    ? 'Create a Stripe account for your organisation, link the one you already use, or connect with your own Stripe API key.'
-                    : 'Connect your organisation’s Stripe account with your own API key.'}
+                  ? 'Stripe no longer accepts your key, or it was removed. Connect again with your own API key to take card payments.'
+                  : 'Connect your organisation’s Stripe account with your own API key.'}
               </p>
-              {stateRefreshHint(stripeReturn)}
-              {stripe.connectAvailable ? (
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    onClick={() => void startOnboarding()}
-                    disabled={busy !== null}
-                  >
-                    {busy === 'onboarding' ? (
-                      <Loader2 className="size-4 animate-spin" />
-                    ) : null}
-                    Create a Stripe account
-                  </Button>
-                  {stripe.canLinkExistingAccount ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => void startLink()}
-                      disabled={busy !== null}
-                    >
-                      {busy === 'link' ? (
-                        <Loader2 className="size-4 animate-spin" />
-                      ) : null}
-                      Link an existing Stripe account
-                    </Button>
-                  ) : null}
-                </div>
-              ) : null}
               <StripeApiKeyPanel
                 orgSlug={orgSlug}
                 stripe={stripe}
@@ -358,30 +290,10 @@ export function PaymentProvidersSettings({
                 <p className="text-muted-foreground">
                   Stripe needs {stripe.requirementsDue.length} more detail
                   {stripe.requirementsDue.length === 1 ? '' : 's'} before it can pay out
-                  or keep taking payments.
-                  {stripe.connectionMethod === 'oauth' ||
-                  stripe.connectionMethod === 'api_key'
-                    ? ' Finish them in your Stripe Dashboard.'
-                    : ''}
+                  or keep taking payments. Finish them in your Stripe Dashboard.
                 </p>
               ) : null}
-              {stateRefreshHint(stripeReturn)}
               <div className="flex flex-wrap gap-2">
-                {stripe.connectionMethod === 'created' &&
-                (stripe.status === 'pending' ||
-                  stripe.status === 'restricted' ||
-                  stripe.requirementsDue.length > 0) ? (
-                  <Button
-                    type="button"
-                    onClick={() => void startOnboarding()}
-                    disabled={busy !== null}
-                  >
-                    {busy === 'onboarding' ? (
-                      <Loader2 className="size-4 animate-spin" />
-                    ) : null}
-                    Continue Stripe setup
-                  </Button>
-                ) : null}
                 <Button
                   type="button"
                   variant="outline"
@@ -393,7 +305,7 @@ export function PaymentProvidersSettings({
                   ) : null}
                   Refresh status
                 </Button>
-                {stripe.connectionMethod !== 'api_key' || stripe.publishableKeySet ? (
+                {stripe.publishableKeySet ? (
                   <Button
                     type="button"
                     variant="outline"
@@ -415,16 +327,14 @@ export function PaymentProvidersSettings({
                   onClose={() => setFormTest(null)}
                 />
               ) : null}
-              {stripe.connectionMethod === 'api_key' ? (
-                <StripeApiKeyPanel
-                  orgSlug={orgSlug}
-                  stripe={stripe}
-                  busy={busy}
-                  onConnect={connectApiKey}
-                  onRemove={removeApiKey}
-                  onSetPublishableKey={setPublishableKey}
-                />
-              ) : null}
+              <StripeApiKeyPanel
+                orgSlug={orgSlug}
+                stripe={stripe}
+                busy={busy}
+                onConnect={connectApiKey}
+                onRemove={removeApiKey}
+                onSetPublishableKey={setPublishableKey}
+              />
               <form
                 className="flex flex-col gap-3 rounded-2xl border border-border/60 bg-card/70 p-4 sm:p-5"
                 onSubmit={(event) => {
@@ -546,12 +456,4 @@ export function PaymentProvidersSettings({
       ) : null}
     </AdminEditorPanel>
   );
-}
-
-function stateRefreshHint(stripeReturn: string | null) {
-  return stripeReturn === 'refresh' ? (
-    <p className="text-muted-foreground">
-      The Stripe setup link expired. Continue setup to get a new one.
-    </p>
-  ) : null;
 }

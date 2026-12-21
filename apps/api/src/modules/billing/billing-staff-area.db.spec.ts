@@ -295,8 +295,11 @@ describeDb('staff billing area (database)', () => {
 
   it('matches Stripe payouts to billing records', () =>
     inRollback(async (service, tx, ids) => {
-      await tx.$executeRaw`insert into public.org_payment_providers (org_id, provider, status, external_account_id, connection_method)
-        values (${ids.org}::uuid, 'stripe', 'restricted', 'acct_spec', 'created')`;
+      await tx.$executeRaw`insert into public.org_payment_providers
+          (org_id, provider, status, external_account_id, connection_method,
+           api_key_secret_id, webhook_secret_id, api_key_hint, livemode)
+        values (${ids.org}::uuid, 'stripe', 'restricted', 'acct_spec', 'api_key',
+                gen_random_uuid(), gen_random_uuid(), 'rk_test_…spec', false)`;
       await tx.$executeRaw`insert into public.family_payments
           (org_id, billing_account_id, currency, provider, origin, quote_version, amount_minor, status, paid_at, stripe_account_id, stripe_payment_intent_id)
         values (${ids.org}::uuid, ${ids.account}::uuid, 'USD', 'stripe', 'checkout', ${QUOTE}, 2500, 'paid', '2026-12-02T00:00:00Z', 'acct_spec', 'pi_spec')`;

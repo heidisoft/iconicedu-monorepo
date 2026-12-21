@@ -35,20 +35,6 @@ class ReasonDto {
   reason!: string;
 }
 
-class StripeOnboardingDto {
-  /** Web app path Stripe returns to when onboarding ends. */
-  @IsString() @Length(1, 300) returnPath!: string;
-  /** Web app path Stripe sends staff to when the link has expired. */
-  @IsString() @Length(1, 300) refreshPath!: string;
-  /** Two-letter country of the organization's business, if known before onboarding. */
-  @IsOptional() @Matches(/^[A-Z]{2}$/) country?: string;
-}
-
-class StripeOAuthCompleteDto {
-  @IsString() @Length(1, 500) code!: string;
-  @IsString() @Length(20, 200) state!: string;
-}
-
 class StripeApiKeyDto extends ReasonDto {
   /** The organization's secret (sk_) or restricted (rk_) key. Never logged or returned. */
   @IsString() @Length(20, 260) apiKey!: string;
@@ -84,35 +70,6 @@ export class PaymentProvidersController {
   @Header('Cache-Control', 'no-store')
   list(@Req() req: AuthenticatedRequest, @Param('orgId', ParseUUIDPipe) orgId: string) {
     return this.providers.list(req.user.id, orgId);
-  }
-
-  @Post('stripe/onboarding')
-  @Header('Cache-Control', 'no-store')
-  startStripeOnboarding(
-    @Req() req: AuthenticatedRequest,
-    @Param('orgId', ParseUUIDPipe) orgId: string,
-    @Body() body: StripeOnboardingDto,
-  ) {
-    return this.providers.startStripeOnboarding(req.user.id, orgId, body);
-  }
-
-  @Post('stripe/oauth')
-  @Header('Cache-Control', 'no-store')
-  startStripeOAuth(
-    @Req() req: AuthenticatedRequest,
-    @Param('orgId', ParseUUIDPipe) orgId: string,
-  ) {
-    return this.providers.startStripeOAuth(req.user.id, orgId);
-  }
-
-  @Post('stripe/oauth/complete')
-  @Header('Cache-Control', 'no-store')
-  completeStripeOAuth(
-    @Req() req: AuthenticatedRequest,
-    @Param('orgId', ParseUUIDPipe) orgId: string,
-    @Body() body: StripeOAuthCompleteDto,
-  ) {
-    return this.providers.completeStripeOAuth(req.user.id, orgId, body);
   }
 
   @Post('stripe/refresh')
@@ -187,39 +144,6 @@ export class PaymentProvidersController {
     @Body() body: ManualProviderDto,
   ) {
     return this.providers.configureManual(req.user.id, orgId, body);
-  }
-}
-
-/**
- * Stripe Connect webhooks. Public: the Stripe signature over the raw body is
- * the authentication, so the body must be the exact bytes Stripe sent.
- */
-@Controller('webhooks/stripe')
-export class StripeWebhookController {
-  constructor(
-    private readonly providers: PaymentProvidersService,
-    private readonly stripe: StripePaymentProvider,
-  ) {}
-
-  @Post('connect')
-  @HttpCode(200)
-  async connect(
-    @Req() req: { rawBody?: Buffer },
-    @Headers('stripe-signature') signature: string | undefined,
-  ) {
-    const gateway = this.stripe.gateway;
-    if (!gateway?.platformAvailable)
-      throw new ServiceUnavailableException('Stripe is not configured.');
-    if (!signature || !req.rawBody)
-      throw new BadRequestException('Missing Stripe signature');
-    let event;
-    try {
-      event = gateway.verifyEvent(req.rawBody, signature);
-    } catch {
-      throw new BadRequestException('Invalid Stripe signature');
-    }
-    await this.providers.handleStripeEvent(event);
-    return { received: true };
   }
 }
 

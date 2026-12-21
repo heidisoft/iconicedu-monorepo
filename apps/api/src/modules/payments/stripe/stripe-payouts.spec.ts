@@ -4,12 +4,8 @@ import {
   toProviderPayoutTransaction,
 } from './stripe-connect.gateway';
 
-// Placeholder key: Stripe is replaced below, nothing reaches the network.
-const gateway = new StripeSdkConnectGateway({
-  secretKey: 'sk_test_spec_only',
-  webhookSecret: null,
-  clientId: null,
-});
+// Stripe is replaced below, nothing reaches the network.
+const gateway = new StripeSdkConnectGateway();
 
 const page = <T>(rows: T[]) => ({ autoPagingToArray: jest.fn().mockResolvedValue(rows) });
 
@@ -69,7 +65,7 @@ describe('stripe payouts (TASK-035)', () => {
     expect(toProviderPayoutTransaction(transaction({ type: 'payout' }))).toBeNull();
   });
 
-  it('lists a month of payouts on the connected account with their transactions', async () => {
+  it('lists a month of payouts on the organization’s account with their transactions', async () => {
     const payoutsList = jest.fn().mockReturnValue(
       page([
         {
@@ -94,11 +90,12 @@ describe('stripe payouts (TASK-035)', () => {
         transaction({ id: 'txn_p', type: 'payout', amount: -9_480 }),
       ]),
     );
-    Object.assign(gateway as unknown as { stripe: unknown }, {
-      stripe: {
-        payouts: { list: payoutsList },
-        balanceTransactions: { list: transactionsList },
-      },
+    Object.assign(gateway as unknown as { on: unknown }, {
+      on: () =>
+        Promise.resolve({
+          payouts: { list: payoutsList },
+          balanceTransactions: { list: transactionsList },
+        }),
     });
 
     const result = await gateway.listPayouts({
@@ -107,14 +104,15 @@ describe('stripe payouts (TASK-035)', () => {
       to: new Date('2026-01-01T00:00:00Z'),
     });
 
-    expect(payoutsList).toHaveBeenCalledWith(
-      { arrival_date: { gte: 1_764_547_200, lt: 1_767_225_600 }, limit: 100 },
-      { stripeAccount: 'acct_org' },
-    );
-    expect(transactionsList).toHaveBeenCalledWith(
-      { payout: 'po_1', limit: 100, expand: ['data.source'] },
-      { stripeAccount: 'acct_org' },
-    );
+    expect(payoutsList).toHaveBeenCalledWith({
+      arrival_date: { gte: 1_764_547_200, lt: 1_767_225_600 },
+      limit: 100,
+    });
+    expect(transactionsList).toHaveBeenCalledWith({
+      payout: 'po_1',
+      limit: 100,
+      expand: ['data.source'],
+    });
     expect(result).toEqual([
       {
         id: 'po_1',

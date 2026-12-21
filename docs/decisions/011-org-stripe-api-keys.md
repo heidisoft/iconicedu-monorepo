@@ -2,6 +2,7 @@
 
 **Date:** 2026-12-09
 **Status:** Proposed
+**Changed by:** [ADR-030](030-in-page-payments-on-the-academys-own-stripe.md). The own key is now the only way to connect Stripe; Stripe Connect and the platform's Stripe credentials are retired.
 
 ---
 

@@ -20,15 +20,16 @@ yet in `main`.
 
 **Progress**
 
-| Phase                                      | State                                                  |
-| ------------------------------------------ | ------------------------------------------------------ |
-| 0. Prove the in-page form on both accounts | Planned                                                |
-| 1. No platform fee                         | Built                                                  |
-| 2. API: in-page sessions and keys          | Built (unproven in Stripe test mode until Phase 0)     |
-| 3. Web: the payment form                   | Built, except the e2e part of TASK-021 (needs Phase 0) |
-| 4. Mobile: our own payment page            | Built (device testing pending Phase 0)                 |
-| 5. Native payment sheet                    | Later                                                  |
-| 6. Per-user platform pricing               | Later, own ADR                                         |
+| Phase                                           | State                                                  |
+| ----------------------------------------------- | ------------------------------------------------------ |
+| 0. Prove the in-page form on an own-key account | Planned                                                |
+| 1. No platform fee                              | Built                                                  |
+| 1b. Own key only: Stripe Connect retired        | Built                                                  |
+| 2. API: in-page sessions and keys               | Built (unproven in Stripe test mode until Phase 0)     |
+| 3. Web: the payment form                        | Built, except the e2e part of TASK-021 (needs Phase 0) |
+| 4. Mobile: our own payment page                 | Built (device testing pending Phase 0)                 |
+| 5. Native payment sheet                         | Later                                                  |
+| 6. Per-user platform pricing                    | Later, own ADR                                         |
 
 ## 1. What works today
 
@@ -90,11 +91,9 @@ used (§6 of the ADR), so an old client keeps working.
 
 ### Environment
 
-`STRIPE_PUBLISHABLE_KEY` (API, optional): the platform's publishable key, used for Connect accounts.
-Without it, Connect academies keep the hosted page. Wire it per
-[Adding A New Required Environment Variable](../docs/operations/deployment.md): `apps/api/.env.example`,
-`ops/env/production.env.json` (`railway`), both PR-preview steps in `.github/workflows/ci.yml`, and the
-reference table.
+None. `STRIPE_PUBLISHABLE_KEY` was added for Connect academies, then removed with the platform's other
+Stripe credentials (`STRIPE_SECRET_KEY`, `STRIPE_CONNECT_WEBHOOK_SECRET`, `STRIPE_CONNECT_CLIENT_ID`)
+when Stripe Connect was retired (DEC-03).
 
 ## 4. Implementation
 
@@ -102,14 +101,14 @@ Each phase works by itself. Finish its tests before starting the next.
 
 ### Phase 0: prove the in-page form on both account types
 
-GOAL: know before building that `elements` works with Connect direct charges and with own-key accounts.
+GOAL: know before release that `elements` works on an own-key account.
 
-| Task     | Work                                                                                                                                                                         |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| TASK-001 | In Stripe test mode, create a `ui_mode: 'elements'` booking session on a Connect test account and on an own-key test account, and pay it from a scratch page with Stripe.js. |
-| TASK-002 | Confirm `checkout.session.completed` reaches each webhook and settles through the existing code, unchanged.                                                                  |
-| TASK-003 | Register a test domain on each account and confirm Apple Pay shows in Safari.                                                                                                |
-| TASK-004 | Record the result in ADR-030. If `elements` fails for an account type, switch the decision to `embedded_page` before Phase 2.                                                |
+| Task     | Work                                                                                                                                           |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| TASK-001 | In Stripe test mode, create a `ui_mode: 'elements'` booking session on an own-key test account, and pay it from a scratch page with Stripe.js. |
+| TASK-002 | Confirm `checkout.session.completed` reaches each webhook and settles through the existing code, unchanged.                                    |
+| TASK-003 | Register a test domain on each account and confirm Apple Pay shows in Safari.                                                                  |
+| TASK-004 | Record the result in ADR-030. If `elements` fails for an account type, switch the decision to `embedded_page` before Phase 2.                  |
 
 **Done when** both account types pay in-page in test mode and the payment settles through today's webhook
 code.
@@ -130,11 +129,11 @@ code.
 | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | TASK-008 | `CheckoutStart` in shared-types, and a `ui` choice on the booking, family payment and card setup routes.                                                                   |
 | TASK-009 | Gateway: the three session builders take `ui`. In-page sets `ui_mode: 'elements'` and `return_url` instead of `success_url` and `cancel_url`, and returns `client_secret`. |
-| TASK-010 | Choose the publishable key and `stripeAccount` per account (ADR-030 §3). Answer `redirect` when there isn't one.                                                           |
+| TASK-010 | Load the form with the academy's own publishable key (ADR-030 §3). Answer `redirect` when there isn't one.                                                                 |
 | TASK-011 | Migration and settings: store an own-key academy's publishable key, check its mode, and never accept a secret key in that field.                                           |
 | TASK-012 | Register the web app's address on the academy's account when it connects or saves a key, and on **Refresh status**. Record when.                                           |
 | TASK-013 | `GET` a payment's settlement state by session, for the page's "Confirming…" step. Only the family that started it may read it.                                             |
-| TASK-014 | `STRIPE_PUBLISHABLE_KEY` wired into every consumer.                                                                                                                        |
+| TASK-014 | ~~`STRIPE_PUBLISHABLE_KEY` wired into every consumer.~~ Removed with Stripe Connect (DEC-03).                                                                              |
 
 **Done when** each route returns an in-page session for both account types, and `redirect` where it
 can't, with unit tests for the choice and a database test for the key rules.
@@ -183,11 +182,11 @@ Billing and a seat quantity. Nothing in family payments depends on it.
 
 ## 6. Decisions needed
 
-| ID     | Question                                                                 | Recommendation                                                                 | Blocks  |
-| ------ | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------ | ------- |
-| DEC-01 | Remove the platform fee entirely, or keep the column at 0?               | Keep the column at 0 for history, with a check that refuses anything else.     | Phase 1 |
-| DEC-02 | `elements` (our styling) or `embedded_page` (Stripe's form on our page)? | `elements`, if Phase 0 shows it works on both account types.                   | Phase 2 |
-| DEC-03 | Keep Connect onboarding, or own keys only?                               | Keep both. Connect is easier for staff and is still the academy's own account. | None    |
+| ID     | Question                                                                 | Recommendation                                                                                                                                                                                    | Blocks  |
+| ------ | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| DEC-01 | Remove the platform fee entirely, or keep the column at 0?               | Keep the column at 0 for history, with a check that refuses anything else.                                                                                                                        | Phase 1 |
+| DEC-02 | `elements` (our styling) or `embedded_page` (Stripe's form on our page)? | `elements`, if Phase 0 shows it works on both account types.                                                                                                                                      | Phase 2 |
+| DEC-03 | Keep Connect onboarding, or own keys only?                               | **Decided: own keys only.** Connect, its routes, webhook, callback page and the platform's Stripe credentials are removed; existing Connect rows are `disconnected` (migration `20261227062000`). | Done    |
 
 ## 7. Testing
 

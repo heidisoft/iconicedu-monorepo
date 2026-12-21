@@ -37,17 +37,16 @@ export interface PaymentProviderVM {
   status: PaymentProviderStatus;
   /**
    * False when this provider cannot be set up at all. Stripe is always
-   * available: an organization can connect with its own API key even when the
-   * platform has no Stripe Connect credentials.
+   * available: each organization connects with its own API key (ADR-030).
    */
   available: boolean;
-  /** Stripe: whether the platform can create or link a Connect account (platform keys configured). */
-  connectAvailable?: boolean;
   capabilities: PaymentProviderCapabilitiesVM;
-  /** Stripe: whether an existing Stripe account can be linked (Connect OAuth is configured). */
-  canLinkExistingAccount: boolean;
   /** Stripe: the connected account id, for support. */
   externalAccountId: string | null;
+  /**
+   * `api_key` for every live connection. `created` and `oauth` are retired
+   * Stripe Connect connections (ADR-030), only ever on a disconnected row.
+   */
   connectionMethod: 'created' | 'oauth' | 'api_key' | null;
   /** Stripe with the organization's own key: a masked hint such as `rk_live_…a1b2`. */
   apiKeyHint?: string | null;
@@ -112,12 +111,6 @@ export const STRIPE_API_KEY_WEBHOOK_EVENTS = [
  */
 export function stripeAccountWebhookPath(orgSlug: string) {
   return `/${encodeURIComponent(orgSlug)}/webhooks/stripe/accounts`;
-}
-
-/** Where the browser goes next to connect a Stripe account. */
-export interface StripeConnectRedirectVM {
-  url: string;
-  method: 'created' | 'oauth';
 }
 
 /**

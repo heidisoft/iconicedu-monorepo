@@ -37,17 +37,13 @@ export interface PaymentProviderAdapter {
   readonly capabilities: PaymentProviderCapabilitiesVM;
   /** Whether the server holds the credentials this provider needs. */
   isAvailable(): boolean;
-  /** Whether an account the organization already has can be linked, instead of creating one. */
-  canLinkExistingAccount(): boolean;
-  /** Stripe: whether the platform can create or link a Connect account. */
-  connectAvailable?(): boolean;
 }
 
 export function describePaymentProvider(
   adapter: PaymentProviderAdapter,
   record: PaymentProviderRecord | null,
 ): PaymentProviderVM {
-  // A Stripe row with no account is only an unfinished OAuth attempt.
+  // A Stripe row with no account was created by a setting saved before connecting.
   const unlinked = adapter.kind === 'stripe' && !record?.externalAccountId;
   return {
     provider: adapter.kind,
@@ -57,9 +53,7 @@ export function describePaymentProvider(
         : (record.status as PaymentProviderStatus),
     available: adapter.isAvailable(),
     capabilities: adapter.capabilities,
-    canLinkExistingAccount: adapter.canLinkExistingAccount(),
     externalAccountId: record?.externalAccountId ?? null,
-    connectAvailable: adapter.connectAvailable?.() ?? false,
     connectionMethod:
       (record?.connectionMethod as PaymentProviderVM['connectionMethod']) ?? null,
     apiKeyHint: record?.apiKeyHint ?? null,

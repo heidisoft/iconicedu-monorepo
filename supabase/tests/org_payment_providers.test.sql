@@ -1,5 +1,5 @@
 begin;
-select plan(14);
+select plan(17);
 
 select ok(not has_table_privilege('authenticated', 'public.org_payment_providers', 'SELECT'),
   'Clients cannot read payment provider connections');
@@ -13,13 +13,19 @@ select org, 'Payments', 'payments-' || org from ids
 union all select other_org, 'Other', 'payments-' || other_org from ids;
 
 select lives_ok($$
-  insert into public.org_payment_providers (org_id, provider, status, external_account_id, connection_method)
-  select org, 'stripe', 'pending', 'acct_pgtap', 'created' from ids
-$$, 'An organization connects a Stripe account');
+  insert into public.org_payment_providers
+    (org_id, provider, status, external_account_id, connection_method,
+     api_key_secret_id, webhook_secret_id, api_key_hint, livemode)
+  select org, 'stripe', 'pending', 'acct_pgtap', 'api_key',
+         gen_random_uuid(), gen_random_uuid(), 'rk_test_…abcd', false from ids
+$$, 'An organization connects its Stripe account with its own key');
 
 select throws_ok($$
-  insert into public.org_payment_providers (org_id, provider, status, external_account_id, connection_method)
-  select other_org, 'stripe', 'pending', 'acct_pgtap', 'oauth' from ids
+  insert into public.org_payment_providers
+    (org_id, provider, status, external_account_id, connection_method,
+     api_key_secret_id, webhook_secret_id, api_key_hint, livemode)
+  select other_org, 'stripe', 'pending', 'acct_pgtap', 'api_key',
+         gen_random_uuid(), gen_random_uuid(), 'rk_test_…abcd', false from ids
 $$, '23505', null, 'One Stripe account serves one organization');
 
 select throws_ok($$
@@ -46,10 +52,29 @@ select throws_ok($$
    where external_account_id = 'acct_pgtap'
 $$, '23514', null, 'The platform takes no fee on payments');
 
+-- ADR-030: Stripe Connect is retired; academies connect with their own key only.
+select throws_ok($$
+  insert into public.org_payment_providers (org_id, provider, status, external_account_id, connection_method)
+  select other_org, 'stripe', 'pending', 'acct_pgtap_connect', 'created' from ids
+$$, '23514', null, 'A new Stripe Connect connection is refused');
+
+select lives_ok($$
+  insert into public.org_payment_providers (org_id, provider, status, external_account_id, connection_method)
+  select other_org, 'stripe', 'disconnected', 'acct_pgtap_connect', 'oauth' from ids
+$$, 'A retired Connect connection stays, disconnected, for past payments');
+
 select throws_ok($$
   update public.org_payment_providers set stripe_publishable_key = 'pk_test_0123456789abcdefABCD'
+   where external_account_id = 'acct_pgtap_connect'
+$$, '23514', null, 'A retired Connect connection holds no publishable key');
+
+select throws_ok($$
+  update public.org_payment_providers
+     set oauth_state_hash = 'abc', oauth_state_expires_at = now()
    where external_account_id = 'acct_pgtap'
-$$, '23514', null, 'A Connect account uses the platform publishable key, never its own');
+$$, '23514', null, 'No Stripe OAuth link can be started');
+
+delete from public.org_payment_providers where external_account_id = 'acct_pgtap_connect';
 
 select lives_ok($$
   insert into public.org_payment_providers

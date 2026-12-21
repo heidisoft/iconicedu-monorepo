@@ -20,10 +20,6 @@ export class ManualPaymentProvider implements PaymentProviderAdapter {
   isAvailable() {
     return true;
   }
-
-  canLinkExistingAccount() {
-    return false;
-  }
 }
 
 export const MAX_PAYMENT_INSTRUCTIONS_LENGTH = 2000;

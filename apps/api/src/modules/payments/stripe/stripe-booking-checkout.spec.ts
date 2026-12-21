@@ -2,7 +2,6 @@ import type Stripe from 'stripe';
 import {
   paidBookingCheckout,
   savedPaymentMethodEvent,
-  stripeConnectConfigFromEnv,
   StripeSdkConnectGateway,
 } from './stripe-connect.gateway';
 
@@ -19,10 +18,9 @@ jest.mock('stripe', () =>
   })),
 );
 
+// Stripe is mocked above: the organization's key only selects the client.
 const gateway = new StripeSdkConnectGateway({
-  secretKey: 'test-fixture',
-  clientId: null,
-  webhookSecret: null,
+  apiKeyForAccount: () => Promise.resolve('rk_test_fixture'),
 });
 
 function input(minutes: number) {
@@ -161,7 +159,7 @@ describe('the payment form on our own page (ADR-030)', () => {
     ).resolves.toEqual({ id: 'cs_form', url: null, clientSecret: 'cs_form_secret' });
     const [params, options] = mockCreate.mock.calls[0]! as [
       Record<string, unknown>,
-      Record<string, unknown>,
+      unknown,
     ];
     expect(params).toMatchObject({
       mode: 'setup',
@@ -178,24 +176,7 @@ describe('the payment form on our own page (ADR-030)', () => {
         data: { object: { ...params, setup_intent: 'seti_1' } },
       } as unknown as Stripe.Event),
     ).toBeUndefined();
-    expect(options).toEqual({ stripeAccount: 'acct_fixture' });
-  });
-
-  it('loads Connect forms with the platform key only when it matches the secret key’s mode', () => {
-    const base = { STRIPE_SECRET_KEY: 'sk_test_fixture' };
-    expect(
-      stripeConnectConfigFromEnv({
-        ...base,
-        STRIPE_PUBLISHABLE_KEY: 'pk_test_0123456789abcdefgh',
-      })?.publishableKey,
-    ).toBe('pk_test_0123456789abcdefgh');
-    expect(
-      stripeConnectConfigFromEnv({
-        ...base,
-        STRIPE_PUBLISHABLE_KEY: 'pk_live_0123456789abcdefgh',
-      })?.publishableKey,
-    ).toBeNull();
-    expect(stripeConnectConfigFromEnv(base)?.publishableKey).toBeNull();
+    expect(options).toBeUndefined();
   });
 });
 
@@ -219,7 +200,7 @@ it('offers the family’s saved card when there is a customer, and creates one o
   expect(fresh!.saved_payment_method_options).toBeUndefined();
 });
 
-it('refunds part of a payment on the connected account with a stable key', async () => {
+it('refunds part of a payment on the organization’s account with a stable key', async () => {
   mockRefund.mockResolvedValue({ id: 're_1', status: 'pending', failure_reason: null });
   await expect(
     gateway.createRefund({
@@ -234,9 +215,8 @@ it('refunds part of a payment on the connected account with a stable key', async
     expect.objectContaining({
       payment_intent: 'pi_fixture',
       amount: 2000,
-      refund_application_fee: true,
     }),
-    { stripeAccount: 'acct_fixture', idempotencyKey: 'credit-refund-portion:p1' },
+    { idempotencyKey: 'credit-refund-portion:p1' },
   );
 });
 
@@ -259,7 +239,7 @@ it('creates a direct Checkout session with a stable key and the accepted amount'
         }),
       ],
     }),
-    { stripeAccount: 'acct_fixture', idempotencyKey: 'booking-checkout:attempt-a' },
+    { idempotencyKey: 'booking-checkout:attempt-a' },
   );
 });
 

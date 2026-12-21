@@ -6,7 +6,6 @@ import type { PaymentProviderVM } from '@iconicedu/shared-types';
 
 import { PaymentProvidersSettings } from '@iconicedu/web/app/(app)/[orgSlug]/admin/settings/payments/payment-providers-settings';
 import { ApiHttpError } from '@iconicedu/web/lib/api/http-client';
-import { STRIPE_LINK_STORAGE_KEY } from '@iconicedu/web/lib/billing/payment-providers.api';
 
 const { checkoutResult } = vi.hoisted(() => ({
   checkoutResult: { value: { type: 'loading' } as Record<string, unknown> },
@@ -20,17 +19,10 @@ vi.mock('@stripe/react-stripe-js/checkout', () => ({
   useCheckoutElements: () => checkoutResult.value,
 }));
 
-const { getMock, postMock, putMock, replaceMock, searchParams } = vi.hoisted(() => ({
+const { getMock, postMock, putMock } = vi.hoisted(() => ({
   getMock: vi.fn(),
   postMock: vi.fn(),
   putMock: vi.fn(),
-  replaceMock: vi.fn(),
-  searchParams: { value: new URLSearchParams() },
-}));
-
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ replace: replaceMock }),
-  useSearchParams: () => searchParams.value,
 }));
 
 vi.mock('@iconicedu/web/lib/supabase/client', () => ({
@@ -54,9 +46,7 @@ function provider(overrides: Partial<PaymentProviderVM>): PaymentProviderVM {
     provider: 'stripe',
     status: 'not_connected',
     available: true,
-    connectAvailable: true,
     capabilities,
-    canLinkExistingAccount: true,
     externalAccountId: null,
     connectionMethod: null,
     chargesEnabled: false,
@@ -71,7 +61,6 @@ function provider(overrides: Partial<PaymentProviderVM>): PaymentProviderVM {
 
 const manual = provider({
   provider: 'manual',
-  canLinkExistingAccount: false,
   capabilities: {
     onlineCheckout: false,
     savedPaymentMethods: false,
@@ -82,16 +71,14 @@ const manual = provider({
 
 const loadStripe = vi.fn().mockResolvedValue({});
 
-function renderSettings(navigate = vi.fn()) {
+function renderSettings() {
   render(
     <PaymentProvidersSettings
       orgId="org-1"
       orgSlug="iconic-academy"
-      navigate={navigate}
       loadStripe={loadStripe}
     />,
   );
-  return navigate;
 }
 
 describe('PaymentProvidersSettings', () => {
@@ -99,91 +86,7 @@ describe('PaymentProvidersSettings', () => {
     getMock.mockReset();
     postMock.mockReset();
     putMock.mockReset();
-    replaceMock.mockReset();
-    searchParams.value = new URLSearchParams();
     window.sessionStorage.clear();
-  });
-
-  it('starts Stripe onboarding with return paths on this organization', async () => {
-    getMock.mockResolvedValue({ providers: [provider({}), manual] });
-    postMock.mockResolvedValue({
-      url: 'https://connect.stripe.test/setup',
-      method: 'created',
-    });
-    const navigate = renderSettings();
-    const user = userEvent.setup();
-
-    await user.click(
-      await screen.findByRole('button', { name: 'Create a Stripe account' }),
-    );
-
-    expect(postMock).toHaveBeenCalledWith(
-      '/billing/org-1/payment-providers/stripe/onboarding',
-      {
-        returnPath: '/iconic-academy/admin/settings/payments?stripe=return',
-        refreshPath: '/iconic-academy/admin/settings/payments?stripe=refresh',
-      },
-    );
-    expect(navigate).toHaveBeenCalledWith('https://connect.stripe.test/setup');
-  });
-
-  it('remembers the organization before linking an existing account', async () => {
-    getMock.mockResolvedValue({ providers: [provider({}), manual] });
-    postMock.mockResolvedValue({
-      url: 'https://connect.stripe.test/oauth',
-      method: 'oauth',
-    });
-    const navigate = renderSettings();
-    const user = userEvent.setup();
-
-    await user.click(
-      await screen.findByRole('button', { name: 'Link an existing Stripe account' }),
-    );
-
-    expect(
-      JSON.parse(window.sessionStorage.getItem(STRIPE_LINK_STORAGE_KEY)!),
-    ).toMatchObject({ orgId: 'org-1', orgSlug: 'iconic-academy' });
-    expect(navigate).toHaveBeenCalledWith('https://connect.stripe.test/oauth');
-  });
-
-  it('offers only new accounts when linking is not configured', async () => {
-    getMock.mockResolvedValue({
-      providers: [provider({ canLinkExistingAccount: false }), manual],
-    });
-    renderSettings();
-    expect(
-      await screen.findByRole('button', { name: 'Create a Stripe account' }),
-    ).toBeTruthy();
-    expect(
-      screen.queryByRole('button', { name: 'Link an existing Stripe account' }),
-    ).toBeNull();
-  });
-
-  it('refreshes Stripe status when coming back from onboarding', async () => {
-    searchParams.value = new URLSearchParams('stripe=return');
-    getMock.mockResolvedValue({
-      providers: [
-        provider({
-          status: 'pending',
-          externalAccountId: 'acct_1',
-          connectionMethod: 'created',
-          requirementsDue: ['external_account'],
-        }),
-        manual,
-      ],
-    });
-    postMock.mockResolvedValue({ status: 'pending' });
-    renderSettings();
-
-    expect(
-      await screen.findByRole('button', { name: 'Continue Stripe setup' }),
-    ).toBeTruthy();
-    expect(postMock).toHaveBeenCalledWith(
-      '/billing/org-1/payment-providers/stripe/refresh',
-      {},
-    );
-    expect(replaceMock).toHaveBeenCalledWith('/iconic-academy/admin/settings/payments');
-    expect(screen.getByText(/Stripe needs 1 more detail/)).toBeTruthy();
   });
 
   it('needs a reason before turning card payments off', async () => {
@@ -192,7 +95,9 @@ describe('PaymentProvidersSettings', () => {
         provider({
           status: 'active',
           externalAccountId: 'acct_1',
-          connectionMethod: 'oauth',
+          connectionMethod: 'api_key',
+          apiKeyHint: 'rk_live_…a1b2',
+          livemode: true,
           chargesEnabled: true,
         }),
         manual,
@@ -221,18 +126,18 @@ describe('PaymentProvidersSettings', () => {
 
   it('turns on manual payments only with instructions and a reason', async () => {
     getMock.mockResolvedValue({
-      providers: [
-        provider({ connectAvailable: false, canLinkExistingAccount: false }),
-        manual,
-      ],
+      providers: [provider({}), manual],
     });
     putMock.mockResolvedValue({ status: 'active' });
     renderSettings();
     const user = userEvent.setup();
 
-    // Without platform Connect keys, only the own-key path is offered.
+    // Stripe is connected only with the organization's own key (ADR-030).
     expect(await screen.findByText(/with your own API key/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Create a Stripe account' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Link an existing Stripe account' }),
+    ).toBeNull();
     await user.click(screen.getByRole('switch', { name: 'Accept manual payments' }));
     const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
     await user.type(screen.getByLabelText('Reason for this change'), 'Bank transfers');
@@ -400,13 +305,16 @@ describe('PaymentProvidersSettings', () => {
     vi.unstubAllEnvs();
   });
 
-  it('tests the payment form on the Connect account, without a submit button (TASK-020)', async () => {
+  it('tests the payment form with the organization’s keys, without a submit button (TASK-020)', async () => {
     getMock.mockResolvedValue({
       providers: [
         provider({
           status: 'active',
-          connectionMethod: 'created',
+          connectionMethod: 'api_key',
           externalAccountId: 'acct_org',
+          apiKeyHint: 'rk_test_…a1b2',
+          livemode: false,
+          publishableKeySet: true,
           chargesEnabled: true,
         }),
         manual,
@@ -416,8 +324,8 @@ describe('PaymentProvidersSettings', () => {
       kind: 'in_page',
       sessionId: 'cs_test_form',
       clientSecret: 'cs_test_form_secret',
-      publishableKey: 'pk_test_platform',
-      stripeAccount: 'acct_org',
+      publishableKey: 'pk_test_own',
+      stripeAccount: null,
     });
     checkoutResult.value = { type: 'success', checkout: {} };
     renderSettings();
@@ -433,9 +341,7 @@ describe('PaymentProvidersSettings', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(
       'The payment form works.',
     );
-    expect(loadStripe).toHaveBeenCalledWith('pk_test_platform', {
-      stripeAccount: 'acct_org',
-    });
+    expect(loadStripe).toHaveBeenCalledWith('pk_test_own', undefined);
     expect(screen.getByTestId('payment-element')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Close test' }));
     expect(screen.queryByTestId('payment-element')).toBeNull();

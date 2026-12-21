@@ -8,9 +8,10 @@ import {
 } from './stripe-connect.gateway';
 
 /**
- * Card, Link and wallet payments on the organization's own Standard connected
- * account (CON-005). The organization is merchant of record; Stripe handles
- * disputes and identity checks; the platform can take an application fee.
+ * Card, Link and wallet payments on the organization's own Stripe account,
+ * reached with its own key (CON-005, ADR-011). The organization is merchant of
+ * record; Stripe handles disputes and identity checks; the platform takes no
+ * fee (ADR-030).
  */
 @Injectable()
 export class StripePaymentProvider implements PaymentProviderAdapter {
@@ -28,18 +29,9 @@ export class StripePaymentProvider implements PaymentProviderAdapter {
     readonly gateway: StripeConnectGateway | null,
   ) {}
 
-  /** Always settable up: with its own key if the platform has no Connect credentials (ADR-011). */
+  /** The platform needs no Stripe credentials: each organization brings its own key. */
   isAvailable() {
     return Boolean(this.gateway);
-  }
-
-  /** Whether the platform can create or link a Connect account. */
-  connectAvailable() {
-    return Boolean(this.gateway?.platformAvailable);
-  }
-
-  canLinkExistingAccount() {
-    return Boolean(this.gateway?.platformAvailable && this.gateway.oauthAvailable);
   }
 }
 

@@ -54,40 +54,6 @@ class FakeStripe implements StripeConnectGateway {
   retrieveRefund(): never {
     throw new Error('not used');
   }
-  oauthAvailable = true;
-  accounts = new Map<string, StripeConnectAccount>();
-  createdKeys = new Map<string, string>();
-  lastState: string | null = null;
-  oauthAccountId = 'acct_existing';
-
-  createAccount(_input: { orgId: string }, idempotencyKey: string) {
-    // Same key, same account, as Stripe's idempotency does.
-    let id = this.createdKeys.get(idempotencyKey);
-    if (!id) {
-      id = `acct_${randomUUID().slice(0, 8)}`;
-      this.createdKeys.set(idempotencyKey, id);
-      this.accounts.set(id, {
-        id,
-        chargesEnabled: false,
-        payoutsEnabled: false,
-        detailsSubmitted: false,
-        requirementsDue: ['external_account'],
-        disabledReason: null,
-      });
-    }
-    return Promise.resolve({ id });
-  }
-  createOnboardingLink(input: { accountId: string; returnUrl: string }) {
-    return Promise.resolve(`https://connect.stripe.test/setup/${input.accountId}`);
-  }
-  oauthAuthorizeUrl(input: { state: string; redirectUri: string }) {
-    this.lastState = input.state;
-    return `https://connect.stripe.test/oauth?state=${input.state}`;
-  }
-  exchangeOAuthCode(code: string) {
-    if (code !== 'good-code') return Promise.reject(new Error('invalid_grant'));
-    return Promise.resolve({ accountId: this.oauthAccountId });
-  }
   retrieveAccount(accountId: string) {
     return Promise.resolve(
       this.accounts.get(accountId) ?? {
@@ -100,10 +66,7 @@ class FakeStripe implements StripeConnectGateway {
       },
     );
   }
-  verifyEvent(): never {
-    throw new Error('not used');
-  }
-  platformAvailable = true;
+  accounts = new Map<string, StripeConnectAccount>();
   ownAccountId = 'acct_own_key';
   webhooks: Array<{ url: string; events: readonly string[] }> = [];
   deletedWebhooks: string[] = [];
@@ -111,7 +74,7 @@ class FakeStripe implements StripeConnectGateway {
   inspectApiKey(apiKey: string) {
     if (apiKey.endsWith('REFUSED0')) return Promise.reject(new Error('Invalid API Key'));
     return Promise.resolve({
-      account: {
+      account: this.accounts.get(this.ownAccountId) ?? {
         id: this.ownAccountId,
         chargesEnabled: true,
         payoutsEnabled: true,
@@ -148,7 +111,6 @@ class FakeStripe implements StripeConnectGateway {
   forgetApiKeys() {
     this.forgotten += 1;
   }
-  platformPublishableKey: string | null = null;
   formTests: string[] = [];
   createFormTestSession(input: { accountId: string }) {
     this.formTests.push(input.accountId);
@@ -164,13 +126,8 @@ describeDb('payment providers (database)', () => {
   let prisma: PrismaClient;
   let stripe: FakeStripe;
   let service: PaymentProvidersService;
-  const orgs = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+  const orgs = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
   const user = randomUUID();
-  const onboarding = {
-    returnPath: '/admin/billing/payments',
-    refreshPath: '/admin/billing/payments?retry=1',
-  };
-
   beforeAll(async () => {
     process.env.WEB_URL = 'https://academy.example.invalid';
     prisma = new PrismaClient({
@@ -233,33 +190,28 @@ describeDb('payment providers (database)', () => {
     ]);
   });
 
-  it('creates one Standard account however often onboarding starts, and refuses off-site return paths', async () => {
-    const org = orgs[0]!;
-    await expect(
-      service.startStripeOnboarding(user, org, {
-        ...onboarding,
-        returnPath: '//evil.example',
-      }),
-    ).rejects.toBeInstanceOf(BadRequestException);
-
-    const [first, second] = await Promise.all([
-      service.startStripeOnboarding(user, org, onboarding),
-      service.startStripeOnboarding(user, org, onboarding),
-    ]);
-    expect(first.url).toBe(second.url);
-    expect(stripe.createdKeys.size).toBe(1);
-    const row = await stripeRow(org);
-    expect(row).toMatchObject({ status: 'pending', connectionMethod: 'created' });
-    expect(await auditActions(org)).toEqual([
-      'staff:payment_provider_stripe_account_created',
-    ]);
+  const ownKey = () => ({
+    reason: 'Use our own Stripe account',
+    apiKey: 'rk_test_abcdefghijklmnop1234',
+    webhookSecret: 'whsec_from_dashboard_0123456789',
   });
 
   it('becomes active from a webhook once Stripe enables charges, and records each event once', async () => {
     const org = orgs[0]!;
-    const row = await stripeRow(org);
-    stripe.accounts.set(row.externalAccountId!, {
-      id: row.externalAccountId!,
+    stripe.ownAccountId = 'acct_org_zero';
+    stripe.accounts.set('acct_org_zero', {
+      id: 'acct_org_zero',
+      chargesEnabled: false,
+      payoutsEnabled: false,
+      detailsSubmitted: false,
+      requirementsDue: ['external_account'],
+      disabledReason: null,
+    });
+    await expect(service.connectStripeApiKey(user, org, ownKey())).resolves.toEqual({
+      status: 'pending',
+    });
+    stripe.accounts.set('acct_org_zero', {
+      id: 'acct_org_zero',
       chargesEnabled: true,
       payoutsEnabled: true,
       detailsSubmitted: true,
@@ -269,27 +221,26 @@ describeDb('payment providers (database)', () => {
     const event = {
       id: `evt_spec_${randomUUID()}`,
       type: 'account.updated',
-      accountId: row.externalAccountId,
+      accountId: 'acct_org_zero',
     };
     await expect(service.handleStripeEvent(event)).resolves.toEqual({ duplicate: false });
     await expect(service.handleStripeEvent(event)).resolves.toEqual({ duplicate: true });
     expect((await stripeRow(org)).status).toBe('active');
     await expect(service.requireStripeCheckoutAccount(org)).resolves.toBe(
-      row.externalAccountId,
+      'acct_org_zero',
     );
     await expect(service.requireStripeCheckoutAccount(orgs[1]!)).rejects.toBeInstanceOf(
       ServiceUnavailableException,
     );
-    const liveAccount = stripe.accounts.get(row.externalAccountId!)!;
-    stripe.accounts.set(row.externalAccountId!, {
-      ...liveAccount,
+    stripe.accounts.set('acct_org_zero', {
+      ...stripe.accounts.get('acct_org_zero')!,
       chargesEnabled: false,
     });
     await expect(service.requireStripeCheckoutAccount(org)).rejects.toBeInstanceOf(
       ServiceUnavailableException,
     );
     expect(await auditActions(org)).toEqual([
-      'staff:payment_provider_stripe_account_created',
+      'staff:payment_provider_stripe_api_key_connected',
       'stripe:payment_provider_status_changed',
     ]);
   });
@@ -312,68 +263,31 @@ describeDb('payment providers (database)', () => {
     ).resolves.toEqual({ status: 'active' });
   });
 
-  it('marks the provider disconnected when the organization revokes access in Stripe', async () => {
-    const org = orgs[0]!;
-    const row = await stripeRow(org);
-    await service.handleStripeEvent({
-      id: `evt_spec_${randomUUID()}`,
-      type: 'account.application.deauthorized',
-      accountId: row.externalAccountId,
-    });
-    expect(await stripeRow(org)).toMatchObject({
-      status: 'disconnected',
-      chargesEnabled: false,
-    });
-    await expect(
-      service.setStripeEnabled(user, org, { enabled: true, reason: 'Resuming' }),
-    ).rejects.toBeInstanceOf(ConflictException);
-  });
-
-  it('links an existing account only with this organization’s unexpired, single-use state', async () => {
-    const org = orgs[1]!;
-    const { url } = await service.startStripeOAuth(user, org);
-    expect(url).toContain(stripe.lastState!);
-    const state = stripe.lastState!;
-
-    await expect(
-      service.completeStripeOAuth(user, orgs[0]!, { code: 'good-code', state }),
-    ).rejects.toBeInstanceOf(BadRequestException);
-    await expect(
-      service.completeStripeOAuth(user, org, {
-        code: 'good-code',
-        state: 'x'.repeat(43),
-      }),
-    ).rejects.toBeInstanceOf(BadRequestException);
-    // A wrong attempt consumed the state, so the real one no longer works either.
-    await expect(
-      service.completeStripeOAuth(user, org, { code: 'good-code', state }),
-    ).rejects.toBeInstanceOf(BadRequestException);
-
-    await service.startStripeOAuth(user, org);
-    await expect(
-      service.completeStripeOAuth(user, org, {
-        code: 'good-code',
-        state: stripe.lastState!,
-      }),
-    ).resolves.toEqual({ status: 'active' });
-    expect(await stripeRow(org)).toMatchObject({
-      externalAccountId: 'acct_existing',
-      connectionMethod: 'oauth',
-    });
-    await expect(
-      service.startStripeOnboarding(user, org, onboarding),
-    ).rejects.toBeInstanceOf(ConflictException);
-  });
-
   it('refuses one Stripe account for two organizations', async () => {
-    const org = orgs[0]!;
-    await service.startStripeOAuth(user, org);
+    stripe.ownAccountId = 'acct_org_zero';
+    await expect(service.connectStripeApiKey(user, orgs[1]!, ownKey())).rejects.toThrow(
+      'already connected to another organization',
+    );
+  });
+
+  it('replaces a retired Stripe Connect connection with the organization’s own key (ADR-030)', async () => {
+    const org = orgs[1]!;
+    await prisma.$executeRaw`insert into public.org_payment_providers
+        (org_id, provider, status, external_account_id, connection_method)
+      values (${org}::uuid, 'stripe', 'disconnected', 'acct_retired_connect', 'created')`;
     await expect(
-      service.completeStripeOAuth(user, org, {
-        code: 'good-code',
-        state: stripe.lastState!,
-      }),
-    ).rejects.toThrow('already connected to another organization');
+      prisma.$executeRaw`update public.org_payment_providers set status = 'pending'
+        where org_id = ${org}::uuid and provider = 'stripe'`,
+    ).rejects.toThrow('org_payment_providers_own_key_only');
+    stripe.ownAccountId = 'acct_org_one';
+    await expect(service.connectStripeApiKey(user, org, ownKey())).resolves.toEqual({
+      status: 'active',
+    });
+    expect(await stripeRow(org)).toMatchObject({
+      connectionMethod: 'api_key',
+      externalAccountId: 'acct_org_one',
+      status: 'active',
+    });
   });
 
   it('turns on manual payments only with instructions for families', async () => {
@@ -486,11 +400,6 @@ describeDb('payment providers (database)', () => {
       ),
     ).resolves.toEqual({ duplicate: false });
 
-    // Connect onboarding is refused while the own key is in use.
-    await expect(
-      service.startStripeOnboarding(user, org, onboarding),
-    ).rejects.toBeInstanceOf(ConflictException);
-
     // Replacing the key with a supplied signing secret drops the old secrets and webhook.
     await service.connectStripeApiKey(user, org, {
       ...base,
@@ -520,7 +429,7 @@ describeDb('payment providers (database)', () => {
     expect(stripe.forgotten).toBeGreaterThanOrEqual(3);
   });
 
-  it('opens a form test with the key the form loads with, for both kinds of account (TASK-020)', async () => {
+  it('opens a form test with the key the form loads with (TASK-020)', async () => {
     const own = orgs[3]!;
     await expect(service.testPaymentForm(user, own)).rejects.toThrow(
       'No Stripe account is connected',
@@ -546,29 +455,15 @@ describeDb('payment providers (database)', () => {
       stripeAccount: null,
     });
 
-    const connect = orgs[4]!;
-    await service.startStripeOnboarding(user, connect, onboarding);
-    const { externalAccountId } = await stripeRow(connect);
-    await expect(service.testPaymentForm(user, connect)).rejects.toThrow(
-      'not available on this server',
-    );
-    stripe.platformPublishableKey = 'pk_test_platformabcdefghijkl';
-    await expect(service.testPaymentForm(user, connect)).resolves.toMatchObject({
-      kind: 'in_page',
-      publishableKey: 'pk_test_platformabcdefghijkl',
-      stripeAccount: externalAccountId,
-    });
-    expect(stripe.formTests).toEqual(['acct_form_test', externalAccountId]);
+    expect(stripe.formTests).toEqual(['acct_form_test']);
   });
 
-  it('offers only the own-key path when the platform has no Stripe Connect key', async () => {
-    stripe.platformAvailable = false;
-    await expect(
-      service.startStripeOnboarding(user, orgs[1]!, onboarding),
-    ).rejects.toThrow('own Stripe API key');
-    const stripeVM = (await service.list(user, orgs[1]!)).providers.find(
+  it('needs no platform Stripe credentials: Stripe is always available with an own key', async () => {
+    const stripeVM = (await service.list(user, orgs[3]!)).providers.find(
       (p) => p.provider === 'stripe',
     );
-    expect(stripeVM).toMatchObject({ available: true, connectAvailable: false });
+    expect(stripeVM).toMatchObject({ available: true });
+    expect(stripeVM).not.toHaveProperty('connectAvailable');
+    expect(stripeVM).not.toHaveProperty('canLinkExistingAccount');
   });
 });

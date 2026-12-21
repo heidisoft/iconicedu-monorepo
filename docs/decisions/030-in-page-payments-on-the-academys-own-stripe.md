@@ -1,11 +1,12 @@
-# ADR-030 — In-page payments on the academy's own Stripe account, with no platform transaction fee
+# ADR-030 — In-page payments on the academy's own Stripe account, with no platform transaction fee or Stripe Connect
 
 **Date:** 2026-12-21
 **Status:** Proposed
 
 Builds on [ADR-008](008-organization-payment-providers.md) (provider-neutral billing) and
-[ADR-011](011-org-stripe-api-keys.md) (an academy's own Stripe key). Changes ADR-008 §9: the
-platform no longer takes a fee on payments.
+[ADR-011](011-org-stripe-api-keys.md) (an academy's own Stripe key). Changes ADR-008: the platform
+no longer takes a fee on payments (§9), and academies no longer connect through Stripe Connect. The
+academy's own key (ADR-011) is the only way to connect Stripe.
 
 The work is in [plan/feature-in-page-payments-1.md](../../plan/feature-in-page-payments-1.md).
 
@@ -42,9 +43,17 @@ Two facts shape the choice:
 
 ### 1. Families pay the academy's own Stripe account, and the platform takes no fee
 
-- An academy connects its own account, as today: create or link one through Stripe Connect (ADR-008),
-  or paste its own key (ADR-011). Either way the academy is the merchant, and the money, disputes and
-  Stripe fees are theirs.
+- An academy connects its own account **with its own API key only** (ADR-011). The academy is the
+  merchant, and the money, disputes and Stripe fees are theirs.
+- **Stripe Connect is retired.** Staff can no longer create an account through the platform's hosted
+  onboarding or link one through Connect OAuth (ADR-008). The platform keeps no Stripe credentials: the
+  API's `STRIPE_SECRET_KEY`, `STRIPE_CONNECT_WEBHOOK_SECRET`, `STRIPE_CONNECT_CLIENT_ID` and
+  `STRIPE_PUBLISHABLE_KEY` are removed, along with the Connect webhook (`POST /webhooks/stripe/connect`),
+  the onboarding and OAuth routes, and the web callback page. Every Stripe call uses the academy's own key,
+  and every webhook arrives at the academy's own endpoint.
+- A migration marks any existing Connect connection `disconnected` and forbids a new or reopened one
+  (`connection_method` other than `api_key` only while `disconnected`). The row stays, so past payments
+  keep the account they were taken on. Staff reconnect with the academy's own key.
 - **No platform fee on any payment.** `org_payment_providers.application_fee_basis_points` must be 0
   for every provider. A migration sets existing rows to 0 and changes the check to allow only 0, and the
   gateway stops sending `application_fee_amount`. The column and the recorded fee on past checkouts stay
@@ -55,8 +64,7 @@ Two facts shape the choice:
 ### 2. The payment form stays on our page, and is still a Checkout Session
 
 - The API keeps creating **Checkout Sessions** for bookings, family payments and card setup, with
-  `ui_mode: 'elements'`. It returns the session's `client_secret`, the publishable key and, for a Connect
-  account, the account id.
+  `ui_mode: 'elements'`. It returns the session's `client_secret` and the academy's publishable key.
 - The web app mounts the **Payment Element** for that session inside our own dialog or page, styled from
   our design tokens with Stripe's Appearance API. 3-D Secure opens as a Stripe overlay on the same page.
   Apple Pay, Google Pay, Link and cards are offered as today.
@@ -68,12 +76,11 @@ Two facts shape the choice:
 - If `elements` turns out not to work for one of the account types (Phase 0), we use `embedded_page`.
   That is Stripe's ready-made form inside our page, and it needs no other change.
 
-### 3. The page gets the right publishable key from the API, never from a build setting
+### 3. The page gets the academy's publishable key from the API, never from a build setting
 
-| Account                     | Publishable key                                       | Stripe.js gets                      |
-| --------------------------- | ----------------------------------------------------- | ----------------------------------- |
-| Connect (created or linked) | The platform's, in the API's `STRIPE_PUBLISHABLE_KEY` | The key and `stripeAccount: acct_…` |
-| Own key (ADR-011)           | The academy's own `pk_`, entered in Payments settings | The key alone                       |
+- Staff enter the academy's own `pk_` in Payments settings, beside its secret key. Stripe.js loads with
+  that key alone. The response keeps a `stripeAccount` field, always null, so a client needs no change if
+  sessions on another account ever return.
 
 - A publishable key isn't secret, so it is stored as plain text on `org_payment_providers` next to the
   secret's Vault id. Its live or test mode must match the secret key. **Test the payment form** in
@@ -83,8 +90,8 @@ Two facts shape the choice:
 
 ### 4. Apple Pay needs each academy's account to know our web address
 
-- An in-page form shows Apple Pay only on a domain registered with Stripe, and for direct charges the
-  registration is on the account that takes the payment. The API registers the web app's address
+- An in-page form shows Apple Pay only on a domain registered with Stripe, on the account that takes the
+  payment. The API registers the web app's address
   (`POST /v1/payment_method_domains`) on each academy's account when it connects or saves a key. **Refresh
   status** registers it again.
 - Preview deployments have their own addresses and aren't registered, so Apple Pay doesn't show there.
@@ -94,9 +101,10 @@ Two facts shape the choice:
 
 - Stripe's native payment sheet for React Native completes PaymentIntents, not Checkout Sessions. Its
   Checkout Session version is in private preview. Moving now would mean a second settlement path.
-- So the mobile app opens **our** payment page (`/[orgSlug]/pay/[sessionId]`) in its in-app browser, not
-  `checkout.stripe.com`. It shows IconicEdu's form and returns to the app by deep link. Apple Pay and
-  Google Pay work in the in-app browser on both platforms.
+- So the mobile app opens **our** payment page (`/pay#session=…&secret=…`) in its in-app browser, not
+  `checkout.stripe.com`. The session travels in the URL fragment, so the page needs no sign-in and the
+  secret never reaches a server. When the family closes the browser, the app asks the API whether the
+  payment settled. Apple Pay and Google Pay work in the in-app browser on both platforms.
 - The native sheet is adopted once Stripe's Checkout Session support for it is public. It is a follow-up,
   not part of this decision.
 
@@ -120,6 +128,7 @@ exemption in `docs/codebase/FEATURE_FLAGS.md`, as the rest of the billing work d
 | `embedded_page` as the first choice                                | Stays on our page, but shows Stripe's own layout. Kept as the fallback if `elements` doesn't work for an account type.                                                         |
 | Native payment sheet on mobile now                                 | Needs PaymentIntents (a second settlement path) or a private-preview API. Our own page in the in-app browser gives most of the benefit now.                                    |
 | Keep an optional platform fee                                      | The direction is per-user pricing with no cut of payments. A fee would also differ between Connect and own-key academies, since own-key accounts can't carry one (ADR-011 §5). |
+| Keep Stripe Connect beside own keys                                | Two ways to reach an account, two webhooks and platform credentials to hold, for academies that run their own Stripe anyway. With no platform fee, Connect adds nothing.       |
 | Destination charges on a platform account                          | The platform would become the merchant, holding disputes and refunds for every academy. ADR-008 rejected this, and it conflicts with academies running their own Stripe.       |
 | Publishable key as a build setting in web and mobile               | Each academy has its own account and key, so one build value can't serve them. The API knows which account a session is on.                                                    |
 
@@ -137,7 +146,10 @@ exemption in `docs/codebase/FEATURE_FLAGS.md`, as the rest of the billing work d
 
 - The web app loads Stripe.js and the form's styling becomes ours to maintain, including errors and
   3-D Secure.
-- Own-key academies must also enter a publishable key to get the in-page form.
+- Academies must enter a publishable key, as well as the secret key, to get the in-page form.
+- Every academy needs its own Stripe account and must create an API key there. There is no longer a
+  guided "create a Stripe account" path. Any academy already connected through Connect must reconnect
+  with its own key.
 - Apple Pay depends on domain registration on each academy's account, and doesn't show on preview
   deployments.
 - The platform gives up fee income until per-user pricing exists.
@@ -146,8 +158,7 @@ exemption in `docs/codebase/FEATURE_FLAGS.md`, as the rest of the billing work d
 
 ### Risks
 
-- **`elements` with Connect direct charges** isn't shown in Stripe's Connect examples, which use
-  PaymentIntents. Phase 0 proves it in test mode on both account types before anything else is built;
+- **`elements` on an own-key account** must be proven in test mode (Phase 0) before release;
   `embedded_page` is the fallback.
 - **Trusting the browser.** The page must show "Confirming…" until the API reports the webhook settled
   the payment. A page that showed "Paid" on the form's word could book a lesson that wasn't paid.
@@ -167,5 +178,4 @@ exemption in `docs/codebase/FEATURE_FLAGS.md`, as the rest of the billing work d
 - `supabase/migrations/20261206115000_platform_application_fee.sql`
 - Stripe: Checkout Sessions `ui_mode` (docs.stripe.com/api/checkout/sessions/create), fulfillment
   (docs.stripe.com/checkout/fulfillment), payment method domains
-  (docs.stripe.com/payments/payment-methods/pmd-registration), direct charges in the browser
-  (docs.stripe.com/connect/direct-charges)
+  (docs.stripe.com/payments/payment-methods/pmd-registration)

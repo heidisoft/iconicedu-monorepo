@@ -1005,10 +1005,6 @@ jobs:
             --arg zoomKey "${{ secrets.ZOOM_VIDEO_SDK_KEY }}" \
             --arg zoomSecret "${{ secrets.ZOOM_VIDEO_SDK_SECRET }}" \
             --arg zoomWebhook "${{ secrets.ZOOM_WEBHOOK_SECRET_TOKEN }}" \
-            --arg stripeKey "${{ secrets.STRIPE_SECRET_KEY }}" \
-            --arg stripeWh "${{ secrets.STRIPE_CONNECT_WEBHOOK_SECRET }}" \
-            --arg stripeClient "${{ vars.STRIPE_CONNECT_CLIENT_ID }}" \
-            --arg stripePk "${{ vars.STRIPE_PUBLISHABLE_KEY }}" \
             '{DATABASE_URL:$db, DIRECT_URL:$dir, SUPABASE_URL:$surl,
               SUPABASE_SERVICE_ROLE_KEY:$srkey, SUPABASE_ANON_KEY:$anon, SUPABASE_JWT_SECRET:$jwt,
               INTERNAL_EVENTS_TOKEN:$evt,
@@ -1022,11 +1018,7 @@ jobs:
               + (if ($dailyWh | length) > 0 then {DAILY_WEBHOOK_SECRET:$dailyWh} else {} end)
               + (if ($zoomKey | length) > 0 then {ZOOM_VIDEO_SDK_KEY:$zoomKey} else {} end)
               + (if ($zoomSecret | length) > 0 then {ZOOM_VIDEO_SDK_SECRET:$zoomSecret} else {} end)
-              + (if ($zoomWebhook | length) > 0 then {ZOOM_WEBHOOK_SECRET_TOKEN:$zoomWebhook} else {} end)
-              + (if ($stripeKey | length) > 0 then {STRIPE_SECRET_KEY:$stripeKey} else {} end)
-              + (if ($stripeWh | length) > 0 then {STRIPE_CONNECT_WEBHOOK_SECRET:$stripeWh} else {} end)
-              + (if ($stripeClient | length) > 0 then {STRIPE_CONNECT_CLIENT_ID:$stripeClient} else {} end)
-              + (if ($stripePk | length) > 0 then {STRIPE_PUBLISHABLE_KEY:$stripePk} else {} end)')
+              + (if ($zoomWebhook | length) > 0 then {ZOOM_WEBHOOK_SECRET_TOKEN:$zoomWebhook} else {} end)')
 
           jq -r 'keys[]' <<< "$VARS_JSON" | while read -r KEY; do
             VALUE=$(jq -r --arg key "$KEY" '.[$key]' <<< "$VARS_JSON")
