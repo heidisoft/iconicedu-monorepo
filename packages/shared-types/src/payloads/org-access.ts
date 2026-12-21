@@ -46,6 +46,7 @@ export const ORG_PERMISSION_KEYS = [
   'messages.moderate',
   'messages.review',
   'support.answer',
+  'support.confidential',
   'sessions.host',
   'audit.view',
   'roles.manage',
@@ -203,7 +204,13 @@ export const ORG_PERMISSION_DETAILS: Record<
   },
   'support.answer': {
     label: 'Answer support questions',
-    description: 'Reply to anyone’s question in support channels.',
+    description:
+      'See the support queue and reply to anyone’s question, except confidential ones.',
+  },
+  'support.confidential': {
+    label: 'Handle confidential support requests',
+    description:
+      'See and answer confidential requests, such as concerns about staff or a child’s safety. Needs Answer support questions.',
   },
   'sessions.host': {
     label: 'Host live sessions',
@@ -351,6 +358,7 @@ export const ORG_PERMISSION_AREAS = [
       'messages.moderate',
       'messages.review',
       'support.answer',
+      'support.confidential',
     ],
   },
   { id: 'sessions', label: 'Live sessions', permissions: ['sessions.host'] },
@@ -480,6 +488,8 @@ export const DATABASE_CHECKED_PERMISSION_KEYS = [
   'messages.post',
   'messages.moderate',
   'messages.review',
+  'support.answer',
+  'support.confidential',
   'sessions.host',
 ] as const satisfies readonly OrgPermissionKey[];
 
@@ -562,9 +572,14 @@ export const BUILTIN_ROLE_PERMISSIONS: Record<RoleKey, readonly OrgPermissionKey
   // Admins never read conversations they weren't in, or answered support questions,
   // before these were permissions, so the defaults keep it that way; an organization
   // can tick them for its Admin role.
+  // Confidential support requests are for the Owner unless the organization decides
+  // otherwise (ADR-028 §9).
   admin: NON_FINANCIAL.filter(
     (key) =>
-      key !== 'messages.view' && key !== 'messages.audit' && key !== 'support.answer',
+      key !== 'messages.view' &&
+      key !== 'messages.audit' &&
+      key !== 'support.answer' &&
+      key !== 'support.confidential',
   ),
   staff: [
     ...areaPermissions('users'),

@@ -1,0 +1,40 @@
+import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
+
+import {
+  AdminPageHeading,
+  AdminPageShell,
+} from '@iconicedu/web/components/admin/admin-page-layout';
+import {
+  getDashboardAccountContext,
+  getDashboardProfileContext,
+} from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
+import { getRequestOrgBySlug } from '@iconicedu/web/lib/org/request-org.server';
+import { SupportQueue } from './support-queue';
+
+export const metadata: Metadata = { title: 'Admin · Support queue' };
+
+export default async function SupportQueuePage({
+  params,
+}: {
+  params: Promise<{ orgSlug: string }>;
+}) {
+  const { orgSlug } = await params;
+  const org = await getRequestOrgBySlug(orgSlug);
+  if (!org) notFound();
+  const { supabase, account } = await getDashboardAccountContext(orgSlug);
+  const { profileResponse } = await getDashboardProfileContext(supabase, account.id);
+  return (
+    <AdminPageShell title="Support queue">
+      <AdminPageHeading
+        title="Support queue"
+        description="Every question asked in support, with who owns it and where it stands. Notes stay between staff; the requester never sees them."
+      />
+      <SupportQueue
+        orgId={org.id}
+        orgSlug={orgSlug}
+        meProfileId={profileResponse.data?.id ?? null}
+      />
+    </AdminPageShell>
+  );
+}

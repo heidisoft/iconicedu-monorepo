@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest';
+import {
+  SUPPORT_REQUESTER_CATEGORIES,
+  isSupportRequestOverdue,
+  isSupportQueueView,
+} from './support-requests';
+
+describe('support requests', () => {
+  it('lets requesters choose confidential, but not class requests', () => {
+    expect(SUPPORT_REQUESTER_CATEGORIES).toContain('confidential');
+    expect(SUPPORT_REQUESTER_CATEGORIES).not.toContain('class_request');
+  });
+
+  it('marks a request overdue only while nobody has answered past the target', () => {
+    const now = new Date('2026-12-20T12:00:00Z');
+    const old = {
+      status: 'new' as const,
+      createdAt: '2026-12-19T10:00:00Z',
+      firstResponseAt: null,
+    };
+    expect(isSupportRequestOverdue(old, now)).toBe(true);
+    expect(
+      isSupportRequestOverdue({ ...old, firstResponseAt: '2026-12-19T11:00:00Z' }, now),
+    ).toBe(false);
+    expect(isSupportRequestOverdue({ ...old, status: 'resolved' }, now)).toBe(false);
+    expect(
+      isSupportRequestOverdue({ ...old, createdAt: '2026-12-20T10:00:00Z' }, now),
+    ).toBe(false);
+  });
+
+  it('knows the queue views', () => {
+    expect(isSupportQueueView('mine')).toBe(true);
+    expect(isSupportQueueView('everything')).toBe(false);
+  });
+});

@@ -12,6 +12,7 @@ import {
   Activity,
   CalendarCheck,
   ChartColumn,
+  LifeBuoy,
   Check,
   ChevronsUpDown,
   ClipboardList,
@@ -53,6 +54,7 @@ const AREA_ICONS: Record<
   assessments: ClipboardList,
   billing: Landmark,
   reports: ChartColumn,
+  support: LifeBuoy,
 };
 
 /** What the app supplies for the menu under the logo and the sidebar's searches. */

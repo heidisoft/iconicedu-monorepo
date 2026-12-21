@@ -2,6 +2,7 @@ import type { AudienceRuleVM, MessageMentionVM } from '@iconicedu/shared-types';
 
 import { publishActivityEvent } from '@iconicedu/api/lib/activity-feed/activity-publisher';
 import type { SupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
+import { publishSupportMessageActivity } from '@iconicedu/api/lib/support/support-notifications';
 import { resolveUnviewedMessageAlertThresholdHours } from '@iconicedu/api/lib/messages/unviewed-message-alert-config';
 
 type SupabaseQueryClient = Pick<SupabaseServiceClient, 'from'>;
@@ -1159,6 +1160,25 @@ export async function publishTextMessagePostSendActivities(input: {
       activityContext,
       visibilityAllowedProfileIds,
     });
+  }
+
+  // Support follows its request: who owns it, follows it, or asked (ADR-028 §9).
+  if (activityContext.channelPurpose === 'support') {
+    await publishSupportMessageActivity({
+      supabase: input.supabase,
+      publishActivity: input.publishActivity,
+      orgId: input.orgId,
+      channelId: input.channelId,
+      channelTopic: activityContext.channelTopic ?? null,
+      senderProfileId: input.senderProfileId,
+      senderName,
+      messageId: input.messageId,
+      content: input.content,
+      threadId: input.threadId ?? null,
+      threadReply: Boolean(input.threadId && input.threadReply),
+      now: input.now,
+    });
+    return;
   }
 
   if (input.visibilityAudience?.suppressActivity) {

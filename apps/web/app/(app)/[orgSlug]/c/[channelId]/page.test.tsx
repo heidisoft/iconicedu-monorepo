@@ -96,6 +96,7 @@ vi.mock('@iconicedu/web/flags', () => ({
   },
   enableChannelCommunications: { run: async () => false },
   enableAnnouncementTools: { run: async () => false },
+  enableSupportQueue: { run: async () => false },
 }));
 
 describe('d/c/[channelId] page', () => {

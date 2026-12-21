@@ -44,6 +44,22 @@ describe('buildAdminMenuSections', () => {
     expect(urls(false)).toEqual([]);
   });
 
+  it('adds the support queue for those who answer support, when it is on', () => {
+    const titles = (options: Parameters<typeof buildAdminMenuSections>[1]) =>
+      buildAdminMenuSections('/acme', options).map((section) => section.title);
+    expect(titles({ includeSupportQueue: false })).not.toContain('Support queue');
+    expect(
+      titles({ includeSupportQueue: true, can: adminPermissionCheck(['users.view']) }),
+    ).not.toContain('Support queue');
+    const sections = buildAdminMenuSections('/acme', {
+      includeSupportQueue: true,
+      can: adminPermissionCheck(['support.answer']),
+    });
+    expect(sections).toEqual([
+      { title: 'Support queue', iconKey: 'support', url: '/acme/admin/support' },
+    ]);
+  });
+
   it('adds assessments and billing operations only when their flags are on', () => {
     const titles = (options?: Parameters<typeof buildAdminMenuSections>[1]) =>
       buildAdminMenuSections('/iconic-academy', options).map(({ title }) => title);

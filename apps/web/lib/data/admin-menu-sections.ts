@@ -24,6 +24,8 @@ export function buildAdminMenuSections(
     includeMemberPolicies?: boolean;
     /** The screen for auditing direct messages. */
     includeConversationAudit?: boolean;
+    /** The support queue, for those who answer support. */
+    includeSupportQueue?: boolean;
     /** The caller's permissions; areas they lack are left out. Omit to show every area. */
     can?: AdminPermissionCheck;
   } = {},
@@ -68,6 +70,9 @@ export function buildAdminMenuSections(
       : []),
     ...(can('channels.view')
       ? [{ title: 'Channels', iconKey: 'channels' as const, url: `${admin}/channels` }]
+      : []),
+    ...(options.includeSupportQueue && can('support.answer')
+      ? [{ title: 'Support queue', iconKey: 'support' as const, url: `${admin}/support` }]
       : []),
     ...(options.includeBillingOperations && can('billing.view')
       ? [

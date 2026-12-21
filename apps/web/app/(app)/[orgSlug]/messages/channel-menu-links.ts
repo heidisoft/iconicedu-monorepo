@@ -26,3 +26,33 @@ export function channelMenuLinks(
     },
   ];
 }
+
+/**
+ * In the support channel, with the support queue on: staff who answer support get the
+ * queue, everyone else their own requests (ADR-028 §9).
+ */
+export function supportMenuLinks(
+  orgSlug: string,
+  channel: { purpose: string | null | undefined },
+  permissions: readonly string[],
+  enabled: boolean,
+): MessagesHeaderMenuLink[] {
+  if (!enabled || channel.purpose !== 'support') return [];
+  return permissions.includes('support.answer')
+    ? [
+        {
+          key: 'support-queue',
+          label: 'Support queue',
+          href: `/${orgSlug}/admin/support`,
+          icon: 'support',
+        },
+      ]
+    : [
+        {
+          key: 'my-requests',
+          label: 'My requests',
+          href: `/${orgSlug}/support/requests`,
+          icon: 'support',
+        },
+      ];
+}

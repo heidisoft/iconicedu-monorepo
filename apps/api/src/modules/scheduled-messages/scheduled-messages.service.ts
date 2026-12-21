@@ -13,6 +13,7 @@ import {
   resolveConversationAccess,
 } from '@iconicedu/api/lib/conversations/conversation-access';
 import { eraseQueuedFiles } from '@iconicedu/api/lib/messages/erase-queued-files';
+import { notifyOverdueSupportRequests } from '@iconicedu/api/lib/support/support-notifications';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import {
@@ -547,6 +548,15 @@ export class ScheduledMessagesService {
     }
     // Files of erased messages; this dispatcher is the one that runs every minute.
     await eraseQueuedFiles(serviceSupabase);
+    // Support requests nobody answered in time remind everyone once (ADR-028 §9).
+    try {
+      await notifyOverdueSupportRequests({ supabase: serviceSupabase });
+    } catch (overdueError) {
+      this.logger.warn('support.overdue_notify_failed', {
+        error:
+          overdueError instanceof Error ? overdueError.message : String(overdueError),
+      });
+    }
     return { claimed: rows.length, sent, failed };
   }
 }

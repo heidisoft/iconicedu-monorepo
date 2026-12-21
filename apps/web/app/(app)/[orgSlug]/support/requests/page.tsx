@@ -1,0 +1,40 @@
+import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
+
+import { DashboardHeader } from '@iconicedu/ui-web';
+import {
+  getDashboardAccountContext,
+  getDashboardProfileContext,
+} from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
+import { enableSupportQueue } from '@iconicedu/web/flags';
+import { MyRequests } from './my-requests';
+
+export const metadata: Metadata = { title: 'My support requests' };
+
+/** The requester's own questions and where each stands (ADR-028 §9). */
+export default async function MyRequestsPage({
+  params,
+}: {
+  params: Promise<{ orgSlug: string }>;
+}) {
+  const { orgSlug } = await params;
+  const { supabase, account } = await getDashboardAccountContext(orgSlug);
+  const { profileResponse } = await getDashboardProfileContext(supabase, account.id);
+  const profileId = profileResponse.data?.id ?? null;
+  const enabled = await enableSupportQueue.run({ identify: { profileId } });
+  if (!enabled || !profileId) notFound();
+  return (
+    <div className="flex min-w-0 flex-1 flex-col">
+      <DashboardHeader title="My support requests" />
+      <main className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-4 sm:p-6">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-xl font-semibold">My support requests</h1>
+          <p className="text-sm text-muted-foreground">
+            Everything you have asked support, and where each one stands.
+          </p>
+        </div>
+        <MyRequests orgId={account.org_id} orgSlug={orgSlug} profileId={profileId} />
+      </main>
+    </div>
+  );
+}

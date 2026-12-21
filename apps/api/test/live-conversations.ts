@@ -231,7 +231,12 @@ export class LiveConversations {
     try {
       await db.query('begin');
       await db.query("select set_config('app.allow_class_hard_delete', 'on', true)");
+      // Threads and their messages point at each other.
+      await db.query('update public.messages set thread_id = null where org_id = $1', [
+        this.orgId,
+      ]);
       for (const table of [
+        'threads',
         'messages',
         'channels',
         'learning_spaces',

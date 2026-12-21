@@ -39,7 +39,7 @@ export interface MessagesHeaderMenuLink {
   key: string;
   label: string;
   href: string;
-  icon?: 'edit' | 'billing';
+  icon?: 'edit' | 'billing' | 'support';
 }
 
 interface MessagesStateContextValue {

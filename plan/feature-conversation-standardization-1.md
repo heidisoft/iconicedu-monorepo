@@ -19,13 +19,14 @@ Phase 0 fixes security problems that exist now. It does not depend on the rest a
 
 **Progress**
 
-| Phase                          | State                                                                                                                                                                                                                                          |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0. Security                    | Built and tested locally on 2026-12-20. TASK-001 still has to be run against production by someone with access; the query is in §4.                                                                                                            |
-| 1. One access rule             | Built and tested locally on 2026-12-20, including the SQL, database and live suites. TASK-017's query still has to be run on production before release.                                                                                        |
-| 2. Audit and groups            | Built and tested locally on 2026-12-20, including the SQL, database and live suites. Both flags stay off until release; see the retention note before the first purge runs on production.                                                      |
-| 3. Audiences and announcements | Built and tested locally on 2026-12-20, including the SQL, database and live suites. `enable-announcement-tools` and `enable-channel-directory` stay off until release; automatic membership and the Announcements bootstrap run without them. |
-| 4–6                            | In progress, in order.                                                                                                                                                                                                                         |
+| Phase                          | State                                                                                                                                                                                                                                              |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0. Security                    | Built and tested locally on 2026-12-20. TASK-001 still has to be run against production by someone with access; the query is in §4.                                                                                                                |
+| 1. One access rule             | Built and tested locally on 2026-12-20, including the SQL, database and live suites. TASK-017's query still has to be run on production before release.                                                                                            |
+| 2. Audit and groups            | Built and tested locally on 2026-12-20, including the SQL, database and live suites. Both flags stay off until release; see the retention note before the first purge runs on production.                                                          |
+| 3. Audiences and announcements | Built and tested locally on 2026-12-20, including the SQL, database and live suites. `enable-announcement-tools` and `enable-channel-directory` stay off until release; automatic membership and the Announcements bootstrap run without them.     |
+| 4. Support queue               | Built and tested locally on 2026-12-20, including the SQL, database and live suites. `enable-support-queue` stays off until release; tracking, access and notifications run without it. Tell owners that Admin no longer reads support by default. |
+| 4–6                            | In progress, in order.                                                                                                                                                                                                                             |
 
 ## 1. What works today
 
@@ -307,6 +308,8 @@ GOAL: every question has an owner and an end.
 
 **Done when** no request can be left without a status, and an internal note never appears in any
 response to the requester.
+
+**How it was built.** `20261226200000_support_requests.sql` adds the five support tables, and the `messages_track_support` trigger, which runs `support_track_message()`, so every client tracks requests the same way (TASK-029, TASK-030). The backfill replays every existing question and resolves those quiet for 14 days. `support.confidential` is a new permission held by Owner; Admin holds neither support permission by default. The support part of `can_access_message()` is now `can_access_support_message()`, and observer access no longer covers support. The API's message visibility filter trusts row-level security for support channels, so staff who join late can read earlier questions (TASK-031). The routes are `/support/requests`, `/support/staff` and `/support/my-requests` in `apps/api/src/modules/support`. Web has `/[orgSlug]/admin/support` and `/[orgSlug]/support/requests`. Mobile has a `support` screen that falls back to the person's own requests when the queue is refused with 403 (TASK-032, TASK-033). The topic is chosen on My requests after asking, not in the composer. `publishSupportMessageActivity()` notifies the owner and followers, and `notifyOverdueSupportRequests()` runs in the scheduled-message dispatcher. `support_thread_assignments` is no longer written (TASK-034). Class requests become `class_request` requests through the trigger, and their screens are unchanged (TASK-035). Operations: [support-queue.md](../docs/operations/support-queue.md).
 
 ### Phase 5: reports and moderation
 

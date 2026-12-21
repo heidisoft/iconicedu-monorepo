@@ -10,7 +10,8 @@ export type AdminMenuIconKey =
   | 'system'
   | 'assessments'
   | 'billing'
-  | 'reports';
+  | 'reports'
+  | 'support';
 
 /**
  * One entry in the Administration menu under the logo: a single link to an admin area.

@@ -1,5 +1,8 @@
 import type { RawMessageRow } from '@iconicedu/shared-types';
-import { filterVisibleMessageRows } from '@iconicedu/api/lib/messages/message-visibility';
+import {
+  channelsOfHiddenRows,
+  filterVisibleMessageRows,
+} from '@iconicedu/api/lib/messages/message-visibility';
 
 function makeRow(overrides: Partial<RawMessageRow> = {}): RawMessageRow {
   return {
@@ -106,5 +109,39 @@ describe('staff review of restricted messages', () => {
     expect(
       filterVisibleMessageRows([privateRow], 'staff-1', { includeRestricted: false }),
     ).toEqual([]);
+  });
+});
+
+describe('support channels', () => {
+  const question = makeRow({
+    id: 'question',
+    channel_id: 'support',
+    visibility_type: 'specific-users',
+    visibility_user_ids: ['parent', 'staff-then'],
+  });
+  const elsewhere = makeRow({
+    id: 'elsewhere',
+    channel_id: 'lounge',
+    visibility_type: 'specific-users',
+    visibility_user_ids: ['parent'],
+  });
+
+  it('looks up only channels whose rows would be hidden', () => {
+    expect(channelsOfHiddenRows([question, elsewhere], 'staff-now')).toEqual([
+      'support',
+      'lounge',
+    ]);
+    expect(channelsOfHiddenRows([question], 'parent')).toEqual([]);
+    expect(
+      channelsOfHiddenRows([question], 'staff-now', { includeRestricted: true }),
+    ).toEqual([]);
+  });
+
+  it('keeps rows the database already decided, and nothing else', () => {
+    expect(
+      filterVisibleMessageRows([question, elsewhere], 'staff-now', {
+        trustedChannelIds: new Set(['support']),
+      }),
+    ).toEqual([question]);
   });
 });

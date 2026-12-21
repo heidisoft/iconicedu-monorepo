@@ -53,6 +53,7 @@ Internal engineers, operators, and AI assistants.
 - [Notification Job Retention](operations/notification-retention.md)
 - [Deleted Message Retention](operations/deleted-message-retention.md)
 - [Channel Audiences And Announcements](operations/channel-audiences.md)
+- [Support Queue](operations/support-queue.md)
 - [Local Event Pipeline Testing](operations/local-event-pipeline-testing.md)
 
 ### AI Agent

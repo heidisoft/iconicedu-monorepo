@@ -96,6 +96,7 @@ const ActionButton = memo(function ActionButton({
 const HEADER_MENU_LINK_ICONS = {
   edit: Pencil,
   billing: ReceiptText,
+  support: LifeBuoy,
 } as const;
 
 export function getVisibleHeaderActions(

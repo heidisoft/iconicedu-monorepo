@@ -43,6 +43,7 @@ import {
   BriefcaseBusiness,
   Sparkles,
   Compass,
+  LifeBuoy,
 } from 'lucide-react-native';
 import { useAccount } from '@/hooks/use-account';
 import { useProfile } from '@/hooks/use-profile';
@@ -1733,6 +1734,9 @@ export default function MessagesScreen() {
   const enableChannelDirectory = useMobileFeatureFlag(
     mobileFeatureFlagKeys.enableChannelDirectory,
   );
+  const enableSupportQueue = useMobileFeatureFlag(
+    mobileFeatureFlagKeys.enableSupportQueue,
+  );
   const [actionTarget, setActionTarget] = useState<{
     item: ChannelListItem;
     isHidden: boolean;
@@ -2192,18 +2196,35 @@ export default function MessagesScreen() {
               />
             }
             ListFooterComponent={
-              enableChannelDirectory && activeTab === 'all' ? (
-                <TouchableOpacity
-                  style={s.browseChannels}
-                  onPress={() => router.push('/channels-browse')}
-                  accessibilityRole="button"
-                  accessibilityLabel="Browse channels"
-                >
-                  <Compass size={18} color={colors.textMuted} />
-                  <Text style={[s.browseChannelsText, { color: colors.textMuted }]}>
-                    Browse channels
-                  </Text>
-                </TouchableOpacity>
+              (enableChannelDirectory || enableSupportQueue) && activeTab === 'all' ? (
+                <View>
+                  {enableChannelDirectory ? (
+                    <TouchableOpacity
+                      style={s.browseChannels}
+                      onPress={() => router.push('/channels-browse')}
+                      accessibilityRole="button"
+                      accessibilityLabel="Browse channels"
+                    >
+                      <Compass size={18} color={colors.textMuted} />
+                      <Text style={[s.browseChannelsText, { color: colors.textMuted }]}>
+                        Browse channels
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
+                  {enableSupportQueue ? (
+                    <TouchableOpacity
+                      style={s.browseChannels}
+                      onPress={() => router.push('/support')}
+                      accessibilityRole="button"
+                      accessibilityLabel="Support requests"
+                    >
+                      <LifeBuoy size={18} color={colors.textMuted} />
+                      <Text style={[s.browseChannelsText, { color: colors.textMuted }]}>
+                        Support requests
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
               ) : null
             }
             ItemSeparatorComponent={() => (

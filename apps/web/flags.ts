@@ -293,6 +293,23 @@ export const enableChannelDirectory = flag<boolean, { profileId?: string | null 
   },
 });
 
+export const enableSupportQueue = flag<boolean, { profileId?: string | null }>({
+  key: platformFeatureFlagKeys.enableSupportQueue,
+  description:
+    'Support queue: staff assign, categorize and resolve support requests, and requesters see My requests. Requests are tracked when it is off.',
+  options: [
+    { label: 'Off', value: false },
+    { label: 'On', value: true },
+  ],
+  defaultValue: false,
+  async decide({ entities }) {
+    return evaluateWebBooleanFlag({
+      flagKey: platformFeatureFlagKeys.enableSupportQueue,
+      profileId: entities?.profileId,
+    });
+  },
+});
+
 export const enableThreadReplyFocus = flag<boolean, { profileId?: string | null }>({
   key: platformFeatureFlagKeys.enableThreadReplyFocus,
   description:
@@ -482,6 +499,7 @@ export const webFlags = {
   enableGroupMessages,
   enableAnnouncementTools,
   enableChannelDirectory,
+  enableSupportQueue,
   enableNotificationConversationControls,
   enableMobileAppleSignIn,
   enableMobileGoogleSignIn,

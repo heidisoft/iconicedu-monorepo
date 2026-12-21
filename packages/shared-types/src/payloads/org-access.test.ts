@@ -162,8 +162,13 @@ describe('resolveOrgPermissions', () => {
   it('keeps who reviews, answers support and hosts as it was before these were permissions', () => {
     const admin = resolveOrgPermissions({ roles: ['admin'] });
     expect(admin).toEqual(expect.arrayContaining(['messages.review', 'sessions.host']));
-    // Only Staff answered support questions.
+    // Only Staff answered support questions, and confidential ones are the Owner's.
     expect(admin).not.toContain('support.answer');
+    expect(admin).not.toContain('support.confidential');
+    expect(resolveOrgPermissions({ roles: ['staff'] })).not.toContain(
+      'support.confidential',
+    );
+    expect(resolveOrgPermissions({ roles: ['owner'] })).toContain('support.confidential');
     expect(resolveOrgPermissions({ roles: ['staff'] })).toEqual(
       expect.arrayContaining(['messages.review', 'support.answer', 'sessions.host']),
     );

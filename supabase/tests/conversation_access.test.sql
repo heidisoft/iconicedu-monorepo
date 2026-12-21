@@ -199,10 +199,12 @@ begin
   end loop;
 end;
 $$;
+-- In support, canRead means opening the channel: each message is read by its requester and
+-- those who answer support (support_requests.test.sql).
 select set_eq(
-  $$select person, name from seen$$,
+  $$select person, name from seen where name <> 'support'$$,
   $$select p, c.name from chan c, unnest(array['01','02','03','04','05','06','07','08','09','10','11','12']) p
-     where (pg_temp.can(p, c.name) ->> 'canRead')::boolean$$,
+     where (pg_temp.can(p, c.name) ->> 'canRead')::boolean and c.name <> 'support'$$,
   'canRead matches row-level security');
 
 select is(

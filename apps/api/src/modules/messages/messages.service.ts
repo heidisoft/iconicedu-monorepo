@@ -32,7 +32,10 @@ import {
   resolveActivityChannelContext,
   resolveVisibilityAudienceFromMessageRow,
 } from '@iconicedu/api/lib/messages/message-activity';
-import { filterVisibleMessageRows } from '@iconicedu/api/lib/messages/message-visibility';
+import {
+  channelsOfHiddenRows,
+  filterVisibleMessageRows,
+} from '@iconicedu/api/lib/messages/message-visibility';
 import {
   enforceMessageAudiencePolicy,
   isMessageAudienceReviewer,
@@ -663,6 +666,31 @@ export function groupThreadPreviewRows(input: {
   return result;
 }
 
+/**
+ * The audience filter, except in support channels: there the database already let through
+ * only the requester and those who answer support now (ADR-028 §9), so the staff list
+ * saved when a message was sent mustn't hide it from staff who joined since.
+ */
+async function visibleMessageRows<T extends RawMessageRow>(
+  rows: T[],
+  profileId: string,
+  options: { includeRestricted?: boolean } = {},
+): Promise<T[]> {
+  const candidates = channelsOfHiddenRows(rows, profileId, options);
+  if (!candidates.length) return filterVisibleMessageRows(rows, profileId, options);
+  const { data, error } = await createSupabaseServiceClient()
+    .from('channels')
+    .select('id')
+    .in('id', candidates)
+    .eq('purpose', 'support')
+    .returns<Array<{ id: string }>>();
+  if (error) throw new InternalServerErrorException(error.message);
+  return filterVisibleMessageRows(rows, profileId, {
+    ...options,
+    trustedChannelIds: new Set((data ?? []).map((row) => row.id)),
+  });
+}
+
 async function canReviewRestrictedMessages(input: {
   orgId: string;
   profileId: string;
@@ -740,84 +768,6 @@ export async function resolveChannelWriteAccessForMessage(input: {
     input.activityContext.channelRouteKind === 'space' ||
     input.activityContext.channelPurpose === 'learning-space';
   return { shouldEnsureMembership: !access.isMember && !isClassroom };
-}
-
-async function upsertSupportThreadAssignments(input: {
-  supabase: ReturnType<typeof createSupabaseServiceClient>;
-  orgId: string;
-  threadId: string;
-  staffProfileIds: string[];
-  assignmentKind: 'required' | 'optional';
-  assignedByProfileId: string;
-  now: string;
-}) {
-  if (!input.staffProfileIds.length) {
-    return;
-  }
-
-  const rows = input.staffProfileIds.map((staffProfileId) => ({
-    org_id: input.orgId,
-    thread_id: input.threadId,
-    staff_profile_id: staffProfileId,
-    assignment_kind: input.assignmentKind,
-    assigned_by_profile_id: input.assignedByProfileId,
-    created_at: input.now,
-    created_by: input.assignedByProfileId,
-    updated_at: input.now,
-    updated_by: input.assignedByProfileId,
-    deleted_at: null,
-    deleted_by: null,
-  }));
-
-  const upsertResponse = await input.supabase
-    .from('support_thread_assignments')
-    .upsert(rows, {
-      onConflict: 'org_id,thread_id,staff_profile_id',
-      ignoreDuplicates: true,
-    });
-
-  if (upsertResponse.error) {
-    throw new Error(upsertResponse.error.message);
-  }
-}
-
-async function seedRequiredSupportThreadAssignments(input: {
-  supabase: ReturnType<typeof createSupabaseServiceClient>;
-  orgId: string;
-  threadId: string;
-  assignedByProfileId: string;
-  now: string;
-}) {
-  const staffProfileIds = await listSupportStaffProfileIds(input.supabase, input.orgId);
-
-  await upsertSupportThreadAssignments({
-    supabase: input.supabase,
-    orgId: input.orgId,
-    threadId: input.threadId,
-    staffProfileIds,
-    assignmentKind: 'required',
-    assignedByProfileId: input.assignedByProfileId,
-    now: input.now,
-  });
-}
-
-async function markSupportStaffVolunteerAssignment(input: {
-  supabase: ReturnType<typeof createSupabaseServiceClient>;
-  orgId: string;
-  threadId: string;
-  staffProfileId: string;
-  assignedByProfileId: string;
-  now: string;
-}) {
-  await upsertSupportThreadAssignments({
-    supabase: input.supabase,
-    orgId: input.orgId,
-    threadId: input.threadId,
-    staffProfileIds: [input.staffProfileId],
-    assignmentKind: 'optional',
-    assignedByProfileId: input.assignedByProfileId,
-    now: input.now,
-  });
 }
 
 /** Students may send files only when the organization allows it (Settings → Messaging). */
@@ -1372,7 +1322,7 @@ export class MessagesService {
       canReviewRestrictedMessages(input),
     ]);
     if (error) throw new InternalServerErrorException(error.message);
-    const typedRows = filterVisibleMessageRows(
+    const typedRows = await visibleMessageRows(
       (data ?? []) as unknown as RawMessageRow[],
       input.profileId,
       { includeRestricted },
@@ -1427,7 +1377,7 @@ export class MessagesService {
     ]);
     if (error) throw new InternalServerErrorException(error.message);
 
-    const typedRows = filterVisibleMessageRows(
+    const typedRows = await visibleMessageRows(
       (data ?? []) as unknown as RawMessageRow[],
       input.profileId,
       { includeRestricted },
@@ -1546,7 +1496,7 @@ export class MessagesService {
       })
       .select(THREAD_PREVIEW_SELECT);
     if (error) throw new InternalServerErrorException(error.message);
-    return filterVisibleMessageRows(
+    return visibleMessageRows(
       (data ?? []) as unknown as ThreadPreviewRow[],
       input.profileId,
       { includeRestricted: input.includeRestricted },
@@ -1608,7 +1558,7 @@ export class MessagesService {
     }
 
     if (error) throw new InternalServerErrorException(error.message);
-    const typedRows = filterVisibleMessageRows(
+    const typedRows = await visibleMessageRows(
       (rows ?? []) as unknown as RawMessageRow[],
       input.profileId,
       { includeRestricted: await canReviewRestrictedMessages(input) },
@@ -1880,27 +1830,6 @@ export class MessagesService {
         now,
         currentProfileId: actor.profile.id,
       });
-
-      if (isSupportChannel && threadCreated && threadId) {
-        await seedRequiredSupportThreadAssignments({
-          supabase: serviceSupabase,
-          orgId: input.orgId,
-          threadId,
-          assignedByProfileId: actor.profile.id,
-          now,
-        });
-      }
-
-      if (isSupportChannel && isSupportThreadReply && staffSender && threadId) {
-        await markSupportStaffVolunteerAssignment({
-          supabase: serviceSupabase,
-          orgId: input.orgId,
-          threadId,
-          staffProfileId: actor.profile.id,
-          assignedByProfileId: actor.profile.id,
-          now,
-        });
-      }
 
       return { id: messageInsert.data.id };
     } catch (error) {
@@ -2271,27 +2200,6 @@ export class MessagesService {
         currentProfileId: actor.profile.id,
       });
 
-      if (isSupportChannel && threadCreated && threadId) {
-        await seedRequiredSupportThreadAssignments({
-          supabase: serviceSupabase,
-          orgId: input.orgId,
-          threadId,
-          assignedByProfileId: actor.profile.id,
-          now,
-        });
-      }
-
-      if (isSupportChannel && isSupportThreadReply && staffSender && threadId) {
-        await markSupportStaffVolunteerAssignment({
-          supabase: serviceSupabase,
-          orgId: input.orgId,
-          threadId,
-          staffProfileId: actor.profile.id,
-          assignedByProfileId: actor.profile.id,
-          now,
-        });
-      }
-
       return { id: messageInsert.data.id };
     } catch (error) {
       this.logger.error('sendFileMessage failed', {
@@ -2548,27 +2456,6 @@ export class MessagesService {
         now,
         currentProfileId: actor.profile.id,
       });
-
-      if (isSupportChannel && threadCreated && threadId) {
-        await seedRequiredSupportThreadAssignments({
-          supabase: serviceSupabase,
-          orgId: input.orgId,
-          threadId,
-          assignedByProfileId: actor.profile.id,
-          now,
-        });
-      }
-
-      if (isSupportChannel && isSupportThreadReply && staffSender && threadId) {
-        await markSupportStaffVolunteerAssignment({
-          supabase: serviceSupabase,
-          orgId: input.orgId,
-          threadId,
-          staffProfileId: actor.profile.id,
-          assignedByProfileId: actor.profile.id,
-          now,
-        });
-      }
 
       return { id: messageInsert.data.id };
     } catch (error) {

@@ -1,0 +1,106 @@
+# Support Queue
+
+**Last Updated:** 2026-12-20
+
+How questions in support channels become requests that someone owns and closes, who can read
+them, and who is notified (ADR-028 §9). Migration: `20261226200000_support_requests.sql`. API:
+`apps/api/src/modules/support` and `apps/api/src/lib/support/support-notifications.ts`.
+
+## Requests Follow Messages
+
+The requester keeps a normal chat. The database creates and updates requests from the messages, so
+every surface (web, mobile, older builds, the API) tracks them the same way. The
+`messages_track_support` trigger runs `support_track_message()` after each message in a `support`
+or `class_requests` channel. Other channels are never touched.
+
+| Message                                                          | What happens to the request                                                      |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| A new question                                                   | A new request, status `new`                                                      |
+| Another top-level message before anyone answers                  | Joins that unanswered request                                                    |
+| A thread reply                                                   | Joins the request of its thread, following any continuation                      |
+| Someone other than the requester replies                         | `new` or `open` → `waiting`; the first such reply sets `first_response_at`       |
+| The requester replies                                            | `waiting` → `open`                                                               |
+| The requester replies within 14 days of the request being solved | Reopens it (`open`)                                                              |
+| The requester replies after 14 days                              | A new request linked to the old one (`continued_from_request_id`), status `open` |
+
+The 14 days are `SUPPORT_REOPEN_DAYS` in `@iconicedu/shared-types`; the SQL functions use the same
+number. **Still need help** (`reopen_support_request()`) follows the same rule: within 14 days it
+reopens the request, after that it starts a linked request with no thread of its own.
+
+A message in a class-request channel creates a request with the `class_request` category, and the
+channel's creator is the requester. The class-request screens are unchanged, so older mobile builds
+keep working. Staff cannot move a request into or out of `class_request`.
+
+Every change of status, owner, topic or priority is written to `support_request_events`. Internal
+notes are kept in `support_request_notes`, never as messages, so they cannot reach the requester.
+All five support tables are read and written by the API only (service role); row-level security
+gives `anon` and `authenticated` nothing.
+
+## Who Can Read A Support Message
+
+`can_access_message()` uses only `can_access_support_message()` for support channels:
+
+- the requester, through any of their own profiles; or
+- anyone holding `support.answer`, unless the request is **confidential**, when
+  `support.confidential` is needed as well.
+
+Being a member of the channel, or being in the staff list saved on the message, no longer matters.
+Staff who join after a question was asked can read it. A staff member who loses `support.answer`
+loses access at once. Observer access (`can_staff_observe_message`) never covers support channels.
+
+Default roles: Owner holds `support.answer` and `support.confidential`. Staff hold
+`support.answer`. **Admin holds neither.** An organization that wants admins to answer support
+must give the permission to that role in Settings → Roles. Tell owners before release, because
+admins who could read support channels before this change cannot read them after it.
+
+The confidential category is for concerns about a member of staff or a child's safety. The
+requester can choose it on **My requests**. Staff without `support.confidential` cannot see the
+request, cannot move one there, and are removed as its owner if it becomes confidential.
+
+## Notifications
+
+`publishSupportMessageActivity()` replaces the general message notification in support channels:
+
+- A new question that nobody owns notifies everyone who can handle it, once.
+- Later messages from the requester notify the owner and followers.
+- Replies from staff notify the requester, the owner and the followers.
+- Confidential requests notify holders of `support.confidential` only.
+- The sender is never notified.
+
+Messages are no longer marked as required for every staff member (`support_thread_assignments` is
+not written any more).
+
+The scheduled-message dispatcher, which runs every minute, also calls
+`notifyOverdueSupportRequests()`. A request still unanswered after
+`SUPPORT_FIRST_RESPONSE_TARGET_HOURS` (24) notifies every handler once more. The claim on
+`overdue_notified_at` makes sure that happens once, even if two dispatchers overlap. Continued
+requests with no thread of their own are not reminded. A failure is logged and does not stop the
+dispatcher.
+
+## Screens
+
+- **Web staff**: `/[orgSlug]/admin/support`, which needs `support.answer`. It has Unassigned, Mine,
+  All open, Waiting and Resolved views with age and first-response time. Owner, topic and priority
+  can be changed, and staff can resolve, reopen, follow and add notes.
+- **Web requester**: `/[orgSlug]/support/requests` (**My requests**). It shows status, lets the
+  requester choose a topic, and has **Still need help**.
+- **Conversation menu**: a support channel shows **Support queue** to staff and **My requests** to
+  everyone else.
+- **Mobile**: the `support` screen, from **Support requests** in the Messages tab footer. It asks
+  for the staff queue (with Take it, Resolve and Reopen). If the API refuses with 403, it shows the
+  person's own requests.
+
+All of these are behind `enable-support-queue`. Tracking, access and notifications do not depend on
+the flag, and run as soon as the migration is applied.
+
+## Rollout
+
+The migration's backfill replays every existing support and class-request message in order. It then
+resolves each request that has been quiet for 14 days. Check the counts afterwards:
+
+```sql
+select status, category, count(*) from support_requests group by 1, 2 order by 1, 2;
+```
+
+Requests left `new` or `open` with an old `created_at` are real unanswered questions. They will
+produce one overdue reminder each within a minute of deployment.

@@ -30,6 +30,7 @@ import {
 import {
   enableAssessments,
   enableChannelDirectory,
+  enableSupportQueue,
   enableConversationAudit,
   enableWorkspaceCreation,
 } from '@iconicedu/web/flags';
@@ -175,6 +176,11 @@ export default async function Layout({
   const channelDirectoryEnabled = await enableChannelDirectory.run({
     identify: { profileId: familyViewResolution.effectiveProfile.id },
   });
+  const supportQueueEnabled =
+    isStaff &&
+    (await enableSupportQueue.run({
+      identify: { profileId: familyViewResolution.effectiveProfile.id },
+    }));
   const adminMenu: AdminMenuOptions = {
     basePath: `/${orgSlug}`,
     payments: paymentsEnabled,
@@ -200,6 +206,7 @@ export default async function Layout({
           includePaymentSettings: paymentsEnabled,
           includeMemberPolicies: memberPoliciesEnabled,
           includeConversationAudit: conversationAuditEnabled,
+          includeSupportQueue: supportQueueEnabled,
           can: adminPermissionCheck(adminPermissions),
         })}
         adminMenu={adminMenu}

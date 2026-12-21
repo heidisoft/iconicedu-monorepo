@@ -35,10 +35,14 @@ import {
   enableMessageSendReliability,
   enableChannelCommunications,
   enableAnnouncementTools,
+  enableSupportQueue,
 } from '@iconicedu/web/flags';
 import { resolveThreadReplyFocusParams } from '@iconicedu/web/lib/messages/thread-reply-focus';
 import { getOrgAccess } from '@iconicedu/web/lib/admin/org-access.server';
-import { channelMenuLinks } from '@iconicedu/web/app/(app)/[orgSlug]/messages/channel-menu-links';
+import {
+  channelMenuLinks,
+  supportMenuLinks,
+} from '@iconicedu/web/app/(app)/[orgSlug]/messages/channel-menu-links';
 
 const INITIAL_MESSAGES_PAGE_SIZE = 40;
 
@@ -91,6 +95,7 @@ export default async function Page({
     messageSendReliabilityEnabled,
     messageAudienceEnabled,
     announcementToolsEnabled,
+    supportQueueEnabled,
   ] = await Promise.all([
     enableMessageTypeComposer.run({ identify }),
     enableAiRefine.run({ identify }),
@@ -105,6 +110,7 @@ export default async function Page({
     enableMessageSendReliability.run({ identify }),
     enableChannelCommunications.run({ identify }),
     enableAnnouncementTools.run({ identify }),
+    enableSupportQueue.run({ identify }),
   ]);
 
   const threadReplyFocus = resolveThreadReplyFocusParams(
@@ -114,11 +120,19 @@ export default async function Page({
   const orgAccess = await orgAccessRequest;
   const access = await accessRequest;
   // Staff who can edit conversations get a link to the admin editor in the ⋯ menu.
-  const headerMenuLinks = channelMenuLinks(
-    orgSlug,
-    { id: channel.ids.id, kind: channel.basics.kind },
-    orgAccess?.permissions ?? [],
-  );
+  const headerMenuLinks = [
+    ...channelMenuLinks(
+      orgSlug,
+      { id: channel.ids.id, kind: channel.basics.kind },
+      orgAccess?.permissions ?? [],
+    ),
+    ...supportMenuLinks(
+      orgSlug,
+      { purpose: channel.basics.purpose },
+      orgAccess?.permissions ?? [],
+      supportQueueEnabled,
+    ),
+  ];
   return (
     <div className="flex h-[calc(100vh-1.0rem)] flex-col">
       <DashboardHeader />
