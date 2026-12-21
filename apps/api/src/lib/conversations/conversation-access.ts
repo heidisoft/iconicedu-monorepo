@@ -23,6 +23,7 @@ export type ConversationAction =
   | 'pin'
   | 'moderate'
   | 'join'
+  | 'leave'
   | 'add-people'
   /** Editing, hiding, deleting or un-reacting: changing what they already did there. */
   | 'change-own';
@@ -37,6 +38,7 @@ const ACTION_REFUSALS: Partial<Record<ConversationAction, string>> = {
   'add-people':
     'You can only add people to a direct or group message you are in. Ask the academy to add them to this channel.',
   join: 'This channel can’t be joined. Ask the academy to add you.',
+  leave: 'Everyone in this channel’s audience is a member, so it can’t be left.',
 };
 
 /**
@@ -80,6 +82,8 @@ export function isConversationActionAllowed(
       return access.canModerate;
     case 'join':
       return access.canJoin;
+    case 'leave':
+      return access.canLeave;
     case 'add-people':
       return access.canAddPeople;
     case 'change-own':

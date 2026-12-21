@@ -77,6 +77,10 @@ export type MessageSendTextInput = {
    */
   clientMessageId?: string;
   audience?: MessageAudienceInput | null;
+  /** Announcements only, from people who may announce: reaches members who muted it. */
+  urgent?: boolean;
+  /** Announcements only: shows an "I've read this" button and tells the poster who pressed it. */
+  askAcknowledgement?: boolean;
 };
 
 export type MessageSendFileInput = {
@@ -197,6 +201,10 @@ export type ScheduledMessageCreateInput = {
   threadId?: string | null;
   sendAt: string;
   timezone?: string | null;
+  /** Announcements only, from people who may announce: reaches members who muted it. */
+  urgent?: boolean;
+  /** Announcements only: shows an "I've read this" button and tells the poster who pressed it. */
+  askAcknowledgement?: boolean;
 };
 
 export type ScheduledMessageUpdateInput = {

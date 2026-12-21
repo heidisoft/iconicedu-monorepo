@@ -56,6 +56,8 @@ export type RawMessageRow = Pick<
 > & {
   visibility_type?: 'all' | 'specific-users' | null;
   visibility_user_ids?: UUID[] | null;
+  is_urgent?: boolean | null;
+  asks_acknowledgement?: boolean | null;
   sender: RawSenderProfile | null;
 };
 

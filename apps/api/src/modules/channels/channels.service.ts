@@ -14,6 +14,13 @@ import {
 import { isUUID } from 'class-validator';
 import { requireAdminAccount } from '@iconicedu/api/lib/auth/require-admin-account';
 import {
+  platformFeatureFlagKeys,
+  type ChannelDirectoryEntryVM,
+} from '@iconicedu/shared-types';
+import { resolveActingProfile } from '@iconicedu/api/lib/actor/resolve-acting-profile';
+import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
+import { audienceOf } from '@iconicedu/api/modules/channels/admin-channels.service';
+import {
   assertConversationAccess,
   resolveConversationAccess,
 } from '@iconicedu/api/lib/conversations/conversation-access';
@@ -1568,6 +1575,56 @@ export class ChannelsService {
     );
     if (error) throw new InternalServerErrorException(error.message);
     return resolveConversationAccess(target);
+  }
+
+  /** Open channels the person may find (ADR-028 §8), behind enable-channel-directory. */
+  async directory(
+    authUserId: string,
+    input: { orgId: string; profileId: string },
+  ): Promise<ChannelDirectoryEntryVM[]> {
+    if (!input.orgId || !input.profileId) {
+      throw new BadRequestException('orgId and profileId are required');
+    }
+    const enabled = await evaluateApiBooleanFlag({
+      flagKey: platformFeatureFlagKeys.enableChannelDirectory,
+      distinctId: input.profileId,
+    });
+    if (!enabled) throw new ForbiddenException('Browse channels is not available yet.');
+    const supabase = createSupabaseServiceClient();
+    const acting = await resolveActingProfile({ supabase, authUserId, ...input });
+    const { data, error } = await supabase.rpc('channel_directory', {
+      p_org_id: input.orgId,
+      p_profile_id: acting.profile.id,
+    });
+    if (error) throw new InternalServerErrorException(error.message);
+    return ((data ?? []) as Array<Record<string, unknown>>).map((row) => ({
+      channelId: String(row.channel_id),
+      topic: String(row.topic ?? ''),
+      description: (row.description as string | null) ?? null,
+      iconKey: (row.icon_key as string | null) ?? null,
+      themeKey: (row.ui_theme_key as string | null) ?? null,
+      audienceKinds: audienceOf(row.audience_kinds as string[] | null),
+      memberCount: Number(row.member_count ?? 0),
+      isMember: row.is_member === true,
+    }));
+  }
+
+  /** Leaves an open channel; automatic channels are left by leaving their audience. */
+  async leaveOpenChannel(
+    authUserId: string,
+    input: { orgId: string; profileId: string; channelId: string },
+  ): Promise<{ left: true }> {
+    requireIds(input);
+    const supabase = createSupabaseServiceClient();
+    await assertConversationAccess({ supabase, authUserId, ...input }, 'leave');
+    const { data, error } = await supabase.rpc('leave_open_channel', {
+      p_org_id: input.orgId,
+      p_channel_id: input.channelId,
+      p_profile_id: input.profileId,
+    });
+    if (error) throw new InternalServerErrorException(error.message);
+    if (data !== 'left') throw new NotFoundException('You are not in this channel.');
+    return { left: true };
   }
 
   async getMembership(

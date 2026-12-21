@@ -6,6 +6,7 @@ import {
 } from '@iconicedu/web/lib/messages/message-send-rejection';
 
 import type {
+  MessageAcknowledgementsVM,
   MessageEditTextInput,
   MessageSendFileInput,
   MessageSendFilesInput,
@@ -184,6 +185,61 @@ export async function toggleHiddenMessageAction(input: {
   await createApiClient(supabase).patch(
     `/messages/${encodeURIComponent(input.messageId)}/hidden`,
     { orgId: input.orgId, profileId: actor.profile.id, isHidden: input.isHidden },
+  );
+}
+
+/** "I've read this" on an announcement, or taking it back. */
+export async function setMessageAcknowledgementAction(input: {
+  orgId: string;
+  messageId: string;
+  acknowledged: boolean;
+}): Promise<void> {
+  const supabase = await createSupabaseServerClient();
+  const authUser = await requireAuthedUser(supabase);
+  const actor = await resolveEffectiveMessageActor({
+    supabase,
+    authUserId: authUser.id,
+    orgId: input.orgId,
+  });
+  await createApiClient(supabase).post(
+    `/messages/${encodeURIComponent(input.messageId)}/acknowledgement`,
+    { orgId: input.orgId, profileId: actor.profile.id, acknowledged: input.acknowledged },
+  );
+}
+
+/** Who confirmed reading an announcement; the API allows its poster and moderators. */
+export async function listMessageAcknowledgementsAction(input: {
+  orgId: string;
+  messageId: string;
+}): Promise<MessageAcknowledgementsVM> {
+  const supabase = await createSupabaseServerClient();
+  const authUser = await requireAuthedUser(supabase);
+  const actor = await resolveEffectiveMessageActor({
+    supabase,
+    authUserId: authUser.id,
+    orgId: input.orgId,
+  });
+  const query = new URLSearchParams({ orgId: input.orgId, profileId: actor.profile.id });
+  return createApiClient(supabase).get<MessageAcknowledgementsVM>(
+    `/messages/${encodeURIComponent(input.messageId)}/acknowledgements?${query}`,
+  );
+}
+
+/** Leaves an open channel or a group message; apps/api refuses automatic channels. */
+export async function leaveChannelAction(input: {
+  orgId: string;
+  channelId: string;
+}): Promise<void> {
+  const supabase = await createSupabaseServerClient();
+  const authUser = await requireAuthedUser(supabase);
+  const actor = await resolveEffectiveMessageActor({
+    supabase,
+    authUserId: authUser.id,
+    orgId: input.orgId,
+  });
+  await createApiClient(supabase).post(
+    `/channels/${encodeURIComponent(input.channelId)}/leave`,
+    { orgId: input.orgId, profileId: actor.profile.id },
   );
 }
 

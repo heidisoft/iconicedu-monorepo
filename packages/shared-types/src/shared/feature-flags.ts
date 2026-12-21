@@ -14,6 +14,8 @@ export const platformFeatureFlagKeys = {
   enableMessageReplyReference: 'enable-message-reply-reference',
   enableConversationAudit: 'enable-conversation-audit',
   enableGroupMessages: 'enable-group-messages',
+  enableAnnouncementTools: 'enable-announcement-tools',
+  enableChannelDirectory: 'enable-channel-directory',
   enableMobileLinkPreviews: 'enable-mobile-link-previews',
   enableNotificationConversationControls: 'enable-notification-conversation-controls',
   enableMobileMessageComposerParity: 'enable-mobile-message-composer-parity',

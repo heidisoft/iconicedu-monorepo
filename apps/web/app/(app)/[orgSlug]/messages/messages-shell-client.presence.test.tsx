@@ -149,3 +149,72 @@ describe('channel presence subscription lifecycle', () => {
     expect(mocks.unsubscribe).toHaveBeenCalledTimes(count);
   });
 });
+
+describe('announcement tools', () => {
+  const news = {
+    ...initial,
+    basics: { ...initial.basics, topic: 'Announcements', purpose: 'announcements' },
+  } as unknown as ChannelVM;
+  const actions = {
+    setMessageAcknowledgement: vi.fn(async () => {}),
+    listMessageAcknowledgements: vi.fn(),
+  };
+  const lastAnnouncements = () =>
+    (mocks.shell.mock.calls.at(-1)?.[0] as { announcements?: unknown }).announcements as {
+      canMarkNotices: boolean;
+      supportHref: string;
+      acknowledge: (id: string, value: boolean) => Promise<void>;
+    } | null;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    const channel = {
+      on: mocks.on,
+      subscribe: mocks.subscribe,
+      track: mocks.track,
+      untrack: mocks.untrack,
+      unsubscribe: mocks.unsubscribe,
+      presenceState: mocks.presenceState,
+    };
+    mocks.channel.mockReturnValue(channel);
+    mocks.on.mockReturnValue(channel);
+    mocks.presenceState.mockReturnValue({});
+  });
+
+  it('offers them in announcements when the flag is on', async () => {
+    render(
+      <MessagesShellClient
+        {...props}
+        {...actions}
+        channel={news}
+        access={{ canPost: true } as never}
+        enableAnnouncementTools
+      />,
+    );
+    const controls = lastAnnouncements();
+    expect(controls).toMatchObject({
+      canMarkNotices: true,
+      supportHref: '/test/support',
+    });
+    await controls?.acknowledge('m1', true);
+    expect(actions.setMessageAcknowledgement).toHaveBeenCalledWith({
+      orgId: 'org-1',
+      messageId: 'm1',
+      acknowledged: true,
+    });
+  });
+
+  it('leaves them out with the flag off, and in other channels', () => {
+    const view = render(<MessagesShellClient {...props} {...actions} channel={news} />);
+    expect(lastAnnouncements()).toBeNull();
+    view.rerender(
+      <MessagesShellClient
+        {...props}
+        {...actions}
+        channel={initial}
+        enableAnnouncementTools
+      />,
+    );
+    expect(lastAnnouncements()).toBeNull();
+  });
+});

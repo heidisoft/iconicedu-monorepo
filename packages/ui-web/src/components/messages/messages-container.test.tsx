@@ -1138,6 +1138,96 @@ describe('MessagesContainer', () => {
     expect(screen.queryByText(/staff can review/)).not.toBeInTheDocument();
   });
 
+  describe('announcements', () => {
+    const news: ChannelVM = {
+      ...channel,
+      basics: { ...channel.basics, topic: 'Announcements', purpose: 'announcements' },
+    };
+    const controls = {
+      canMarkNotices: true,
+      supportHref: '/academy/support',
+      acknowledge: vi.fn(async () => {}),
+      listAcknowledgements: vi.fn(),
+    };
+    const poster = {
+      ...NO_CONVERSATION_ACCESS,
+      mode: 'member' as const,
+      reason: null,
+      isMember: true,
+      canRead: true,
+      canPost: true,
+    };
+
+    it('sends an urgent post that asks to be confirmed, then clears the choice', async () => {
+      const sendTextMessage = vi.fn().mockResolvedValue({
+        ids: { id: 'server-1', orgId: 'org-1' },
+        core: {
+          type: 'text',
+          sender: channel.collections.participants[1],
+          createdAt: new Date().toISOString(),
+          visibility: { type: 'all' },
+        },
+        social: { reactions: [] },
+        content: { text: 'Closed today' },
+      });
+      render(
+        <MessagesContainer
+          channel={news}
+          currentUserId="profile-2"
+          currentUserProfile={channel.collections.participants[1]}
+          access={poster}
+          announcements={controls}
+          messageWriteClient={{ sendTextMessage } as any}
+        />,
+      );
+      fireEvent.click(screen.getByLabelText(/Urgent/));
+      fireEvent.click(screen.getByLabelText(/Ask people to confirm/));
+      await act(async () => {
+        await latestMessageInputProps.current.onSend('Closed today');
+      });
+      expect(sendTextMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ urgent: true, askAcknowledgement: true }),
+      );
+      expect(screen.getByLabelText(/Urgent/)).not.toBeChecked();
+    });
+
+    it('offers the options only in announcements, and only to people who post', () => {
+      const { rerender } = render(
+        <MessagesContainer
+          channel={channel}
+          currentUserId="profile-2"
+          access={poster}
+          announcements={controls}
+        />,
+      );
+      expect(screen.queryByRole('group', { name: 'Announcement options' })).toBeNull();
+      rerender(
+        <MessagesContainer
+          channel={news}
+          currentUserId="profile-2"
+          access={poster}
+          announcements={{ ...controls, canMarkNotices: false }}
+        />,
+      );
+      expect(screen.queryByRole('group', { name: 'Announcement options' })).toBeNull();
+    });
+
+    it('sends people who cannot post to support', () => {
+      render(
+        <MessagesContainer
+          channel={news}
+          currentUserId="profile-1"
+          access={{ ...poster, canPost: false, reason: 'staff_only' }}
+          announcements={controls}
+        />,
+      );
+      expect(screen.getByRole('link', { name: 'Contact support' })).toHaveAttribute(
+        'href',
+        '/academy/support',
+      );
+    });
+  });
+
   describe('send-failure retry (enableMessageSendReliability)', () => {
     it('keeps a failed send visible as "sendFailed" and retries with the same clientMessageId', async () => {
       const sendTextMessage = vi

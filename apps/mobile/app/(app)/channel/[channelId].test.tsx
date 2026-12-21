@@ -18,6 +18,7 @@ const mockQueryClient = {
   refetchQueries: jest.fn(),
 };
 
+jest.mock('@/hooks/use-channels', () => ({ useChannels: () => ({ data: [] }) }));
 jest.mock('expo-router', () => ({
   useLocalSearchParams: (...args: unknown[]) => mockUseLocalSearchParams(...args),
   useRouter: (...args: unknown[]) => mockUseRouter(...args),

@@ -148,6 +148,7 @@ const DETAIL: ChannelDetail = {
   },
   ui: { themeKey: 'teal' },
   postingPolicy: { kind: 'staff-only', allowThreads: true, allowReactions: true },
+  membership: { joinMode: 'invite', audienceKinds: null },
   liveSession: { enabled: false, provider: 'daily', mode: 'video', joinUrl: null },
   status: 'active',
   participants: [person('tutor', 'Tina Tutor'), person('mum', 'Mia Mum')],
@@ -225,6 +226,80 @@ it('still offers a saved setting its type no longer has', async () => {
     postingPolicy: { kind: 'everyone', allowThreads: true, allowReactions: true },
   });
   expect(screen.getByLabelText('Who can post')).toHaveTextContent('Anyone who can join');
+});
+
+it('sends announcements to families, tutors and staff, and lets staff add students', async () => {
+  stubParticipants();
+  render(<ChannelForm orgSlug="iconic-academy" mode="create" />);
+  const user = userEvent.setup();
+  await user.click(screen.getByLabelText('Type'));
+  await user.click(await screen.findByRole('option', { name: 'Announcements' }));
+  // Only one way in, so there is no choice to show.
+  expect(screen.queryByLabelText('Who’s in it')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Who can use this conversation')).toHaveTextContent(
+    'Parents, tutors and staff: everyone, added as they sign up.',
+  );
+  expect(screen.getByLabelText('Students')).not.toBeChecked();
+  await user.click(screen.getByLabelText('Students'));
+  expect(screen.getByLabelText('Who can use this conversation')).toHaveTextContent(
+    'Anyone in the organization: everyone',
+  );
+  await user.click(screen.getByLabelText('Staff'));
+  await user.click(screen.getByLabelText('Students'));
+  await user.click(screen.getByLabelText('Parents'));
+  await user.click(screen.getByLabelText('Tutors'));
+  expect(screen.getByRole('alert')).toHaveTextContent('Choose who the channel is for.');
+}, 15000);
+
+it('starts a staff room or tutors’ lounge that keeps itself up to date', async () => {
+  stubParticipants();
+  render(<ChannelForm orgSlug="iconic-academy" mode="create" />);
+  const user = userEvent.setup();
+  await user.click(screen.getByLabelText('Start from'));
+  await user.click(await screen.findByRole('option', { name: 'Tutors’ lounge' }));
+  expect(screen.getByLabelText(/Name/)).toHaveValue('Tutors’ lounge');
+  expect(screen.getByLabelText('Who’s in it')).toHaveTextContent(
+    'Everyone in the audience',
+  );
+  expect(screen.getByLabelText('Tutors')).toBeChecked();
+  expect(screen.getByLabelText('Staff')).toBeChecked();
+  expect(screen.getByLabelText('Parents')).not.toBeChecked();
+
+  await user.click(screen.getByLabelText('Start from'));
+  await user.click(await screen.findByRole('option', { name: 'Staff room' }));
+  expect(screen.getByLabelText(/Name/)).toHaveValue('Staff room');
+  expect(screen.getByLabelText('Tutors')).not.toBeChecked();
+}, 15000);
+
+it('opens a general channel to an audience', async () => {
+  const saved = renderEdit();
+  const user = userEvent.setup();
+  expect(screen.queryByLabelText('Visibility')).not.toBeInTheDocument();
+  await user.click(screen.getByLabelText('Who’s in it'));
+  await user.click(await screen.findByRole('option', { name: 'Open to join' }));
+  // Students are left out until someone includes them.
+  expect(screen.getByLabelText('Students')).not.toBeChecked();
+  expect(screen.getByLabelText('Who can use this conversation')).toHaveTextContent(
+    'Parents, tutors and staff can find and join it.',
+  );
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(push).toHaveBeenCalled());
+  expect(saved()).toMatchObject({
+    basics: { visibility: 'public' },
+    membership: { joinMode: 'open', audienceKinds: ['guardian', 'educator', 'staff'] },
+  });
+}, 15000);
+
+it('leaves the members of an automatic channel to its audience', () => {
+  renderEdit({
+    basics: { ...DETAIL.basics, purpose: 'announcements' },
+    membership: { joinMode: 'automatic', audienceKinds: ['guardian'] },
+  });
+  expect(screen.getByText(/nobody is added or removed here/)).toBeInTheDocument();
+  expect(screen.getByText('2 members')).toBeInTheDocument();
+  expect(screen.queryByPlaceholderText('Add participant')).not.toBeInTheDocument();
+  // Managers can still be marked.
+  expect(screen.getByLabelText('Tina Tutor')).toBeChecked();
 });
 
 it('leaves a direct message to the people in it', () => {

@@ -20,6 +20,10 @@ import type {
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 import { MessagesService } from '@iconicedu/api/modules/messages/messages.service';
 import {
+  listAcknowledgements,
+  setAcknowledgement,
+} from '@iconicedu/api/modules/messages/message-acknowledgements';
+import {
   extractBearerToken,
   type AuthenticatedRequest,
 } from '@iconicedu/api/lib/http/authenticated-request';
@@ -160,6 +164,31 @@ export class MessagesController {
     @Body() body: { orgId: string; profileId: string; isHidden: boolean },
   ) {
     return this.messagesService.setMessageHidden(req.user.id, id, body);
+  }
+
+  /** "I've read this" on an announcement that asks for it. */
+  @Post(':id/acknowledgement')
+  @UseGuards(AuthGuard)
+  acknowledge(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: { orgId: string; profileId: string; acknowledged: boolean },
+  ) {
+    return setAcknowledgement(req.user.id, id, body);
+  }
+
+  /** Who confirmed reading it: for the poster and moderators. */
+  @Get(':id/acknowledgements')
+  @UseGuards(AuthGuard)
+  acknowledgements(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Query('orgId') orgId: string,
+    @Query('profileId') profileId: string,
+  ) {
+    if (!orgId || !profileId)
+      throw new BadRequestException('orgId and profileId are required');
+    return listAcknowledgements(req.user.id, id, { orgId, profileId });
   }
 
   @Delete(':id')

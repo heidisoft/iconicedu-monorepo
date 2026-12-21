@@ -14,6 +14,7 @@ import { useRouter } from 'next/navigation';
 import type {
   ChannelVM,
   ConversationAccessVM,
+  MessageAcknowledgementsVM,
   MessageEditTextInput,
   MessageSendFileInput,
   MessageSendFilesInput,
@@ -26,6 +27,7 @@ import type {
 } from '@iconicedu/shared-types';
 import {
   MessagesShell,
+  type MessagesAnnouncementControls,
   type MessagesGroupControls,
   type MessagesHeaderMenuLink,
 } from '@iconicedu/ui-web';
@@ -211,6 +213,17 @@ type MessagesShellClientProps = {
   enableGroupMessages?: boolean;
   /** Who else was in the conversation this group was started from. */
   groupStartedFrom?: string[] | null;
+  /** Urgent posts, read confirmations and Contact support in announcements. */
+  enableAnnouncementTools?: boolean;
+  setMessageAcknowledgement?: (input: {
+    orgId: string;
+    messageId: string;
+    acknowledged: boolean;
+  }) => Promise<void>;
+  listMessageAcknowledgements?: (input: {
+    orgId: string;
+    messageId: string;
+  }) => Promise<MessageAcknowledgementsVM>;
 };
 
 export function MessagesShellClient({
@@ -249,6 +262,9 @@ export function MessagesShellClient({
   showReviewNotice = false,
   enableGroupMessages = false,
   groupStartedFrom = null,
+  enableAnnouncementTools = false,
+  setMessageAcknowledgement,
+  listMessageAcknowledgements,
 }: MessagesShellClientProps) {
   const router = useRouter();
   const joinChannel = useCallback(async () => {
@@ -318,6 +334,33 @@ export function MessagesShellClient({
     orgSlug,
     presenceClient,
     router,
+  ]);
+  const announcements = useMemo<MessagesAnnouncementControls | null>(() => {
+    const orgId = channel.ids.orgId;
+    if (
+      !enableAnnouncementTools ||
+      channel.basics.purpose !== 'announcements' ||
+      !setMessageAcknowledgement ||
+      !listMessageAcknowledgements
+    ) {
+      return null;
+    }
+    return {
+      canMarkNotices: access?.canPost === true,
+      supportHref: `/${orgSlug}/support`,
+      acknowledge: (messageId, acknowledged) =>
+        setMessageAcknowledgement({ orgId, messageId, acknowledged }),
+      listAcknowledgements: (messageId) =>
+        listMessageAcknowledgements({ orgId, messageId }),
+    };
+  }, [
+    access?.canPost,
+    channel.basics.purpose,
+    channel.ids.orgId,
+    enableAnnouncementTools,
+    listMessageAcknowledgements,
+    orgSlug,
+    setMessageAcknowledgement,
   ]);
   const { externalJoinTarget, closeExternalJoinDialog, handleResolvedJoinHref } =
     useLiveSessionNavigation();
@@ -667,6 +710,7 @@ export function MessagesShellClient({
         joinChannel={joinChannelAction ? joinChannel : undefined}
         showReviewNotice={showReviewNotice}
         group={group}
+        announcements={announcements}
         showCreateMessageTypeButton={showCreateMessageTypeButton}
         showAiRefine={showAiRefine}
         showAiSuggestedReplies={showAiSuggestedReplies}

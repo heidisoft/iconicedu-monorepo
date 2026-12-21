@@ -110,6 +110,17 @@ export class ChannelsController {
     );
   }
 
+  /** Browse channels: open channels the person may find and join. */
+  @Get('directory')
+  @UseGuards(AuthGuard)
+  directory(
+    @Req() req: AuthenticatedRequest,
+    @Query('orgId') orgId: string,
+    @Query('profileId') profileId: string,
+  ) {
+    return this.channelsService.directory(req.user.id, { orgId, profileId });
+  }
+
   /** What the caller may do here. Web and mobile show or hide controls from it. */
   @Get(':channelId/access')
   @UseGuards(AuthGuard)

@@ -29,6 +29,7 @@ import {
 } from '@iconicedu/web/lib/subjects/queries/org-subject-catalog.query';
 import {
   enableAssessments,
+  enableChannelDirectory,
   enableConversationAudit,
   enableWorkspaceCreation,
 } from '@iconicedu/web/flags';
@@ -171,6 +172,9 @@ export default async function Layout({
   const canCreateWorkspace =
     isOwner &&
     (await enableWorkspaceCreation.run({ identify: { authUserId: authUser.id } }));
+  const channelDirectoryEnabled = await enableChannelDirectory.run({
+    identify: { profileId: familyViewResolution.effectiveProfile.id },
+  });
   const adminMenu: AdminMenuOptions = {
     basePath: `/${orgSlug}`,
     payments: paymentsEnabled,
@@ -203,6 +207,7 @@ export default async function Layout({
         subjectOptions={subjectOptions}
         teachingEnabled={teachingEnabled}
         currencyEstimatesEnabled={currencyEstimatesEnabled}
+        channelDirectoryEnabled={channelDirectoryEnabled}
       >
         <AdminMenuProvider value={adminMenu}>{children}</AdminMenuProvider>
       </SidebarShell>

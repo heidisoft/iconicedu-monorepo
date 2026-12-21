@@ -67,6 +67,14 @@ export function getLocalMobileFeatureFlagFallback(key: MobileFeatureFlagKey): bo
     return parseBooleanFeatureFlag(process.env.EXPO_PUBLIC_ENABLE_GROUP_MESSAGES);
   }
 
+  if (key === mobileFeatureFlagKeys.enableAnnouncementTools) {
+    return parseBooleanFeatureFlag(process.env.EXPO_PUBLIC_ENABLE_ANNOUNCEMENT_TOOLS);
+  }
+
+  if (key === mobileFeatureFlagKeys.enableChannelDirectory) {
+    return parseBooleanFeatureFlag(process.env.EXPO_PUBLIC_ENABLE_CHANNEL_DIRECTORY);
+  }
+
   if (key === mobileFeatureFlagKeys.enableMobileLinkPreviews) {
     return parseBooleanFeatureFlag(process.env.EXPO_PUBLIC_ENABLE_MOBILE_LINK_PREVIEWS);
   }

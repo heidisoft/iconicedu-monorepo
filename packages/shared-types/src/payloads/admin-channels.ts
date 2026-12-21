@@ -8,6 +8,7 @@ import type {
   ChannelUiDefaultsVM,
   ChannelVisibility,
 } from '../vm/channel';
+import type { ChannelMembershipVM } from './conversation-access';
 
 /**
  * The admin Channels list: `GET /admin/channels/:orgId`. Filtering and paging
@@ -86,6 +87,7 @@ export type AdminChannelDetail = {
   };
   ui: ChannelUiDefaultsVM | null;
   postingPolicy: Required<ChannelPostingPolicyVM>;
+  membership: ChannelMembershipVM;
   /** As stored; the editor checks it before showing it. */
   liveSession: unknown;
   status: ChannelStatus;

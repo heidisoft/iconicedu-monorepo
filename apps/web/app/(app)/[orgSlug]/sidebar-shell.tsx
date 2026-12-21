@@ -186,6 +186,7 @@ export function SidebarShell({
   subjectOptions,
   teachingEnabled = false,
   currencyEstimatesEnabled = false,
+  channelDirectoryEnabled = false,
 }: {
   children: ReactNode;
   data: SidebarLeftDataVM;
@@ -205,6 +206,8 @@ export function SidebarShell({
   teachingEnabled?: boolean;
   /** Billing or teaching is on: show the currency picker and "≈" estimates. */
   currencyEstimatesEnabled?: boolean;
+  /** Browse channels in the sidebar (enable-channel-directory). */
+  channelDirectoryEnabled?: boolean;
 }) {
   const pathname = usePathname();
   const supabase = React.useMemo(() => createSupabaseBrowserClient(), []);
@@ -2776,6 +2779,11 @@ export function SidebarShell({
           isPersonaSwitchEnabled={Boolean(isPersonaSwitchEnabled)}
           isPersonaAddEnabled={Boolean(isPersonaAddEnabled)}
           workspace={workspace}
+          channelDirectoryHref={
+            channelDirectoryEnabled
+              ? `${dashboardBasePath.replace(/\/$/, '')}/channels`
+              : null
+          }
         />
         <BookingDialog
           orgId={sidebarOrgId}

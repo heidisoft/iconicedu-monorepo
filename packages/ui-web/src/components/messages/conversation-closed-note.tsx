@@ -12,9 +12,12 @@ import { Button } from '@iconicedu/ui-web/ui/button';
 export function ConversationClosedNote({
   access,
   onJoin,
+  supportHref,
 }: {
   access?: ConversationAccessVM | null;
   onJoin?: () => Promise<void>;
+  /** In announcements, where to take a question instead. */
+  supportHref?: string | null;
 }) {
   const [isJoining, setIsJoining] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,6 +45,11 @@ export function ConversationClosedNote({
             ? CONVERSATION_REFUSAL_MESSAGES[access.reason]
             : 'This conversation is read only')}
       </span>
+      {supportHref && !access?.canJoin && access?.reason !== 'archived' ? (
+        <Button size="sm" variant="outline" asChild>
+          <a href={supportHref}>Contact support</a>
+        </Button>
+      ) : null}
       {access?.canJoin && onJoin ? (
         <Button size="sm" onClick={() => void join()} disabled={isJoining}>
           {isJoining ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}

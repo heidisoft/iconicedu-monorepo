@@ -14,7 +14,9 @@ export type NotificationDecisionReason =
   | 'channel_recently_read'
   | 'critical_override'
   | 'source_suppressed'
-  | 'mandatory_channel';
+  | 'mandatory_channel'
+  /** An urgent announcement, delivered even though the channel is muted. */
+  | 'urgent_override';
 
 export interface NotificationPolicyConfig {
   prefKey: string;

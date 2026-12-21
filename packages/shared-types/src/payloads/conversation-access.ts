@@ -19,6 +19,68 @@ export type ConversationType =
 
 export type PostingPolicyKind = ChannelPostingPolicyVM['kind'];
 
+/** How people come to be in a channel (ADR-028 §1, §8). */
+export type ChannelJoinMode = 'invite' | 'open' | 'automatic';
+export const CHANNEL_JOIN_MODES = ['invite', 'open', 'automatic'] as const;
+
+/** The kinds of people a channel is for. */
+export type ChannelAudienceKind = 'guardian' | 'educator' | 'child' | 'staff';
+export const CHANNEL_AUDIENCE_KINDS = ['guardian', 'educator', 'child', 'staff'] as const;
+
+/** Who is in a channel, and how they got there. A null audience means everyone. */
+export type ChannelMembershipVM = {
+  joinMode: ChannelJoinMode;
+  audienceKinds: ChannelAudienceKind[] | null;
+};
+
+export const JOIN_MODE_DETAILS: Record<
+  ChannelJoinMode,
+  { label: string; description: string }
+> = {
+  invite: { label: 'By invitation', description: 'Only the people you add.' },
+  open: {
+    label: 'Open to join',
+    description: 'Listed in Browse channels for its audience, who can join and leave.',
+  },
+  automatic: {
+    label: 'Everyone in the audience',
+    description:
+      'Everyone in the audience is a member, and new people are added as they sign up.',
+  },
+};
+
+export const AUDIENCE_KIND_LABELS: Record<ChannelAudienceKind, string> = {
+  guardian: 'Parents',
+  educator: 'Tutors',
+  child: 'Students',
+  staff: 'Staff',
+};
+
+/** General channels leave students out unless staff include them (ADR-028 §1). */
+export const GENERAL_DEFAULT_AUDIENCE: ChannelAudienceKind[] = [
+  'guardian',
+  'educator',
+  'staff',
+];
+
+/** One open channel in Browse channels. */
+export type ChannelDirectoryEntryVM = {
+  channelId: string;
+  topic: string;
+  description: string | null;
+  iconKey: string | null;
+  themeKey: string | null;
+  /** Null means everyone. */
+  audienceKinds: ChannelAudienceKind[] | null;
+  memberCount: number;
+  isMember: boolean;
+};
+
+/** Visibility follows how people join: only an open channel is listed. */
+export function visibilityForJoinMode(joinMode: ChannelJoinMode): ChannelVisibility {
+  return joinMode === 'open' ? 'public' : 'private';
+}
+
 export function conversationTypeOf(
   kind: ChannelKind,
   purpose: ChannelPurpose,
@@ -54,6 +116,10 @@ export type ConversationPreset = {
     postingPolicies: readonly PostingPolicyKind[];
     /** Whether threads and reactions can be switched. */
     switches: boolean;
+    /** How people may come to be in it; a single value is fixed by the type. */
+    joinModes: readonly ChannelJoinMode[];
+    /** Whether staff choose who it is for. */
+    audience: boolean;
   };
   /** Whether staff create it in the channel form; the rest have their own screens. */
   createdInAdmin: boolean;
@@ -84,6 +150,8 @@ export const CONVERSATION_PRESETS: Record<ConversationType, ConversationPreset> 
       visibility: ['private'],
       postingPolicies: ['members-only'],
       switches: false,
+      joinModes: ['invite'],
+      audience: false,
     },
     createdInAdmin: false,
   },
@@ -97,6 +165,8 @@ export const CONVERSATION_PRESETS: Record<ConversationType, ConversationPreset> 
       visibility: ['private'],
       postingPolicies: ['members-only'],
       switches: false,
+      joinModes: ['invite'],
+      audience: false,
     },
     createdInAdmin: false,
   },
@@ -110,9 +180,11 @@ export const CONVERSATION_PRESETS: Record<ConversationType, ConversationPreset> 
       postingPolicy: { kind: 'staff-only', allowThreads: false, allowReactions: false },
     },
     allowed: {
-      visibility: ['private', 'public'],
+      visibility: ['private'],
       postingPolicies: ['staff-only', 'owners_only', 'read-only'],
       switches: true,
+      joinModes: ['automatic'],
+      audience: true,
     },
     createdInAdmin: true,
   },
@@ -126,6 +198,8 @@ export const CONVERSATION_PRESETS: Record<ConversationType, ConversationPreset> 
       visibility: ['private', 'public'],
       postingPolicies: CHANNEL_POLICIES,
       switches: true,
+      joinModes: CHANNEL_JOIN_MODES,
+      audience: true,
     },
     createdInAdmin: true,
   },
@@ -139,6 +213,8 @@ export const CONVERSATION_PRESETS: Record<ConversationType, ConversationPreset> 
       visibility: ['private'],
       postingPolicies: ['members-only', 'staff-only', 'read-only'],
       switches: true,
+      joinModes: ['invite'],
+      audience: false,
     },
     createdInAdmin: false,
   },
@@ -152,6 +228,8 @@ export const CONVERSATION_PRESETS: Record<ConversationType, ConversationPreset> 
       visibility: ['public', 'private'],
       postingPolicies: ['members-only'],
       switches: false,
+      joinModes: ['invite'],
+      audience: false,
     },
     createdInAdmin: true,
   },
@@ -175,6 +253,24 @@ export const POSTING_POLICY_DETAILS: Record<
   'read-only': { label: 'Nobody', description: 'Automatic messages only.' },
 };
 
+/**
+ * The membership a channel gets when none is chosen: what the admin form showed before
+ * channels had one, so older clients keep their meaning. Announcements reach families,
+ * tutors and staff; students are added only when chosen.
+ */
+export function defaultMembership(
+  type: ConversationType,
+  visibility: ChannelVisibility,
+): ChannelMembershipVM {
+  if (type === 'announcement') {
+    return { joinMode: 'automatic', audienceKinds: [...GENERAL_DEFAULT_AUDIENCE] };
+  }
+  if (type === 'general') {
+    return { joinMode: visibility === 'public' ? 'open' : 'invite', audienceKinds: null };
+  }
+  return { joinMode: 'invite', audienceKinds: null };
+}
+
 /** Why a combination of settings isn't allowed for its type, or null when it is. */
 export function conversationSettingsProblem(input: {
   type: ConversationType;
@@ -182,8 +278,27 @@ export function conversationSettingsProblem(input: {
   postingPolicy: PostingPolicyKind;
   allowThreads?: boolean;
   allowReactions?: boolean;
+  membership?: ChannelMembershipVM | null;
 }): string | null {
   const preset = CONVERSATION_PRESETS[input.type];
+  const membership = input.membership;
+  if (membership) {
+    if (!preset.allowed.joinModes.includes(membership.joinMode)) {
+      return `${preset.label} can’t be “${JOIN_MODE_DETAILS[membership.joinMode].label}”`;
+    }
+    if (membership.audienceKinds && !preset.allowed.audience) {
+      return `${preset.label} has no audience to choose`;
+    }
+    if (membership.audienceKinds?.length === 0) {
+      return 'Choose who the channel is for';
+    }
+    if (
+      preset.allowed.audience &&
+      input.visibility !== visibilityForJoinMode(membership.joinMode)
+    ) {
+      return 'Only a channel that is open to join is listed for people to find';
+    }
+  }
   if (!preset.allowed.visibility.includes(input.visibility)) {
     return `${preset.label} can’t be ${input.visibility}`;
   }
@@ -237,6 +352,8 @@ export type ConversationAccessVM = {
   canModerate: boolean;
   canAddPeople: boolean;
   canJoin: boolean;
+  /** Members of an open channel or a group message may leave; automatic members can't. */
+  canLeave: boolean;
 };
 
 /**
@@ -263,6 +380,7 @@ export const NO_CONVERSATION_ACCESS: ConversationAccessVM = {
   canModerate: false,
   canAddPeople: false,
   canJoin: false,
+  canLeave: false,
 };
 
 /** Shown in place of the composer, and as the API's error when a write is refused. */

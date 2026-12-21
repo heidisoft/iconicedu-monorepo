@@ -164,6 +164,18 @@ export class GroupMessagesService {
       channelId,
     });
     if (!access.isMember) throw new NotFoundException('You are not in this group.');
+    // An open channel is left the same way from the app; it has no family rule.
+    const [channel] = rows<{ kind: string }>(
+      await service
+        .from('channels')
+        .select('kind')
+        .eq('org_id', actor.orgId)
+        .eq('id', channelId)
+        .limit(1),
+    );
+    if (channel?.kind === 'channel') {
+      return this.channels.leaveOpenChannel(actor.authUserId, { ...actor, channelId });
+    }
     const { data, error } = await service.rpc('leave_group_message', {
       p_org_id: actor.orgId,
       p_channel_id: channelId,

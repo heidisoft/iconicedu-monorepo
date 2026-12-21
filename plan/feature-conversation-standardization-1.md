@@ -19,12 +19,13 @@ Phase 0 fixes security problems that exist now. It does not depend on the rest a
 
 **Progress**
 
-| Phase               | State                                                                                                                                                                                     |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0. Security         | Built and tested locally on 2026-12-20. TASK-001 still has to be run against production by someone with access; the query is in §4.                                                       |
-| 1. One access rule  | Built and tested locally on 2026-12-20, including the SQL, database and live suites. TASK-017's query still has to be run on production before release.                                   |
-| 2. Audit and groups | Built and tested locally on 2026-12-20, including the SQL, database and live suites. Both flags stay off until release; see the retention note before the first purge runs on production. |
-| 3–6                 | In progress, in order.                                                                                                                                                                    |
+| Phase                          | State                                                                                                                                                                                                                                          |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0. Security                    | Built and tested locally on 2026-12-20. TASK-001 still has to be run against production by someone with access; the query is in §4.                                                                                                            |
+| 1. One access rule             | Built and tested locally on 2026-12-20, including the SQL, database and live suites. TASK-017's query still has to be run on production before release.                                                                                        |
+| 2. Audit and groups            | Built and tested locally on 2026-12-20, including the SQL, database and live suites. Both flags stay off until release; see the retention note before the first purge runs on production.                                                      |
+| 3. Audiences and announcements | Built and tested locally on 2026-12-20, including the SQL, database and live suites. `enable-announcement-tools` and `enable-channel-directory` stay off until release; automatic membership and the Announcements bootstrap run without them. |
+| 4–6                            | In progress, in order.                                                                                                                                                                                                                         |
 
 ## 1. What works today
 
@@ -286,6 +287,8 @@ GOAL: staff can reach everyone, and people can find channels meant for them.
 | TASK-027 | Channel directory: browse, preview, join and leave open channels. General channels leave students out unless staff include them.                                                                                            |
 | TASK-028 | Create an Announcements channel for each organization that has none, and staff-only and tutors' lounge presets in the form.                                                                                                 |
 
+**How it was built.** `channels.announce` came in Phase 1 (`20261226120000_audit_and_announce_permissions.sql`), so TASK-025 added only the join mode and audience (`20261226160000_channel_audiences.sql`). Triggers on profiles, accounts and channels keep automatic members in step, and the `automatic-channel-members` job repairs them nightly ([channel-audiences.md](../docs/operations/channel-audiences.md)). Existing announcements became automatic for the kinds of people already in them, so nobody new is reached by surprise. TASK-026 stores `is_urgent` and `asks_acknowledgement` on messages and scheduled messages, and `message_acknowledgements` holds the read confirmations (`20261226180000_announcement_notices.sql`); an urgent post gets past mute and mentions-only. Contact support opens `/[orgSlug]/support` on web and the support channel on mobile. TASK-027 added `GET /channels/directory`, the `/[orgSlug]/channels` page, a Browse channels item in the web sidebar and a `channels-browse` screen on mobile; leaving an open channel goes through `POST /channels/:id/leave` (`20261226190000_channel_directory.sql`). General channels default to parents, tutors and staff. TASK-028 is `20261226170000_org_announcements.sql`, with Staff room and Tutors' lounge templates in the create form.
+
 **Done when** a new parent sees announcements on first login, and a suspended tutor loses them.
 
 ### Phase 4: support queue
@@ -345,7 +348,7 @@ if** any of the first three fails. These numbers are proposals to agree before t
 | DEC-01 | Should all Staff audit DMs by default?                                            | **Decided 2026-12-20:** it follows the permission. Any role that holds `messages.audit` can audit; Owner and Staff hold it by default and an organization can change that. | Phase 2 |
 | DEC-02 | Should **existing** organizations' students also be limited to tutors and family? | **Decided 2026-12-20:** yes, with the setting kept in Settings → Messaging. Done in `20261226110000_limit_student_direct_messages.sql`.                                    | Phase 1 |
 | DEC-03 | Must an auditor give a reason?                                                    | Yes, from a short list with an optional note.                                                                                                                              | Phase 2 |
-| DEC-04 | Can people react to announcements?                                                | Off by default, with a switch per channel.                                                                                                                                 | Phase 3 |
+| DEC-04 | Can people react to announcements?                                                | Built as recommended: off by default, with a switch per channel.                                                                                                           | Phase 3 |
 | DEC-05 | How long are deleted messages and revisions kept?                                 | **Decided 2026-12-20:** 30 days by default, set per organization. A message in an open report is kept until the report closes.                                             | Phase 2 |
 | DEC-06 | Run the community pilot at all?                                                   | Decide after Phase 5, with a named moderator.                                                                                                                              | Phase 6 |
 

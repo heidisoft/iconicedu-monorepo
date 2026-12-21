@@ -9,6 +9,8 @@ import {
   CONVERSATION_PRESETS,
   conversationSettingsProblem,
   conversationTypeOf,
+  defaultMembership,
+  type ChannelMembershipVM,
   type ChannelCreatePayload,
   type ChannelPurpose,
   type ChannelStatus,
@@ -39,6 +41,8 @@ type ExistingChannel = {
   posting_policy_kind: string;
   allow_threads: boolean | null;
   allow_reactions: boolean | null;
+  join_mode: ChannelMembershipVM['joinMode'];
+  audience_kinds: string[] | null;
 };
 
 type Actor = { accountId: string; profileId: string };
@@ -48,6 +52,25 @@ function fail(error: { message: string } | null): void {
 }
 
 const isDirect = (kind: string) => kind === 'dm' || kind === 'group_dm';
+
+const sameAudience = (a: string[] | null, b: string[] | null) =>
+  [...(a ?? [])].sort().join() === [...(b ?? [])].sort().join();
+
+/**
+ * Who is in a channel everyone in its audience belongs to is decided by the database
+ * (ADR-028 §8), so a list from the form only marks managers among its members.
+ */
+function rolesOnly(
+  participants: ChannelCreatePayload['participants'],
+  members: Map<string, string | null>,
+) {
+  return participants.filter(
+    (item) =>
+      members.has(item.profileId) &&
+      Boolean(item.roleInChannel) &&
+      (members.get(item.profileId) ?? 'member') !== item.roleInChannel,
+  );
+}
 
 /**
  * Creating, changing, archiving and deleting channels from the admin screens. The web app
@@ -75,7 +98,9 @@ export class AdminChannelWriteService {
         'A class’s channel is created with its classroom, not here',
       );
     }
-    this.assertAllowed(payload);
+    const membership =
+      payload.membership ?? defaultMembership(type, payload.basics.visibility);
+    this.assertAllowed(payload, membership);
     await this.assertInOrg(
       supabase,
       orgId,
@@ -88,6 +113,8 @@ export class AdminChannelWriteService {
       id: channelId,
       org_id: orgId,
       ...this.settings(payload),
+      join_mode: membership.joinMode,
+      audience_kinds: membership.audienceKinds,
       kind: payload.basics.kind,
       ui_defaults: withInfoPanelDisabled(this.uiDefaults(payload)),
       status: payload.lifecycle?.status ?? 'active',
@@ -99,7 +126,27 @@ export class AdminChannelWriteService {
       updated_by: actor.profileId,
     });
     fail(error);
-    await this.saveMembers(supabase, orgId, channelId, actor, payload.participants, now);
+    if (membership.joinMode === 'automatic') {
+      const members = await this.members(supabase, orgId, channelId);
+      await this.saveMembers(
+        supabase,
+        orgId,
+        channelId,
+        actor,
+        rolesOnly(payload.participants, members),
+        now,
+        members,
+      );
+    } else {
+      await this.saveMembers(
+        supabase,
+        orgId,
+        channelId,
+        actor,
+        payload.participants,
+        now,
+      );
+    }
     await this.saveCapabilities(supabase, orgId, channelId, actor, payload, now);
     await recordOrgAuditEvent(supabase, {
       orgId,
@@ -107,7 +154,12 @@ export class AdminChannelWriteService {
       action: 'channel.created',
       targetType: 'channel',
       targetId: channelId,
-      details: { topic: payload.basics.topic, purpose: payload.basics.purpose },
+      details: {
+        topic: payload.basics.topic,
+        purpose: payload.basics.purpose,
+        joinMode: membership.joinMode,
+        audienceKinds: membership.audienceKinds,
+      },
     });
     return { channelId };
   }
@@ -127,9 +179,23 @@ export class AdminChannelWriteService {
     if (status !== channel.status) {
       await requireOrgPermission(authUserId, orgId, 'channels.archive');
     }
+    const before: ChannelMembershipVM = channel.join_mode
+      ? {
+          joinMode: channel.join_mode,
+          audienceKinds: channel.audience_kinds as ChannelMembershipVM['audienceKinds'],
+        }
+      : defaultMembership(
+          conversationTypeOf(
+            channel.kind as ChannelCreatePayload['basics']['kind'],
+            channel.purpose,
+          ),
+          channel.visibility as ChannelCreatePayload['basics']['visibility'],
+        );
+    const membership = payload.membership ?? before;
+    const automatic = membership.joinMode === 'automatic';
     const wanted = new Set(payload.participants.map((item) => item.profileId));
-    const added = [...wanted].filter((id) => !members.has(id));
-    const removed = [...members.keys()].filter((id) => !wanted.has(id));
+    const added = automatic ? [] : [...wanted].filter((id) => !members.has(id));
+    const removed = automatic ? [] : [...members.keys()].filter((id) => !wanted.has(id));
     const settings = this.settings(payload);
     const changed = Object.entries({
       topic: channel.topic !== settings.topic,
@@ -142,6 +208,9 @@ export class AdminChannelWriteService {
       threads: (channel.allow_threads ?? true) !== settings.allow_threads,
       reactions: (channel.allow_reactions ?? true) !== settings.allow_reactions,
       members: added.length > 0 || removed.length > 0,
+      membership:
+        before.joinMode !== membership.joinMode ||
+        !sameAudience(before.audienceKinds, membership.audienceKinds),
     })
       .filter(([, value]) => value)
       .map(([name]) => name);
@@ -160,11 +229,11 @@ export class AdminChannelWriteService {
     }
     // Settings saved before types had rules stay as they are until someone changes them.
     if (
-      ['visibility', 'posting', 'threads', 'reactions'].some((name) =>
+      ['visibility', 'posting', 'threads', 'reactions', 'membership'].some((name) =>
         changed.includes(name),
       )
     ) {
-      this.assertAllowed(payload);
+      this.assertAllowed(payload, membership);
     }
     await this.assertInOrg(supabase, orgId, added);
 
@@ -173,6 +242,8 @@ export class AdminChannelWriteService {
       .from('channels')
       .update({
         ...settings,
+        join_mode: membership.joinMode,
+        audience_kinds: membership.audienceKinds,
         ui_defaults: this.uiDefaults(payload),
         status,
         ...(status !== channel.status
@@ -186,6 +257,8 @@ export class AdminChannelWriteService {
       .is('deleted_at', null);
     fail(error);
 
+    // Saving an automatic channel has just made its members match the audience.
+    const current = automatic ? await this.members(supabase, orgId, channelId) : members;
     // Only the difference is written, so people keep the date they joined and what
     // they have read.
     await this.saveMembers(
@@ -193,16 +266,18 @@ export class AdminChannelWriteService {
       orgId,
       channelId,
       actor,
-      payload.participants.filter((item) => {
-        if (!members.has(item.profileId)) return true;
-        // No role sent means "leave it": a class tutor stays a manager.
-        return (
-          Boolean(item.roleInChannel) &&
-          (members.get(item.profileId) ?? 'member') !== item.roleInChannel
-        );
-      }),
+      automatic
+        ? rolesOnly(payload.participants, current)
+        : payload.participants.filter((item) => {
+            if (!members.has(item.profileId)) return true;
+            // No role sent means "leave it": a class tutor stays a manager.
+            return (
+              Boolean(item.roleInChannel) &&
+              (members.get(item.profileId) ?? 'member') !== item.roleInChannel
+            );
+          }),
       now,
-      members,
+      current,
     );
     if (removed.length) {
       const { error: removeError } = await supabase
@@ -237,6 +312,12 @@ export class AdminChannelWriteService {
             : {}),
           ...(changed.includes('visibility')
             ? { visibility: [channel.visibility, settings.visibility] }
+            : {}),
+          ...(changed.includes('membership')
+            ? {
+                joinMode: [before.joinMode, membership.joinMode],
+                audienceKinds: [before.audienceKinds, membership.audienceKinds],
+              }
             : {}),
         },
       });
@@ -339,7 +420,7 @@ export class AdminChannelWriteService {
     const { data, error } = await supabase
       .from('channels')
       .select(
-        'id, kind, topic, description, icon_key, visibility, purpose, status, posting_policy_kind, allow_threads, allow_reactions',
+        'id, kind, topic, description, icon_key, visibility, purpose, status, posting_policy_kind, allow_threads, allow_reactions, join_mode, audience_kinds',
       )
       .eq('org_id', orgId)
       .eq('id', channelId)
@@ -392,8 +473,12 @@ export class AdminChannelWriteService {
   }
 
   /** The settings have to be ones this type of conversation offers (ADR-028 §1). */
-  private assertAllowed({ basics, postingPolicy }: ChannelCreatePayload) {
+  private assertAllowed(
+    { basics, postingPolicy }: ChannelCreatePayload,
+    membership: ChannelMembershipVM,
+  ) {
     const problem = conversationSettingsProblem({
+      membership,
       type: conversationTypeOf(basics.kind, basics.purpose),
       visibility: basics.visibility,
       postingPolicy: postingPolicy.kind,

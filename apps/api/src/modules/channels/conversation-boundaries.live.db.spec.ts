@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { ChannelsService } from '@iconicedu/api/modules/channels/channels.service';
 import { GroupMessagesService } from '@iconicedu/api/modules/channels/group-messages.service';
 import { AdminChannelWriteService } from '@iconicedu/api/modules/channels/admin-channel-write.service';
@@ -6,12 +6,20 @@ import { ConversationAuditService } from '@iconicedu/api/modules/conversation-au
 import { MessagesService } from '@iconicedu/api/modules/messages/messages.service';
 import { ReactionsService } from '@iconicedu/api/modules/reactions/reactions.service';
 import {
+  listAcknowledgements,
+  setAcknowledgement,
+} from '@iconicedu/api/modules/messages/message-acknowledgements';
+import {
   LiveConversations,
   liveTestsEnabled,
   type Person,
 } from '../../../test/live-conversations';
 
 const describeLive = liveTestsEnabled ? describe : describe.skip;
+
+/** Rows in a stable order: PostgREST returns them unordered. */
+const byRowId = (rows: Record<string, unknown>[]) =>
+  [...rows].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 
 describeLive('conversation boundaries (live)', () => {
   let world: LiveConversations;
@@ -165,7 +173,10 @@ describeLive('conversation boundaries (live)', () => {
     await send(staff, news, 'Term dates');
     await expect(send(parent, news)).rejects.toBeInstanceOf(ForbiddenException);
 
-    const lounge = await world.channel([parent], { visibility: 'public' });
+    const lounge = await world.channel([parent], {
+      visibility: 'public',
+      join_mode: 'open',
+    });
     const me = {
       orgId: world.orgId,
       profileId: otherParent.profileId,
@@ -204,8 +215,8 @@ describeLive('conversation boundaries (live)', () => {
       profileId: tutor.profileId,
     });
     const traces = async () => ({
-      members: await world.rows('channel_members', { channel_id: channelId }),
-      read: await world.rows('channel_read_state', { channel_id: channelId }),
+      members: byRowId(await world.rows('channel_members', { channel_id: channelId })),
+      read: byRowId(await world.rows('channel_read_state', { channel_id: channelId })),
     });
     const before = await traces();
 
@@ -321,5 +332,152 @@ describeLive('conversation boundaries (live)', () => {
     const again = await groups.start(as(parent), [student.profileId], chat);
     expect(again).toMatchObject({ created: true });
     expect(again.channelId).not.toBe(group);
+  });
+
+  it('keeps announcements for their audience, with urgent posts and read confirmations', async () => {
+    // An earlier case makes an invite-only one; the organization's own is the automatic one.
+    const bootstrapped = (
+      await world.rows('channels', { org_id: world.orgId, purpose: 'announcements' })
+    ).filter((row) => row.join_mode === 'automatic');
+    expect(bootstrapped).toHaveLength(1);
+    const [news] = bootstrapped;
+    const newsId = String(news.id);
+    const members = async () =>
+      (await world.rows('channel_members', { channel_id: newsId }))
+        .filter((row) => row.deleted_at === null)
+        .map((row) => row.profile_id);
+    // Every organization has one, with its parents, tutors and staff in it.
+    expect(news).toMatchObject({
+      join_mode: 'automatic',
+      posting_policy_kind: 'staff-only',
+    });
+    expect(await members()).toEqual(
+      expect.arrayContaining([parent.profileId, tutor.profileId, staff.profileId]),
+    );
+    expect(await members()).not.toContain(student.profileId);
+    expect(await members()).not.toContain(suspended.profileId);
+
+    const { id } = (await messages.sendTextMessage(staff.authUserId, staff.token, {
+      orgId: world.orgId,
+      channelId: newsId,
+      senderProfileId: staff.profileId,
+      content: 'Closed today for snow',
+      urgent: true,
+      askAcknowledgement: true,
+    })) as { id: string };
+    const lounge = await world.channel([staff]);
+    await expect(
+      messages.sendTextMessage(staff.authUserId, staff.token, {
+        orgId: world.orgId,
+        channelId: lounge,
+        senderProfileId: staff.profileId,
+        content: 'Not news',
+        urgent: true,
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    const as = (who: Person) => ({ orgId: world.orgId, profileId: who.profileId });
+    await setAcknowledgement(parent.authUserId, id, {
+      ...as(parent),
+      acknowledged: true,
+    });
+    await setAcknowledgement(parent.authUserId, id, {
+      ...as(parent),
+      acknowledged: true,
+    });
+    await expect(
+      setAcknowledgement(student.authUserId, id, { ...as(student), acknowledged: true }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    const seen = await messages.getChannelMessages({
+      accessToken: parent.token,
+      orgId: world.orgId,
+      channelId: newsId,
+      profileId: parent.profileId,
+      accountId: parent.accountId,
+    });
+    expect(seen.find((message) => message.ids.id === id)?.notice).toEqual({
+      urgent: true,
+      asksAcknowledgement: true,
+      acknowledgedByMe: true,
+      acknowledgedCount: 1,
+    });
+    await expect(
+      listAcknowledgements(parent.authUserId, id, as(parent)),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      listAcknowledgements(staff.authUserId, id, as(staff)),
+    ).resolves.toMatchObject({
+      people: [expect.objectContaining({ profileId: parent.profileId })],
+    });
+
+    // A suspended tutor stops receiving them.
+    await world.service
+      .from('accounts')
+      .update({ status: 'suspended' })
+      .eq('id', tutor.accountId);
+    expect(await members()).not.toContain(tutor.profileId);
+    await world.service
+      .from('accounts')
+      .update({ status: 'active' })
+      .eq('id', tutor.accountId);
+    expect(await members()).toContain(tutor.profileId);
+  });
+
+  it('lists open channels to their audience, who join and leave them', async () => {
+    const lounge = await world.channel([], {
+      topic: 'Parents lounge',
+      visibility: 'public',
+      join_mode: 'open',
+      audience_kinds: ['guardian', 'staff'],
+    });
+    const as = (who: Person) => ({ orgId: world.orgId, profileId: who.profileId });
+    const listed = async (who: Person) =>
+      (await channels.directory(who.authUserId, as(who))).filter(
+        (entry) => entry.channelId === lounge,
+      );
+    expect(await listed(otherParent)).toEqual([
+      expect.objectContaining({
+        topic: 'Parents lounge',
+        isMember: false,
+        memberCount: 0,
+      }),
+    ]);
+    expect(await listed(tutor)).toEqual([]);
+    // Someone it isn't for can't join it by its id either.
+    await expect(
+      channels.join(tutor.authUserId, { ...as(tutor), channelId: lounge }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    await channels.join(otherParent.authUserId, {
+      ...as(otherParent),
+      channelId: lounge,
+    });
+    expect(await listed(otherParent)).toEqual([
+      expect.objectContaining({ isMember: true, memberCount: 1 }),
+    ]);
+    await expect(
+      groups.leave(
+        {
+          authUserId: otherParent.authUserId,
+          accessToken: otherParent.token,
+          ...as(otherParent),
+        },
+        lounge,
+      ),
+    ).resolves.toEqual({ left: true });
+    expect(await listed(otherParent)).toEqual([
+      expect.objectContaining({ isMember: false, memberCount: 0 }),
+    ]);
+
+    // Announcements can't be left: everyone they are for is in them.
+    const [news] = (
+      await world.rows('channels', { org_id: world.orgId, purpose: 'announcements' })
+    ).filter((row) => row.join_mode === 'automatic');
+    await expect(
+      channels.leaveOpenChannel(parent.authUserId, {
+        ...as(parent),
+        channelId: String(news.id),
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 });

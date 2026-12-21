@@ -67,6 +67,9 @@ select c.id, 'a1000000-0000-4000-8000-000000000001', v.kind::public.channel_kind
     ('no_extras',       'channel',  'private', 'general',        'members-only', false, false, 'active')
   ) v(name, kind, vis, purpose, policy, threads, reactions, status)
   join chan c using (name);
+-- Public channels are the open ones; an open channel is found by its audience.
+update public.channels set join_mode = 'open'
+ where id in (select id from chan where name in ('public_everyone', 'public_members', 'owners'));
 insert into public.channel_members(org_id, channel_id, profile_id, role_in_channel)
 select 'a1000000-0000-4000-8000-000000000001', c.id, ('a4000000-0000-4000-8000-0000000000' || p)::uuid,
        case when p = '11' then 'manager' end

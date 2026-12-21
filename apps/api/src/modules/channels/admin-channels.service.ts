@@ -5,11 +5,13 @@ import {
 } from '@nestjs/common';
 import {
   ADMIN_CHANNEL_LIST_PAGE_SIZE,
+  CHANNEL_AUDIENCE_KINDS,
   type AdminChannelDetail,
   type AdminChannelListQuery,
   type AdminChannelListResponse,
   type AdminChannelListRow,
   type AdminChannelParticipantVM,
+  type ChannelAudienceKind,
   type ChannelRow,
 } from '@iconicedu/shared-types';
 import { requireAdminAccount } from '@iconicedu/api/lib/auth/require-admin-account';
@@ -125,10 +127,20 @@ type ChannelDetailRow = {
   posting_policy_kind: AdminChannelDetail['postingPolicy']['kind'] | null;
   allow_threads: boolean | null;
   allow_reactions: boolean | null;
+  join_mode: AdminChannelDetail['membership']['joinMode'];
+  audience_kinds: string[] | null;
   ui_theme_key: string | null;
   ui_defaults: AdminChannelDetail['ui'];
   live_session_config: unknown;
 };
+
+/** Stored kinds the form knows; a stored audience of none is read as everyone. */
+export function audienceOf(kinds: string[] | null): ChannelAudienceKind[] | null {
+  const known = (kinds ?? []).filter((kind): kind is ChannelAudienceKind =>
+    (CHANNEL_AUDIENCE_KINDS as readonly string[]).includes(kind),
+  );
+  return known.length ? known : null;
+}
 
 @Injectable()
 export class AdminChannelsService {
@@ -144,7 +156,7 @@ export class AdminChannelsService {
       supabase
         .from('channels')
         .select(
-          'kind, purpose, topic, icon_key, description, visibility, status, posting_policy_kind, allow_threads, allow_reactions, ui_theme_key, ui_defaults, live_session_config',
+          'kind, purpose, topic, icon_key, description, visibility, status, posting_policy_kind, allow_threads, allow_reactions, join_mode, audience_kinds, ui_theme_key, ui_defaults, live_session_config',
         )
         .eq('org_id', orgId)
         .eq('id', channelId)
@@ -191,6 +203,10 @@ export class AdminChannelsService {
         kind: row.posting_policy_kind ?? 'members-only',
         allowThreads: row.allow_threads ?? true,
         allowReactions: row.allow_reactions ?? true,
+      },
+      membership: {
+        joinMode: row.join_mode ?? 'invite',
+        audienceKinds: audienceOf(row.audience_kinds),
       },
       liveSession: row.live_session_config,
       status: row.status === 'archived' ? 'archived' : 'active',

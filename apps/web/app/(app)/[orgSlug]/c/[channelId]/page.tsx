@@ -11,6 +11,8 @@ import {
   deleteMessageAction,
   toggleHiddenMessageAction,
   joinChannelAction,
+  listMessageAcknowledgementsAction,
+  setMessageAcknowledgementAction,
 } from '@iconicedu/web/app/actions/messages';
 import { MessagesShellClient } from '@iconicedu/web/app/(app)/[orgSlug]/messages/messages-shell-client';
 import { buildChannelById } from '@iconicedu/web/lib/channels/builders/channel.builder';
@@ -32,6 +34,7 @@ import {
   enableThreadReplyFocus,
   enableMessageSendReliability,
   enableChannelCommunications,
+  enableAnnouncementTools,
 } from '@iconicedu/web/flags';
 import { resolveThreadReplyFocusParams } from '@iconicedu/web/lib/messages/thread-reply-focus';
 import { getOrgAccess } from '@iconicedu/web/lib/admin/org-access.server';
@@ -87,6 +90,7 @@ export default async function Page({
     threadReplyFocusEnabled,
     messageSendReliabilityEnabled,
     messageAudienceEnabled,
+    announcementToolsEnabled,
   ] = await Promise.all([
     enableMessageTypeComposer.run({ identify }),
     enableAiRefine.run({ identify }),
@@ -100,6 +104,7 @@ export default async function Page({
     enableThreadReplyFocus.run({ identify }),
     enableMessageSendReliability.run({ identify }),
     enableChannelCommunications.run({ identify }),
+    enableAnnouncementTools.run({ identify }),
   ]);
 
   const threadReplyFocus = resolveThreadReplyFocusParams(
@@ -151,6 +156,9 @@ export default async function Page({
         deleteMessage={deleteMessageAction}
         toggleHiddenMessage={toggleHiddenMessageAction}
         joinChannel={joinChannelAction}
+        enableAnnouncementTools={announcementToolsEnabled}
+        setMessageAcknowledgement={setMessageAcknowledgementAction}
+        listMessageAcknowledgements={listMessageAcknowledgementsAction}
       />
     </div>
   );

@@ -114,19 +114,128 @@ describe('AdminChannelWriteService', () => {
 
   it('creates a channel with its members and records it', async () => {
     const tables = setup();
-    const { channelId } = await service.create('auth-1', ORG, {
-      ...payload({ topic: 'News', purpose: 'announcements' }, ['mum']),
-      postingPolicy: { kind: 'staff-only', allowThreads: false, allowReactions: false },
-    });
+    const { channelId } = await service.create(
+      'auth-1',
+      ORG,
+      payload({ topic: 'Lounge' }, ['mum']),
+    );
     expect(tables.channels!.at(-1)).toMatchObject({
       id: channelId,
-      topic: 'News',
+      topic: 'Lounge',
+      join_mode: 'invite',
+      audience_kinds: null,
       created_by_profile_id: 'me',
     });
     expect(members(tables, channelId)).toEqual(['mum']);
     expect(tables.org_audit_events).toEqual([
       expect.objectContaining({ action: 'channel.created', target_id: channelId }),
     ]);
+  });
+
+  describe('membership', () => {
+    const announcement = (membership?: ChannelCreatePayload['membership']) => ({
+      ...payload({ topic: 'News', purpose: 'announcements' }, ['mum']),
+      postingPolicy: {
+        kind: 'staff-only' as const,
+        allowThreads: false,
+        allowReactions: false,
+      },
+      membership,
+    });
+
+    it('sends announcements to families, tutors and staff unless chosen otherwise', async () => {
+      const tables = setup();
+      const { channelId } = await service.create('auth-1', ORG, announcement());
+      expect(tables.channels!.at(-1)).toMatchObject({
+        join_mode: 'automatic',
+        audience_kinds: ['guardian', 'educator', 'staff'],
+      });
+      // The database fills it from the audience; the list only marks managers.
+      expect(members(tables, channelId)).toEqual([]);
+      expect(tables.org_audit_events!.at(-1)).toMatchObject({
+        details: expect.objectContaining({ joinMode: 'automatic' }),
+      });
+    });
+
+    it('refuses a membership the type does not offer', async () => {
+      const tables = setup();
+      await expect(
+        service.create(
+          'auth-1',
+          ORG,
+          announcement({ joinMode: 'open', audienceKinds: null }),
+        ),
+      ).rejects.toThrow('Announcements can’t be “Open to join”');
+      await expect(
+        service.create('auth-1', ORG, {
+          ...payload(),
+          membership: { joinMode: 'open', audienceKinds: ['guardian'] },
+        }),
+      ).rejects.toThrow('Only a channel that is open to join is listed');
+      await expect(
+        service.create('auth-1', ORG, {
+          ...payload({ visibility: 'public' }),
+          membership: { joinMode: 'open', audienceKinds: [] },
+        }),
+      ).rejects.toThrow('Choose who the channel is for');
+      expect(tables.channels).toHaveLength(1);
+    });
+
+    it('opens a channel to an audience and records the change', async () => {
+      const tables = setup();
+      await service.update('auth-1', ORG, 'chan-1', {
+        ...payload({ visibility: 'public' }),
+        membership: { joinMode: 'open', audienceKinds: ['guardian', 'staff'] },
+      });
+      expect(tables.channels![0]).toMatchObject({
+        join_mode: 'open',
+        audience_kinds: ['guardian', 'staff'],
+      });
+      expect(tables.org_audit_events!.at(-1)).toMatchObject({
+        details: expect.objectContaining({
+          changed: expect.arrayContaining(['membership']),
+          joinMode: ['invite', 'open'],
+        }),
+      });
+    });
+
+    it('keeps a channel’s membership when the form sends none', async () => {
+      const tables = setup('staff', {
+        join_mode: 'open',
+        audience_kinds: ['guardian'],
+        visibility: 'public',
+      });
+      await service.update(
+        'auth-1',
+        ORG,
+        'chan-1',
+        payload({ topic: 'Renamed', visibility: 'public' }),
+      );
+      expect(tables.channels![0]).toMatchObject({
+        join_mode: 'open',
+        audience_kinds: ['guardian'],
+      });
+    });
+
+    it('leaves the members of an automatic channel to its audience', async () => {
+      const tables = setup('staff', {
+        purpose: 'announcements',
+        posting_policy_kind: 'staff-only',
+        allow_threads: false,
+        allow_reactions: false,
+        join_mode: 'automatic',
+        audience_kinds: ['guardian', 'educator'],
+      });
+      await service.update('auth-1', ORG, 'chan-1', {
+        ...announcement(),
+        participants: [{ profileId: 'mum', roleInChannel: 'manager' }],
+      });
+      // The tutor is not dropped for being left off the list; mum is marked a manager.
+      expect(members(tables)).toEqual(['tutor', 'mum']);
+      expect(
+        tables.channel_members!.find((row) => row.profile_id === 'mum')?.role_in_channel,
+      ).toBe('manager');
+    });
   });
 
   it('refuses a direct message and people from another organization', async () => {
@@ -280,6 +389,20 @@ describe('parseChannelPayload', () => {
     });
   });
 
+  it('reads a membership, once per kind, and none as “keep it”', () => {
+    expect(
+      parseChannelPayload({
+        ...payload(),
+        participants: [],
+        membership: {
+          joinMode: 'open',
+          audienceKinds: ['guardian', 'guardian', 'staff'],
+        },
+      }).membership,
+    ).toEqual({ joinMode: 'open', audienceKinds: ['guardian', 'staff'] });
+    expect(parseChannelPayload({ ...payload(), participants: [] }).membership).toBeNull();
+  });
+
   it.each([
     ['no name', { basics: { ...payload().basics, topic: ' ' } }],
     ['an unknown purpose', { basics: { ...payload().basics, purpose: 'secret' } }],
@@ -287,6 +410,15 @@ describe('parseChannelPayload', () => {
     ['a person who is not an id', { participants: [{ profileId: 'x' }] }],
     ['an unknown role', { participants: [{ profileId: id, roleInChannel: 'king' }] }],
     ['an unknown feature', { capabilities: ['has_magic'] }],
+    ['an unknown join mode', { membership: { joinMode: 'secret' } }],
+    [
+      'an unknown audience',
+      { membership: { joinMode: 'open', audienceKinds: ['system'] } },
+    ],
+    [
+      'an audience that is not a list',
+      { membership: { joinMode: 'open', audienceKinds: 'all' } },
+    ],
   ])('refuses %s', (_case, change) => {
     expect(() =>
       parseChannelPayload({ ...payload(), participants: [], ...change }),

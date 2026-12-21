@@ -42,6 +42,7 @@ import {
   User,
   BriefcaseBusiness,
   Sparkles,
+  Compass,
 } from 'lucide-react-native';
 import { useAccount } from '@/hooks/use-account';
 import { useProfile } from '@/hooks/use-profile';
@@ -550,6 +551,14 @@ function makeStyles(C: AppColors) {
       backgroundColor: C.teal,
     },
 
+    browseChannels: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      paddingHorizontal: 20,
+      paddingVertical: 16,
+    },
+    browseChannelsText: { fontSize: 15, fontWeight: '500' },
     emptyWrap: {
       flex: 1,
       alignItems: 'center',
@@ -1721,6 +1730,9 @@ export default function MessagesScreen() {
   const enableNotificationConversationControls = useMobileFeatureFlag(
     mobileFeatureFlagKeys.enableNotificationConversationControls,
   );
+  const enableChannelDirectory = useMobileFeatureFlag(
+    mobileFeatureFlagKeys.enableChannelDirectory,
+  );
   const [actionTarget, setActionTarget] = useState<{
     item: ChannelListItem;
     isHidden: boolean;
@@ -2178,6 +2190,21 @@ export default function MessagesScreen() {
                 onRefresh={onRefresh}
                 tintColor={colors.teal}
               />
+            }
+            ListFooterComponent={
+              enableChannelDirectory && activeTab === 'all' ? (
+                <TouchableOpacity
+                  style={s.browseChannels}
+                  onPress={() => router.push('/channels-browse')}
+                  accessibilityRole="button"
+                  accessibilityLabel="Browse channels"
+                >
+                  <Compass size={18} color={colors.textMuted} />
+                  <Text style={[s.browseChannelsText, { color: colors.textMuted }]}>
+                    Browse channels
+                  </Text>
+                </TouchableOpacity>
+              ) : null
             }
             ItemSeparatorComponent={() => (
               <View style={s.separator}>

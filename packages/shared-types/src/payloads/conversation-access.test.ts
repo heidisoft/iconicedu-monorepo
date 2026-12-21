@@ -3,7 +3,9 @@ import {
   CONVERSATION_PRESETS,
   conversationSettingsProblem,
   conversationTypeOf,
+  visibilityForJoinMode,
   type ConversationType,
+  defaultMembership,
 } from './conversation-access';
 
 const TYPES = Object.keys(CONVERSATION_PRESETS) as ConversationType[];
@@ -43,7 +45,7 @@ describe('conversationSettingsProblem', () => {
     expect(
       conversationSettingsProblem({
         type: 'announcement',
-        visibility: 'public',
+        visibility: 'private',
         postingPolicy: 'everyone',
       }),
     ).toContain('Anyone who can join');
@@ -56,5 +58,85 @@ describe('conversationSettingsProblem', () => {
         allowThreads: false,
       }),
     ).toBe('Support always has threads and reactions');
+  });
+});
+
+describe('defaultMembership', () => {
+  it('keeps the meaning of channels saved before membership', () => {
+    expect(defaultMembership('general', 'public')).toEqual({
+      joinMode: 'open',
+      audienceKinds: null,
+    });
+    expect(defaultMembership('general', 'private')).toEqual({
+      joinMode: 'invite',
+      audienceKinds: null,
+    });
+    expect(defaultMembership('support', 'public')).toEqual({
+      joinMode: 'invite',
+      audienceKinds: null,
+    });
+  });
+  it('sends announcements to families, tutors and staff', () => {
+    expect(defaultMembership('announcement', 'private')).toEqual({
+      joinMode: 'automatic',
+      audienceKinds: ['guardian', 'educator', 'staff'],
+    });
+  });
+  it('gives settings every type accepts', () => {
+    for (const type of ['general', 'announcement', 'support', 'classroom'] as const) {
+      const visibility = type === 'support' ? 'public' : 'private';
+      expect(
+        conversationSettingsProblem({
+          type,
+          visibility,
+          postingPolicy: type === 'announcement' ? 'staff-only' : 'members-only',
+          membership: defaultMembership(type, visibility),
+        }),
+      ).toBeNull();
+    }
+  });
+});
+
+describe('channel membership', () => {
+  const general = (
+    joinMode: 'invite' | 'open' | 'automatic',
+    visibility: 'public' | 'private',
+    audienceKinds: ('guardian' | 'staff')[] | null = null,
+  ) =>
+    conversationSettingsProblem({
+      type: 'general',
+      visibility,
+      postingPolicy: 'members-only',
+      membership: { joinMode, audienceKinds },
+    });
+
+  it('lists only channels that are open to join', () => {
+    expect(general('open', 'public', ['guardian'])).toBeNull();
+    expect(general('automatic', 'private', ['staff'])).toBeNull();
+    expect(general('open', 'private')).toMatch(/open to join is listed/);
+    expect(general('invite', 'public')).toMatch(/open to join is listed/);
+    expect(general('invite', 'private', [])).toBe('Choose who the channel is for');
+  });
+
+  it('fills announcements automatically and gives classes no audience', () => {
+    const announcement = (joinMode: 'invite' | 'automatic') =>
+      conversationSettingsProblem({
+        type: 'announcement',
+        visibility: 'private',
+        postingPolicy: 'staff-only',
+        membership: { joinMode, audienceKinds: null },
+      });
+    expect(announcement('automatic')).toBeNull();
+    expect(announcement('invite')).toMatch(/can’t be “By invitation”/);
+    expect(
+      conversationSettingsProblem({
+        type: 'classroom',
+        visibility: 'private',
+        postingPolicy: 'members-only',
+        membership: { joinMode: 'invite', audienceKinds: ['staff'] },
+      }),
+    ).toMatch(/no audience/);
+    expect(visibilityForJoinMode('open')).toBe('public');
+    expect(visibilityForJoinMode('automatic')).toBe('private');
   });
 });

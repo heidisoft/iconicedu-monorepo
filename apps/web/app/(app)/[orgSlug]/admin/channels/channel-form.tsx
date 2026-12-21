@@ -42,7 +42,9 @@ import {
 } from '@iconicedu/web/components/admin/admin-editor-tabs';
 
 import type {
+  ChannelAudienceKind,
   ChannelCapabilityVM,
+  ChannelJoinMode,
   ChannelKind,
   ChannelLiveSessionConfigVM,
   ChannelTopicIconKey,
@@ -55,10 +57,16 @@ import type {
   UserProfileVM,
 } from '@iconicedu/shared-types';
 import {
+  AUDIENCE_KIND_LABELS,
+  CHANNEL_AUDIENCE_KINDS,
   CHANNEL_TOPIC_ICON_GROUPS,
   CONVERSATION_PRESETS,
+  JOIN_MODE_DETAILS,
   POSTING_POLICY_DETAILS,
   conversationTypeOf,
+  GENERAL_DEFAULT_AUDIENCE,
+  defaultMembership,
+  visibilityForJoinMode,
   type AdminChannelMember,
   type ConversationType,
 } from '@iconicedu/shared-types';
@@ -78,6 +86,9 @@ type ChannelFormState = {
   kind: ChannelKind;
   purpose: ChannelPurpose;
   visibility: ChannelVisibility;
+  joinMode: ChannelJoinMode;
+  /** Null means everyone. */
+  audienceKinds: ChannelAudienceKind[] | null;
   uiDefaults: ChannelUiDefaultsVM;
   status: ChannelStatus;
   liveSession: ChannelLiveSessionConfigVM;
@@ -100,6 +111,22 @@ const VISIBILITY_LABELS: Record<ChannelVisibility, string> = {
   public: 'Public: anyone in the organization can join',
 };
 
+/** Ready-made General channels: everyone of a kind is in them, kept up to date. */
+const GENERAL_TEMPLATES = {
+  blank: { label: 'A blank channel', topic: '', audienceKinds: null },
+  staff: {
+    label: 'Staff room',
+    topic: 'Staff room',
+    audienceKinds: ['staff'] as ChannelAudienceKind[],
+  },
+  tutors: {
+    label: 'Tutors’ lounge',
+    topic: 'Tutors’ lounge',
+    audienceKinds: ['educator', 'staff'] as ChannelAudienceKind[],
+  },
+} as const;
+type GeneralTemplate = keyof typeof GENERAL_TEMPLATES;
+
 /** The choices a type offers, with the saved one kept when it isn't offered any more. */
 function withSaved<T extends string>(allowed: readonly T[], saved: T): T[] {
   return allowed.includes(saved) ? [...allowed] : [...allowed, saved];
@@ -108,10 +135,13 @@ function withSaved<T extends string>(allowed: readonly T[], saved: T): T[] {
 /** What a type starts with: how open it is, who posts, threads and reactions. */
 function presetState(type: ConversationType) {
   const { kind, purpose, defaults } = CONVERSATION_PRESETS[type];
+  const membership = defaultMembership(type, defaults.visibility);
   return {
     kind,
     purpose,
     visibility: defaults.visibility,
+    joinMode: membership.joinMode,
+    audienceKinds: membership.audienceKinds,
     postingPolicyKind: defaults.postingPolicy.kind,
     allowThreads: defaults.postingPolicy.allowThreads,
     allowReactions: defaults.postingPolicy.allowReactions,
@@ -133,6 +163,8 @@ function detailToFormState(detail: ChannelDetail): ChannelFormState {
     kind: detail.basics.kind,
     purpose: detail.basics.purpose,
     visibility: detail.basics.visibility,
+    joinMode: detail.membership.joinMode,
+    audienceKinds: detail.membership.audienceKinds,
     uiDefaults: {
       ...createDefaultChannelUiDefaults(),
       ...(detail.ui ?? {}),
@@ -216,6 +248,13 @@ export function ChannelForm({
   const preset = CONVERSATION_PRESETS[type];
   // A direct message belongs to the people in it: only how it looks can be changed here.
   const isDirect = type === 'direct' || type === 'group';
+  // Types with an audience choose how people join; visibility follows from that.
+  const hasAudience = preset.allowed.audience;
+  const automatic = hasAudience && formState.joinMode === 'automatic';
+  const joinModes = withSaved(preset.allowed.joinModes, formState.joinMode);
+  const membership = hasAudience
+    ? { joinMode: formState.joinMode, audienceKinds: formState.audienceKinds }
+    : null;
   // Settings saved before types had rules stay on offer until they are replaced.
   const saved = initialData;
   const visibilities = withSaved(
@@ -252,8 +291,27 @@ export function ChannelForm({
     visibility: formState.visibility,
     postingPolicy: formState.postingPolicyKind,
     allowThreads: formState.allowThreads,
+    membership,
   });
 
+  const [template, setTemplate] = React.useState<GeneralTemplate>('blank');
+  const applyTemplate = (next: GeneralTemplate) => {
+    setTemplate(next);
+    const { topic, audienceKinds } = GENERAL_TEMPLATES[next];
+    const known = Object.values(GENERAL_TEMPLATES).some(
+      (item) => item.topic === formState.topic,
+    );
+    updateFormState({
+      ...(known || !formState.topic.trim() ? { topic } : {}),
+      ...(next === 'blank'
+        ? { joinMode: 'invite', audienceKinds: null, visibility: 'private' }
+        : {
+            joinMode: 'automatic',
+            audienceKinds: [...(audienceKinds ?? [])],
+            visibility: 'private',
+          }),
+    });
+  };
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [submitError, setSubmitError] = React.useState<string | null>(null);
   const [isSubmitted, setIsSubmitted] = React.useState(false);
@@ -313,6 +371,7 @@ export function ChannelForm({
           ...formState.unlistedMembers,
         ],
         capabilities: formState.capabilities,
+        membership,
       };
 
       const endpoint =
@@ -386,9 +445,10 @@ export function ChannelForm({
                 >
                   <Select
                     value={type}
-                    onValueChange={(value) =>
-                      updateFormState(presetState(value as ConversationType))
-                    }
+                    onValueChange={(value) => {
+                      setTemplate('blank');
+                      updateFormState(presetState(value as ConversationType));
+                    }}
                     disabled={mode === 'edit'}
                   >
                     <SelectTrigger id="channel-type">
@@ -403,7 +463,110 @@ export function ChannelForm({
                     </SelectContent>
                   </Select>
                 </AdminField>
-                {visibilities.length > 1 && !isDirect ? (
+                {mode === 'create' && type === 'general' ? (
+                  <AdminField id="channel-template" label="Start from">
+                    <Select
+                      value={template}
+                      onValueChange={(value) => applyTemplate(value as GeneralTemplate)}
+                    >
+                      <SelectTrigger id="channel-template">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(Object.keys(GENERAL_TEMPLATES) as GeneralTemplate[]).map(
+                          (key) => (
+                            <SelectItem key={key} value={key}>
+                              {GENERAL_TEMPLATES[key].label}
+                            </SelectItem>
+                          ),
+                        )}
+                      </SelectContent>
+                    </Select>
+                  </AdminField>
+                ) : null}
+                {hasAudience ? (
+                  <>
+                    {joinModes.length > 1 ? (
+                      <AdminField
+                        id="channel-join-mode"
+                        label="Who’s in it"
+                        description={JOIN_MODE_DETAILS[formState.joinMode].description}
+                      >
+                        <Select
+                          value={formState.joinMode}
+                          onValueChange={(value) =>
+                            updateFormState({
+                              joinMode: value as ChannelJoinMode,
+                              visibility: visibilityForJoinMode(value as ChannelJoinMode),
+                              // Students are left out unless staff include them (ADR-028 §1).
+                              ...(formState.joinMode === 'invite' && value !== 'invite'
+                                ? { audienceKinds: [...GENERAL_DEFAULT_AUDIENCE] }
+                                : {}),
+                            })
+                          }
+                        >
+                          <SelectTrigger id="channel-join-mode">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {joinModes.map((option) => (
+                              <SelectItem key={option} value={option}>
+                                {JOIN_MODE_DETAILS[option].label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </AdminField>
+                    ) : null}
+                    {formState.joinMode !== 'invite' ? (
+                      <FieldSet>
+                        <FieldLegend variant="label">Who it’s for</FieldLegend>
+                        <FieldDescription>
+                          {formState.joinMode === 'automatic'
+                            ? 'Everyone of these kinds is a member once they finish signing up, and leaves when their account is suspended.'
+                            : 'Only these people see it in Browse channels and can join.'}
+                        </FieldDescription>
+                        <AdminFieldGroup className="sm:grid-cols-2">
+                          {CHANNEL_AUDIENCE_KINDS.map((kind) => {
+                            const chosen =
+                              formState.audienceKinds ?? CHANNEL_AUDIENCE_KINDS;
+                            return (
+                              <AdminToggleField
+                                key={kind}
+                                id={`channel-audience-${kind}`}
+                                label={AUDIENCE_KIND_LABELS[kind]}
+                              >
+                                <Checkbox
+                                  id={`channel-audience-${kind}`}
+                                  checked={chosen.includes(kind)}
+                                  onCheckedChange={(checked) => {
+                                    const next = CHANNEL_AUDIENCE_KINDS.filter((item) =>
+                                      item === kind
+                                        ? checked === true
+                                        : chosen.includes(item),
+                                    );
+                                    updateFormState({
+                                      // Everyone chosen is stored as everyone, so new kinds join too.
+                                      audienceKinds:
+                                        next.length === CHANNEL_AUDIENCE_KINDS.length
+                                          ? null
+                                          : next,
+                                    });
+                                  }}
+                                />
+                              </AdminToggleField>
+                            );
+                          })}
+                        </AdminFieldGroup>
+                        {formState.audienceKinds?.length === 0 ? (
+                          <FieldDescription role="alert">
+                            Choose who the channel is for.
+                          </FieldDescription>
+                        ) : null}
+                      </FieldSet>
+                    ) : null}
+                  </>
+                ) : visibilities.length > 1 && !isDirect ? (
                   <AdminField id="channel-visibility" label="Visibility">
                     <Select
                       value={formState.visibility}
@@ -498,12 +661,20 @@ export function ChannelForm({
               <FieldDescription>
                 {isDirect
                   ? 'Only the people in a direct message decide who is in it.'
-                  : type === 'classroom'
-                    ? 'These follow the class. Change them from the classroom where you can.'
-                    : 'Select the participants who should be members of this channel.'}
+                  : automatic
+                    ? 'Everyone the channel is for is a member, so nobody is added or removed here. Mark managers below.'
+                    : type === 'classroom'
+                      ? 'These follow the class. Change them from the classroom where you can.'
+                      : 'Select the participants who should be members of this channel.'}
               </FieldDescription>
               <AdminFieldGroup>
-                {isDirect ? (
+                {automatic ? (
+                  <p className="text-sm text-muted-foreground">
+                    {formState.participants.length === 1
+                      ? '1 member'
+                      : `${formState.participants.length} members`}
+                  </p>
+                ) : isDirect ? (
                   <ul className="flex flex-col gap-1 text-sm">
                     {formState.participants.map((person) => (
                       <li key={person.ids.id}>{person.profile.displayName}</li>

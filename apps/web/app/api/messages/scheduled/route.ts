@@ -55,6 +55,8 @@ export async function POST(request: Request) {
     threadId?: string | null;
     sendAt?: string;
     timezone?: string | null;
+    urgent?: boolean;
+    askAcknowledgement?: boolean;
   } | null;
 
   if (!body?.channelId || !body?.content?.trim() || !body?.sendAt) {
@@ -84,6 +86,8 @@ export async function POST(request: Request) {
       threadId: body.threadId ?? null,
       sendAt: body.sendAt,
       timezone: body.timezone ?? null,
+      urgent: body.urgent === true,
+      askAcknowledgement: body.askAcknowledgement === true,
     });
     return NextResponse.json({ success: true, data });
   } catch (error) {

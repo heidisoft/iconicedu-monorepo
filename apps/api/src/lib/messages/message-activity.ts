@@ -653,6 +653,8 @@ export async function publishChannelMessageActivity(input: {
   now: string;
   visibilityAudienceRules?: AudienceRuleVM[];
   visibilityAllowedProfileIds?: Set<string> | null;
+  /** An urgent announcement reaches people who muted the channel. */
+  urgent?: boolean;
 }) {
   const readSupabase = input.readSupabase ?? input.supabase;
   const activityContext =
@@ -715,6 +717,7 @@ export async function publishChannelMessageActivity(input: {
       content: input.content,
       threadId: input.threadId ?? null,
       threadReply: input.threadReply ?? false,
+      ...(input.urgent ? { urgent: true } : {}),
       learningSpaceId: activityContext.learningSpaceId ?? null,
       learningSpaceTitle: activityContext.learningSpaceTitle ?? null,
       channelTopic: activityContext.channelTopic ?? null,
@@ -1121,6 +1124,7 @@ export async function publishTextMessagePostSendActivities(input: {
   now: string;
   activityContext?: ActivityChannelContext;
   visibilityAudience?: VisibilityAudienceResolution;
+  urgent?: boolean;
 }) {
   const readSupabase = input.readSupabase ?? input.supabase;
   const activityContext =
@@ -1218,6 +1222,7 @@ export async function publishTextMessagePostSendActivities(input: {
     now: input.now,
     visibilityAudienceRules: input.visibilityAudience?.audienceRules,
     visibilityAllowedProfileIds,
+    urgent: input.urgent,
   });
 }
 

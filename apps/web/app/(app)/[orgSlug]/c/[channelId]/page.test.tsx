@@ -43,6 +43,8 @@ vi.mock('@iconicedu/web/app/actions/messages', () => ({
   deleteMessageAction: vi.fn(),
   toggleHiddenMessageAction: vi.fn(),
   joinChannelAction: vi.fn(),
+  setMessageAcknowledgementAction: vi.fn(),
+  listMessageAcknowledgementsAction: vi.fn(),
 }));
 
 vi.mock('@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth', () => ({
@@ -93,6 +95,7 @@ vi.mock('@iconicedu/web/flags', () => ({
     run: (...args: unknown[]) => enableMessageSendReliabilityRunMock(...args),
   },
   enableChannelCommunications: { run: async () => false },
+  enableAnnouncementTools: { run: async () => false },
 }));
 
 describe('d/c/[channelId] page', () => {

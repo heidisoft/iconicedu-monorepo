@@ -184,11 +184,27 @@ export interface LinkPreviewMetadataVM {
   favicon?: string;
 }
 
+/** An announcement marked urgent, or asking people to confirm they read it. */
+export interface MessageNoticeVM {
+  urgent: boolean;
+  asksAcknowledgement: boolean;
+  acknowledgedByMe: boolean;
+  acknowledgedCount: number;
+}
+
+/** Who confirmed reading an announcement; shown to its poster and moderators. */
+export interface MessageAcknowledgementsVM {
+  messageId: UUID;
+  memberCount: number;
+  people: Array<{ profileId: UUID; displayName: string; acknowledgedAt: ISODateTime }>;
+}
+
 interface BaseMessageVM {
   ids: IdsBaseVM;
   core: MessageCoreVM;
   social: MessageSocialVM;
   state?: MessageStateVM;
+  notice?: MessageNoticeVM;
 }
 
 export interface TextMessageVM extends BaseMessageVM {
@@ -450,4 +466,6 @@ export interface ScheduledMessageVM {
   status: ScheduledMessageStatusVM;
   dispatchedMessageId?: UUID | null;
   lastError?: string | null;
+  urgent?: boolean;
+  askAcknowledgement?: boolean;
 }

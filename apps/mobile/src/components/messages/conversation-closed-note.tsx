@@ -16,9 +16,12 @@ import { useTheme } from '@/providers/theme-provider';
 export function ConversationClosedNote({
   access,
   onJoin,
+  onContactSupport,
 }: {
   access: ConversationAccessVM | null;
   onJoin?: () => Promise<void>;
+  /** In announcements, where to take a question instead. */
+  onContactSupport?: (() => void) | null;
 }) {
   const { colors } = useTheme();
   const [joining, setJoining] = useState(false);
@@ -54,6 +57,16 @@ export function ConversationClosedNote({
             ? CONVERSATION_REFUSAL_MESSAGES[access.reason]
             : 'This conversation is read only'}
       </Text>
+      {onContactSupport && !access?.canJoin && access?.reason !== 'archived' ? (
+        <TouchableOpacity
+          style={[styles.button, { borderWidth: 1, borderColor: colors.teal }]}
+          onPress={onContactSupport}
+          accessibilityRole="button"
+          accessibilityLabel="Contact support"
+        >
+          <Text style={[styles.buttonText, { color: colors.teal }]}>Contact support</Text>
+        </TouchableOpacity>
+      ) : null}
       {access?.canJoin && onJoin ? (
         <TouchableOpacity
           style={[styles.button, { backgroundColor: colors.teal }]}

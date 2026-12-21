@@ -1,5 +1,9 @@
 import {
+  AUDIENCE_KIND_LABELS,
+  CHANNEL_AUDIENCE_KINDS,
   POSTING_POLICY_DETAILS,
+  type ChannelAudienceKind,
+  type ChannelMembershipVM,
   type ChannelVisibility,
   type ConversationType,
   type PostingPolicyKind,
@@ -14,8 +18,9 @@ export function describeConversation(input: {
   visibility: ChannelVisibility;
   postingPolicy: PostingPolicyKind;
   allowThreads: boolean;
+  membership?: ChannelMembershipVM | null;
 }): { see: string; post: string } {
-  const { type, visibility, postingPolicy, allowThreads } = input;
+  const { type, visibility, postingPolicy, allowThreads, membership } = input;
   if (type === 'direct' || type === 'group') {
     return {
       see: 'The people in it, a student’s guardians, and staff who may audit direct messages.',
@@ -28,15 +33,16 @@ export function describeConversation(input: {
       post: 'Anyone it is open to can ask. Support staff answer.',
     };
   }
+  const who = audienceWords(membership?.audienceKinds ?? null);
+  const open = membership ? membership.joinMode === 'open' : visibility === 'public';
   const see =
-    visibility === 'public'
-      ? 'Members, and staff who may view all channels. Anyone in the organization can join.'
-      : 'Members, and staff who may view all channels.';
+    membership?.joinMode === 'automatic'
+      ? `${who}: everyone, added as they sign up. Also staff who may view all channels.`
+      : open
+        ? `Members, and staff who may view all channels. ${who} can find and join it.`
+        : 'Members, and staff who may view all channels.';
   const post = {
-    everyone:
-      visibility === 'public'
-        ? 'Members, and anyone in the organization. Posting adds them.'
-        : 'Members.',
+    everyone: open ? `Members, and ${lower(who)}. Posting adds them.` : 'Members.',
     'members-only': 'Members.',
     'staff-only': POSTING_POLICY_DETAILS['staff-only'].description,
     owners_only: POSTING_POLICY_DETAILS.owners_only.description,
@@ -47,4 +53,20 @@ export function describeConversation(input: {
       ? ' Members can reply in threads.'
       : '';
   return { see, post: `${post}${replies}` };
+}
+
+const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+
+/** "Parents, tutors and staff"; everyone when no audience is chosen. */
+export function audienceWords(kinds: readonly ChannelAudienceKind[] | null): string {
+  if (!kinds?.length || kinds.length === CHANNEL_AUDIENCE_KINDS.length) {
+    return 'Anyone in the organization';
+  }
+  const words = CHANNEL_AUDIENCE_KINDS.filter((kind) => kinds.includes(kind)).map(
+    (kind, index) =>
+      index ? lower(AUDIENCE_KIND_LABELS[kind]) : AUDIENCE_KIND_LABELS[kind],
+  );
+  return words.length > 1
+    ? `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`
+    : words[0];
 }

@@ -204,6 +204,10 @@ export type SendTextMessageOptions = {
   /** Id of the message this one is quoting — see MessageSendTextInput.replyToMessageId. */
   replyToMessageId?: string | null;
   audienceProfileIds?: string[];
+  /** Announcements only: reaches people who muted the channel. */
+  urgent?: boolean;
+  /** Announcements only: asks people to confirm they've read it. */
+  askAcknowledgement?: boolean;
 };
 
 export async function sendTextMessage(
@@ -235,6 +239,8 @@ export async function sendTextMessage(
     ...(options.audienceProfileIds?.length
       ? { audience: { profileIds: options.audienceProfileIds } }
       : {}),
+    ...(options.urgent ? { urgent: true } : {}),
+    ...(options.askAcknowledgement ? { askAcknowledgement: true } : {}),
   } satisfies MessageSendTextInput);
 }
 
@@ -477,6 +483,8 @@ export async function scheduleMessage(input: {
   threadId?: string | null;
   sendAt: string;
   timezone?: string | null;
+  urgent?: boolean;
+  askAcknowledgement?: boolean;
 }): Promise<ScheduledMessage> {
   return apiPost<ScheduledMessage>('/scheduled-messages', input);
 }

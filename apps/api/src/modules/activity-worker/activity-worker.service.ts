@@ -38,6 +38,7 @@ type MessageRow = {
   visibility_user_ids: string[] | null;
   thread_id: string | null;
   thread_parent_id: string | null;
+  is_urgent?: boolean | null;
 };
 
 type MessagePayloadResolution = {
@@ -227,7 +228,7 @@ export class ActivityWorkerService {
     const messageResponse = await supabase
       .from('messages')
       .select(
-        'id, org_id, channel_id, sender_profile_id, type, visibility_type, visibility_user_id, visibility_user_ids, thread_id, thread_parent_id',
+        'id, org_id, channel_id, sender_profile_id, type, visibility_type, visibility_user_id, visibility_user_ids, thread_id, thread_parent_id, is_urgent',
       )
       .eq('org_id', job.org_id)
       .eq('id', job.message_id)
@@ -273,6 +274,7 @@ export class ActivityWorkerService {
       now: new Date().toISOString(),
       activityContext,
       visibilityAudience,
+      urgent: message.is_urgent === true,
     });
   }
 

@@ -46,6 +46,10 @@ import {
   type ActingProfile,
 } from '@iconicedu/api/lib/actor/resolve-acting-profile';
 import { assertConversationAccess } from '@iconicedu/api/lib/conversations/conversation-access';
+import {
+  assertNoticeAllowed,
+  withAcknowledgements,
+} from '@iconicedu/api/modules/messages/message-acknowledgements';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import {
   apiFeatureFlagKeys,
@@ -53,14 +57,14 @@ import {
 } from '@iconicedu/api/lib/flags/posthog-openfeature';
 
 const BASE_MESSAGE_SELECT = `
-  id, org_id, channel_id, sender_profile_id, visibility_type, visibility_user_ids, type, created_at, updated_at, thread_parent_id, is_edited, edited_at,
+  id, org_id, channel_id, sender_profile_id, visibility_type, visibility_user_ids, type, created_at, updated_at, thread_parent_id, is_edited, edited_at, is_urgent, asks_acknowledgement,
   sender:profiles!sender_profile_id(id, display_name, first_name, last_name, avatar_url, avatar_seed, kind, timezone, ui_theme_key)
 `;
 
 // Preview replies also need thread_id: older replies name their parent only
 // through their thread.
 const THREAD_PREVIEW_SELECT = `
-  id, org_id, channel_id, sender_profile_id, visibility_type, visibility_user_ids, type, created_at, updated_at, thread_parent_id, thread_id, is_edited, edited_at,
+  id, org_id, channel_id, sender_profile_id, visibility_type, visibility_user_ids, type, created_at, updated_at, thread_parent_id, thread_id, is_edited, edited_at, is_urgent, asks_acknowledgement,
   sender:profiles!sender_profile_id(id, display_name, first_name, last_name, avatar_url, avatar_seed, kind, timezone, ui_theme_key)
 `;
 
@@ -1505,7 +1509,7 @@ export class MessagesService {
         thread,
       );
 
-    return input.rows.map((row) => {
+    const messages = input.rows.map((row) => {
       const thread = threadsMap.get(row.id);
       if (!thread || !previewSize) return toVM(row, thread);
       const previewReplies = (previewsByParent.get(row.id) ?? []).map((reply) =>
@@ -1513,6 +1517,7 @@ export class MessagesService {
       );
       return toVM(row, { ...thread, previewReplies });
     });
+    return withAcknowledgements(createSupabaseServiceClient(), messages, input.profileId);
   }
 
   /** Newest replies for each parent, visibility-filtered, in one RPC round trip. */
@@ -1692,6 +1697,13 @@ export class MessagesService {
         orgId: input.orgId,
         channelId: input.channelId,
       });
+      await assertNoticeAllowed({
+        urgent: input.urgent,
+        askAcknowledgement: input.askAcknowledgement,
+        channelPurpose: activityContext.channelPurpose,
+        isReply: Boolean(input.threadParentId || input.threadId),
+        profileId: actor.profile.id,
+      });
       const homeworkIntent = deriveHomeworkMessageIntent(
         content,
         activityContext,
@@ -1791,6 +1803,8 @@ export class MessagesService {
           thread_id: threadId,
           thread_parent_id: input.threadParentId ?? null,
           reply_to_message_id: replyReference?.messageId ?? null,
+          is_urgent: input.urgent === true,
+          asks_acknowledgement: input.askAcknowledgement === true,
           created_at: now,
           created_by: actor.profile.id,
           updated_at: now,

@@ -26,6 +26,7 @@ import {
   formatFeedDate,
 } from '@iconicedu/ui-web/lib/message-utils';
 import { ReactionBar } from '@iconicedu/ui-web/components/messages/shared/reaction-bar';
+import { MessageNotice } from '@iconicedu/ui-web/components/messages/shared/message-notice';
 import { ThreadIndicator } from '@iconicedu/ui-web/components/messages/shared/thread-indicator';
 import { VisibilityBadge } from '@iconicedu/ui-web/components/messages/shared/visibility-badge';
 import { HiddenMessagePlaceholder } from '@iconicedu/ui-web/components/messages/shared/hidden-message-placeholder';
@@ -688,6 +689,8 @@ export const MessageBase = memo(function MessageBase({
               </div>
             ) : null}
           </div>
+
+          {message.notice ? <MessageNotice message={message} /> : null}
 
           {shouldShowActionsRow || (isFeedTheme && quickActionControls) ? (
             <div

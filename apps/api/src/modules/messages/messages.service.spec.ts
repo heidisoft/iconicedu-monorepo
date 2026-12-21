@@ -68,18 +68,6 @@ function makeChain<T>(result: { data: T; error: null }) {
   return chain;
 }
 
-function makeAccessChain<T>(result: { data: T; error: null }) {
-  const chain = {
-    select: jest.fn(() => chain),
-    eq: jest.fn(() => chain),
-    in: jest.fn(() => chain),
-    is: jest.fn(() => chain),
-    limit: jest.fn(() => chain),
-    maybeSingle: jest.fn(async () => result),
-  };
-  return chain;
-}
-
 function makeInsertChain<T>(result: { data: T; error: null }) {
   const chain = {
     insert: jest.fn(() => chain),

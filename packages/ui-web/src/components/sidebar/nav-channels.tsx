@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import type { ChannelVM } from '@iconicedu/shared-types';
-import { Hash } from 'lucide-react';
+import { Compass, Hash } from 'lucide-react';
 
 import { ThemedIconBadge } from '@iconicedu/ui-web/components/shared/themed-icon';
 import { CHANNEL_TOPIC_ICON_MAP } from '@iconicedu/ui-web/lib/icons';
@@ -34,11 +34,16 @@ export function NavChannels({
   activeChannelId,
   dashboardBasePath = '/',
   draftChannelIds,
+  browseHref,
+  isBrowseActive = false,
 }: {
   channels: ChannelVM[];
   activeChannelId?: string | null;
   dashboardBasePath?: string;
   draftChannelIds?: Set<string>;
+  /** Browse channels, when open channels can be found and joined. */
+  browseHref?: string | null;
+  isBrowseActive?: boolean;
 }) {
   return (
     <SidebarGroup>
@@ -80,6 +85,23 @@ export function NavChannels({
             </SidebarMenuItem>
           );
         })}
+        {browseHref ? (
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              asChild
+              tooltip="Browse channels"
+              isActive={isBrowseActive}
+              className="px-2.5 text-muted-foreground group-data-[collapsible=icon]:justify-center"
+            >
+              <AppLink href={browseHref}>
+                <Compass aria-hidden className="h-4 w-4 shrink-0" />
+                <span className="min-w-0 flex-1 truncate group-data-[collapsible=icon]:hidden">
+                  Browse channels
+                </span>
+              </AppLink>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        ) : null}
       </SidebarMenu>
     </SidebarGroup>
   );

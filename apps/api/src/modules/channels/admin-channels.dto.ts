@@ -3,6 +3,8 @@ import {
   ADMIN_CHANNEL_KIND_FILTERS,
   ADMIN_CHANNEL_PURPOSE_FILTERS,
   ADMIN_CHANNEL_STATUS_FILTERS,
+  CHANNEL_AUDIENCE_KINDS,
+  CHANNEL_JOIN_MODES,
   type AdminChannelListQuery,
   type ChannelCreatePayload,
 } from '@iconicedu/shared-types';
@@ -169,5 +171,26 @@ export function parseChannelPayload(body: unknown): ChannelCreatePayload {
     capabilities: list(input.capabilities, 'capabilities').map((capability) =>
       required(capability, 'capability', CHANNEL_CAPABILITIES),
     ),
+    membership: parseMembership(input.membership),
+  };
+}
+
+/** Left out, it keeps what the channel has (or its type's default when created). */
+function parseMembership(value: unknown): ChannelCreatePayload['membership'] {
+  if (value === undefined || value === null) return null;
+  const membership = record(value, 'membership');
+  const audience = membership.audienceKinds;
+  return {
+    joinMode: required(membership.joinMode, 'join mode', CHANNEL_JOIN_MODES),
+    audienceKinds:
+      audience === null || audience === undefined
+        ? null
+        : [
+            ...new Set(
+              list(audience, 'audience').map((kind) =>
+                required(kind, 'audience', CHANNEL_AUDIENCE_KINDS),
+              ),
+            ),
+          ],
   };
 }

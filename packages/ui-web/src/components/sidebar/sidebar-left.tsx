@@ -283,6 +283,7 @@ export function SidebarLeft({
   isPersonaSwitchEnabled,
   isPersonaAddEnabled,
   workspace,
+  channelDirectoryHref = null,
   ...props
 }: React.ComponentProps<typeof Sidebar> & {
   data: SidebarLeftDataVM;
@@ -373,6 +374,8 @@ export function SidebarLeft({
   educatorRatesContent?: React.ReactNode;
   /** Administration for the menu under the logo, and the message and classroom searches. */
   workspace?: WorkspaceNavigation;
+  /** Shows Browse channels under Channels (enable-channel-directory). */
+  channelDirectoryHref?: string | null;
   onStaffProfileSave?: (input: StaffProfileSaveInput) => Promise<void> | void;
   onStatusOverrideSave?: (input: {
     status?: 'online' | 'away' | 'offline';
@@ -1106,7 +1109,7 @@ export function SidebarLeft({
             )}
           </>
         ) : null}
-        {channels.length > 0 ? (
+        {channels.length > 0 || channelDirectoryHref ? (
           <>
             <SidebarSeparator className="mx-2" />
             <NavChannels
@@ -1114,6 +1117,10 @@ export function SidebarLeft({
               activeChannelId={activeChannelId}
               dashboardBasePath={dashboardBasePath}
               draftChannelIds={draftChannelIds}
+              browseHref={channelDirectoryHref}
+              isBrowseActive={Boolean(
+                channelDirectoryHref && activePath?.startsWith(channelDirectoryHref),
+              )}
             />
           </>
         ) : null}

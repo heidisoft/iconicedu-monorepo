@@ -19,6 +19,7 @@ import {
   MessagesService,
   sanitizeMentions,
 } from '@iconicedu/api/modules/messages/messages.service';
+import { assertNoticeAllowed } from '@iconicedu/api/modules/messages/message-acknowledgements';
 
 type ScheduledMessageRow = {
   id: string;
@@ -36,6 +37,8 @@ type ScheduledMessageRow = {
   attempt_count: number;
   max_attempts: number;
   last_error: string | null;
+  is_urgent?: boolean | null;
+  asks_acknowledgement?: boolean | null;
 };
 
 function mapScheduledMessageRow(row: ScheduledMessageRow): ScheduledMessageVM {
@@ -52,11 +55,13 @@ function mapScheduledMessageRow(row: ScheduledMessageRow): ScheduledMessageVM {
     status: row.status,
     dispatchedMessageId: row.dispatched_message_id,
     lastError: row.last_error,
+    urgent: Boolean(row.is_urgent),
+    askAcknowledgement: Boolean(row.asks_acknowledgement),
   };
 }
 
 const SCHEDULED_MESSAGE_SELECT =
-  'id, org_id, channel_id, sender_profile_id, content, mentions, thread_parent_id, thread_id, send_at, timezone, status, dispatched_message_id, attempt_count, max_attempts, last_error';
+  'id, org_id, channel_id, sender_profile_id, content, mentions, thread_parent_id, thread_id, send_at, timezone, status, dispatched_message_id, attempt_count, max_attempts, last_error, is_urgent, asks_acknowledgement';
 
 /** A scheduled message has no private audience, which every support question needs. */
 const SUPPORT_NOT_SCHEDULED = 'Support messages can’t be scheduled. Send it now instead.';
@@ -68,11 +73,11 @@ export class ScheduledMessagesService {
 
   constructor(private readonly messagesService: MessagesService) {}
 
-  private async isSupportChannel(
+  private async channelPurpose(
     supabase: ReturnType<typeof createSupabaseServiceClient>,
     orgId: string,
     channelId: string,
-  ): Promise<boolean> {
+  ): Promise<string | null> {
     const { data, error } = await supabase
       .from('channels')
       .select('purpose')
@@ -80,7 +85,15 @@ export class ScheduledMessagesService {
       .eq('org_id', orgId)
       .maybeSingle<{ purpose: string }>();
     if (error) throw new InternalServerErrorException(error.message);
-    return data?.purpose === 'support';
+    return data?.purpose ?? null;
+  }
+
+  private async isSupportChannel(
+    supabase: ReturnType<typeof createSupabaseServiceClient>,
+    orgId: string,
+    channelId: string,
+  ): Promise<boolean> {
+    return (await this.channelPurpose(supabase, orgId, channelId)) === 'support';
   }
 
   /**
@@ -175,6 +188,8 @@ export class ScheduledMessagesService {
       threadId?: string | null;
       sendAt: string;
       timezone?: string | null;
+      urgent?: boolean;
+      askAcknowledgement?: boolean;
     },
   ): Promise<ScheduledMessageVM> {
     const content = input.content.trim();
@@ -203,9 +218,21 @@ export class ScheduledMessagesService {
       },
       input.threadParentId || input.threadId ? 'reply' : 'post',
     );
-    if (await this.isSupportChannel(serviceSupabase, input.orgId, input.channelId)) {
+    const purpose = await this.channelPurpose(
+      serviceSupabase,
+      input.orgId,
+      input.channelId,
+    );
+    if (purpose === 'support') {
       throw new BadRequestException(SUPPORT_NOT_SCHEDULED);
     }
+    await assertNoticeAllowed({
+      urgent: input.urgent,
+      askAcknowledgement: input.askAcknowledgement,
+      channelPurpose: purpose,
+      isReply: Boolean(input.threadParentId || input.threadId),
+      profileId: actor.profile.id,
+    });
     const sanitizedMentions = await this.sanitizeMentionsForChannel({
       serviceSupabase,
       orgId: input.orgId,
@@ -228,6 +255,8 @@ export class ScheduledMessagesService {
         thread_id: input.threadId ?? null,
         send_at: input.sendAt,
         timezone: input.timezone ?? null,
+        is_urgent: input.urgent === true,
+        asks_acknowledgement: input.askAcknowledgement === true,
         created_at: now,
         created_by: actor.profile.id,
         updated_at: now,
@@ -400,6 +429,8 @@ export class ScheduledMessagesService {
         visibility_type: 'all',
         thread_id: row.thread_id,
         thread_parent_id: row.thread_parent_id,
+        is_urgent: row.is_urgent === true,
+        asks_acknowledgement: row.asks_acknowledgement === true,
         created_at: now,
         created_by: row.sender_profile_id,
         updated_at: now,

@@ -259,6 +259,40 @@ export const enableGroupMessages = flag<boolean, { profileId?: string | null }>(
   },
 });
 
+export const enableAnnouncementTools = flag<boolean, { profileId?: string | null }>({
+  key: platformFeatureFlagKeys.enableAnnouncementTools,
+  description:
+    'Urgent announcements, “I’ve read this” confirmations and a Contact support link in announcement channels. Posts already made keep working when it is off.',
+  options: [
+    { label: 'Off', value: false },
+    { label: 'On', value: true },
+  ],
+  defaultValue: false,
+  async decide({ entities }) {
+    return evaluateWebBooleanFlag({
+      flagKey: platformFeatureFlagKeys.enableAnnouncementTools,
+      profileId: entities?.profileId,
+    });
+  },
+});
+
+export const enableChannelDirectory = flag<boolean, { profileId?: string | null }>({
+  key: platformFeatureFlagKeys.enableChannelDirectory,
+  description:
+    'Browse channels: open channels people can find, join and leave. Joining and leaving from a channel keep working when it is off.',
+  options: [
+    { label: 'Off', value: false },
+    { label: 'On', value: true },
+  ],
+  defaultValue: false,
+  async decide({ entities }) {
+    return evaluateWebBooleanFlag({
+      flagKey: platformFeatureFlagKeys.enableChannelDirectory,
+      profileId: entities?.profileId,
+    });
+  },
+});
+
 export const enableThreadReplyFocus = flag<boolean, { profileId?: string | null }>({
   key: platformFeatureFlagKeys.enableThreadReplyFocus,
   description:
@@ -446,6 +480,8 @@ export const webFlags = {
   enableMessageReplyReference,
   enableConversationAudit,
   enableGroupMessages,
+  enableAnnouncementTools,
+  enableChannelDirectory,
   enableNotificationConversationControls,
   enableMobileAppleSignIn,
   enableMobileGoogleSignIn,

@@ -32,6 +32,7 @@ type EventPayload = {
   mentionedProfileId?: string;
   threadId?: string;
   suppressNotifications?: unknown;
+  urgent?: unknown;
 };
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -244,14 +245,32 @@ export async function buildNotificationDecision(input: {
 
   const suppressedByMentionsOnly =
     preference.mentionsOnly && !isMentionEvent(input.event);
+  // An urgent announcement (ADR-028 §8) gets past mute and "mentions only", through the
+  // channels the person kept, or the usual ones if they turned every channel off.
+  const urgent =
+    eventPayload.urgent === true &&
+    (preference.muted || suppressedByMentionsOnly || preferredChannels.length === 0);
+  const urgentChannels = preferredChannels.length
+    ? preferredChannels
+    : getNotificationDefaultChannels(input.event.event_type).filter(
+        (channel) =>
+          channel !== 'push' || !isPushDeliveryDisabled(input.event.event_type),
+      );
 
   // Mandatory channels (billing records, TASK-025) survive mute and channel choice;
   // the preference only adds channels on top of them.
   const mandatoryChannels = getNotificationMandatoryChannels(input.event.event_type);
   const deliveryChannels = mergeChannels(
-    preference.muted || suppressedByMentionsOnly ? [] : preferredChannels,
+    urgent
+      ? urgentChannels
+      : preference.muted || suppressedByMentionsOnly
+        ? []
+        : preferredChannels,
     mandatoryChannels,
   );
+  if (urgent) {
+    reasonCodes.push('urgent_override');
+  }
   if (mandatoryChannels.length > 0) {
     reasonCodes.push('mandatory_channel');
   }
