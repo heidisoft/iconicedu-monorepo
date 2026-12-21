@@ -5,6 +5,7 @@ import { render, waitFor } from '@testing-library/react';
 import Page from '@iconicedu/web/app/(app)/[orgSlug]/c/[channelId]/page';
 
 const messagesShellMock = vi.fn(() => null);
+const enableSupportQueueRunMock = vi.fn(async () => false);
 const enableThreadReplyFocusRunMock = vi.fn(async () => false);
 const buildChannelByIdMock = vi.fn();
 const getOrgAccessMock = vi.fn(
@@ -96,7 +97,7 @@ vi.mock('@iconicedu/web/flags', () => ({
   },
   enableChannelCommunications: { run: async () => false },
   enableAnnouncementTools: { run: async () => false },
-  enableSupportQueue: { run: async () => false },
+  enableSupportQueue: { run: () => enableSupportQueueRunMock() },
 }));
 
 describe('d/c/[channelId] page', () => {
@@ -207,6 +208,32 @@ describe('d/c/[channelId] page', () => {
       );
     });
   });
+
+  it.each([
+    ['a parent in support', 'support', true, [], true],
+    ['staff who answer support', 'support', true, ['support.answer'], false],
+    ['another channel', 'general', true, [], false],
+    ['the flag being off', 'support', false, [], false],
+  ])(
+    'offers asking in confidence for %s: %s',
+    async (_case, purpose, flag, permissions, offerConfidential) => {
+      messagesShellMock.mockClear();
+      enableSupportQueueRunMock.mockResolvedValueOnce(flag);
+      getOrgAccessMock.mockResolvedValueOnce({ permissions });
+      buildChannelByIdMock.mockResolvedValueOnce({
+        ids: { id: 'channel-1', orgId: 'org-1' },
+        basics: { kind: 'channel', purpose },
+        collections: { participants: [] },
+      });
+      const element = await Page({
+        params: Promise.resolve({ orgSlug: 'i', channelId: 'channel-1' }),
+      });
+      render(element as React.ReactElement);
+      expect(messagesShellMock).toHaveBeenCalledWith(
+        expect.objectContaining({ offerConfidential }),
+      );
+    },
+  );
 
   it('ignores thread links while thread focus is off', async () => {
     buildChannelByIdMock.mockResolvedValueOnce({

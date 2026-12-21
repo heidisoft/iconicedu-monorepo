@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(22);
+select plan(28);
 -- Synthetic people only. Two separated parents share a child; each has their own family.
 create function pg_temp.id(name text) returns uuid language sql immutable as
   $$ select md5('dedicated-routing-test:' || name)::uuid $$;
@@ -102,6 +102,30 @@ select is((pg_temp.follow_up('f2', 'q7', 'general', null)).assignee_profile_id, 
   'or goes to the family''s staff when nobody did');
 select is((pg_temp.follow_up('f3', 'q9', 'confidential', null)).assignee_profile_id, null,
   'but never when it is confidential');
+
+-- ─── Asked in confidence ───
+create function pg_temp.confide(name text, conf boolean) returns public.support_requests
+language plpgsql as $$
+declare r public.support_requests;
+begin
+  -- The latest waiting question is the one joined, so each needs its own time.
+  insert into public.messages (id, org_id, channel_id, sender_profile_id, type, visibility_type, is_confidential, created_at)
+  values (pg_temp.id(name), pg_temp.id('org'), pg_temp.id('support'), pg_temp.id('mum'), 'text', 'all', conf,
+          clock_timestamp());
+  select q.* into r from public.support_requests q
+    join public.support_request_messages m on m.request_id = q.id where m.message_id = pg_temp.id(name);
+  return r;
+end $$;
+select pg_temp.ask('c0', 'mum');
+select is((pg_temp.confide('c1', true)).category, 'confidential', 'a question marked confidential is one from the start');
+select isnt((pg_temp.confide('c2', true)).id, (select id from public.support_requests where root_message_id = pg_temp.id('c0')),
+  'and never joins an ordinary question still waiting');
+select is((pg_temp.confide('c3', true)).root_message_id, pg_temp.id('c1'), 'the next one marked so joins it');
+select is((pg_temp.confide('c4', false)).root_message_id, pg_temp.id('c1'), 'as does what is said straight after');
+select is((select assignee_profile_id from public.support_requests where root_message_id = pg_temp.id('c1')), null,
+  'the family''s staff don''t get it');
+select is((select count(*) from public.support_request_events e join public.support_requests r on r.id = e.request_id
+            where r.root_message_id = pg_temp.id('c1') and e.kind = 'assigned'), 0::bigint, 'nor ever did');
 
 -- ─── My families in the queue ───
 select is((select array_agg(display_name order by display_name) from public.profiles

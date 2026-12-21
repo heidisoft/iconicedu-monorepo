@@ -20,10 +20,30 @@ const mockQueryClient = {
 };
 
 const mockSendTextMessage = jest.fn();
+const mockSendFileMessage = jest.fn();
+const mockCan = jest.fn(() => false);
+const latestListProps: {
+  current: {
+    pendingUploads: Array<{ id: string }>;
+    onRetryUpload: (id: string) => Promise<void>;
+  } | null;
+} = { current: null };
 const latestInputProps: { current: { onSend: (text: string) => Promise<void> } | null } =
   { current: null };
 
 jest.mock('@/hooks/use-channels', () => ({ useChannels: () => ({ data: [] }) }));
+jest.mock('@/hooks/use-push-nudge', () => ({
+  usePushNudge: () => ({ isVisible: false, triggerNudge: jest.fn() }),
+}));
+jest.mock('@/components/messages/themes/feed-message-list', () => ({
+  FeedMessageList: (props: NonNullable<typeof latestListProps.current>) => {
+    latestListProps.current = props;
+    return null;
+  },
+}));
+jest.mock('@/hooks/use-org-permissions', () => ({
+  useOrgPermissions: () => ({ can: mockCan, isReady: true }),
+}));
 jest.mock('expo-router', () => ({
   useLocalSearchParams: (...args: unknown[]) => mockUseLocalSearchParams(...args),
   useRouter: (...args: unknown[]) => mockUseRouter(...args),
@@ -125,7 +145,7 @@ jest.mock('@/lib/api/queries', () => ({
     mockEnsureDirectMessageChannelForProfiles(...args),
   markChannelReadState: jest.fn(),
   sendTextMessage: (...args: unknown[]) => mockSendTextMessage(...args),
-  sendFileMessage: jest.fn(),
+  sendFileMessage: (...args: unknown[]) => mockSendFileMessage(...args),
   sendFilesMessage: jest.fn(),
   uploadChannelFile: jest.fn(),
   buildMessageStoragePath: jest.fn(),
@@ -479,4 +499,73 @@ describe('ChannelConversationScreen', () => {
       alert.mockRestore();
     },
   );
+
+  describe('asking support in confidence', () => {
+    const flags = ['enable-support-queue', 'enable-message-send-reliability'];
+    const file = { uri: 'file://a', name: 'a.pdf', mimeType: 'application/pdf' };
+    const input = () =>
+      latestInputProps.current as unknown as {
+        onSend: (text: string, meta: object) => Promise<void>;
+        onSendAttachment: (
+          files: object[],
+          caption?: string,
+          id?: string,
+        ) => Promise<void>;
+      };
+    const choice = () => screen.getByLabelText('Ask in confidence');
+    const confidentialOf = (call: unknown[]) =>
+      (call[6] as { confidential?: boolean })?.confidential;
+
+    beforeEach(() => {
+      mockCan.mockReturnValue(false);
+      mockUseLocalSearchParams.mockReturnValue({ channelId: 'channel-1' });
+      mockUseMobileFeatureFlag.mockImplementation((key) => flags.includes(key));
+      const original = mockUseQuery.getMockImplementation()!;
+      mockUseQuery.mockImplementation((options) => {
+        const result = original(options);
+        return options.queryKey[0] === 'channelMeta'
+          ? { ...result, data: { ...result.data, topic: 'Support', is_support: true } }
+          : result;
+      });
+    });
+
+    it('marks the question, then clears the choice', async () => {
+      mockSendTextMessage.mockResolvedValue({ id: 'm1' });
+      renderScreen();
+      fireEvent(choice(), 'valueChange', true);
+      await act(() => input().onSend('A worry', { clientMessageId: 'c1' }));
+      expect(confidentialOf(mockSendTextMessage.mock.calls[0])).toBe(true);
+      expect(choice().props.value).toBe(false);
+    });
+
+    it('keeps it when a failed question or file is sent again', async () => {
+      mockSendTextMessage.mockRejectedValue(new Error('network down'));
+      mockSendFileMessage.mockRejectedValue(new Error('network down'));
+      renderScreen();
+      fireEvent(choice(), 'valueChange', true);
+      await act(() =>
+        input()
+          .onSend('A worry', { clientMessageId: 'c1' })
+          .catch(() => {}),
+      );
+      await act(() => input().onSendAttachment([file], undefined, 'c2'));
+      fireEvent(choice(), 'valueChange', false);
+      for (const { id } of latestListProps.current!.pendingUploads) {
+        await act(() => latestListProps.current!.onRetryUpload(id));
+      }
+      expect(mockSendTextMessage.mock.calls.map(confidentialOf)).toEqual([true, true]);
+      expect(mockSendFileMessage.mock.calls.map((call) => call[9])).toEqual([true, true]);
+    });
+
+    it('is not offered to staff who answer support, or while the flag is off', () => {
+      mockCan.mockReturnValue(true);
+      renderScreen();
+      expect(screen.queryByLabelText('Ask in confidence')).toBeNull();
+      screen.unmount();
+      mockCan.mockReturnValue(false);
+      mockUseMobileFeatureFlag.mockReturnValue(false);
+      renderScreen();
+      expect(screen.queryByLabelText('Ask in confidence')).toBeNull();
+    });
+  });
 });

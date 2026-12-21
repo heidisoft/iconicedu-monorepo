@@ -237,6 +237,8 @@ export class LiveConversations {
         this.orgId,
       ]);
       for (const table of [
+        'channel_files',
+        'channel_media',
         'threads',
         'messages',
         'channels',

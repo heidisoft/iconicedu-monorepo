@@ -57,6 +57,8 @@ export type RawMessageRow = Pick<
   visibility_type?: 'all' | 'specific-users' | null;
   visibility_user_ids?: UUID[] | null;
   is_urgent?: boolean | null;
+  /** Asked of support in confidence. Who can read it follows its request, not this. */
+  is_confidential?: boolean | null;
   asks_acknowledgement?: boolean | null;
   sender: RawSenderProfile | null;
 };

@@ -171,6 +171,12 @@ export default async function Page({
         toggleHiddenMessage={toggleHiddenMessageAction}
         joinChannel={joinChannelAction}
         enableAnnouncementTools={announcementToolsEnabled}
+        // Staff who answer support aren't asking it anything.
+        offerConfidential={
+          supportQueueEnabled &&
+          channel.basics.purpose === 'support' &&
+          !orgAccess?.permissions.includes('support.answer')
+        }
         setMessageAcknowledgement={setMessageAcknowledgementAction}
         listMessageAcknowledgements={listMessageAcknowledgementsAction}
       />

@@ -78,6 +78,8 @@ import {
   NO_ANNOUNCEMENT_NOTICE,
   type AnnouncementNoticeChoice,
 } from '@/components/messages/announcement-options';
+import { SupportConfidentialOption } from '@/components/messages/support-confidential-option';
+import { useOrgPermissions } from '@/hooks/use-org-permissions';
 import {
   MessageNoticeContext,
   type MessageNoticeActions,
@@ -184,6 +186,16 @@ export default function ChannelConversationScreen() {
     useState<AnnouncementNoticeChoice>(NO_ANNOUNCEMENT_NOTICE);
   const chosenNotice =
     announcementTools && canPost ? noticeChoice : NO_ANNOUNCEMENT_NOTICE;
+
+  // Asking support in confidence, for anyone who isn't there to answer.
+  const enableSupportQueue = useMobileFeatureFlag(
+    mobileFeatureFlagKeys.enableSupportQueue,
+  );
+  const { can } = useOrgPermissions();
+  const offerConfidential =
+    enableSupportQueue && isSupportChannel && canPost && !can('support.answer');
+  const [confidentialChoice, setConfidentialChoice] = useState(false);
+  const isConfidential = offerConfidential && confidentialChoice;
   const { data: orgChannels } = useChannels(announcementTools ? orgId : '');
   const supportChannelId = orgChannels?.find((item) => item.is_support)?.id ?? null;
   const noticeActions = useMemo<MessageNoticeActions | null>(
@@ -581,6 +593,7 @@ export default function ChannelConversationScreen() {
       const threadId = threadReplyTarget?.social?.thread?.ids.id;
       // Urgent and "please confirm" go on announcements, never on a reply.
       const notice = threadReplyTarget ? NO_ANNOUNCEMENT_NOTICE : chosenNotice;
+      const confidential = !threadReplyTarget && isConfidential;
 
       if (enableMessageSendReliability && clientMessageId) {
         const pendingRow: PendingUpload = {
@@ -595,6 +608,7 @@ export default function ChannelConversationScreen() {
           threadParentId,
           threadId,
           audienceProfileIds,
+          confidential,
         };
         // Instant send puts the message straight into the list; the pending
         // row is then only the "Not sent" affordance after a failure.
@@ -614,6 +628,7 @@ export default function ChannelConversationScreen() {
               clientMessageId,
               mentions,
               audienceProfileIds,
+              confidential,
               ...notice,
             },
           );
@@ -661,7 +676,10 @@ export default function ChannelConversationScreen() {
           // row above is the error affordance now, not a one-shot Alert.
           throw error;
         }
-        if (!threadReplyTarget) setNoticeChoice(NO_ANNOUNCEMENT_NOTICE);
+        if (!threadReplyTarget) {
+          setNoticeChoice(NO_ANNOUNCEMENT_NOTICE);
+          setConfidentialChoice(false);
+        }
         void handlePushNotificationMoment();
         return;
       }
@@ -700,6 +718,7 @@ export default function ChannelConversationScreen() {
             mentions,
             audienceProfileIds,
             clientMessageId: instantMessageId,
+            confidential,
             ...notice,
           });
           setQuoteReplyTarget(null);
@@ -715,12 +734,14 @@ export default function ChannelConversationScreen() {
             mentions?.length ||
               audienceProfileIds?.length ||
               instantMessageId ||
+              confidential ||
               notice.urgent ||
               notice.askAcknowledgement
               ? {
                   mentions,
                   audienceProfileIds,
                   clientMessageId: instantMessageId,
+                  confidential,
                   ...notice,
                 }
               : undefined,
@@ -749,11 +770,15 @@ export default function ChannelConversationScreen() {
         );
         return;
       }
-      if (!threadReplyTarget) setNoticeChoice(NO_ANNOUNCEMENT_NOTICE);
+      if (!threadReplyTarget) {
+        setNoticeChoice(NO_ANNOUNCEMENT_NOTICE);
+        setConfidentialChoice(false);
+      }
       void handlePushNotificationMoment();
     },
     [
       chosenNotice,
+      isConfidential,
       channelId,
       profileId,
       orgId,
@@ -809,6 +834,7 @@ export default function ChannelConversationScreen() {
             clientMessageId: pending.clientMessageId,
             mentions: pending.mentions,
             audienceProfileIds: pending.audienceProfileIds,
+            confidential: pending.confidential,
           },
         );
         if (pending.threadParentId) {
@@ -889,6 +915,7 @@ export default function ChannelConversationScreen() {
           caption,
           clientMessageId,
           audienceProfileIds,
+          confidential: isConfidential,
         },
       ]);
 
@@ -913,6 +940,7 @@ export default function ChannelConversationScreen() {
             undefined,
             clientMessageId,
             audienceProfileIds,
+            isConfidential,
           );
         } else {
           const uploaded = await Promise.all(
@@ -939,6 +967,7 @@ export default function ChannelConversationScreen() {
               undefined,
               clientMessageId,
               audienceProfileIds,
+              isConfidential,
             );
           } else {
             await sendFilesMessage(
@@ -951,12 +980,14 @@ export default function ChannelConversationScreen() {
               undefined,
               clientMessageId,
               audienceProfileIds,
+              isConfidential,
             );
           }
         }
 
         // 2. Remove pending entry — the realtime subscription will add the real message
         setPendingUploads((prev) => prev.filter((p) => p.id !== pendingId));
+        setConfidentialChoice(false);
         void handlePushNotificationMoment();
       } catch (error) {
         reportMobileObservedError({
@@ -978,7 +1009,14 @@ export default function ChannelConversationScreen() {
         );
       }
     },
-    [channelId, profileId, orgId, senderName, handlePushNotificationMoment],
+    [
+      channelId,
+      profileId,
+      orgId,
+      senderName,
+      handlePushNotificationMoment,
+      isConfidential,
+    ],
   );
 
   // ── Delete message ──
@@ -1039,6 +1077,8 @@ export default function ChannelConversationScreen() {
             undefined,
             undefined,
             clientMessageId,
+            pending.audienceProfileIds,
+            pending.confidential,
           );
         } else {
           const uploaded = await Promise.all(
@@ -1064,6 +1104,8 @@ export default function ChannelConversationScreen() {
               undefined,
               undefined,
               clientMessageId,
+              pending.audienceProfileIds,
+              pending.confidential,
             );
           } else {
             await sendFilesMessage(
@@ -1075,6 +1117,8 @@ export default function ChannelConversationScreen() {
               undefined,
               undefined,
               clientMessageId,
+              pending.audienceProfileIds,
+              pending.confidential,
             );
           }
         }
@@ -1314,6 +1358,13 @@ export default function ChannelConversationScreen() {
                 <AnnouncementOptions
                   value={noticeChoice}
                   onChange={setNoticeChoice}
+                  colors={colors}
+                />
+              ) : null}
+              {offerConfidential && !threadReplyTarget && !editingMessage ? (
+                <SupportConfidentialOption
+                  value={confidentialChoice}
+                  onChange={setConfidentialChoice}
                   colors={colors}
                 />
               ) : null}

@@ -50,6 +50,11 @@ import {
   assertFilesAllowed,
   holdOrAllowCommunityPost,
 } from '@iconicedu/api/lib/community/community-posts';
+import {
+  assertConfidentialAllowed,
+  joinsConfidentialRequest,
+} from '@iconicedu/api/lib/support/confidential-questions';
+import { listSupportHandlerProfileIds } from '@iconicedu/api/lib/support/support-notifications';
 import { enforceRateLimit } from '@iconicedu/api/lib/org/rate-limit';
 import { loadOrgMemberPolicies } from '@iconicedu/api/lib/org/member-policies';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
@@ -268,6 +273,32 @@ export async function canAnswerSupport(input: {
     id: input.accountId,
   });
   return access.permissions.includes('support.answer');
+}
+
+/**
+ * The staff a support message is addressed to, which its unread counts and mentions follow.
+ * For a confidential question, only the people trusted with those, so nobody else gets a
+ * badge or a mention for something they can't open.
+ */
+async function listSupportReaderProfileIds(
+  supabase: ReturnType<typeof createSupabaseServiceClient>,
+  input: {
+    orgId: string;
+    channelId: string;
+    senderProfileId: string;
+    confidential?: boolean;
+    threadParentId?: string | null;
+  },
+): Promise<string[]> {
+  return (await joinsConfidentialRequest({
+    supabase,
+    channelId: input.channelId,
+    senderProfileId: input.senderProfileId,
+    confidential: input.confidential,
+    threadParentId: input.threadParentId,
+  }))
+    ? listSupportHandlerProfileIds(supabase, input.orgId, { confidential: true })
+    : listSupportStaffProfileIds(supabase, input.orgId, { includeAdmins: true });
 }
 
 async function listSupportStaffProfileIds(
@@ -1670,6 +1701,11 @@ export class MessagesService {
       );
       const firstUrl = homeworkIntent ? null : extractFirstUrl(content);
       const previewMetadata = firstUrl ? await fetchLinkPreviewMetadata(firstUrl) : null;
+      assertConfidentialAllowed({
+        confidential: input.confidential,
+        channelPurpose: activityContext.channelPurpose,
+        isReply: Boolean(input.threadParentId || input.threadId),
+      });
       const writeAccess = await resolveChannelWriteAccessForMessage({
         serviceSupabase,
         activityContext,
@@ -1723,8 +1759,9 @@ export class MessagesService {
             })
           : null;
       const supportPrivilegedProfileIds = isSupportChannel
-        ? await listSupportStaffProfileIds(serviceSupabase, input.orgId, {
-            includeAdmins: true,
+        ? await listSupportReaderProfileIds(serviceSupabase, {
+            ...input,
+            senderProfileId: actor.profile.id,
           })
         : [];
       const supportVisibility = buildSupportVisibilityFields({
@@ -1775,6 +1812,7 @@ export class MessagesService {
           visibility_user_ids: messageVisibility.visibility_user_ids ?? null,
           thread_id: threadId,
           thread_parent_id: input.threadParentId ?? null,
+          is_confidential: input.confidential === true,
           reply_to_message_id: replyReference?.messageId ?? null,
           is_urgent: input.urgent === true,
           asks_acknowledgement: input.askAcknowledgement === true,
@@ -2049,6 +2087,11 @@ export class MessagesService {
         orgId: input.orgId,
         channelId: input.channelId,
       });
+      assertConfidentialAllowed({
+        confidential: input.confidential,
+        channelPurpose: activityContext.channelPurpose,
+        isReply: Boolean(input.threadParentId || input.threadId),
+      });
       const writeAccess = await resolveChannelWriteAccessForMessage({
         serviceSupabase,
         activityContext,
@@ -2089,8 +2132,9 @@ export class MessagesService {
             })
           : null;
       const supportPrivilegedProfileIds = isSupportChannel
-        ? await listSupportStaffProfileIds(serviceSupabase, input.orgId, {
-            includeAdmins: true,
+        ? await listSupportReaderProfileIds(serviceSupabase, {
+            ...input,
+            senderProfileId: actor.profile.id,
           })
         : [];
       const supportVisibility = buildSupportVisibilityFields({
@@ -2140,6 +2184,7 @@ export class MessagesService {
           visibility_user_ids: messageVisibility.visibility_user_ids ?? null,
           thread_id: threadId,
           thread_parent_id: input.threadParentId ?? null,
+          is_confidential: input.confidential === true,
           created_at: now,
           created_by: actor.profile.id,
           updated_at: now,
@@ -2303,6 +2348,11 @@ export class MessagesService {
         orgId: input.orgId,
         channelId: input.channelId,
       });
+      assertConfidentialAllowed({
+        confidential: input.confidential,
+        channelPurpose: activityContext.channelPurpose,
+        isReply: Boolean(input.threadParentId || input.threadId),
+      });
       const writeAccess = await resolveChannelWriteAccessForMessage({
         serviceSupabase,
         activityContext,
@@ -2343,8 +2393,9 @@ export class MessagesService {
             })
           : null;
       const supportPrivilegedProfileIds = isSupportChannel
-        ? await listSupportStaffProfileIds(serviceSupabase, input.orgId, {
-            includeAdmins: true,
+        ? await listSupportReaderProfileIds(serviceSupabase, {
+            ...input,
+            senderProfileId: actor.profile.id,
           })
         : [];
       const supportVisibility = buildSupportVisibilityFields({
@@ -2402,6 +2453,7 @@ export class MessagesService {
           visibility_user_ids: messageVisibility.visibility_user_ids ?? null,
           thread_id: threadId,
           thread_parent_id: input.threadParentId ?? null,
+          is_confidential: input.confidential === true,
           created_at: now,
           created_by: actor.profile.id,
           updated_at: now,

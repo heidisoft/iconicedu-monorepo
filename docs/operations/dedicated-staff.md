@@ -71,8 +71,9 @@ The API routes are `GET /staff-assignments/summary`, `/mine` and `/person`, and 
   staff. A student's goes to both, and a question has an owner only if both would choose the same
   person. A dispute reported by a tutor or by staff goes to the families of the lesson's students.
 - An unanswered question still reminds everyone who answers support after 24 hours.
-- A question first arrives as a general one, and a parent marks it confidential afterwards on **My
-  requests**. The lead then stops owning it and hears nothing more, but **has already had the first
+- A parent can choose [**Ask in confidence**](support-queue.md#asking-in-confidence) before sending.
+  The lead is then never told. If they mark the question confidential only afterwards, on **My
+  requests**, the lead stops owning it and hears nothing more, but **has already had the first
   notice**.
 - Class requests get an owner in the same way. Who is told about them is unchanged: every member of
   the request's channel.

@@ -1228,6 +1228,103 @@ describe('MessagesContainer', () => {
     });
   });
 
+  describe('asking support in confidence', () => {
+    const support: ChannelVM = {
+      ...channel,
+      basics: { ...channel.basics, topic: 'Support', purpose: 'support' },
+    };
+    const created = {
+      ids: { id: 'server-1', orgId: 'org-1' },
+      core: {
+        type: 'text',
+        sender: channel.collections.participants[0],
+        createdAt: new Date().toISOString(),
+        visibility: { type: 'all' },
+      },
+      social: { reactions: [] },
+      content: { text: 'A worry' },
+    };
+    const renderSupport = (props: Record<string, unknown> = {}) =>
+      render(
+        <MessagesContainer
+          channel={support}
+          currentUserId="profile-1"
+          currentUserProfile={channel.collections.participants[0]}
+          offerConfidential
+          {...props}
+        />,
+      );
+    const box = () => screen.getByLabelText(/Ask in confidence/);
+
+    it('marks the question, then clears the choice', async () => {
+      const sendTextMessage = vi.fn().mockResolvedValue(created);
+      renderSupport({ messageWriteClient: { sendTextMessage } });
+      fireEvent.click(box());
+      await act(async () => {
+        await latestMessageInputProps.current.onSend('A worry');
+      });
+      expect(sendTextMessage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ confidential: true }),
+      );
+      expect(box()).not.toBeChecked();
+      await act(async () => {
+        await latestMessageInputProps.current.onSend('Something else');
+      });
+      expect(sendTextMessage.mock.lastCall?.[0]).not.toHaveProperty('confidential');
+    });
+
+    it('marks files too', async () => {
+      const uploadFileMessage = vi.fn().mockResolvedValue([]);
+      renderSupport({ uploadFileMessage });
+      fireEvent.click(box());
+      await act(async () => {
+        await latestMessageInputProps.current.onAttachFiles([], 'A worry');
+      });
+      expect(uploadFileMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ confidential: true }),
+      );
+      expect(box()).not.toBeChecked();
+    });
+
+    it('keeps the choice when a failed question is sent again or edited', async () => {
+      const sendTextMessage = vi.fn().mockRejectedValue(new Error('network down'));
+      renderSupport({
+        messageWriteClient: { sendTextMessage },
+        enableMessageSendReliability: true,
+      });
+      fireEvent.click(box());
+      await act(async () => {
+        await latestMessageInputProps.current
+          .onSend('A worry', undefined, null, 'client-1')
+          .catch(() => {});
+      });
+      // Even if they have since cleared it for the next question.
+      fireEvent.click(box());
+      expect(box()).not.toBeChecked();
+      const failedId = addMessage.mock.lastCall?.[0]?.ids?.id;
+      act(() => latestMessageListProps.current.onRetrySend?.(failedId));
+      await waitFor(() => expect(sendTextMessage).toHaveBeenCalledTimes(2));
+      expect(sendTextMessage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ confidential: true, clientMessageId: 'client-1' }),
+      );
+      act(() => latestMessageListProps.current.onEditFailedSend?.(failedId));
+      expect(box()).toBeChecked();
+    });
+
+    it('is offered only in support, to the people who ask', () => {
+      const { rerender } = renderSupport({ offerConfidential: false });
+      expect(screen.queryByLabelText(/Ask in confidence/)).toBeNull();
+      rerender(
+        <MessagesContainer
+          channel={channel}
+          currentUserId="profile-1"
+          offerConfidential
+        />,
+      );
+      expect(screen.queryByLabelText(/Ask in confidence/)).toBeNull();
+    });
+  });
+
   describe('send-failure retry (enableMessageSendReliability)', () => {
     it('keeps a failed send visible as "sendFailed" and retries with the same clientMessageId', async () => {
       const sendTextMessage = vi

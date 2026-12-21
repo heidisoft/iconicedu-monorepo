@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { publishUnviewedClassroomMessageActivity } from '@iconicedu/api/lib/messages/message-activity';
 import { resolveSupportMessageRecipients } from '@iconicedu/api/lib/support/support-notifications';
+import { MessagesService } from '@iconicedu/api/modules/messages/messages.service';
 import { SessionCompletionsService } from '@iconicedu/api/modules/session-completions/session-completions.service';
 import { SupportService } from '@iconicedu/api/modules/support/support.service';
 import {
@@ -282,6 +283,129 @@ describeLive('dedicated staff hear first (live)', () => {
       expect(await toldOf(mum, later)).toEqual([]);
       const seen = await support.queue(lead.authUserId, world.orgId, 'families');
       expect(seen.requests).toEqual([]);
+    });
+  });
+
+  describe('a question asked in confidence', () => {
+    const messages = new MessagesService();
+    const base = (from: Person, channelId = supportId) => ({
+      orgId: world.orgId,
+      channelId,
+      senderProfileId: from.profileId,
+    });
+    const text = (from: Person, input: Record<string, unknown> = {}) =>
+      messages.sendTextMessage(from.authUserId, from.token, {
+        ...base(from),
+        content: 'I am worried about something Lee said',
+        ...input,
+      } as never) as Promise<{ id: string }>;
+    const requestWith = async (messageId: string) => {
+      const [link] = await world.rows('support_request_messages', {
+        message_id: messageId,
+      });
+      return (await world.rows('support_requests', { id: link!.request_id }))[0]!;
+    };
+    const unread = async (who: Person) => {
+      const rows = await world.rows('channel_read_state', {
+        channel_id: supportId,
+        account_id: who.accountId,
+      });
+      return rows.reduce((sum, row) => sum + Number(row.unread_count), 0);
+    };
+
+    beforeAll(async () => {
+      const { error } = await world.service.from('channel_members').insert(
+        [mum, lead, owner].map((person) => ({
+          org_id: world.orgId,
+          channel_id: supportId,
+          profile_id: person.profileId,
+        })),
+      );
+      if (error) throw new Error(error.message);
+    });
+
+    it('never reaches the lead: no notice, owner, mention or unread count', async () => {
+      await assign({ familyId: mumFamily }, lead, [second]);
+      await ask(mum);
+      const before = { lead: await unread(lead), owner: await unread(owner) };
+      const { id } = await text(mum, {
+        confidential: true,
+        content: 'I am worried about something @Lee said',
+        mentions: [{ profileId: lead.profileId, displayName: 'Lee', start: 34, end: 38 }],
+      });
+      expect(await requestWith(id)).toMatchObject({
+        category: 'confidential',
+        assignee_profile_id: null,
+        root_message_id: id,
+      });
+      expect(await toldOf(mum, id)).toEqual(ids(owner));
+      const [message] = await world.rows('messages', { id });
+      expect((message!.visibility_user_ids as string[]).slice().sort()).toEqual(
+        ids(mum, owner),
+      );
+      const [body] = await world.rows('message_text', { message_id: id });
+      expect(body!.payload).not.toHaveProperty('mentions');
+      expect(await unread(lead)).toBe(before.lead);
+      expect(await unread(owner)).toBe(before.owner + 1);
+
+      const seenBy = async (who: Person) =>
+        (
+          await messages.getChannelMessages({
+            accessToken: who.token,
+            orgId: world.orgId,
+            channelId: supportId,
+            profileId: who.profileId,
+            accountId: who.accountId,
+          })
+        ).map((item) => item.ids.id);
+      expect(await seenBy(lead)).not.toContain(id);
+      expect(await seenBy(mum)).toContain(id);
+      expect(await seenBy(owner)).toContain(id);
+
+      // What they add without choosing again stays with it.
+      const more = await text(mum);
+      const reply = await text(mum, { threadParentId: id });
+      for (const next of [more, reply]) {
+        expect((await requestWith(next.id)).root_message_id).toBe(id);
+        const [row] = await world.rows('messages', { id: next.id });
+        expect(row!.visibility_user_ids).not.toContain(lead.profileId);
+      }
+    });
+
+    it('covers files, one or several', async () => {
+      await assign({ familyId: mumFamily }, lead);
+      const asset = (name: string) => ({
+        name,
+        storagePath: `${world.orgId}/${supportId}/files/${mum.profileId}/${name}`,
+        mimeType: 'application/pdf',
+      });
+      await ask(mum);
+      const one = (await messages.sendFileMessage(mum.authUserId, mum.token, {
+        ...base(mum),
+        ...asset('a.pdf'),
+        confidential: true,
+      })) as { id: string };
+      const several = (await messages.sendFilesMessage(mum.authUserId, mum.token, {
+        ...base(mum),
+        assets: [asset('b.pdf'), asset('c.pdf')],
+        confidential: true,
+      })) as { id: string };
+      expect(await toldOf(mum, one.id)).toEqual(ids(owner));
+      expect(await requestWith(several.id)).toMatchObject({
+        category: 'confidential',
+        root_message_id: one.id,
+      });
+    });
+
+    it('is refused where it would not be kept', async () => {
+      const { messageId } = await ask(mum);
+      await expect(
+        text(mum, { confidential: true, threadParentId: messageId }),
+      ).rejects.toThrow('can’t be marked confidential');
+      await expect(
+        text(mum, { confidential: true, channelId: classroom.channelId }),
+      ).rejects.toThrow('Only a question to support');
+      await expect(text(mum, { confidential: 'yes' })).rejects.toThrow('true or false');
     });
   });
 

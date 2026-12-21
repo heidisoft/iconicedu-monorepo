@@ -220,6 +220,8 @@ type MessagesShellClientProps = {
   groupStartedFrom?: string[] | null;
   /** Urgent posts, read confirmations and Contact support in announcements. */
   enableAnnouncementTools?: boolean;
+  /** Lets the person asking support mark a new question confidential. */
+  offerConfidential?: boolean;
   setMessageAcknowledgement?: (input: {
     orgId: string;
     messageId: string;
@@ -268,6 +270,7 @@ export function MessagesShellClient({
   enableGroupMessages = false,
   groupStartedFrom = null,
   enableAnnouncementTools = false,
+  offerConfidential = false,
   setMessageAcknowledgement,
   listMessageAcknowledgements,
 }: MessagesShellClientProps) {
@@ -403,6 +406,7 @@ export function MessagesShellClient({
         threadId?: string | null;
         threadParentId?: string | null;
         audienceProfileIds?: string[];
+        confidential?: boolean;
       }) => {
         if (!currentUserId) {
           throw new Error('Current user is required');
@@ -503,6 +507,7 @@ export function MessagesShellClient({
               audience: input.audienceProfileIds?.length
                 ? { profileIds: input.audienceProfileIds }
                 : undefined,
+              confidential: input.confidential,
             }),
           );
         } else if (imageUploads.length > 1) {
@@ -524,6 +529,7 @@ export function MessagesShellClient({
               audience: input.audienceProfileIds?.length
                 ? { profileIds: input.audienceProfileIds }
                 : undefined,
+              confidential: input.confidential,
             }),
           );
         }
@@ -544,6 +550,7 @@ export function MessagesShellClient({
               audience: input.audienceProfileIds?.length
                 ? { profileIds: input.audienceProfileIds }
                 : undefined,
+              confidential: input.confidential,
             }),
           );
         } else if (fileUploads.length > 1) {
@@ -564,6 +571,7 @@ export function MessagesShellClient({
               audience: input.audienceProfileIds?.length
                 ? { profileIds: input.audienceProfileIds }
                 : undefined,
+              confidential: input.confidential,
             }),
           );
         }
@@ -588,6 +596,7 @@ export function MessagesShellClient({
               audience: input.audienceProfileIds?.length
                 ? { profileIds: input.audienceProfileIds }
                 : undefined,
+              confidential: input.confidential,
             }),
           );
         }
@@ -724,6 +733,7 @@ export function MessagesShellClient({
         showReviewNotice={showReviewNotice}
         group={group}
         announcements={announcements}
+        offerConfidential={offerConfidential}
         showCreateMessageTypeButton={showCreateMessageTypeButton}
         showAiRefine={showAiRefine}
         showAiSuggestedReplies={showAiSuggestedReplies}

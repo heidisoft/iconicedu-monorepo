@@ -77,6 +77,8 @@ export type MessageSendTextInput = {
    */
   clientMessageId?: string;
   audience?: MessageAudienceInput | null;
+  /** A new question in the support channel only: seen by the people trusted with those. */
+  confidential?: boolean;
   /** Announcements only, from people who may announce: reaches members who muted it. */
   urgent?: boolean;
   /** Announcements only: shows an "I've read this" button and tells the poster who pressed it. */
@@ -98,6 +100,8 @@ export type MessageSendFileInput = {
   threadId?: string | null;
   clientMessageId?: string;
   audience?: MessageAudienceInput | null;
+  /** A new question in the support channel only: seen by the people trusted with those. */
+  confidential?: boolean;
 };
 
 export type MessageSendFilesInput = {
@@ -116,6 +120,8 @@ export type MessageSendFilesInput = {
   threadId?: string | null;
   clientMessageId?: string;
   audience?: MessageAudienceInput | null;
+  /** A new question in the support channel only: seen by the people trusted with those. */
+  confidential?: boolean;
 };
 
 export type MessageToggleReactionInput = {

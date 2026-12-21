@@ -22,6 +22,7 @@ import {
   NO_ANNOUNCEMENT_NOTICE,
   type AnnouncementNoticeChoice,
 } from './announcement-options';
+import { SupportConfidentialOption } from './support-confidential-option';
 import { MessageNoticeContext, type MessageNoticeActions } from './shared/message-notice';
 import { useMessagesState } from '@iconicedu/ui-web/components/messages/context/messages-state-provider';
 import type {
@@ -136,6 +137,8 @@ export interface MessagesContainerProps {
   group?: MessagesGroupControls | null;
   /** For announcement channels: urgent posts and "I've read this". */
   announcements?: MessagesAnnouncementControls | null;
+  /** In the support channel, lets the person asking mark a new question confidential. */
+  offerConfidential?: boolean;
   currentUserId?: string;
   currentUserProfile?: UserProfileVM | null;
   readOnly?: boolean;
@@ -174,6 +177,7 @@ export interface MessagesContainerProps {
     threadId?: string | null;
     threadParentId?: string | null;
     audienceProfileIds?: string[];
+    confidential?: boolean;
   }) => Promise<MessageVM[]>;
   joinLiveSession?: () => Promise<void>;
   /** Gates draft autosave/restore for the main channel composer. Default off. */
@@ -479,6 +483,7 @@ export function MessagesContainer({
   joinChannel,
   showReviewNotice = false,
   announcements = null,
+  offerConfidential = false,
   showCreateMessageTypeButton = true,
   showAiRefine = false,
   showAiSuggestedReplies = false,
@@ -506,6 +511,10 @@ export function MessagesContainer({
   const [noticeChoice, setNoticeChoice] =
     useState<AnnouncementNoticeChoice>(NO_ANNOUNCEMENT_NOTICE);
   const chosenNotice = showAnnouncementOptions ? noticeChoice : NO_ANNOUNCEMENT_NOTICE;
+  const showConfidentialOption =
+    offerConfidential && canPost && channel.basics.purpose === 'support';
+  const [confidentialChoice, setConfidentialChoice] = useState(false);
+  const isConfidential = showConfidentialOption && confidentialChoice;
   const noticeActions = useMemo<MessageNoticeActions | null>(
     () =>
       announcements
@@ -532,6 +541,7 @@ export function MessagesContainer({
         homework?: AssignmentSendInput;
         clientMessageId: string;
         audienceProfileIds?: string[];
+        confidential?: boolean;
       }
     >
   >({});
@@ -1069,10 +1079,12 @@ export function MessagesContainer({
                   : undefined,
                 ...(chosenNotice.urgent ? { urgent: true } : {}),
                 ...(chosenNotice.askAcknowledgement ? { askAcknowledgement: true } : {}),
+                ...(isConfidential ? { confidential: true } : {}),
               }),
             );
             clearFailedSend(optimisticMessage.ids.id);
             setNoticeChoice(NO_ANNOUNCEMENT_NOTICE);
+            setConfidentialChoice(false);
             const exists = messagesRef.current.some(
               (message) => message.ids.id === created.ids.id,
             );
@@ -1113,6 +1125,7 @@ export function MessagesContainer({
                   homework,
                   clientMessageId,
                   audienceProfileIds,
+                  confidential: isConfidential,
                 },
               }));
             } else {
@@ -1146,6 +1159,7 @@ export function MessagesContainer({
       replyTarget,
       clearReplyTo,
       chosenNotice,
+      isConfidential,
     ],
   );
 
@@ -1167,6 +1181,7 @@ export function MessagesContainer({
               audience: failed.audienceProfileIds?.length
                 ? { profileIds: failed.audienceProfileIds }
                 : undefined,
+              ...(failed.confidential ? { confidential: true } : {}),
             }),
           );
           clearFailedSend(messageId);
@@ -1187,6 +1202,7 @@ export function MessagesContainer({
             deleteMessage(messageId);
             if (error.reason !== 'held') {
               setComposerPrefillRequest({ value: failed.content, nonce: Date.now() });
+              if (failed.confidential) setConfidentialChoice(true);
             }
             return;
           }
@@ -1227,6 +1243,7 @@ export function MessagesContainer({
       const failed = failedSends[messageId];
       if (!failed) return;
       setComposerPrefillRequest({ value: failed.content, nonce: Date.now() });
+      if (failed.confidential) setConfidentialChoice(true);
       clearFailedSend(messageId);
       deleteMessage(messageId);
     },
@@ -2437,6 +2454,12 @@ export function MessagesContainer({
               {showAnnouncementOptions ? (
                 <AnnouncementOptions value={noticeChoice} onChange={setNoticeChoice} />
               ) : null}
+              {showConfidentialOption ? (
+                <SupportConfidentialOption
+                  value={confidentialChoice}
+                  onChange={setConfidentialChoice}
+                />
+              ) : null}
               <MessageInput
                 onSend={handleSendMessage}
                 onAttachFiles={
@@ -2452,8 +2475,10 @@ export function MessagesContainer({
                               attachments,
                               content,
                               audienceProfileIds,
+                              ...(isConfidential ? { confidential: true } : {}),
                             }),
                           );
+                          setConfidentialChoice(false);
                           createdMessages.forEach((created) => {
                             const exists = messagesRef.current.some(
                               (message) => message.ids.id === created.ids.id,

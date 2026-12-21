@@ -54,8 +54,22 @@ must give the permission to that role in Settings → Roles. Tell owners before 
 admins who could read support channels before this change cannot read them after it.
 
 The confidential category is for concerns about a member of staff or a child's safety. The
-requester can choose it on **My requests**. Staff without `support.confidential` cannot see the
+requester can choose it before sending, or later on **My requests**. Staff without `support.confidential` cannot see the
 request, cannot move one there, and are removed as its owner if it becomes confidential.
+
+### Asking In Confidence
+
+People who don't hold `support.answer` see **Ask in confidence** above the message box in the support
+channel, on web and mobile. It covers text and files, and is kept if a failed message is sent again.
+
+- The request is confidential from the moment it is saved. It gets no owner, and only holders of
+  `support.confidential` are notified, can be mentioned, or get an unread count.
+- It never joins an ordinary question that is still waiting; it opens its own request.
+- What the person sends next, before anyone answers, joins the confidential request **even if they
+  don't tick the box again**. Keeping a message too private is the safer mistake.
+- The API refuses the choice on a reply or outside a support channel, rather than sending the message
+  as an ordinary one.
+- Marking a question confidential afterwards can't take back notices already sent.
 
 ## Notifications
 
@@ -96,6 +110,9 @@ All of these are behind `enable-support-queue`. Tracking, access and notificatio
 the flag, and run as soon as the migration is applied.
 
 ## Rollout
+
+Release the API before web and mobile. An API without **Ask in confidence** ignores the choice, and the
+question would go out as an ordinary one.
 
 The migration's backfill replays every existing support and class-request message in order. It then
 resolves each request that has been quiet for 14 days. Check the counts afterwards:
