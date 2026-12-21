@@ -14,6 +14,7 @@ import {
   stripeAccountWebhookPath,
   type ConnectStripeApiKeyPayload,
   type PaymentProviderKind,
+  type SetStripePublishableKeyPayload,
   type PaymentProvidersVM,
   type StripeConnectRedirectVM,
 } from '@iconicedu/shared-types';
@@ -23,6 +24,7 @@ import {
 } from '@iconicedu/api/modules/billing/require-billing-staff';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { ManualPaymentProvider } from './manual-payment-provider';
+import type { CheckoutClient } from './checkout-start';
 import { describePaymentProvider, type PaymentProviderRecord } from './payment-provider';
 import type {
   SavedPaymentMethodEvent,
@@ -53,6 +55,41 @@ type Actor = { kind: 'staff'; id: string } | { kind: 'stripe' };
 const OAUTH_STATE_TTL_MS = 15 * 60_000;
 const STRIPE_API_KEY = /^(sk|rk)_(live|test)_[A-Za-z0-9]{16,247}$/;
 const STRIPE_WEBHOOK_SECRET = /^whsec_[A-Za-z0-9+/=_-]{16,200}$/;
+const STRIPE_PUBLISHABLE_KEY = /^pk_(live|test)_[A-Za-z0-9]{16,247}$/;
+
+/**
+ * An own-key academy's publishable key, checked against its secret key's mode
+ * (ADR-030). Null clears it.
+ */
+export function checkedPublishableKey(
+  value: string | null | undefined,
+  livemode: boolean | null,
+): string | null {
+  const key = value?.trim();
+  if (!key) return null;
+  if (!STRIPE_PUBLISHABLE_KEY.test(key))
+    throw new BadRequestException(
+      'Use the publishable key (pk_live_ or pk_test_) from the same Stripe account.',
+    );
+  if (livemode !== null && key.startsWith('pk_live_') !== livemode)
+    throw new BadRequestException(
+      livemode
+        ? 'Your secret key is live, so use the live publishable key (pk_live_).'
+        : 'Your secret key is a test key, so use the test publishable key (pk_test_).',
+    );
+  return key;
+}
+
+/**
+ * The web app's host to register for wallets, or null where Stripe would
+ * refuse it: not https, or a local address.
+ */
+export function paymentMethodDomainOf(origin: URL | null): string | null {
+  if (!origin || origin.protocol !== 'https:') return null;
+  const host = origin.hostname.toLowerCase();
+  if (host === 'localhost' || /^[\d.]+$/.test(host) || host.startsWith('[')) return null;
+  return host;
+}
 
 /** Stripe refused the key: wrong, rolled, or missing a permission. */
 function isStripeKeyRefusal(error: unknown) {
@@ -174,6 +211,8 @@ export class PaymentProvidersService {
           status: 'pending',
           externalAccountId: created.id,
           connectionMethod: 'created',
+          stripePublishableKey: null,
+          paymentMethodDomain: null,
           chargesEnabled: false,
           payoutsEnabled: false,
           detailsSubmitted: false,
@@ -275,7 +314,7 @@ export class PaymentProvidersService {
     }
 
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      const result = await this.prisma.$transaction(async (tx) => {
         const row = await this.lockProvider(tx, orgId, 'stripe');
         if (row.externalAccountId && row.status !== 'disconnected')
           throw new ConflictException('A Stripe account is already connected.');
@@ -287,6 +326,8 @@ export class PaymentProvidersService {
             status,
             externalAccountId: account.id,
             connectionMethod: 'oauth',
+            stripePublishableKey: null,
+            paymentMethodDomain: null,
           },
         });
         await this.audit(
@@ -303,6 +344,8 @@ export class PaymentProvidersService {
         );
         return { status };
       });
+      await this.registerPaymentDomainQuietly(orgId);
+      return result;
     } catch (error) {
       if (isUniqueViolation(error))
         throw new ConflictException(
@@ -336,6 +379,8 @@ export class PaymentProvidersService {
       throw error;
     }
     const status = await this.syncStripeAccount(account, { kind: 'staff', id: actorId });
+    if (status === 'active')
+      await this.registerPaymentDomainQuietly(orgId, { force: true });
     return { status };
   }
 
@@ -437,6 +482,7 @@ export class PaymentProvidersService {
       );
     }
     const { account, livemode } = inspected;
+    const publishableKey = checkedPublishableKey(input.publishableKey, livemode);
 
     let webhook: { id: string | null; secret: string };
     if (suppliedSecret) webhook = { id: null, secret: suppliedSecret };
@@ -479,6 +525,7 @@ export class PaymentProvidersService {
         await apiKeys.remove(tx, [row.apiKeySecretId, row.webhookSecretId]);
         const status = stripeAccountStatus(account, null);
         const apiKeyHint = maskApiKey(apiKey);
+        const sameAccount = row.externalAccountId === account.id;
         await tx.orgPaymentProvider.update({
           where: { id: row.id },
           data: {
@@ -491,7 +538,10 @@ export class PaymentProvidersService {
             webhookEndpointId: webhook.id,
             apiKeyHint,
             livemode,
-            applicationFeeBasisPoints: 0,
+            // A new key for the same account keeps the saved publishable key.
+            stripePublishableKey:
+              publishableKey ?? (sameAccount ? (row.stripePublishableKey ?? null) : null),
+            paymentMethodDomain: sameAccount ? (row.paymentMethodDomain ?? null) : null,
             oauthStateHash: null,
             oauthStateExpiresAt: null,
           },
@@ -515,6 +565,9 @@ export class PaymentProvidersService {
               apiKeyHint,
               livemode,
               webhookManaged: Boolean(webhook.id),
+              publishableKeySet: Boolean(
+                publishableKey ?? (sameAccount ? row.stripePublishableKey : null),
+              ),
             },
           },
         );
@@ -523,6 +576,7 @@ export class PaymentProvidersService {
       gateway.forgetApiKeys();
       if (previousKey && previousEndpoint && previousEndpoint !== webhook.id)
         await this.deleteWebhookQuietly(previousKey, previousEndpoint, orgId);
+      await this.registerPaymentDomainQuietly(orgId);
       return result;
     } catch (error) {
       // Nothing was saved: take back the webhook this attempt registered.
@@ -532,6 +586,105 @@ export class PaymentProvidersService {
           'This Stripe account is already connected to another organization.',
         );
       throw error;
+    }
+  }
+
+  /**
+   * Saves or clears an own-key academy's publishable key, so families pay on
+   * our own page (ADR-030). Without one they keep Stripe's hosted page.
+   */
+  async setStripePublishableKey(
+    authUserId: string,
+    orgId: string,
+    input: SetStripePublishableKeyPayload,
+  ) {
+    const actorId = await this.authorize(authUserId, orgId, 'billing.settings');
+    return this.prisma.$transaction(async (tx) => {
+      const row = await this.lockProvider(tx, orgId, 'stripe');
+      if (row.connectionMethod !== 'api_key' || row.status === 'disconnected')
+        throw new ConflictException(
+          'Only an organization using its own Stripe key saves a publishable key.',
+        );
+      const publishableKey = checkedPublishableKey(
+        input.publishableKey,
+        row.livemode ?? null,
+      );
+      await tx.orgPaymentProvider.update({
+        where: { id: row.id },
+        data: { stripePublishableKey: publishableKey },
+      });
+      await this.audit(
+        tx,
+        orgId,
+        { kind: 'staff', id: actorId },
+        {
+          action: publishableKey
+            ? 'payment_provider_stripe_publishable_key_set'
+            : 'payment_provider_stripe_publishable_key_removed',
+          targetId: row.id,
+          reason: input.reason.trim(),
+          before: { publishableKeySet: Boolean(row.stripePublishableKey) },
+          after: { publishableKeySet: Boolean(publishableKey) },
+        },
+      );
+      return { publishableKeySet: Boolean(publishableKey) };
+    });
+  }
+
+  /**
+   * What the payment form loads with for this account (ADR-030), or null when
+   * it can't load on our page and families use Stripe's hosted page.
+   */
+  async checkoutClient(orgId: string, accountId: string): Promise<CheckoutClient | null> {
+    const row = await this.prisma.orgPaymentProvider.findUnique({
+      where: { orgId_provider: { orgId, provider: 'stripe' } },
+      select: {
+        externalAccountId: true,
+        connectionMethod: true,
+        stripePublishableKey: true,
+      },
+    });
+    if (!row || row.externalAccountId !== accountId) return null;
+    if (row.connectionMethod === 'api_key')
+      return row.stripePublishableKey
+        ? { publishableKey: row.stripePublishableKey, stripeAccount: null }
+        : null;
+    const publishableKey = this.stripe.gateway?.platformPublishableKey ?? null;
+    return publishableKey ? { publishableKey, stripeAccount: accountId } : null;
+  }
+
+  /**
+   * Registers the web app's host on the academy's account, so Apple Pay and
+   * other wallets show in the form on our page. Payments work without it, so a
+   * failure is logged, not raised. Skipped when this host is already recorded,
+   * unless forced (Refresh status).
+   */
+  private async registerPaymentDomainQuietly(
+    orgId: string,
+    options?: { force?: boolean },
+  ) {
+    const gateway = this.stripe.gateway;
+    const domain = paymentMethodDomainOf(webOrigin());
+    if (!gateway?.registerPaymentMethodDomain || !domain) return;
+    const row = await this.prisma.orgPaymentProvider.findUnique({
+      where: { orgId_provider: { orgId, provider: 'stripe' } },
+      select: { id: true, externalAccountId: true, paymentMethodDomain: true },
+    });
+    if (!row?.externalAccountId) return;
+    if (!options?.force && row.paymentMethodDomain === domain) return;
+    try {
+      await gateway.registerPaymentMethodDomain({
+        accountId: row.externalAccountId,
+        domain,
+      });
+      await this.prisma.orgPaymentProvider.updateMany({
+        where: { id: row.id, externalAccountId: row.externalAccountId },
+        data: { paymentMethodDomain: domain },
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Registering the payment domain failed for org ${orgId}: ${String(error)}`,
+      );
     }
   }
 
@@ -861,6 +1014,7 @@ export class PaymentProvidersService {
           oauthStateExpiresAt: Date | null;
           apiKeySecretId: string | null;
           webhookSecretId: string | null;
+          paymentMethodDomain: string | null;
         }
       >
     >`
@@ -871,7 +1025,9 @@ export class PaymentProvidersService {
              status_synced_at as "statusSyncedAt", oauth_state_hash as "oauthStateHash",
              oauth_state_expires_at as "oauthStateExpiresAt",
              api_key_secret_id as "apiKeySecretId", webhook_secret_id as "webhookSecretId",
-             webhook_endpoint_id as "webhookEndpointId", api_key_hint as "apiKeyHint"
+             webhook_endpoint_id as "webhookEndpointId", api_key_hint as "apiKeyHint",
+             livemode, stripe_publishable_key as "stripePublishableKey",
+             payment_method_domain as "paymentMethodDomain"
         from public.org_payment_providers
        where org_id = ${orgId}::uuid and provider = ${provider}
        for update

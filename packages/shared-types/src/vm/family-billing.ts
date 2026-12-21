@@ -1,3 +1,4 @@
+import type { CheckoutUi } from './payment-providers';
 import type { BillingDocumentIssuerVM } from './billing-settings';
 /**
  * Family billing contracts (TASK-009, TASK-011, TASK-013, TASK-020):
@@ -229,6 +230,8 @@ export interface AddFamilyCreditPayload {
   amountMinor: number;
   /** A path on the web app to return to after Stripe Checkout. */
   returnPath: string;
+  /** The form on our own page, or Stripe's hosted page (default). */
+  ui?: CheckoutUi;
 }
 
 export interface SetAutoReloadPayload {

@@ -63,6 +63,12 @@ export interface PaymentProviderVM {
   /** Manual: what families see when paying by bank transfer, cash or phone. */
   paymentInstructions: string | null;
   statusSyncedAt: string | null;
+  /**
+   * Stripe with the organization's own key: whether its publishable key is
+   * saved, so families pay on IconicEdu's own page (ADR-030). Connect accounts
+   * use the platform's key and need none.
+   */
+  publishableKeySet?: boolean;
 }
 
 export interface PaymentProvidersVM {
@@ -80,6 +86,8 @@ export interface ConnectStripeApiKeyPayload {
   webhookUrl?: string;
   /** `whsec_…` from the Stripe Dashboard or `stripe listen`, when the API cannot register it. */
   webhookSecret?: string;
+  /** `pk_…` from the same account, so families pay on our own page (ADR-030). */
+  publishableKey?: string;
   reason: string;
 }
 
@@ -110,4 +118,97 @@ export function stripeAccountWebhookPath(orgSlug: string) {
 export interface StripeConnectRedirectVM {
   url: string;
   method: 'created' | 'oauth';
+}
+
+/**
+ * Where a family pays (ADR-030): the form on IconicEdu's own page, or Stripe's
+ * hosted page. Both are the same Checkout Session on the academy's account.
+ */
+export const CHECKOUT_UIS = ['in_page', 'hosted'] as const;
+export type CheckoutUi = (typeof CHECKOUT_UIS)[number];
+
+/**
+ * How to open a payment or card setup. The API answers `redirect` whenever the
+ * form can't load on our page (no publishable key, or the client asked for the
+ * hosted page), so a client always handles both.
+ */
+export type CheckoutStartVM =
+  | { kind: 'redirect'; url: string }
+  | {
+      kind: 'in_page';
+      sessionId: string;
+      /** Opens this one session's form. Never log it or put it in a query string. */
+      clientSecret: string;
+      /** The academy's own key, or the platform's for a Connect account. */
+      publishableKey: string;
+      /** The Connect account the session is on; null with the academy's own key. */
+      stripeAccount: string | null;
+    };
+
+/**
+ * Where a payment or card setup started on our own page stands (ADR-030): the
+ * page shows "Confirming…" until the API settles it from Stripe's webhook,
+ * never on the form's word alone.
+ */
+export interface CheckoutStateVM {
+  kind: 'booking' | 'payment' | 'card';
+  state: 'pending' | 'settled' | 'failed' | 'expired';
+  /** Booking only, once settled: booked, or kept as credit because the time was gone. */
+  bookingOutcome: 'confirmed' | 'credit_only' | null;
+}
+
+/** Saves an own-key academy's publishable key, so families pay on our own page. */
+export interface SetStripePublishableKeyPayload {
+  /** `pk_live_…` or `pk_test_…`, matching the secret key's mode; null removes it. */
+  publishableKey: string | null;
+  reason: string;
+}
+
+const PAY_PAGE_FIELDS = {
+  session: 'sessionId',
+  secret: 'clientSecret',
+  key: 'publishableKey',
+  account: 'stripeAccount',
+} as const;
+
+/**
+ * The web path that shows an in-page session's form on its own, for the mobile
+ * app's in-app browser. The values go in the fragment, which the browser never
+ * sends to a server, as Stripe's own hosted links do.
+ */
+export function payPagePath(
+  orgSlug: string,
+  start: Extract<CheckoutStartVM, { kind: 'in_page' }>,
+) {
+  const params = new URLSearchParams();
+  for (const [field, key] of Object.entries(PAY_PAGE_FIELDS)) {
+    const value = start[key];
+    if (value) params.set(field, value);
+  }
+  return `/${encodeURIComponent(orgSlug)}/pay#${params.toString()}`;
+}
+
+/** Reads a pay page fragment back; null when it isn't a complete in-page session. */
+export function readPayPageFragment(
+  fragment: string,
+): Extract<CheckoutStartVM, { kind: 'in_page' }> | null {
+  const params = new URLSearchParams(fragment.replace(/^#/, ''));
+  const sessionId = params.get('session');
+  const clientSecret = params.get('secret');
+  const publishableKey = params.get('key');
+  const stripeAccount = params.get('account');
+  if (
+    !sessionId?.startsWith('cs_') ||
+    !clientSecret ||
+    !/^pk_(live|test)_[A-Za-z0-9]+$/.test(publishableKey ?? '') ||
+    (stripeAccount !== null && !/^acct_[A-Za-z0-9]+$/.test(stripeAccount))
+  )
+    return null;
+  return {
+    kind: 'in_page',
+    sessionId,
+    clientSecret,
+    publishableKey: publishableKey!,
+    stripeAccount,
+  };
 }

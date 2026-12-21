@@ -18,6 +18,7 @@ export interface PaymentProviderRecord {
   disabledReason: string | null;
   paymentInstructions: string | null;
   statusSyncedAt: Date | null;
+  stripePublishableKey?: string | null;
   apiKeyHint?: string | null;
   livemode?: boolean | null;
   webhookEndpointId?: string | null;
@@ -70,5 +71,6 @@ export function describePaymentProvider(
     disabledReason: record?.disabledReason ?? null,
     paymentInstructions: record?.paymentInstructions ?? null,
     statusSyncedAt: record?.statusSyncedAt?.toISOString() ?? null,
+    publishableKeySet: Boolean(record?.stripePublishableKey),
   };
 }

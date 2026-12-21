@@ -93,6 +93,7 @@ describe('stripe connect gateway', () => {
       secretKey: 'sk_test_x',
       webhookSecret: null,
       clientId: null,
+      publishableKey: null,
     });
     expect(new StripeSdkConnectGateway(config!).oauthAvailable).toBe(false);
   });

@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Header,
+  NotFoundException,
   Param,
   ParseUUIDPipe,
   Post,
@@ -27,7 +28,11 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
-import type { FamilyPaymentSelection } from '@iconicedu/shared-types';
+import {
+  CHECKOUT_UIS,
+  type CheckoutUi,
+  type FamilyPaymentSelection,
+} from '@iconicedu/shared-types';
 import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 import { BillingDocumentsService } from './billing-documents.service';
@@ -47,6 +52,8 @@ class SelectionDto {
 class StartPaymentDto extends SelectionDto {
   @Matches(/^[0-9a-f]{64}$/) quoteVersion!: string;
   @IsString() @MaxLength(300) returnPath!: string;
+  /** The form on our own page, or Stripe's hosted page (default) (ADR-030). */
+  @IsOptional() @IsIn(CHECKOUT_UIS) ui?: CheckoutUi;
 }
 
 class ExternalPaymentDto extends SelectionDto {
@@ -61,6 +68,8 @@ class CardSetupDto {
   @IsString() @MaxLength(300) returnPath!: string;
   /** The autopay terms the guardian accepted; absent saves the card only. */
   @IsOptional() @IsString() @MaxLength(1000) autopayConsentText?: string;
+  /** The form on our own page, or Stripe's hosted page (default) (ADR-030). */
+  @IsOptional() @IsIn(CHECKOUT_UIS) ui?: CheckoutUi;
 }
 
 class AutopayDto {
@@ -73,6 +82,8 @@ class AddCreditDto {
   @Matches(/^[A-Za-z]{3}$/) currency!: string;
   @IsInt() @Min(1) @Max(100_000_000) amountMinor!: number;
   @IsString() @MaxLength(300) returnPath!: string;
+  /** The form on our own page, or Stripe's hosted page (default) (ADR-030). */
+  @IsOptional() @IsIn(CHECKOUT_UIS) ui?: CheckoutUi;
 }
 
 class AutoReloadDto {
@@ -157,6 +168,7 @@ export class FamilyBillingController {
       selection: selectionOf(body),
       quoteVersion: body.quoteVersion,
       returnPath: body.returnPath,
+      ui: body.ui,
     });
   }
 
@@ -226,6 +238,30 @@ export class MyBillingFamiliesController {
   @Header('Cache-Control', 'no-store')
   list(@Req() req: AuthenticatedRequest, @Param('orgId', ParseUUIDPipe) orgId: string) {
     return this.billing.myFamilies(req.user.id, orgId);
+  }
+}
+
+const CHECKOUT_SESSION_ID = /^cs_[A-Za-z0-9_]{1,250}$/;
+
+/**
+ * Where a payment or card setup started on our own page stands (ADR-030), for
+ * the page that waits on it. Only the family that started it may read it.
+ */
+@Controller('billing/:orgId/checkouts')
+@UseGuards(AuthGuard)
+export class CheckoutStateController {
+  constructor(private readonly billing: FamilyBillingService) {}
+
+  @Get(':sessionId')
+  @Header('Cache-Control', 'no-store')
+  state(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('sessionId') sessionId: string,
+  ) {
+    if (!CHECKOUT_SESSION_ID.test(sessionId))
+      throw new NotFoundException('Checkout not found');
+    return this.billing.checkoutState(req.user.id, orgId, sessionId);
   }
 }
 

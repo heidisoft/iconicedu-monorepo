@@ -20,15 +20,15 @@ yet in `main`.
 
 **Progress**
 
-| Phase                                      | State          |
-| ------------------------------------------ | -------------- |
-| 0. Prove the in-page form on both accounts | Planned        |
-| 1. No platform fee                         | Built          |
-| 2. API: in-page sessions and keys          | Planned        |
-| 3. Web: the payment form                   | Planned        |
-| 4. Mobile: our own payment page            | Planned        |
-| 5. Native payment sheet                    | Later          |
-| 6. Per-user platform pricing               | Later, own ADR |
+| Phase                                      | State                                              |
+| ------------------------------------------ | -------------------------------------------------- |
+| 0. Prove the in-page form on both accounts | Planned                                            |
+| 1. No platform fee                         | Built                                              |
+| 2. API: in-page sessions and keys          | Built (unproven in Stripe test mode until Phase 0) |
+| 3. Web: the payment form                   | Planned                                            |
+| 4. Mobile: our own payment page            | Planned                                            |
+| 5. Native payment sheet                    | Later                                              |
+| 6. Per-user platform pricing               | Later, own ADR                                     |
 
 ## 1. What works today
 
@@ -76,7 +76,8 @@ type CheckoutStart =
   | { kind: 'redirect'; url: string };
 ```
 
-Clients send `ui: 'in_page' | 'redirect'`. The API answers `redirect` whenever the in-page form can't be
+As built, this is `CheckoutStartVM`. Clients send `ui: 'in_page' | 'hosted'` (default `hosted`). A page waiting on
+an in-page payment reads `CheckoutStateVM` from `GET /billing/:orgId/checkouts/:sessionId`. The API answers `redirect` whenever the in-page form can't be
 used (§6 of the ADR), so an old client keeps working.
 
 ### Data
@@ -84,8 +85,8 @@ used (§6 of the ADR), so an old client keeps working.
 - `org_payment_providers.application_fee_basis_points`: set to 0, with the check changed to `= 0`.
 - `org_payment_providers.stripe_publishable_key text`: own-key accounts only, `pk_live_` or `pk_test_`
   matching the secret key's mode.
-- `org_payment_providers.payment_method_domains_registered_at timestamptz`: when the web address was last
-  registered on the account.
+- `org_payment_providers.payment_method_domain text`: the web host last registered on the account, so it is
+  registered again when the host changes. **Refresh status** always registers it again.
 
 ### Environment
 
@@ -140,15 +141,15 @@ can't, with unit tests for the choice and a database test for the key rules.
 
 ### Phase 3: web: the payment form
 
-| Task     | Work                                                                                                                                                                               |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| TASK-015 | Add `@stripe/stripe-js` and `@stripe/react-stripe-js` to `apps/web`. One `PaymentForm` component in `apps/web/components/payments`: mounts the session, styles it from our tokens. |
-| TASK-016 | Use it in the booking dialog (`book/booking-flow.tsx`), top-ups and bills (`billing/family-billing-screen.tsx`) and card setup.                                                    |
-| TASK-017 | "Confirming…" until the API reports settlement, then the existing success state. A timeout message after 60 seconds.                                                               |
-| TASK-018 | Fallback link to the hosted page when Stripe.js fails or the API answers `redirect`.                                                                                               |
-| TASK-019 | `/[orgSlug]/pay/[sessionId]`: the same form on a page of its own, for mobile and for `return_url`.                                                                                 |
-| TASK-020 | **Test the payment form** in Payments settings: mounts a card setup session and reports whether the keys match.                                                                    |
-| TASK-021 | Tests: the form's states with Stripe.js mocked, the fallback, and an e2e payment in Stripe test mode with `4242…` and the 3-D Secure card `4000 0027 6000 3184`.                   |
+| Task     | Work                                                                                                                                                                                            |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TASK-015 | Add `@stripe/stripe-js` and `@stripe/react-stripe-js` to `apps/web`. One `PaymentForm` component in `apps/web/components/payments`: mounts the session, styles it from our tokens.              |
+| TASK-016 | Use it in the booking dialog (`book/booking-flow.tsx`), top-ups and bills (`billing/family-billing-screen.tsx`) and card setup.                                                                 |
+| TASK-017 | "Confirming…" until the API reports settlement, then the existing success state. A timeout message after 60 seconds.                                                                            |
+| TASK-018 | Fallback link to the hosted page when Stripe.js fails or the API answers `redirect`.                                                                                                            |
+| TASK-019 | `/[orgSlug]/pay#session=…&secret=…` (`payPagePath` in shared-types): the same form on a page of its own, for the mobile app. The secret stays in the fragment, which is never sent to a server. |
+| TASK-020 | **Test the payment form** in Payments settings: mounts a card setup session and reports whether the keys match.                                                                                 |
+| TASK-021 | Tests: the form's states with Stripe.js mocked, the fallback, and an e2e payment in Stripe test mode with `4242…` and the 3-D Secure card `4000 0027 6000 3184`.                                |
 
 **Done when** a booking, a top-up and a card setup complete on the page in test mode, including 3-D
 Secure, and the hosted fallback still works.

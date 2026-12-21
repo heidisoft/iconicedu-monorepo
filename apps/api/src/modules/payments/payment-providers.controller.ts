@@ -54,6 +54,13 @@ class StripeApiKeyDto extends ReasonDto {
   @IsString() @Length(20, 260) apiKey!: string;
   @IsOptional() @IsString() @MaxLength(500) webhookUrl?: string;
   @IsOptional() @IsString() @MaxLength(220) webhookSecret?: string;
+  /** The same account's publishable key (pk_), for the payment form on our page (ADR-030). */
+  @IsOptional() @IsString() @MaxLength(260) publishableKey?: string;
+}
+
+class StripePublishableKeyDto extends ReasonDto {
+  /** pk_live_ or pk_test_; null removes it. */
+  @IsOptional() @IsString() @MaxLength(260) publishableKey!: string | null;
 }
 
 class ToggleProviderDto extends ReasonDto {
@@ -136,6 +143,20 @@ export class PaymentProvidersController {
     @Body() body: StripeApiKeyDto,
   ) {
     return this.providers.connectStripeApiKey(req.user.id, orgId, body);
+  }
+
+  /** Own key: save or clear the publishable key the payment form loads with (ADR-030). */
+  @Put('stripe/publishable-key')
+  @Header('Cache-Control', 'no-store')
+  setStripePublishableKey(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Body() body: StripePublishableKeyDto,
+  ) {
+    return this.providers.setStripePublishableKey(req.user.id, orgId, {
+      publishableKey: body.publishableKey ?? null,
+      reason: body.reason,
+    });
   }
 
   @Post('stripe/api-key/remove')

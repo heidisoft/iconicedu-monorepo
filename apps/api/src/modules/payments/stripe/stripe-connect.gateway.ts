@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import Stripe from 'stripe';
+import type { CheckoutUi } from '@iconicedu/shared-types';
 import { formatMinorPlain } from '@iconicedu/utils';
 import {
   STRIPE_TAX_REFERENCE_MINOR,
@@ -88,6 +89,46 @@ export function priceBreakdownMetadata(
   };
 }
 
+export type { CheckoutUi };
+
+/** A Checkout Session as a client opens it: a link to the hosted page, or the form's secret. */
+export interface CheckoutSessionHandle {
+  id: string;
+  url: string | null;
+  clientSecret: string | null;
+}
+
+/**
+ * Where a session sends the family. The form on our own page returns to the
+ * success address after paying, as the hosted page does, so the pages that
+ * wait for the webhook serve both; going back is closing the form.
+ */
+export function checkoutUiParams(
+  ui: CheckoutUi | undefined,
+  urls: { successUrl: string; cancelUrl: string },
+) {
+  return ui === 'in_page'
+    ? { ui_mode: 'elements' as const, return_url: urls.successUrl }
+    : { success_url: urls.successUrl, cancel_url: urls.cancelUrl };
+}
+
+/** The session as a handle, refusing one that Stripe returned without what its UI needs. */
+export function checkoutSessionHandle(
+  session: { id: string; url?: string | null; client_secret?: string | null },
+  ui: CheckoutUi | undefined,
+): CheckoutSessionHandle {
+  const url = session.url ?? null;
+  const clientSecret = session.client_secret ?? null;
+  if (ui === 'in_page' ? !clientSecret : !url)
+    throw new Error('Stripe returned a checkout session without a way to open it');
+  return { id: session.id, url, clientSecret };
+}
+
+/** An idempotency key that differs by UI, so a hosted and an in-page session never collide. */
+function uiKey(key: string, ui: CheckoutUi | undefined) {
+  return ui === 'in_page' ? `${key}:in-page` : key;
+}
+
 export interface BookingCheckoutSessionInput {
   attemptId: string;
   accountId: string;
@@ -97,8 +138,12 @@ export interface BookingCheckoutSessionInput {
   customerEmail?: string;
   amountMinor: number;
   currency: string;
+  /** Where Stripe's hosted page sends the family after paying. */
   successUrl: string;
+  /** Where Stripe's hosted page sends the family who goes back. Unused in page. */
   cancelUrl: string;
+  /** Hosted page, or the form on our own page (ADR-030). Default hosted. */
+  ui?: CheckoutUi;
   expiresAt: Date;
   /** Discounts and tax shown on the payment page (ADR-009). */
   breakdown?: StripePriceBreakdown;
@@ -244,6 +289,7 @@ export interface FamilyCheckoutInput {
   description: string;
   successUrl: string;
   cancelUrl: string;
+  ui?: CheckoutUi;
   /**
    * One payment-page line per bill or lesson paid (ADR-009). Used only when the
    * lines add up to `amountMinor` exactly; otherwise one line shows the total.
@@ -466,12 +512,15 @@ export interface StripeConnectGateway {
   }): Promise<StripeTaxCalculationResult>;
   createBookingCheckoutSession(
     input: BookingCheckoutSessionInput,
-  ): Promise<{ id: string; url: string }>;
-  /** An existing session's link while it can still be paid; null once complete or expired. */
-  openCheckoutSessionUrl(input: {
+  ): Promise<CheckoutSessionHandle>;
+  /**
+   * An existing session while it can still be paid: its hosted link or its
+   * form's secret, whichever it was made for. Null once complete or expired.
+   */
+  openCheckoutSession(input: {
     accountId: string;
     sessionId: string;
-  }): Promise<string | null>;
+  }): Promise<CheckoutSessionHandle | null>;
   /**
    * Closes a payment page so a different one can replace it. False when it was
    * already paid, so the caller must not open another.
@@ -496,9 +545,7 @@ export interface StripeConnectGateway {
     refundId: string;
   }): Promise<{ id: string; status: ProviderRefundStatus; failureReason: string | null }>;
   /** Checkout for a family payment of open items (TASK-011). */
-  createFamilyCheckoutSession(
-    input: FamilyCheckoutInput,
-  ): Promise<{ id: string; url: string }>;
+  createFamilyCheckoutSession(input: FamilyCheckoutInput): Promise<CheckoutSessionHandle>;
   /** The family's Stripe customer on the organization's account (CON-002), created once. */
   ensureCustomer(input: {
     accountId: string;
@@ -514,7 +561,8 @@ export interface StripeConnectGateway {
     currency: string;
     successUrl: string;
     cancelUrl: string;
-  }): Promise<{ id: string; url: string }>;
+    ui?: CheckoutUi;
+  }): Promise<CheckoutSessionHandle>;
   readSetupResult(input: {
     accountId: string;
     setupIntentId: string;
@@ -594,6 +642,16 @@ export interface StripeConnectGateway {
   ): StripeConnectEvent;
   /** Forgets cached own-key clients, after a key is connected, replaced or removed. */
   forgetApiKeys(): void;
+  /** The platform's publishable key, for the payment form on Connect accounts (ADR-030). */
+  readonly platformPublishableKey?: string | null;
+  /**
+   * Registers a web host on the account, so Apple Pay and other wallets show
+   * in the form on our own page (ADR-030). Safe to repeat.
+   */
+  registerPaymentMethodDomain?(input: {
+    accountId: string;
+    domain: string;
+  }): Promise<void>;
 }
 
 /**
@@ -625,7 +683,11 @@ export interface StripeConnectConfig {
   secretKey: string;
   webhookSecret: string | null;
   clientId: string | null;
+  /** The platform's publishable key: the payment form loads with it on Connect accounts. */
+  publishableKey?: string | null;
 }
+
+const PUBLISHABLE_KEY = /^pk_(live|test)_[A-Za-z0-9]{16,247}$/;
 
 export function stripeConnectConfigFromEnv(
   env: Record<string, string | undefined> = process.env,
@@ -636,6 +698,15 @@ export function stripeConnectConfigFromEnv(
     secretKey,
     webhookSecret: env.STRIPE_CONNECT_WEBHOOK_SECRET?.trim() || null,
     clientId: env.STRIPE_CONNECT_CLIENT_ID?.trim() || null,
+    publishableKey: (() => {
+      const key = env.STRIPE_PUBLISHABLE_KEY?.trim();
+      // A key from the other mode loads a form that can never pay.
+      return key &&
+        PUBLISHABLE_KEY.test(key) &&
+        key.includes('_test_') === secretKey.includes('_test_')
+        ? key
+        : null;
+    })(),
   };
 }
 
@@ -700,6 +771,32 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
 
   get platformAvailable() {
     return Boolean(this.stripe);
+  }
+
+  get platformPublishableKey() {
+    return this.config?.publishableKey ?? null;
+  }
+
+  async registerPaymentMethodDomain(input: { accountId: string; domain: string }) {
+    const { stripe, account } = await this.on(input.accountId);
+    const existing = await stripe.paymentMethodDomains.list(
+      { domain_name: input.domain, limit: 1 },
+      { ...account },
+    );
+    const found = existing.data[0];
+    if (found) {
+      if (!found.enabled)
+        await stripe.paymentMethodDomains.update(
+          found.id,
+          { enabled: true },
+          { ...account },
+        );
+      return;
+    }
+    await stripe.paymentMethodDomains.create(
+      { domain_name: input.domain, enabled: true },
+      { ...account, idempotencyKey: `payment-domain:${input.accountId}:${input.domain}` },
+    );
   }
 
   forgetApiKeys() {
@@ -955,8 +1052,7 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
             ? { adaptive_pricing: { enabled: true } }
             : {}),
         expires_at: expiresAt,
-        success_url: input.successUrl,
-        cancel_url: input.cancelUrl,
+        ...checkoutUiParams(input.ui, input),
         client_reference_id: input.attemptId,
         metadata: {
           booking_checkout_attempt_id: input.attemptId,
@@ -981,26 +1077,33 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
       },
       {
         ...account,
-        idempotencyKey: [
-          'booking-checkout',
-          input.attemptId,
-          input.saveCardMethodId,
-          input.replacesSessionId,
-        ]
-          .filter(Boolean)
-          .join(':'),
+        idempotencyKey: uiKey(
+          [
+            'booking-checkout',
+            input.attemptId,
+            input.saveCardMethodId,
+            input.replacesSessionId,
+          ]
+            .filter(Boolean)
+            .join(':'),
+          input.ui,
+        ),
       },
     );
-    if (!session.url) throw new Error('Stripe returned no booking checkout URL');
-    return { id: session.id, url: session.url };
+    return checkoutSessionHandle(session, input.ui);
   }
 
-  async openCheckoutSessionUrl(input: { accountId: string; sessionId: string }) {
+  async openCheckoutSession(input: { accountId: string; sessionId: string }) {
     const { stripe, account } = await this.on(input.accountId);
     const session = await stripe.checkout.sessions.retrieve(input.sessionId, undefined, {
       ...account,
     });
-    return session.status === 'open' ? session.url : null;
+    if (session.status !== 'open') return null;
+    return {
+      id: session.id,
+      url: session.url ?? null,
+      clientSecret: session.url ? null : (session.client_secret ?? null),
+    };
   }
 
   async expireCheckoutSession(input: { accountId: string; sessionId: string }) {
@@ -1212,8 +1315,7 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
         payment_intent_data: {
           metadata: { family_payment_id: input.paymentId, origin: 'checkout' },
         },
-        success_url: input.successUrl,
-        cancel_url: input.cancelUrl,
+        ...checkoutUiParams(input.ui, input),
         client_reference_id: input.paymentId,
         metadata: { family_payment_id: input.paymentId },
         line_items: familyCheckoutLines(input),
@@ -1221,11 +1323,10 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
       },
       {
         ...account,
-        idempotencyKey: `family-payment:${input.paymentId}`,
+        idempotencyKey: uiKey(`family-payment:${input.paymentId}`, input.ui),
       },
     );
-    if (!session.url) throw new Error('Stripe returned no checkout URL');
-    return { id: session.id, url: session.url };
+    return checkoutSessionHandle(session, input.ui);
   }
 
   async ensureCustomer(input: {
@@ -1267,6 +1368,7 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
     currency: string;
     successUrl: string;
     cancelUrl: string;
+    ui?: CheckoutUi;
   }) {
     const { stripe, account } = await this.on(input.accountId);
     const session = await stripe.checkout.sessions.create(
@@ -1275,24 +1377,27 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
         currency: input.currency.toLowerCase(),
         allowed_payment_method_types: ['card'],
         customer: input.customerId,
-        success_url: input.successUrl,
-        cancel_url: input.cancelUrl,
+        ...checkoutUiParams(input.ui, input),
         client_reference_id: input.methodId,
         metadata: { family_payment_method_id: input.methodId },
         setup_intent_data: { metadata: { family_payment_method_id: input.methodId } },
-        custom_text: {
-          submit: {
-            message: "You won't be charged today. This only saves your card.",
-          },
-        },
+        // Our own form says this itself; the text is for Stripe's hosted page.
+        ...(input.ui === 'in_page'
+          ? {}
+          : {
+              custom_text: {
+                submit: {
+                  message: "You won't be charged today. This only saves your card.",
+                },
+              },
+            }),
       },
       {
         ...account,
-        idempotencyKey: `family-payment-method:${input.methodId}`,
+        idempotencyKey: uiKey(`family-payment-method:${input.methodId}`, input.ui),
       },
     );
-    if (!session.url) throw new Error('Stripe returned no setup URL');
-    return { id: session.id, url: session.url };
+    return checkoutSessionHandle(session, input.ui);
   }
 
   async readSetupResult(input: { accountId: string; setupIntentId: string }) {

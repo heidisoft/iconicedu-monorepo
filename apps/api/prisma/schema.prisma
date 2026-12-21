@@ -443,6 +443,10 @@ model OrgPaymentProvider {
   webhookEndpointId         String?   @map("webhook_endpoint_id")
   apiKeyHint                String?   @map("api_key_hint")
   livemode                  Boolean?
+  /// Own-key Stripe: the academy's publishable key, for the payment form (ADR-030).
+  stripePublishableKey      String?   @map("stripe_publishable_key")
+  /// The web host registered on the account for Apple Pay and other wallets.
+  paymentMethodDomain       String?   @map("payment_method_domain")
   createdAt                 DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                 DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
 

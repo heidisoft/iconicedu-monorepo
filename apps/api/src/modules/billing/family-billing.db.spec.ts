@@ -10,6 +10,7 @@
  * ledger invariants are forced to run. Stripe and the schedule are fakes.
  */
 import { randomUUID } from 'node:crypto';
+import { NotFoundException } from '@nestjs/common';
 import { AUTOPAY_CONSENT_TEXT, autoReloadConsentText } from '@iconicedu/shared-types';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Prisma, PrismaClient } from '@prisma/client';
@@ -58,7 +59,7 @@ describeDb('family billing (database)', () => {
     createFamilyCheckoutSession: jest.fn(),
     createSetupSession: jest.fn(),
     ensureCustomer: jest.fn().mockResolvedValue('cus_family'),
-    openCheckoutSessionUrl: jest.fn(),
+    openCheckoutSession: jest.fn(),
     chargeSavedMethod: jest.fn(),
     detachPaymentMethod: jest.fn().mockResolvedValue(undefined),
   };
@@ -108,6 +109,7 @@ describeDb('family billing (database)', () => {
             scoped,
             {
               requireStripeCheckoutAccount: jest.fn().mockResolvedValue('acct_org'),
+              checkoutClient: jest.fn().mockResolvedValue(null),
             } as unknown as PaymentProvidersService,
             { gateway } as unknown as StripePaymentProvider,
             new FamilyPaymentObservers(),
@@ -740,13 +742,26 @@ describeDb('family billing (database)', () => {
           quoteVersion: quote.quoteVersion,
           returnPath: '/org/billing',
         }),
-      ).resolves.toEqual({ url: 'https://checkout.stripe.test/cs_family' });
+      ).resolves.toEqual({
+        kind: 'redirect',
+        url: 'https://checkout.stripe.test/cs_family',
+      });
       const payment = await tx.familyPayment.findFirstOrThrow({
         where: { orgId: ids.org },
       });
       expect(gateway.createFamilyCheckoutSession).toHaveBeenCalledWith(
         expect.objectContaining({ paymentId: payment.id, amountMinor: 8000 }),
       );
+      // The page waits on the API, not the form (ADR-030); nobody else may read it.
+      await expect(
+        billing.checkoutState(ids.guardianAuth, ids.org, 'cs_family'),
+      ).resolves.toEqual({ kind: 'payment', state: 'pending', bookingOutcome: null });
+      await expect(
+        billing.checkoutState(randomUUID(), ids.org, 'cs_family'),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      await expect(
+        billing.checkoutState(ids.guardianAuth, ids.org, 'cs_unknown'),
+      ).rejects.toBeInstanceOf(NotFoundException);
       await recordFamilyPaymentResult(tx, 'acct_org', {
         outcome: 'paid',
         paymentId: payment.id,
@@ -757,6 +772,9 @@ describeDb('family billing (database)', () => {
       });
       await billing.settle(payment.id);
       await expect(billing.settle(payment.id)).resolves.toBeNull();
+      await expect(
+        billing.checkoutState(ids.guardianAuth, ids.org, 'cs_family'),
+      ).resolves.toMatchObject({ kind: 'payment', state: 'settled' });
 
       await expect(
         tx.billingDocument.findUniqueOrThrow({ where: { id: issued.id } }),
@@ -765,6 +783,22 @@ describeDb('family billing (database)', () => {
         paid_available: 0,
         bill_settlement: 9000,
       });
+    }));
+
+  it('reports a booking payment started on our page to the family that booked it (ADR-030)', () =>
+    inRollback('lesson_credit', async ({ billing }, tx, ids) => {
+      await tx.$executeRaw`insert into public.booking_checkout_attempts
+          (org_id, hold_id, payer_account_id, quote_version, currency, amount_minor,
+           stripe_account_id, stripe_session_id)
+        values (${ids.org}::uuid, ${ids.hold}::uuid, ${ids.guardian}::uuid, ${'a'.repeat(64)},
+                'USD', 4500, 'acct_org', 'cs_booking')`;
+      // The seeded hold was confirmed another way, so this unpaid page can't be paid.
+      await expect(
+        billing.checkoutState(ids.guardianAuth, ids.org, 'cs_booking'),
+      ).resolves.toEqual({ kind: 'booking', state: 'expired', bookingOutcome: null });
+      await expect(
+        billing.checkoutState(randomUUID(), ids.org, 'cs_booking'),
+      ).rejects.toBeInstanceOf(NotFoundException);
     }));
 
   it('charges a saved card for what is due once a day and pauses after repeated failures', () =>
@@ -907,6 +941,9 @@ describeDb('family billing (database)', () => {
       const pending = await tx.familyPaymentMethod.findFirstOrThrow({
         where: { orgId: ids.org, status: 'pending' },
       });
+      await expect(
+        billing.checkoutState(ids.guardianAuth, ids.org, `cs_${ids.org}`),
+      ).resolves.toEqual({ kind: 'card', state: 'pending', bookingOutcome: null });
       expect(pending).toMatchObject({
         autopayConsentedByAccountId: ids.guardian,
         autopayConsentText: AUTOPAY_CONSENT_TEXT,
@@ -974,7 +1011,7 @@ describeDb('family billing (database)', () => {
           amountMinor: 3_000,
           returnPath: '/i/billing',
         }),
-      ).resolves.toEqual({ url: 'https://checkout.example/credit' });
+      ).resolves.toEqual({ kind: 'redirect', url: 'https://checkout.example/credit' });
       const checkout = await tx.familyPayment.findFirstOrThrow({
         where: { billingAccountId: account.id, origin: 'checkout' },
       });

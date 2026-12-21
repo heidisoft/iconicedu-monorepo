@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   Logger,
+  ForbiddenException,
   NotFoundException,
   ServiceUnavailableException,
   type OnModuleInit,
@@ -14,6 +15,9 @@ import type { Prisma } from '@prisma/client';
 import { getLocalDate } from '@iconicedu/utils';
 import type {
   BillingDocumentVM,
+  CheckoutStartVM,
+  CheckoutStateVM,
+  CheckoutUi,
   FamilyBillingAccountVM,
   FamilyBillingSummaryVM,
   FamilyOpenItemVM,
@@ -29,6 +33,12 @@ import { grantTopUpBonus, topUpBonusRuleOn } from './topup-bonus';
 import { readMonthlyProgress, readOfferRules } from './monthly-offers.reader';
 import { requireGuardianForFamily } from '@iconicedu/api/modules/booking/booking-access';
 import { FamilyPaymentObservers } from '@iconicedu/api/modules/payments/paid-checkout-observers';
+import {
+  checkoutUiFor,
+  sessionUi,
+  toCheckoutStart,
+  type CheckoutClient,
+} from '@iconicedu/api/modules/payments/checkout-start';
 import { PaymentProvidersService } from '@iconicedu/api/modules/payments/payment-providers.service';
 import { StripePaymentProvider } from '@iconicedu/api/modules/payments/stripe/stripe-payment-provider';
 import { webOrigin, webReturnUrl } from '@iconicedu/api/modules/payments/web-return-url';
@@ -245,8 +255,9 @@ export class FamilyBillingService implements OnModuleInit {
       selection: FamilyPaymentSelection;
       quoteVersion: string;
       returnPath: string;
+      ui?: CheckoutUi;
     },
-  ): Promise<{ url: string }> {
+  ): Promise<CheckoutStartVM> {
     const guardianId = await requireGuardianForFamily(this.prisma, {
       authUserId,
       orgId,
@@ -304,6 +315,7 @@ export class FamilyBillingService implements OnModuleInit {
       stripeAccountId,
       account,
       returnUrl,
+      ui: input.ui,
       description:
         payment.quote?.items.length === 1
           ? payment.quote.items[0]!.description
@@ -326,8 +338,8 @@ export class FamilyBillingService implements OnModuleInit {
     authUserId: string,
     orgId: string,
     familyId: string,
-    input: { currency: string; amountMinor: number; returnPath: string },
-  ): Promise<{ url: string }> {
+    input: { currency: string; amountMinor: number; returnPath: string; ui?: CheckoutUi },
+  ): Promise<CheckoutStartVM> {
     const guardianId = await requireGuardianForFamily(this.prisma, {
       authUserId,
       orgId,
@@ -383,36 +395,55 @@ export class FamilyBillingService implements OnModuleInit {
       stripeAccountId,
       account,
       returnUrl,
+      ui: input.ui,
       description: 'Account credit',
       lines: [{ name: 'Account credit', amountMinor: input.amountMinor }],
       retry: () => this.addCredit(authUserId, orgId, familyId, input),
     });
   }
 
-  /** Reopens an open Checkout page, or creates one for a new payment. */
+  /**
+   * Reopens an open Checkout page, or creates one for a new payment. A page made
+   * for the other UI (ADR-030) is closed and the payment made again.
+   */
   private async openCheckout(
     payment:
       | { reuse: { id: string; stripeSessionId: string | null }; created: null }
-      | {
-          reuse: null;
-          created: { id: string; amountMinor: bigint };
-        },
+      | { reuse: null; created: { id: string; amountMinor: bigint } },
     input: {
       stripeAccountId: string;
       account: Account;
       returnUrl: string;
+      ui: CheckoutUi | undefined;
       description: string;
       lines: Array<{ name: string; amountMinor: number }>;
-      retry: () => Promise<{ url: string }>;
+      retry: () => Promise<CheckoutStartVM>;
     },
-  ): Promise<{ url: string }> {
+  ): Promise<CheckoutStartVM> {
     const gateway = this.stripe.gateway!;
+    const client = await this.payments.checkoutClient(
+      input.account.orgId,
+      input.stripeAccountId,
+    );
+    const ui = checkoutUiFor(input.ui, client);
     if (payment.reuse) {
-      const url = await gateway.openCheckoutSessionUrl({
+      const sessionId = payment.reuse.stripeSessionId!;
+      const open = await gateway.openCheckoutSession({
         accountId: input.stripeAccountId,
-        sessionId: payment.reuse.stripeSessionId!,
+        sessionId,
       });
-      if (url) return { url };
+      if (open && sessionUi(open) === ui) return toCheckoutStart(open, client);
+      if (
+        open &&
+        !(await gateway.expireCheckoutSession({
+          accountId: input.stripeAccountId,
+          sessionId,
+        }))
+      )
+        throw new ConflictException({
+          code: 'checkout_closed',
+          message: 'This payment was just completed. Refresh to see it.',
+        });
       await this.prisma.familyPayment.updateMany({
         where: { id: payment.reuse.id, status: 'open' },
         data: { status: 'expired' },
@@ -431,13 +462,106 @@ export class FamilyBillingService implements OnModuleInit {
       lines: input.lines,
       successUrl: withQuery(input.returnUrl, { payment: 'success' }),
       cancelUrl: withQuery(input.returnUrl, { payment: 'cancelled' }),
+      ui,
       adaptivePricing: await adaptivePricingEnabled(this.prisma, input.account.orgId),
     });
     await this.prisma.familyPayment.update({
       where: { id: payment.created.id },
       data: { stripeSessionId: session.id },
     });
-    return { url: session.url };
+    return toCheckoutStart(session, client);
+  }
+
+  /**
+   * Where a checkout session stands, for the page waiting on it (ADR-030). Only
+   * a billing guardian of the family it belongs to may read it; anyone else is
+   * told it doesn't exist, so session ids can't be probed.
+   */
+  async checkoutState(
+    authUserId: string,
+    orgId: string,
+    sessionId: string,
+  ): Promise<CheckoutStateVM> {
+    const [attempt, payment, method] = await Promise.all([
+      this.prisma.bookingCheckoutAttempt.findFirst({
+        where: { orgId, stripeSessionId: sessionId },
+        select: { holdId: true, settledAt: true, settlementOutcome: true },
+      }),
+      this.prisma.familyPayment.findFirst({
+        where: { orgId, stripeSessionId: sessionId },
+        select: { billingAccountId: true, status: true },
+      }),
+      this.prisma.familyPaymentMethod.findFirst({
+        where: { orgId, stripeSetupSessionId: sessionId },
+        select: { billingAccountId: true, status: true },
+      }),
+    ]);
+    const notFound = () => new NotFoundException('Checkout not found');
+    const owner = async (familyId: string | undefined) => {
+      if (!familyId) throw notFound();
+      try {
+        await requireGuardianForFamily(this.prisma, { authUserId, orgId, familyId });
+      } catch (error) {
+        if (error instanceof ForbiddenException) throw notFound();
+        throw error;
+      }
+    };
+    const familyOf = async (billingAccountId: string) =>
+      (
+        await this.prisma.familyBillingAccount.findUnique({
+          where: { id: billingAccountId },
+          select: { familyId: true },
+        })
+      )?.familyId;
+
+    if (attempt) {
+      const hold = await this.prisma.bookingHold.findUnique({
+        where: { id: attempt.holdId },
+        select: { billingFamilyId: true, status: true },
+      });
+      await owner(hold?.billingFamilyId);
+      if (attempt.settledAt)
+        return {
+          kind: 'booking',
+          state: 'settled',
+          bookingOutcome: attempt.settlementOutcome as 'confirmed' | 'credit_only',
+        };
+      return {
+        kind: 'booking',
+        // A hold that ended unpaid can't be paid any more; a late payment
+        // still settles, as credit, and this reads settled again.
+        state: hold?.status === 'held' ? 'pending' : 'expired',
+        bookingOutcome: null,
+      };
+    }
+    if (payment) {
+      await owner(await familyOf(payment.billingAccountId));
+      const states = {
+        open: 'pending',
+        paid: 'settled',
+        failed: 'failed',
+        expired: 'expired',
+      } as const;
+      return {
+        kind: 'payment',
+        state: states[payment.status as keyof typeof states] ?? 'pending',
+        bookingOutcome: null,
+      };
+    }
+    if (method) {
+      await owner(await familyOf(method.billingAccountId));
+      const states = {
+        pending: 'pending',
+        active: 'settled',
+        removed: 'expired',
+      } as const;
+      return {
+        kind: 'card',
+        state: states[method.status as keyof typeof states] ?? 'pending',
+        bookingOutcome: null,
+      };
+    }
+    throw notFound();
   }
 
   /**
@@ -454,8 +578,10 @@ export class FamilyBillingService implements OnModuleInit {
       autopayConsentText?: string;
       /** The signed-in guardian's email, to fill in at Stripe. */
       payerEmail?: string;
+      /** The form on our own page, or Stripe's hosted page (default). */
+      ui?: CheckoutUi;
     },
-  ) {
+  ): Promise<CheckoutStartVM> {
     const guardianId = await requireGuardianForFamily(this.prisma, {
       authUserId,
       orgId,
@@ -501,6 +627,10 @@ export class FamilyBillingService implements OnModuleInit {
           : {}),
       },
     });
+    const client: CheckoutClient | null = await this.payments.checkoutClient(
+      orgId,
+      stripeAccountId,
+    );
     const session = await gateway.createSetupSession({
       methodId: method.id,
       accountId: stripeAccountId,
@@ -508,12 +638,13 @@ export class FamilyBillingService implements OnModuleInit {
       currency: account.currency,
       successUrl: withQuery(returnUrl, { card: 'saved' }),
       cancelUrl: withQuery(returnUrl, { card: 'cancelled' }),
+      ui: checkoutUiFor(input.ui, client),
     });
     await this.prisma.familyPaymentMethod.update({
       where: { id: method.id },
       data: { stripeSetupSessionId: session.id },
     });
-    return { url: session.url };
+    return toCheckoutStart(session, client);
   }
 
   /** Turns autopay on or off for the saved card; consent is recorded with its text. */

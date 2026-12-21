@@ -1,5 +1,5 @@
 begin;
-select plan(9);
+select plan(14);
 
 select ok(not has_table_privilege('authenticated', 'public.org_payment_providers', 'SELECT'),
   'Clients cannot read payment provider connections');
@@ -40,11 +40,39 @@ select throws_ok($$
   select other_org, 'manual', 'disabled', 'acct_other' from ids
 $$, '23514', null, 'Manual payments have no provider account');
 
--- ADR-030: no platform fee.
+-- ADR-030: no platform fee, and an own key's publishable key.
 select throws_ok($$
   update public.org_payment_providers set application_fee_basis_points = 250
    where external_account_id = 'acct_pgtap'
 $$, '23514', null, 'The platform takes no fee on payments');
+
+select throws_ok($$
+  update public.org_payment_providers set stripe_publishable_key = 'pk_test_0123456789abcdefABCD'
+   where external_account_id = 'acct_pgtap'
+$$, '23514', null, 'A Connect account uses the platform publishable key, never its own');
+
+select lives_ok($$
+  insert into public.org_payment_providers
+    (org_id, provider, status, external_account_id, connection_method, livemode,
+     stripe_publishable_key)
+  select other_org, 'stripe', 'disconnected', 'acct_pgtap_own', 'api_key', false,
+         'pk_test_0123456789abcdefABCD' from ids
+$$, 'An own-key academy stores its publishable key');
+
+select throws_ok($$
+  update public.org_payment_providers set stripe_publishable_key = 'pk_live_0123456789abcdefABCD'
+   where external_account_id = 'acct_pgtap_own'
+$$, '23514', null, 'A live publishable key cannot pair with a test secret key');
+
+select throws_ok($$
+  update public.org_payment_providers set stripe_publishable_key = 'sk_test_0123456789abcdefABCD'
+   where external_account_id = 'acct_pgtap_own'
+$$, '23514', null, 'A secret key is never stored as the publishable key');
+
+select throws_ok($$
+  update public.org_payment_providers set payment_method_domain = 'https://app.example.com/'
+   where external_account_id = 'acct_pgtap_own'
+$$, '23514', null, 'The payment domain is a host name, not a URL');
 
 select * from finish();
 rollback;

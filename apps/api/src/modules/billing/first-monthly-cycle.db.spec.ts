@@ -80,7 +80,7 @@ describeDb('first monthly cycle of an existing classroom (database)', () => {
   let prisma: PrismaClient;
   const gateway = {
     createFamilyCheckoutSession: jest.fn(),
-    openCheckoutSessionUrl: jest.fn(),
+    openCheckoutSession: jest.fn(),
     chargeSavedMethod: jest.fn(),
     createRefund: jest.fn(),
     retrieveRefund: jest.fn(),
@@ -117,6 +117,7 @@ describeDb('first monthly cycle of an existing classroom (database)', () => {
             scoped,
             {
               requireStripeCheckoutAccount: jest.fn().mockResolvedValue('acct_org'),
+              checkoutClient: jest.fn().mockResolvedValue(null),
             } as unknown as PaymentProvidersService,
             { gateway } as unknown as StripePaymentProvider,
             new FamilyPaymentObservers(),
@@ -211,7 +212,10 @@ describeDb('first monthly cycle of an existing classroom (database)', () => {
         quoteVersion: quote.quoteVersion,
         returnPath: '/org/billing',
       }),
-    ).resolves.toEqual({ url: `https://checkout.stripe.test/${sessionId}` });
+    ).resolves.toEqual({
+      kind: 'redirect',
+      url: `https://checkout.stripe.test/${sessionId}`,
+    });
     const payment = await tx.familyPayment.findFirstOrThrow({
       where: { orgId: ids.org, stripeSessionId: sessionId },
     });

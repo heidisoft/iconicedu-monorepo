@@ -1,4 +1,8 @@
-import type { BookingCheckoutExceptionsVM } from '@iconicedu/shared-types';
+import type {
+  BookingCheckoutExceptionsVM,
+  CheckoutStartVM,
+  CheckoutUi,
+} from '@iconicedu/shared-types';
 import { adaptivePricingEnabled } from '@iconicedu/api/modules/billing/adaptive-pricing';
 import { acceptedAutopayConsent } from '@iconicedu/api/modules/billing/autopay-consent';
 import { ensureBillingAccount } from '@iconicedu/api/modules/billing/credit-ledger.repository';
@@ -12,6 +16,11 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { PaidCheckoutObservers } from '@iconicedu/api/modules/payments/paid-checkout-observers';
+import {
+  checkoutUiFor,
+  sessionUi,
+  toCheckoutStart,
+} from '@iconicedu/api/modules/payments/checkout-start';
 import { PaymentProvidersService } from '@iconicedu/api/modules/payments/payment-providers.service';
 import { StripePaymentProvider } from '@iconicedu/api/modules/payments/stripe/stripe-payment-provider';
 import { webOrigin, webReturnUrl } from '@iconicedu/api/modules/payments/web-return-url';
@@ -182,8 +191,10 @@ export class BookingCheckoutService implements OnModuleInit {
       autopayConsentText?: string;
       /** The signed-in guardian's email, to fill in at Stripe. */
       payerEmail?: string;
+      /** The form on our own page, or Stripe's hosted page (default). */
+      ui?: CheckoutUi;
     },
-  ) {
+  ): Promise<CheckoutStartVM> {
     const autopayConsent = acceptedAutopayConsent(input.autopayConsentText);
     const stripeAccountId = await this.payments.requireStripeCheckoutAccount(orgId);
     const gateway = this.stripe.gateway;
@@ -201,6 +212,8 @@ export class BookingCheckoutService implements OnModuleInit {
       quoteVersion: input.quoteVersion,
       stripeAccountId,
     });
+    const client = await this.payments.checkoutClient(orgId, stripeAccountId);
+    const ui = checkoutUiFor(input.ui, client);
     let replacesSessionId: string | undefined;
     const savingCard = attempt.stripeSessionId
       ? await this.prisma.familyPaymentMethod.findFirst({
@@ -212,9 +225,24 @@ export class BookingCheckoutService implements OnModuleInit {
           select: { id: true },
         })
       : null;
-    if (attempt.stripeSessionId && Boolean(savingCard) !== Boolean(autopayConsent)) {
-      // The autopay choice changed since the page opened. That page would save (or
-      // not save) the card against the family's choice, so a new one replaces it.
+    if (attempt.stripeSessionId && Boolean(savingCard) === Boolean(autopayConsent)) {
+      // A repeated click returns the same payment page while it is still open.
+      const open = await gateway.openCheckoutSession({
+        accountId: stripeAccountId,
+        sessionId: attempt.stripeSessionId,
+      });
+      if (!open)
+        throw new ConflictException({
+          code: 'checkout_closed',
+          message: 'This payment page has closed. Choose a time again.',
+        });
+      if (sessionUi(open) === ui) return toCheckoutStart(open, client);
+    }
+    if (attempt.stripeSessionId) {
+      // The autopay choice changed since the page opened, or the family now pays
+      // on the other page (ADR-030). The open page would save (or not save) the
+      // card against the family's choice, or can't load here, so a new one
+      // replaces it.
       const closed = await gateway.expireCheckoutSession({
         accountId: stripeAccountId,
         sessionId: attempt.stripeSessionId,
@@ -235,18 +263,6 @@ export class BookingCheckoutService implements OnModuleInit {
           },
         });
       replacesSessionId = attempt.stripeSessionId;
-    } else if (attempt.stripeSessionId) {
-      // A repeated click returns the same payment page while it is still open.
-      const url = await gateway.openCheckoutSessionUrl({
-        accountId: stripeAccountId,
-        sessionId: attempt.stripeSessionId,
-      });
-      if (!url)
-        throw new ConflictException({
-          code: 'checkout_closed',
-          message: 'This payment page has closed. Choose a time again.',
-        });
-      return { url };
     }
 
     const [row, hold, adaptivePricing] = await Promise.all([
@@ -283,6 +299,7 @@ export class BookingCheckoutService implements OnModuleInit {
       successUrl: withQuery(returnUrl, { checkout: 'success', hold: holdId }),
       cancelUrl: withQuery(returnUrl, { checkout: 'cancelled', hold: holdId }),
       expiresAt: checkoutSessionExpiry(hold.expiresAt, new Date()),
+      ui,
       breakdown: holdCheckoutBreakdown(hold),
       adaptivePricing,
       ...(saving ? { saveCardMethodId: saving.methodId } : {}),
@@ -306,7 +323,7 @@ export class BookingCheckoutService implements OnModuleInit {
       amountMinor: Number(row.amountMinor),
       currency: row.currency,
     });
-    return { url: session.url };
+    return toCheckoutStart(session, client);
   }
 
   /** Settles one verified payment; safe to call any number of times. */

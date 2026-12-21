@@ -84,7 +84,7 @@ describe('confirmation blocker', () => {
 describe('BookingCheckoutService', () => {
   const gateway = {
     createBookingCheckoutSession: jest.fn(),
-    openCheckoutSessionUrl: jest.fn(),
+    openCheckoutSession: jest.fn(),
     expireCheckoutSession: jest.fn(),
     ensureCustomer: jest.fn(),
   };
@@ -101,7 +101,7 @@ describe('BookingCheckoutService', () => {
     familyPaymentMethod: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
     $transaction: jest.fn((run: (tx: unknown) => unknown) => run({})),
   };
-  const payments = { requireStripeCheckoutAccount: jest.fn() };
+  const payments = { requireStripeCheckoutAccount: jest.fn(), checkoutClient: jest.fn() };
   const classrooms = { provisionNow: jest.fn() };
   const observers = new PaidCheckoutObservers();
   const input = { quoteVersion: 'f'.repeat(64), returnPath: '/iconic/book' };
@@ -120,6 +120,7 @@ describe('BookingCheckoutService', () => {
     jest.clearAllMocks();
     process.env.WEB_URL = 'https://academy.example.invalid';
     payments.requireStripeCheckoutAccount.mockResolvedValue('acct_org');
+    payments.checkoutClient.mockResolvedValue(null);
     prisma.bookingCheckoutAttempt.findUniqueOrThrow.mockResolvedValue({
       id: 'attempt-1',
       payerAccountId: 'guardian-1',
@@ -216,6 +217,7 @@ describe('BookingCheckoutService', () => {
       url: 'https://checkout.stripe.test/cs_1',
     });
     await expect(service().start('user-1', 'org-1', 'hold-1', input)).resolves.toEqual({
+      kind: 'redirect',
       url: 'https://checkout.stripe.test/cs_1',
     });
     expect(gateway.createBookingCheckoutSession).toHaveBeenCalledWith(
@@ -304,6 +306,7 @@ describe('BookingCheckoutService', () => {
     gateway.createBookingCheckoutSession.mockResolvedValue({
       id: 'cs_1',
       url: 'https://x',
+      clientSecret: null,
     });
     await service().start('user-1', 'org-1', 'hold-1', input);
     const [sessionInput] = gateway.createBookingCheckoutSession.mock.calls[0]!;
@@ -318,17 +321,124 @@ describe('BookingCheckoutService', () => {
       id: 'attempt-1',
       stripeSessionId: 'cs_1',
     });
-    gateway.openCheckoutSessionUrl.mockResolvedValueOnce(
-      'https://checkout.stripe.test/cs_1',
-    );
+    gateway.openCheckoutSession.mockResolvedValueOnce({
+      id: 'cs_1',
+      url: 'https://checkout.stripe.test/cs_1',
+      clientSecret: null,
+    });
     await expect(service().start('user-1', 'org-1', 'hold-1', input)).resolves.toEqual({
+      kind: 'redirect',
       url: 'https://checkout.stripe.test/cs_1',
     });
-    gateway.openCheckoutSessionUrl.mockResolvedValueOnce(null);
+    gateway.openCheckoutSession.mockResolvedValueOnce(null);
     await expect(
       service().start('user-1', 'org-1', 'hold-1', input),
     ).rejects.toBeInstanceOf(ConflictException);
     expect(gateway.createBookingCheckoutSession).not.toHaveBeenCalled();
+  });
+
+  describe('the payment form on our own page (ADR-030)', () => {
+    const client = {
+      publishableKey: 'pk_test_platform0123456789',
+      stripeAccount: 'acct_org',
+    };
+    const inPage = { ...input, ui: 'in_page' as const };
+
+    beforeEach(() =>
+      repository.prepareBookingCheckout.mockResolvedValue({
+        id: 'attempt-1',
+        stripeSessionId: null,
+      }),
+    );
+
+    it('opens the form with the session secret and the key to load it with', async () => {
+      payments.checkoutClient.mockResolvedValue(client);
+      gateway.createBookingCheckoutSession.mockResolvedValue({
+        id: 'cs_1',
+        url: null,
+        clientSecret: 'cs_1_secret_x',
+      });
+      await expect(service().start('user-1', 'org-1', 'hold-1', inPage)).resolves.toEqual(
+        {
+          kind: 'in_page',
+          sessionId: 'cs_1',
+          clientSecret: 'cs_1_secret_x',
+          publishableKey: client.publishableKey,
+          stripeAccount: 'acct_org',
+        },
+      );
+      expect(gateway.createBookingCheckoutSession).toHaveBeenCalledWith(
+        expect.objectContaining({ ui: 'in_page' }),
+      );
+    });
+
+    it('sends the family to Stripe’s page when the form has no key to load with', async () => {
+      payments.checkoutClient.mockResolvedValue(null);
+      gateway.createBookingCheckoutSession.mockResolvedValue({
+        id: 'cs_1',
+        url: 'https://checkout.stripe.test/cs_1',
+        clientSecret: null,
+      });
+      await expect(service().start('user-1', 'org-1', 'hold-1', inPage)).resolves.toEqual(
+        {
+          kind: 'redirect',
+          url: 'https://checkout.stripe.test/cs_1',
+        },
+      );
+      expect(gateway.createBookingCheckoutSession).toHaveBeenCalledWith(
+        expect.objectContaining({ ui: 'hosted' }),
+      );
+    });
+
+    it('replaces an open hosted page when the family now pays on our page', async () => {
+      payments.checkoutClient.mockResolvedValue(client);
+      repository.prepareBookingCheckout.mockResolvedValue({
+        id: 'attempt-1',
+        stripeSessionId: 'cs_hosted',
+      });
+      gateway.openCheckoutSession.mockResolvedValue({
+        id: 'cs_hosted',
+        url: 'https://checkout.stripe.test/cs_hosted',
+        clientSecret: null,
+      });
+      gateway.expireCheckoutSession.mockResolvedValue(true);
+      gateway.createBookingCheckoutSession.mockResolvedValue({
+        id: 'cs_form',
+        url: null,
+        clientSecret: 'cs_form_secret_x',
+      });
+      await expect(
+        service().start('user-1', 'org-1', 'hold-1', inPage),
+      ).resolves.toMatchObject({
+        kind: 'in_page',
+        sessionId: 'cs_form',
+      });
+      expect(gateway.expireCheckoutSession).toHaveBeenCalledWith({
+        accountId: 'acct_org',
+        sessionId: 'cs_hosted',
+      });
+      expect(gateway.createBookingCheckoutSession).toHaveBeenCalledWith(
+        expect.objectContaining({ ui: 'in_page', replacesSessionId: 'cs_hosted' }),
+      );
+    });
+
+    it('refuses to replace a page that was just paid', async () => {
+      payments.checkoutClient.mockResolvedValue(client);
+      repository.prepareBookingCheckout.mockResolvedValue({
+        id: 'attempt-1',
+        stripeSessionId: 'cs_hosted',
+      });
+      gateway.openCheckoutSession.mockResolvedValue({
+        id: 'cs_hosted',
+        url: 'https://checkout.stripe.test/cs_hosted',
+        clientSecret: null,
+      });
+      gateway.expireCheckoutSession.mockResolvedValue(false);
+      await expect(
+        service().start('user-1', 'org-1', 'hold-1', inPage),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(gateway.createBookingCheckoutSession).not.toHaveBeenCalled();
+    });
   });
 
   describe('autopay accepted with the booking payment', () => {
@@ -382,7 +492,7 @@ describe('BookingCheckoutService', () => {
       gateway.expireCheckoutSession.mockResolvedValue(true);
       await expect(
         service().start('user-1', 'org-1', 'hold-1', accepted),
-      ).resolves.toEqual({ url: 'https://checkout.stripe.test/cs_2' });
+      ).resolves.toEqual({ kind: 'redirect', url: 'https://checkout.stripe.test/cs_2' });
       expect(gateway.expireCheckoutSession).toHaveBeenCalledWith({
         accountId: 'acct_org',
         sessionId: 'cs_1',

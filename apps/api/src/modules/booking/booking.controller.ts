@@ -25,9 +25,11 @@ import {
   Length,
   Matches,
 } from 'class-validator';
-import type {
-  FirstCreditPurchaseOption,
-  TutoringPaymentOption,
+import {
+  CHECKOUT_UIS,
+  type CheckoutUi,
+  type FirstCreditPurchaseOption,
+  type TutoringPaymentOption,
 } from '@iconicedu/shared-types';
 import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
@@ -113,6 +115,8 @@ class StartCheckoutDto {
   @IsString() @Length(1, 300) returnPath!: string;
   /** The autopay terms the guardian accepted; the payment then saves its card. */
   @IsOptional() @IsString() @Length(1, 1000) autopayConsentText?: string;
+  /** The form on our own page, or Stripe's hosted page (default) (ADR-030). */
+  @IsOptional() @IsIn(CHECKOUT_UIS) ui?: CheckoutUi;
 }
 
 class ActivationProjectionQuery {

@@ -2,6 +2,7 @@ import type Stripe from 'stripe';
 import {
   paidBookingCheckout,
   savedPaymentMethodEvent,
+  stripeConnectConfigFromEnv,
   StripeSdkConnectGateway,
 } from './stripe-connect.gateway';
 
@@ -53,6 +54,121 @@ it('takes no platform fee on a booking payment (ADR-030)', async () => {
   const params = mockCreate.mock.calls[0]![0] as Record<string, unknown>;
   expect(JSON.stringify(params)).not.toContain('application_fee');
   expect(params.payment_intent_data).toBeUndefined();
+});
+
+describe('the payment form on our own page (ADR-030)', () => {
+  it('makes an elements session that returns to the success page', async () => {
+    mockCreate.mockResolvedValue({
+      id: 'cs_form',
+      url: null,
+      client_secret: 'cs_form_secret',
+    });
+    await expect(
+      gateway.createBookingCheckoutSession({ ...input(40), ui: 'in_page' }),
+    ).resolves.toEqual({ id: 'cs_form', url: null, clientSecret: 'cs_form_secret' });
+    const [params, options] = mockCreate.mock.calls[0]!;
+    expect(params).toMatchObject({
+      ui_mode: 'elements',
+      return_url: 'https://academy.example.invalid/success',
+    });
+    expect(params).not.toHaveProperty('success_url');
+    expect(params).not.toHaveProperty('cancel_url');
+    // Never the same request as the hosted page for this attempt.
+    expect(options).toMatchObject({
+      idempotencyKey: 'booking-checkout:attempt-a:in-page',
+    });
+  });
+
+  it('keeps the hosted page by default', async () => {
+    mockCreate.mockResolvedValue({
+      id: 'cs_hosted',
+      url: 'https://checkout.example.invalid',
+    });
+    await expect(gateway.createBookingCheckoutSession(input(40))).resolves.toEqual({
+      id: 'cs_hosted',
+      url: 'https://checkout.example.invalid',
+      clientSecret: null,
+    });
+    expect(mockCreate.mock.calls[0]![0]).toMatchObject({
+      success_url: 'https://academy.example.invalid/success',
+      cancel_url: 'https://academy.example.invalid/cancel',
+    });
+    expect(mockCreate.mock.calls[0]![0]).not.toHaveProperty('ui_mode');
+  });
+
+  it('refuses a session Stripe returned without what its page needs', async () => {
+    mockCreate.mockResolvedValue({ id: 'cs_form', url: null, client_secret: null });
+    await expect(
+      gateway.createBookingCheckoutSession({ ...input(40), ui: 'in_page' }),
+    ).rejects.toThrow('without a way to open it');
+  });
+
+  it('leaves the hosted page’s card setup text off our own form', async () => {
+    mockCreate.mockResolvedValue({
+      id: 'cs_setup',
+      url: null,
+      client_secret: 'seti_secret',
+    });
+    await gateway.createSetupSession({
+      methodId: 'method-a',
+      accountId: 'acct_fixture',
+      customerId: 'cus_fixture',
+      currency: 'USD',
+      successUrl: 'https://academy.example.invalid/success',
+      cancelUrl: 'https://academy.example.invalid/cancel',
+      ui: 'in_page',
+    });
+    expect(mockCreate.mock.calls[0]![0]).toMatchObject({
+      mode: 'setup',
+      ui_mode: 'elements',
+    });
+    expect(mockCreate.mock.calls[0]![0]).not.toHaveProperty('custom_text');
+  });
+
+  it('reopens a session as the page it was made for', async () => {
+    const page = { accountId: 'acct_fixture', sessionId: 'cs_fixture' };
+    mockRetrieve.mockResolvedValueOnce({
+      id: 'cs_fixture',
+      status: 'open',
+      url: null,
+      client_secret: 's',
+    });
+    await expect(gateway.openCheckoutSession(page)).resolves.toEqual({
+      id: 'cs_fixture',
+      url: null,
+      clientSecret: 's',
+    });
+    mockRetrieve.mockResolvedValueOnce({
+      id: 'cs_fixture',
+      status: 'open',
+      url: 'https://x',
+      client_secret: 's',
+    });
+    await expect(gateway.openCheckoutSession(page)).resolves.toEqual({
+      id: 'cs_fixture',
+      url: 'https://x',
+      clientSecret: null,
+    });
+    mockRetrieve.mockResolvedValueOnce({ id: 'cs_fixture', status: 'complete' });
+    await expect(gateway.openCheckoutSession(page)).resolves.toBeNull();
+  });
+
+  it('loads Connect forms with the platform key only when it matches the secret key’s mode', () => {
+    const base = { STRIPE_SECRET_KEY: 'sk_test_fixture' };
+    expect(
+      stripeConnectConfigFromEnv({
+        ...base,
+        STRIPE_PUBLISHABLE_KEY: 'pk_test_0123456789abcdefgh',
+      })?.publishableKey,
+    ).toBe('pk_test_0123456789abcdefgh');
+    expect(
+      stripeConnectConfigFromEnv({
+        ...base,
+        STRIPE_PUBLISHABLE_KEY: 'pk_live_0123456789abcdefgh',
+      })?.publishableKey,
+    ).toBeNull();
+    expect(stripeConnectConfigFromEnv(base)?.publishableKey).toBeNull();
+  });
 });
 
 it('offers the family’s saved card when there is a customer, and creates one otherwise', async () => {

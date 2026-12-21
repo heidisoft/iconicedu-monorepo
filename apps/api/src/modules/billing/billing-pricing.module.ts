@@ -26,6 +26,7 @@ import { BillingDocumentsService } from './billing-documents.service';
 import {
   FamilyBillingController,
   MyBillingFamiliesController,
+  CheckoutStateController,
   StaffBillingDocumentsController,
   StaffFamilyPaymentsController,
 } from './family-billing.controller';
@@ -79,6 +80,7 @@ import { TutorPayRequestsService } from './tutor-pay-requests.service';
     StaffRefundsController,
     FamilyBillingController,
     MyBillingFamiliesController,
+    CheckoutStateController,
     StaffBillingDocumentsController,
     StaffFamilyPaymentsController,
   ],

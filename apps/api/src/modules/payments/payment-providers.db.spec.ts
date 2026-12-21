@@ -45,7 +45,7 @@ class FakeStripe implements StripeConnectGateway {
   readPaymentCard(): never {
     throw new Error('not used');
   }
-  openCheckoutSessionUrl(): never {
+  openCheckoutSession(): never {
     throw new Error('not used');
   }
   createRefund(): never {
@@ -444,6 +444,7 @@ describeDb('payment providers (database)', () => {
       apiKeyHint: 'rk_test_…1234',
       livemode: false,
       applicationFeeBasisPoints: 0,
+      stripePublishableKey: null,
     });
     // The key is in Vault, encrypted at rest, and only the gateway reads it back.
     const store = new StripeApiKeyStore(prisma as unknown as PrismaService);
