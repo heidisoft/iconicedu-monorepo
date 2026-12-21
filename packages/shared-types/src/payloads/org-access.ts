@@ -28,6 +28,7 @@ export const ORG_PERMISSION_KEYS = [
   'channels.create',
   'channels.update',
   'channels.archive',
+  'channels.announce',
   'assessments.view',
   'assessments.author',
   'assessments.assign',
@@ -40,6 +41,7 @@ export const ORG_PERMISSION_KEYS = [
   'settings.activity',
   'settings.tools',
   'messages.view',
+  'messages.audit',
   'messages.post',
   'messages.moderate',
   'messages.review',
@@ -125,6 +127,11 @@ export const ORG_PERMISSION_DETAILS: Record<
     label: 'Archive and delete channels',
     description: 'Archive, restore and delete channels.',
   },
+  'channels.announce': {
+    label: 'Post announcements',
+    description:
+      'Post in announcement channels, and in channels where only staff and managers can post.',
+  },
   'assessments.view': {
     label: 'View assessments',
     description: 'Open tests, items, curriculum, deliveries and results.',
@@ -171,8 +178,14 @@ export const ORG_PERMISSION_DETAILS: Record<
     description: 'Run maintenance tools and background functions.',
   },
   'messages.view': {
-    label: 'View all conversations',
-    description: 'Read any channel or direct message without joining it. Read only.',
+    label: 'View all channels',
+    description:
+      'Read any channel without joining it. Read only. Direct messages need Audit direct messages.',
+  },
+  'messages.audit': {
+    label: 'Audit direct messages',
+    description:
+      'Read direct and group messages they are not in, for safeguarding. Read only, and recorded in the audit log.',
   },
   'messages.post': {
     label: 'Post without joining',
@@ -181,7 +194,7 @@ export const ORG_PERMISSION_DETAILS: Record<
   'messages.moderate': {
     label: 'Moderate messages',
     description:
-      'Delete other people’s messages and reactions, and pin messages in any channel.',
+      'Delete other people’s messages and pin messages in any channel they can see. Not in direct messages.',
   },
   'messages.review': {
     label: 'Review private messages',
@@ -299,6 +312,7 @@ export const ORG_PERMISSION_AREAS = [
       'channels.create',
       'channels.update',
       'channels.archive',
+      'channels.announce',
     ],
   },
   {
@@ -332,6 +346,7 @@ export const ORG_PERMISSION_AREAS = [
     label: 'Messages',
     permissions: [
       'messages.view',
+      'messages.audit',
       'messages.post',
       'messages.moderate',
       'messages.review',
@@ -459,7 +474,9 @@ export const LEGACY_PERMISSION_ALIASES: Record<string, readonly OrgPermissionKey
  * change both together (a test compares them).
  */
 export const DATABASE_CHECKED_PERMISSION_KEYS = [
+  'channels.announce',
   'messages.view',
+  'messages.audit',
   'messages.post',
   'messages.moderate',
   'messages.review',
@@ -546,7 +563,8 @@ export const BUILTIN_ROLE_PERMISSIONS: Record<RoleKey, readonly OrgPermissionKey
   // before these were permissions, so the defaults keep it that way; an organization
   // can tick them for its Admin role.
   admin: NON_FINANCIAL.filter(
-    (key) => key !== 'messages.view' && key !== 'support.answer',
+    (key) =>
+      key !== 'messages.view' && key !== 'messages.audit' && key !== 'support.answer',
   ),
   staff: [
     ...areaPermissions('users'),
@@ -555,6 +573,7 @@ export const BUILTIN_ROLE_PERMISSIONS: Record<RoleKey, readonly OrgPermissionKey
     // Staff could already read every conversation, post in classroom channels and
     // delete anyone's message before these were permissions.
     'messages.view',
+    'messages.audit',
     'messages.post',
     'messages.moderate',
     // Owner, Admin and Staff could already review private messages and host any live

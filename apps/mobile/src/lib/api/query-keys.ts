@@ -18,6 +18,8 @@ export const queryKeys = {
     ['messages', channelId, profileId] as const,
   channelReadState: (channelId: string, accountId: string) =>
     ['channelReadState', channelId, accountId] as const,
+  conversationAccess: (channelId: string, profileId: string) =>
+    ['conversationAccess', channelId, profileId] as const,
   channelMembership: (orgId: string, channelId: string, profileId: string) =>
     ['channelMembership', orgId, channelId, profileId] as const,
   learningSpaces: (orgId: string) => ['learningSpaces', orgId] as const,

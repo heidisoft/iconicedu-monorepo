@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   deleteMessageAction,
   editTextMessageAction,
+  joinChannelAction,
   sendFilesMessageAction,
   sendTextMessageAction,
   toggleHiddenMessageAction,
@@ -459,6 +460,20 @@ describe('toggleHiddenMessageAction', () => {
       isHidden: true,
     });
     expect(from).not.toHaveBeenCalled();
+  });
+});
+
+describe('joinChannelAction', () => {
+  it('asks the API to join, as the acting profile', async () => {
+    const { createSupabaseServerClient } =
+      await import('@iconicedu/web/lib/supabase/server');
+    vi.mocked(createSupabaseServerClient).mockResolvedValue({} as never);
+    apiPost.mockResolvedValue({});
+    await joinChannelAction({ orgId: 'org-1', channelId: 'channel-1' });
+    expect(apiPost).toHaveBeenCalledWith('/channels/channel-1/join', {
+      orgId: 'org-1',
+      profileId: 'profile-1',
+    });
   });
 });
 

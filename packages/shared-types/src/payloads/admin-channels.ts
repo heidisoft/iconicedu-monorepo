@@ -1,4 +1,13 @@
 import type { ChannelRow } from '@iconicedu/shared-types/rows/channel';
+import type {
+  ChannelCapabilityVM,
+  ChannelKind,
+  ChannelPostingPolicyVM,
+  ChannelPurpose,
+  ChannelStatus,
+  ChannelUiDefaultsVM,
+  ChannelVisibility,
+} from '../vm/channel';
 
 /**
  * The admin Channels list: `GET /admin/channels/:orgId`. Filtering and paging
@@ -55,4 +64,31 @@ export type AdminChannelListResponse = {
   page: number;
   pageSize: number;
   pageCount: number;
+};
+
+/** A member as the channel editor needs them; a manager may post where only staff can. */
+export type AdminChannelMember = {
+  profileId: string;
+  roleInChannel: 'manager' | null;
+};
+
+/** `GET /admin/channels/:orgId/:channelId`: one channel for the editor. */
+export type AdminChannelDetail = {
+  id: string;
+  orgId: string;
+  basics: {
+    kind: ChannelKind;
+    purpose: ChannelPurpose;
+    topic: string;
+    iconKey: string | null;
+    description: string | null;
+    visibility: ChannelVisibility;
+  };
+  ui: ChannelUiDefaultsVM | null;
+  postingPolicy: Required<ChannelPostingPolicyVM>;
+  /** As stored; the editor checks it before showing it. */
+  liveSession: unknown;
+  status: ChannelStatus;
+  members: AdminChannelMember[];
+  capabilities: ChannelCapabilityVM[];
 };

@@ -51,7 +51,8 @@ import { TypingIndicator } from '@/components/messages/typing-indicator';
 import { ConversationHeader } from '@/components/messages/conversation-header';
 import { ClassroomHeroHeader } from '@/components/messages/classroom-hero-header';
 import { MessageActionsSheet } from '@/components/messages/message-actions-sheet';
-import { useOrgPermissions } from '@/hooks/use-org-permissions';
+import { useConversationAccess } from '@/hooks/use-conversation-access';
+import { ConversationClosedNote } from '@/components/messages/conversation-closed-note';
 import { ChannelInfoSheet } from '@/components/messages/channel-info-sheet';
 import { ProfileSheet } from '@/components/messages/profile-sheet';
 import { SpaceSessionsTab } from '@/components/messages/space-sessions-tab';
@@ -88,8 +89,6 @@ export default function ChannelConversationScreen() {
   const queryClient = useQueryClient();
   const { data: account } = useAccount();
   const { data: profile } = useProfile();
-  const { can } = useOrgPermissions();
-  const canModerate = can('messages.moderate');
   const { colors } = useTheme();
   const enableMessageReplyReference = useMobileFeatureFlag(
     mobileFeatureFlagKeys.enableMessageReplyReference,
@@ -115,6 +114,8 @@ export default function ChannelConversationScreen() {
     ((account as Record<string, unknown> | undefined)?.id as string) ?? '';
   const profileRecord = (profile as Record<string, unknown> | undefined) ?? undefined;
   const profileId = (profileRecord?.id as string | undefined) ?? '';
+  const { access, isReadOnly, canPost, canReply, canReact, canPin, canModerate, join } =
+    useConversationAccess({ orgId, channelId: channelId ?? '', profileId });
   const senderName =
     (profileRecord?.display_name as string | undefined)?.trim() ||
     (profileRecord?.first_name as string | undefined)?.trim() ||
@@ -298,7 +299,6 @@ export default function ChannelConversationScreen() {
     if (!isFocused || !channelId || !orgId) return;
     void refreshConversation();
   }, [channelId, isFocused, orgId, refreshConversation]);
-  const isStaffReadOnly = false;
 
   // ── Tab state ──
   const [activeTab, setActiveTab] = useState<ChannelTab>('messages');
@@ -1074,6 +1074,11 @@ export default function ChannelConversationScreen() {
   });
   const isOwnMessage = (msg: MessageVM) => msg.core.sender.ids.id === profileId;
 
+  // Staff can review private messages they are not part of, read-only.
+  const isActionsMessageReview = actionsMessage
+    ? isStaffReviewMessage(actionsMessage)
+    : false;
+
   if (!channelId) return null;
 
   return (
@@ -1091,7 +1096,7 @@ export default function ChannelConversationScreen() {
           supportIsLive={isSupportLive}
           collapsed={isKeyboardVisible}
           controller={heroHeader}
-          isReadOnly={isStaffReadOnly}
+          isReadOnly={isReadOnly}
           loading={isLoadingChannelMeta && !channelMeta}
           onBack={() => router.back()}
           onMore={() => setInfoVisible(true)}
@@ -1111,7 +1116,7 @@ export default function ChannelConversationScreen() {
           kind={isSpaceChannel ? 'space' : 'channel'}
           iconKey={resolvedIconKey}
           themeKey={resolvedThemeKey}
-          isReadOnly={isStaffReadOnly}
+          isReadOnly={isReadOnly}
           loading={isLoadingChannelMeta && !channelMeta}
           onBack={() => router.back()}
           onMore={() => setInfoVisible(true)}
@@ -1181,13 +1186,15 @@ export default function ChannelConversationScreen() {
             hasOlderMessages={hasOlderMessages}
             refreshing={isRefetching}
             onRefresh={refreshConversation}
-            onMessageLongPress={isStaffReadOnly ? undefined : handleLongPress}
-            onReactionToggle={isStaffReadOnly ? undefined : handleReactionToggle}
-            onThreadOpen={isStaffReadOnly ? undefined : handleThreadOpen}
+            onMessageLongPress={
+              isReadOnly && !canModerate && !canPin ? undefined : handleLongPress
+            }
+            onReactionToggle={isReadOnly || !canReact ? undefined : handleReactionToggle}
+            onThreadOpen={isReadOnly || !canReply ? undefined : handleThreadOpen}
             onProfilePress={setProfileUser}
             pendingUploads={visiblePendingUploads}
             onRetryUpload={handleRetryUpload}
-            isReadOnly={isStaffReadOnly}
+            isReadOnly={isReadOnly}
             onUnreadViewed={handleUnreadViewed}
             onSendAnnotation={(attachment) => {
               void handleSendAttachment([attachment]);
@@ -1207,37 +1214,42 @@ export default function ChannelConversationScreen() {
             contentInsetTop={useSupportHeroHeader ? heroHeaderHeight : undefined}
           />
           <TypingIndicator typingUsers={typingUsers} />
-          <MessageInput
-            onSend={handleSend}
-            onSendAttachment={handleSendAttachment}
-            placeholder={`Message ${isSpaceChannel ? resolvedTitle : `#${resolvedTitle}`}…`}
-            onTypingChange={broadcastTyping}
-            onTypingStop={broadcastTypingStop}
-            replyTo={threadReplyTarget}
-            onCancelReply={() => setThreadReplyTarget(null)}
-            quoteReplyTo={quoteReplyTarget}
-            onCancelQuoteReply={() => setQuoteReplyTarget(null)}
-            uploading={pendingUploads.some((p) => !p.failed)}
-            orgId={orgId}
-            channelId={channelId}
-            profileId={profileId}
-            enableScheduledSend={p2.enableScheduledSend}
-            onScheduleSend={p2.scheduleSend}
-            enableDrafts
-            draftScope={
-              orgId && profileId && accountId && channelId
-                ? { accountId, profileId, orgId, channelId }
-                : undefined
-            }
-            editingMessage={editingMessage}
-            onSaveEdit={handleSaveEdit}
-            onCancelEdit={handleCancelEdit}
-            enableMentions={enableMobileMessageComposerParity}
-            mentionCandidates={mentionCandidates}
-            enableSendReliability={enableMessageSendReliability}
-            audienceParticipants={canChooseMessageAudience ? channelMembers : undefined}
-            currentProfileKind={profileKind}
-          />
+          {!isReadOnly &&
+          (canPost || editingMessage || (canReply && threadReplyTarget)) ? (
+            <MessageInput
+              onSend={handleSend}
+              onSendAttachment={handleSendAttachment}
+              placeholder={`Message ${isSpaceChannel ? resolvedTitle : `#${resolvedTitle}`}…`}
+              onTypingChange={broadcastTyping}
+              onTypingStop={broadcastTypingStop}
+              replyTo={threadReplyTarget}
+              onCancelReply={() => setThreadReplyTarget(null)}
+              quoteReplyTo={quoteReplyTarget}
+              onCancelQuoteReply={() => setQuoteReplyTarget(null)}
+              uploading={pendingUploads.some((p) => !p.failed)}
+              orgId={orgId}
+              channelId={channelId}
+              profileId={profileId}
+              enableScheduledSend={p2.enableScheduledSend}
+              onScheduleSend={p2.scheduleSend}
+              enableDrafts
+              draftScope={
+                orgId && profileId && accountId && channelId
+                  ? { accountId, profileId, orgId, channelId }
+                  : undefined
+              }
+              editingMessage={editingMessage}
+              onSaveEdit={handleSaveEdit}
+              onCancelEdit={handleCancelEdit}
+              enableMentions={enableMobileMessageComposerParity}
+              mentionCandidates={mentionCandidates}
+              enableSendReliability={enableMessageSendReliability}
+              audienceParticipants={canChooseMessageAudience ? channelMembers : undefined}
+              currentProfileKind={profileKind}
+            />
+          ) : (
+            <ConversationClosedNote access={access} onJoin={join} />
+          )}
         </KeyboardAvoidingView>
       )}
 
@@ -1326,23 +1338,20 @@ export default function ChannelConversationScreen() {
         visible={actionsVisible}
         message={actionsMessage}
         isOwn={actionsMessage ? isOwnMessage(actionsMessage) : false}
-        isReadOnly={
-          isStaffReadOnly ||
-          (actionsMessage ? isStaffReviewMessage(actionsMessage) : false)
-        }
+        isReadOnly={isReadOnly || isActionsMessageReview}
         onClose={() => setActionsVisible(false)}
         onReact={handleReactionToggle}
         onThread={handleThreadOpen}
         onDelete={handleDelete}
-        enablePinning={
-          p2.enablePinning &&
-          (canModerate ||
-            (profile as { kind?: unknown } | null | undefined)?.kind === 'educator')
-        }
-        canModerate={canModerate}
+        canReact={canReact}
+        canReply={canReply}
+        enablePinning={p2.enablePinning && canPin && !isActionsMessageReview}
+        canModerate={canModerate && !isActionsMessageReview}
         isPinned={actionsMessage ? p2.pinnedMessageIds.has(actionsMessage.ids.id) : false}
         onTogglePin={p2.handleTogglePin}
-        onQuoteReply={enableMessageReplyReference ? handleQuoteReply : undefined}
+        onQuoteReply={
+          enableMessageReplyReference && canPost ? handleQuoteReply : undefined
+        }
         onMarkUnread={enableMessageMarkUnread ? handleMarkUnread : undefined}
         isChannelUnread={isChannelUnread}
         onEdit={handleEditMessage}

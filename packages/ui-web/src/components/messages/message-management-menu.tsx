@@ -122,7 +122,11 @@ export function MessageManagementMenu({
   const content = (
     <>
       {canReplyToMessage && (
-        <Item className={itemClass} disabled={isReadOnly} onSelect={handleReply}>
+        <Item
+          className={itemClass}
+          disabled={isReadOnly || messagesState?.access?.canPost === false}
+          onSelect={handleReply}
+        >
           <CornerUpLeft className="mr-2 h-4 w-4" />
           Reply
         </Item>
@@ -173,11 +177,7 @@ export function MessageManagementMenu({
       {canPinMessages && (
         <>
           <Separator className="-mx-1 my-1 h-px bg-border" />
-          <Item
-            className={itemClass}
-            disabled={isReadOnly || isPinning}
-            onSelect={onTogglePinned}
-          >
+          <Item className={itemClass} disabled={isPinning} onSelect={onTogglePinned}>
             {isPinning ? (
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             ) : isPinned ? (
@@ -214,7 +214,8 @@ export function MessageManagementMenu({
           )}
           <Item
             className={`${itemClass} text-destructive`}
-            disabled={isReadOnly || actionState?.isDeleting}
+            // Moderators may remove a message in a channel they only watch.
+            disabled={(isReadOnly && !canDeleteAnyMessages) || actionState?.isDeleting}
             onSelect={() => setConfirmDelete(true)}
           >
             {actionState?.isDeleting ? (

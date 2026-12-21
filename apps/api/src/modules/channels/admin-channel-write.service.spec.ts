@@ -114,11 +114,10 @@ describe('AdminChannelWriteService', () => {
 
   it('creates a channel with its members and records it', async () => {
     const tables = setup();
-    const { channelId } = await service.create(
-      'auth-1',
-      ORG,
-      payload({ topic: 'News', purpose: 'announcements' }, ['mum']),
-    );
+    const { channelId } = await service.create('auth-1', ORG, {
+      ...payload({ topic: 'News', purpose: 'announcements' }, ['mum']),
+      postingPolicy: { kind: 'staff-only', allowThreads: false, allowReactions: false },
+    });
     expect(tables.channels!.at(-1)).toMatchObject({
       id: channelId,
       topic: 'News',
@@ -216,6 +215,45 @@ describe('AdminChannelWriteService', () => {
     expect(tables.channels![0]!.archived_at).toBeTruthy();
     await service.setStatus('auth-1', ORG, 'chan-1', 'active');
     expect(tables.channels![0]).toMatchObject({ status: 'active', archived_at: null });
+  });
+
+  it('refuses settings the type does not offer, and a class channel made here', async () => {
+    const tables = setup();
+    for (const refused of [
+      payload({ purpose: 'announcements' }), // members can't post announcements
+      payload({ purpose: 'learning-space' }),
+      {
+        ...payload({ purpose: 'support' }),
+        postingPolicy: { kind: 'members-only' as const, allowThreads: false },
+      },
+    ]) {
+      await expect(service.create('auth-1', ORG, refused)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    }
+    expect(tables.channels).toHaveLength(1);
+    await expect(
+      service.update('auth-1', ORG, 'chan-1', payload({ purpose: 'announcements' })),
+    ).rejects.toThrow('cannot become another type');
+  });
+
+  it('lets old settings stay while other things change, but not get worse', async () => {
+    // Saved before announcements had rules: every member may post.
+    const tables = setup('staff', { purpose: 'announcements' });
+    const old = payload({ purpose: 'announcements', topic: 'Renamed' });
+    await service.update('auth-1', ORG, 'chan-1', old);
+    expect(tables.channels![0]).toMatchObject({ topic: 'Renamed' });
+    await expect(
+      service.update('auth-1', ORG, 'chan-1', {
+        ...old,
+        postingPolicy: { ...old.postingPolicy, kind: 'everyone' },
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await service.update('auth-1', ORG, 'chan-1', {
+      ...old,
+      postingPolicy: { ...old.postingPolicy, kind: 'staff-only' },
+    });
+    expect(tables.channels![0]).toMatchObject({ posting_policy_kind: 'staff-only' });
   });
 
   it('cannot reach a channel of another organization', async () => {

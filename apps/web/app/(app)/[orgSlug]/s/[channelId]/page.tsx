@@ -13,7 +13,7 @@ import {
   toggleHiddenMessageAction,
 } from '@iconicedu/web/app/actions/messages';
 import { buildChannelById } from '@iconicedu/web/lib/channels/builders/channel.builder';
-import { isStaffObserverReadOnlyChannel } from '@iconicedu/web/lib/channels/read-only';
+import { getConversationAccess } from '@iconicedu/web/lib/channels/conversation-access';
 import { buildLearningSpaceByChannelId } from '@iconicedu/web/lib/spaces/builders/learning-space.builder';
 import { LEARNING_SPACE_MESSAGES_SECTION_TITLE } from '@iconicedu/web/app/(app)/[orgSlug]/s/[channelId]/page.constants';
 import {
@@ -75,6 +75,11 @@ export default async function Page({
     notFound();
   }
   const orgAccessRequest = getOrgAccess(account.org_id);
+  const accessRequest = getConversationAccess(supabase, {
+    orgId: account.org_id,
+    channelId: channel.ids.id,
+    profileId: profileResponse.data?.id ?? null,
+  });
   const identify = { profileId: profileResponse.data?.id ?? null };
   const [
     showCreateMessageTypeButton,
@@ -109,12 +114,7 @@ export default async function Page({
     threadReplyFocusEnabled,
   );
   const orgAccess = await orgAccessRequest;
-  const isStaffReadOnly = isStaffObserverReadOnlyChannel(
-    channel,
-    account.id,
-    currentUserProfile,
-    orgAccess?.permissions,
-  );
+  const access = await accessRequest;
   const headerMenuLinks = learningSpace
     ? classroomMenuLinks(orgSlug, learningSpace.ids.id, orgAccess?.permissions ?? [])
     : [];
@@ -135,12 +135,12 @@ export default async function Page({
         learningSpace={learningSpace}
         currentUserId={profileResponse.data?.id ?? ''}
         currentUserProfile={currentUserProfile}
-        readOnly={isStaffReadOnly}
+        readOnly={!access}
+        access={access}
         showCreateMessageTypeButton={showCreateMessageTypeButton}
         showAiRefine={showAiRefine}
         showAiSuggestedReplies={showAiSuggestedReplies}
         enableMessagePinning={showMessagePinning}
-        canModerateMessages={orgAccess?.permissions.includes('messages.moderate')}
         canManageSessions={orgAccess?.permissions.includes('classrooms.schedule')}
         enableMessageSearch={showMessageSearch}
         enableScheduledSend={showScheduledSend}

@@ -10,8 +10,10 @@ import {
   useState,
   type ComponentType,
 } from 'react';
+import { useRouter } from 'next/navigation';
 import type {
   ChannelVM,
+  ConversationAccessVM,
   MessageEditTextInput,
   MessageSendFileInput,
   MessageSendFilesInput,
@@ -149,11 +151,11 @@ type MessagesShellClientProps = {
   currentUserId?: string;
   currentUserProfile?: UserProfileVM | null;
   readOnly?: boolean;
+  access?: ConversationAccessVM | null;
   showCreateMessageTypeButton?: boolean;
   showAiRefine?: boolean;
   showAiSuggestedReplies?: boolean;
   enableMessagePinning?: boolean;
-  canModerateMessages?: boolean;
   enableMessageSearch?: boolean;
   enableScheduledSend?: boolean;
   /** Links shown first in the conversation's ⋯ menu, such as editing the classroom. */
@@ -197,6 +199,7 @@ type MessagesShellClientProps = {
     messageId: string;
     isHidden: boolean;
   }) => Promise<void>;
+  joinChannel?: (input: { orgId: string; channelId: string }) => Promise<void>;
 };
 
 export function MessagesShellClient({
@@ -204,11 +207,11 @@ export function MessagesShellClient({
   currentUserId,
   currentUserProfile,
   readOnly = false,
+  access,
   showCreateMessageTypeButton = true,
   showAiRefine = false,
   showAiSuggestedReplies = false,
   enableMessagePinning = false,
-  canModerateMessages,
   enableMessageSearch = false,
   enableScheduledSend = false,
   headerMenuLinks,
@@ -230,7 +233,13 @@ export function MessagesShellClient({
   toggleSavedMessage,
   deleteMessage,
   toggleHiddenMessage,
+  joinChannel: joinChannelAction,
 }: MessagesShellClientProps) {
+  const router = useRouter();
+  const joinChannel = useCallback(async () => {
+    await joinChannelAction?.({ orgId: channel.ids.orgId, channelId: channel.ids.id });
+    router.refresh();
+  }, [channel.ids.id, channel.ids.orgId, joinChannelAction, router]);
   // Server actions return safeguarding/permission refusals instead of throwing
   // (Next.js hides thrown messages in production); surface them as a
   // MessageSendRejectedError so the composer can show the reason.
@@ -597,11 +606,12 @@ export function MessagesShellClient({
         currentUserId={currentUserId}
         currentUserProfile={currentUserProfile}
         readOnly={readOnly}
+        access={access}
+        joinChannel={joinChannelAction ? joinChannel : undefined}
         showCreateMessageTypeButton={showCreateMessageTypeButton}
         showAiRefine={showAiRefine}
         showAiSuggestedReplies={showAiSuggestedReplies}
         enableMessagePinning={enableMessagePinning}
-        canModerateMessages={canModerateMessages}
         enableMessageSearch={enableMessageSearch}
         enableScheduledSend={enableScheduledSend}
         headerMenuLinks={headerMenuLinks}

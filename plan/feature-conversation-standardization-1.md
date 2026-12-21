@@ -19,10 +19,11 @@ Phase 0 fixes security problems that exist now. It does not depend on the rest a
 
 **Progress**
 
-| Phase       | State                                                                                                                               |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| 0. Security | Built and tested locally on 2026-12-20. TASK-001 still has to be run against production by someone with access; the query is in §4. |
-| 1–6         | In progress, in order.                                                                                                              |
+| Phase              | State                                                                                                                                                   |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0. Security        | Built and tested locally on 2026-12-20. TASK-001 still has to be run against production by someone with access; the query is in §4.                     |
+| 1. One access rule | Built and tested locally on 2026-12-20, including the SQL, database and live suites. TASK-017's query still has to be run on production before release. |
+| 2–6                | In progress, in order.                                                                                                                                  |
 
 ## 1. What works today
 
@@ -76,6 +77,7 @@ All were reproduced locally except SEC-05 and SEC-06, which come from reading th
 | SEC-09 | A suspended account can still post                                                                                                                                                                                                     | `is_org_member`, `can_post_to_channel_as_profile` and `resolveWritableProfile` don't check status                                                |
 | SEC-10 | Found while building: anyone could set `primary_role` to `owner` on their own account row, which opened every family's support questions, or undo their own suspension.                                                                | High                                                                                                                                             |
 | SEC-11 | Found while building: the API sends with the service role and never checked the archive, so an archived conversation still accepted messages.                                                                                          | Medium                                                                                                                                           |
+| SEC-12 | Found while building: a scheduled message in a support channel was sent visible to everyone, and scheduled messages and pins skipped the archive and posting checks. A pin could also name a message from another channel.             | Medium                                                                                                                                           |
 
 Reactions by staff observers are correctly refused by the database.
 
@@ -216,6 +218,40 @@ GOAL: posting policy, threads, reactions, visibility and archive mean one thing 
 | TASK-016 | Admin form: choose a type first, then show only what that type allows. Remove Kind, Purpose and the two unused features. Say in plain words who can see and post.                                                                            |
 | TASK-017 | Before release, list every channel whose saved policy differs from how it behaves now, and have staff confirm each one.                                                                                                                      |
 | TASK-018 | Require a linked guardian for a student's DM with an adult outside the family. Start new organizations with students limited to tutors and family.                                                                                           |
+
+**How it was built.** Access is one endpoint, `GET /channels/:id/access`, asked when a conversation
+opens, instead of a field on every list: lists don't need it, and it would run once per row.
+`apps/api/src/lib/conversations/conversation-access.ts` is the only place the API asks. The admin
+form reads `GET /admin/channels/:orgId/:channelId`, and the API refuses settings a type doesn't
+offer. Settings saved before that stay until someone changes them.
+
+**TASK-017, to run on production before release** (read only). Until now any member could post,
+whatever the setting said:
+
+```sql
+select o.name as organization, c.id, c.topic, c.purpose, c.visibility, c.posting_policy_kind,
+       concat_ws('; ',
+         case c.posting_policy_kind
+           when 'staff-only' then 'only staff and managers will be able to post'
+           when 'owners_only' then 'only owners will be able to post'
+           when 'read-only' then 'nobody will be able to post'
+         end,
+         case when c.visibility = 'public' and c.posting_policy_kind = 'members-only'
+           then 'people will have to join before posting' end,
+         case when c.allow_threads is false then 'replies will be off' end,
+         case when c.allow_reactions is false then 'reactions will be off' end
+       ) as what_changes,
+       (select count(*) from channel_members m
+         where m.channel_id = c.id and m.deleted_at is null
+           and m.role_in_channel is distinct from 'manager') as members_affected
+  from channels c join orgs o on o.id = c.org_id
+ where c.kind = 'channel' and c.purpose <> 'support'
+   and c.status = 'active' and c.deleted_at is null
+   and (c.posting_policy_kind in ('staff-only', 'owners_only', 'read-only')
+     or (c.visibility = 'public' and c.posting_policy_kind = 'members-only')
+     or c.allow_threads is false or c.allow_reactions is false)
+ order by o.name, c.topic;
+```
 
 **Done when** a table-driven test covers every type, posting level and role, and the same cases pass
 through the database and the API.

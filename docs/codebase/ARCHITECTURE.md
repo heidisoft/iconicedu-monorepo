@@ -215,6 +215,23 @@ Classroom whiteboards under 600 pixels wide hide the Saved/participants bar to p
 
 Meeting quality-event reads go through the authenticated API, which requires an owner, admin, or staff account in the session organization. Audit writes require verified meeting-host authorization and attribute the action to that caller. Guest passcode and link throttles count failed verification attempts; successful classroom joins do not consume the shared-IP allowance.
 
+### Who can do what in a conversation
+
+`public.resolve_conversation_access` decides it, for every type of conversation
+([ADR-028](../decisions/028-conversation-types-and-one-access-rule.md)).
+
+- `apps/api` asks through `lib/conversations/conversation-access.ts` before every conversation
+  write, because it writes with the service role. A refusal is a 403 with a readable `message`
+  and a `reason`.
+- Web and mobile ask `GET /channels/:id/access` when a conversation opens, and show or hide the
+  composer, reactions, pins and replies from the answer. When they can't get one, they show the
+  conversation read only.
+- `POST /channels/:id/join` adds someone to a public channel.
+- Browsers and phones can't write `channels`, `channel_members`, `messages`, `threads` or
+  `message_reactions`. Staff manage channels through `/admin/channels/:orgId`.
+- The types and what each one allows are in `CONVERSATION_PRESETS` in `packages/shared-types`. The
+  admin form offers only those settings, and the API refuses others.
+
 ### Direct-message directory
 
 The mobile Direct Messages tab and the web sidebar's message search read eligible contacts from the authenticated

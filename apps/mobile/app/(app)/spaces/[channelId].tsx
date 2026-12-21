@@ -49,7 +49,8 @@ import { ConversationHeader } from '@/components/messages/conversation-header';
 import { ClassroomHeroHeader } from '@/components/messages/classroom-hero-header';
 import { useCollapsibleHeader } from '@/hooks/use-collapsible-header';
 import { MessageActionsSheet } from '@/components/messages/message-actions-sheet';
-import { useOrgPermissions } from '@/hooks/use-org-permissions';
+import { useConversationAccess } from '@/hooks/use-conversation-access';
+import { ConversationClosedNote } from '@/components/messages/conversation-closed-note';
 import { ChannelInfoSheet } from '@/components/messages/channel-info-sheet';
 import { ProfileSheet } from '@/components/messages/profile-sheet';
 import { SpaceSessionsTab } from '@/components/messages/space-sessions-tab';
@@ -120,8 +121,6 @@ export default function SpaceDetailScreen() {
   const queryClient = useQueryClient();
   const { data: account } = useAccount();
   const { data: profile } = useProfile();
-  const { can } = useOrgPermissions();
-  const canModerate = can('messages.moderate');
   const { colors } = useTheme();
   const enableMessageReplyReference = useMobileFeatureFlag(
     mobileFeatureFlagKeys.enableMessageReplyReference,
@@ -138,6 +137,8 @@ export default function SpaceDetailScreen() {
     ((account as Record<string, unknown> | undefined)?.id as string) ?? '';
   const profileId =
     ((profile as Record<string, unknown> | undefined)?.id as string) ?? '';
+  const { access, isReadOnly, canPost, canReply, canReact, canPin, canModerate, join } =
+    useConversationAccess({ orgId, channelId: channelId ?? '', profileId });
   const currentProfileName =
     (
       (profile as Record<string, unknown> | undefined)?.display_name as string | undefined
@@ -235,7 +236,6 @@ export default function SpaceDetailScreen() {
     if (!isFocused || !channelId || !orgId) return;
     void refreshConversation();
   }, [channelId, isFocused, orgId, refreshConversation]);
-  const isStaffReadOnly = false;
   // Same private-message setup as the channel screen (and web classrooms).
   const {
     canChooseMessageAudience,
@@ -878,6 +878,11 @@ export default function SpaceDetailScreen() {
   const s = useMemo(() => makeStyles(colors), [colors]);
 
   const handleUnreadViewed = markChannelRead;
+  // Staff can review private messages they are not part of, read-only.
+  const isActionsMessageReview = actionsMessage
+    ? isStaffReviewMessage(actionsMessage)
+    : false;
+
   if (!channelId) return null;
 
   const isOwnMessage = (msg: MessageVM) => msg.core.sender.ids.id === profileId;
@@ -956,7 +961,7 @@ export default function SpaceDetailScreen() {
           themeKey={resolvedThemeKey}
           collapsed={isKeyboardVisible}
           controller={heroHeader}
-          isReadOnly={isStaffReadOnly}
+          isReadOnly={isReadOnly}
           loading={isLoadingMeta && !spaceMeta && !topic}
           onBack={() => router.back()}
           onMore={() => setInfoVisible(true)}
@@ -982,7 +987,7 @@ export default function SpaceDetailScreen() {
           currentProfileKind={profileKind}
           iconKey={resolvedIconKey}
           themeKey={resolvedThemeKey}
-          isReadOnly={isStaffReadOnly}
+          isReadOnly={isReadOnly}
           loading={isLoadingMeta && !spaceMeta && !topic}
           onBack={() => router.back()}
           onMore={() => setInfoVisible(true)}
@@ -1022,14 +1027,18 @@ export default function SpaceDetailScreen() {
               hasOlderMessages={hasOlderMessages}
               refreshing={isRefetching}
               onRefresh={refreshConversation}
-              onMessageLongPress={isStaffReadOnly ? undefined : handleLongPress}
-              onReactionToggle={isStaffReadOnly ? undefined : handleReactionToggle}
-              onThreadOpen={isStaffReadOnly ? undefined : handleThreadOpen}
+              onMessageLongPress={
+                isReadOnly && !canModerate && !canPin ? undefined : handleLongPress
+              }
+              onReactionToggle={
+                isReadOnly || !canReact ? undefined : handleReactionToggle
+              }
+              onThreadOpen={isReadOnly || !canReply ? undefined : handleThreadOpen}
               onProfilePress={setProfileUser}
               audienceParticipants={channelMembers}
               pendingUploads={pendingUploads}
               onRetryUpload={handleRetryUpload}
-              isReadOnly={isStaffReadOnly}
+              isReadOnly={isReadOnly}
               onUnreadViewed={handleUnreadViewed}
               isScreenActive={isFocused && activeTab === 'messages'}
               emptyTitle={emptyStateCopy.title}
@@ -1047,39 +1056,44 @@ export default function SpaceDetailScreen() {
             />
           </TourMessageTargetProvider>
           <TypingIndicator typingUsers={typingUsers} />
-          <MessageInput
-            onSend={handleSend}
-            onSendAttachment={handleSendAttachment}
-            placeholder={`Message ${resolvedTitle}…`}
-            onTypingChange={broadcastTyping}
-            onTypingStop={broadcastTypingStop}
-            replyTo={threadReplyTarget}
-            onCancelReply={() => setThreadReplyTarget(null)}
-            quoteReplyTo={quoteReplyTarget}
-            onCancelQuoteReply={() => setQuoteReplyTarget(null)}
-            uploading={pendingUploads.some((upload) => !upload.failed)}
-            orgId={orgId}
-            channelId={channelId}
-            profileId={profileId}
-            enableScheduledSend={p2.enableScheduledSend}
-            onScheduleSend={p2.scheduleSend}
-            enableDrafts
-            draftScope={
-              orgId && profileId && accountId && channelId
-                ? { accountId, profileId, orgId, channelId }
-                : undefined
-            }
-            editingMessage={editingMessage}
-            onSaveEdit={handleSaveEdit}
-            onCancelEdit={handleCancelEdit}
-            audienceParticipants={canChooseMessageAudience ? channelMembers : undefined}
-            currentProfileKind={
-              (profile as { kind?: string | null } | undefined)?.kind ?? null
-            }
-            enableMentions={enableMentions}
-            mentionCandidates={mentionCandidates}
-            tourAnchors
-          />
+          {!isReadOnly &&
+          (canPost || editingMessage || (canReply && threadReplyTarget)) ? (
+            <MessageInput
+              onSend={handleSend}
+              onSendAttachment={handleSendAttachment}
+              placeholder={`Message ${resolvedTitle}…`}
+              onTypingChange={broadcastTyping}
+              onTypingStop={broadcastTypingStop}
+              replyTo={threadReplyTarget}
+              onCancelReply={() => setThreadReplyTarget(null)}
+              quoteReplyTo={quoteReplyTarget}
+              onCancelQuoteReply={() => setQuoteReplyTarget(null)}
+              uploading={pendingUploads.some((upload) => !upload.failed)}
+              orgId={orgId}
+              channelId={channelId}
+              profileId={profileId}
+              enableScheduledSend={p2.enableScheduledSend}
+              onScheduleSend={p2.scheduleSend}
+              enableDrafts
+              draftScope={
+                orgId && profileId && accountId && channelId
+                  ? { accountId, profileId, orgId, channelId }
+                  : undefined
+              }
+              editingMessage={editingMessage}
+              onSaveEdit={handleSaveEdit}
+              onCancelEdit={handleCancelEdit}
+              audienceParticipants={canChooseMessageAudience ? channelMembers : undefined}
+              currentProfileKind={
+                (profile as { kind?: string | null } | undefined)?.kind ?? null
+              }
+              enableMentions={enableMentions}
+              mentionCandidates={mentionCandidates}
+              tourAnchors
+            />
+          ) : (
+            <ConversationClosedNote access={access} onJoin={join} />
+          )}
         </KeyboardAvoidingView>
       ) : (
         <View style={[s.flex, { backgroundColor: colors.pageBg }]}>
@@ -1181,23 +1195,20 @@ export default function SpaceDetailScreen() {
         visible={actionsVisible}
         message={actionsMessage}
         isOwn={actionsMessage ? isOwnMessage(actionsMessage) : false}
-        isReadOnly={
-          isStaffReadOnly ||
-          (actionsMessage ? isStaffReviewMessage(actionsMessage) : false)
-        }
+        isReadOnly={isReadOnly || isActionsMessageReview}
         onClose={() => setActionsVisible(false)}
         onReact={handleReactionToggle}
         onThread={handleThreadOpen}
         onDelete={handleDelete}
-        enablePinning={
-          p2.enablePinning &&
-          (canModerate ||
-            (profile as { kind?: unknown } | null | undefined)?.kind === 'educator')
-        }
-        canModerate={canModerate}
+        canReact={canReact}
+        canReply={canReply}
+        enablePinning={p2.enablePinning && canPin && !isActionsMessageReview}
+        canModerate={canModerate && !isActionsMessageReview}
         isPinned={actionsMessage ? p2.pinnedMessageIds.has(actionsMessage.ids.id) : false}
         onTogglePin={p2.handleTogglePin}
-        onQuoteReply={enableMessageReplyReference ? handleQuoteReply : undefined}
+        onQuoteReply={
+          enableMessageReplyReference && canPost ? handleQuoteReply : undefined
+        }
         onMarkUnread={enableMessageMarkUnread ? handleMarkUnread : undefined}
         isChannelUnread={isChannelUnread}
         onEdit={handleEditMessage}

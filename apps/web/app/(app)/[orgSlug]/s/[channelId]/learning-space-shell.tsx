@@ -2,6 +2,7 @@
 
 import type {
   ChannelVM,
+  ConversationAccessVM,
   LearningSpaceVM,
   MessageEditTextInput,
   MessageSendFileInput,
@@ -22,11 +23,11 @@ export function LearningSpaceShell({
   currentUserId,
   currentUserProfile,
   readOnly = false,
+  access,
   showCreateMessageTypeButton = true,
   showAiRefine = false,
   showAiSuggestedReplies = false,
   enableMessagePinning = false,
-  canModerateMessages,
   canManageSessions = false,
   enableMessageSearch = false,
   enableScheduledSend = false,
@@ -55,11 +56,11 @@ export function LearningSpaceShell({
   currentUserId?: string;
   currentUserProfile?: UserProfileVM | null;
   readOnly?: boolean;
+  access?: ConversationAccessVM | null;
   showCreateMessageTypeButton?: boolean;
   showAiRefine?: boolean;
   showAiSuggestedReplies?: boolean;
   enableMessagePinning?: boolean;
-  canModerateMessages?: boolean;
   /** Staff with `classrooms.schedule`. */
   canManageSessions?: boolean;
   enableMessageSearch?: boolean;
@@ -115,11 +116,11 @@ export function LearningSpaceShell({
         currentUserId={currentUserId}
         currentUserProfile={currentUserProfile}
         readOnly={readOnly}
+        access={access}
         showCreateMessageTypeButton={showCreateMessageTypeButton}
         showAiRefine={showAiRefine}
         showAiSuggestedReplies={showAiSuggestedReplies}
         enableMessagePinning={enableMessagePinning}
-        canModerateMessages={canModerateMessages}
         enableMessageSearch={enableMessageSearch}
         enableScheduledSend={enableScheduledSend}
         headerMenuLinks={headerMenuLinks}

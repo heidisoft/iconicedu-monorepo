@@ -1,3 +1,4 @@
+import type { ConversationAccessVM } from '@iconicedu/shared-types';
 import React from 'react';
 import { render, screen } from '@testing-library/react-native';
 
@@ -32,6 +33,19 @@ jest.mock('@react-navigation/native', () => ({
 jest.mock('@tanstack/react-query', () => ({
   useQuery: (...args: unknown[]) => mockUseQuery(...args),
   useQueryClient: () => mockQueryClient,
+}));
+
+let mockAccess: Partial<ConversationAccessVM> | null = null;
+jest.mock('@/hooks/use-conversation-access', () => ({
+  useConversationAccess: () => ({
+    access: mockAccess,
+    isReadOnly: mockAccess ? !mockAccess.isMember : false,
+    canPost: mockAccess?.canPost ?? true,
+    canReply: mockAccess?.canReply ?? true,
+    canReact: mockAccess?.canReact ?? true,
+    canPin: false,
+    canModerate: false,
+  }),
 }));
 
 jest.mock('@/hooks/use-account', () => ({
@@ -231,7 +245,7 @@ describe('DmConversationScreen — supervised read-only mode', () => {
     renderScreen();
 
     expect(screen.getByText('MessageInput')).toBeTruthy();
-    expect(screen.queryByText(/read-only mode/i)).toBeNull();
+    expect(screen.queryByTestId('conversation-closed-note')).toBeNull();
   });
 
   it('refetches messages when the screen is focused', () => {
@@ -254,7 +268,7 @@ describe('DmConversationScreen — supervised read-only mode', () => {
 
     renderScreen();
 
-    expect(screen.getByText(/read-only mode/i)).toBeTruthy();
+    expect(screen.getByTestId('conversation-closed-note')).toBeTruthy();
     expect(screen.queryByText('MessageInput')).toBeNull();
   });
 
@@ -305,6 +319,19 @@ describe('DmConversationScreen — supervised read-only mode', () => {
     expect(mockUseOnlineProfileIds).toHaveBeenCalledWith('org-1', 'prof-1', [
       'partner-1',
     ]);
+  });
+
+  it('is read only, with the reason, for staff watching the conversation', () => {
+    mockUseLocalSearchParams.mockReturnValue({ channelId: 'ch-1' });
+    mockAccess = { isMember: false, canPost: false, reason: 'observer' };
+    renderScreen();
+    mockAccess = null;
+
+    expect(screen.queryByText('MessageInput')).toBeNull();
+    expect(screen.getByText(/viewing this conversation as staff/)).toBeTruthy();
+    expect(mockConversationHeader).toHaveBeenLastCalledWith(
+      expect.objectContaining({ isReadOnly: true }),
+    );
   });
 
   it('returns null when channelId is missing', () => {

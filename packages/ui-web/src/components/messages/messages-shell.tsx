@@ -18,6 +18,7 @@ import { SavedPanel } from './panels/saved-panel';
 import { PinnedPanel } from './panels/pinned-panel';
 import { MessageSearchPanel } from './panels/message-search-panel';
 import { ScheduledPanel } from './panels/scheduled-panel';
+import { canTakePart } from '@iconicedu/shared-types';
 import type {
   MessagesRightPanelRegistry,
   MessagesRightPanelIntent,
@@ -63,7 +64,10 @@ export const MessagesShell = memo(function MessagesShell(props: MessagesShellPro
     <MessagesStateProvider
       channel={channel}
       currentUserId={props.currentUserId}
-      isReadOnly={props.readOnly}
+      isReadOnly={
+        props.readOnly || (props.access ? !canTakePart(props.access) : undefined)
+      }
+      access={props.access}
       showCreateMessageTypeButton={props.showCreateMessageTypeButton}
       canManageChannel={
         props.currentUserProfile?.kind === 'staff' ||

@@ -36,6 +36,7 @@ function staffMember(id: string, permissions?: string[]) {
     auth_user_id: `auth-${id}`,
     org_id: ORG,
     primary_role: null,
+    status: 'active',
   });
   tables.user_roles!.push({
     org_id: ORG,

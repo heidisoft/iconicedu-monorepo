@@ -35,6 +35,16 @@ export class AdminChannelsController {
     return this.adminChannels.list(req.user.id, orgId, parseAdminChannelListQuery(query));
   }
 
+  /** One channel with its members, for the editor. */
+  @Get(':channelId')
+  detail(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('channelId', ParseUUIDPipe) channelId: string,
+  ) {
+    return this.adminChannels.detail(req.user.id, orgId, channelId);
+  }
+
   @Post()
   create(
     @Req() req: AuthenticatedRequest,

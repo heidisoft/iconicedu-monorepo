@@ -2,6 +2,10 @@ import { MessagesService } from '@iconicedu/api/modules/messages/messages.servic
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import {
+  accessRpc,
+  ARCHIVED_ACCESS,
+} from '@iconicedu/api/lib/conversations/conversation-access.fake';
+import {
   BadRequestException,
   ForbiddenException,
   InternalServerErrorException,
@@ -58,8 +62,8 @@ function setUpServiceClient(input: {
   senderAccountId?: string;
   /** Simulates the is_edited UPDATE matching zero rows (defaults to a single matching row). */
   messagesUpdateMatchedRows?: Array<{ id: string }>;
-  /** Status of the message's channel (defaults to active). */
-  channelStatus?: string;
+  /** Whether the message's conversation is archived. */
+  archived?: boolean;
   /** Active channel member profile ids, for mention sanitization. */
   channelMemberIds?: string[];
 }) {
@@ -86,10 +90,6 @@ function setUpServiceClient(input: {
     error: null,
   });
   const familyLinksChain = makeChain({ data: null, error: null });
-  const channelsChain = makeChain({
-    data: { status: input.channelStatus ?? 'active', deleted_at: null },
-    error: null,
-  });
   const messageTextUpdateChain = makeChain({ data: null, error: null });
   const messagesUpdateChain = makeChain({
     data: input.messagesUpdateMatchedRows ?? [{ id: MESSAGE_ID }],
@@ -105,7 +105,6 @@ function setUpServiceClient(input: {
     if (table === 'accounts') return accountsChain;
     if (table === 'profiles') return profilesChain;
     if (table === 'family_links') return familyLinksChain;
-    if (table === 'channels') return channelsChain;
     if (table === 'message_text') return messageTextUpdateChain;
     if (table === 'channel_members') {
       return makeChain({
@@ -116,7 +115,10 @@ function setUpServiceClient(input: {
     throw new Error(`Unexpected table access in test: ${table}`);
   });
 
-  jest.mocked(createSupabaseServiceClient).mockReturnValue({ from } as never);
+  jest.mocked(createSupabaseServiceClient).mockReturnValue({
+    from,
+    rpc: accessRpc(input.archived ? ARCHIVED_ACCESS : {}),
+  } as never);
   return { messageTextUpdateChain, messagesUpdateChain };
 }
 
@@ -131,7 +133,7 @@ describe('MessagesService.editTextMessage', () => {
   it('rejects edits in an archived conversation', async () => {
     const { messageTextUpdateChain } = setUpServiceClient({
       messageRow: baseMessageRow(),
-      channelStatus: 'archived',
+      archived: true,
     });
 
     await expect(

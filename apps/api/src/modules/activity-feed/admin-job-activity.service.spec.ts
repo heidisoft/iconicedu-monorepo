@@ -77,7 +77,7 @@ function mockClient(handlers: Record<string, () => unknown>) {
   return from;
 }
 
-const ADMIN_ACCOUNT = () => makeSingleQuery({ id: 'account-1' });
+const ADMIN_ACCOUNT = () => makeSingleQuery({ id: 'account-1', status: 'active' });
 const ADMIN_ROLES = () => makeFilteredQuery([{ role_key: 'admin' }]);
 
 const PIPELINE_ROWS = [
@@ -158,7 +158,7 @@ describe('AdminJobActivityService', () => {
 
   it('rejects callers without an admin role', async () => {
     mockClient({
-      accounts: () => makeSingleQuery({ id: 'account-1' }),
+      accounts: () => makeSingleQuery({ id: 'account-1', status: 'active' }),
       user_roles: () => makeFilteredQuery([{ role_key: 'member' }]),
     });
 

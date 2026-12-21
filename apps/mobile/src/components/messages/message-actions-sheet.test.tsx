@@ -384,6 +384,8 @@ describe('MessageActionsSheet — Delete row', () => {
     isOwn: boolean;
     canModerate?: boolean;
     isReadOnly?: boolean;
+    canReply?: boolean;
+    canReact?: boolean;
   }) {
     render(
       <MessageActionsSheet
@@ -415,8 +417,19 @@ describe('MessageActionsSheet — Delete row', () => {
     expect(screen.getByText('Hide message')).toBeTruthy();
   });
 
-  it('hides Delete in read-only mode, even for moderators', () => {
-    renderSheet({ isOwn: false, canModerate: true, isReadOnly: true });
+  it('lets moderators delete where they only watch, and nobody else', () => {
+    renderSheet({ isOwn: true, isReadOnly: true });
     expect(screen.queryByText('Delete message')).toBeNull();
+    screen.unmount();
+    renderSheet({ isOwn: false, canModerate: true, isReadOnly: true });
+    expect(screen.getByText('Delete message')).toBeTruthy();
+    expect(screen.queryByText('Reply in thread')).toBeNull();
+  });
+
+  it('hides replies and reactions where the channel has them off', () => {
+    renderSheet({ isOwn: false, canReply: false, canReact: false });
+    expect(screen.queryByText('Reply in thread')).toBeNull();
+    expect(screen.queryByLabelText('More reactions')).toBeNull();
+    expect(screen.getByText('Save message')).toBeTruthy();
   });
 });

@@ -7,6 +7,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { MessageMentionVM, ScheduledMessageVM } from '@iconicedu/shared-types';
+import {
+  assertConversationAccess,
+  isConversationActionAllowed,
+  resolveConversationAccess,
+} from '@iconicedu/api/lib/conversations/conversation-access';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import {
@@ -52,11 +57,82 @@ function mapScheduledMessageRow(row: ScheduledMessageRow): ScheduledMessageVM {
 const SCHEDULED_MESSAGE_SELECT =
   'id, org_id, channel_id, sender_profile_id, content, mentions, thread_parent_id, thread_id, send_at, timezone, status, dispatched_message_id, attempt_count, max_attempts, last_error';
 
+/** A scheduled message has no private audience, which every support question needs. */
+const SUPPORT_NOT_SCHEDULED = 'Support messages can’t be scheduled. Send it now instead.';
+const ACCESS_LOST = 'Sender no longer has access to this channel';
+
 @Injectable()
 export class ScheduledMessagesService {
   private readonly logger = new Logger(ScheduledMessagesService.name);
 
   constructor(private readonly messagesService: MessagesService) {}
+
+  private async isSupportChannel(
+    supabase: ReturnType<typeof createSupabaseServiceClient>,
+    orgId: string,
+    channelId: string,
+  ): Promise<boolean> {
+    const { data, error } = await supabase
+      .from('channels')
+      .select('purpose')
+      .eq('id', channelId)
+      .eq('org_id', orgId)
+      .maybeSingle<{ purpose: string }>();
+    if (error) throw new InternalServerErrorException(error.message);
+    return data?.purpose === 'support';
+  }
+
+  /**
+   * Whether the sender may still post, at the moment of sending. Nobody is signed in
+   * then, so it asks for the sender's own account; for a child who hasn't accepted
+   * their invitation, it asks for the guardians who can write as them.
+   */
+  private async maySend(
+    supabase: ReturnType<typeof createSupabaseServiceClient>,
+    row: ScheduledMessageRow,
+  ): Promise<boolean> {
+    const { data: sender, error } = await supabase
+      .from('profiles')
+      .select('account_id, accounts!profiles_account_id_fkey(auth_user_id, status)')
+      .eq('id', row.sender_profile_id)
+      .eq('org_id', row.org_id)
+      .is('deleted_at', null)
+      .maybeSingle<{
+        account_id: string;
+        accounts: { auth_user_id: string | null; status: string } | null;
+      }>();
+    if (error) throw new InternalServerErrorException(error.message);
+    if (!sender?.accounts) return false;
+
+    let authUserIds = [sender.accounts.auth_user_id];
+    if (sender.accounts.status === 'invited') {
+      const { data: guardians, error: guardianError } = await supabase
+        .from('family_links')
+        .select('guardian:accounts!family_links_guardian_account_id_fkey(auth_user_id)')
+        .eq('org_id', row.org_id)
+        .eq('child_account_id', sender.account_id)
+        .is('deleted_at', null)
+        .returns<Array<{ guardian: { auth_user_id: string | null } | null }>>();
+      if (guardianError) throw new InternalServerErrorException(guardianError.message);
+      authUserIds = (guardians ?? []).map(
+        ({ guardian }) => guardian?.auth_user_id ?? null,
+      );
+    }
+
+    for (const authUserId of authUserIds) {
+      if (!authUserId) continue;
+      const access = await resolveConversationAccess({
+        supabase,
+        orgId: row.org_id,
+        channelId: row.channel_id,
+        authUserId,
+        profileId: row.sender_profile_id,
+      });
+      const action = row.thread_parent_id || row.thread_id ? 'reply' : 'post';
+      if (isConversationActionAllowed(access, action)) return true;
+    }
+    return false;
+  }
 
   private async sanitizeMentionsForChannel(input: {
     serviceSupabase: ReturnType<typeof createSupabaseServiceClient>;
@@ -116,6 +192,19 @@ export class ScheduledMessagesService {
       senderProfileId: input.senderProfileId,
     });
     const serviceSupabase = createSupabaseServiceClient();
+    await assertConversationAccess(
+      {
+        supabase: serviceSupabase,
+        orgId: input.orgId,
+        channelId: input.channelId,
+        authUserId,
+        profileId: actor.profile.id,
+      },
+      input.threadParentId || input.threadId ? 'reply' : 'post',
+    );
+    if (await this.isSupportChannel(serviceSupabase, input.orgId, input.channelId)) {
+      throw new BadRequestException(SUPPORT_NOT_SCHEDULED);
+    }
     const sanitizedMentions = await this.sanitizeMentionsForChannel({
       serviceSupabase,
       orgId: input.orgId,
@@ -282,36 +371,22 @@ export class ScheduledMessagesService {
   ): Promise<{ ok: true; row: ScheduledMessageVM } | { ok: false; error: string }> {
     const now = new Date().toISOString();
 
-    const senderResponse = await serviceSupabase
-      .from('profiles')
-      .select('id')
-      .eq('id', row.sender_profile_id)
-      .eq('org_id', row.org_id)
-      .is('deleted_at', null)
-      .maybeSingle<{ id: string }>();
-    if (senderResponse.error) {
-      return { ok: false, error: senderResponse.error.message };
+    let refusal: string | null;
+    try {
+      refusal = !(await this.maySend(serviceSupabase, row))
+        ? ACCESS_LOST
+        : (await this.isSupportChannel(serviceSupabase, row.org_id, row.channel_id))
+          ? SUPPORT_NOT_SCHEDULED
+          : null;
+    } catch (error) {
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : 'Unable to check access',
+      };
     }
-    const membershipResponse = senderResponse.data
-      ? await serviceSupabase
-          .from('channel_members')
-          .select('id')
-          .eq('org_id', row.org_id)
-          .eq('channel_id', row.channel_id)
-          .eq('profile_id', row.sender_profile_id)
-          .is('deleted_at', null)
-          .maybeSingle<{ id: string }>()
-      : { data: null, error: null };
-    if (membershipResponse.error) {
-      return { ok: false, error: membershipResponse.error.message };
-    }
-    if (!senderResponse.data || !membershipResponse.data) {
-      await this.failRow(
-        serviceSupabase,
-        row,
-        'Sender no longer has access to this channel',
-      );
-      return { ok: false, error: 'Sender no longer has access to this channel' };
+    if (refusal) {
+      await this.failRow(serviceSupabase, row, refusal);
+      return { ok: false, error: refusal };
     }
 
     const messageInsert = await serviceSupabase

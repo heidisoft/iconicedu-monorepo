@@ -1,6 +1,11 @@
-import { Injectable, InternalServerErrorException } from '@nestjs/common';
+import {
+  Injectable,
+  InternalServerErrorException,
+  NotFoundException,
+} from '@nestjs/common';
 import {
   ADMIN_CHANNEL_LIST_PAGE_SIZE,
+  type AdminChannelDetail,
   type AdminChannelListQuery,
   type AdminChannelListResponse,
   type AdminChannelListRow,
@@ -107,8 +112,94 @@ function avatarTarget(
   return { kind: 'sign', path };
 }
 
+type ChannelDetailRow = {
+  kind: AdminChannelDetail['basics']['kind'];
+  purpose: AdminChannelDetail['basics']['purpose'];
+  topic: string;
+  icon_key: string | null;
+  description: string | null;
+  visibility: AdminChannelDetail['basics']['visibility'];
+  status: AdminChannelDetail['status'];
+  posting_policy_kind: AdminChannelDetail['postingPolicy']['kind'] | null;
+  allow_threads: boolean | null;
+  allow_reactions: boolean | null;
+  ui_theme_key: string | null;
+  ui_defaults: AdminChannelDetail['ui'];
+  live_session_config: unknown;
+};
+
 @Injectable()
 export class AdminChannelsService {
+  /** One channel's settings and members. Its messages are never part of this. */
+  async detail(
+    authUserId: string,
+    orgId: string,
+    channelId: string,
+  ): Promise<AdminChannelDetail> {
+    await requireAdminAccount(authUserId, orgId, 'channels.view');
+    const supabase = createSupabaseServiceClient();
+    const [channel, members, capabilities] = await Promise.all([
+      supabase
+        .from('channels')
+        .select(
+          'kind, purpose, topic, icon_key, description, visibility, status, posting_policy_kind, allow_threads, allow_reactions, ui_theme_key, ui_defaults, live_session_config',
+        )
+        .eq('org_id', orgId)
+        .eq('id', channelId)
+        .is('deleted_at', null)
+        .maybeSingle<ChannelDetailRow>(),
+      supabase
+        .from('channel_members')
+        .select('profile_id, role_in_channel')
+        .eq('org_id', orgId)
+        .eq('channel_id', channelId)
+        .is('deleted_at', null)
+        .order('joined_at', { ascending: true })
+        .returns<Array<{ profile_id: string; role_in_channel: string | null }>>(),
+      supabase
+        .from('channel_capabilities')
+        .select('capability')
+        .eq('org_id', orgId)
+        .eq('channel_id', channelId)
+        .is('deleted_at', null)
+        .returns<Array<{ capability: AdminChannelDetail['capabilities'][number] }>>(),
+    ]);
+    const error = channel.error ?? members.error ?? capabilities.error;
+    if (error) throw new InternalServerErrorException(error.message);
+    const row = channel.data;
+    if (!row) throw new NotFoundException('Channel not found');
+    return {
+      id: channelId,
+      orgId,
+      basics: {
+        kind: row.kind,
+        purpose: row.purpose,
+        topic: row.topic,
+        iconKey: row.icon_key,
+        description: row.description,
+        visibility: row.visibility,
+      },
+      ui: {
+        ...(row.ui_defaults ?? {}),
+        themeKey: (row.ui_theme_key ?? row.ui_defaults?.themeKey ?? null) as NonNullable<
+          AdminChannelDetail['ui']
+        >['themeKey'],
+      },
+      postingPolicy: {
+        kind: row.posting_policy_kind ?? 'members-only',
+        allowThreads: row.allow_threads ?? true,
+        allowReactions: row.allow_reactions ?? true,
+      },
+      liveSession: row.live_session_config,
+      status: row.status === 'archived' ? 'archived' : 'active',
+      members: (members.data ?? []).map((member) => ({
+        profileId: member.profile_id,
+        roleInChannel: member.role_in_channel === 'manager' ? 'manager' : null,
+      })),
+      capabilities: (capabilities.data ?? []).map((item) => item.capability),
+    };
+  }
+
   /** One page of the org's channels for the admin list, filtered in the database. */
   async list(
     authUserId: string,

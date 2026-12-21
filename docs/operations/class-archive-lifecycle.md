@@ -72,7 +72,7 @@ dispatch checks in `apps/api` also see soft-deleted classes, since delete
 archives the class too.
 
 Archived channels are read-only everywhere: message inserts through RLS, and
-reactions and message edits through `assertChannelWritable` in `apps/api`.
+reactions and message edits through `assertConversationAccess` in `apps/api`.
 
 An archived DM still opens by id (`GET /channels/:channelId/dm-meta` returns
 it with `is_archived: true`) so members can read the history; DM lists show active

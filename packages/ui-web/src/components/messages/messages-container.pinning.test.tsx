@@ -6,7 +6,11 @@ import { vi } from 'vitest';
 import { toast } from 'sonner';
 
 import { MessagesContainer } from './messages-container';
-import type { ChannelVM, UserProfileVM } from '@iconicedu/shared-types';
+import {
+  NO_CONVERSATION_ACCESS,
+  type ChannelVM,
+  type UserProfileVM,
+} from '@iconicedu/shared-types';
 
 vi.mock('sonner', () => ({
   toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
@@ -211,7 +215,7 @@ describe('MessagesContainer pinning', () => {
     expect(latestMessageListProps.current?.currentUserCanPinMessages).toBe(false);
   });
 
-  it('follows the Moderate messages permission when the page passes it', async () => {
+  it('follows the access the API returns, even for staff who only watch', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => ({ ok: true, json: async () => ({ success: true, data: [] }) })),
@@ -223,7 +227,7 @@ describe('MessagesContainer pinning', () => {
         currentUserId="profile-1"
         currentUserProfile={makeParticipant('profile-1', 'staff')}
         enableMessagePinning
-        canModerateMessages={false}
+        access={{ ...NO_CONVERSATION_ACCESS, mode: 'member', isMember: true }}
       />,
     );
     await waitFor(() => {
@@ -241,7 +245,13 @@ describe('MessagesContainer pinning', () => {
         currentUserId="profile-3"
         currentUserProfile={makeParticipant('profile-3', 'guardian')}
         enableMessagePinning
-        canModerateMessages
+        access={{
+          ...NO_CONVERSATION_ACCESS,
+          mode: 'observer',
+          reason: 'observer',
+          canPin: true,
+          canModerate: true,
+        }}
       />,
     );
     await waitFor(() => {

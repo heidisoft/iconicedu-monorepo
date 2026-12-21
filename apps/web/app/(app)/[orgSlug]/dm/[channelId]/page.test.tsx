@@ -44,6 +44,13 @@ vi.mock('@iconicedu/web/app/(app)/[orgSlug]/messages/messages-shell-client', () 
   MessagesShellClient: (props: unknown) => messagesShellMock(props),
 }));
 
+const accessMock = vi.fn(
+  async (): Promise<Record<string, unknown> | null> => ({ mode: 'member' }),
+);
+vi.mock('@iconicedu/web/lib/channels/conversation-access', () => ({
+  getConversationAccess: () => accessMock(),
+}));
+
 vi.mock('@iconicedu/web/app/actions/messages', () => ({
   editTextMessageAction: vi.fn(),
   sendFileMessageAction: vi.fn(),
@@ -53,6 +60,7 @@ vi.mock('@iconicedu/web/app/actions/messages', () => ({
   toggleSavedMessageAction: vi.fn(),
   deleteMessageAction: vi.fn(),
   toggleHiddenMessageAction: vi.fn(),
+  joinChannelAction: vi.fn(),
 }));
 
 vi.mock('@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth', () => ({
@@ -174,80 +182,23 @@ describe('d/dm/[channelId] page', () => {
     expect(redirectMock).not.toHaveBeenCalled();
   });
 
-  it('enables read-only mode for supervised guardian dm channels', async () => {
+  it.each([
+    ['the access apps/api returns', { mode: 'observer', canPost: false }, false],
+    ['read only when it cannot be asked', null, true],
+  ])('passes %s', async (_case, access, readOnly) => {
+    accessMock.mockResolvedValueOnce(access);
     buildChannelByIdMock.mockResolvedValueOnce({
       ids: { id: 'channel-1', orgId: 'org-1' },
       basics: { kind: 'dm' },
-      collections: {
-        participants: [
-          { ids: { accountId: 'account-child' } },
-          { ids: { accountId: 'account-other' } },
-        ],
-      },
+      collections: { participants: [] },
     });
-    buildChannelByDmKeyMock.mockResolvedValueOnce(null);
-    const { getDashboardProfileContext } =
-      await import('@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth');
-    vi.mocked(getDashboardProfileContext).mockResolvedValueOnce({
-      profileResponse: { data: { id: 'profile-1' } },
-      currentUserProfile: {
-        kind: 'guardian',
-        ids: { id: 'profile-1', orgId: 'org-1', accountId: 'account-1' },
-        children: {
-          items: [
-            { ids: { id: 'profile-child', orgId: 'org-1', accountId: 'account-child' } },
-          ],
-        },
-      } as unknown,
-    });
-
+    buildChannelByDmKeyMock.mockResolvedValue(null);
     const element = await Page({
       params: Promise.resolve({ orgSlug: 'iconic-academy', channelId: 'channel-1' }),
     });
     render(element as React.ReactElement);
-
-    await waitFor(() => {
-      expect(messagesShellMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          readOnly: true,
-        }),
-      );
-    });
-  });
-
-  it('is read only for staff looking at a dm they are not part of', async () => {
-    buildChannelByIdMock.mockResolvedValueOnce({
-      ids: { id: 'channel-1', orgId: 'org-1' },
-      basics: { kind: 'dm' },
-      collections: {
-        participants: [
-          { ids: { accountId: 'account-2' } },
-          { ids: { accountId: 'account-3' } },
-        ],
-      },
-    });
-    buildChannelByDmKeyMock.mockResolvedValueOnce(null);
-    const { getDashboardProfileContext } =
-      await import('@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth');
-    vi.mocked(getDashboardProfileContext).mockResolvedValueOnce({
-      profileResponse: { data: { id: 'profile-1' } },
-      currentUserProfile: {
-        kind: 'staff',
-        ids: { id: 'profile-1', orgId: 'org-1', accountId: 'account-1' },
-      } as unknown,
-    });
-
-    const element = await Page({
-      params: Promise.resolve({ orgSlug: 'iconic-academy', channelId: 'channel-1' }),
-    });
-    render(element as React.ReactElement);
-
-    await waitFor(() => {
-      expect(messagesShellMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          readOnly: true,
-        }),
-      );
-    });
+    expect(messagesShellMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ access, readOnly }),
+    );
   });
 });

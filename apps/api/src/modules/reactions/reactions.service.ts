@@ -6,7 +6,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { resolveActingProfile } from '@iconicedu/api/lib/actor/resolve-acting-profile';
-import { assertChannelWritable } from '@iconicedu/api/lib/messages/assert-channel-writable';
+import {
+  assertConversationAccess,
+  type ConversationAction,
+} from '@iconicedu/api/lib/conversations/conversation-access';
 import {
   createSupabaseServiceClient,
   type SupabaseServiceClient,
@@ -25,7 +28,7 @@ export type ReactionInput = {
 export class ReactionsService {
   async add(authUserId: string, accessToken: string, body: ReactionInput) {
     const supabase = createSupabaseServiceClient();
-    await this.assertMayReact(supabase, authUserId, accessToken, body);
+    await this.assertMayReact(supabase, authUserId, accessToken, body, 'react');
 
     const { data: added, error } = await supabase
       .from('message_reactions')
@@ -48,7 +51,7 @@ export class ReactionsService {
 
   async remove(authUserId: string, accessToken: string, body: ReactionInput) {
     const supabase = createSupabaseServiceClient();
-    await this.assertMayReact(supabase, authUserId, accessToken, body);
+    await this.assertMayReact(supabase, authUserId, accessToken, body, 'change-own');
 
     const { error } = await supabase
       .from('message_reactions')
@@ -66,13 +69,15 @@ export class ReactionsService {
   /**
    * The writes use the service role, so everything row-level security used to check is
    * checked here: the caller's own active account, a message they are in the audience of
-   * (an observer can read it, but is not), and a conversation that is still open.
+   * (an observer can read it, but is not), and a conversation where they may react. Taking
+   * a reaction back works even after reactions are switched off.
    */
   private async assertMayReact(
     supabase: SupabaseServiceClient,
     authUserId: string,
     accessToken: string,
     body: ReactionInput,
+    action: ConversationAction,
   ) {
     if (!body.emoji?.trim()) throw new BadRequestException('Emoji is required');
     const actor = await resolveActingProfile({
@@ -102,7 +107,16 @@ export class ReactionsService {
     if (inAudience !== true) {
       throw new ForbiddenException('Only people in this conversation can react');
     }
-    await assertChannelWritable(supabase, body.orgId, message.channel_id);
+    await assertConversationAccess(
+      {
+        supabase,
+        orgId: body.orgId,
+        channelId: message.channel_id,
+        authUserId,
+        profileId: body.profileId,
+      },
+      action,
+    );
   }
 
   /** Counted from the reactions themselves, so two people at once cannot skew it. */

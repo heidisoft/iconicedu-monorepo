@@ -44,7 +44,8 @@ import {
 import { TypingIndicator } from '@/components/messages/typing-indicator';
 import { ConversationHeader } from '@/components/messages/conversation-header';
 import { MessageActionsSheet } from '@/components/messages/message-actions-sheet';
-import { useOrgPermissions } from '@/hooks/use-org-permissions';
+import { useConversationAccess } from '@/hooks/use-conversation-access';
+import { ConversationClosedNote } from '@/components/messages/conversation-closed-note';
 import { ChannelInfoSheet } from '@/components/messages/channel-info-sheet';
 import { ProfileSheet } from '@/components/messages/profile-sheet';
 import { buildMobileChannelEmptyStateCopy } from '@/lib/message-empty-state';
@@ -106,8 +107,6 @@ export default function DmConversationScreen() {
   const queryClient = useQueryClient();
   const { data: account } = useAccount();
   const { data: profile } = useProfile();
-  const { can } = useOrgPermissions();
-  const canModerate = can('messages.moderate');
   const { colors } = useTheme();
   const enableMessageReplyReference = useMobileFeatureFlag(
     mobileFeatureFlagKeys.enableMessageReplyReference,
@@ -133,6 +132,15 @@ export default function DmConversationScreen() {
     ((account as Record<string, unknown> | undefined)?.id as string) ?? '';
   const profileRecord = (profile as Record<string, unknown> | undefined) ?? undefined;
   const profileId = (profileRecord?.id as string | undefined) ?? '';
+  const {
+    access,
+    isReadOnly: isObserving,
+    canPost,
+    canReply,
+    canReact,
+    canPin,
+    canModerate,
+  } = useConversationAccess({ orgId, channelId: channelId ?? '', profileId });
   const senderName =
     (profileRecord?.display_name as string | undefined)?.trim() ||
     (profileRecord?.first_name as string | undefined)?.trim() ||
@@ -177,6 +185,7 @@ export default function DmConversationScreen() {
     dmPartner?.country_name ?? avatarCountryName ?? undefined;
   const resolvedSubtitle = dmMeta?.description ?? 'Direct Message';
   const resolvedIsSupervised = dmMeta?.is_supervised === true;
+  const isReadOnly = resolvedIsSupervised || isObserving;
   const resolvedSupervisedChildName = dmMeta?.supervised_child_name ?? undefined;
   const presenceByProfileId = useOnlineProfileIds(
     orgId,
@@ -1074,7 +1083,7 @@ export default function DmConversationScreen() {
             : undefined
         }
         secondaryAvatarRole={resolvedIsSupervised ? 'child' : undefined}
-        isReadOnly={resolvedIsSupervised}
+        isReadOnly={isReadOnly}
         loading={isLoadingDmMeta && !dmMeta}
         onBack={() => router.back()}
         onMore={() => setInfoVisible(true)}
@@ -1106,11 +1115,13 @@ export default function DmConversationScreen() {
             hasOlderMessages={hasOlderMessages}
             refreshing={isRefetching}
             onRefresh={refreshConversation}
-            onMessageLongPress={resolvedIsSupervised ? undefined : handleLongPress}
-            onReactionToggle={resolvedIsSupervised ? undefined : handleReactionToggle}
-            onThreadOpen={resolvedIsSupervised ? undefined : handleThreadOpen}
+            onMessageLongPress={
+              isReadOnly && !canModerate && !canPin ? undefined : handleLongPress
+            }
+            onReactionToggle={isReadOnly || !canReact ? undefined : handleReactionToggle}
+            onThreadOpen={isReadOnly || !canReply ? undefined : handleThreadOpen}
             onProfilePress={setProfileUser}
-            isReadOnly={resolvedIsSupervised}
+            isReadOnly={isReadOnly}
             onUnreadViewed={handleUnreadViewed}
             isScreenActive={isFocused}
             emptyTitle={emptyStateCopy.title}
@@ -1126,25 +1137,7 @@ export default function DmConversationScreen() {
           />
         )}
         <TypingIndicator typingUsers={typingUsers} />
-        {resolvedIsSupervised ? (
-          <View
-            style={[
-              styles.supervisedNotice,
-              { backgroundColor: colors.tealBg, borderTopColor: colors.teal },
-            ]}
-          >
-            <Text
-              style={{
-                fontSize: 14,
-                color: colors.teal,
-                textAlign: 'center',
-                fontWeight: '600',
-              }}
-            >
-              You are viewing this conversation in read-only mode
-            </Text>
-          </View>
-        ) : (
+        {!isReadOnly && canPost ? (
           <MessageInput
             onSend={handleSend}
             onSendAttachment={handleSendAttachment}
@@ -1174,6 +1167,8 @@ export default function DmConversationScreen() {
             mentionCandidates={mentionCandidates}
             enableSendReliability={enableMessageSendReliability}
           />
+        ) : (
+          <ConversationClosedNote access={access} />
         )}
       </KeyboardAvoidingView>
 
@@ -1264,20 +1259,20 @@ export default function DmConversationScreen() {
         visible={actionsVisible}
         message={actionsMessage}
         isOwn={actionsMessage ? isOwnMessage(actionsMessage) : false}
-        isReadOnly={resolvedIsSupervised}
+        isReadOnly={isReadOnly}
         onClose={() => setActionsVisible(false)}
         onReact={handleReactionToggle}
         onThread={handleThreadOpen}
         onDelete={handleDelete}
-        enablePinning={
-          p2.enablePinning &&
-          (canModerate ||
-            (profile as { kind?: unknown } | null | undefined)?.kind === 'educator')
-        }
+        canReact={canReact}
+        canReply={canReply}
+        enablePinning={p2.enablePinning && canPin}
         canModerate={canModerate}
         isPinned={actionsMessage ? p2.pinnedMessageIds.has(actionsMessage.ids.id) : false}
         onTogglePin={p2.handleTogglePin}
-        onQuoteReply={enableMessageReplyReference ? handleQuoteReply : undefined}
+        onQuoteReply={
+          enableMessageReplyReference && canPost ? handleQuoteReply : undefined
+        }
         onMarkUnread={enableMessageMarkUnread ? handleMarkUnread : undefined}
         isChannelUnread={isChannelUnread}
         onEdit={handleEditMessage}
@@ -1298,10 +1293,4 @@ export default function DmConversationScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   flex: { flex: 1 },
-  supervisedNotice: {
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-  },
 });

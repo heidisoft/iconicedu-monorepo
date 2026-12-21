@@ -110,6 +110,32 @@ export class ChannelsController {
     );
   }
 
+  /** What the caller may do here. Web and mobile show or hide controls from it. */
+  @Get(':channelId/access')
+  @UseGuards(AuthGuard)
+  access(
+    @Req() req: AuthenticatedRequest,
+    @Param('channelId') channelId: string,
+    @Query('orgId') orgId: string,
+    @Query('profileId') profileId: string,
+  ) {
+    return this.channelsService.getAccess(req.user.id, { orgId, profileId, channelId });
+  }
+
+  @Post(':channelId/join')
+  @UseGuards(AuthGuard)
+  join(
+    @Req() req: AuthenticatedRequest,
+    @Param('channelId') channelId: string,
+    @Body() body: { orgId?: string; profileId?: string },
+  ) {
+    return this.channelsService.join(req.user.id, {
+      orgId: body?.orgId ?? '',
+      profileId: body?.profileId ?? '',
+      channelId,
+    });
+  }
+
   @Get(':channelId/dm-meta')
   @UseGuards(AuthGuard)
   dmMeta(

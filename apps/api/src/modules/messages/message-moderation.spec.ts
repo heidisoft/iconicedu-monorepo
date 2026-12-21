@@ -1,6 +1,7 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { DEFAULT_ORG_MEMBER_POLICIES } from '@iconicedu/shared-types';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
+import { accessRpc } from '@iconicedu/api/lib/conversations/conversation-access.fake';
 import { assertMayAttachFiles, MessagesService } from './messages.service';
 
 jest.mock('@iconicedu/api/lib/supabase/service', () => ({
@@ -8,11 +9,6 @@ jest.mock('@iconicedu/api/lib/supabase/service', () => ({
 }));
 jest.mock('@iconicedu/api/lib/supabase/session', () => ({
   createSupabaseSessionClient: jest.fn(),
-}));
-const mockRequirePermission = jest.fn();
-jest.mock('@iconicedu/api/lib/auth/org-access', () => ({
-  ...jest.requireActual('@iconicedu/api/lib/auth/org-access'),
-  requireOrgPermission: (...args: unknown[]) => mockRequirePermission(...args),
 }));
 const mockRecordAudit = jest.fn();
 jest.mock('@iconicedu/api/lib/org/audit-log', () => ({
@@ -31,7 +27,7 @@ const MESSAGE = {
   deleted_at: null as string | null,
 };
 
-function fakeMessages(message: typeof MESSAGE | null) {
+function fakeMessages(message: typeof MESSAGE | null, canModerate = false) {
   const update = jest.fn();
   const updateChain = { eq: jest.fn() };
   updateChain.eq.mockReturnValueOnce(updateChain).mockResolvedValueOnce({ error: null });
@@ -41,6 +37,7 @@ function fakeMessages(message: typeof MESSAGE | null) {
     maybeSingle: jest.fn().mockResolvedValue({ data: message, error: null }),
   };
   const client = {
+    rpc: accessRpc({ canModerate }),
     from: jest.fn(() => ({ select: jest.fn(() => select), update })),
   };
   (createSupabaseServiceClient as jest.Mock).mockReturnValue(client);
@@ -53,7 +50,6 @@ describe('MessagesService.deleteMessage', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockRequirePermission.mockResolvedValue(undefined);
     service = new MessagesService();
     jest
       .spyOn(service, 'resolveWritableProfile')
@@ -69,18 +65,12 @@ describe('MessagesService.deleteMessage', () => {
       service.deleteMessage('auth-1', 'token', 'msg-1', { ...body, profileId: 'author' }),
     ).resolves.toEqual({ success: true });
     expect(update).toHaveBeenCalled();
-    expect(mockRequirePermission).not.toHaveBeenCalled();
     expect(mockRecordAudit).not.toHaveBeenCalled();
   });
 
-  it('needs messages.moderate to delete someone else’s message, and records it', async () => {
-    const { update } = fakeMessages(MESSAGE);
+  it('needs to be a moderator there to delete someone else’s message, and records it', async () => {
+    const { update } = fakeMessages(MESSAGE, true);
     await service.deleteMessage('auth-1', 'token', 'msg-1', body);
-    expect(mockRequirePermission).toHaveBeenCalledWith(
-      'auth-1',
-      'org-1',
-      'messages.moderate',
-    );
     expect(update).toHaveBeenCalledWith(expect.objectContaining({ deleted_by: 'actor' }));
     expect(mockRecordAudit).toHaveBeenCalledWith(
       expect.anything(),
@@ -96,7 +86,6 @@ describe('MessagesService.deleteMessage', () => {
 
   it('deletes nothing when the caller may not moderate', async () => {
     const { update } = fakeMessages(MESSAGE);
-    mockRequirePermission.mockRejectedValue(new ForbiddenException('no'));
     await expect(
       service.deleteMessage('auth-1', 'token', 'msg-1', body),
     ).rejects.toBeInstanceOf(ForbiddenException);

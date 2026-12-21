@@ -20,7 +20,7 @@ import {
   buildChannelByDmKey,
   buildChannelById,
 } from '@iconicedu/web/lib/channels/builders/channel.builder';
-import { isStaffObserverReadOnlyChannel } from '@iconicedu/web/lib/channels/read-only';
+import { getConversationAccess } from '@iconicedu/web/lib/channels/conversation-access';
 import {
   getDashboardAccountContext,
   getDashboardProfileContext,
@@ -93,6 +93,11 @@ export default async function Page({
     notFound();
   }
   const orgAccessRequest = getOrgAccess(account.org_id);
+  const accessRequest = getConversationAccess(supabase, {
+    orgId: account.org_id,
+    channelId: channel.ids.id,
+    profileId: profileResponse.data?.id ?? null,
+  });
   const identify = { profileId: profileResponse.data?.id ?? null };
   const [
     showCreateMessageTypeButton,
@@ -120,36 +125,12 @@ export default async function Page({
     enableMessageSendReliability.run({ identify }),
   ]);
 
-  const participantAccountIds = new Set(
-    (channel.collections.participants ?? []).map(
-      (participant) => participant.ids.accountId,
-    ),
-  );
-  const guardianChildAccountIds = new Set(
-    currentUserProfile?.kind === 'guardian'
-      ? (currentUserProfile.children?.items ?? []).map((child) => child.ids.accountId)
-      : [],
-  );
-  const hasGuardianInChannel = participantAccountIds.has(account.id);
-  const hasChildInChannel = Array.from(guardianChildAccountIds).some((childAccountId) =>
-    participantAccountIds.has(childAccountId),
-  );
-  const isSupervisedReadOnly =
-    currentUserProfile?.kind === 'guardian' &&
-    (channel.basics.kind === 'dm' || channel.basics.kind === 'group_dm') &&
-    !hasGuardianInChannel &&
-    hasChildInChannel;
   const threadReplyFocus = resolveThreadReplyFocusParams(
     await searchParams,
     threadReplyFocusEnabled,
   );
   const orgAccess = await orgAccessRequest;
-  const isStaffReadOnly = isStaffObserverReadOnlyChannel(
-    channel,
-    account.id,
-    currentUserProfile,
-    orgAccess?.permissions,
-  );
+  const access = await accessRequest;
   // Staff who can edit conversations get a link to the admin editor in the ⋯ menu.
   const headerMenuLinks = channelMenuLinks(
     orgSlug,
@@ -164,12 +145,12 @@ export default async function Page({
         channel={channel}
         currentUserId={profileResponse.data?.id ?? ''}
         currentUserProfile={currentUserProfile}
-        readOnly={isSupervisedReadOnly || isStaffReadOnly}
+        readOnly={!access}
+        access={access}
         showCreateMessageTypeButton={showCreateMessageTypeButton}
         showAiRefine={showAiRefine}
         showAiSuggestedReplies={showAiSuggestedReplies}
         enableMessagePinning={showMessagePinning}
-        canModerateMessages={orgAccess?.permissions.includes('messages.moderate')}
         headerMenuLinks={headerMenuLinks}
         enableMessageSearch={showMessageSearch}
         enableScheduledSend={showScheduledSend}

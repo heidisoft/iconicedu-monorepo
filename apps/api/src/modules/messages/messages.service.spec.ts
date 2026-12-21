@@ -7,7 +7,11 @@ import {
 } from '@iconicedu/api/modules/messages/messages.service';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
-import { ForbiddenException } from '@nestjs/common';
+import type { ConversationAccessVM } from '@iconicedu/shared-types';
+import {
+  accessRpc,
+  ARCHIVED_ACCESS,
+} from '@iconicedu/api/lib/conversations/conversation-access.fake';
 
 jest.mock('@iconicedu/api/lib/supabase/service', () => ({
   createSupabaseServiceClient: jest.fn(),
@@ -265,102 +269,50 @@ describe('MessagesService.resolveThreadContext', () => {
 });
 
 describe('resolveChannelWriteAccessForMessage', () => {
-  function makeSupabase(input: { membership?: { id: string } | null; status?: string }) {
-    const channelChain = makeAccessChain({
-      data: { status: input.status ?? 'active', deleted_at: null },
-      error: null,
-    });
-    const membershipChain = makeAccessChain({
-      data: input.membership ?? null,
-      error: null,
-    });
-    return {
-      chains: { membershipChain },
-      supabase: {
-        from: jest.fn((table: string) => {
-          if (table === 'channel_members') return membershipChain;
-          if (table === 'channels') return channelChain;
-          throw new Error(`Unexpected table ${table}`);
-        }),
-      },
-    };
-  }
-
-  const baseInput = {
-    orgId: 'org-1',
-    channelId: 'channel-1',
-    accountId: 'account-1',
-    profileId: 'profile-1',
-  };
-  const classroom = {
-    scope: { kind: 'learning_space' as const, learningSpaceId: 'space-1' },
-    channelRouteKind: 'space' as const,
-    channelPurpose: 'learning-space',
-    channelVisibility: 'private' as const,
-  };
-
-  beforeEach(() => {
-    mockResolveAccountAccess.mockReset();
-    mockResolveAccountAccess.mockResolvedValue({ permissions: [] });
-  });
-
-  it('lets someone who can post without joining post in a classroom, without joining', async () => {
-    mockResolveAccountAccess.mockResolvedValue({ permissions: ['messages.post'] });
-    const { supabase, chains } = makeSupabase({ membership: null });
-
-    const result = await resolveChannelWriteAccessForMessage({
-      serviceSupabase: supabase as never,
-      activityContext: classroom as never,
-      ...baseInput,
+  const check = (
+    access: Partial<ConversationAccessVM>,
+    channelPurpose: string,
+    isReply = false,
+  ) =>
+    resolveChannelWriteAccessForMessage({
+      serviceSupabase: { rpc: accessRpc(access) } as never,
+      activityContext: { channelRouteKind: 'channel', channelPurpose } as never,
+      orgId: 'org-1',
+      channelId: 'channel-1',
+      authUserId: 'auth-1',
+      profileId: 'profile-1',
+      isReply,
     });
 
-    expect(result).toEqual({ shouldEnsureMembership: false });
-    expect(chains.membershipChain.eq).toHaveBeenCalledWith('profile_id', 'profile-1');
-    expect(mockResolveAccountAccess).toHaveBeenCalledWith(supabase, 'org-1', {
-      id: 'account-1',
+  it('adds people who post in support or a public channel, and nobody twice', async () => {
+    const outside = { isMember: false };
+    await expect(check(outside, 'support')).resolves.toEqual({
+      shouldEnsureMembership: true,
+    });
+    await expect(check(outside, 'general')).resolves.toEqual({
+      shouldEnsureMembership: true,
+    });
+    await expect(check({}, 'general')).resolves.toEqual({
+      shouldEnsureMembership: false,
     });
   });
 
-  it('keeps support-channel posting behavior membership-seeding eligible', async () => {
-    const { supabase } = makeSupabase({ membership: null });
-
-    const result = await resolveChannelWriteAccessForMessage({
-      serviceSupabase: supabase as never,
-      activityContext: {
-        scope: { kind: 'channel', channelId: 'support-channel-1' },
-        channelRouteKind: 'channel',
-        channelPurpose: 'support',
-        channelVisibility: 'private',
-      },
-      ...baseInput,
+  it('lets staff post in a classroom without joining it', async () => {
+    await expect(check({ isMember: false }, 'learning-space')).resolves.toEqual({
+      shouldEnsureMembership: false,
     });
-
-    expect(result).toEqual({ shouldEnsureMembership: true });
-    expect(mockResolveAccountAccess).not.toHaveBeenCalled();
   });
 
-  it('refuses members of an archived conversation', async () => {
-    const { supabase } = makeSupabase({ membership: { id: 'm-1' }, status: 'archived' });
-    await expect(
-      resolveChannelWriteAccessForMessage({
-        serviceSupabase: supabase as never,
-        activityContext: classroom as never,
-        ...baseInput,
-      }),
-    ).rejects.toThrow('archived');
-  });
-
-  it('rejects a private classroom post from a non-member who can’t post without joining', async () => {
-    // An admin role whose organization took the permission away, for example.
-    const { supabase } = makeSupabase({ membership: null });
-
-    await expect(
-      resolveChannelWriteAccessForMessage({
-        serviceSupabase: supabase as never,
-        activityContext: classroom as never,
-        ...baseInput,
-      }),
-    ).rejects.toBeInstanceOf(ForbiddenException);
+  it('refuses with the reason, and checks replies separately', async () => {
+    await expect(check(ARCHIVED_ACCESS, 'learning-space')).rejects.toThrow('archived');
+    const quiet = { canPost: false, reason: 'staff_only' as const };
+    await expect(check(quiet, 'general')).rejects.toThrow('Only staff and channel');
+    await expect(check(quiet, 'announcements', true)).resolves.toEqual({
+      shouldEnsureMembership: false,
+    });
+    await expect(check({ canReply: false }, 'general', true)).rejects.toThrow(
+      'Replies in threads are off',
+    );
   });
 });
 

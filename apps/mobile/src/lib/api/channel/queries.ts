@@ -1,4 +1,4 @@
-import type { DirectMessageContact } from '@iconicedu/shared-types';
+import type { ConversationAccessVM, DirectMessageContact } from '@iconicedu/shared-types';
 import { apiGet, apiPost, apiPatch } from '@/lib/api/http-client';
 import type { NotificationConversationMode } from '@iconicedu/shared-types';
 import { supabase } from '@/lib/supabase/client';
@@ -112,6 +112,23 @@ export async function fetchChannelMetaByChannelId(
     orgId,
     accountId,
   });
+}
+
+/** What the person may do in this conversation, decided by the API. */
+export async function fetchConversationAccess(
+  orgId: string,
+  channelId: string,
+  profileId: string,
+): Promise<ConversationAccessVM> {
+  return apiGet(`/channels/${channelId}/access`, { orgId, profileId });
+}
+
+export async function joinConversation(
+  orgId: string,
+  channelId: string,
+  profileId: string,
+): Promise<ConversationAccessVM> {
+  return apiPost(`/channels/${channelId}/join`, { orgId, profileId });
 }
 
 export async function fetchIsChannelMember(

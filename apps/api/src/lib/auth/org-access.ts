@@ -80,14 +80,16 @@ export async function loadOrgAccess(
   const supabase = createSupabaseServiceClient();
   const { data: account, error: accountError } = await supabase
     .from('accounts')
-    .select('id, primary_role')
+    .select('id, primary_role, status')
     .eq('auth_user_id', authUserId)
     .eq('org_id', orgId)
     .is('deleted_at', null)
-    .maybeSingle<{ id: string; primary_role: string | null }>();
+    .maybeSingle<{ id: string; primary_role: string | null; status: string }>();
   if (accountError) fail(accountError.message);
   if (!account) throw new ForbiddenException('Not a member of this organization');
-  return resolveAccountAccess(supabase, orgId, account, options);
+  const access = await resolveAccountAccess(supabase, orgId, account, options);
+  // As in the database: a suspended account keeps its roles but may use none of them.
+  return account.status === 'active' ? access : { ...access, permissions: [] };
 }
 
 /**

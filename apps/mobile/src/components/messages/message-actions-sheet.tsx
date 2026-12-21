@@ -60,6 +60,9 @@ type MessageActionsSheetProps = {
   isOwn: boolean;
   /** When true, hides reactions, thread reply, and destructive actions (supervised read-only mode). */
   isReadOnly?: boolean;
+  /** Reactions and thread replies can each be off in a channel people take part in. */
+  canReact?: boolean;
+  canReply?: boolean;
   onClose: () => void;
   onReact: (messageId: string, emoji: string) => void;
   onThread: (message: MessageVM) => void;
@@ -178,6 +181,8 @@ export const MessageActionsSheet: React.FC<MessageActionsSheetProps> = ({
   message,
   isOwn,
   isReadOnly = false,
+  canReact = true,
+  canReply = true,
   onClose,
   onReact,
   onThread,
@@ -337,7 +342,7 @@ export const MessageActionsSheet: React.FC<MessageActionsSheetProps> = ({
         ) : (
           <>
             {/* Quick reactions — hidden in read-only mode */}
-            {!isReadOnly && (
+            {!isReadOnly && canReact && (
               <View style={s.reactionsRow}>
                 {QUICK_REACTIONS.map((e) => (
                   <ReactionBubble
@@ -359,7 +364,7 @@ export const MessageActionsSheet: React.FC<MessageActionsSheetProps> = ({
             )}
 
             <View style={optionSheetStyles.body}>
-              {!isReadOnly && (
+              {!isReadOnly && canReply && (
                 <OptionRow
                   leading={
                     <OptionIcon Icon={MessageCircle} tone="periwinkle" colors={colors} />
@@ -401,7 +406,7 @@ export const MessageActionsSheet: React.FC<MessageActionsSheetProps> = ({
                 onPress={handleSave}
                 colors={colors}
               />
-              {!isReadOnly && enablePinning && (
+              {enablePinning && (
                 <OptionRow
                   leading={
                     <OptionIcon
@@ -451,7 +456,7 @@ export const MessageActionsSheet: React.FC<MessageActionsSheetProps> = ({
                   colors={colors}
                 />
               )}
-              {!isReadOnly && (isOwn || canModerate) && (
+              {((isOwn && !isReadOnly) || canModerate) && (
                 <OptionRow
                   leading={<OptionIcon Icon={Trash2} tone="danger" colors={colors} />}
                   label="Delete message"

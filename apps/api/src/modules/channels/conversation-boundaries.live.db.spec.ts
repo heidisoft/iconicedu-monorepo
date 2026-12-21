@@ -150,4 +150,40 @@ describeLive('conversation boundaries (live)', () => {
       ),
     ).toEqual(['channel.created', 'channel.updated', 'channel.archived']);
   });
+
+  it('follows the posting policy, and lets people join a public channel', async () => {
+    const news = await world.channel([parent], {
+      visibility: 'public',
+      purpose: 'announcements',
+      posting_policy_kind: 'staff-only',
+      allow_threads: false,
+      allow_reactions: false,
+    });
+    await send(staff, news, 'Term dates');
+    await expect(send(parent, news)).rejects.toBeInstanceOf(ForbiddenException);
+
+    const lounge = await world.channel([parent], { visibility: 'public' });
+    const me = {
+      orgId: world.orgId,
+      profileId: otherParent.profileId,
+      channelId: lounge,
+    };
+    await expect(channels.getAccess(otherParent.authUserId, me)).resolves.toMatchObject({
+      mode: 'visitor',
+      canPost: false,
+      canJoin: true,
+    });
+    await expect(send(otherParent, lounge)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(channels.join(otherParent.authUserId, me)).resolves.toMatchObject({
+      mode: 'member',
+      canPost: true,
+    });
+    await send(otherParent, lounge);
+    // Someone else can't be joined on their behalf, nor a private channel entered.
+    await expect(channels.join(tutor.authUserId, me)).rejects.toBeTruthy();
+    const hidden = await world.channel([parent]);
+    await expect(
+      channels.join(otherParent.authUserId, { ...me, channelId: hidden }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
 });

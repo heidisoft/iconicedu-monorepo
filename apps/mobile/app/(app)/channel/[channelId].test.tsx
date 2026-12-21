@@ -270,7 +270,7 @@ describe('ChannelConversationScreen', () => {
     );
   });
 
-  it('renders the composer for staff observers who are not channel members', async () => {
+  it('keeps the composer until the API has said what they may do', async () => {
     mockUseLocalSearchParams.mockReturnValue({
       channelId: 'channel-1',
       topic: 'Biology',
@@ -283,7 +283,7 @@ describe('ChannelConversationScreen', () => {
     await waitFor(() => {
       expect(screen.getByText('MessageInput')).toBeTruthy();
     });
-    expect(screen.queryByText('Read-only supervised conversation')).toBeNull();
+    expect(screen.queryByTestId('conversation-closed-note')).toBeNull();
     expect(mockConversationHeader).toHaveBeenCalledWith(
       expect.objectContaining({ isReadOnly: false }),
     );
@@ -337,7 +337,7 @@ describe('ChannelConversationScreen', () => {
     await waitFor(() => {
       expect(screen.getByText('MessageInput')).toBeTruthy();
     });
-    expect(screen.queryByText('Read-only supervised conversation')).toBeNull();
+    expect(screen.queryByTestId('conversation-closed-note')).toBeNull();
     expect(mockConversationHeader).toHaveBeenCalledWith(
       expect.objectContaining({ isReadOnly: false }),
     );

@@ -187,6 +187,24 @@ export async function toggleHiddenMessageAction(input: {
   );
 }
 
+/** Adds the person to a channel they may join. */
+export async function joinChannelAction(input: {
+  orgId: string;
+  channelId: string;
+}): Promise<void> {
+  const supabase = await createSupabaseServerClient();
+  const authUser = await requireAuthedUser(supabase);
+  const actor = await resolveEffectiveMessageActor({
+    supabase,
+    authUserId: authUser.id,
+    orgId: input.orgId,
+  });
+  await createApiClient(supabase).post(
+    `/channels/${encodeURIComponent(input.channelId)}/join`,
+    { orgId: input.orgId, profileId: actor.profile.id },
+  );
+}
+
 export async function toggleMessageReactionAction(
   input: MessageToggleReactionInput,
 ): Promise<void> {

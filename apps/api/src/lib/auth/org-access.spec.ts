@@ -23,6 +23,7 @@ const member = (id: string, ...roles: string[]) => {
     auth_user_id: `auth-${id}`,
     org_id: ORG,
     primary_role: null,
+    status: 'active',
   });
   roles.forEach((role_key) =>
     tables.user_roles!.push({ org_id: ORG, account_id: id, role_key, deleted_at: null }),
@@ -65,7 +66,9 @@ describe('loadOrgAccess', () => {
       'channels.create',
       'channels.update',
       'channels.archive',
+      'channels.announce',
       'messages.view',
+      'messages.audit',
       'messages.post',
       'messages.moderate',
       'messages.review',
@@ -140,6 +143,15 @@ describe('loadOrgAccess', () => {
     await expect(loadOrgAccess('auth-stranger', ORG)).rejects.toBeInstanceOf(
       ForbiddenException,
     );
+  });
+});
+
+describe('a suspended account', () => {
+  it('keeps its roles but may use no permission', async () => {
+    tables.accounts!.find(({ id }) => id === 'staff')!.status = 'suspended';
+    const access = await loadOrgAccess('auth-staff', ORG);
+    expect(access.roles).toEqual(['staff']);
+    expect(access.permissions).toEqual([]);
   });
 });
 

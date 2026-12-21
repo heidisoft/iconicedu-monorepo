@@ -1,6 +1,11 @@
 import { ForbiddenException } from '@nestjs/common';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
+import {
+  accessRpc,
+  ARCHIVED_ACCESS,
+} from '@iconicedu/api/lib/conversations/conversation-access.fake';
+import type { ConversationAccessVM } from '@iconicedu/shared-types';
 import { ReactionsService } from './reactions.service';
 
 jest.mock('@iconicedu/api/lib/supabase/service', () => ({
@@ -13,16 +18,22 @@ jest.mock('@iconicedu/api/lib/supabase/session', () => ({
 type Row = Record<string, unknown> | null;
 
 /** A client whose reads answer from `rows` and whose writes are recorded. */
-function setup(options: { rows?: Record<string, Row>; inAudience?: boolean } = {}) {
+function setup(
+  options: {
+    rows?: Record<string, Row>;
+    inAudience?: boolean;
+    access?: Partial<ConversationAccessVM>;
+  } = {},
+) {
   const rows: Record<string, Row> = {
     accounts: { id: 'acct-1', org_id: 'org-1', status: 'active' },
     profiles: { id: 'prof-1', org_id: 'org-1', account_id: 'acct-1', kind: 'guardian' },
     messages: { id: 'msg-1', channel_id: 'chan-1' },
-    channels: { status: 'active', deleted_at: null },
     ...options.rows,
   };
   const writes: Array<{ table: string; kind: string; value?: unknown }> = [];
   const client = {
+    rpc: accessRpc(options.access),
     from: (table: string) => {
       let inserted = false;
       const chain: Record<string, unknown> = {
@@ -84,11 +95,7 @@ describe('ReactionsService', () => {
       { rows: { accounts: { id: 'acct-1', org_id: 'org-1', status: 'suspended' } } },
       input,
     ],
-    [
-      'an archived conversation',
-      { rows: { channels: { status: 'archived', deleted_at: null } } },
-      input,
-    ],
+    ['an archived conversation', { access: ARCHIVED_ACCESS }, input],
     ['someone else’s account', {}, { ...input, accountId: 'acct-2' }],
   ])('refuses %s, adding and removing', async (_case, options, body) => {
     const writes = setup(options);
@@ -99,5 +106,16 @@ describe('ReactionsService', () => {
       ForbiddenException,
     );
     expect(writes).toEqual([]);
+  });
+
+  it('only lets reactions be taken back once they are switched off', async () => {
+    const writes = setup({ access: { canReact: false } });
+    await expect(service.add('auth-1', 'token', input)).rejects.toThrow(
+      'Reactions are off in this channel.',
+    );
+    expect(writes).toEqual([]);
+    await expect(service.remove('auth-1', 'token', input)).resolves.toEqual({
+      success: true,
+    });
   });
 });

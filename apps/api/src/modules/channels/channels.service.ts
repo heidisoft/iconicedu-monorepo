@@ -1,4 +1,8 @@
-import type { DirectMessageContact, OrgMemberPolicies } from '@iconicedu/shared-types';
+import type {
+  ConversationAccessVM,
+  DirectMessageContact,
+  OrgMemberPolicies,
+} from '@iconicedu/shared-types';
 import { randomUUID } from 'crypto';
 import {
   BadRequestException,
@@ -9,6 +13,10 @@ import {
 } from '@nestjs/common';
 import { isUUID } from 'class-validator';
 import { requireAdminAccount } from '@iconicedu/api/lib/auth/require-admin-account';
+import {
+  assertConversationAccess,
+  resolveConversationAccess,
+} from '@iconicedu/api/lib/conversations/conversation-access';
 import { loadOrgMemberPolicies } from '@iconicedu/api/lib/org/member-policies';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
@@ -422,6 +430,12 @@ function buildDirectMessageChannelResult(
     avatarCountryName: targetProfile.country_name ?? null,
     avatarThemeKey: targetProfile.ui_theme_key ?? null,
   };
+}
+
+function requireIds(input: { orgId: string; profileId: string; channelId: string }) {
+  if (!input.orgId || !input.profileId || !input.channelId) {
+    throw new BadRequestException('orgId, profileId and channelId are required');
+  }
 }
 
 @Injectable()
@@ -1505,6 +1519,52 @@ export class ChannelsService {
         is_learning_space: false,
       };
     });
+  }
+
+  getAccess(
+    authUserId: string,
+    input: { orgId: string; profileId: string; channelId: string },
+  ): Promise<ConversationAccessVM> {
+    requireIds(input);
+    return resolveConversationAccess({
+      supabase: createSupabaseServiceClient(),
+      authUserId,
+      ...input,
+    });
+  }
+
+  /** Adds the caller to a channel they may join; joining twice changes nothing. */
+  async join(
+    authUserId: string,
+    input: { orgId: string; profileId: string; channelId: string },
+  ): Promise<ConversationAccessVM> {
+    requireIds(input);
+    const target = {
+      supabase: createSupabaseServiceClient(),
+      authUserId,
+      ...input,
+    };
+    const current = await resolveConversationAccess(target);
+    if (current.isMember) return current;
+    await assertConversationAccess(target, 'join');
+
+    const now = new Date().toISOString();
+    const { error } = await target.supabase.from('channel_members').upsert(
+      {
+        org_id: input.orgId,
+        channel_id: input.channelId,
+        profile_id: input.profileId,
+        joined_at: now,
+        created_by: input.profileId,
+        updated_at: now,
+        updated_by: input.profileId,
+        deleted_at: null,
+        deleted_by: null,
+      },
+      { onConflict: 'org_id,channel_id,profile_id' },
+    );
+    if (error) throw new InternalServerErrorException(error.message);
+    return resolveConversationAccess(target);
   }
 
   async getMembership(

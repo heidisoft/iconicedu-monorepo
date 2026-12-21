@@ -37,10 +37,7 @@ import {
   enforceMessageAudiencePolicy,
   isMessageAudienceReviewer,
 } from '@iconicedu/api/lib/messages/message-audience-policy';
-import {
-  requireOrgPermission,
-  resolveAccountAccess,
-} from '@iconicedu/api/lib/auth/org-access';
+import { resolveAccountAccess } from '@iconicedu/api/lib/auth/org-access';
 import { recordOrgAuditEvent } from '@iconicedu/api/lib/org/audit-log';
 import { loadOrgMemberPolicies } from '@iconicedu/api/lib/org/member-policies';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
@@ -48,7 +45,7 @@ import {
   resolveActingProfile,
   type ActingProfile,
 } from '@iconicedu/api/lib/actor/resolve-acting-profile';
-import { assertChannelWritable } from '@iconicedu/api/lib/messages/assert-channel-writable';
+import { assertConversationAccess } from '@iconicedu/api/lib/conversations/conversation-access';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import {
   apiFeatureFlagKeys,
@@ -712,77 +709,33 @@ async function ensureChannelMembershipForMessageWrite(input: {
   }
 }
 
-/** `messages.post`: post in classroom channels without being a member. */
-async function canPostWithoutJoining(input: {
-  supabase: ReturnType<typeof createSupabaseServiceClient>;
-  orgId: string;
-  accountId: string;
-}): Promise<boolean> {
-  const access = await resolveAccountAccess(input.supabase, input.orgId, {
-    id: input.accountId,
-  });
-  return access.permissions.includes('messages.post');
-}
-
+/**
+ * Whether the sender may post here, and whether posting adds them to the channel. Staff
+ * post in a class without joining it.
+ */
 export async function resolveChannelWriteAccessForMessage(input: {
   serviceSupabase: ReturnType<typeof createSupabaseServiceClient>;
   activityContext: ActivityChannelContext;
   orgId: string;
   channelId: string;
-  accountId: string;
+  authUserId: string;
   profileId: string;
+  isReply: boolean;
 }): Promise<{ shouldEnsureMembership: boolean }> {
-  await assertChannelWritable(input.serviceSupabase, input.orgId, input.channelId);
-
-  const membershipResponse = await input.serviceSupabase
-    .from('channel_members')
-    .select('id')
-    .eq('org_id', input.orgId)
-    .eq('channel_id', input.channelId)
-    .eq('profile_id', input.profileId)
-    .is('deleted_at', null)
-    .limit(1)
-    .maybeSingle<{ id: string }>();
-
-  if (membershipResponse.error) {
-    throw new Error(membershipResponse.error.message);
-  }
-
-  const isChannelMember = Boolean(membershipResponse.data?.id);
-  const isSupportChannel = input.activityContext.channelPurpose === 'support';
-  const isPublicChannel = input.activityContext.channelVisibility === 'public';
-
-  if (isChannelMember) {
-    return {
-      shouldEnsureMembership: isSupportChannel || isPublicChannel,
-    };
-  }
-
-  if (isSupportChannel) {
-    return { shouldEnsureMembership: true };
-  }
-
-  const isClassroomChannel =
-    input.activityContext.channelRouteKind === 'space' ||
-    input.activityContext.channelPurpose === 'learning-space';
-
-  // The database checks the same permission (can_operationally_post_to_classroom_channel).
-  if (
-    isClassroomChannel &&
-    (await canPostWithoutJoining({
+  const access = await assertConversationAccess(
+    {
       supabase: input.serviceSupabase,
       orgId: input.orgId,
-      accountId: input.accountId,
-    }))
-  ) {
-    return { shouldEnsureMembership: false };
-  }
-
-  if (isPublicChannel) {
-    return { shouldEnsureMembership: true };
-  }
-
-  throw new ForbiddenException('You do not have permission to post in this channel');
+      channelId: input.channelId,
+      authUserId: input.authUserId,
+      profileId: input.profileId,
+    },
+    input.isReply ? 'reply' : 'post',
+  );
+  const isClassroom =
+    input.activityContext.channelRouteKind === 'space' ||
+    input.activityContext.channelPurpose === 'learning-space';
+  return { shouldEnsureMembership: !access.isMember && !isClassroom };
 }
 
 async function upsertSupportThreadAssignments(input: {
@@ -1746,6 +1699,15 @@ export class MessagesService {
       );
       const firstUrl = homeworkIntent ? null : extractFirstUrl(content);
       const previewMetadata = firstUrl ? await fetchLinkPreviewMetadata(firstUrl) : null;
+      const writeAccess = await resolveChannelWriteAccessForMessage({
+        serviceSupabase,
+        activityContext,
+        orgId: input.orgId,
+        channelId: input.channelId,
+        authUserId,
+        profileId: actor.profile.id,
+        isReply: Boolean(input.threadParentId || input.threadId),
+      });
       const { threadId, threadCreated } = await this.resolveThreadContext({
         accessToken,
         orgId: input.orgId,
@@ -1803,14 +1765,6 @@ export class MessagesService {
         sanitizedMentions,
         messageVisibility,
       );
-      const writeAccess = await resolveChannelWriteAccessForMessage({
-        serviceSupabase,
-        activityContext,
-        orgId: input.orgId,
-        channelId: input.channelId,
-        accountId: actor.accountId,
-        profileId: actor.profile.id,
-      });
       await ensureChannelMembershipForMessageWrite({
         serviceSupabase,
         shouldEnsureMembership: writeAccess.shouldEnsureMembership,
@@ -1984,7 +1938,6 @@ export class MessagesService {
     if (message.type !== 'text') {
       throw new BadRequestException('Only text messages can be edited');
     }
-    await assertChannelWritable(serviceSupabase, input.orgId, message.channel_id);
 
     const actor = await this.resolveWritableProfile({
       authUserId,
@@ -1992,6 +1945,16 @@ export class MessagesService {
       orgId: input.orgId,
       senderProfileId: message.sender_profile_id,
     });
+    await assertConversationAccess(
+      {
+        supabase: serviceSupabase,
+        orgId: input.orgId,
+        channelId: message.channel_id,
+        authUserId,
+        profileId: actor.profile.id,
+      },
+      'change-own',
+    );
 
     const editWindowMs = MESSAGE_EDIT_WINDOW_MINUTES * 60 * 1000;
     if (Date.now() - new Date(message.created_at).getTime() > editWindowMs) {
@@ -2109,6 +2072,15 @@ export class MessagesService {
         orgId: input.orgId,
         channelId: input.channelId,
       });
+      const writeAccess = await resolveChannelWriteAccessForMessage({
+        serviceSupabase,
+        activityContext,
+        orgId: input.orgId,
+        channelId: input.channelId,
+        authUserId,
+        profileId: actor.profile.id,
+        isReply: Boolean(input.threadParentId || input.threadId),
+      });
       const { threadId, threadCreated } = await this.resolveThreadContext({
         accessToken,
         orgId: input.orgId,
@@ -2159,14 +2131,6 @@ export class MessagesService {
         threadParentId: input.threadParentId,
         requestedProfileIds: input.audience?.profileIds,
         supportVisibility,
-      });
-      const writeAccess = await resolveChannelWriteAccessForMessage({
-        serviceSupabase,
-        activityContext,
-        orgId: input.orgId,
-        channelId: input.channelId,
-        accountId: actor.accountId,
-        profileId: actor.profile.id,
       });
       await ensureChannelMembershipForMessageWrite({
         serviceSupabase,
@@ -2381,6 +2345,15 @@ export class MessagesService {
         orgId: input.orgId,
         channelId: input.channelId,
       });
+      const writeAccess = await resolveChannelWriteAccessForMessage({
+        serviceSupabase,
+        activityContext,
+        orgId: input.orgId,
+        channelId: input.channelId,
+        authUserId,
+        profileId: actor.profile.id,
+        isReply: Boolean(input.threadParentId || input.threadId),
+      });
       const { threadId, threadCreated } = await this.resolveThreadContext({
         accessToken,
         orgId: input.orgId,
@@ -2431,14 +2404,6 @@ export class MessagesService {
         threadParentId: input.threadParentId,
         requestedProfileIds: input.audience?.profileIds,
         supportVisibility,
-      });
-      const writeAccess = await resolveChannelWriteAccessForMessage({
-        serviceSupabase,
-        activityContext,
-        orgId: input.orgId,
-        channelId: input.channelId,
-        accountId: actor.accountId,
-        profileId: actor.profile.id,
       });
       await ensureChannelMembershipForMessageWrite({
         serviceSupabase,
@@ -2642,9 +2607,16 @@ export class MessagesService {
       senderProfileId: body.profileId,
     });
     const moderated = message.sender_profile_id !== actor.profile.id;
-    if (moderated) {
-      await requireOrgPermission(authUserId, body.orgId, 'messages.moderate');
-    }
+    await assertConversationAccess(
+      {
+        supabase: serviceSupabase,
+        orgId: body.orgId,
+        channelId: message.channel_id,
+        authUserId,
+        profileId: actor.profile.id,
+      },
+      moderated ? 'moderate' : 'change-own',
+    );
 
     const now = new Date().toISOString();
     const { error } = await serviceSupabase
@@ -2703,7 +2675,16 @@ export class MessagesService {
     if (message.sender_profile_id !== actor.profile.id) {
       throw new ForbiddenException('You can only hide your own messages');
     }
-    await assertChannelWritable(supabase, body.orgId, message.channel_id);
+    await assertConversationAccess(
+      {
+        supabase,
+        orgId: body.orgId,
+        channelId: message.channel_id,
+        authUserId,
+        profileId: actor.profile.id,
+      },
+      'change-own',
+    );
 
     const { error: updateError } = await supabase
       .from('messages')

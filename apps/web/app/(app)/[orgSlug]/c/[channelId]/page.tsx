@@ -10,10 +10,11 @@ import {
   toggleSavedMessageAction,
   deleteMessageAction,
   toggleHiddenMessageAction,
+  joinChannelAction,
 } from '@iconicedu/web/app/actions/messages';
 import { MessagesShellClient } from '@iconicedu/web/app/(app)/[orgSlug]/messages/messages-shell-client';
 import { buildChannelById } from '@iconicedu/web/lib/channels/builders/channel.builder';
-import { isStaffObserverReadOnlyChannel } from '@iconicedu/web/lib/channels/read-only';
+import { getConversationAccess } from '@iconicedu/web/lib/channels/conversation-access';
 import {
   getDashboardAccountContext,
   getDashboardProfileContext,
@@ -67,6 +68,11 @@ export default async function Page({
     notFound();
   }
   const orgAccessRequest = getOrgAccess(account.org_id);
+  const accessRequest = getConversationAccess(supabase, {
+    orgId: account.org_id,
+    channelId: channel.ids.id,
+    profileId: profileResponse.data?.id ?? null,
+  });
   const identify = { profileId: profileResponse.data?.id ?? null };
   const [
     showCreateMessageTypeButton,
@@ -101,12 +107,7 @@ export default async function Page({
     threadReplyFocusEnabled,
   );
   const orgAccess = await orgAccessRequest;
-  const isStaffReadOnly = isStaffObserverReadOnlyChannel(
-    channel,
-    account.id,
-    currentUserProfile,
-    orgAccess?.permissions,
-  );
+  const access = await accessRequest;
   // Staff who can edit conversations get a link to the admin editor in the ⋯ menu.
   const headerMenuLinks = channelMenuLinks(
     orgSlug,
@@ -121,12 +122,12 @@ export default async function Page({
         channel={channel}
         currentUserId={profileResponse.data?.id ?? ''}
         currentUserProfile={currentUserProfile}
-        readOnly={isStaffReadOnly}
+        readOnly={!access}
+        access={access}
         showCreateMessageTypeButton={showCreateMessageTypeButton}
         showAiRefine={showAiRefine}
         showAiSuggestedReplies={showAiSuggestedReplies}
         enableMessagePinning={showMessagePinning}
-        canModerateMessages={orgAccess?.permissions.includes('messages.moderate')}
         headerMenuLinks={headerMenuLinks}
         enableMessageSearch={showMessageSearch}
         enableScheduledSend={showScheduledSend}
@@ -149,6 +150,7 @@ export default async function Page({
         toggleSavedMessage={toggleSavedMessageAction}
         deleteMessage={deleteMessageAction}
         toggleHiddenMessage={toggleHiddenMessageAction}
+        joinChannel={joinChannelAction}
       />
     </div>
   );

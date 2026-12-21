@@ -57,7 +57,8 @@ to keep in step. Only one new `purpose` value is added: `community`.
   no type of their own.
 - **Class requests** keep their stored value (`chass-requests`) because released mobile builds read
   it. They become a category in the support queue.
-- The API refuses combinations a type does not allow, such as a public direct message.
+- The API refuses combinations a type does not allow, such as a public direct message. Channels
+  saved earlier with such a combination keep it until someone changes those settings.
 
 ### 2. Each posting level gets one meaning
 
@@ -76,16 +77,19 @@ announcement with threads switched on, where any member may reply.
 ### 3. One function decides access
 
 `public.resolve_conversation_access(org, channel, user, profile)` returns `mode` (member, supervisor,
-observer, support, none) and `can_read`, `can_post`, `can_reply`, `can_react`, `can_upload`,
-`can_pin`, `can_moderate`, `can_add_people`, plus a `reason` when something is refused.
+observer, support, visitor, none) and `can_read`, `can_post`, `can_reply`, `can_react`, `can_upload`,
+`can_pin`, `can_moderate`, `can_add_people`, `can_join`, plus a `reason` when something is refused.
 
-- Row-level security calls it.
-- `apps/api` calls the same function before every write: send, schedule, dispatch, edit, react, pin,
-  delete and live session. It must, because it writes with the service role, which skips row-level
-  security.
-- The API returns the result with each conversation. Web and mobile show or hide controls from it
-  and make no decision of their own.
+- `apps/api` calls it before every conversation write: send, schedule, dispatch, edit, react, pin,
+  delete and join. It must, because it writes with the service role, which skips row-level
+  security. Live sessions keep their own checks for now.
+- Row-level security for posting calls it. Reading keeps its smaller helper functions, because they
+  run once per message row; a database test checks that both give the same answer.
+- `GET /channels/:id/access` returns the result when a conversation opens. Web and mobile show or
+  hide controls from it and make no decision of their own.
 - Suspended, invited and deleted accounts get no access.
+- A tutor who joins a class's channel is marked as its manager by a database trigger, so every way
+  of adding tutors gives the same result.
 
 There is one implementation, in SQL, rather than a TypeScript copy with parity tests.
 

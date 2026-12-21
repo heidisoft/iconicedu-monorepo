@@ -11,6 +11,8 @@ import { isMessageSendRejectedError } from '@iconicedu/ui-web/components/message
 import { TypingIndicator } from '@iconicedu/ui-web/components/messages/typing-indicator';
 import { useMessages } from '@iconicedu/ui-web/hooks/use-messages';
 import { getProfileDisplayName } from '@iconicedu/ui-web/lib/display-name';
+import { canTakePart } from '@iconicedu/shared-types';
+import { ConversationClosedNote } from './conversation-closed-note';
 import { useMessagesState } from '@iconicedu/ui-web/components/messages/context/messages-state-provider';
 import type {
   MessageActionState,
@@ -47,6 +49,7 @@ import type {
   ChannelSessionCompletionVM,
   ClassScheduleVM,
   ChannelVM,
+  ConversationAccessVM,
   EducatorProfileVM,
   FileMessageVM,
   GuardianProfileVM,
@@ -111,15 +114,17 @@ export interface MessagesContainerProps {
   currentUserId?: string;
   currentUserProfile?: UserProfileVM | null;
   readOnly?: boolean;
+  /**
+   * What the viewer may do here, from the API. It decides every control: whether they
+   * can post, reply, react, pin and moderate, and what is said when they can't.
+   */
+  access?: ConversationAccessVM | null;
+  /** Adds the viewer to a channel they may join. */
+  joinChannel?: () => Promise<void>;
   showCreateMessageTypeButton?: boolean;
   showAiRefine?: boolean;
   showAiSuggestedReplies?: boolean;
   enableMessagePinning?: boolean;
-  /**
-   * The caller's role has `messages.moderate`: they may delete and pin other people's
-   * messages. Left out, staff profiles get these controls, as before roles decided it.
-   */
-  canModerateMessages?: boolean;
   enableMessageSearch?: boolean;
   enableScheduledSend?: boolean;
   enableMessageMarkUnread?: boolean;
@@ -428,12 +433,13 @@ export function MessagesContainer({
   channel,
   currentUserId: currentUserIdProp,
   currentUserProfile,
-  readOnly = false,
+  readOnly: isSupervised = false,
+  access,
+  joinChannel,
   showCreateMessageTypeButton = true,
   showAiRefine = false,
   showAiSuggestedReplies = false,
   enableMessagePinning = false,
-  canModerateMessages,
   enableScheduledSend = false,
   enableMessageReplyReference = false,
   enableThreadReplyFocus = false,
@@ -447,6 +453,9 @@ export function MessagesContainer({
   enableMessageAudience = false,
   enableStaffMessageReview = false,
 }: MessagesContainerProps) {
+  // Watching without taking part: no read state, typing, or changes of their own.
+  const readOnly = isSupervised || (access ? !canTakePart(access) : false);
+  const canPost = access?.canPost ?? !readOnly;
   const messageListRef = useRef<MessageListRef>(null);
   const messagesRef = useRef<MessageVM[]>([]);
   const [failedSends, setFailedSends] = useState<
@@ -1429,7 +1438,7 @@ export function MessagesContainer({
 
   const handleTogglePinned = useCallback(
     (messageId: string) => {
-      if (readOnly) return;
+      if (readOnly && !access?.canPin) return;
       const wasPinned = pinnedMessageIds.has(messageId);
       setPendingMessageAction(setPinningMessageIds, messageId, true);
       setPinnedMessageIds((current) => {
@@ -1489,12 +1498,15 @@ export function MessagesContainer({
       readOnly,
       runWithNetworkActivity,
       setPendingMessageAction,
+      access?.canPin,
     ],
   );
 
+  const mayModerate = access?.canModerate ?? currentUserProfile?.kind === 'staff';
+
   const handleDeleteMessage = useCallback(
     async (messageId: string) => {
-      if (readOnly && currentUserProfile?.kind !== 'staff') return;
+      if (readOnly && !mayModerate) return;
       if (messageWriteClient) {
         setPendingMessageAction(setDeletingMessageIds, messageId, true);
         try {
@@ -1535,7 +1547,7 @@ export function MessagesContainer({
       realtimeClient,
       deleteMessage,
       readOnly,
-      currentUserProfile?.kind,
+      mayModerate,
       runWithNetworkActivity,
       setPendingMessageAction,
     ],
@@ -2050,7 +2062,7 @@ export function MessagesContainer({
     setThreadHandlers({
       onAddMessage: addMessage,
       onUpdateMessage: updateMessage,
-      onDeleteMessage: readOnly ? undefined : handleDeleteMessage,
+      onDeleteMessage: readOnly && !mayModerate ? undefined : handleDeleteMessage,
       onToggleReaction: readOnly ? undefined : handleToggleReaction,
       onToggleSaved: readOnly ? undefined : handleToggleSaved,
       onToggleHidden: readOnly ? undefined : handleToggleHidden,
@@ -2064,6 +2076,7 @@ export function MessagesContainer({
     handleToggleHidden,
     setThreadHandlers,
     readOnly,
+    mayModerate,
   ]);
 
   useEffect(() => {
@@ -2206,8 +2219,6 @@ export function MessagesContainer({
     };
   }, [activeTab, channel.ids.id, loadedSessionCompletions, runWithNetworkActivity]);
 
-  const mayModerate = canModerateMessages ?? currentUserProfile?.kind === 'staff';
-
   const messageListProps = useMemo(() => {
     const emptyStateCopy = buildChannelEmptyStateCopy({
       channel,
@@ -2246,9 +2257,10 @@ export function MessagesContainer({
       currentUserId,
       currentUserProfile: resolvedCurrentUserProfile,
       currentUserCanDeleteAnyMessages: mayModerate,
-      // Tutors may pin in channels they belong to; the API checks the membership.
       currentUserCanPinMessages:
-        enableMessagePinning && (mayModerate || currentUserProfile?.kind === 'educator'),
+        enableMessagePinning &&
+        (access?.canPin ??
+          (!readOnly && (mayModerate || currentUserProfile?.kind === 'educator'))),
       pinnedMessageIds,
       pinningMessageIds: new Set(Object.keys(pinningMessageIds)),
       onTogglePinned: handleTogglePinned,
@@ -2286,6 +2298,7 @@ export function MessagesContainer({
     currentUserId,
     currentUserProfile?.kind,
     mayModerate,
+    access?.canPin,
     resolvedCurrentUserProfile,
     readOnly,
     handleSendThreadReply,
@@ -2315,80 +2328,77 @@ export function MessagesContainer({
               className="border-t border-border"
             />
           ) : null}
-          {readOnly ? (
-            <div className="border-t border-border px-4 py-3 text-xs text-muted-foreground">
-              Read-only supervised conversation
-            </div>
+          {readOnly || !canPost ? (
+            <ConversationClosedNote access={access} onJoin={joinChannel} />
           ) : (
             <MessageInput
               onSend={handleSendMessage}
-              onAttachFiles={(
-                attachments,
-                content,
-                _clientMessageId,
-                audienceProfileIds,
-              ) => {
-                if (readOnly || !uploadFileMessage) {
-                  return;
-                }
-                const sendFile = async () => {
-                  const createdMessages = await runWithNetworkActivity(() =>
-                    uploadFileMessage({
-                      attachments,
-                      content,
-                      audienceProfileIds,
-                    }),
-                  );
-                  createdMessages.forEach((created) => {
-                    const exists = messagesRef.current.some(
-                      (message) => message.ids.id === created.ids.id,
-                    );
-                    if (!exists) {
-                      addMessage(created);
-                    }
-                    if (
-                      created.core.type === 'file' ||
-                      created.core.type === 'image' ||
-                      created.core.type === 'audio-recording'
-                    ) {
-                      const nextFiles = createChannelFileItems(
-                        channel.ids.id,
-                        created as
-                          | FileMessageVM
-                          | ImageMessageVM
-                          | AudioRecordingMessageVM,
-                      );
-                      setLoadedFiles((prev) => {
-                        if (!prev) {
-                          return prev;
-                        }
-                        const existingKeys = new Set(
-                          prev.map(
-                            (item) =>
-                              `${item.messageId}:${item.name}:${item.storagePath}`,
-                          ),
+              onAttachFiles={
+                access?.canUpload === false
+                  ? undefined
+                  : (attachments, content, _clientMessageId, audienceProfileIds) => {
+                      if (readOnly || !uploadFileMessage) {
+                        return;
+                      }
+                      const sendFile = async () => {
+                        const createdMessages = await runWithNetworkActivity(() =>
+                          uploadFileMessage({
+                            attachments,
+                            content,
+                            audienceProfileIds,
+                          }),
                         );
-                        const merged = [
-                          ...nextFiles.filter(
-                            (item) =>
-                              !existingKeys.has(
-                                `${item.messageId}:${item.name}:${item.storagePath}`,
-                              ),
-                          ),
-                          ...prev,
-                        ];
+                        createdMessages.forEach((created) => {
+                          const exists = messagesRef.current.some(
+                            (message) => message.ids.id === created.ids.id,
+                          );
+                          if (!exists) {
+                            addMessage(created);
+                          }
+                          if (
+                            created.core.type === 'file' ||
+                            created.core.type === 'image' ||
+                            created.core.type === 'audio-recording'
+                          ) {
+                            const nextFiles = createChannelFileItems(
+                              channel.ids.id,
+                              created as
+                                | FileMessageVM
+                                | ImageMessageVM
+                                | AudioRecordingMessageVM,
+                            );
+                            setLoadedFiles((prev) => {
+                              if (!prev) {
+                                return prev;
+                              }
+                              const existingKeys = new Set(
+                                prev.map(
+                                  (item) =>
+                                    `${item.messageId}:${item.name}:${item.storagePath}`,
+                                ),
+                              );
+                              const merged = [
+                                ...nextFiles.filter(
+                                  (item) =>
+                                    !existingKeys.has(
+                                      `${item.messageId}:${item.name}:${item.storagePath}`,
+                                    ),
+                                ),
+                                ...prev,
+                              ];
 
-                        return merged.sort(
-                          (a, b) =>
-                            new Date(b.createdAt).getTime() -
-                            new Date(a.createdAt).getTime(),
-                        );
-                      });
+                              return merged.sort(
+                                (a, b) =>
+                                  new Date(b.createdAt).getTime() -
+                                  new Date(a.createdAt).getTime(),
+                              );
+                            });
+                          }
+                        });
+                      };
+                      return sendFile();
                     }
-                  });
-                };
-                return sendFile();
-              }}
+              }
               placeholder={getMessageInputPlaceholder(channel, resolvedCurrentUserId)}
               participants={participants}
               audienceParticipants={

@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import type {
   ChannelVM,
+  ConversationAccessVM,
   ConnectionVM,
   MessageMentionVM,
   MessageReplyReferenceVM,
@@ -45,6 +46,8 @@ interface MessagesStateContextValue {
   /** Links shown first in the header's ⋯ menu; the caller decides who sees them. */
   headerMenuLinks: MessagesHeaderMenuLink[];
   isReadOnly: boolean;
+  /** What the viewer may do here, decided by the API. Null where nothing asked it. */
+  access: ConversationAccessVM | null;
   currentUserId: string;
   /** Staff/educators can manage the channel (pin messages, etc.) — see MessagesShell wiring. */
   canManageChannel: boolean;
@@ -178,6 +181,7 @@ export function MessagesStateProvider({
   channel,
   currentUserId: initialCurrentUserId = '',
   isReadOnly = false,
+  access = null,
   showCreateMessageTypeButton = true,
   canManageChannel = false,
   enableMessagePinning = false,
@@ -194,6 +198,7 @@ export function MessagesStateProvider({
   channel: ChannelVM;
   currentUserId?: string;
   isReadOnly?: boolean;
+  access?: ConversationAccessVM | null;
   showCreateMessageTypeButton?: boolean;
   canManageChannel?: boolean;
   enableMessagePinning?: boolean;
@@ -366,6 +371,7 @@ export function MessagesStateProvider({
       channel,
       headerMenuLinks,
       isReadOnly,
+      access,
       currentUserId,
       canManageChannel,
       enableMessagePinning,
@@ -420,6 +426,7 @@ export function MessagesStateProvider({
       channel,
       headerMenuLinks,
       isReadOnly,
+      access,
       currentUserId,
       canManageChannel,
       enableMessagePinning,

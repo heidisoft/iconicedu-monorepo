@@ -22,6 +22,7 @@ function member(id: string, ...roles: string[]) {
     auth_user_id: `auth-${id}`,
     org_id: ORG,
     email: `${id}@example.test`,
+    status: 'active',
     deleted_at: null,
   });
   tables.profiles!.push({

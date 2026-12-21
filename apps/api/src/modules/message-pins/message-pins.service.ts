@@ -5,7 +5,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { PinnedMessageVM, RawSenderProfile } from '@iconicedu/shared-types';
-import { loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
+import { resolveActingProfile } from '@iconicedu/api/lib/actor/resolve-acting-profile';
+import { assertConversationAccess } from '@iconicedu/api/lib/conversations/conversation-access';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { MessagesService } from '@iconicedu/api/modules/messages/messages.service';
@@ -19,57 +20,40 @@ export class MessagePinsService {
   constructor(private readonly messagesService: MessagesService) {}
 
   /**
-   * Who may pin in a channel: anyone whose role has `messages.moderate`, in any channel
-   * of the organization, and a tutor in a channel they belong to. The acting profile
-   * must be the caller's own, since it is recorded as the pinner.
+   * Who may pin is `canPin` (ADR-028 §3): people with `messages.moderate` in channels
+   * they can see, and tutors and managers in conversations they are in. The acting
+   * profile must be the caller's own, since it is recorded as the pinner.
    */
   private async requireCanPin(
     authUserId: string,
-    input: { orgId: string; channelId: string; profileId: string },
+    input: {
+      orgId: string;
+      channelId: string;
+      messageId: string;
+      profileId: string;
+      isPinned: boolean;
+    },
   ) {
     const supabase = createSupabaseServiceClient();
-    const { data: channel, error: channelError } = await supabase
-      .from('channels')
-      .select('id')
-      .eq('id', input.channelId)
-      .eq('org_id', input.orgId)
-      .is('deleted_at', null)
-      .maybeSingle<{ id: string }>();
-    if (channelError) throw new InternalServerErrorException(channelError.message);
-    if (!channel) throw new NotFoundException('Channel not found');
-
-    const access = await loadOrgAccess(authUserId, input.orgId);
-    const { data: profile, error: profileError } = await supabase
-      .from('profiles')
-      .select('id, kind')
-      .eq('id', input.profileId)
-      .eq('org_id', input.orgId)
-      .eq('account_id', access.accountId)
-      .is('deleted_at', null)
-      .maybeSingle<{ id: string; kind: string }>();
-    if (profileError) throw new InternalServerErrorException(profileError.message);
-    if (!profile) {
+    const actor = await resolveActingProfile({ supabase, authUserId, ...input });
+    if (actor.profile.account_id !== actor.accountId) {
       throw new ForbiddenException('That profile is not yours to pin with');
     }
+    await assertConversationAccess({ supabase, authUserId, ...input }, 'pin');
 
-    if (access.permissions.includes('messages.moderate')) return;
-
-    if (profile.kind === 'educator') {
-      const { data: membership, error: memberError } = await supabase
-        .from('channel_members')
-        .select('id')
-        .eq('channel_id', input.channelId)
-        .eq('profile_id', profile.id)
-        .is('deleted_at', null)
-        .limit(1)
-        .maybeSingle<{ id: string }>();
-      if (memberError) throw new InternalServerErrorException(memberError.message);
-      if (membership) return;
+    const { data: message, error } = await supabase
+      .from('messages')
+      .select('id')
+      .eq('id', input.messageId)
+      .eq('org_id', input.orgId)
+      .eq('channel_id', input.channelId)
+      .is('deleted_at', null)
+      .maybeSingle<{ id: string }>();
+    if (error) throw new InternalServerErrorException(error.message);
+    // A deleted message can still be unpinned.
+    if (!message && input.isPinned) {
+      throw new NotFoundException('Message not found in this channel');
     }
-
-    throw new ForbiddenException(
-      'Pinning needs the Moderate messages permission, or a tutor in this channel',
-    );
   }
 
   async togglePin(

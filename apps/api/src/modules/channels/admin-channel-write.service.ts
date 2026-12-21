@@ -5,10 +5,14 @@ import {
   InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
-import type {
-  ChannelCreatePayload,
-  ChannelStatus,
-  OrgPermissionKey,
+import {
+  CONVERSATION_PRESETS,
+  conversationSettingsProblem,
+  conversationTypeOf,
+  type ChannelCreatePayload,
+  type ChannelPurpose,
+  type ChannelStatus,
+  type OrgPermissionKey,
 } from '@iconicedu/shared-types';
 import {
   defaultMessageUiThemeKeyForChannelKind,
@@ -30,7 +34,7 @@ type ExistingChannel = {
   description: string | null;
   icon_key: string | null;
   visibility: string;
-  purpose: string;
+  purpose: ChannelPurpose;
   status: ChannelStatus;
   posting_policy_kind: string;
   allow_threads: boolean | null;
@@ -65,6 +69,13 @@ export class AdminChannelWriteService {
         'Direct messages are started by the people in them, not created here',
       );
     }
+    const type = conversationTypeOf(payload.basics.kind, payload.basics.purpose);
+    if (!CONVERSATION_PRESETS[type].createdInAdmin) {
+      throw new BadRequestException(
+        'A class’s channel is created with its classroom, not here',
+      );
+    }
+    this.assertAllowed(payload);
     await this.assertInOrg(
       supabase,
       orgId,
@@ -135,13 +146,25 @@ export class AdminChannelWriteService {
       .filter(([, value]) => value)
       .map(([name]) => name);
 
-    if (changed.includes('kind')) {
-      throw new BadRequestException('A conversation cannot become another kind');
+    if (
+      changed.includes('kind') ||
+      conversationTypeOf(payload.basics.kind, payload.basics.purpose) !==
+        conversationTypeOf(payload.basics.kind, channel.purpose)
+    ) {
+      throw new BadRequestException('A conversation cannot become another type');
     }
     if (isDirect(channel.kind) && changed.length) {
       throw new BadRequestException(
         'A direct message belongs to the people in it. It can only be archived or restored',
       );
+    }
+    // Settings saved before types had rules stay as they are until someone changes them.
+    if (
+      ['visibility', 'posting', 'threads', 'reactions'].some((name) =>
+        changed.includes(name),
+      )
+    ) {
+      this.assertAllowed(payload);
     }
     await this.assertInOrg(supabase, orgId, added);
 
@@ -366,6 +389,18 @@ export class AdminChannelWriteService {
         throw new BadRequestException('Someone you added is not in this organization');
       }
     }
+  }
+
+  /** The settings have to be ones this type of conversation offers (ADR-028 §1). */
+  private assertAllowed({ basics, postingPolicy }: ChannelCreatePayload) {
+    const problem = conversationSettingsProblem({
+      type: conversationTypeOf(basics.kind, basics.purpose),
+      visibility: basics.visibility,
+      postingPolicy: postingPolicy.kind,
+      allowThreads: postingPolicy.allowThreads,
+      allowReactions: postingPolicy.allowReactions,
+    });
+    if (problem) throw new BadRequestException(problem);
   }
 
   private settings(payload: ChannelCreatePayload) {

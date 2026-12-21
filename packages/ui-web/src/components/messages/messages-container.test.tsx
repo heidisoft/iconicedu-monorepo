@@ -5,7 +5,11 @@ import { render, waitFor, screen, act, fireEvent } from '@testing-library/react'
 import { beforeEach, vi } from 'vitest';
 
 import { MessagesContainer } from './messages-container';
-import type { ChannelVM, UserProfileVM } from '@iconicedu/shared-types';
+import {
+  NO_CONVERSATION_ACCESS,
+  type ChannelVM,
+  type UserProfileVM,
+} from '@iconicedu/shared-types';
 
 const setCurrentUserId = vi.fn();
 const setCreateTextMessage = vi.fn();
@@ -894,7 +898,47 @@ describe('MessagesContainer', () => {
 
   it('renders read-only notice for supervised conversations', () => {
     render(<MessagesContainer channel={channel} currentUserId="profile-2" readOnly />);
-    expect(screen.getByText('Read-only supervised conversation')).toBeInTheDocument();
+    expect(screen.getByText('This conversation is read only')).toBeInTheDocument();
+  });
+
+  it('says why a member cannot post, and offers to join only when they may', () => {
+    const access = {
+      ...NO_CONVERSATION_ACCESS,
+      mode: 'member' as const,
+      isMember: true,
+      canRead: true,
+      reason: 'staff_only' as const,
+    };
+    const joinChannel = vi.fn(async () => {});
+    const { rerender } = render(
+      <MessagesContainer
+        channel={channel}
+        currentUserId="profile-2"
+        access={access}
+        joinChannel={joinChannel}
+      />,
+    );
+    expect(
+      screen.getByText('Only staff and channel managers can post here.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Join channel' })).toBeNull();
+
+    rerender(
+      <MessagesContainer
+        channel={channel}
+        currentUserId="profile-2"
+        access={{
+          ...access,
+          mode: 'visitor',
+          isMember: false,
+          reason: 'join_first',
+          canJoin: true,
+        }}
+        joinChannel={joinChannel}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Join channel' }));
+    expect(joinChannel).toHaveBeenCalledOnce();
   });
 
   it('loads files asynchronously when files tab is opened', async () => {

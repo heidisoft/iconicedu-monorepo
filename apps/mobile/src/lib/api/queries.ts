@@ -21,6 +21,8 @@ export {
   fetchDirectMessageChannelMetaByChannelId,
   fetchDirectMessages,
   fetchFamilyLinks,
+  fetchConversationAccess,
+  joinConversation,
   fetchIsChannelMember,
   fetchConversationNotificationMode,
   fetchNotificationPreferences,

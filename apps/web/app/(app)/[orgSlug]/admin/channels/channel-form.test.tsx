@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { channelCreateDefaults } from '@iconicedu/web/app/(app)/[orgSlug]/admin/channels/channel-views';
+import type { ChannelCreatePayload } from '@iconicedu/shared-types';
+import type { ChannelDetail } from '@iconicedu/web/lib/admin/channel-detail';
 import { ChannelForm } from '@iconicedu/web/app/(app)/[orgSlug]/admin/channels/channel-form';
 
 const { push } = vi.hoisted(() => ({ push: vi.fn() }));
@@ -128,6 +130,110 @@ it('creates a channel of the list’s type and returns to that list', async () =
     },
   });
 }, 15000);
+
+function person(id: string, displayName: string) {
+  return { ids: { id }, kind: 'guardian', profile: { displayName } } as never;
+}
+
+const DETAIL: ChannelDetail = {
+  id: 'chan-1',
+  orgId: 'org-1',
+  basics: {
+    kind: 'channel',
+    purpose: 'general',
+    topic: 'Tutors',
+    iconKey: null,
+    description: null,
+    visibility: 'private',
+  },
+  ui: { themeKey: 'teal' },
+  postingPolicy: { kind: 'staff-only', allowThreads: true, allowReactions: true },
+  liveSession: { enabled: false, provider: 'daily', mode: 'video', joinUrl: null },
+  status: 'active',
+  participants: [person('tutor', 'Tina Tutor'), person('mum', 'Mia Mum')],
+  managerIds: ['tutor'],
+  unlistedMembers: [{ profileId: 'gone', roleInChannel: null }],
+  capabilities: ['has_homework'],
+};
+
+function renderEdit(detail: Partial<ChannelDetail> = {}) {
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+    ok: true,
+    json: async () => ({ success: true }),
+  } as Response);
+  render(
+    <ChannelForm
+      orgSlug="iconic-academy"
+      mode="edit"
+      channelId="chan-1"
+      initialData={{ ...DETAIL, ...detail }}
+      participantOptions={DETAIL.participants}
+    />,
+  );
+  return () =>
+    JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))
+      .payload as ChannelCreatePayload;
+}
+
+it('starts from the type and offers only what it allows', async () => {
+  stubParticipants();
+  render(<ChannelForm orgSlug="iconic-academy" mode="create" />);
+  const user = userEvent.setup();
+  const access = () => screen.getByLabelText('Who can use this conversation');
+  expect(access()).toHaveTextContent('Who can postMembers.');
+
+  await user.click(screen.getByLabelText('Type'));
+  // Direct messages and classroom channels have their own places.
+  expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual([
+    'Announcements',
+    'General',
+    'Support',
+  ]);
+  await user.click(screen.getByRole('option', { name: 'Announcements' }));
+  expect(access()).toHaveTextContent('Post announcements');
+  expect(screen.getByLabelText('Allow threads')).not.toBeChecked();
+  expect(screen.queryByRole('tab', { name: 'Live sessions' })).not.toBeInTheDocument();
+
+  await user.click(screen.getByLabelText('Type'));
+  await user.click(await screen.findByRole('option', { name: 'Support' }));
+  expect(access()).toHaveTextContent('Each person sees their own questions');
+  expect(screen.queryByRole('tab', { name: 'Messaging' })).not.toBeInTheDocument();
+}, 15000);
+
+it('keeps managers, inactive members and hidden features when saving', async () => {
+  const saved = renderEdit();
+  const user = userEvent.setup();
+  expect(screen.getByLabelText('Tina Tutor')).toBeChecked();
+  expect(screen.getByText(/1 member’s account isn’t active/)).toBeInTheDocument();
+  expect(screen.getByLabelText('Type')).toBeDisabled();
+  await user.click(screen.getByLabelText('Mia Mum'));
+  await user.click(screen.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(push).toHaveBeenCalled());
+  expect(saved()).toMatchObject({
+    participants: [
+      { profileId: 'tutor', roleInChannel: 'manager' },
+      { profileId: 'mum', roleInChannel: 'manager' },
+      { profileId: 'gone', roleInChannel: null },
+    ],
+    capabilities: ['has_homework'],
+  });
+}, 15000);
+
+it('still offers a saved setting its type no longer has', async () => {
+  renderEdit({
+    basics: { ...DETAIL.basics, purpose: 'announcements' },
+    postingPolicy: { kind: 'everyone', allowThreads: true, allowReactions: true },
+  });
+  expect(screen.getByLabelText('Who can post')).toHaveTextContent('Anyone who can join');
+});
+
+it('leaves a direct message to the people in it', () => {
+  renderEdit({ basics: { ...DETAIL.basics, kind: 'dm' } });
+  expect(screen.getByLabelText(/^Name/)).toBeDisabled();
+  expect(screen.getByText('Tina Tutor')).toBeInTheDocument();
+  expect(screen.queryByText('Managers')).not.toBeInTheDocument();
+  expect(screen.queryByRole('tab', { name: 'Messaging' })).not.toBeInTheDocument();
+});
 
 it('starts a new channel as what its list shows', () => {
   expect(channelCreateDefaults('all')).toEqual({ kind: 'channel', purpose: 'general' });
