@@ -4,13 +4,13 @@ version: '1.0'
 date_created: 2026-12-21
 last_updated: 2026-12-21
 owner: ICONIC Academy Engineering
-status: 'Planned'
+status: 'In progress'
 tags: [feature, billing, payments, stripe, web, mobile, api]
 ---
 
 # Introduction
 
-![Status: Planned](https://img.shields.io/badge/status-Planned-blue)
+![Status: In progress](https://img.shields.io/badge/status-In%20progress-yellow)
 
 The design and its reasons are in [ADR-030](../docs/decisions/030-in-page-payments-on-the-academys-own-stripe.md).
 This plan lists the work.
@@ -23,7 +23,7 @@ yet in `main`.
 | Phase                                      | State          |
 | ------------------------------------------ | -------------- |
 | 0. Prove the in-page form on both accounts | Planned        |
-| 1. No platform fee                         | Planned        |
+| 1. No platform fee                         | Built          |
 | 2. API: in-page sessions and keys          | Planned        |
 | 3. Web: the payment form                   | Planned        |
 | 4. Mobile: our own payment page            | Planned        |

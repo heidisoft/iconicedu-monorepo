@@ -93,7 +93,6 @@ export async function attachBookingCheckoutSession(
     attemptId: string;
     stripeAccountId: string;
     stripeSessionId: string;
-    applicationFeeMinor?: number;
     /** A session this one replaces; it must already be expired at Stripe. */
     replacesSessionId?: string;
   },
@@ -101,7 +100,7 @@ export async function attachBookingCheckoutSession(
   const changed = await prisma.$executeRaw`
     update public.booking_checkout_attempts
        set stripe_session_id = ${input.stripeSessionId},
-           application_fee_minor = ${input.applicationFeeMinor ?? 0}
+           application_fee_minor = 0
      where org_id = ${input.orgId}::uuid and id = ${input.attemptId}::uuid
        and stripe_account_id = ${input.stripeAccountId}
        and (stripe_session_id is null or stripe_session_id = ${input.stripeSessionId}

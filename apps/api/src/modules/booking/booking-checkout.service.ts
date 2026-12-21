@@ -12,7 +12,6 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { PaidCheckoutObservers } from '@iconicedu/api/modules/payments/paid-checkout-observers';
-import { applicationFeeFor } from '@iconicedu/api/modules/payments/payment-provider';
 import { PaymentProvidersService } from '@iconicedu/api/modules/payments/payment-providers.service';
 import { StripePaymentProvider } from '@iconicedu/api/modules/payments/stripe/stripe-payment-provider';
 import { webOrigin, webReturnUrl } from '@iconicedu/api/modules/payments/web-return-url';
@@ -250,19 +249,11 @@ export class BookingCheckoutService implements OnModuleInit {
       return { url };
     }
 
-    const [row, hold, provider, adaptivePricing] = await Promise.all([
+    const [row, hold, adaptivePricing] = await Promise.all([
       this.prisma.bookingCheckoutAttempt.findUniqueOrThrow({ where: { id: attempt.id } }),
       this.prisma.bookingHold.findUniqueOrThrow({ where: { id: holdId } }),
-      this.prisma.orgPaymentProvider.findUnique({
-        where: { orgId_provider: { orgId, provider: 'stripe' } },
-        select: { applicationFeeBasisPoints: true },
-      }),
       adaptivePricingEnabled(this.prisma, orgId),
     ]);
-    const applicationFeeMinor = applicationFeeFor(
-      Number(row.amountMinor),
-      provider?.applicationFeeBasisPoints ?? 0,
-    );
     const savedCustomerId = await this.savedCustomerId({
       orgId,
       familyId: hold.billingFamilyId,
@@ -292,7 +283,6 @@ export class BookingCheckoutService implements OnModuleInit {
       successUrl: withQuery(returnUrl, { checkout: 'success', hold: holdId }),
       cancelUrl: withQuery(returnUrl, { checkout: 'cancelled', hold: holdId }),
       expiresAt: checkoutSessionExpiry(hold.expiresAt, new Date()),
-      applicationFeeMinor,
       breakdown: holdCheckoutBreakdown(hold),
       adaptivePricing,
       ...(saving ? { saveCardMethodId: saving.methodId } : {}),
@@ -308,7 +298,6 @@ export class BookingCheckoutService implements OnModuleInit {
       attemptId: row.id,
       stripeAccountId,
       stripeSessionId: session.id,
-      applicationFeeMinor,
       ...(replacesSessionId ? { replacesSessionId } : {}),
     });
     this.funnel?.forUser(authUserId, BOOKING_FUNNEL_EVENTS.checkoutStarted, {

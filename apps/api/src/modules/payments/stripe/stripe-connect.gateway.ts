@@ -100,8 +100,6 @@ export interface BookingCheckoutSessionInput {
   successUrl: string;
   cancelUrl: string;
   expiresAt: Date;
-  /** Platform application fee on this direct charge (CON-005); omitted or 0 for none. */
-  applicationFeeMinor?: number;
   /** Discounts and tax shown on the payment page (ADR-009). */
   breakdown?: StripePriceBreakdown;
   /** Let Stripe show and charge the family's local currency (Adaptive Pricing). */
@@ -246,7 +244,6 @@ export interface FamilyCheckoutInput {
   description: string;
   successUrl: string;
   cancelUrl: string;
-  applicationFeeMinor?: number;
   /**
    * One payment-page line per bill or lesson paid (ADR-009). Used only when the
    * lines add up to `amountMinor` exactly; otherwise one line shows the total.
@@ -535,7 +532,6 @@ export interface StripeConnectGateway {
     paymentMethodId: string;
     amountMinor: number;
     currency: string;
-    applicationFeeMinor?: number;
   }): Promise<{
     id: string;
     status: 'succeeded' | 'processing' | 'failed';
@@ -915,7 +911,7 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
   }
 
   async createBookingCheckoutSession(input: BookingCheckoutSessionInput) {
-    const { stripe, account, direct } = await this.on(input.accountId);
+    const { stripe, account } = await this.on(input.accountId);
     const expiresAt = Math.floor(input.expiresAt.getTime() / 1000);
     const now = Math.floor(Date.now() / 1000);
     if (expiresAt - now < 30 * 60 || expiresAt - now > 24 * 60 * 60) {
@@ -923,12 +919,10 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
         'Booking expiry is outside the Stripe Checkout session window',
       );
     }
-    const paymentIntentData = {
-      ...(!direct && input.applicationFeeMinor
-        ? { application_fee_amount: input.applicationFeeMinor }
-        : {}),
-      ...(input.saveCardMethodId ? { setup_future_usage: 'off_session' as const } : {}),
-    };
+    // No platform fee: the academy keeps the whole payment (ADR-030).
+    const paymentIntentData = input.saveCardMethodId
+      ? { setup_future_usage: 'off_session' as const }
+      : {};
     const session = await stripe.checkout.sessions.create(
       {
         mode: 'payment',
@@ -1043,7 +1037,8 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
         payment_intent: input.paymentIntentId,
         amount: input.amountMinor,
         reason: 'requested_by_customer',
-        // Return the platform fee in proportion: the platform keeps no fee on money given back.
+        // Payments from before ADR-030 may carry a platform fee: return it in
+        // proportion, so the platform keeps no fee on money given back.
         ...(direct ? {} : { refund_application_fee: true }),
         metadata: input.metadata,
       },
@@ -1206,7 +1201,7 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
   }
 
   async createFamilyCheckoutSession(input: FamilyCheckoutInput) {
-    const { stripe, account, direct } = await this.on(input.accountId);
+    const { stripe, account } = await this.on(input.accountId);
     const session = await stripe.checkout.sessions.create(
       {
         mode: 'payment',
@@ -1216,9 +1211,6 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
           : { customer_creation: 'always' as const }),
         payment_intent_data: {
           metadata: { family_payment_id: input.paymentId, origin: 'checkout' },
-          ...(!direct && input.applicationFeeMinor
-            ? { application_fee_amount: input.applicationFeeMinor }
-            : {}),
         },
         success_url: input.successUrl,
         cancel_url: input.cancelUrl,
@@ -1330,9 +1322,8 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
     paymentMethodId: string;
     amountMinor: number;
     currency: string;
-    applicationFeeMinor?: number;
   }) {
-    const { stripe, account, direct } = await this.on(input.accountId);
+    const { stripe, account } = await this.on(input.accountId);
     try {
       const intent = await stripe.paymentIntents.create(
         {
@@ -1343,9 +1334,6 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
           off_session: true,
           confirm: true,
           metadata: { family_payment_id: input.paymentId, origin: 'autopay' },
-          ...(!direct && input.applicationFeeMinor
-            ? { application_fee_amount: input.applicationFeeMinor }
-            : {}),
         },
         {
           ...account,

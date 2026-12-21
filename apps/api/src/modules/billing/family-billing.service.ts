@@ -29,7 +29,6 @@ import { grantTopUpBonus, topUpBonusRuleOn } from './topup-bonus';
 import { readMonthlyProgress, readOfferRules } from './monthly-offers.reader';
 import { requireGuardianForFamily } from '@iconicedu/api/modules/booking/booking-access';
 import { FamilyPaymentObservers } from '@iconicedu/api/modules/payments/paid-checkout-observers';
-import { applicationFeeFor } from '@iconicedu/api/modules/payments/payment-provider';
 import { PaymentProvidersService } from '@iconicedu/api/modules/payments/payment-providers.service';
 import { StripePaymentProvider } from '@iconicedu/api/modules/payments/stripe/stripe-payment-provider';
 import { webOrigin, webReturnUrl } from '@iconicedu/api/modules/payments/web-return-url';
@@ -284,10 +283,6 @@ export class FamilyBillingService implements OnModuleInit {
         },
       });
       if (reusable) return { reuse: reusable, created: null, quote: null };
-      const provider = await tx.orgPaymentProvider.findUnique({
-        where: { orgId_provider: { orgId, provider: 'stripe' } },
-        select: { applicationFeeBasisPoints: true },
-      });
       const created = await tx.familyPayment.create({
         data: {
           orgId,
@@ -298,9 +293,6 @@ export class FamilyBillingService implements OnModuleInit {
           origin: 'checkout',
           quoteVersion: quote.quoteVersion,
           amountMinor: BigInt(quote.totalMinor),
-          applicationFeeMinor: BigInt(
-            applicationFeeFor(quote.totalMinor, provider?.applicationFeeBasisPoints ?? 0),
-          ),
           stripeAccountId,
         },
       });
@@ -370,10 +362,6 @@ export class FamilyBillingService implements OnModuleInit {
         },
       });
       if (reusable) return { reuse: reusable, created: null };
-      const provider = await tx.orgPaymentProvider.findUnique({
-        where: { orgId_provider: { orgId, provider: 'stripe' } },
-        select: { applicationFeeBasisPoints: true },
-      });
       const created = await tx.familyPayment.create({
         data: {
           orgId,
@@ -384,12 +372,6 @@ export class FamilyBillingService implements OnModuleInit {
           origin: 'checkout',
           quoteVersion,
           amountMinor: BigInt(input.amountMinor),
-          applicationFeeMinor: BigInt(
-            applicationFeeFor(
-              input.amountMinor,
-              provider?.applicationFeeBasisPoints ?? 0,
-            ),
-          ),
           stripeAccountId,
         },
       });
@@ -413,7 +395,7 @@ export class FamilyBillingService implements OnModuleInit {
       | { reuse: { id: string; stripeSessionId: string | null }; created: null }
       | {
           reuse: null;
-          created: { id: string; amountMinor: bigint; applicationFeeMinor: bigint };
+          created: { id: string; amountMinor: bigint };
         },
     input: {
       stripeAccountId: string;
@@ -449,7 +431,6 @@ export class FamilyBillingService implements OnModuleInit {
       lines: input.lines,
       successUrl: withQuery(input.returnUrl, { payment: 'success' }),
       cancelUrl: withQuery(input.returnUrl, { payment: 'cancelled' }),
-      applicationFeeMinor: Number(payment.created.applicationFeeMinor) || undefined,
       adaptivePricing: await adaptivePricingEnabled(this.prisma, input.account.orgId),
     });
     await this.prisma.familyPayment.update({
@@ -1397,7 +1378,6 @@ export class FamilyBillingService implements OnModuleInit {
       const provider = await tx.orgPaymentProvider.findUnique({
         where: { orgId_provider: { orgId: account.orgId, provider: 'stripe' } },
         select: {
-          applicationFeeBasisPoints: true,
           status: true,
           externalAccountId: true,
         },
@@ -1418,9 +1398,6 @@ export class FamilyBillingService implements OnModuleInit {
           createdAt: now,
           quoteVersion: quote.version,
           amountMinor: BigInt(quote.totalMinor),
-          applicationFeeMinor: BigInt(
-            applicationFeeFor(quote.totalMinor, provider.applicationFeeBasisPoints),
-          ),
           stripeAccountId: method.stripeAccountId,
           stripeCustomerId: method.stripeCustomerId,
         },
@@ -1446,7 +1423,6 @@ export class FamilyBillingService implements OnModuleInit {
     created: {
       id: string;
       amountMinor: bigint;
-      applicationFeeMinor: bigint;
       currency: string;
     },
     method: {
@@ -1464,7 +1440,6 @@ export class FamilyBillingService implements OnModuleInit {
       paymentMethodId: method.stripePaymentMethodId!,
       amountMinor: Number(created.amountMinor),
       currency: created.currency,
-      applicationFeeMinor: Number(created.applicationFeeMinor) || undefined,
     });
     const intentId = result.id || null;
     if (result.status === 'failed') {
@@ -1559,7 +1534,6 @@ export class FamilyBillingService implements OnModuleInit {
       const provider = await tx.orgPaymentProvider.findUnique({
         where: { orgId_provider: { orgId: account.orgId, provider: 'stripe' } },
         select: {
-          applicationFeeBasisPoints: true,
           status: true,
           externalAccountId: true,
         },
@@ -1581,9 +1555,6 @@ export class FamilyBillingService implements OnModuleInit {
           createdAt: now,
           quoteVersion: sha256(`auto_reload:${account.id}:${now.toISOString()}`),
           amountMinor: BigInt(decision.amountMinor),
-          applicationFeeMinor: BigInt(
-            applicationFeeFor(decision.amountMinor, provider.applicationFeeBasisPoints),
-          ),
           stripeAccountId: method.stripeAccountId,
           stripeCustomerId: method.stripeCustomerId,
         },

@@ -63,8 +63,6 @@ export interface PaymentProviderVM {
   /** Manual: what families see when paying by bank transfer, cash or phone. */
   paymentInstructions: string | null;
   statusSyncedAt: string | null;
-  /** Stripe: the platform's fee on each online payment, in basis points (100 = 1%); 0 when none. */
-  applicationFeeBasisPoints: number;
 }
 
 export interface PaymentProvidersVM {

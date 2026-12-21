@@ -1,5 +1,5 @@
 begin;
-select plan(8);
+select plan(9);
 
 select ok(not has_table_privilege('authenticated', 'public.org_payment_providers', 'SELECT'),
   'Clients cannot read payment provider connections');
@@ -39,6 +39,12 @@ select throws_ok($$
   insert into public.org_payment_providers (org_id, provider, status, external_account_id)
   select other_org, 'manual', 'disabled', 'acct_other' from ids
 $$, '23514', null, 'Manual payments have no provider account');
+
+-- ADR-030: no platform fee.
+select throws_ok($$
+  update public.org_payment_providers set application_fee_basis_points = 250
+   where external_account_id = 'acct_pgtap'
+$$, '23514', null, 'The platform takes no fee on payments');
 
 select * from finish();
 rollback;

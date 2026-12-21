@@ -44,18 +44,15 @@ beforeEach(() => {
   mockExpire.mockReset();
 });
 
-it('charges the platform fee on the direct charge only when there is one', async () => {
+it('takes no platform fee on a booking payment (ADR-030)', async () => {
   mockCreate.mockResolvedValue({
     id: 'cs_fixture',
     url: 'https://checkout.example.invalid',
   });
-  await gateway.createBookingCheckoutSession({ ...input(40), applicationFeeMinor: 112 });
-  await gateway.createBookingCheckoutSession({ ...input(40), applicationFeeMinor: 0 });
-  const [withFee, withoutFee] = mockCreate.mock.calls.map(
-    (call) => call[0] as Record<string, unknown>,
-  );
-  expect(withFee!.payment_intent_data).toEqual({ application_fee_amount: 112 });
-  expect(withoutFee!.payment_intent_data).toBeUndefined();
+  await gateway.createBookingCheckoutSession(input(40));
+  const params = mockCreate.mock.calls[0]![0] as Record<string, unknown>;
+  expect(JSON.stringify(params)).not.toContain('application_fee');
+  expect(params.payment_intent_data).toBeUndefined();
 });
 
 it('offers the family’s saved card when there is a customer, and creates one otherwise', async () => {
@@ -208,7 +205,6 @@ it('saves the card for later charges only when the family accepted autopay', asy
   await gateway.createBookingCheckoutSession(input(40));
   await gateway.createBookingCheckoutSession({
     ...input(40),
-    applicationFeeMinor: 112,
     adaptivePricing: true,
     saveCardMethodId: 'method-a',
     replacesSessionId: 'cs_old',
@@ -217,10 +213,7 @@ it('saves the card for later charges only when the family accepted autopay', asy
   expect(JSON.stringify(plain)).not.toContain('setup_future_usage');
   expect(saving![0]).toMatchObject({
     allowed_payment_method_types: ['card'],
-    payment_intent_data: {
-      application_fee_amount: 112,
-      setup_future_usage: 'off_session',
-    },
+    payment_intent_data: { setup_future_usage: 'off_session' },
     adaptive_pricing: { enabled: false },
     metadata: {
       booking_checkout_attempt_id: 'attempt-a',

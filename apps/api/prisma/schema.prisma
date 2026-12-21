@@ -435,6 +435,7 @@ model OrgPaymentProvider {
   oauthStateHash            String?   @map("oauth_state_hash")
   oauthStateExpiresAt       DateTime? @map("oauth_state_expires_at") @db.Timestamptz(6)
   statusSyncedAt            DateTime? @map("status_synced_at") @db.Timestamptz(6)
+  /// Always 0 since ADR-030: the platform takes no fee on family payments.
   applicationFeeBasisPoints Int       @default(0) @map("application_fee_basis_points")
   /// Own-key Stripe (connection_method = api_key): Vault ids, never the secrets.
   apiKeySecretId            String?   @map("api_key_secret_id") @db.Uuid

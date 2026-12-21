@@ -18,7 +18,6 @@ export interface PaymentProviderRecord {
   disabledReason: string | null;
   paymentInstructions: string | null;
   statusSyncedAt: Date | null;
-  applicationFeeBasisPoints?: number;
   apiKeyHint?: string | null;
   livemode?: boolean | null;
   webhookEndpointId?: string | null;
@@ -71,19 +70,5 @@ export function describePaymentProvider(
     disabledReason: record?.disabledReason ?? null,
     paymentInstructions: record?.paymentInstructions ?? null,
     statusSyncedAt: record?.statusSyncedAt?.toISOString() ?? null,
-    applicationFeeBasisPoints: record?.applicationFeeBasisPoints ?? 0,
   };
-}
-
-/**
- * The platform's application fee on one payment (CON-005), rounded down so
- * the organization is never charged more than its rate. Set per organization
- * by platform operations; 0 means no fee.
- */
-export function applicationFeeFor(amountMinor: number, basisPoints: number) {
-  if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0)
-    throw new RangeError('Invalid payment amount');
-  if (!Number.isInteger(basisPoints) || basisPoints < 0 || basisPoints > 2000)
-    throw new RangeError('Invalid application fee rate');
-  return Number((BigInt(amountMinor) * BigInt(basisPoints)) / 10_000n);
 }

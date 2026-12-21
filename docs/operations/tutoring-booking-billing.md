@@ -58,7 +58,7 @@ Staff who cannot or prefer not to use Connect (or a deployment with no platform 
 | `POST /billing/:orgId/payment-providers/stripe/api-key/remove` | `reason`. Stops card payments, deletes the key and signing secret from Vault, and removes a webhook the API registered                           |
 | `POST /:orgRef/webhooks/stripe/accounts`                       | Webhooks from the organization's own account (`:orgRef` is its URL slug or id), verified with its own signing secret                             |
 
-The key and signing secret are stored in Supabase Vault; `org_payment_providers` keeps their Vault ids, a masked hint and live/test mode. The web app sends `NEXT_PUBLIC_API_URL` + `/<org slug>/webhooks/stripe/accounts` as the webhook URL. The API registers it only when it is https, not localhost, and the path is this organization's slug or id. Locally, run `stripe listen --forward-to http://127.0.0.1:3001/<org slug>/webhooks/stripe/accounts` and paste the `whsec_` it prints. Own-key accounts never carry a platform fee. If an organization changes its slug, staff save the key again so the registered webhook follows.
+The key and signing secret are stored in Supabase Vault; `org_payment_providers` keeps their Vault ids, a masked hint and live/test mode. The web app sends `NEXT_PUBLIC_API_URL` + `/<org slug>/webhooks/stripe/accounts` as the webhook URL. The API registers it only when it is https, not localhost, and the path is this organization's slug or id. Locally, run `stripe listen --forward-to http://127.0.0.1:3001/<org slug>/webhooks/stripe/accounts` and paste the `whsec_` it prints. If an organization changes its slug, staff save the key again so the registered webhook follows.
 
 ## Enabling An Organization
 
@@ -287,7 +287,7 @@ Auto-reload (`family_auto_reload_settings`, payment origin `auto_reload`) runs i
 
 Staff set the bounds under **Admin → Settings → Payments → Billing rules**: smallest and largest top-up, highest weekly auto-reload maximum, and auto-reloads a day. The defaults are 10.00, 1,000.00, 2,000.00 and 1 in the billing currency.
 
-**Platform fee.** `org_payment_providers.application_fee_basis_points` (0 to 2000, default 0) adds an application fee to every online payment on the organization's connected account, recorded on each payment. Platform operations set it in the database; there is no API that writes it.
+**No platform fee (ADR-030).** The platform takes no fee on family payments, saved-card charges or refunds. `org_payment_providers.application_fee_basis_points` is kept for history and a check constraint allows only 0. `application_fee_minor` on past checkouts and payments keeps the fees already taken. Refunds of those older Connect payments still return their fee in proportion (`refund_application_fee`).
 
 ## Refunds (TASK-012)
 

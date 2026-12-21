@@ -296,26 +296,20 @@ describe('BookingCheckoutService', () => {
     );
   });
 
-  it('charges and records the platform fee the organization is set up with', async () => {
+  it('takes no platform fee on the payment (ADR-030)', async () => {
     repository.prepareBookingCheckout.mockResolvedValue({
       id: 'attempt-1',
       stripeSessionId: null,
-    });
-    prisma.orgPaymentProvider.findUnique.mockResolvedValue({
-      applicationFeeBasisPoints: 250,
     });
     gateway.createBookingCheckoutSession.mockResolvedValue({
       id: 'cs_1',
       url: 'https://x',
     });
     await service().start('user-1', 'org-1', 'hold-1', input);
-    // 2.5% of 45.00, rounded down.
-    expect(gateway.createBookingCheckoutSession).toHaveBeenCalledWith(
-      expect.objectContaining({ applicationFeeMinor: 112 }),
-    );
-    expect(repository.attachBookingCheckoutSession).toHaveBeenCalledWith(
-      prisma,
-      expect.objectContaining({ applicationFeeMinor: 112 }),
+    const [sessionInput] = gateway.createBookingCheckoutSession.mock.calls[0]!;
+    expect(sessionInput).not.toHaveProperty('applicationFeeMinor');
+    expect(repository.attachBookingCheckoutSession.mock.calls[0]![1]).not.toHaveProperty(
+      'applicationFeeMinor',
     );
   });
 
