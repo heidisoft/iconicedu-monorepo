@@ -318,6 +318,73 @@ describe('PaymentProvidersSettings', () => {
     );
   });
 
+  it('saves a publishable key in the secret key’s mode, so families pay on our page (ADR-030)', async () => {
+    getMock.mockResolvedValue({
+      providers: [
+        provider({
+          status: 'active',
+          connectionMethod: 'api_key',
+          externalAccountId: 'acct_own',
+          apiKeyHint: 'rk_live_…a1b2',
+          livemode: true,
+          publishableKeySet: false,
+        }),
+        manual,
+      ],
+    });
+    putMock.mockResolvedValue({ publishableKeySet: true });
+    renderSettings();
+    const user = userEvent.setup();
+
+    expect(await screen.findByText(/Families pay on Stripe's page/)).toBeTruthy();
+    const keyInput = screen.getByLabelText('Publishable key');
+    await user.type(keyInput, 'pk_test_0123456789abcdefgh');
+    expect(screen.getByText(/so use pk_live_/)).toBeTruthy();
+    await user.clear(keyInput);
+    await user.type(keyInput, 'pk_live_0123456789abcdefgh');
+    await user.type(screen.getByLabelText(/^Reason(?! for)/), 'Pay on our page');
+    await user.click(screen.getByRole('button', { name: 'Save publishable key' }));
+    await waitFor(() =>
+      expect(putMock).toHaveBeenCalledWith(
+        '/billing/org-1/payment-providers/stripe/publishable-key',
+        { publishableKey: 'pk_live_0123456789abcdefgh', reason: 'Pay on our page' },
+      ),
+    );
+  });
+
+  it('sends the publishable key with a new own-key connection', async () => {
+    vi.stubEnv('NEXT_PUBLIC_API_URL', 'http://localhost:4000');
+    getMock.mockResolvedValue({ providers: [provider({}), manual] });
+    putMock.mockResolvedValue({ status: 'active' });
+    renderSettings();
+    const user = userEvent.setup();
+
+    await user.type(
+      await screen.findByLabelText('Secret or restricted key'),
+      'rk_test_abcdefghijklmnop1234',
+    );
+    await user.type(
+      screen.getByLabelText(/Publishable key/),
+      'pk_test_0123456789abcdefgh',
+    );
+    await user.type(
+      screen.getByLabelText(/Webhook signing secret/),
+      'whsec_local_listen_secret',
+    );
+    await user.type(
+      screen.getByLabelText('Reason for connecting with your key'),
+      'Setup',
+    );
+    await user.click(screen.getByRole('button', { name: 'Connect with my key' }));
+    await waitFor(() =>
+      expect(putMock).toHaveBeenCalledWith(
+        '/billing/org-1/payment-providers/stripe/api-key',
+        expect.objectContaining({ publishableKey: 'pk_test_0123456789abcdefgh' }),
+      ),
+    );
+    vi.unstubAllEnvs();
+  });
+
   it('explains when the organization does not have payments yet, or the user lacks billing permission', async () => {
     getMock.mockRejectedValueOnce(new ApiHttpError(404, 'Not found'));
     const { unmount } = render(

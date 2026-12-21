@@ -97,8 +97,12 @@ function fakeApi(overrides: Partial<Api> = {}): Api {
       totalMinor: 17000,
       quoteVersion: 'a'.repeat(64),
     }),
-    pay: vi.fn().mockResolvedValue({ url: 'https://checkout.stripe.test/pay' }),
-    saveCard: vi.fn().mockResolvedValue({ url: 'https://checkout.stripe.test/setup' }),
+    pay: vi
+      .fn()
+      .mockResolvedValue({ kind: 'redirect', url: 'https://checkout.stripe.test/pay' }),
+    saveCard: vi
+      .fn()
+      .mockResolvedValue({ kind: 'redirect', url: 'https://checkout.stripe.test/setup' }),
     setAutopay: vi.fn(),
     removeCard: vi.fn(),
     refunds: vi.fn().mockResolvedValue({ refunds: [] }),
@@ -484,6 +488,7 @@ describe('FamilyBillingScreen', () => {
       selection: { payAll: true },
       quoteVersion: 'a'.repeat(64),
       returnPath: '/iconic/billing',
+      ui: 'in_page',
     });
   });
 

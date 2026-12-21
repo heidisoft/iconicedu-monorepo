@@ -157,11 +157,13 @@ function fakeApi(overrides: Partial<Api> = {}): Api {
     releaseHold: vi.fn().mockResolvedValue({}),
     acceptPayAfter: vi.fn(),
     confirmWithCredit: vi.fn(),
-    addCard: vi.fn().mockResolvedValue({ url: 'https://checkout.stripe.test/card' }),
+    addCard: vi
+      .fn()
+      .mockResolvedValue({ kind: 'redirect', url: 'https://checkout.stripe.test/card' }),
     turnOnAutopay: vi.fn().mockResolvedValue({}),
     startCheckout: vi
       .fn()
-      .mockResolvedValue({ url: 'https://checkout.stripe.test/hold' }),
+      .mockResolvedValue({ kind: 'redirect', url: 'https://checkout.stripe.test/hold' }),
     ...overrides,
   } as Api;
 }
@@ -848,6 +850,7 @@ describe('BookingFlow', () => {
     expect(api.startCheckout).toHaveBeenCalledWith('hold-1', {
       quoteVersion: 'h'.repeat(64),
       returnPath: '/iconic/book',
+      ui: 'in_page',
     });
   });
 
@@ -1091,6 +1094,7 @@ describe('BookingFlow', () => {
       expect(api.addCard).toHaveBeenCalledWith('family-1', {
         currency: 'USD',
         returnPath: '/iconic/book?hold=hold-1',
+        ui: 'in_page',
       });
     });
 
@@ -1164,6 +1168,7 @@ describe('BookingFlow', () => {
           quoteVersion: 'h'.repeat(64),
           returnPath: '/iconic/book',
           autopayConsentText: AUTOPAY_CONSENT_TEXT,
+          ui: 'in_page',
         }),
       );
     });

@@ -193,6 +193,18 @@ export function PaymentProvidersSettings({
       'Stripe connected with your key',
     );
 
+  const setPublishableKey = (input: { publishableKey: string | null; reason: string }) =>
+    run(
+      'publishable-key',
+      async () => {
+        await api.setStripePublishableKey(input);
+        await load();
+      },
+      input.publishableKey
+        ? 'Families can now pay on your page'
+        : 'Publishable key removed',
+    );
+
   const removeApiKey = (reason: string) =>
     run(
       'remove-key',
@@ -308,6 +320,7 @@ export function PaymentProvidersSettings({
                 busy={busy}
                 onConnect={connectApiKey}
                 onRemove={removeApiKey}
+                onSetPublishableKey={setPublishableKey}
               />
             </>
           ) : (
@@ -373,6 +386,7 @@ export function PaymentProvidersSettings({
                   busy={busy}
                   onConnect={connectApiKey}
                   onRemove={removeApiKey}
+                  onSetPublishableKey={setPublishableKey}
                 />
               ) : null}
               <form

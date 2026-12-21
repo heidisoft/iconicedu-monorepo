@@ -37,6 +37,10 @@ import {
   toast,
 } from '@iconicedu/ui-web';
 import { ApiHttpError, createApiClient } from '@iconicedu/web/lib/api/http-client';
+import {
+  PendingCheckoutDialog,
+  useCheckout,
+} from '@iconicedu/web/components/payments/use-checkout';
 import { FamilyBillingSkeleton } from './billing-skeleton';
 import { CreditHistoryCard } from './credit-history-card';
 import { AutomaticPaymentsCard } from './automatic-payments-card';
@@ -131,6 +135,7 @@ export function FamilyBillingScreen({
   const billingPath = `/${orgSlug}/billing`;
   const [state, setState] = React.useState<LoadState>({ kind: 'loading' });
   const [busy, setBusy] = React.useState<string | null>(null);
+  const checkout = useCheckout(navigate);
 
   const load = React.useCallback(
     async (preferredFamilyId?: string) => {
@@ -231,23 +236,44 @@ export function FamilyBillingScreen({
     </LessonTimeZoneProvider>
   ) : null;
 
+  // The API settled a payment made on our own page (ADR-030).
+  const paid = () => {
+    toast.success('Payment received.');
+    void load(familyId);
+  };
+
   const pay = (account: FamilyBillingAccountVM, selection: FamilyPaymentSelection) =>
     run(
       `pay:${'payAll' in selection ? 'all' : selection.itemIds.join(',')}`,
       async () => {
         const quote = await api.quote(familyId, account.currency, selection);
-        const { url } = await api.pay(familyId, {
+        const request = {
           currency: account.currency,
           selection,
           quoteVersion: quote.quoteVersion,
           returnPath: billingPath,
+        };
+        checkout.open(await api.pay(familyId, { ...request, ui: 'in_page' }), {
+          purpose: 'payment',
+          title: 'Pay',
+          submitLabel: 'Pay now',
+          hosted: () => api.pay(familyId, { ...request, ui: 'hosted' }),
+          onSettled: paid,
         });
-        navigate(url);
       },
     );
 
   return (
     <div className="flex flex-col gap-6">
+      <PendingCheckoutDialog
+        pending={checkout.pending}
+        close={() => {
+          checkout.close();
+          void load(familyId);
+        }}
+        navigate={navigate}
+        readState={api.checkoutState}
+      />
       {manageable.length > 1 ? (
         <div
           className="flex w-fit flex-wrap gap-1 rounded-full bg-muted p-1"
@@ -305,11 +331,17 @@ export function FamilyBillingScreen({
           onPay={(selection) => pay(account, selection)}
           onSaveCard={() =>
             run('card', async () => {
-              const { url } = await api.saveCard(familyId, {
-                currency: account.currency,
-                returnPath: billingPath,
+              const request = { currency: account.currency, returnPath: billingPath };
+              checkout.open(await api.saveCard(familyId, { ...request, ui: 'in_page' }), {
+                purpose: 'card',
+                title: 'Save a card',
+                submitLabel: 'Save card',
+                hosted: () => api.saveCard(familyId, { ...request, ui: 'hosted' }),
+                onSettled: () => {
+                  toast.success('Card saved. You can now turn on automatic payments.');
+                  void load(familyId);
+                },
               });
-              navigate(url);
             })
           }
           onAutopay={(enabled) =>
@@ -328,12 +360,21 @@ export function FamilyBillingScreen({
           }
           onAddCredit={(amountMinor) =>
             run('credit', async () => {
-              const { url } = await api.addCredit(familyId, {
+              const request = {
                 currency: account.currency,
                 amountMinor,
                 returnPath: billingPath,
-              });
-              navigate(url);
+              };
+              checkout.open(
+                await api.addCredit(familyId, { ...request, ui: 'in_page' }),
+                {
+                  purpose: 'payment',
+                  title: 'Add credit',
+                  submitLabel: 'Add credit',
+                  hosted: () => api.addCredit(familyId, { ...request, ui: 'hosted' }),
+                  onSettled: paid,
+                },
+              );
             })
           }
           onAutoReload={(input) =>

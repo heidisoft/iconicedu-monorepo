@@ -2,12 +2,16 @@ import type {
   BookableTutorsVM,
   BookingHoldVM,
   BookingOptionsVM,
+  CheckoutStartVM,
+  CheckoutStateVM,
+  CheckoutUi,
   ClassRequestPayload,
   FirstCreditPurchaseOption,
   TutorCodeLookupVM,
   WeekdayVM,
   WeeklySlotSearchVM,
 } from '@iconicedu/shared-types';
+import { checkoutStatePath } from '@iconicedu/web/lib/payments/checkout.api';
 import { getLocalDate } from '@iconicedu/utils';
 
 type ApiClient = {
@@ -22,6 +26,9 @@ const base = (orgId: string) => `/booking/${encodeURIComponent(orgId)}`;
 export function bookingApi(api: ApiClient, orgId: string) {
   return {
     options: () => api.get<BookingOptionsVM>(`${base(orgId)}/options`),
+    /** Where a payment started on our own page stands (ADR-030). */
+    checkoutState: (sessionId: string) =>
+      api.get<CheckoutStateVM>(checkoutStatePath(orgId, sessionId)),
     /**
      * Asks the team for a class nobody can book yet (apps/api
      * `onboarding/class-request`); returns the request conversation.
@@ -83,18 +90,28 @@ export function bookingApi(api: ApiClient, orgId: string) {
       ),
     startCheckout: (
       holdId: string,
-      input: { quoteVersion: string; returnPath: string; autopayConsentText?: string },
+      input: {
+        quoteVersion: string;
+        returnPath: string;
+        autopayConsentText?: string;
+        ui?: CheckoutUi;
+      },
     ) =>
-      api.post<{ url: string }>(
+      api.post<CheckoutStartVM>(
         `${base(orgId)}/holds/${encodeURIComponent(holdId)}/checkout`,
         input,
       ),
-    /** Stripe's page to save a card; nothing is charged. Consent also turns autopay on. */
+    /** Saves a card, on our own page or Stripe's; nothing is charged. Consent also turns autopay on. */
     addCard: (
       familyId: string,
-      input: { currency: string; returnPath: string; autopayConsentText?: string },
+      input: {
+        currency: string;
+        returnPath: string;
+        autopayConsentText?: string;
+        ui?: CheckoutUi;
+      },
     ) =>
-      api.post<{ url: string }>(
+      api.post<CheckoutStartVM>(
         `/billing/${encodeURIComponent(orgId)}/families/${encodeURIComponent(familyId)}/billing/card`,
         input,
       ),

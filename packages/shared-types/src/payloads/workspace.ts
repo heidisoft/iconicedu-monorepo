@@ -42,6 +42,7 @@ export const RESERVED_WORKSPACE_SLUGS: readonly string[] = [
   'live',
   'locations',
   'login',
+  'pay',
   'pricing',
   'privacy',
   'programs',

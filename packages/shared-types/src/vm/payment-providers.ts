@@ -172,31 +172,54 @@ const PAY_PAGE_FIELDS = {
 } as const;
 
 /**
+ * Where the pay page hands back after paying: an app's own link (its custom
+ * scheme), never a web address, so the page can't be used to send anyone to
+ * another site.
+ */
+export function isAppReturnUrl(value: string) {
+  const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(value)?.[1]?.toLowerCase();
+  return Boolean(
+    scheme && !['http', 'https', 'javascript', 'data', 'file', 'blob'].includes(scheme),
+  );
+}
+
+/**
  * The web path that shows an in-page session's form on its own, for the mobile
- * app's in-app browser. The values go in the fragment, which the browser never
- * sends to a server, as Stripe's own hosted links do.
+ * app's in-app browser (ADR-030). The values go in the fragment, which the
+ * browser never sends to a server, as Stripe's own hosted links do. The page
+ * needs no sign-in: the client secret opens this one session only.
  */
 export function payPagePath(
-  orgSlug: string,
   start: Extract<CheckoutStartVM, { kind: 'in_page' }>,
+  options: { returnUrl?: string; purpose?: 'payment' | 'card' } = {},
 ) {
   const params = new URLSearchParams();
   for (const [field, key] of Object.entries(PAY_PAGE_FIELDS)) {
     const value = start[key];
     if (value) params.set(field, value);
   }
-  return `/${encodeURIComponent(orgSlug)}/pay#${params.toString()}`;
+  if (options.returnUrl && isAppReturnUrl(options.returnUrl))
+    params.set('return', options.returnUrl);
+  if (options.purpose === 'card') params.set('purpose', 'card');
+  return `/pay#${params.toString()}`;
+}
+
+export interface PayPageFragment {
+  checkout: Extract<CheckoutStartVM, { kind: 'in_page' }>;
+  /** The app link to open once paid; null when the page was opened without one. */
+  returnUrl: string | null;
+  /** Saving a card charges nothing, and the page says so. */
+  purpose: 'payment' | 'card';
 }
 
 /** Reads a pay page fragment back; null when it isn't a complete in-page session. */
-export function readPayPageFragment(
-  fragment: string,
-): Extract<CheckoutStartVM, { kind: 'in_page' }> | null {
+export function readPayPageFragment(fragment: string): PayPageFragment | null {
   const params = new URLSearchParams(fragment.replace(/^#/, ''));
   const sessionId = params.get('session');
   const clientSecret = params.get('secret');
   const publishableKey = params.get('key');
   const stripeAccount = params.get('account');
+  const returnUrl = params.get('return');
   if (
     !sessionId?.startsWith('cs_') ||
     !clientSecret ||
@@ -205,10 +228,14 @@ export function readPayPageFragment(
   )
     return null;
   return {
-    kind: 'in_page',
-    sessionId,
-    clientSecret,
-    publishableKey: publishableKey!,
-    stripeAccount,
+    checkout: {
+      kind: 'in_page',
+      sessionId,
+      clientSecret,
+      publishableKey: publishableKey!,
+      stripeAccount,
+    },
+    returnUrl: returnUrl && isAppReturnUrl(returnUrl) ? returnUrl : null,
+    purpose: params.get('purpose') === 'card' ? 'card' : 'payment',
   };
 }

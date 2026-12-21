@@ -65,6 +65,10 @@ import {
 } from '@iconicedu/web/lib/booking/booking.api';
 import { openBookingUrl } from '@iconicedu/web/lib/booking/booking-dialog-url';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
+import {
+  PendingCheckoutDialog,
+  useCheckout,
+} from '@iconicedu/web/components/payments/use-checkout';
 import { asksForCard, BookingCardOffer } from './booking-card-offer';
 import { BookingSkeleton } from './booking-skeleton';
 import { LearnerGradePicker } from './learner-grade-picker';
@@ -186,6 +190,7 @@ export function BookingFlow({
   const [acceptedTerms, setAcceptedTerms] = React.useState(false);
   const [autopay, setAutopay] = React.useState(false);
   const [busy, setBusy] = React.useState<string | null>(null);
+  const checkout = useCheckout(navigate);
   // A finished step the family reopened with "Change"; null follows the natural order.
   const [editing, setEditing] = React.useState<'student' | 'subject' | null>(null);
   // The empty week the search skipped to reach the first week with openings.
@@ -649,12 +654,19 @@ export function BookingFlow({
     const offer = hold?.cardOffer;
     try {
       if (offer && !offer.savedCard && withCard) {
-        const { url } = await api.addCard(offer.familyId, {
+        const request = {
           currency: confirmed.currency,
           returnPath: holdPath(confirmed.holdId),
           ...(autopay ? { autopayConsentText: AUTOPAY_CONSENT_TEXT } : {}),
+        };
+        setHold(confirmed);
+        checkout.open(await api.addCard(offer.familyId, { ...request, ui: 'in_page' }), {
+          purpose: 'card',
+          title: 'Save a card',
+          submitLabel: 'Save card',
+          hosted: () => api.addCard(offer.familyId, { ...request, ui: 'hosted' }),
+          onSettled: () => toast.success("Your card is saved. You haven't been charged."),
         });
-        navigate(url);
         return;
       }
       if (offer?.savedCard && !offer.autopay && autopay) {
@@ -712,14 +724,30 @@ export function BookingFlow({
                 await finishBooking(await api.confirmWithCredit(hold.holdId), withCard);
                 return;
               }
-              const { url } = await api.startCheckout(hold.holdId, {
+              const request = {
                 quoteVersion: hold.quoteVersion,
                 returnPath: bookPath,
                 ...(autopay && hold.cardOffer && !hold.cardOffer.autopay
                   ? { autopayConsentText: AUTOPAY_CONSENT_TEXT }
                   : {}),
-              });
-              navigate(url);
+              };
+              const holdId = hold.holdId;
+              checkout.open(
+                await api.startCheckout(holdId, { ...request, ui: 'in_page' }),
+                {
+                  purpose: 'payment',
+                  title: 'Pay and book',
+                  submitLabel: 'Pay and book',
+                  hosted: () => api.startCheckout(holdId, { ...request, ui: 'hosted' }),
+                  // The API settled it: show the booking as it now stands.
+                  onSettled: () =>
+                    void api
+                      .getHold(holdId)
+                      .then(setHold, (error: unknown) =>
+                        toast.error(errorMessage(error, 'Could not load the booking.')),
+                      ),
+                },
+              );
             },
             recoverHeldTime,
           ),
@@ -732,7 +760,23 @@ export function BookingFlow({
   const reviewInSteps = Boolean(
     hold && hold.status === 'held' && heldSlot && checkoutReturn !== 'success' && options,
   );
-  if (holdStepProps && !reviewInSteps) return <HoldStep {...holdStepProps} />;
+  const checkoutDialog = (
+    <PendingCheckoutDialog
+      pending={checkout.pending}
+      close={checkout.close}
+      navigate={navigate}
+      readState={api.checkoutState}
+      pollMs={pollMs}
+    />
+  );
+
+  if (holdStepProps && !reviewInSteps)
+    return (
+      <>
+        {checkoutDialog}
+        <HoldStep {...holdStepProps} />
+      </>
+    );
 
   if (optionsError)
     return (
@@ -854,360 +898,363 @@ export function BookingFlow({
       : null;
 
   return (
-    <ol aria-label="Booking steps" className="flex flex-col gap-3">
-      <BookingStep
-        step="student"
-        number={1}
-        title="Student"
-        status={statusOf('student')}
-        summary={learner?.displayName ?? null}
-        onChange={canChange('student') ? () => setEditing('student') : undefined}
-      >
-        <div className="flex flex-col gap-3">
-          <Label id="booking-learner-label">Who is this lesson for?</Label>
-          <RadioGroup
-            value={learnerId}
-            onValueChange={chooseLearner}
-            aria-labelledby="booking-learner-label"
-            className="grid gap-2 sm:grid-cols-2"
-          >
-            {options.learners.map((row) => (
-              <Label
-                key={row.learnerProfileId}
-                htmlFor={`learner-${row.learnerProfileId}`}
-                // Choosing the student already selected confirms it and moves on.
-                onClick={() => {
-                  if (row.learnerProfileId === learnerId) setEditing(null);
-                }}
-                className={cn(
-                  'flex min-h-12 cursor-pointer items-center gap-2 rounded-xl border p-2 transition-colors hover:border-primary/40',
-                  learnerId === row.learnerProfileId && 'border-primary bg-primary/5',
-                )}
-              >
-                <span
-                  aria-hidden="true"
-                  className="flex size-8 items-center justify-center rounded-lg bg-muted text-sm font-semibold text-primary"
-                >
-                  {(row.displayName ?? 'L').slice(0, 1).toUpperCase()}
-                </span>
-                <span className="min-w-0 flex-1 truncate">
-                  {row.displayName ?? 'Learner'}
-                </span>
-                <RadioGroupItem
-                  value={row.learnerProfileId}
-                  id={`learner-${row.learnerProfileId}`}
-                />
-              </Label>
-            ))}
-            <Button
-              type="button"
-              variant="ghost"
-              className="h-auto min-h-12 justify-start gap-2 rounded-xl border border-dashed px-2"
-              onClick={openAddStudent}
+    <>
+      {checkoutDialog}
+      <ol aria-label="Booking steps" className="flex flex-col gap-3">
+        <BookingStep
+          step="student"
+          number={1}
+          title="Student"
+          status={statusOf('student')}
+          summary={learner?.displayName ?? null}
+          onChange={canChange('student') ? () => setEditing('student') : undefined}
+        >
+          <div className="flex flex-col gap-3">
+            <Label id="booking-learner-label">Who is this lesson for?</Label>
+            <RadioGroup
+              value={learnerId}
+              onValueChange={chooseLearner}
+              aria-labelledby="booking-learner-label"
+              className="grid gap-2 sm:grid-cols-2"
             >
-              <span className="flex size-8 items-center justify-center rounded-lg bg-muted">
-                <UserPlus className="size-5" />
-              </span>
-              <span className="text-left">
-                <span className="block font-medium">Add a student</span>
-                <span className="block text-xs font-normal text-muted-foreground">
-                  {options.familyOffer
-                    ? OFFER_COPY.family(options.familyOffer)
-                    : 'Create another child profile'}
-                </span>
-              </span>
-            </Button>
-          </RadioGroup>
-          {learner?.gradeRequired ? (
-            <LearnerGradePicker
-              key={learner.learnerProfileId}
-              learnerName={learner.displayName ?? 'this learner'}
-              busy={busy === 'grade'}
-              onSave={(gradeLevel) =>
-                void run('grade', async () => {
-                  setOptions(
-                    await api.setLearnerGrade(learner.learnerProfileId, gradeLevel),
-                  );
-                  setEditing(null);
-                  toast.success('Grade saved.');
-                })
-              }
-            />
-          ) : null}
-        </div>
-      </BookingStep>
-
-      <BookingStep
-        step="subject"
-        number={2}
-        title="Subject"
-        status={statusOf('subject')}
-        summary={
-          classRequest
-            ? `${classRequest.subject || 'Another subject'} · class request`
-            : (subject?.name ?? null)
-        }
-        onChange={canChange('subject') ? () => setEditing('subject') : undefined}
-      >
-        <div className="flex flex-col gap-5">
-          {options.subjects.length ? (
-            <div className="flex flex-col gap-3">
-              <Label id="booking-subject-label">What would you like to learn?</Label>
-              <div className="flex flex-wrap gap-2" role="group" aria-label="Subject">
-                {options.subjects.map((item) => {
-                  const selected = item.subjectId === subjectId;
-                  return (
-                    <Button
-                      key={item.subjectId}
-                      type="button"
-                      variant={selected ? 'default' : 'outline'}
-                      aria-pressed={selected}
-                      className="rounded-full px-5"
-                      onClick={() => chooseSubject(item.subjectId)}
-                    >
-                      {item.name}
-                      {selected ? <Check className="size-4" /> : null}
-                    </Button>
-                  );
-                })}
-              </div>
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              No subjects have tutors to book yet. Request one below and our team will
-              find a tutor.
-            </p>
-          )}
-          <div className="flex flex-col gap-2 border-t pt-4">
-            <p className="text-sm font-medium" id="booking-request-label">
-              Need another subject?
-            </p>
-            <p className="text-sm text-muted-foreground">
-              No tutor teaches these yet. Request one and our team will find a tutor.
-            </p>
-            <div
-              className="flex flex-wrap gap-2"
-              role="group"
-              aria-labelledby="booking-request-label"
-            >
-              {requestableSubjects.map((item) => (
-                <Button
-                  key={item.subjectId}
-                  type="button"
-                  variant="outline"
-                  className="rounded-full border-dashed px-4"
-                  onClick={() => requestSubject(item.name, 'no_tutor')}
+              {options.learners.map((row) => (
+                <Label
+                  key={row.learnerProfileId}
+                  htmlFor={`learner-${row.learnerProfileId}`}
+                  // Choosing the student already selected confirms it and moves on.
+                  onClick={() => {
+                    if (row.learnerProfileId === learnerId) setEditing(null);
+                  }}
+                  className={cn(
+                    'flex min-h-12 cursor-pointer items-center gap-2 rounded-xl border p-2 transition-colors hover:border-primary/40',
+                    learnerId === row.learnerProfileId && 'border-primary bg-primary/5',
+                  )}
                 >
-                  {item.name}
-                </Button>
+                  <span
+                    aria-hidden="true"
+                    className="flex size-8 items-center justify-center rounded-lg bg-muted text-sm font-semibold text-primary"
+                  >
+                    {(row.displayName ?? 'L').slice(0, 1).toUpperCase()}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">
+                    {row.displayName ?? 'Learner'}
+                  </span>
+                  <RadioGroupItem
+                    value={row.learnerProfileId}
+                    id={`learner-${row.learnerProfileId}`}
+                  />
+                </Label>
               ))}
               <Button
                 type="button"
-                variant="outline"
-                className="rounded-full border-dashed px-4"
-                onClick={() => requestSubject('', 'other')}
+                variant="ghost"
+                className="h-auto min-h-12 justify-start gap-2 rounded-xl border border-dashed px-2"
+                onClick={openAddStudent}
               >
-                Something else
+                <span className="flex size-8 items-center justify-center rounded-lg bg-muted">
+                  <UserPlus className="size-5" />
+                </span>
+                <span className="text-left">
+                  <span className="block font-medium">Add a student</span>
+                  <span className="block text-xs font-normal text-muted-foreground">
+                    {options.familyOffer
+                      ? OFFER_COPY.family(options.familyOffer)
+                      : 'Create another child profile'}
+                  </span>
+                </span>
               </Button>
+            </RadioGroup>
+            {learner?.gradeRequired ? (
+              <LearnerGradePicker
+                key={learner.learnerProfileId}
+                learnerName={learner.displayName ?? 'this learner'}
+                busy={busy === 'grade'}
+                onSave={(gradeLevel) =>
+                  void run('grade', async () => {
+                    setOptions(
+                      await api.setLearnerGrade(learner.learnerProfileId, gradeLevel),
+                    );
+                    setEditing(null);
+                    toast.success('Grade saved.');
+                  })
+                }
+              />
+            ) : null}
+          </div>
+        </BookingStep>
+
+        <BookingStep
+          step="subject"
+          number={2}
+          title="Subject"
+          status={statusOf('subject')}
+          summary={
+            classRequest
+              ? `${classRequest.subject || 'Another subject'} · class request`
+              : (subject?.name ?? null)
+          }
+          onChange={canChange('subject') ? () => setEditing('subject') : undefined}
+        >
+          <div className="flex flex-col gap-5">
+            {options.subjects.length ? (
+              <div className="flex flex-col gap-3">
+                <Label id="booking-subject-label">What would you like to learn?</Label>
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Subject">
+                  {options.subjects.map((item) => {
+                    const selected = item.subjectId === subjectId;
+                    return (
+                      <Button
+                        key={item.subjectId}
+                        type="button"
+                        variant={selected ? 'default' : 'outline'}
+                        aria-pressed={selected}
+                        className="rounded-full px-5"
+                        onClick={() => chooseSubject(item.subjectId)}
+                      >
+                        {item.name}
+                        {selected ? <Check className="size-4" /> : null}
+                      </Button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                No subjects have tutors to book yet. Request one below and our team will
+                find a tutor.
+              </p>
+            )}
+            <div className="flex flex-col gap-2 border-t pt-4">
+              <p className="text-sm font-medium" id="booking-request-label">
+                Need another subject?
+              </p>
+              <p className="text-sm text-muted-foreground">
+                No tutor teaches these yet. Request one and our team will find a tutor.
+              </p>
+              <div
+                className="flex flex-wrap gap-2"
+                role="group"
+                aria-labelledby="booking-request-label"
+              >
+                {requestableSubjects.map((item) => (
+                  <Button
+                    key={item.subjectId}
+                    type="button"
+                    variant="outline"
+                    className="rounded-full border-dashed px-4"
+                    onClick={() => requestSubject(item.name, 'no_tutor')}
+                  >
+                    {item.name}
+                  </Button>
+                ))}
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="rounded-full border-dashed px-4"
+                  onClick={() => requestSubject('', 'other')}
+                >
+                  Something else
+                </Button>
+              </div>
             </div>
           </div>
-        </div>
-      </BookingStep>
-
-      {classRequest ? (
-        <BookingStep
-          step="request"
-          number={3}
-          title="Request"
-          status={statusOf('request')}
-          summary={null}
-        >
-          <ClassRequestForm
-            key={`${learnerId}:${classRequest.subject}`}
-            learnerName={learner?.displayName ?? 'your student'}
-            request={classRequest}
-            busy={busy === 'request'}
-            onCancel={() => {
-              setClassRequest(null);
-              if (classRequest.reason !== 'no_openings') setEditing('subject');
-            }}
-            onSubmit={(details) =>
-              void run('request', async () => {
-                const subjectName = details.otherSubject ?? classRequest.subject;
-                const sent = await api.requestClass({
-                  requestIntent: 'ongoing-tutoring',
-                  studentProfileIds: [learnerId],
-                  ...classRequestSubjectFields(subjectName),
-                  learningGoals: details.learningGoals,
-                  specialRequirements: details.specialRequirements,
-                });
-                setSentRequest({ channelId: sent.channelId, subject: subjectName });
-              })
-            }
-          />
         </BookingStep>
-      ) : (
-        <>
+
+        {classRequest ? (
           <BookingStep
-            step="time"
+            step="request"
             number={3}
-            title="Time"
-            status={statusOf('time')}
-            summary={heldTimeSummary}
-            onChange={
-              statusOf('time') === 'done' && busy === null
-                ? () => void backToTimes()
-                : undefined
-            }
-            changeLabel="Change time"
-            sectionRef={availabilitySectionRef}
-          >
-            <div className="flex flex-col gap-4">
-              <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
-                {tutor ? (
-                  <span className="flex items-center gap-2">
-                    <Badge variant="secondary">With {tutor.displayName}</Badge>
-                  </span>
-                ) : (
-                  <Button
-                    variant="link"
-                    className="h-auto p-0"
-                    aria-expanded={codeOpen}
-                    onClick={() => setCodeOpen((open) => !open)}
-                  >
-                    Have a tutor code?
-                  </Button>
-                )}
-              </div>
-              {codeOpen && !tutor ? (
-                <form
-                  className="flex flex-wrap items-end gap-2"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    if (code.trim().length >= 4 && busy === null) void applyCode();
-                  }}
-                >
-                  <div className="flex flex-col gap-1">
-                    <Label htmlFor="tutor-code">Tutor invitation code</Label>
-                    <Input
-                      id="tutor-code"
-                      value={code}
-                      maxLength={20}
-                      autoComplete="off"
-                      onChange={(event) => setCode(event.target.value)}
-                    />
-                  </div>
-                  <Button
-                    type="submit"
-                    variant="outline"
-                    disabled={code.trim().length < 4 || busy !== null}
-                  >
-                    Find tutor
-                  </Button>
-                </form>
-              ) : null}
-
-              {previousSlot && search?.status === 'ready' && !replacement && (
-                <div
-                  role="status"
-                  className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm"
-                >
-                  <p className="font-medium">That time is no longer available</p>
-                  <p className="text-muted-foreground">
-                    {slots.length
-                      ? 'Choose another time below to review a fresh quote.'
-                      : 'Try a different week or clear the tutor filter to check more times.'}
-                  </p>
-                </div>
-              )}
-
-              {previousSlot && replacement && (
-                <div role="status" className="rounded-lg border p-3 text-sm">
-                  <p className="font-medium">Compare the updated time and prices</p>
-                  <p className="text-muted-foreground">
-                    Select a time below to review a fresh quote before booking.
-                  </p>
-                  <div className="mt-3 grid gap-4 sm:grid-cols-2">
-                    {(
-                      [
-                        ['Previous quote', previousSlot],
-                        ['Updated availability', replacement],
-                      ] as const
-                    ).map(([label, slot]) => (
-                      <div key={label}>
-                        <h3 className="font-medium">{label}</h3>
-                        <ul>
-                          {slot.lessons.map((lesson) => (
-                            <li key={lesson.startAt}>
-                              {lessonDateLabel(lesson.startAt, timezone)} ·{' '}
-                              {formatMinor(lesson.priceMinor, slot.currency)}
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {search ? (
-                <SlotResults
-                  search={search}
-                  slots={slots}
-                  timezone={timezone}
-                  busy={busy}
-                  tutorCodeUsed={Boolean(tutor)}
-                  selectedTutorName={tutor?.displayName ?? null}
-                  availabilityUpdatedAt={availabilityUpdatedAt}
-                  nextAvailability={nextAvailability}
-                  nextAvailabilityLoading={nextAvailabilityLoading}
-                  skippedWeek={skippedWeek}
-                  onHold={(slot) => void holdSlot(slot)}
-                  onWeek={(offset) => {
-                    setPreviousSlot(null);
-                    void find({ week: addWeeks(weekStart, offset) });
-                  }}
-                  onNextAvailability={(nextWeek) => {
-                    setPreviousSlot(null);
-                    void find({ week: nextWeek });
-                  }}
-                  onMore={(after) => void find({ after })}
-                  onRequestClass={() =>
-                    requestSubject(subject?.name ?? '', 'no_openings')
-                  }
-                  onClearTutor={() => {
-                    automaticSearchKey.current = `${learnerId}:${subjectId}:any`;
-                    setTutor(null);
-                    setCode('');
-                    setCodeOpen(false);
-                    setPreviousSlot(null);
-                    void find({ tutorCode: '', skipEmptyWeek: true });
-                  }}
-                />
-              ) : (
-                <p
-                  role="status"
-                  className="flex items-center gap-2 text-sm text-muted-foreground"
-                >
-                  <Loader2 className="size-4 animate-spin" />
-                  Checking live availability…
-                </p>
-              )}
-            </div>
-          </BookingStep>
-
-          <BookingStep
-            step="review"
-            number={4}
-            title="Review and book"
-            status={statusOf('review')}
+            title="Request"
+            status={statusOf('request')}
             summary={null}
           >
-            {holdStepProps ? <HoldStep {...holdStepProps} embedded /> : null}
+            <ClassRequestForm
+              key={`${learnerId}:${classRequest.subject}`}
+              learnerName={learner?.displayName ?? 'your student'}
+              request={classRequest}
+              busy={busy === 'request'}
+              onCancel={() => {
+                setClassRequest(null);
+                if (classRequest.reason !== 'no_openings') setEditing('subject');
+              }}
+              onSubmit={(details) =>
+                void run('request', async () => {
+                  const subjectName = details.otherSubject ?? classRequest.subject;
+                  const sent = await api.requestClass({
+                    requestIntent: 'ongoing-tutoring',
+                    studentProfileIds: [learnerId],
+                    ...classRequestSubjectFields(subjectName),
+                    learningGoals: details.learningGoals,
+                    specialRequirements: details.specialRequirements,
+                  });
+                  setSentRequest({ channelId: sent.channelId, subject: subjectName });
+                })
+              }
+            />
           </BookingStep>
-        </>
-      )}
-    </ol>
+        ) : (
+          <>
+            <BookingStep
+              step="time"
+              number={3}
+              title="Time"
+              status={statusOf('time')}
+              summary={heldTimeSummary}
+              onChange={
+                statusOf('time') === 'done' && busy === null
+                  ? () => void backToTimes()
+                  : undefined
+              }
+              changeLabel="Change time"
+              sectionRef={availabilitySectionRef}
+            >
+              <div className="flex flex-col gap-4">
+                <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+                  {tutor ? (
+                    <span className="flex items-center gap-2">
+                      <Badge variant="secondary">With {tutor.displayName}</Badge>
+                    </span>
+                  ) : (
+                    <Button
+                      variant="link"
+                      className="h-auto p-0"
+                      aria-expanded={codeOpen}
+                      onClick={() => setCodeOpen((open) => !open)}
+                    >
+                      Have a tutor code?
+                    </Button>
+                  )}
+                </div>
+                {codeOpen && !tutor ? (
+                  <form
+                    className="flex flex-wrap items-end gap-2"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      if (code.trim().length >= 4 && busy === null) void applyCode();
+                    }}
+                  >
+                    <div className="flex flex-col gap-1">
+                      <Label htmlFor="tutor-code">Tutor invitation code</Label>
+                      <Input
+                        id="tutor-code"
+                        value={code}
+                        maxLength={20}
+                        autoComplete="off"
+                        onChange={(event) => setCode(event.target.value)}
+                      />
+                    </div>
+                    <Button
+                      type="submit"
+                      variant="outline"
+                      disabled={code.trim().length < 4 || busy !== null}
+                    >
+                      Find tutor
+                    </Button>
+                  </form>
+                ) : null}
+
+                {previousSlot && search?.status === 'ready' && !replacement && (
+                  <div
+                    role="status"
+                    className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm"
+                  >
+                    <p className="font-medium">That time is no longer available</p>
+                    <p className="text-muted-foreground">
+                      {slots.length
+                        ? 'Choose another time below to review a fresh quote.'
+                        : 'Try a different week or clear the tutor filter to check more times.'}
+                    </p>
+                  </div>
+                )}
+
+                {previousSlot && replacement && (
+                  <div role="status" className="rounded-lg border p-3 text-sm">
+                    <p className="font-medium">Compare the updated time and prices</p>
+                    <p className="text-muted-foreground">
+                      Select a time below to review a fresh quote before booking.
+                    </p>
+                    <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                      {(
+                        [
+                          ['Previous quote', previousSlot],
+                          ['Updated availability', replacement],
+                        ] as const
+                      ).map(([label, slot]) => (
+                        <div key={label}>
+                          <h3 className="font-medium">{label}</h3>
+                          <ul>
+                            {slot.lessons.map((lesson) => (
+                              <li key={lesson.startAt}>
+                                {lessonDateLabel(lesson.startAt, timezone)} ·{' '}
+                                {formatMinor(lesson.priceMinor, slot.currency)}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {search ? (
+                  <SlotResults
+                    search={search}
+                    slots={slots}
+                    timezone={timezone}
+                    busy={busy}
+                    tutorCodeUsed={Boolean(tutor)}
+                    selectedTutorName={tutor?.displayName ?? null}
+                    availabilityUpdatedAt={availabilityUpdatedAt}
+                    nextAvailability={nextAvailability}
+                    nextAvailabilityLoading={nextAvailabilityLoading}
+                    skippedWeek={skippedWeek}
+                    onHold={(slot) => void holdSlot(slot)}
+                    onWeek={(offset) => {
+                      setPreviousSlot(null);
+                      void find({ week: addWeeks(weekStart, offset) });
+                    }}
+                    onNextAvailability={(nextWeek) => {
+                      setPreviousSlot(null);
+                      void find({ week: nextWeek });
+                    }}
+                    onMore={(after) => void find({ after })}
+                    onRequestClass={() =>
+                      requestSubject(subject?.name ?? '', 'no_openings')
+                    }
+                    onClearTutor={() => {
+                      automaticSearchKey.current = `${learnerId}:${subjectId}:any`;
+                      setTutor(null);
+                      setCode('');
+                      setCodeOpen(false);
+                      setPreviousSlot(null);
+                      void find({ tutorCode: '', skipEmptyWeek: true });
+                    }}
+                  />
+                ) : (
+                  <p
+                    role="status"
+                    className="flex items-center gap-2 text-sm text-muted-foreground"
+                  >
+                    <Loader2 className="size-4 animate-spin" />
+                    Checking live availability…
+                  </p>
+                )}
+              </div>
+            </BookingStep>
+
+            <BookingStep
+              step="review"
+              number={4}
+              title="Review and book"
+              status={statusOf('review')}
+              summary={null}
+            >
+              {holdStepProps ? <HoldStep {...holdStepProps} embedded /> : null}
+            </BookingStep>
+          </>
+        )}
+      </ol>
+    </>
   );
 }
 

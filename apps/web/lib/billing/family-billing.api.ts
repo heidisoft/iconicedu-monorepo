@@ -4,6 +4,9 @@ import type {
   ExtraLessonOptionsVM,
   ExtraLessonResultVM,
   BillingDocumentDetailVM,
+  CheckoutStartVM,
+  CheckoutStateVM,
+  CheckoutUi,
   FamilyBillingSummaryVM,
   ConfirmFamilySkipPayload,
   ConfirmFamilyReschedulePayload,
@@ -23,6 +26,7 @@ import type {
   MyLessonsVM,
   SetAutoReloadPayload,
 } from '@iconicedu/shared-types';
+import { checkoutStatePath } from '@iconicedu/web/lib/payments/checkout.api';
 
 type ApiClient = {
   get<T>(path: string): Promise<T>;
@@ -47,6 +51,9 @@ export function familyBillingApi(api: ApiClient, orgId: string) {
   const lessons = (familyId: string, enrollmentId: string) =>
     `${enrollment(familyId, enrollmentId)}/lessons`;
   return {
+    /** Where a payment started on our own page stands (ADR-030). */
+    checkoutState: (sessionId: string) =>
+      api.get<CheckoutStateVM>(checkoutStatePath(orgId, sessionId)),
     /** Upcoming lessons the signed-in person may change, in every family and classroom. */
     myLessons: () =>
       api.get<MyLessonsVM>(`/booking/${encodeURIComponent(orgId)}/my-lessons`),
@@ -125,23 +132,27 @@ export function familyBillingApi(api: ApiClient, orgId: string) {
         selection: FamilyPaymentSelection;
         quoteVersion: string;
         returnPath: string;
+        ui?: CheckoutUi;
       },
     ) =>
-      api.post<{ url: string }>(`${family(familyId)}/billing/payments`, {
+      api.post<CheckoutStartVM>(`${family(familyId)}/billing/payments`, {
         currency: input.currency,
         ...selectionBody(input.selection),
         quoteVersion: input.quoteVersion,
         returnPath: input.returnPath,
+        ...(input.ui ? { ui: input.ui } : {}),
       }),
-    saveCard: (familyId: string, input: { currency: string; returnPath: string }) =>
-      api.post<{ url: string }>(`${family(familyId)}/billing/card`, input),
+    saveCard: (
+      familyId: string,
+      input: { currency: string; returnPath: string; ui?: CheckoutUi },
+    ) => api.post<CheckoutStartVM>(`${family(familyId)}/billing/card`, input),
     setAutopay: (
       familyId: string,
       input: { currency: string; enabled: boolean; consentText?: string },
     ) => api.put<FamilyBillingSummaryVM>(`${family(familyId)}/billing/autopay`, input),
-    /** Add credit now; returns the Stripe Checkout page to open. */
+    /** Add credit now; returns the payment form or Stripe's page to open. */
     addCredit: (familyId: string, input: AddFamilyCreditPayload) =>
-      api.post<{ url: string }>(`${family(familyId)}/billing/credit`, input),
+      api.post<CheckoutStartVM>(`${family(familyId)}/billing/credit`, input),
     setAutoReload: (familyId: string, input: SetAutoReloadPayload) =>
       api.put<FamilyBillingSummaryVM>(`${family(familyId)}/billing/auto-reload`, input),
     removeCard: (familyId: string, methodId: string) =>

@@ -31,12 +31,17 @@ export function StripeApiKeyPanel({
   busy,
   onConnect,
   onRemove,
+  onSetPublishableKey,
 }: {
   orgSlug: string;
   stripe: PaymentProviderVM;
   busy: string | null;
   onConnect: (input: ConnectStripeApiKeyPayload) => Promise<boolean>;
   onRemove: (reason: string) => Promise<boolean>;
+  onSetPublishableKey: (input: {
+    publishableKey: string | null;
+    reason: string;
+  }) => Promise<boolean>;
 }) {
   const connected =
     stripe.connectionMethod === 'api_key' && stripe.status !== 'disconnected';
@@ -45,11 +50,14 @@ export function StripeApiKeyPanel({
   const [editing, setEditing] = React.useState(!connected);
   const [apiKey, setApiKey] = React.useState('');
   const [webhookSecret, setWebhookSecret] = React.useState('');
+  const [publishableKey, setPublishableKey] = React.useState('');
   const [reason, setReason] = React.useState('');
   const keyLooksRight = /^(sk|rk)_(live|test)_\S{16,}$/.test(apiKey.trim());
   const needsSecret = !autoWebhook;
+  const publishableError = publishableKeyError(publishableKey, apiKey);
   const ready =
     keyLooksRight &&
+    !publishableError &&
     reason.trim().length > 0 &&
     (!needsSecret || webhookSecret.trim().startsWith('whsec_'));
 
@@ -57,6 +65,7 @@ export function StripeApiKeyPanel({
     const ok = await onConnect({
       apiKey: apiKey.trim(),
       reason: reason.trim(),
+      ...(publishableKey.trim() ? { publishableKey: publishableKey.trim() } : {}),
       ...(webhookSecret.trim()
         ? { webhookSecret: webhookSecret.trim() }
         : autoWebhook && webhookUrl
@@ -68,6 +77,7 @@ export function StripeApiKeyPanel({
     setWebhookSecret('');
     if (ok) {
       setReason('');
+      setPublishableKey('');
       setEditing(false);
     }
   };
@@ -105,6 +115,7 @@ export function StripeApiKeyPanel({
               Replace key
             </Button>
           </div>
+          <PublishableKeyForm stripe={stripe} busy={busy} onSave={onSetPublishableKey} />
           <form
             className={adminFieldRowClass}
             onSubmit={(event) => {
@@ -209,6 +220,23 @@ export function StripeApiKeyPanel({
             </details>
           </div>
           <AdminField
+            id="stripe-publishable-key"
+            label="Publishable key"
+            description="Optional. From the same page (pk_…). With it, families pay on IconicEdu's own page instead of Stripe's."
+            error={publishableError ?? undefined}
+          >
+            <Input
+              id="stripe-publishable-key"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="pk_live_…"
+              value={publishableKey}
+              onChange={(event) => setPublishableKey(event.target.value)}
+              aria-invalid={publishableError ? true : undefined}
+              disabled={busy !== null}
+            />
+          </AdminField>
+          <AdminField
             id="stripe-webhook-secret"
             label="Webhook signing secret"
             required={!autoWebhook}
@@ -260,5 +288,119 @@ export function StripeApiKeyPanel({
         </form>
       )}
     </div>
+  );
+}
+
+/** A publishable key that can't work: not a pk_ key, or the other mode than the secret key. */
+function publishableKeyError(value: string, secretKey: string | null) {
+  const key = value.trim();
+  if (!key) return null;
+  if (!/^pk_(live|test)_\S{16,}$/.test(key))
+    return 'Use the publishable key, starting with pk_live_ or pk_test_.';
+  const secret = secretKey?.trim() ?? '';
+  const secretMode = /^(sk|rk)_live_/.test(secret)
+    ? 'live'
+    : /^(sk|rk)_test_/.test(secret)
+      ? 'test'
+      : null;
+  if (secretMode && !key.startsWith(`pk_${secretMode}_`))
+    return `Your secret key is a ${secretMode} key, so use pk_${secretMode}_.`;
+  return null;
+}
+
+/**
+ * Own key, connected: the publishable key the payment form on IconicEdu's
+ * page loads with (ADR-030). Without one, families pay on Stripe's page.
+ */
+function PublishableKeyForm({
+  stripe,
+  busy,
+  onSave,
+}: {
+  stripe: PaymentProviderVM;
+  busy: string | null;
+  onSave: (input: { publishableKey: string | null; reason: string }) => Promise<boolean>;
+}) {
+  const [key, setKey] = React.useState('');
+  const [reason, setReason] = React.useState('');
+  const mode =
+    stripe.livemode === null || stripe.livemode === undefined
+      ? null
+      : stripe.livemode
+        ? 'live'
+        : 'test';
+  const error = publishableKeyError(key, mode ? `sk_${mode}_` : null);
+  const save = (publishableKey: string | null) =>
+    void onSave({ publishableKey, reason: reason.trim() }).then((ok) => {
+      if (ok) {
+        setKey('');
+        setReason('');
+      }
+    });
+
+  return (
+    <form
+      className="flex flex-col gap-3 rounded-md bg-muted/50 p-3"
+      aria-label="Payment form on your page"
+      onSubmit={(event) => {
+        event.preventDefault();
+        save(key.trim());
+      }}
+    >
+      <p className="font-medium">Payment form on your page</p>
+      <p className="text-muted-foreground">
+        {stripe.publishableKeySet
+          ? "Families pay on IconicEdu's own page. Replace the publishable key here if you roll it."
+          : "Families pay on Stripe's page. Add your publishable key (pk_…) so they can pay here instead."}
+      </p>
+      <AdminField
+        id="stripe-saved-publishable-key"
+        label={stripe.publishableKeySet ? 'New publishable key' : 'Publishable key'}
+        error={error ?? undefined}
+      >
+        <Input
+          id="stripe-saved-publishable-key"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder={mode ? `pk_${mode}_…` : 'pk_live_…'}
+          value={key}
+          onChange={(event) => setKey(event.target.value)}
+          aria-invalid={error ? true : undefined}
+          disabled={busy !== null}
+        />
+      </AdminField>
+      <AdminField
+        id="stripe-publishable-key-reason"
+        label="Reason"
+        description="Kept in the billing audit log."
+        required
+      >
+        <Input
+          id="stripe-publishable-key-reason"
+          value={reason}
+          maxLength={500}
+          onChange={(event) => setReason(event.target.value)}
+          disabled={busy !== null}
+        />
+      </AdminField>
+      <AdminFormActions>
+        {stripe.publishableKeySet ? (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy !== null || !reason.trim()}
+            onClick={() => save(null)}
+          >
+            Remove
+          </Button>
+        ) : null}
+        <AdminSubmitButton
+          pending={busy === 'publishable-key'}
+          disabled={busy !== null || !key.trim() || Boolean(error) || !reason.trim()}
+        >
+          Save publishable key
+        </AdminSubmitButton>
+      </AdminFormActions>
+    </form>
   );
 }

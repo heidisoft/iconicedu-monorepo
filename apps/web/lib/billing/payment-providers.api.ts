@@ -3,6 +3,7 @@ import {
   type ConnectStripeApiKeyPayload,
   type PaymentProviderStatus,
   type PaymentProvidersVM,
+  type SetStripePublishableKeyPayload,
   type StripeConnectRedirectVM,
 } from '@iconicedu/shared-types';
 
@@ -34,6 +35,12 @@ export function paymentProvidersApi(api: ApiClient, orgId: string) {
     /** Self-serve Stripe with the organization's own key (ADR-011). */
     connectStripeApiKey: (input: ConnectStripeApiKeyPayload) =>
       api.put<{ status: PaymentProviderStatus }>(`${base(orgId)}/stripe/api-key`, input),
+    /** Own key: the publishable key families' payment form loads with (ADR-030). */
+    setStripePublishableKey: (input: SetStripePublishableKeyPayload) =>
+      api.put<{ publishableKeySet: boolean }>(
+        `${base(orgId)}/stripe/publishable-key`,
+        input,
+      ),
     removeStripeApiKey: (input: { reason: string }) =>
       api.post<{ status: PaymentProviderStatus }>(
         `${base(orgId)}/stripe/api-key/remove`,
