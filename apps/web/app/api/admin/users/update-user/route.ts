@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { AccountRoleStatus, RoleKey } from '@iconicedu/shared-types';
+import { isEmailShape } from '@iconicedu/utils';
 import { PROFILE_THEME_OPTIONS } from '@iconicedu/ui-web/components/sidebar/user-settings/constants';
 
 import { getFamilyInviteAdminClient } from '@iconicedu/web/lib/family/queries/invite.query';
@@ -85,7 +86,7 @@ const normalizeNullableField = (value?: string) => {
   return trimmed ? trimmed : null;
 };
 
-const isValidEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+const isValidEmail = isEmailShape;
 
 const ALLOWED_PRIMARY_ROLES: RoleKey[] = [
   'owner',

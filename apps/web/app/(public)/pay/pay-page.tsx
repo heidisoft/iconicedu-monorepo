@@ -1,7 +1,11 @@
 'use client';
 
 import * as React from 'react';
-import { readPayPageFragment, type PayPageFragment } from '@iconicedu/shared-types';
+import {
+  isAppReturnUrl,
+  readPayPageFragment,
+  type PayPageFragment,
+} from '@iconicedu/shared-types';
 import {
   Button,
   Card,
@@ -22,7 +26,10 @@ import {
  */
 export function PayPage({
   loadStripe,
-  openApp = (url) => window.location.assign(url),
+  openApp = (url) => {
+    // Checked again where it's used: only the app's own link, never a web address.
+    if (isAppReturnUrl(url)) window.location.assign(url);
+  },
 }: {
   loadStripe?: CheckoutDialogProps['loadStripe'];
   openApp?: (url: string) => void;

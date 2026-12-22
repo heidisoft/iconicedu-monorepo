@@ -760,7 +760,8 @@ export class SchedulesService {
     } catch (postCommitError) {
       // eslint-disable-next-line no-console
       console.error(
-        `cancelSeries: post-commit activity/reconcile failed for ${dto.scheduleId}`,
+        'cancelSeries: post-commit activity/reconcile failed',
+        { scheduleId: dto.scheduleId },
         postCommitError,
       );
     }
@@ -1210,7 +1211,8 @@ export class SchedulesService {
     } catch (postCommitError) {
       // eslint-disable-next-line no-console
       console.error(
-        `splitRecurringSeries: post-commit activity/reconcile failed for ${dto.scheduleId} -> ${newScheduleId}`,
+        'splitRecurringSeries: post-commit activity/reconcile failed',
+        { scheduleId: dto.scheduleId, newScheduleId },
         postCommitError,
       );
     }
@@ -1727,7 +1729,8 @@ export class SchedulesService {
     } catch (postCommitError) {
       // eslint-disable-next-line no-console
       console.error(
-        `rescheduleEntireRecurringSeries: post-commit activity/reconcile failed for schedule ${dto.scheduleId}`,
+        'rescheduleEntireRecurringSeries: post-commit activity/reconcile failed',
+        { scheduleId: dto.scheduleId },
         postCommitError,
       );
     }

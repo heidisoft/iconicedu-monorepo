@@ -624,7 +624,7 @@ jobs:
       needs.test.result == 'success'
     needs: [changes, quality, test]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     concurrency:
       group: preview-pr-${{ github.event.pull_request.number }}
       cancel-in-progress: false
@@ -954,14 +954,22 @@ jobs:
 
           # Step 1: Find the PR environment ID by name
           # Ref: https://docs.railway.com/integrations/api/manage-environments
+          # Railway creates the PR environment on its own after the PR opens, so
+          # the first CI run often gets here first. Wait for it instead of failing.
           echo "Looking up Railway PR environment: $ENV_NAME"
-          ENV_RESP=$(api "$(jq -n --arg pid "$RAILWAY_PROJECT_ID" \
-            '{query:"query environments($projectId: String!) { environments(projectId: $projectId) { edges { node { id name } } } }", variables:{projectId:$pid}}')")
-          ENV_ID=$(echo "$ENV_RESP" | jq -r --arg name "$ENV_NAME" \
-            '.data.environments.edges[]? | select(.node.name==$name) | .node.id // empty')
+          ENV_ID=""
+          for attempt in $(seq 1 30); do
+            ENV_RESP=$(api "$(jq -n --arg pid "$RAILWAY_PROJECT_ID" \
+              '{query:"query environments($projectId: String!) { environments(projectId: $projectId) { edges { node { id name } } } }", variables:{projectId:$pid}}')")
+            ENV_ID=$(echo "$ENV_RESP" | jq -r --arg name "$ENV_NAME" \
+              '.data.environments.edges[]? | select(.node.name==$name) | .node.id // empty')
+            [[ -n "$ENV_ID" ]] && break
+            echo "Railway PR environment not created yet (attempt $attempt/30); waiting 20s"
+            sleep 20
+          done
 
           if [[ -z "$ENV_ID" ]]; then
-            echo "::error::Railway PR environment '$ENV_NAME' not found. Ensure PR Environments is enabled in Railway."
+            echo "::error::Railway PR environment '$ENV_NAME' not found after 10 minutes. Ensure PR Environments is enabled in Railway."
             exit 1
           fi
           echo "Found environment: $ENV_NAME ($ENV_ID)"

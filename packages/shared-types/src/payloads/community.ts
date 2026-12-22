@@ -56,8 +56,9 @@ export const POST_HOLD_REASON_LABELS: Record<PostHoldReason, string> = {
 export const POST_HELD_MESSAGE =
   'A moderator will look at your post before others see it. We’ll tell you when it’s up.';
 
+// Repeats are bounded so a long post can't make these backtrack.
 const EMAIL =
-  /[\w.+-]+\s*(?:@|\(at\)|\[at\]|\sat\s)\s*[\w-]+\s*(?:\.|\(dot\)|\[dot\]|\sdot\s)\s*[a-z]{2,}/i;
+  /[\w.+-]{1,64}\s{0,3}(?:@|\(at\)|\[at\]|\sat\s)\s{0,3}[\w-]{1,63}\s{0,3}(?:\.|\(dot\)|\[dot\]|\sdot\s)\s{0,3}[a-z]{2,24}/i;
 /** Eight or more digits, however they are spaced. */
 const PHONE = /(?:\d[\s().-]{0,3}){8,}/;
 const CALENDAR_DATE =

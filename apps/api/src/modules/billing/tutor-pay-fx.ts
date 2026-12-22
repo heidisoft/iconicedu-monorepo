@@ -46,7 +46,11 @@ function scaledRate(rate: string) {
 export function rateString(rate: number | string) {
   const value = typeof rate === 'number' ? rate.toFixed(10) : rate;
   scaledRate(value);
-  return value.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+  if (!value.includes('.')) return value;
+  let end = value.length;
+  while (value[end - 1] === '0') end -= 1;
+  if (value[end - 1] === '.') end -= 1;
+  return value.slice(0, end);
 }
 
 /**

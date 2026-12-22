@@ -408,7 +408,7 @@ export class AdminUsersService {
       stale = stale.not(
         column,
         'in',
-        `(${unique.map((v) => `"${v.replace(/"/g, '\\"')}"`).join(',')})`,
+        `(${unique.map((v) => `"${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`).join(',')})`,
       );
     const removed = await stale;
     if (removed.error) throw failure();

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   extractFirstUrl,
   fetchLinkPreviewMetadata,
+  isPublicAddress,
   isSafeLinkPreviewUrl,
 } from './link-preview';
 
@@ -63,6 +64,50 @@ describe('link-preview helpers', () => {
     await expect(fetchLinkPreviewMetadata('http://127.0.0.1/private')).rejects.toThrow(
       'Unsafe URL for link preview',
     );
+  });
+
+  it('refuses internal names, IPv6 literals, odd ports and credentials', () => {
+    for (const url of [
+      'http://localhost/x',
+      'http://intranet/x',
+      'http://printer.local/x',
+      'http://metadata.google.internal/x',
+      'http://0.0.0.0/x',
+      'http://100.64.0.1/x',
+      'http://172.20.1.1/x',
+      'http://[::1]/x',
+      'http://[fd00::1]/x',
+      'http://example.com:8080/x',
+      'http://user:pw@example.com/x',
+      'http://2130706433/x',
+    ])
+      expect(isSafeLinkPreviewUrl(url)).toBe(false);
+    expect(isSafeLinkPreviewUrl('https://8.8.8.8/x')).toBe(true);
+  });
+
+  it('tells public addresses from private ones', () => {
+    for (const address of ['8.8.8.8', '2606:4700::1111'])
+      expect(isPublicAddress(address)).toBe(true);
+    for (const address of [
+      '10.0.0.1',
+      '127.0.0.1',
+      '::1',
+      'fe80::1',
+      'fd00::1',
+      '::ffff:10.0.0.1',
+      '2001:db8::1',
+    ])
+      expect(isPublicAddress(address)).toBe(false);
+  });
+
+  it('refuses a public name that resolves to a private address', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const metadata = await fetchLinkPreviewMetadata('https://rebind.example/x', {
+      resolveHost: async () => ['10.1.2.3'],
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(metadata.title).toBe('rebind.example');
   });
 
   it('fetches og metadata and resolves relative asset urls', async () => {

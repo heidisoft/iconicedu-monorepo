@@ -12,6 +12,7 @@ import type {
   FamilyLinkInviteRow,
   FamilyLinkInviteVM,
 } from '@iconicedu/shared-types';
+import { isEmailShape } from '@iconicedu/utils';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { assignDefaultFamilyLead } from '@iconicedu/api/lib/staff-assignments/default-family-lead';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
@@ -104,7 +105,7 @@ export class FamilyChildInvitesService {
       !input ||
       typeof input.invitedEmail !== 'string' ||
       input.invitedEmail.trim().length > 254 ||
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.invitedEmail.trim())
+      !isEmailShape(input.invitedEmail.trim())
     )
       throw new BadRequestException('Enter a valid email address.');
     if (

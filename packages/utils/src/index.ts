@@ -68,9 +68,11 @@ export {
 export { buildSenderProfile, mapRowToMessageVM } from './message-mappers';
 
 export {
+  type LinkPreviewHostResolver,
   type LinkPreviewMetadata,
   extractFirstUrl,
   fetchLinkPreviewMetadata,
+  isPublicAddress,
   isSafeLinkPreviewUrl,
 } from './link-preview';
 
@@ -118,3 +120,5 @@ export {
   minorToMajor,
   supportedCurrencyCodes,
 } from './currency';
+
+export { isEmailShape } from './email';

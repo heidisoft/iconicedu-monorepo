@@ -1,6 +1,5 @@
 const INVALID_SUBJECT_KEY_CHARS = /[^a-z0-9-]+/g;
 const MULTI_HYPHENS = /-{2,}/g;
-const EDGE_HYPHENS = /^-+|-+$/g;
 
 export const SUBJECT_KEY_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -9,11 +8,12 @@ export function normalizeSubjectLabel(subject: string) {
 }
 
 export function normalizeSubjectKey(subject: string) {
-  return normalizeSubjectLabel(subject)
+  const key = normalizeSubjectLabel(subject)
     .toLowerCase()
     .replace(INVALID_SUBJECT_KEY_CHARS, '-')
-    .replace(MULTI_HYPHENS, '-')
-    .replace(EDGE_HYPHENS, '');
+    .replace(MULTI_HYPHENS, '-');
+  // MULTI_HYPHENS leaves at most one hyphen at each end.
+  return key.slice(key.startsWith('-') ? 1 : 0, key.endsWith('-') ? -1 : undefined);
 }
 
 export function mergeSubjectOptions(

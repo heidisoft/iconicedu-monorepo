@@ -8,8 +8,10 @@ export type LinkPreviewMetadata = {
 };
 
 const URL_PATTERN = /(https?:\/\/[^\s]+)/i;
-const PRIVATE_HOST_PATTERN =
-  /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/i;
+const INTERNAL_SUFFIXES = ['.localhost', '.local', '.internal', '.home.arpa', '.lan'];
+
+/** Resolves a host name to its addresses, so a public name pointing inside is refused. */
+export type LinkPreviewHostResolver = (hostname: string) => Promise<string[]>;
 
 const FETCH_TIMEOUT_MS = 5_000;
 const MAX_RESPONSE_BYTES = 512 * 1024; // 512KB is ample for <head> metadata
@@ -73,13 +75,70 @@ export function extractFirstUrl(text: string) {
   return text.match(URL_PATTERN)?.[1] ?? null;
 }
 
+function ipv4Octets(value: string): number[] | null {
+  const parts = value.split('.');
+  if (parts.length !== 4) return null;
+  const octets = parts.map((part) => (/^\d{1,3}$/.test(part) ? Number(part) : NaN));
+  return octets.every((octet) => octet >= 0 && octet <= 255) ? octets : null;
+}
+
+function isPublicIpv4([a, b]: number[]): boolean {
+  return !(
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    a >= 224 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && (b === 168 || b === 0)) ||
+    (a === 198 && (b === 18 || b === 19))
+  );
+}
+
+/**
+ * Whether an address a host resolved to is on the public internet. IPv6 is
+ * allowed only for global unicast (2000::/3) outside the IPv4-mapping and
+ * documentation ranges.
+ */
+export function isPublicAddress(address: string): boolean {
+  const octets = ipv4Octets(address);
+  if (octets) return isPublicIpv4(octets);
+  const value = address.toLowerCase();
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(value)?.[1];
+  if (mapped) return isPublicAddress(mapped);
+  const first = parseInt(value.split(':')[0] || '0', 16);
+  return first >= 0x2000 && first <= 0x3fff && !value.startsWith('2001:db8');
+}
+
+/**
+ * Only plain http(s) on the default port, without credentials, to a host name
+ * or a public IPv4 address. Names that are internal by convention and every
+ * IPv6 literal are refused.
+ */
 export function isSafeLinkPreviewUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
-    if (!['http:', 'https:'].includes(parsed.protocol)) {
-      return false;
-    }
-    return !PRIVATE_HOST_PATTERN.test(parsed.hostname);
+    if (!['http:', 'https:'].includes(parsed.protocol)) return false;
+    if (parsed.username || parsed.password) return false;
+    if (parsed.port && !['80', '443'].includes(parsed.port)) return false;
+    const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
+    if (!host || host.startsWith('[') || !host.includes('.')) return false;
+    if (INTERNAL_SUFFIXES.some((suffix) => host.endsWith(suffix))) return false;
+    const octets = ipv4Octets(host);
+    return octets ? isPublicIpv4(octets) : true;
+  } catch {
+    return false;
+  }
+}
+
+async function resolvesPublicly(url: string, resolveHost?: LinkPreviewHostResolver) {
+  if (!resolveHost) return true;
+  const host = new URL(url).hostname;
+  if (ipv4Octets(host)) return true;
+  try {
+    const addresses = await resolveHost(host);
+    return addresses.length > 0 && addresses.every(isPublicAddress);
   } catch {
     return false;
   }
@@ -112,10 +171,13 @@ async function readBoundedText(response: Response, maxBytes: number): Promise<st
 async function fetchFollowingSafeRedirects(
   startUrl: string,
   signal: AbortSignal,
+  resolveHost?: LinkPreviewHostResolver,
 ): Promise<{ response: Response; finalUrl: string } | null> {
   let currentUrl = startUrl;
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+    if (!isSafeLinkPreviewUrl(currentUrl)) return null;
+    if (!(await resolvesPublicly(currentUrl, resolveHost))) return null;
     const response = await fetch(currentUrl, {
       redirect: 'manual',
       signal,
@@ -147,8 +209,13 @@ function fallbackMetadata(url: string): LinkPreviewMetadata {
   };
 }
 
+/**
+ * Server callers pass `resolveHost` (Node's DNS lookup) so a public name that
+ * points at a private address is refused before each hop.
+ */
 export async function fetchLinkPreviewMetadata(
   url: string,
+  options: { resolveHost?: LinkPreviewHostResolver } = {},
 ): Promise<LinkPreviewMetadata> {
   if (!isSafeLinkPreviewUrl(url)) {
     throw new Error('Unsafe URL for link preview');
@@ -159,7 +226,11 @@ export async function fetchLinkPreviewMetadata(
   const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 
   try {
-    const result = await fetchFollowingSafeRedirects(normalizedUrl, controller.signal);
+    const result = await fetchFollowingSafeRedirects(
+      normalizedUrl,
+      controller.signal,
+      options.resolveHost,
+    );
     if (!result || !result.response.ok) {
       return fallbackMetadata(normalizedUrl);
     }

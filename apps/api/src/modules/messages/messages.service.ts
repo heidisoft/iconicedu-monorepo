@@ -31,6 +31,7 @@ import {
   fetchLinkPreviewMetadata,
   isSafeLinkPreviewUrl,
 } from '@iconicedu/utils';
+import { resolveLinkPreviewHost } from '@iconicedu/api/lib/messages/link-preview-dns';
 import {
   resolveActivityChannelContext,
   resolveVisibilityAudienceFromMessageRow,
@@ -1700,7 +1701,11 @@ export class MessagesService {
         input.homework ?? null,
       );
       const firstUrl = homeworkIntent ? null : extractFirstUrl(content);
-      const previewMetadata = firstUrl ? await fetchLinkPreviewMetadata(firstUrl) : null;
+      const previewMetadata = firstUrl
+        ? await fetchLinkPreviewMetadata(firstUrl, {
+            resolveHost: resolveLinkPreviewHost,
+          })
+        : null;
       assertConfidentialAllowed({
         confidential: input.confidential,
         channelPurpose: activityContext.channelPurpose,
@@ -2693,6 +2698,6 @@ export class MessagesService {
     if (!isSafeLinkPreviewUrl(url)) {
       throw new BadRequestException('url is not allowed');
     }
-    return fetchLinkPreviewMetadata(url);
+    return fetchLinkPreviewMetadata(url, { resolveHost: resolveLinkPreviewHost });
   }
 }
