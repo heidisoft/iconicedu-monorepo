@@ -107,7 +107,8 @@ Deno.serve(async () => {
     return new Response(
       JSON.stringify({
         ok: false,
-        error: toErrorMessage(error),
+        error: 'failed',
+        requestId: run.requestId,
         durationMs: Date.now() - startedAt,
       }),
       { status: 500, headers: jsonHeaders },

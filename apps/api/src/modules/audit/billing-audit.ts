@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { getRequestContext } from '@iconicedu/api/observability/request-context';
-import { scrubAuditValues } from './audit.service';
+import { scrubAuditValues } from './audit-scrub';
 
 /**
  * Billing writes straight into `audit_events` (ADR-031 §5). Billing code keeps its

@@ -164,16 +164,17 @@ const PAY_PAGE_FIELDS = {
   account: 'stripeAccount',
 } as const;
 
+/** The mobile app's own schemes: the store build and the development build. */
+export const APP_RETURN_SCHEMES = ['iconicedu', 'exp+iconicedu'] as const;
+
 /**
- * Where the pay page hands back after paying: an app's own link (its custom
- * scheme), never a web address, so the page can't be used to send anyone to
- * another site.
+ * Where the pay page hands back after paying: only the mobile app's own link,
+ * never a web address or another app, so the page can't be used to send anyone
+ * elsewhere.
  */
 export function isAppReturnUrl(value: string) {
   const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(value)?.[1]?.toLowerCase();
-  return Boolean(
-    scheme && !['http', 'https', 'javascript', 'data', 'file', 'blob'].includes(scheme),
-  );
+  return (APP_RETURN_SCHEMES as readonly string[]).includes(scheme ?? '');
 }
 
 /**

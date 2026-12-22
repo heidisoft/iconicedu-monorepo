@@ -53,6 +53,9 @@ describe('pay page fragment', () => {
       'data://text/html',
       '//evil.example',
       'not a url',
+      'vbscript://x',
+      'otherapp://steal',
+      'ICONICEDU-evil://x',
     ])
       expect(isAppReturnUrl(url)).toBe(false);
     const tampered = `${fragmentOf(payPagePath(start))}&return=${encodeURIComponent('https://evil.example')}`;

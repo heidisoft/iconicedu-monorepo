@@ -27,8 +27,10 @@ import {
 import { loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
 import { getRequestContext } from '@iconicedu/api/observability/request-context';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
-import { SENSITIVE_FIELD_NAMES } from '@iconicedu/api/observability/logger';
+import { scrubAuditValues } from './audit-scrub';
 import { auditChanges, describeAuditEvent } from './audit-describe';
+
+export { scrubAuditValues };
 
 export const AUDIT_PAGE_SIZE = 50;
 export const AUDIT_EXPORT_LIMIT = 5000;
@@ -77,23 +79,6 @@ type EventRow = {
   after_values: unknown;
   details: Record<string, unknown> | null;
 };
-
-const SENSITIVE = new Set<string>(
-  SENSITIVE_FIELD_NAMES.map((name) => name.toLowerCase()),
-);
-
-/** Drops secret-looking keys at any depth before anything is recorded. */
-export function scrubAuditValues<T>(value: T): T {
-  if (Array.isArray(value)) return value.map((item) => scrubAuditValues(item)) as T;
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(
-      Object.entries(value as Record<string, unknown>)
-        .filter(([key]) => !SENSITIVE.has(key.toLowerCase()))
-        .map(([key, item]) => [key, scrubAuditValues(item)]),
-    ) as T;
-  }
-  return value;
-}
 
 /** `before` is `<occurred_at>|<id>` from the previous page; anything else is refused. */
 export function parseAuditCursor(value: string): Cursor {

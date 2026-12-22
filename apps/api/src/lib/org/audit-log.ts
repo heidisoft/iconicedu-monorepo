@@ -2,7 +2,7 @@ import { InternalServerErrorException } from '@nestjs/common';
 import type { ApiAuditAction } from '@iconicedu/shared-types';
 import type { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { getRequestContext } from '@iconicedu/api/observability/request-context';
-import { scrubAuditValues } from '@iconicedu/api/modules/audit/audit.service';
+import { scrubAuditValues } from '@iconicedu/api/modules/audit/audit-scrub';
 
 type ServiceClient = ReturnType<typeof createSupabaseServiceClient>;
 

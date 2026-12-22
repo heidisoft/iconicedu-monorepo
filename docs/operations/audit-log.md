@@ -118,7 +118,8 @@ collects. `NODE_ENV=development` pretty-prints.
 Supabase edge functions (`supabase/functions/*`) log the same JSON shape through
 `supabase/functions/_shared/request-log.ts`. Each run makes a request id (`<function>:<uuid>`), logs it
 on every line, and sends it to the API as `x-request-id`, so one id follows a cron run from the edge
-function's logs into the API's logs and onto the audit events it caused.
+function's logs into the API's logs and onto the audit events it caused. A failed run answers with `error: 'failed'` and its
+request id, never the error itself; the detail is in the logs under that id.
 
 Logs are for engineers and are kept only as long as Railway and Supabase keep them. They are not an
 audit trail.
