@@ -119,6 +119,22 @@ export type FamilyContactVM = {
 /** `GET /staff-assignments/my-contacts`, for a parent. */
 export type FamilyContactsResponse = { contacts: FamilyContactVM[] };
 
+/** Longest question a parent can send from the quick composer. */
+export const FAMILY_QUESTION_MAX_LENGTH = 4000;
+
+/**
+ * `POST /staff-assignments/my-contacts/ask`: a parent's question, sent to the
+ * organization's support channel, where it goes to their family's staff first.
+ */
+export type FamilyQuestionPayload = {
+  orgId: string;
+  content: string;
+  /** Retrying with the same id sends the question once. */
+  clientMessageId?: string;
+};
+
+export type FamilyQuestionResponse = { channelId: string; messageId: string };
+
 /** Everyone who looks after one family or classroom, replacing who did. */
 export type StaffAssignmentsSavePayload = StaffAssignmentTarget & {
   orgId: string;

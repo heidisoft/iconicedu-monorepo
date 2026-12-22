@@ -43,6 +43,10 @@ describe('normalizeOrgMemberPolicies', () => {
     expect(
       normalizeOrgMemberPolicies({ messaging: { familyContact: 'open' } }).messaging
         .familyContact,
+    ).toBe('support');
+    expect(
+      normalizeOrgMemberPolicies({ messaging: { familyContact: 'hidden' } }).messaging
+        .familyContact,
     ).toBe('hidden');
     // Keeping messages for ever, or for no time at all, isn't on offer.
     for (const days of [0, 9999, '30'])

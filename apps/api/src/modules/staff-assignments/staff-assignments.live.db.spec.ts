@@ -95,7 +95,7 @@ describeLive('dedicated staff (live)', () => {
       version: '',
       canAssign: true,
       contactRule: null,
-      organizationContactRule: 'hidden',
+      organizationContactRule: 'support',
     });
     const saved = await save(admin, staff, [owner, admin], empty.version);
     expect(saved.staff.map((p) => [p.displayName, p.role, p.active])).toEqual([

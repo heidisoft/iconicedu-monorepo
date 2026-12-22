@@ -8,6 +8,7 @@ const mockFlag = jest.fn();
 const mockContacts = jest.fn();
 const mockEnsure = jest.fn();
 const mockSupport = jest.fn();
+const mockAsk = jest.fn();
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock('@/providers/theme-provider', () => ({
@@ -25,6 +26,7 @@ jest.mock('@/lib/api/channel/queries', () => ({
 }));
 jest.mock('@/lib/api/staff-assignments', () => ({
   fetchMyContacts: (...args: unknown[]) => mockContacts(...args),
+  askFamilyQuestion: (...args: unknown[]) => mockAsk(...args),
 }));
 
 const lee = {
@@ -60,12 +62,35 @@ beforeEach(() => {
   mockContacts.mockResolvedValue({ contacts: [lee] });
 });
 
-it('says who they are, and sends messages through support', async () => {
+it('says who they are, and asks them a question right there', async () => {
+  mockAsk.mockResolvedValue({ channelId: 'support-1', messageId: 'm-1' });
   show();
   expect(await screen.findByText('Looks after your family, Algebra')).toBeTruthy();
-  fireEvent.press(screen.getByLabelText('Message support'));
+  fireEvent.press(screen.getByLabelText('Ask Lee a question'));
+  expect(screen.getByText('Goes to Lee, who looks after your family.')).toBeTruthy();
+  fireEvent.changeText(screen.getByLabelText('Your question'), '  When is pickup?  ');
+  fireEvent.press(screen.getByLabelText('Send'));
+  await waitFor(() =>
+    expect(mockAsk).toHaveBeenCalledWith({
+      orgId: 'org-1',
+      content: 'When is pickup?',
+      clientMessageId: expect.any(String),
+    }),
+  );
+  expect(await screen.findByText('Question sent')).toBeTruthy();
+  fireEvent.press(screen.getByLabelText('Open the conversation'));
   expect(mockPush).toHaveBeenCalledWith(toSupport);
   expect(mockEnsure).not.toHaveBeenCalled();
+});
+
+it('keeps the question and says why when it isn’t sent', async () => {
+  mockAsk.mockRejectedValue(new Error('Your academy hasn’t set up support yet.'));
+  show();
+  fireEvent.press(await screen.findByLabelText('Ask Lee a question'));
+  fireEvent.changeText(screen.getByLabelText('Your question'), 'Hello');
+  fireEvent.press(screen.getByLabelText('Send'));
+  expect(await screen.findByText('Your academy hasn’t set up support yet.')).toBeTruthy();
+  expect(screen.getByLabelText('Your question').props.value).toBe('Hello');
 });
 
 it('opens a direct message where the academy allows it, or else support', async () => {

@@ -5,6 +5,7 @@ import { cookies } from 'next/headers';
 import { MessageReportProvider, SidebarProvider } from '@iconicedu/ui-web';
 import { CommunityActions } from '@iconicedu/web/components/community/community-actions';
 
+import { loadFamilyContacts } from '@iconicedu/web/lib/api/family-contacts.server';
 import { SidebarShell } from '@iconicedu/web/app/(app)/[orgSlug]/sidebar-shell';
 import { buildAdminMenuSections } from '@iconicedu/web/lib/data/admin-menu-sections';
 import { adminPermissionCheck } from '@iconicedu/web/lib/admin/admin-permissions';
@@ -202,6 +203,15 @@ export default async function Layout({
   const communityEnabled = await enableCommunityChannels.run({
     identify: { profileId: familyViewResolution.effectiveProfile.id },
   });
+  // A parent's contact in the sidebar (ADR-029); loadFamilyContacts checks the flag.
+  const familyContacts =
+    familyViewResolution.guardianProfile && !familyViewResolution.isViewingAsChild
+      ? await loadFamilyContacts(
+          supabase,
+          account.org_id,
+          familyViewResolution.guardianProfile,
+        )
+      : [];
   const adminCan = adminPermissionCheck(adminPermissions);
   const adminMenu: AdminMenuOptions = {
     basePath: `/${orgSlug}`,
@@ -241,6 +251,7 @@ export default async function Layout({
         currencyEstimatesEnabled={currencyEstimatesEnabled}
         channelDirectoryEnabled={channelDirectoryEnabled}
         activityHistoryEnabled={activityHistoryEnabled}
+        familyContacts={familyContacts}
       >
         <AdminMenuProvider value={adminMenu}>
           <MessageReportProvider

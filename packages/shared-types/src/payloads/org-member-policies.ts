@@ -79,7 +79,8 @@ export const DEFAULT_ORG_MEMBER_POLICIES: OrgMemberPolicies = {
     studentDirectMessages: 'tutors_and_family',
     studentAttachments: true,
     deletedMessageRetentionDays: 30,
-    familyContact: 'hidden',
+    // Families see their lead, asking through support, until the organization chooses.
+    familyContact: 'support',
   },
 };
 

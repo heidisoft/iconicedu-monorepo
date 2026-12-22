@@ -5,7 +5,8 @@
 Who looks after each family and classroom ([ADR-029](../decisions/029-dedicated-staff-for-families-and-classrooms.md)).
 Migrations: `20261227000000_staff_assignments.sql`,
 `20261227010000_route_to_dedicated_staff.sql`, `20261227030000_staff_cover_and_handover.sql`,
-`20261227040000_family_contacts.sql` and `20261227050000_new_family_leads.sql`. API: `apps/api/src/modules/staff-assignments`.
+`20261227040000_family_contacts.sql`, `20261227050000_new_family_leads.sql` and
+`20261227100000_family_contact_shown_by_default.sql`. API: `apps/api/src/modules/staff-assignments`.
 
 Phases 1 to 5 of the [plan](../../plan/feature-dedicated-staff-1.md) are built: staff can be assigned, can
 see what is theirs, hear about it first, and are covered when they are away or leave. Families can see
@@ -182,13 +183,24 @@ The API routes are `POST /staff-assignments/away`, `DELETE /staff-assignments/aw
 ## What Families See
 
 A parent can see the lead of their family, and of each of their children's classrooms, as **Your
-contact** on Home and on their support requests. Settings → Messaging → **Parents see** chooses for the
-organization:
+contact**:
+
+- **Web:** in the sidebar above their name, on every page. It opens a card with who they are, what
+  they look after and, while away, who covers. Also on Home and on their support requests.
+- **Mobile:** at the top of the Messages tab, and on Home.
+
+**Ask a question** opens a small composer where the parent is. It says who will answer (their contact,
+or who covers while they are away) and sends a new question to the support channel
+(`POST /staff-assignments/my-contacts/ask`), where it goes to the family's staff first like any other.
+After sending, **Open the conversation** goes to it in Support. With **direct messages** chosen, the
+button is **Message** and opens a direct message instead.
+
+Settings → Messaging → **Parents see** chooses for the organization:
 
 | Setting                                      | Stored as | What a parent gets                                   |
 | -------------------------------------------- | --------- | ---------------------------------------------------- |
-| Nothing (the default)                        | `hidden`  | No card, and no sign that a contact exists           |
-| Their contact, with messages through support | `support` | The card, with **Message support**                   |
+| Nothing                                      | `hidden`  | No card, and no sign that a contact exists           |
+| Their contact, with messages through support | `support` | The default. The card, with **Ask a question**       |
 | Their contact, with direct messages          | `direct`  | The card, with **Message**, which opens a direct one |
 
 A family or classroom can have its own choice, where its staff are assigned (**What this family sees**).
@@ -201,9 +213,10 @@ It needs `staff.assign`; the organization's needs `settings.messaging`.
 - Parents see a name, a photo if it is a public link (otherwise an initial), what the person looks
   after, and while they are away, until when and who covers. Never an email address, a phone number or
   the team.
-- While the contact is away, **Message** becomes **Message support**.
-- **Message support** opens the support channel. The question goes to the _family's_ staff, as any other
-  does, even from a classroom lead's entry.
+- While the contact is away, **Message** becomes **Ask a question**.
+- A question goes to the _family's_ staff, as any other does, even from a classroom lead's entry.
+- An academy that would rather not show names yet chooses **Nothing** first: contacts are shown by
+  default once dedicated staff is on.
 - Turning `direct` off stops new direct messages. **Ones already started stay open**, as with the other
   messaging rules. Parents can always message staff who are participants in their child's class.
 - A lead whose profile is a tutor's is never opened to direct messages here; parents reach tutors

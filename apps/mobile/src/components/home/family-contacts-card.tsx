@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import type { FamilyContactVM } from '@iconicedu/shared-types';
 import { formatCalendarDay } from '@iconicedu/utils';
+import { AskQuestionSheet } from '@/components/home/ask-question-sheet';
 import { AvatarImage } from '@/components/profile/avatar-image';
 import { useMobileFeatureFlag } from '@/hooks/use-mobile-feature-flag';
 import { useOpenSupport } from '@/hooks/use-open-support';
@@ -26,6 +27,7 @@ export function FamilyContactsCard({
   const enabled = useMobileFeatureFlag(mobileFeatureFlagKeys.enableDedicatedStaff);
   const openSupport = useOpenSupport(orgId);
   const [opening, setOpening] = useState(false);
+  const [asking, setAsking] = useState<FamilyContactVM | null>(null);
   const { data } = useQuery({
     queryKey: ['myContacts', orgId, profileId] as const,
     queryFn: () => fetchMyContacts(orgId),
@@ -38,7 +40,7 @@ export function FamilyContactsCard({
 
   const message = async (contact: FamilyContactVM) => {
     if (contact.messaging !== 'direct') {
-      openSupport?.();
+      setAsking(contact);
       return;
     }
     setOpening(true);
@@ -117,26 +119,32 @@ export function FamilyContactsCard({
                     .join(' ')}
                 </Text>
               ) : null}
-              {direct || openSupport ? (
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    direct ? `Message ${contact.displayName}` : 'Message support'
-                  }
-                  accessibilityState={{ disabled: opening }}
-                  disabled={opening}
-                  onPress={() => void message(contact)}
-                  style={styles.action}
-                >
-                  <Text style={[styles.name, { color: colors.teal }]}>
-                    {direct ? 'Message' : 'Message support'}
-                  </Text>
-                </TouchableOpacity>
-              ) : null}
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={
+                  direct
+                    ? `Message ${contact.displayName}`
+                    : `Ask ${contact.displayName} a question`
+                }
+                accessibilityState={{ disabled: opening }}
+                disabled={opening}
+                onPress={() => void message(contact)}
+                style={styles.action}
+              >
+                <Text style={[styles.name, { color: colors.teal }]}>
+                  {direct ? 'Message' : 'Ask a question'}
+                </Text>
+              </TouchableOpacity>
             </View>
           </View>
         );
       })}
+      <AskQuestionSheet
+        orgId={orgId}
+        contact={asking}
+        onClose={() => setAsking(null)}
+        onOpenConversation={openSupport ?? undefined}
+      />
     </View>
   );
 }

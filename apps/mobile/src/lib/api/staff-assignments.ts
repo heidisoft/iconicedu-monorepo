@@ -1,5 +1,7 @@
 import type {
   FamilyContactsResponse,
+  FamilyQuestionPayload,
+  FamilyQuestionResponse,
   MyAssignedWorkVM,
   StaffAwayPayload,
   StaffAwayPeriodVM,
@@ -14,6 +16,11 @@ export function fetchMyAssignedWork(orgId: string) {
 /** For a parent: who looks after their family and their children's classrooms. */
 export function fetchMyContacts(orgId: string) {
   return apiGet<FamilyContactsResponse>('/staff-assignments/my-contacts', { orgId });
+}
+
+/** For a parent: a question for their family's staff, sent through support. */
+export function askFamilyQuestion(payload: FamilyQuestionPayload) {
+  return apiPost<FamilyQuestionResponse>('/staff-assignments/my-contacts/ask', payload);
 }
 
 /** Both return the days away that aren't over. */

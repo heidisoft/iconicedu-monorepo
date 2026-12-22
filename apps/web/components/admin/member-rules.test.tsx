@@ -93,11 +93,12 @@ it('chooses what parents see of their contacts, once dedicated staff is on', asy
 
   render(<MessagingRulesSection orgId="org-1" showFamilyContact />);
   const sees = await screen.findByLabelText('Parents see');
-  expect(sees).toHaveValue('hidden');
-  await user.selectOptions(sees, 'support');
+  // Shown through support until the academy chooses otherwise.
+  expect(sees).toHaveValue('support');
+  await user.selectOptions(sees, 'hidden');
   await user.click(screen.getByRole('button', { name: 'Save messaging rules' }));
   expect(put).toHaveBeenCalledWith('/org-member-policies/org-1/messaging', {
     ...DEFAULT_ORG_MEMBER_POLICIES.messaging,
-    familyContact: 'support',
+    familyContact: 'hidden',
   });
 });

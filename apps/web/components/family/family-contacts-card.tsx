@@ -7,6 +7,7 @@ import { Button } from '@iconicedu/ui-web';
 import { Avatar, AvatarFallback, AvatarImage } from '@iconicedu/ui-web/ui/avatar';
 import { formatCalendarDay } from '@iconicedu/utils';
 
+import { AskQuestionDialog } from '@iconicedu/web/components/family/ask-question-dialog';
 import { ensureDirectMessage } from '@iconicedu/web/lib/channels/ensure-direct-message';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 
@@ -21,23 +22,28 @@ export function FamilyContactsCard({
   orgSlug,
   profileId,
   className,
+  onAsk,
 }: {
   contacts: FamilyContactVM[];
   orgId: string;
   orgSlug: string;
   profileId: string;
   className?: string;
+  /** Opens the question somewhere else, as from a popover that closes first. */
+  onAsk?: (contact: FamilyContactVM) => void;
 }) {
   const id = React.useId();
   const router = useRouter();
   const [openingId, setOpeningId] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const [asking, setAsking] = React.useState<FamilyContactVM | null>(null);
   if (!contacts.length) return null;
 
   const message = async (contact: FamilyContactVM) => {
     const support = `/${orgSlug}/support`;
     if (contact.messaging !== 'direct') {
-      router.push(support);
+      if (onAsk) onAsk(contact);
+      else setAsking(contact);
       return;
     }
     setOpeningId(contact.profileId);
@@ -96,10 +102,14 @@ export function FamilyContactsCard({
                 variant="outline"
                 className="shrink-0"
                 disabled={openingId !== null}
-                aria-label={direct ? `Message ${contact.displayName}` : undefined}
+                aria-label={
+                  direct
+                    ? `Message ${contact.displayName}`
+                    : `Ask ${contact.displayName} a question`
+                }
                 onClick={() => void message(contact)}
               >
-                {direct ? 'Message' : 'Message support'}
+                {direct ? 'Message' : 'Ask a question'}
               </Button>
             </li>
           );
@@ -110,6 +120,15 @@ export function FamilyContactsCard({
           {error}
         </p>
       ) : null}
+      <AskQuestionDialog
+        open={asking !== null}
+        onOpenChange={(open) => {
+          if (!open) setAsking(null);
+        }}
+        orgId={orgId}
+        orgSlug={orgSlug}
+        contact={asking}
+      />
     </section>
   );
 }

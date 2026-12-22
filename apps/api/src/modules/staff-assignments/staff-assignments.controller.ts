@@ -13,7 +13,10 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
-import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
+import {
+  extractBearerToken,
+  type AuthenticatedRequest,
+} from '@iconicedu/api/lib/http/authenticated-request';
 import { DefaultFamilyLeadService } from './default-family-lead.service';
 import { FamilyContactsService } from './family-contacts.service';
 import { StaffAssignmentsService } from './staff-assignments.service';
@@ -76,6 +79,17 @@ export class StaffAssignmentsController {
   @Header('Cache-Control', 'no-store')
   myContacts(@Req() req: AuthenticatedRequest, @Query('orgId') orgId: string) {
     return this.contacts.mine(req.user.id, orgId);
+  }
+
+  /** For a parent: a question for their family's staff, through support. */
+  @Post('my-contacts/ask')
+  @HttpCode(201)
+  ask(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    return this.contacts.ask(
+      req.user.id,
+      extractBearerToken(req.headers.authorization),
+      body,
+    );
   }
 
   @Put('contact-rule')

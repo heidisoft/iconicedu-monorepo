@@ -88,14 +88,21 @@ going to `support.confidential` holders only. An assigned person is not told tha
 Parents can see the lead of their family, and of their children's classrooms, as **Your contact**. A
 setting has three values, strictest first:
 
-- **hidden** (the default): nothing is shown;
-- **support**: the contact is shown and messages go through support, where a question has an owner,
-  a status and cover. This is the recommended choice;
+- **hidden**: nothing is shown;
+- **support** (the default): the contact is shown and messages go through support, where a question
+  has an owner, a status and cover;
 - **direct**: the parent may also start a direct message with them.
 
 The organization sets it, and a family or a classroom can have its own. When both have one, the
 stricter applies to that classroom's contact, so opening a group class never overrides a limit set on
 one family. While a contact is away, new messages from the card go to support whatever the setting.
+
+A parent should know who to ask without looking for it, so **support** is the default and the contact
+is always within reach: in the web sidebar on every page, at the top of Messages on mobile, and on
+Home. **Ask a question** opens a small composer where the parent is, naming who will answer; it sends
+a new support question (`POST /staff-assignments/my-contacts/ask`), so the question has an owner and
+cover as any other does. An academy that hasn't told its staff their names will be shown chooses
+**hidden** first.
 
 Assignments still give staff no access (section 1). `direct` lets the parent start a conversation; it
 shows the staff member nothing new.

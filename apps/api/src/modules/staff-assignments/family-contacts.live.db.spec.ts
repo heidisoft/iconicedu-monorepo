@@ -13,6 +13,7 @@ import {
   liveTestsEnabled,
   type Person,
 } from '../../../test/live-conversations';
+import { MessagesService } from '@iconicedu/api/modules/messages/messages.service';
 import { FamilyContactsService } from './family-contacts.service';
 import { StaffAssignmentsService } from './staff-assignments.service';
 import { StaffCoverService } from './staff-cover.service';
@@ -36,7 +37,7 @@ describeLive('families see their contact (live)', () => {
   const assignments = new StaffAssignmentsService();
   let owner: Person, lee: Person, sam: Person, tess: Person;
   let mum: Person, dad: Person, child: Person;
-  let mumFamily: string, dadFamily: string, spaceId: string;
+  let mumFamily: string, dadFamily: string, spaceId: string, supportId: string;
 
   const assign = async (target: Target, lead: Person, team: Person[] = []) => {
     const { version } = await assignments.list(owner.authUserId, {
@@ -73,7 +74,8 @@ describeLive('families see their contact (live)', () => {
   const told = async () =>
     (await world.rows('activity_events', { event_type: 'staff.contact.changed' }))
       .filter((row) => row.org_id === world.orgId)
-      .map((row) => (row.payload as { contactName: string }).contactName);
+      .map((row) => (row.payload as { contactName: string }).contactName)
+      .sort();
 
   beforeAll(async () => {
     world = new LiveConversations();
@@ -81,7 +83,7 @@ describeLive('families see their contact (live)', () => {
     prisma = new PrismaClient({
       adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }),
     });
-    contacts = new FamilyContactsService(prisma as PrismaService);
+    contacts = new FamilyContactsService(prisma as PrismaService, new MessagesService());
     cover = new StaffCoverService(prisma as PrismaService);
     [owner, lee, sam, tess, mum, dad, child] = await Promise.all([
       world.person('staff', { role: 'owner', name: 'Olive' }),
@@ -95,17 +97,25 @@ describeLive('families see their contact (live)', () => {
     mumFamily = await world.family([mum], [child]);
     dadFamily = await world.family([dad], [child]);
     ({ spaceId } = await world.classroom([child]));
+    supportId = await world.channel([], {
+      topic: 'Support',
+      visibility: 'public',
+      purpose: 'support',
+      posting_policy_kind: 'everyone',
+    });
   }, 60_000);
   afterAll(async () => {
     await prisma?.$disconnect();
     await world?.stop();
   }, 60_000);
 
-  it('shows nobody, and tells nobody, until the academy chooses to', async () => {
+  it('shows the contact through support until the academy chooses Nothing', async () => {
     await assign({ familyId: mumFamily }, lee, [sam]);
-    expect(await seenBy(mum)).toEqual([]);
-    expect(await told()).toEqual([]);
+    expect(await seenBy(mum)).toEqual(['Lee: support']);
+    expect(await told()).toEqual(['Lee']);
     expect(await mayMessage(mum, lee)).toBe(false);
+    await organizationRule('hidden');
+    expect(await seenBy(mum)).toEqual([]);
   });
 
   it('shows separated parents only their own contact, through support', async () => {
@@ -115,8 +125,28 @@ describeLive('families see their contact (live)', () => {
     expect(await seenBy(dad)).toEqual(['Sam: support']);
     expect(await seenBy(lee)).toEqual([]);
     expect(await mayMessage(mum, lee)).toBe(false);
-    // Only Dad's contact changed after families could see one.
-    expect(await told()).toEqual(['Sam']);
+    expect(await told()).toEqual(['Lee', 'Sam']);
+  });
+
+  it('sends a parent’s question to support, owned by their family’s lead', async () => {
+    const asked = await contacts.ask(mum.authUserId, mum.token, {
+      orgId: world.orgId,
+      content: '  When is the next parents’ evening?  ',
+    });
+    expect(asked.channelId).toBe(supportId);
+    const [request] = await world.rows('support_requests', {
+      root_message_id: asked.messageId,
+    });
+    expect(request).toMatchObject({
+      requester_profile_id: mum.profileId,
+      assignee_profile_id: lee.profileId,
+    });
+    await expect(
+      contacts.ask(lee.authUserId, lee.token, { orgId: world.orgId, content: 'Hi' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      contacts.ask(mum.authUserId, mum.token, { orgId: world.orgId, content: '   ' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('opens direct messages for one family alone', async () => {

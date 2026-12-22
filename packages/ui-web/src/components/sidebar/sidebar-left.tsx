@@ -285,6 +285,7 @@ export function SidebarLeft({
   isPersonaAddEnabled,
   workspace,
   channelDirectoryHref = null,
+  footerContent = null,
   ...props
 }: React.ComponentProps<typeof Sidebar> & {
   data: SidebarLeftDataVM;
@@ -379,6 +380,8 @@ export function SidebarLeft({
   workspace?: WorkspaceNavigation;
   /** Shows Browse channels under Channels (enable-channel-directory). */
   channelDirectoryHref?: string | null;
+  /** Rendered by the app above the account menu, such as a parent's contact. */
+  footerContent?: React.ReactNode;
   onStaffProfileSave?: (input: StaffProfileSaveInput) => Promise<void> | void;
   onStatusOverrideSave?: (input: {
     status?: 'online' | 'away' | 'offline';
@@ -1173,6 +1176,7 @@ export function SidebarLeft({
         ) : null}
       </SidebarContent>
       <SidebarFooter>
+        {footerContent}
         <NavUser
           profile={data.user.profile}
           account={data.user.account}

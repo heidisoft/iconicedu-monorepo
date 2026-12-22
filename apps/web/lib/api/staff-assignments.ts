@@ -3,6 +3,8 @@ import type {
   DefaultFamilyLeadResponse,
   FamilyContactRulePayload,
   FamilyContactsResponse,
+  FamilyQuestionPayload,
+  FamilyQuestionResponse,
   MyAssignedWorkVM,
   StaffAssignedWorkVM,
   StaffAssignmentSummaryResponse,
@@ -64,6 +66,9 @@ export const staffAssignmentsApi = {
       { orgId },
       { cache: 'no-store' },
     ),
+  /** For a parent: a question for their family's staff, sent through support. */
+  ask: (api: ApiClient, payload: FamilyQuestionPayload) =>
+    api.post<FamilyQuestionResponse>('/staff-assignments/my-contacts/ask', payload),
   setContactRule: (api: ApiClient, payload: FamilyContactRulePayload) =>
     api.put<{ rule: FamilyContactRulePayload['rule'] }>(
       '/staff-assignments/contact-rule',

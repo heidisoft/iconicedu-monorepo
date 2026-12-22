@@ -34,6 +34,7 @@ import Animated, {
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { FamilyContactsCard } from '@/components/home/family-contacts-card';
 import {
   BookOpenCheck,
   MessageSquare,
@@ -385,6 +386,7 @@ function makeStyles(C: AppColors) {
       flexGrow: 1,
       paddingBottom: 16,
     },
+    contactCard: { paddingHorizontal: 12, paddingBottom: 12 },
     listSearch: {
       height: SEARCH_HIDE_OFFSET + SEARCH_RESTING_GAP,
       paddingHorizontal: 12,
@@ -2153,24 +2155,32 @@ export default function MessagesScreen() {
             snapToEnd={false}
             decelerationRate="normal"
             ListHeaderComponent={
-              <View style={s.listSearch}>
-                <ConversationSearchBar
-                  value={searchQuery}
-                  onChangeText={setSearchQuery}
-                  onFocusChange={setSearchFocused}
-                  onCancel={() => {
-                    hideSearchAfterCancel.current = true;
-                  }}
-                  colors={colors}
-                  accessibilityLabel={
-                    activeTab === 'dms'
-                      ? 'Search parents, tutors and direct messages'
-                      : activeTab === 'channels'
-                        ? 'Search classrooms and participants'
-                        : 'Search conversations and participants'
-                  }
-                />
-              </View>
+              <>
+                <View style={s.listSearch}>
+                  <ConversationSearchBar
+                    value={searchQuery}
+                    onChangeText={setSearchQuery}
+                    onFocusChange={setSearchFocused}
+                    onCancel={() => {
+                      hideSearchAfterCancel.current = true;
+                    }}
+                    colors={colors}
+                    accessibilityLabel={
+                      activeTab === 'dms'
+                        ? 'Search parents, tutors and direct messages'
+                        : activeTab === 'channels'
+                          ? 'Search classrooms and participants'
+                          : 'Search conversations and participants'
+                    }
+                  />
+                </View>
+                {/* A parent's contact, first in Messages (ADR-029); nothing when there is none. */}
+                {profileKind === 'guardian' && orgId && myProfileId ? (
+                  <View style={s.contactCard}>
+                    <FamilyContactsCard orgId={orgId} profileId={myProfileId} />
+                  </View>
+                ) : null}
+              </>
             }
             ListEmptyComponent={
               <View style={s.emptyWrap}>

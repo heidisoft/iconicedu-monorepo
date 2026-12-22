@@ -23,6 +23,7 @@ import type {
   UserOnboardingStatusVM,
   AdminMenuSectionVM,
 } from '@iconicedu/shared-types';
+import { FamilyContactChip } from '@iconicedu/web/components/family/family-contact-chip';
 import { SidebarLeft, SidebarInset } from '@iconicedu/ui-web';
 import { toast } from '@iconicedu/ui-web';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
@@ -79,7 +80,7 @@ import {
   applyPresenceToSidebarData,
   applyRealtimeOnlineProfilesToSidebarData,
 } from '@iconicedu/web/lib/presence/apply-presence';
-import type { ProfilePresenceRow } from '@iconicedu/shared-types';
+import type { FamilyContactVM, ProfilePresenceRow } from '@iconicedu/shared-types';
 import { buildChannelById } from '@iconicedu/web/lib/channels/builders/channel.builder';
 import { extractOnlineProfileIdsFromPresenceState } from '@iconicedu/web/lib/presence/realtime-presence';
 import {
@@ -189,6 +190,7 @@ export function SidebarShell({
   currencyEstimatesEnabled = false,
   channelDirectoryEnabled = false,
   activityHistoryEnabled = false,
+  familyContacts = [],
 }: {
   children: ReactNode;
   data: SidebarLeftDataVM;
@@ -212,6 +214,8 @@ export function SidebarShell({
   channelDirectoryEnabled?: boolean;
   /** Your activity in settings (enable-activity-history, ADR-031). */
   activityHistoryEnabled?: boolean;
+  /** A parent's contacts, shown above the account menu (ADR-029). */
+  familyContacts?: FamilyContactVM[];
 }) {
   const pathname = usePathname();
   const supabase = React.useMemo(() => createSupabaseBrowserClient(), []);
@@ -2796,6 +2800,16 @@ export function SidebarShell({
             channelDirectoryEnabled
               ? `${dashboardBasePath.replace(/\/$/, '')}/channels`
               : null
+          }
+          footerContent={
+            familyContacts.length ? (
+              <FamilyContactChip
+                contacts={familyContacts}
+                orgId={sidebarData.user.profile.ids.orgId}
+                orgSlug={dashboardBasePath.replace(/^\/|\/$/g, '')}
+                profileId={sidebarData.user.profile.ids.id}
+              />
+            ) : null
           }
         />
         <BookingDialog

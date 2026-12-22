@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(11);
+select plan(12);
 
 select ok((select relrowsecurity from pg_class where oid = 'public.family_contact_rules'::regclass),
   'row-level security is on');
@@ -25,10 +25,12 @@ begin
   on conflict (org_id) do update set policies = excluded.policies;
   return public.family_contact_rule(md5('family-contact-org')::uuid, null, '{}');
 end $$;
-select is(public.family_contact_rule(md5('family-contact-org')::uuid, null, '{}'), 'hidden',
-  'with nothing chosen, contacts are hidden');
+select is(public.family_contact_rule(md5('family-contact-org')::uuid, null, '{}'), 'support',
+  'with nothing chosen, contacts are shown with questions through support');
 select is(pg_temp.org_rule('{"familyContact": "direct"}'), 'direct', 'the organization can choose');
-select is(pg_temp.org_rule('{"familyContact": "anything"}'), 'hidden', 'an unknown value hides them');
+select is(pg_temp.org_rule('{"familyContact": "hidden"}'), 'hidden', 'choosing Nothing hides them');
+select is(pg_temp.org_rule('{"familyContact": "anything"}'), 'support',
+  'an unknown value is the default, as the API reads it');
 select throws_ok($$ insert into public.family_contact_rules (org_id, rule)
   values (md5('family-contact-org')::uuid, 'direct') $$, '23514', null, 'a rule belongs to one target');
 select * from finish();
