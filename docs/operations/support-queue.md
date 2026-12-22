@@ -97,9 +97,13 @@ dispatcher.
 
 ## Screens
 
-- **Web staff**: `/[orgSlug]/admin/support`, which needs `support.answer`. It has Unassigned, Mine,
-  My families (for people who look after some), All open, Waiting and Resolved views with age and first-response time. Owner, topic and priority
-  can be changed, and staff can resolve, reopen, follow and add notes.
+- **Web staff**: `/[orgSlug]/admin/support`, which needs `support.answer`. A table with Unassigned,
+  Mine, My families (for people who look after some), All open, Waiting and Resolved views, showing
+  status, priority, owner, age and first-response time. Search and the Topic, Priority and Owner
+  filters narrow the view's rows in the browser. A row opens the request on its own page,
+  `/[orgSlug]/admin/support/[requestId]?from=<view>`, laid out like the other admin editors: Take it,
+  Resolve or Reopen and Follow in the heading, then **Request** (the question, owner, topic and
+  priority), **Notes** and **History** tabs. Changes save at once, and Back returns to the view.
 - **Web requester**: `/[orgSlug]/support/requests` (**My requests**). It shows status, lets the
   requester choose a topic, and has **Still need help**.
 - **Conversation menu**: a support channel shows **Support queue** to staff and **My requests** to

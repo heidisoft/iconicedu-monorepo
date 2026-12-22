@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { Loader2, Lock } from 'lucide-react';
+import { Lock, MessageSquarePlus } from 'lucide-react';
 import {
   SUPPORT_CATEGORY_DETAILS,
   SUPPORT_REQUESTER_CATEGORIES,
@@ -10,13 +10,23 @@ import {
   type MySupportRequestVM,
   type SupportRequestCategory,
 } from '@iconicedu/shared-types';
-import { Badge, Button } from '@iconicedu/ui-web';
+import { Badge, Button, Skeleton } from '@iconicedu/ui-web';
+import { cn } from '@iconicedu/ui-web/lib/utils';
+import { AdminNativeSelect } from '@iconicedu/web/components/admin/admin-form';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 import { conversationHref } from '@iconicedu/web/app/(app)/[orgSlug]/admin/support/support-queue-format';
 
-const SELECT_CLASS =
-  'bg-input/30 border-input h-9 min-w-0 rounded-4xl border px-3 text-base outline-none md:text-sm';
+/** Waiting is on the parent, so it stands out; resolved reads as done. */
+const STATUS_TONE: Record<MySupportRequestVM['status'], string> = {
+  new: 'border-info/30 bg-info/10 text-info',
+  open: 'border-info/30 bg-info/10 text-info',
+  waiting: 'border-warning/30 bg-warning/10 text-warning',
+  resolved: 'border-success/30 bg-success/10 text-success',
+};
+
+const ALERT_CLASS =
+  'rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive';
 
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong. Try again.';
@@ -61,60 +71,92 @@ export function MyRequests({
   };
   const path = (id: string) => `/support/my-requests/${encodeURIComponent(id)}`;
 
-  if (!requests) {
-    return error ? (
-      <p role="alert" className="text-sm text-destructive">
-        {error}
-      </p>
-    ) : (
-      <Loader2
-        aria-label="Loading"
-        className="size-5 animate-spin text-muted-foreground"
-      />
-    );
-  }
+  const newQuestion = (
+    <Button asChild size="sm">
+      <Link href={`/${orgSlug}/support`}>
+        <MessageSquarePlus aria-hidden className="size-4" />
+        Ask support a new question
+      </Link>
+    </Button>
+  );
+
   return (
-    <div className="flex flex-col gap-3">
+    <section
+      aria-label="Your questions"
+      className="overflow-hidden rounded-xl border bg-card"
+    >
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b bg-muted/30 px-6 py-4">
+        <h2 className="text-sm font-semibold">
+          Your questions{requests ? ` (${requests.length})` : ''}
+        </h2>
+        {newQuestion}
+      </header>
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className={cn(ALERT_CLASS, 'm-4')}>
           {error}
         </p>
       ) : null}
-      {requests.length ? (
-        <ul className="flex flex-col gap-3">
+      {!requests ? (
+        error ? null : (
+          <div role="status" aria-label="Loading" className="divide-y divide-border/60">
+            {[0, 1, 2].map((index) => (
+              <div key={index} className="flex flex-col gap-2 px-6 py-4">
+                <Skeleton className="h-5 w-24 rounded-full" />
+                <Skeleton className="h-4 w-2/3 rounded-md" />
+              </div>
+            ))}
+          </div>
+        )
+      ) : requests.length ? (
+        <ul className="divide-y divide-border/60">
           {requests.map((request) => {
             const busy = busyId === request.id;
             return (
-              <li key={request.id} className="flex flex-col gap-2 rounded-2xl border p-4">
-                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  <Badge variant={request.status === 'waiting' ? 'default' : 'outline'}>
+              <li key={request.id} className="flex flex-col gap-2.5 px-6 py-4">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                  <Badge variant="outline" className={STATUS_TONE[request.status]}>
                     {SUPPORT_STATUS_REQUESTER_LABELS[request.status]}
                   </Badge>
-                  <span>Asked {when(request.createdAt)}</span>
                   {request.category === 'confidential' ? (
-                    <span className="inline-flex items-center gap-1">
-                      <Lock className="size-3" /> Confidential
-                    </span>
+                    <Badge variant="outline" className="gap-1">
+                      <Lock aria-hidden className="size-3" /> Confidential
+                    </Badge>
                   ) : null}
+                  <span className="ml-auto">Asked {when(request.createdAt)}</span>
                 </div>
                 <p className="line-clamp-2 text-sm font-medium">
                   {request.snippet ?? 'Your question'}
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
-                  <Link
-                    href={conversationHref(orgSlug, request)}
-                    className="text-sm font-medium text-action underline-offset-4 hover:underline"
-                  >
-                    Open
-                  </Link>
+                  <Button asChild size="sm" variant="outline">
+                    <Link href={conversationHref(orgSlug, request)}>Open</Link>
+                  </Button>
+                  {request.status === 'resolved' ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() =>
+                        void act(request.id, () =>
+                          api.post(`${path(request.id)}/reopen`, { orgId, profileId }),
+                        )
+                      }
+                    >
+                      Still need help
+                    </Button>
+                  ) : null}
                   {request.category !== 'class_request' ? (
-                    <>
-                      <label htmlFor={`topic-${request.id}`} className="sr-only">
+                    <div className="ml-auto flex items-center gap-2">
+                      <label
+                        htmlFor={`topic-${request.id}`}
+                        className="text-xs text-muted-foreground"
+                      >
                         Topic
                       </label>
-                      <select
+                      <AdminNativeSelect
                         id={`topic-${request.id}`}
-                        className={SELECT_CLASS}
+                        className="w-auto"
                         value={request.category}
                         disabled={busy}
                         onChange={(event) => {
@@ -129,25 +171,13 @@ export function MyRequests({
                             {SUPPORT_CATEGORY_DETAILS[category].label}
                           </option>
                         ))}
-                      </select>
-                    </>
+                      </AdminNativeSelect>
+                    </div>
                   ) : (
-                    <span className="text-xs text-muted-foreground">Class request</span>
+                    <span className="ml-auto text-xs text-muted-foreground">
+                      Class request
+                    </span>
                   )}
-                  {request.status === 'resolved' ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() =>
-                        void act(request.id, () =>
-                          api.post(`${path(request.id)}/reopen`, { orgId, profileId }),
-                        )
-                      }
-                    >
-                      Still need help
-                    </Button>
-                  ) : null}
                 </div>
                 {request.category === 'confidential' ? (
                   <p className="text-xs text-muted-foreground">
@@ -159,16 +189,10 @@ export function MyRequests({
           })}
         </ul>
       ) : (
-        <p className="text-sm text-muted-foreground">
+        <p className="px-6 py-10 text-center text-sm text-muted-foreground">
           You haven’t asked support anything yet.
         </p>
       )}
-      <Link
-        href={`/${orgSlug}/support`}
-        className="text-sm font-medium text-action underline-offset-4 hover:underline"
-      >
-        Ask support a new question
-      </Link>
-    </div>
+    </section>
   );
 }

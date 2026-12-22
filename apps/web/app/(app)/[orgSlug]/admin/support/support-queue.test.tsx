@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { SupportRequestDetailVM, SupportRequestVM } from '@iconicedu/shared-types';
 import { SupportQueue } from './support-queue';
+import { filterSupportRequests } from './support-queue-format';
 
 const { get, post, patch } = vi.hoisted(() => ({
   get: vi.fn(),
@@ -13,6 +14,8 @@ const { get, post, patch } = vi.hoisted(() => ({
 vi.mock('@iconicedu/web/lib/api/http-client', () => ({
   createApiClient: () => ({ get, post, patch }),
 }));
+const { push } = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
 vi.mock('@iconicedu/web/lib/supabase/client', () => ({
   createSupabaseBrowserClient: () => ({}),
 }));
@@ -106,64 +109,49 @@ it('switches views', async () => {
   );
 });
 
-it('opens a request, takes it and resolves it', async () => {
-  patch.mockResolvedValue({ ...detail, assignee: person('me', 'Sam Staff') });
+it('opens a request on its own page, remembering the view', async () => {
   renderQueue();
-  await userEvent.click(await screen.findByText('My invoice is wrong'));
-  expect(
-    await screen.findByRole('link', { name: /Open the conversation/ }),
-  ).toHaveProperty('href', expect.stringContaining('/acme/c/support?thread=t1'));
-  await userEvent.click(screen.getByRole('button', { name: 'Take it' }));
-  expect(patch).toHaveBeenCalledWith('/support/requests/r1', {
-    orgId: 'org',
-    assigneeProfileId: 'me',
-  });
-  await userEvent.click(screen.getByRole('button', { name: 'Resolve' }));
-  expect(patch).toHaveBeenLastCalledWith('/support/requests/r1', {
-    orgId: 'org',
-    status: 'resolved',
-  });
+  const link = await screen.findByRole('link', { name: 'My invoice is wrong' });
+  expect(link.getAttribute('href')).toBe('/acme/admin/support/r1?from=unassigned');
+  await userEvent.click(screen.getByText('Mia Mum'));
+  expect(push).toHaveBeenCalledWith('/acme/admin/support/r1?from=unassigned');
 });
 
-it('adds an internal note', async () => {
-  post.mockResolvedValue({
-    ...detail,
-    notes: [
-      {
-        id: 'n1',
-        author: person('me', 'Sam Staff'),
-        body: 'Called them',
-        createdAt: request.createdAt,
-      },
-    ],
-  });
+it('searches and filters what the view returned', async () => {
+  const other: SupportRequestVM = {
+    ...request,
+    id: 'r2',
+    snippet: 'When is the next lesson?',
+    category: 'scheduling',
+    priority: 'urgent',
+    assignee: person('me', 'Sam Staff'),
+  };
+  get.mockImplementation(async () => ({ requests: [request, other], counts }));
   renderQueue();
-  await userEvent.click(await screen.findByText('My invoice is wrong'));
-  await userEvent.type(await screen.findByLabelText('Add a note'), 'Called them');
-  await userEvent.click(screen.getByRole('button', { name: 'Add note' }));
-  expect(post).toHaveBeenCalledWith('/support/requests/r1/notes', {
-    orgId: 'org',
-    body: 'Called them',
-  });
-  expect(await screen.findByText('Called them')).toBeTruthy();
+  await screen.findByText('My invoice is wrong');
+  await userEvent.type(
+    screen.getByPlaceholderText('Search questions and people'),
+    'lesson',
+  );
+  expect(screen.queryByText('My invoice is wrong')).toBeNull();
+  expect(screen.getByText('When is the next lesson?')).toBeTruthy();
+  await userEvent.clear(screen.getByPlaceholderText('Search questions and people'));
+  await userEvent.type(
+    screen.getByPlaceholderText('Search questions and people'),
+    'nothing',
+  );
+  expect(screen.getByText('No requests match these filters.')).toBeTruthy();
 });
 
-it('offers only trusted staff for a confidential request', async () => {
-  get.mockImplementation(async (path: string) => {
-    if (path === '/support/requests') return { requests: [request], counts };
-    if (path === '/support/staff') {
-      return [
-        { ...person('me', 'Sam Staff'), confidential: false },
-        { ...person('owner', 'Olive Owner'), confidential: true },
-      ];
-    }
-    return { ...detail, category: 'confidential' };
-  });
-  renderQueue();
-  await userEvent.click(await screen.findByText('My invoice is wrong'));
-  const owner = (await screen.findByLabelText('Owner')) as HTMLSelectElement;
-  expect([...owner.options].map((option) => option.text)).toEqual([
-    'Unassigned',
-    'Olive Owner',
-  ]);
+it('filters by topic, priority and owner', () => {
+  const mine = { ...request, id: 'r2', assignee: person('me', 'Sam Staff') };
+  const urgent = { ...request, id: 'r3', priority: 'urgent' as const };
+  const all = { search: '', category: 'all', priority: 'all', owner: 'all' };
+  const ids = (filters: typeof all) =>
+    filterSupportRequests([request, mine, urgent], filters, 'me').map(({ id }) => id);
+  expect(ids({ ...all, owner: 'me' })).toEqual(['r2']);
+  expect(ids({ ...all, owner: 'none' })).toEqual(['r1', 'r3']);
+  expect(ids({ ...all, priority: 'urgent' })).toEqual(['r3']);
+  expect(ids({ ...all, category: 'scheduling' })).toEqual([]);
+  expect(ids({ ...all, search: 'sam' })).toEqual(['r2']);
 });

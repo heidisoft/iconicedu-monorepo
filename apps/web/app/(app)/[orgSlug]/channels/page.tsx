@@ -35,15 +35,18 @@ export default async function Page({ params }: { params: Promise<{ orgSlug: stri
   });
   return (
     <div className="flex min-h-full flex-col">
-      <DashboardHeader />
-      <main className="mx-auto w-full max-w-3xl px-4 py-6">
-        <h1 className="text-2xl font-semibold">Browse channels</h1>
+      <DashboardHeader title="Browse channels" />
+      <main className="mx-auto flex w-full max-w-4xl flex-col p-4 sm:p-6 lg:p-8">
+        <h1 className="text-2xl font-semibold tracking-tight">Browse channels</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           Channels open to you. Join to read and take part; leave whenever you like.
         </p>
         {showCommunity ? (
           <p className="mt-1 text-sm">
-            <a href={`/${orgSlug}/community`} className="underline underline-offset-4">
+            <a
+              href={`/${orgSlug}/community`}
+              className="font-medium text-action underline-offset-4 hover:underline"
+            >
               Your community
             </a>{' '}
             <span className="text-muted-foreground">

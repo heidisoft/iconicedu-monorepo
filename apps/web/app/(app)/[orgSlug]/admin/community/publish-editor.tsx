@@ -44,7 +44,7 @@ export function PublishEditor({
   return (
     <section
       aria-label="Publish as a page"
-      className="flex flex-col gap-5 rounded-2xl border p-5"
+      className="flex flex-col gap-5 rounded-xl border bg-card p-6"
     >
       <header>
         <h2 className="text-base font-semibold">Publish as a page</h2>

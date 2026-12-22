@@ -1,7 +1,6 @@
 'use client';
 
 import * as React from 'react';
-import { Loader2 } from 'lucide-react';
 import {
   HELD_POST_RESPONSE_MAX_LENGTH,
   POST_HOLD_REASON_LABELS,
@@ -30,7 +29,14 @@ import {
   ADMIN_TABLE_CLASS,
   ADMIN_TABLE_HEADER_CLASS,
 } from '@iconicedu/web/components/admin/admin-table';
-import { AdminEmptyState } from '@iconicedu/web/components/admin/admin-table-card';
+import {
+  AdminQueueSkeleton,
+  AdminQueueTabs,
+} from '@iconicedu/web/components/admin/admin-queue';
+import {
+  AdminEmptyState,
+  AdminTableCard,
+} from '@iconicedu/web/components/admin/admin-table-card';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 import { PublishEditor } from './publish-editor';
@@ -75,7 +81,7 @@ function HeldPost({
   const id = `held-response-${post.id}`;
   return (
     <li
-      className="flex flex-col gap-3 rounded-xl border p-4"
+      className="flex flex-col gap-3 px-6 py-5"
       aria-label={`Post by ${post.authorName}`}
     >
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -155,18 +161,19 @@ function Pages({
   if (!items.length) {
     return (
       <AdminEmptyState
+        className="m-6"
         title="No public pages yet"
         description="Open a question in a community channel and choose Publish as a page from its menu."
       />
     );
   }
   return (
-    <ul className="flex flex-col gap-3">
+    <ul className="divide-y divide-border/60">
       {items.map((page) => (
         <li
           key={page.id}
           aria-label={page.title}
-          className="flex flex-wrap items-start justify-between gap-3 rounded-xl border p-4"
+          className="flex flex-wrap items-start justify-between gap-3 px-6 py-4 hover:bg-muted/30"
         >
           <div className="min-w-0">
             <p className="flex flex-wrap items-center gap-2 font-medium">
@@ -195,7 +202,7 @@ function Pages({
             {page.isLive ? (
               <a
                 href={`/community/${page.slug}`}
-                className="text-sm underline underline-offset-4"
+                className="text-sm font-medium text-action underline-offset-4 hover:underline"
               >
                 See the page
               </a>
@@ -222,6 +229,7 @@ function Measures({ items }: { items: CommunityMeasuresVM[] }) {
   if (!items.length) {
     return (
       <AdminEmptyState
+        className="m-6"
         title="No community channels yet"
         description="Make one under Channels, with Community as its type."
       />
@@ -229,8 +237,8 @@ function Measures({ items }: { items: CommunityMeasuresVM[] }) {
   }
   const showSafety = items.some((item) => item.childSafetyReports !== null);
   return (
-    <div className="flex flex-col gap-3">
-      <div className="overflow-x-auto rounded-xl border bg-card">
+    <div className="flex flex-col">
+      <div className="overflow-x-auto">
         <Table className={ADMIN_TABLE_CLASS} aria-label="Community measures">
           <TableHeader className={ADMIN_TABLE_HEADER_CLASS}>
             <TableRow>
@@ -269,7 +277,7 @@ function Measures({ items }: { items: CommunityMeasuresVM[] }) {
           </TableBody>
         </Table>
       </div>
-      <p className="text-xs text-muted-foreground">
+      <p className="border-t border-border/60 px-6 py-3 text-xs text-muted-foreground">
         The last 8 weeks. “Answered in a day” counts questions at least a day old that
         someone else replied to within a day. “Usual wait” is the middle time a post
         waited for a moderator.
@@ -331,28 +339,11 @@ export function CommunityDashboard({
 
   return (
     <div className="flex flex-col gap-4">
-      <div role="tablist" aria-label="Community" className="flex flex-wrap gap-2">
-        {TABS.map(({ key, label }) => (
-          <Button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={tab === key}
-            variant={tab === key ? 'default' : 'outline'}
-            onClick={() => {
-              setTab(key);
-              setError('');
-            }}
-          >
-            {label}
-            {key === 'waiting' && overview ? (
-              <span className="ml-1 text-xs opacity-80">{overview.heldPosts.length}</span>
-            ) : null}
-          </Button>
-        ))}
-      </div>
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p
+          role="alert"
+          className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive"
+        >
           {error}
         </p>
       ) : null}
@@ -368,47 +359,68 @@ export function CommunityDashboard({
           }
         />
       ) : null}
-      {!overview ? (
-        error ? null : (
-          <Loader2 aria-label="Loading" className="size-5 animate-spin" />
-        )
-      ) : tab === 'waiting' ? (
-        overview.heldPosts.length ? (
-          <ul className="flex flex-col gap-3">
-            {overview.heldPosts.map((post) => (
-              <HeldPost
-                key={post.id}
-                post={post}
-                busy={busy}
-                onDecide={(decision) =>
-                  void run(
-                    `/community/admin/held-posts/${encodeURIComponent(post.id)}`,
-                    decision,
-                  )
-                }
-              />
-            ))}
-          </ul>
-        ) : (
-          <AdminEmptyState
-            title="Nothing is waiting"
-            description="People’s first posts, and posts with links or contact details, wait here."
+      <AdminTableCard
+        loading={busy}
+        toolbar={
+          <AdminQueueTabs
+            label="Community"
+            tabs={TABS.map(({ key, label }) => ({
+              id: key,
+              label,
+              count:
+                key === 'waiting' && overview ? overview.heldPosts.length : undefined,
+            }))}
+            active={tab}
+            onSelect={(key) => {
+              setTab(key);
+              setError('');
+            }}
           />
-        )
-      ) : tab === 'pages' ? (
-        <Pages
-          items={overview.publications}
-          busy={busy}
-          onWithdraw={(id) =>
-            void run(
-              `/community/admin/publications/${encodeURIComponent(id)}/withdraw`,
-              {},
-            )
-          }
-        />
-      ) : (
-        <Measures items={overview.measures} />
-      )}
+        }
+      >
+        {!overview ? (
+          error ? null : (
+            <AdminQueueSkeleton rows={3} />
+          )
+        ) : tab === 'waiting' ? (
+          overview.heldPosts.length ? (
+            <ul className="divide-y divide-border/60">
+              {overview.heldPosts.map((post) => (
+                <HeldPost
+                  key={post.id}
+                  post={post}
+                  busy={busy}
+                  onDecide={(decision) =>
+                    void run(
+                      `/community/admin/held-posts/${encodeURIComponent(post.id)}`,
+                      decision,
+                    )
+                  }
+                />
+              ))}
+            </ul>
+          ) : (
+            <AdminEmptyState
+              className="m-6"
+              title="Nothing is waiting"
+              description="People’s first posts, and posts with links or contact details, wait here."
+            />
+          )
+        ) : tab === 'pages' ? (
+          <Pages
+            items={overview.publications}
+            busy={busy}
+            onWithdraw={(id) =>
+              void run(
+                `/community/admin/publications/${encodeURIComponent(id)}/withdraw`,
+                {},
+              )
+            }
+          />
+        ) : (
+          <Measures items={overview.measures} />
+        )}
+      </AdminTableCard>
       {overview ? (
         <p className="text-xs text-muted-foreground">
           {overview.moderators.length

@@ -5,6 +5,7 @@ import {
   isSupportRequestCategory,
   isSupportRequestPriority,
   isSupportRequestStatus,
+  type SupportQueueView,
   type SupportRequestEventVM,
   type SupportRequestVM,
 } from '@iconicedu/shared-types';
@@ -74,4 +75,55 @@ export function conversationHref(
   return request.threadId
     ? `${base}?thread=${encodeURIComponent(request.threadId)}`
     : base;
+}
+
+/** The queue, on a view. */
+export function supportQueueHref(orgSlug: string, view: SupportQueueView): string {
+  const base = `/${orgSlug}/admin/support`;
+  return view === 'unassigned' ? base : `${base}?view=${view}`;
+}
+
+/** One request's page, remembering the view it was opened from. */
+export function supportRequestHref(
+  orgSlug: string,
+  requestId: string,
+  view: SupportQueueView,
+): string {
+  return `/${orgSlug}/admin/support/${encodeURIComponent(requestId)}?from=${view}`;
+}
+
+export type SupportQueueFilters = {
+  search: string;
+  /** A category, or `all`. */
+  category: string;
+  /** A priority, or `all`. */
+  priority: string;
+  /** `all`, `me`, `none` (unassigned) or a staff profile id. */
+  owner: string;
+};
+
+/**
+ * The view's requests narrowed by the table's filters. The view already chose
+ * them on the server; this only searches and filters what it returned.
+ */
+export function filterSupportRequests(
+  requests: SupportRequestVM[],
+  filters: SupportQueueFilters,
+  meProfileId: string | null,
+): SupportRequestVM[] {
+  const words = filters.search.trim().toLowerCase();
+  return requests.filter((request) => {
+    if (filters.category !== 'all' && request.category !== filters.category) return false;
+    if (filters.priority !== 'all' && request.priority !== filters.priority) return false;
+    const owner = request.assignee?.profileId ?? null;
+    if (filters.owner === 'me' && owner !== meProfileId) return false;
+    if (filters.owner === 'none' && owner !== null) return false;
+    if (!['all', 'me', 'none'].includes(filters.owner) && owner !== filters.owner) {
+      return false;
+    }
+    if (!words) return true;
+    return [request.snippet, request.requester.displayName, request.assignee?.displayName]
+      .filter(Boolean)
+      .some((text) => text!.toLowerCase().includes(words));
+  });
 }

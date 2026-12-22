@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Loader2, Lock, Paperclip } from 'lucide-react';
+import { Clock, Lock, Paperclip } from 'lucide-react';
 import {
   MESSAGE_REPORT_OUTCOME_LABELS,
   MESSAGE_REPORT_REASON_DETAILS,
@@ -27,7 +27,22 @@ import {
   Button,
 } from '@iconicedu/ui-web';
 import { cn } from '@iconicedu/ui-web/lib/utils';
-import { AdminEmptyState } from '@iconicedu/web/components/admin/admin-table-card';
+import { AdminNativeSelect } from '@iconicedu/web/components/admin/admin-form';
+import {
+  AdminDetailCard,
+  AdminDetailSection,
+  AdminQueueLayout,
+  AdminQueueList,
+  AdminQueuePlaceholder,
+  AdminQueueRow,
+  AdminQueueSkeleton,
+  AdminQueueTabs,
+  AdminTimeline,
+} from '@iconicedu/web/components/admin/admin-queue';
+import {
+  AdminEmptyState,
+  AdminTableCard,
+} from '@iconicedu/web/components/admin/admin-table-card';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 
@@ -37,9 +52,6 @@ const TABS: Array<{ key: Tab; label: string }> = [
   { key: 'closed', label: 'Closed' },
   { key: 'restrictions', label: 'Paused and suspended' },
 ];
-const SELECT_CLASS =
-  'bg-input/30 border-input h-9 min-w-0 rounded-4xl border px-3 text-base outline-none md:text-sm';
-
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : 'Something went wrong. Try again.';
 
@@ -83,45 +95,37 @@ function ReportRow({
   onSelect: () => void;
 }) {
   return (
-    <li>
-      <button
-        type="button"
-        onClick={onSelect}
-        aria-current={selected ? 'true' : undefined}
-        className={cn(
-          'flex w-full flex-col gap-1 rounded-xl border px-4 py-3 text-left transition-colors hover:bg-muted/50',
-          selected && 'border-action bg-muted/60',
-        )}
-      >
-        <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <Badge variant={report.reason === 'child_safety' ? 'destructive' : 'outline'}>
-            {MESSAGE_REPORT_REASON_DETAILS[report.reason].label}
+    <AdminQueueRow selected={selected} onSelect={onSelect}>
+      <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+        <Badge variant={report.reason === 'child_safety' ? 'destructive' : 'outline'}>
+          {MESSAGE_REPORT_REASON_DETAILS[report.reason].label}
+        </Badge>
+        {report.isConfidential ? (
+          <Badge variant="outline" className="gap-1">
+            <Lock aria-hidden className="size-3" /> Confidential
           </Badge>
-          {report.isConfidential ? (
-            <span className="inline-flex items-center gap-1">
-              <Lock className="size-3" /> Confidential
-            </span>
-          ) : null}
-          {report.otherReports ? (
-            <span>
-              {report.otherReports} more{' '}
-              {report.otherReports === 1 ? 'report' : 'reports'}
-            </span>
-          ) : null}
-          {report.outcome ? (
-            <span>{MESSAGE_REPORT_OUTCOME_LABELS[report.outcome]}</span>
-          ) : null}
-        </span>
-        <span className="line-clamp-2 text-sm font-medium">
-          {report.snippet ?? 'No words to show'}
-        </span>
-        <span className="text-xs text-muted-foreground">
-          By {report.subject.displayName}
-          {report.conversation ? ` in ${report.conversation.label}` : ''} · reported{' '}
+        ) : null}
+        {report.otherReports ? (
+          <span>
+            {report.otherReports} more {report.otherReports === 1 ? 'report' : 'reports'}
+          </span>
+        ) : null}
+        {report.outcome ? (
+          <span>{MESSAGE_REPORT_OUTCOME_LABELS[report.outcome]}</span>
+        ) : null}
+        <span className="ml-auto inline-flex items-center gap-1">
+          <Clock aria-hidden className="size-3" />
           {when(report.createdAt)}
         </span>
-      </button>
-    </li>
+      </span>
+      <span className="line-clamp-2 text-sm font-medium">
+        {report.snippet ?? 'No words to show'}
+      </span>
+      <span className="text-xs text-muted-foreground">
+        By {report.subject.displayName}
+        {report.conversation ? ` in ${report.conversation.label}` : ''}
+      </span>
+    </AdminQueueRow>
   );
 }
 
@@ -141,40 +145,56 @@ function ReportDetail({
     (event) => event.kind !== 'reported' && event.kind !== 'closed',
   );
   return (
-    <section aria-label="Report" className="flex flex-col gap-5 rounded-2xl border p-5">
-      <header className="flex flex-col gap-1">
-        <h2 className="text-base font-semibold">
-          {MESSAGE_REPORT_REASON_DETAILS[detail.reason].label}
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          {detail.reporter.displayName} reported a message by {name}
-          {detail.conversation ? ` in ${detail.conversation.label}` : ''} on{' '}
-          {when(detail.createdAt)}. {name} isn’t told who reported it.
-        </p>
-        {detail.note ? (
-          <blockquote className="mt-2 whitespace-pre-wrap rounded-xl bg-muted/50 px-3 py-2 text-sm">
-            {detail.note}
-          </blockquote>
-        ) : null}
-      </header>
-
-      <div className="flex flex-col gap-2">
-        <h3 className="text-sm font-semibold">What was said</h3>
-        <p className="text-xs text-muted-foreground">
-          {detail.isErased
+    <AdminDetailCard
+      label="Report"
+      header={
+        <>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge
+              variant="outline"
+              className={
+                detail.status === 'open'
+                  ? 'border-warning/30 bg-warning/10 text-warning'
+                  : 'border-success/30 bg-success/10 text-success'
+              }
+            >
+              {detail.status === 'open' ? 'Open' : 'Closed'}
+            </Badge>
+          </div>
+          <h2 className="text-base font-semibold">
+            {MESSAGE_REPORT_REASON_DETAILS[detail.reason].label}
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            {detail.reporter.displayName} reported a message by {name}
+            {detail.conversation ? ` in ${detail.conversation.label}` : ''} on{' '}
+            {when(detail.createdAt)}. {name} isn’t told who reported it.
+          </p>
+          {detail.note ? (
+            <blockquote className="mt-1 border-l-2 border-border pl-3 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">
+              {detail.note}
+            </blockquote>
+          ) : null}
+        </>
+      }
+    >
+      <AdminDetailSection
+        title="What was said"
+        description={
+          detail.isErased
             ? 'The copy was erased when the retention period ended.'
-            : 'A copy from the moment it was reported. Editing or deleting the message doesn’t change it.'}
-        </p>
+            : 'A copy from the moment it was reported. Editing or deleting the message doesn’t change it.'
+        }
+      >
         <ul className="flex flex-col gap-2">
           {detail.messages.map((message) => (
             <li
               key={message.id}
               aria-current={message.isReported ? 'true' : undefined}
               className={cn(
-                'rounded-xl px-3 py-2 text-sm',
+                'rounded-lg border px-3 py-2 text-sm',
                 message.isReported
-                  ? 'border border-destructive/50 bg-destructive/5'
-                  : 'bg-muted/40 text-muted-foreground',
+                  ? 'border-destructive/40 bg-destructive/5'
+                  : 'border-transparent bg-muted/40 text-muted-foreground',
               )}
             >
               <p className="text-xs">
@@ -207,11 +227,10 @@ function ReportDetail({
             </li>
           ))}
         </ul>
-      </div>
+      </AdminDetailSection>
 
       {detail.status === 'open' ? (
-        <div className="flex flex-col gap-3">
-          <h3 className="text-sm font-semibold">What to do</h3>
+        <AdminDetailSection title="What to do">
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
@@ -237,9 +256,9 @@ function ReportDetail({
               <label htmlFor="pause-length" className="text-sm">
                 Stop {name} posting for
               </label>
-              <select
+              <AdminNativeSelect
                 id="pause-length"
-                className={SELECT_CLASS}
+                className="w-auto"
                 value={hours}
                 disabled={busy}
                 onChange={(event) => setHours(Number(event.target.value))}
@@ -249,7 +268,7 @@ function ReportDetail({
                     {option.label}
                   </option>
                 ))}
-              </select>
+              </AdminNativeSelect>
               <Button
                 type="button"
                 variant="outline"
@@ -264,27 +283,29 @@ function ReportDetail({
               Only an owner can pause or suspend a member of staff.
             </p>
           )}
-          <Button
-            type="button"
-            className="self-start"
-            disabled={busy}
-            onClick={() => onAct({ action: 'close' })}
-          >
-            {acted ? 'Close report' : 'Close without action'}
-          </Button>
-        </div>
+          <div className="flex justify-end border-t border-border/60 pt-3">
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={() => onAct({ action: 'close' })}
+            >
+              {acted ? 'Close report' : 'Close without action'}
+            </Button>
+          </div>
+        </AdminDetailSection>
       ) : null}
 
-      <div className="flex flex-col gap-2">
-        <h3 className="text-sm font-semibold">History</h3>
-        <ol className="flex flex-col gap-1 text-sm text-muted-foreground">
-          {detail.events.map((event) => (
-            <li key={event.id}>
-              {describeReportEvent(event)} · {when(event.createdAt)}
-            </li>
-          ))}
-        </ol>
-      </div>
+      {detail.events.length ? (
+        <AdminDetailSection title="History">
+          <AdminTimeline
+            items={detail.events.map((event) => ({
+              id: event.id,
+              text: describeReportEvent(event),
+              when: when(event.createdAt),
+            }))}
+          />
+        </AdminDetailSection>
+      ) : null}
 
       <AlertDialog
         open={confirming !== null}
@@ -314,7 +335,7 @@ function ReportDetail({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </section>
+    </AdminDetailCard>
   );
 }
 
@@ -330,17 +351,18 @@ function Restrictions({
   if (!items.length) {
     return (
       <AdminEmptyState
+        className="m-6"
         title="Nobody is paused or suspended"
         description="People whose posting is paused, or whose account is suspended, are listed here."
       />
     );
   }
   return (
-    <ul className="flex flex-col gap-2">
+    <ul className="divide-y divide-border/60">
       {items.map((item) => (
         <li
           key={`${item.kind}-${item.accountId}`}
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3"
+          className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 hover:bg-muted/30"
         >
           <span className="flex flex-col">
             <span className="text-sm font-medium">{item.displayName}</span>
@@ -353,6 +375,7 @@ function Restrictions({
           {item.canLift ? (
             <Button
               type="button"
+              size="sm"
               variant="outline"
               disabled={busy}
               aria-label={
@@ -462,73 +485,80 @@ export function ModerationQueue({
       );
     });
 
+  const selectTab = (key: Tab) => {
+    if (key === tab) return;
+    setTab(key);
+    setQueue(null);
+    setDetail(null);
+    setError('');
+  };
+  const tabs = TABS.map(({ key, label }) => ({
+    id: key,
+    label,
+    count: key === 'open' && queue ? queue.openCount : undefined,
+  }));
+  const toolbar = (
+    <AdminQueueTabs label="Reports" tabs={tabs} active={tab} onSelect={selectTab} />
+  );
+
   return (
     <div className="flex flex-col gap-4">
-      <div role="tablist" aria-label="Reports" className="flex flex-wrap gap-2">
-        {TABS.map(({ key, label }) => (
-          <Button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={tab === key}
-            variant={tab === key ? 'default' : 'outline'}
-            onClick={() => {
-              if (key === tab) return;
-              setTab(key);
-              setQueue(null);
-              setDetail(null);
-              setError('');
-            }}
-          >
-            {label}
-            {key === 'open' && queue ? (
-              <span className="ml-1 text-xs opacity-80">{queue.openCount}</span>
-            ) : null}
-          </Button>
-        ))}
-      </div>
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p
+          role="alert"
+          className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive"
+        >
           {error}
         </p>
       ) : null}
       {tab === 'restrictions' ? (
-        restrictions ? (
-          <Restrictions items={restrictions} busy={busy} onLift={lift} />
-        ) : (
-          <Loader2 aria-label="Loading" className="size-5 animate-spin" />
-        )
+        <AdminTableCard loading={busy} toolbar={toolbar}>
+          {restrictions ? (
+            <Restrictions items={restrictions} busy={busy} onLift={lift} />
+          ) : (
+            <AdminQueueSkeleton rows={3} />
+          )}
+        </AdminTableCard>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
-          <div>
-            {!queue ? (
-              <Loader2 aria-label="Loading" className="size-5 animate-spin" />
-            ) : queue.reports.length ? (
-              <ul className="flex flex-col gap-2">
-                {queue.reports.map((report) => (
-                  <ReportRow
-                    key={report.id}
-                    report={report}
-                    selected={detail?.id === report.id}
-                    onSelect={() => void open(report.id)}
-                  />
-                ))}
-              </ul>
+        <AdminQueueLayout
+          list={
+            <AdminTableCard loading={busy} toolbar={toolbar}>
+              {!queue ? (
+                <AdminQueueSkeleton />
+              ) : queue.reports.length ? (
+                <AdminQueueList>
+                  {queue.reports.map((report) => (
+                    <ReportRow
+                      key={report.id}
+                      report={report}
+                      selected={detail?.id === report.id}
+                      onSelect={() => void open(report.id)}
+                    />
+                  ))}
+                </AdminQueueList>
+              ) : (
+                <AdminEmptyState
+                  className="m-6"
+                  title={tab === 'open' ? 'Nothing to look at' : 'No closed reports'}
+                  description={
+                    tab === 'open'
+                      ? 'When someone reports a message, it appears here.'
+                      : 'Reports you close are kept here.'
+                  }
+                />
+              )}
+            </AdminTableCard>
+          }
+          detail={
+            detail ? (
+              <ReportDetail key={detail.id} detail={detail} busy={busy} onAct={act} />
             ) : (
-              <AdminEmptyState
-                title={tab === 'open' ? 'Nothing to look at' : 'No closed reports'}
-                description={
-                  tab === 'open'
-                    ? 'When someone reports a message, it appears here.'
-                    : 'Reports you close are kept here.'
-                }
-              />
-            )}
-          </div>
-          {detail ? (
-            <ReportDetail key={detail.id} detail={detail} busy={busy} onAct={act} />
-          ) : null}
-        </div>
+              <AdminQueuePlaceholder>
+                Choose a report to see it here.
+              </AdminQueuePlaceholder>
+            )
+          }
+        />
       )}
     </div>
   );

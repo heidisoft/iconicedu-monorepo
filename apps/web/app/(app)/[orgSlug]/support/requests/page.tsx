@@ -33,10 +33,10 @@ export default async function MyRequestsPage({
   return (
     <div className="flex min-w-0 flex-1 flex-col">
       <DashboardHeader title="My support requests" />
-      <main className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-4 sm:p-6">
+      <main className="mx-auto flex w-full max-w-4xl flex-col gap-6 p-4 sm:p-6 lg:p-8">
         <div className="flex flex-col gap-1">
-          <h1 className="text-xl font-semibold">My support requests</h1>
-          <p className="text-sm text-muted-foreground">
+          <h1 className="text-2xl font-semibold tracking-tight">My support requests</h1>
+          <p className="max-w-3xl text-sm text-muted-foreground">
             Everything you have asked support, and where each one stands.
           </p>
         </div>

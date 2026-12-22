@@ -24,9 +24,9 @@ export default async function Page({ params }: { params: Promise<{ orgSlug: stri
   if (!profile || profile.kind === 'child') notFound();
   return (
     <div className="flex min-h-full flex-col">
-      <DashboardHeader />
-      <main className="mx-auto w-full max-w-3xl px-4 py-6">
-        <h1 className="text-2xl font-semibold">Your community</h1>
+      <DashboardHeader title="Your community" />
+      <main className="mx-auto flex w-full max-w-4xl flex-col p-4 sm:p-6 lg:p-8">
+        <h1 className="text-2xl font-semibold tracking-tight">Your community</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           What is waiting for a moderator, what you let us publish, and who you blocked.
         </p>
