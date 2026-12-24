@@ -15,6 +15,7 @@ import { ProviderReconciliationService } from '@iconicedu/api/modules/billing/pr
 import { BookingCheckoutService } from './booking-checkout.service';
 import { ClassroomMemberSyncService } from './classroom-member-sync.service';
 import { ClassroomProvisioningService } from './classroom-provisioning.service';
+import { LessonProposalsService } from './lesson-proposals.service';
 
 /**
  * Internal worker endpoint called by the `classroom-provisioning-dispatch` Edge
@@ -24,7 +25,8 @@ import { ClassroomProvisioningService } from './classroom-provisioning.service';
  * the webhook could not settle, then posts lesson outcomes to billing (TASK-005),
  * then sends and tracks credit refunds (TASK-012), then issues monthly top-ups
  * and bills (TASK-009) and settles, expires and autopays family payments
- * (TASK-011, TASK-013), then reconciles yesterday's Stripe activity once a
+ * (TASK-011, TASK-013), then books extra lessons whose proposal was paid for
+ * (ADR-032), then reconciles yesterday's Stripe activity once a
  * day per organization (TASK-028).
  */
 @Controller()
@@ -38,6 +40,7 @@ export class ClassroomProvisioningDispatchController {
     @Optional() private readonly documents?: BillingDocumentsService,
     @Optional() private readonly familyBilling?: FamilyBillingService,
     @Optional() private readonly reconciliation?: ProviderReconciliationService,
+    @Optional() private readonly lessonProposals?: LessonProposalsService,
   ) {}
 
   @Post('internal/classroom-provisioning/dispatch')
@@ -62,6 +65,8 @@ export class ClassroomProvisioningDispatchController {
     // After outcomes post, so a bill includes the lessons charged this run.
     const billingDocuments = await this.documents?.runDueThrottled();
     const familyPayments = await this.familyBilling?.sweep();
+    // Paid proposals the payment event didn't book; after settlement adds the credit.
+    const lessonProposals = await this.lessonProposals?.sweepPaid();
     // Last: compares the finished previous day; a no-op once each org has run.
     const reconciliation = await this.reconciliation?.runDue();
     return {
@@ -72,6 +77,7 @@ export class ClassroomProvisioningDispatchController {
       refunds,
       billingDocuments,
       familyPayments,
+      lessonProposals,
       reconciliation,
     };
   }

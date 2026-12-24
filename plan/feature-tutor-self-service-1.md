@@ -24,8 +24,8 @@ all on `feat/tutoring-enrollment-billing` and not yet in `main`. Start each phas
 | ------------------------- | ---------------- |
 | 1. Tutor options          | Built 2026-12-24 |
 | 2. Lesson counts          | Built 2026-12-24 |
-| 3. Invitations            | Planned          |
-| 4. Extra-lesson proposals | Planned          |
+| 3. Invitations            | Built 2026-12-24 |
+| 4. Extra-lesson proposals | Built 2026-12-24 |
 
 ## 1. What works today
 
@@ -231,7 +231,7 @@ Changes from the tasks above:
 - **TASK-018 is the count on the tutor's Invite tab and admin page.** A report across all tutors is
   later work.
 
-### Phase 4: extra-lesson proposals
+### Phase 4: extra-lesson proposals (built 2026-12-24)
 
 GOAL: a tutor can propose extra lessons; the family accepts and pays before they're booked.
 
@@ -249,6 +249,35 @@ GOAL: a tutor can propose extra lessons; the family accepts and pays before they
 **Done when** a tutor's 5-lesson proposal can be accepted in part, paid in-page, booked with credit
 reserved, joined, completed and charged like any lesson, and an expired or declined proposal leaves no
 held time.
+
+**How it was built.** Migration `20261227130000_tutor_lesson_proposals.sql` adds
+`tutoring_lesson_proposals` and `tutoring_lesson_proposal_times`, allows `booked_by = 'tutor'`, and
+holds each proposed time with a `booking_occurrence_claims` row (`hold_id` is now optional, with
+`proposal_time_id` and a check that exactly one is set), so every occupancy reader and the no-overlap
+constraints respect it. Triggers free a time's claim when it is released or booked and release the
+open times of a proposal that ends; statuses only move forward. The `expire_lesson_proposals` cron
+job runs every minute and queues the tutor's notice. `LessonProposalsService`
+(`apps/api/src/modules/booking/lesson-proposals.service.ts`) serves the tutor, family and staff
+routes; accepted times are booked through `ExtraLessonsService.bookAccepted`, and a shortfall is a
+family credit payment (`FamilyBillingService.createLinkedCreditPayment`) settled and booked by the
+payment observer, with the dispatch sweep as backstop. The option's settings live on
+`tutor_option_rules.settings`. Web: **Teaching → Extra lessons**, the proposal card in Billing, the
+settings under **Tutor options**, and **Admin → Billing → Extra lesson proposals**. Mobile: **Teaching
+→ Extra lessons** and the proposal card in Billing. Operations:
+[extra-lesson-proposals.md](../docs/operations/extra-lesson-proposals.md).
+
+Changes from the tasks above:
+
+- **No "outside published hours" setting** (TASK-020). Times come from the tutor's weekly availability,
+  as for families; offering any free time is later work.
+- **No reminder before expiry** (TASK-023). The family is told once; the tutor is told when it expires.
+- **The tutor proposes from Teaching → Extra lessons**, not the classroom page, and the family answers
+  in Billing only (TASK-024, TASK-025). The staff list is its own billing section, not part of lesson
+  changes.
+- **Narrower settings are API-only.** The screen edits the academy's settings; a subject or tutor rule
+  can carry settings through `POST /tutor-options/rules`.
+- **An option turned off leaves waiting proposals** to be answered or expire; new ones are refused.
+- **Proving in Stripe test mode** (§5) is still to do, as for ADR-030.
 
 ## 5. Dependencies
 

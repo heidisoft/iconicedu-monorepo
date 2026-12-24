@@ -62,12 +62,14 @@ export function extraLessonCandidates(input: {
   availability: DayAvailability;
   /** The class ends: no extra lesson from this instant. */
   endsAt?: Date | null;
+  /** How far ahead; four weeks unless a tutor option says otherwise (ADR-032). */
+  windowDays?: number;
 }) {
   const duration = input.durationMinutes * 60_000;
   if (duration <= 0) return [];
   const from = input.now.getTime() + Math.max(0, input.noticeHours) * HOUR_MS;
   const to = Math.min(
-    input.now.getTime() + EXTRA_LESSON_WINDOW_DAYS * DAY_MS,
+    input.now.getTime() + (input.windowDays ?? EXTRA_LESSON_WINDOW_DAYS) * DAY_MS,
     input.endsAt ? input.endsAt.getTime() - duration : Number.POSITIVE_INFINITY,
   );
   return hourlyCandidates({

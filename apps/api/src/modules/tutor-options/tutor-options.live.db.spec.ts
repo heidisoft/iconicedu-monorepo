@@ -99,6 +99,7 @@ describeLive('tutor options (live)', () => {
       { option: 'move_lessons', enabled: true, source: { kind: 'default' } },
       { option: 'cancel_lessons', enabled: true, source: { kind: 'default' } },
       { option: 'invite_families', enabled: false, source: { kind: 'default' } },
+      { option: 'extra_lessons', enabled: false, source: { kind: 'default' } },
     ]);
     expect(view.canEdit).toBe(true);
   });
@@ -134,7 +135,7 @@ describeLive('tutor options (live)', () => {
     ).rejects.toThrow(
       'Invite families is set for the academy or a tutor, not a subject.',
     );
-    await expect(set(admin, { option: 'extra_lessons' })).rejects.toBeInstanceOf(
+    await expect(set(admin, { option: 'hire_tutors' })).rejects.toBeInstanceOf(
       BadRequestException,
     );
   });
@@ -206,5 +207,41 @@ describeLive('tutor options (live)', () => {
     const view = await service.getOrg(admin.authUserId, world.orgId);
     expect(view.subjects.map(({ name }) => name).sort()).toEqual(['Art', 'Maths']);
     expect(view.rules.map(({ scope }) => scope)).toEqual(['subject']);
+  });
+
+  it('saves extra-lesson settings without touching the switch, and checks them', async () => {
+    const extra = (input: Record<string, unknown>) =>
+      service.setRule(admin.authUserId, {
+        orgId: world.orgId,
+        option: 'extra_lessons',
+        scope: 'organization',
+        ...input,
+      } as never);
+    await extra({ enabled: true });
+    await extra({ settings: { weeklyLimit: 2, staffApproval: true } });
+    const view = await service.getOrg(admin.authUserId, world.orgId);
+    expect(view.extraLessons).toEqual({
+      weeklyLimit: 2,
+      lookAheadDays: 60,
+      staffApproval: true,
+      payAfterUpfront: false,
+    });
+    // Still on: the settings saved alone kept the switch.
+    expect(view.rules.find((rule) => rule.option === 'extra_lessons')).toMatchObject({
+      enabled: true,
+      scope: 'organization',
+    });
+    // Turning it off keeps the settings.
+    await extra({ enabled: false });
+    await expect(service.getOrg(admin.authUserId, world.orgId)).resolves.toMatchObject({
+      extraLessons: { weeklyLimit: 2, staffApproval: true },
+    });
+    await expect(extra({ settings: { weeklyLimit: 50 } })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    await expect(extra({})).rejects.toBeInstanceOf(BadRequestException);
+    await expect(set(admin, { settings: { weeklyLimit: 2 } })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
   });
 });

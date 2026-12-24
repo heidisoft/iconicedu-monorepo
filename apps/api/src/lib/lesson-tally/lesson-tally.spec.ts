@@ -78,11 +78,13 @@ describe('tallyClassroom', () => {
           lesson('2026-12-08'),
           lesson('2026-12-10', EXTRA),
           lesson('2026-12-11', 'staff-extra'),
+          lesson('2026-12-12', 'tutor-extra'),
           lesson('2027-01-05'),
         ],
         extraSchedules: new Map([
           [EXTRA, 'family'],
           ['staff-extra', 'staff'],
+          ['tutor-extra', 'tutor'],
         ]),
       }),
       DECEMBER,
@@ -91,6 +93,7 @@ describe('tallyClassroom', () => {
       regular: 2,
       extraByFamily: 1,
       extraByStaff: 1,
+      extraByTutor: 1,
     });
   });
 

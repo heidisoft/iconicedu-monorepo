@@ -38,6 +38,7 @@ import {
 import { ApiError } from '@/lib/api/http-client';
 import { LessonTallySection } from '@/components/lessons/lesson-tally-section';
 import { TutorInviteSection } from '@/components/teaching/tutor-invite-section';
+import { ExtraLessonsSection } from '@/components/teaching/extra-lessons-section';
 import {
   createTutorAway,
   fetchOwnCancellationTerms,
@@ -59,7 +60,14 @@ import { useFamilyView } from '@/providers/family-view-provider';
 import { useTheme } from '@/providers/theme-provider';
 
 type Styles = ReturnType<typeof makeBillingStyles>;
-type Tab = 'availability' | 'away' | 'rates' | 'cancellations' | 'lessons' | 'invite';
+type Tab =
+  | 'availability'
+  | 'away'
+  | 'rates'
+  | 'cancellations'
+  | 'lessons'
+  | 'extra'
+  | 'invite';
 
 const BUSY_LABELS: Record<TutorBusyKind, string> = {
   lesson: 'Class',
@@ -895,6 +903,7 @@ const TABS: Array<{ value: Tab; label: string }> = [
   { value: 'rates', label: 'Rates' },
   { value: 'cancellations', label: 'Cancellations' },
   { value: 'lessons', label: 'Lessons' },
+  { value: 'extra', label: 'Extra lessons' },
   { value: 'invite', label: 'Invite' },
 ];
 
@@ -954,6 +963,7 @@ export default function TeachingScreen() {
             include={(classroom) => classroom.role === 'tutor'}
           />
         ) : null}
+        {orgId && tab === 'extra' ? <ExtraLessonsSection orgId={orgId} s={s} /> : null}
         {orgId && tab === 'invite' ? <TutorInviteSection orgId={orgId} s={s} /> : null}
       </ScrollView>
     </SafeAreaView>

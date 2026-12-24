@@ -74,9 +74,8 @@ export function TutorOptionsGrid({
     };
     const enabled = choice === '' ? null : choice === 'on';
     const before = rules;
-    const others = rules.filter(
-      (rule) => rule !== tutorOptionRuleAt(rules, option, row.scope, ids),
-    );
+    const own = tutorOptionRuleAt(rules, option, row.scope, ids);
+    const others = rules.filter((rule) => rule !== own);
     setRules(
       enabled === null
         ? others
@@ -88,6 +87,8 @@ export function TutorOptionsGrid({
               scope: row.scope,
               ...ids,
               enabled,
+              // The switch keeps the scope's settings (extra lessons, ADR-032 §3).
+              settings: own?.settings ?? {},
               effectiveFrom: new Date().toISOString(),
             },
           ],

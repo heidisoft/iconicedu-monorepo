@@ -1,7 +1,10 @@
 import { ForbiddenException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import {
+  EXTRA_LESSONS_DEFAULTS,
   TUTOR_OPTIONS,
+  parseExtraLessonsSettings,
+  type ExtraLessonsSettings,
   isTutorOptionKey,
   isTutorOptionScope,
   type TutorOptionKey,
@@ -11,8 +14,10 @@ import {
   type TutorOptionValueVM,
 } from '@iconicedu/shared-types';
 import {
+  RULE_SCOPE_ORDER,
   latestRuleOn,
   mostSpecificRule,
+  ruleMatchesTarget,
 } from '@iconicedu/api/lib/scope-rules/most-specific-rule';
 
 /**
@@ -31,6 +36,8 @@ export interface TutorOptionRow {
   tutorProfileId: string | null;
   /** null clears the scope, so the next wider one decides. */
   enabled: boolean | null;
+  /** What the rule sets, for options with settings. */
+  settings: Record<string, unknown>;
   /** ISO time. */
   effectiveFrom: string;
 }
@@ -58,11 +65,12 @@ export async function readTutorOptionRows(
       subjectId: string | null;
       tutorProfileId: string | null;
       enabled: boolean | null;
+      settings: Record<string, unknown> | null;
       effectiveFrom: Date;
     }>
   >`
     select rule.id, rule.option, rule.scope, rule.subject_id as "subjectId",
-           rule.tutor_profile_id as "tutorProfileId", rule.enabled,
+           rule.tutor_profile_id as "tutorProfileId", rule.enabled, rule.settings,
            rule.effective_from as "effectiveFrom"
       from public.tutor_option_rules rule
      where rule.org_id = ${orgId}::uuid
@@ -80,6 +88,7 @@ export async function readTutorOptionRows(
             subjectId: row.subjectId,
             tutorProfileId: row.tutorProfileId,
             enabled: row.enabled,
+            settings: row.settings ?? {},
             effectiveFrom: row.effectiveFrom.toISOString(),
           },
         ]
@@ -145,11 +154,64 @@ export function rulesInEffect(
             subjectId: rule.subjectId,
             tutorProfileId: rule.tutorProfileId,
             enabled: rule.enabled,
+            settings: rule.settings,
             effectiveFrom: rule.effectiveFrom,
           },
         ]
       : [];
   });
+}
+
+/** The latest rule at exactly one scope, cleared ones included; null when there is none. */
+export function latestRuleAtScope(
+  rows: readonly TutorOptionRow[],
+  option: TutorOptionKey,
+  scope: TutorOptionScope,
+  ids: { subjectId: string | null; tutorProfileId: string | null },
+  at: Date,
+): TutorOptionRow | null {
+  return latestRuleOn(
+    rows.filter(
+      (row) =>
+        row.option === option &&
+        row.scope === scope &&
+        row.subjectId === ids.subjectId &&
+        row.tutorProfileId === ids.tutorProfileId,
+    ),
+    at.toISOString(),
+  );
+}
+
+/**
+ * Extra lessons settings for a tutor in a subject: each setting from the most specific
+ * scope whose latest rule sets it, whether or not that rule switches the option, else
+ * the standard value. Without a subject (`subjectId: null`), subject scopes are skipped.
+ */
+export function resolveExtraLessonsSettings(
+  rows: readonly TutorOptionRow[],
+  target: TutorOptionTarget,
+  at: Date,
+): ExtraLessonsSettings {
+  const resolved: Partial<ExtraLessonsSettings> = {};
+  const iso = at.toISOString();
+  for (const scope of RULE_SCOPE_ORDER) {
+    const rule = latestRuleOn(
+      rows.filter(
+        (row) =>
+          row.option === 'extra_lessons' &&
+          row.scope === scope &&
+          ruleMatchesTarget(row, target),
+      ),
+      iso,
+    );
+    if (!rule) continue;
+    const { settings } = parseExtraLessonsSettings(rule.settings);
+    for (const [key, value] of Object.entries(settings) as Array<
+      [keyof ExtraLessonsSettings, ExtraLessonsSettings[keyof ExtraLessonsSettings]]
+    >)
+      if (!(key in resolved)) (resolved as Record<string, unknown>)[key] = value;
+  }
+  return { ...EXTRA_LESSONS_DEFAULTS, ...resolved };
 }
 
 /** Whether a rule could ever apply to this tutor. */
@@ -164,6 +226,8 @@ export const TUTOR_OPTION_REFUSALS: Record<TutorOptionKey, string> = {
     'Your academy hasn’t turned on cancelling lessons for you. Ask the academy to cancel it.',
   invite_families:
     'Your academy hasn’t turned on invitations for you. Ask them if you’d like to invite families yourself.',
+  extra_lessons:
+    'Your academy hasn’t turned on extra lessons for this class. Ask them if you’d like to propose some.',
 };
 
 /** Refuses with 403 when the option is off for this tutor in this subject. */

@@ -70,7 +70,7 @@ export interface TallyFacts {
   enrollment: TallyEnrollmentFact;
   occurrences: TallyOccurrenceFact[];
   /** Extra lessons' own schedules, by who booked them (ADR-025). */
-  extraSchedules: ReadonlyMap<string, 'family' | 'staff'>;
+  extraSchedules: ReadonlyMap<string, 'family' | 'staff' | 'tutor'>;
   changes: TallyChangeFact[];
   /** By `lessonKey`. */
   completions: ReadonlyMap<string, TallyCompletion>;
@@ -182,7 +182,9 @@ export function tallyClassroom(
         ? 'planned.extraByFamily'
         : extra === 'staff'
           ? 'planned.extraByStaff'
-          : 'planned.regular',
+          : extra === 'tutor'
+            ? 'planned.extraByTutor'
+            : 'planned.regular',
       key,
       lesson,
     );

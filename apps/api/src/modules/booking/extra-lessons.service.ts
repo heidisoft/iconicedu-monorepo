@@ -43,10 +43,19 @@ const REQUEST_SOURCE = 'extra-lessons';
 /** Staff agree a time with the tutor, so they only need the lesson to be this far ahead. */
 export const STAFF_EXTRA_LESSON_LEAD_HOURS = 1;
 
-/** Who is booking: the family from Billing, or staff for them (ADR-025). */
+/**
+ * Who is booking: the family from Billing, staff for them (ADR-025), or a tutor's
+ * proposal the family accepted (ADR-032), booked by `bookAccepted`.
+ */
 type Booker =
   | { kind: 'family'; authUserId: string; familyId: string }
   | { kind: 'staff'; staffId: string; reason: string };
+type BookerKind = Booker['kind'] | 'tutor';
+
+/** Options for the times on offer: a tutor's proposal looks further ahead (ADR-032). */
+export interface PlanOptions {
+  windowDays?: number;
+}
 
 /** The classroom's current weekly schedule: an extra lesson copies its look and length. */
 interface WeeklySchedule {
@@ -300,40 +309,18 @@ export class ExtraLessonsService {
           }),
         );
         const now = this.now();
-        const planned = await this.plan(tx, context, now, by.kind);
-        const chosen = planned.options.find(
-          (option) => Date.parse(option.startAt) === requested.getTime(),
-        );
-        if (!chosen || !planned.weekly || !planned.timezone)
-          throw new ConflictException(
-            'This time is no longer available. Choose another.',
-          );
-        const scheduleId = await this.addToCalendar(
+        const { row, chosen, reservedMinor, toPayMinor, timezone } = await this.bookInTx(
           tx,
           context,
-          planned.weekly,
-          chosen,
-          planned.timezone,
-        );
-        const { reservedMinor, toPayMinor } = await this.reserveCredit(
-          tx,
-          context,
-          { scheduleId, ...chosen },
-          now,
-        );
-        const row = await tx.tutoringExtraLesson.create({
-          data: {
-            orgId,
-            enrollmentId,
-            scheduleId,
-            startAt: new Date(chosen.startAt),
-            endAt: new Date(chosen.endAt),
-            bookedBy: by.kind,
-            bookedByAccountId: actorId,
-            reservedMinor: BigInt(reservedMinor),
+          {
+            kind: by.kind,
+            startAt: requested,
+            actorAccountId: actorId,
             operationKey: input.operationKey,
           },
-        });
+          now,
+        );
+        const planned = { timezone };
         await recordBillingAudit(tx, {
           orgId,
           actorKind: by.kind === 'family' ? 'guardian' : 'staff',
@@ -345,7 +332,7 @@ export class ExtraLessonsService {
           beforeValues: {},
           afterValues: {
             extraLessonId: row.id,
-            scheduleId,
+            scheduleId: row.scheduleId,
             startAt: chosen.startAt,
             endAt: chosen.endAt,
             reservedMinor,
@@ -401,8 +388,97 @@ export class ExtraLessonsService {
     };
   }
 
+  /**
+   * Books one time of a tutor's proposal the family accepted (ADR-032), in the
+   * caller's transaction. The caller has locked the class, freed the time's own claim
+   * and taken the booking locks; this re-plans, so a time no longer free is refused.
+   */
+  async bookAccepted(
+    tx: Tx,
+    context: ClassroomContext,
+    input: { startAt: Date; actorAccountId: string; operationKey: string },
+    now: Date,
+  ) {
+    const booked = await this.bookInTx(tx, context, { kind: 'tutor', ...input }, now);
+    return {
+      extraLessonId: booked.row.id,
+      reservedMinor: booked.reservedMinor,
+      toPayMinor: booked.toPayMinor,
+    };
+  }
+
+  /** Sets reminders for a class's new lessons; failures are logged, not thrown. */
+  async refreshReminders(orgId: string, classroomId: string) {
+    await this.reminders
+      .reconcileAllSchedulesForLearningSpace(orgId, classroomId)
+      .catch((error: unknown) =>
+        this.logger.warn(`Extra lesson reminders not set: ${String(error)}`),
+      );
+  }
+
+  /** Adds the lesson to the calendar, reserves credit when it covers it, and records it. */
+  private async bookInTx(
+    tx: Tx,
+    context: ClassroomContext,
+    input: {
+      kind: BookerKind;
+      startAt: Date;
+      actorAccountId: string;
+      operationKey: string;
+    },
+    now: Date,
+  ) {
+    const planned = await this.plan(tx, context, now, input.kind, {
+      // An accepted proposal books what the tutor offered, as far ahead as that was.
+      ...(input.kind === 'tutor' ? { windowDays: 366 } : {}),
+    });
+    const chosen = planned.options.find(
+      (option) => Date.parse(option.startAt) === input.startAt.getTime(),
+    );
+    if (!chosen || !planned.weekly || !planned.timezone)
+      throw new ConflictException('This time is no longer available. Choose another.');
+    const scheduleId = await this.addToCalendar(
+      tx,
+      context,
+      planned.weekly,
+      chosen,
+      planned.timezone,
+    );
+    const { reservedMinor, toPayMinor } = await this.reserveCredit(
+      tx,
+      context,
+      { scheduleId, ...chosen },
+      now,
+    );
+    const row = await tx.tutoringExtraLesson.create({
+      data: {
+        orgId: context.orgId,
+        enrollmentId: context.enrollmentId,
+        scheduleId,
+        startAt: new Date(chosen.startAt),
+        endAt: new Date(chosen.endAt),
+        bookedBy: input.kind,
+        bookedByAccountId: input.actorAccountId,
+        reservedMinor: BigInt(reservedMinor),
+        operationKey: input.operationKey,
+      },
+    });
+    return { row, chosen, reservedMinor, toPayMinor, timezone: planned.timezone };
+  }
+
+  /** The times a tutor may propose on a class (ADR-032), or why there are none. */
+  proposalPlan(db: Db, context: ClassroomContext, now: Date, windowDays: number) {
+    return this.plan(db, context, now, 'proposal', { windowDays });
+  }
+
   /** The times on offer now, or why there are none. */
-  private async plan(db: Db, context: ClassroomContext, now: Date, by: Booker['kind']) {
+  private async plan(
+    db: Db,
+    context: ClassroomContext,
+    now: Date,
+    by: BookerKind | 'proposal',
+    options: PlanOptions = {},
+  ) {
     const none = (unavailable: ExtraLessonOptionsVM['unavailable']) => ({
       unavailable,
       options: [] as Array<{ startAt: string; endAt: string }>,
@@ -417,11 +493,17 @@ export class ExtraLessonsService {
     const candidates = extraLessonCandidates({
       durationMinutes: weekly.durationMinutes,
       now,
+      // Staff agree times with the tutor, and an accepted proposal was agreed by the
+      // family, so both need only the short lead. A family, or a tutor proposing, gives
+      // the family's notice.
       noticeHours:
-        by === 'staff' ? STAFF_EXTRA_LESSON_LEAD_HOURS : moveNoticeHours(context),
+        by === 'staff' || by === 'tutor'
+          ? STAFF_EXTRA_LESSON_LEAD_HOURS
+          : moveNoticeHours(context),
       timezone: hours.timezone,
       availability: hours.availability,
       endsAt: await readClassEnd(db, context),
+      ...(options.windowDays ? { windowDays: options.windowDays } : {}),
     });
     const pauses = await readPauses(db, context, localDateOf(now, context.timezone));
     const unpaused = candidates.filter((candidate) => outsidePauses(candidate, pauses));

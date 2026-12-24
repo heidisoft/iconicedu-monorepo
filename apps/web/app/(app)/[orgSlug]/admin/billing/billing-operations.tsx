@@ -21,6 +21,7 @@ import { StaffBookingPanel } from './staff-booking-panel';
 import { PastDuePanel } from './past-due-panel';
 import { TutorRatesPanel } from './tutor-rates-panel';
 import { TutorEarningsPanel } from './tutor-earnings-panel';
+import { LessonProposalsPanel } from './lesson-proposals-panel';
 import {
   ExceptionQueuePanel,
   FamiliesPanel,
@@ -51,6 +52,7 @@ const OPERATION_PANELS = {
 const TUTOR_PANELS = {
   'tutor-rates': TutorRatesPanel,
   'tutor-earnings': TutorEarningsPanel,
+  proposals: LessonProposalsPanel,
 } satisfies Partial<Record<BillingOperationSection, unknown>>;
 
 /** Staff billing operations; only the selected section loads its data. */

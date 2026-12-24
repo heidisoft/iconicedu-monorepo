@@ -43,6 +43,8 @@ import { AvailabilityScheduler } from '@iconicedu/ui-web/components/shared/avail
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { tutorInvitesApi } from '@iconicedu/web/lib/api/tutor-invites';
 import { InvitePanel, type TutorInvitePanelApi } from './invite-panel';
+import { ExtraLessonsPanel, type ExtraLessonsPanelApi } from './extra-lessons-panel';
+import { lessonProposalsApi } from '@iconicedu/web/lib/api/lesson-proposals';
 import {
   formatMinor,
   parseMajorToMinor,
@@ -780,6 +782,7 @@ const TEACHING_TABS = [
   'rates',
   'cancellations',
   'lessons',
+  'extra',
   'invite',
 ];
 
@@ -789,6 +792,7 @@ export function TeachingScreen({
   api,
   loadTally,
   inviteApi,
+  extraApi,
   initialTab,
 }: {
   orgId: string;
@@ -797,6 +801,8 @@ export function TeachingScreen({
   loadTally?: (period: { from: string; to: string }) => Promise<LessonTallyVM>;
   /** Test seam: the tutor's invitation link. */
   inviteApi?: TutorInvitePanelApi;
+  /** Test seam: extra lessons the tutor proposes. */
+  extraApi?: ExtraLessonsPanelApi;
   /** From `?tab=`, so a rate notice opens Rates. */
   initialTab?: string;
 }) {
@@ -824,6 +830,17 @@ export function TeachingScreen({
       revoke: () => tutorInvitesApi.revoke(http(), orgId),
     };
   }, [inviteApi, orgId]);
+  const extra = useMemo<ExtraLessonsPanelApi>(() => {
+    if (extraApi) return extraApi;
+    const http = () => createApiClient(createSupabaseBrowserClient());
+    return {
+      list: () => lessonProposalsApi.tutorList(http(), orgId),
+      options: (enrollmentId) => lessonProposalsApi.options(http(), orgId, enrollmentId),
+      propose: (enrollmentId, input) =>
+        lessonProposalsApi.propose(http(), orgId, enrollmentId, input),
+      withdraw: (proposalId) => lessonProposalsApi.withdraw(http(), orgId, proposalId),
+    };
+  }, [extraApi, orgId]);
   return (
     <Tabs
       defaultValue={
@@ -837,6 +854,7 @@ export function TeachingScreen({
         <TabsTrigger value="rates">Rates</TabsTrigger>
         <TabsTrigger value="cancellations">Cancellations</TabsTrigger>
         <TabsTrigger value="lessons">Lessons</TabsTrigger>
+        <TabsTrigger value="extra">Extra lessons</TabsTrigger>
         <TabsTrigger value="invite">Invite</TabsTrigger>
       </TabsList>
       <TabsContent value="availability">
@@ -859,6 +877,9 @@ export function TeachingScreen({
           include={(classroom) => classroom.role === 'tutor'}
           empty="No lessons in this month."
         />
+      </TabsContent>
+      <TabsContent value="extra">
+        <ExtraLessonsPanel api={extra} />
       </TabsContent>
       <TabsContent value="invite">
         <InvitePanel api={invites} />

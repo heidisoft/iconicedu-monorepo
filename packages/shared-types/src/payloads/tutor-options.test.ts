@@ -14,6 +14,8 @@ import {
   tutorOptionRuleAt,
   type TutorOptionRuleVM,
   tutorOptionTakesScope,
+  EXTRA_LESSONS_DEFAULTS,
+  parseExtraLessonsSettings,
 } from './tutor-options';
 
 it('lets Owner and Admin choose tutor options by default, and any role an organization chooses', () => {
@@ -29,7 +31,8 @@ it('keeps what tutors could already do on, and new options off, until an academy
   expect(TUTOR_OPTIONS.move_lessons.defaultEnabled).toBe(true);
   expect(TUTOR_OPTIONS.cancel_lessons.defaultEnabled).toBe(true);
   expect(TUTOR_OPTIONS.invite_families.defaultEnabled).toBe(false);
-  expect(TUTOR_OPTION_KEYS).toHaveLength(3);
+  expect(TUTOR_OPTIONS.extra_lessons.defaultEnabled).toBe(false);
+  expect(TUTOR_OPTION_KEYS).toHaveLength(4);
 });
 
 it('sets invitations for the academy or a tutor, never a subject', () => {
@@ -43,7 +46,8 @@ it('sets invitations for the academy or a tutor, never a subject', () => {
 it('recognises options and scopes', () => {
   expect(isTutorOptionKey('move_lessons')).toBe(true);
   expect(isTutorOptionKey('invite_families')).toBe(true);
-  expect(isTutorOptionKey('extra_lessons')).toBe(false);
+  expect(isTutorOptionKey('extra_lessons')).toBe(true);
+  expect(isTutorOptionKey('grade_homework')).toBe(false);
   expect(isTutorOptionScope('tutor_subject')).toBe(true);
   expect(isTutorOptionScope('classroom')).toBe(false);
 });
@@ -77,6 +81,7 @@ it('finds the rule at an exact scope only', () => {
     subjectId,
     tutorProfileId,
     enabled: false,
+    settings: {},
     effectiveFrom: '2026-12-24T00:00:00.000Z',
   });
   const rules = [rule('subject', 's1', null), rule('tutor_subject', 's1', 't1')];
@@ -106,6 +111,7 @@ it('says what a scope inherits from the wider ones', () => {
     subjectId: ids.subjectId ?? null,
     tutorProfileId: ids.tutorProfileId ?? null,
     enabled,
+    settings: {},
     effectiveFrom: '2026-12-24T00:00:00.000Z',
   });
   const ids = { subjectId: 's1', tutorProfileId: 't1' };
@@ -128,4 +134,25 @@ it('says what a scope inherits from the wider ones', () => {
   expect(inheritedTutorOption(withTutor, 'cancel_lessons', 'tutor', ids).enabled).toBe(
     false,
   );
+});
+
+it('checks extra lessons settings, keeping only what a rule sets', () => {
+  expect(parseExtraLessonsSettings({ weeklyLimit: 3 })).toEqual({
+    settings: { weeklyLimit: 3 },
+    error: null,
+  });
+  expect(parseExtraLessonsSettings(undefined)).toEqual({ settings: {}, error: null });
+  expect(parseExtraLessonsSettings({ weeklyLimit: 11 }).error).toMatch(/1 to 10/);
+  expect(parseExtraLessonsSettings({ lookAheadDays: 2.5 }).error).toMatch(/7 to 90/);
+  expect(parseExtraLessonsSettings({ staffApproval: 'yes' }).error).toBe(
+    'Choose yes or no.',
+  );
+  expect(parseExtraLessonsSettings({ colour: 'red' }).error).toMatch(/Unknown/);
+  expect(parseExtraLessonsSettings([]).error).toMatch(/object/);
+  expect(EXTRA_LESSONS_DEFAULTS).toEqual({
+    weeklyLimit: 5,
+    lookAheadDays: 60,
+    staffApproval: false,
+    payAfterUpfront: false,
+  });
 });

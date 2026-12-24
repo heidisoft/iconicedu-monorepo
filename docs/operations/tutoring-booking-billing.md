@@ -120,6 +120,8 @@ Billing staff can book one for the family from **Admin → Billing → lesson ch
 
 Booking adds a one-lesson `class_session` schedule to the classroom (copied from the weekly schedule, with its participants) and a `tutoring_extra_lessons` row. With lesson credit, the lesson's price is reserved when credit covers it (`reservedMinor`); otherwise `toPayMinor` is the price and the daily catch-up top-up asks for it. Pay-after lessons are billed with the month. The lesson counts toward the monthly-lessons saving, and the tutor gets a `billing.extra_lesson.booked` notice. Skips and moves work as for weekly lessons.
 
+A tutor can also propose extra lessons for the family to accept (`booked_by = 'tutor'`): see [Extra Lesson Proposals](extra-lesson-proposals.md).
+
 ### Tutor notice and weekly hours
 
 - **Notice (TASK-040):** a new class's first lesson must be at least `new_class_notice_days` away (organization default 7, offering override), counted in calendar days in the tutor's timezone. With 7 days, a booking made on a Monday starts the following Monday at the earliest, tutor-local. Slot search and hold creation check it. Confirmation checks it again against the policy stored with the hold, so a slow confirmation cannot shorten the notice. The offering's old `min_notice_hours` is no longer read.

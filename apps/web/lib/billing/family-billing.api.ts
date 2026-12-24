@@ -1,5 +1,9 @@
 import type {
+  AcceptLessonProposalPayload,
+  AcceptLessonProposalResultVM,
   AddFamilyCreditPayload,
+  FamilyLessonProposalVM,
+  FamilyLessonProposalsVM,
   BookExtraLessonPayload,
   ExtraLessonOptionsVM,
   ExtraLessonResultVM,
@@ -98,6 +102,25 @@ export function familyBillingApi(api: ApiClient, orgId: string) {
       api.post<ExtraLessonResultVM>(
         `${enrollment(familyId, enrollmentId)}/extra-lessons`,
         input,
+      ),
+    /** ADR-032: extra lessons a tutor proposed, waiting for the family. */
+    lessonProposals: (familyId: string) =>
+      api.get<FamilyLessonProposalsVM>(
+        `/booking/${encodeURIComponent(orgId)}/families/${encodeURIComponent(familyId)}/lesson-proposals`,
+      ),
+    acceptLessonProposal: (
+      familyId: string,
+      proposalId: string,
+      input: AcceptLessonProposalPayload,
+    ) =>
+      api.post<AcceptLessonProposalResultVM>(
+        `/booking/${encodeURIComponent(orgId)}/families/${encodeURIComponent(familyId)}/lesson-proposals/${encodeURIComponent(proposalId)}/accept`,
+        input,
+      ),
+    declineLessonProposal: (familyId: string, proposalId: string, reason?: string) =>
+      api.post<FamilyLessonProposalVM>(
+        `/booking/${encodeURIComponent(orgId)}/families/${encodeURIComponent(familyId)}/lesson-proposals/${encodeURIComponent(proposalId)}/decline`,
+        reason ? { reason } : {},
       ),
     upcomingLessons: (familyId: string, enrollmentId: string) =>
       api.get<FamilyUpcomingLessonVM[]>(`${lessons(familyId, enrollmentId)}/upcoming`),

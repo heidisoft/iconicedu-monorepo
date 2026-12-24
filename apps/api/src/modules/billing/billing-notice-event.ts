@@ -63,6 +63,11 @@ export interface BillingNoticeEventV1 {
   lessonAt?: string | null;
   /** Who booked an extra lesson (ADR-025). */
   bookedBy?: 'family' | 'staff' | null;
+  /** A tutor's proposal (ADR-032). */
+  proposalId?: string | null;
+  lessonCount?: number | null;
+  /** Who reads it, for where it links: `tutor`, `staff`, or a family (left out). */
+  proposalFor?: 'tutor' | 'staff' | null;
 }
 
 export type BillingNoticeInput = Omit<

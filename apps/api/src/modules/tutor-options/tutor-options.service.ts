@@ -8,6 +8,7 @@ import {
   TUTOR_OPTION_KEYS,
   TUTOR_OPTIONS,
   isTutorOptionKey,
+  parseExtraLessonsSettings,
   tutorOptionTakesScope,
   isTutorOptionScope,
   type SetTutorOptionRulePayload,
@@ -18,13 +19,16 @@ import {
 } from '@iconicedu/shared-types';
 import { loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
 import {
+  latestRuleAtScope,
   readTutorOptionRows,
   readTutorSubjects,
+  resolveExtraLessonsSettings,
   resolveTutorOption,
   rulesInEffect,
 } from '@iconicedu/api/lib/tutor-options/tutor-options';
 import { AuditService } from '@iconicedu/api/modules/audit/audit.service';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
+import type { Prisma } from '@prisma/client';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -96,6 +100,11 @@ export class TutorOptionsService {
         this.now(),
         (row) => row.scope === 'organization' || row.scope === 'subject',
       ),
+      extraLessons: resolveExtraLessonsSettings(
+        rows.filter((row) => row.scope === 'organization'),
+        { tutorProfileId: '', subjectId: null },
+        this.now(),
+      ),
       canEdit,
     };
   }
@@ -144,8 +153,23 @@ export class TutorOptionsService {
       throw new BadRequestException(
         `${TUTOR_OPTIONS[input.option].label} is set for the academy or a tutor, not a subject.`,
       );
-    if (input.enabled !== null && typeof input.enabled !== 'boolean')
+    if (
+      input.enabled !== undefined &&
+      input.enabled !== null &&
+      typeof input.enabled !== 'boolean'
+    )
       throw new BadRequestException('Choose on, off, or as above');
+    // Only extra lessons has settings (ADR-032 §3).
+    let settings: Record<string, unknown> | undefined;
+    if (input.settings !== undefined) {
+      if (input.option !== 'extra_lessons')
+        throw new BadRequestException(
+          `${TUTOR_OPTIONS[input.option].label} has no settings.`,
+        );
+      const parsed = parseExtraLessonsSettings(input.settings);
+      if (parsed.error) throw new BadRequestException(parsed.error);
+      settings = parsed.settings;
+    }
     const needsSubject = input.scope === 'subject' || input.scope === 'tutor_subject';
     const needsTutor = input.scope === 'tutor' || input.scope === 'tutor_subject';
     const subjectId = needsSubject ? uuidOf(input.subjectId, 'subjectId') : null;
@@ -168,13 +192,20 @@ export class TutorOptionsService {
 
     return this.prisma.$transaction(async (tx) => {
       const before = await readTutorOptionRows(tx, orgId, tutorProfileId ?? undefined);
-      const current = rulesInEffect(before, this.now()).find(
-        (rule) =>
-          rule.option === input.option &&
-          rule.scope === input.scope &&
-          rule.subjectId === subjectId &&
-          rule.tutorProfileId === tutorProfileId,
+      const current = latestRuleAtScope(
+        before,
+        input.option,
+        input.scope,
+        { subjectId, tutorProfileId },
+        this.now(),
       );
+      // Switching the option keeps the scope's settings; saving settings keeps its switch.
+      const nextSettings = settings ?? current?.settings ?? {};
+      // Omitted: saving settings leaves the switch as it is now.
+      const enabled =
+        input.enabled === undefined ? (current?.enabled ?? null) : input.enabled;
+      if (input.enabled === undefined && settings === undefined)
+        throw new BadRequestException('Nothing to change');
       const rule = await tx.tutorOptionRule.create({
         data: {
           orgId,
@@ -182,7 +213,8 @@ export class TutorOptionsService {
           scope: input.scope,
           subjectId,
           tutorProfileId,
-          enabled: input.enabled,
+          enabled,
+          settings: nextSettings as Prisma.InputJsonValue,
           createdByAccountId: access.accountId,
         },
         select: { id: true },
@@ -195,8 +227,16 @@ export class TutorOptionsService {
           targetType: tutorProfileId ? 'tutor' : subjectId ? 'subject' : 'organization',
           targetId: tutorProfileId ?? subjectId ?? orgId,
           subjectAccountIds: tutor?.accountId ? [tutor.accountId] : [],
-          before: { enabled: current ? current.enabled : null },
-          after: { enabled: input.enabled },
+          before: {
+            enabled: current ? current.enabled : null,
+            ...(input.option === 'extra_lessons'
+              ? { settings: current?.settings ?? {} }
+              : {}),
+          },
+          after: {
+            enabled,
+            ...(input.option === 'extra_lessons' ? { settings: nextSettings } : {}),
+          },
           details: {
             option: input.option,
             scope: input.scope,

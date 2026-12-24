@@ -51,6 +51,8 @@ export async function readUpcomingCreditLessons(
     from: Date;
     to: Date;
     now: Date;
+    /** Price pay-after lessons too (a tutor's proposal shows every price, ADR-032). */
+    anyPaymentOption?: boolean;
   },
   listOccurrences: OccurrenceLister = listScheduledOccurrences,
 ): Promise<UpcomingLesson[]> {
@@ -133,6 +135,7 @@ export async function readUpcomingCreditLessons(
     if (!billingDate) throw new RangeError('Invalid billing timezone');
     if (billingDate < enrollment.billingStartDate.toISOString().slice(0, 10)) continue;
     if (
+      !scope.anyPaymentOption &&
       paymentOptionOn(
         enrollment.paymentOption,
         switches.get(enrollment.id) ?? [],

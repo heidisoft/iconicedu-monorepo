@@ -49,6 +49,7 @@ import { AddCreditCard } from './family-credit-cards';
 import { MonthlyOffersCard } from './family-offers-card';
 import { FamilyStatementCard } from './family-statement-card';
 import { FamilyUpcomingLessons } from './family-upcoming-lessons';
+import { FamilyLessonProposals } from './family-lesson-proposals';
 import { LessonTimeZoneProvider } from '@iconicedu/web/components/lessons/lesson-timezone';
 import { LessonTallyCard } from '@iconicedu/web/components/lessons/lesson-tally-card';
 import { lessonTallyApi } from '@iconicedu/web/lib/api/lesson-tally';
@@ -241,6 +242,30 @@ export function FamilyBillingScreen({
   const manageable = families.filter((family) => family.canManageBilling);
   const upcoming = summary.classrooms.length ? (
     <LessonTimeZoneProvider key={familyId} timeZone={timezone}>
+      {/* ADR-032: the tutor's proposed extra lessons, above the lessons they'd join. */}
+      <FamilyLessonProposals
+        api={api}
+        familyId={familyId}
+        returnPath={billingPath}
+        pay={(result, hosted) =>
+          checkout.open(result.checkout, {
+            purpose: 'payment',
+            title: 'Pay for extra lessons',
+            submitLabel: 'Pay now',
+            hosted: async () => {
+              const again = await hosted();
+              if (again.outcome !== 'payment_required')
+                throw new Error('These lessons are already booked.');
+              return again.checkout;
+            },
+            onSettled: () => {
+              toast.success('Payment received. Your extra lessons are booked.');
+              void load(familyId);
+            },
+          })
+        }
+        refreshBilling={() => load(familyId)}
+      />
       <FamilyUpcomingLessons
         api={api}
         familyId={familyId}

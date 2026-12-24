@@ -135,14 +135,18 @@ export async function readActiveClaims(
     ignoreHoldIds: readonly string[];
   },
 ) {
-  const rows = await tx.$queryRaw<Array<{ holdId: string; startAt: Date; endAt: Date }>>`
+  // A proposed extra lesson (ADR-032) claims time without a hold: `hold_id` is null,
+  // and `not (null = any(...))` would drop it, so it is kept explicitly.
+  const rows = await tx.$queryRaw<
+    Array<{ holdId: string | null; startAt: Date; endAt: Date }>
+  >`
     select hold_id as "holdId", lower(slot) as "startAt", upper(slot) as "endAt"
       from public.booking_occurrence_claims
      where org_id = ${input.orgId}::uuid and active
        and upper(slot) > now()
        and (tutor_profile_id = any(${[...input.profileIds]}::uuid[])
             or learner_profile_id = any(${[...input.profileIds]}::uuid[]))
-       and not (hold_id = any(${[...input.ignoreHoldIds]}::uuid[]))
+       and (hold_id is null or not (hold_id = any(${[...input.ignoreHoldIds]}::uuid[])))
   `;
   return rows.map((row) => ({
     holdId: row.holdId,

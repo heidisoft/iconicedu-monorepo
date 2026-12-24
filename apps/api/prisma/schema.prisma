@@ -711,7 +711,9 @@ model BookingHold {
 model BookingOccurrenceClaim {
   id               BigInt                   @id @default(autoincrement())
   orgId            String                   @map("org_id") @db.Uuid
-  holdId           String                   @map("hold_id") @db.Uuid
+  /// Null for a proposed extra lesson (ADR-032), which claims through `proposalTimeId`.
+  holdId           String?                  @map("hold_id") @db.Uuid
+  proposalTimeId   String?                  @map("proposal_time_id") @db.Uuid
   tutorProfileId   String                   @map("tutor_profile_id") @db.Uuid
   learnerProfileId String                   @map("learner_profile_id") @db.Uuid
   slot             Unsupported("tstzrange")
@@ -1068,8 +1070,56 @@ model TutoringExtraLesson {
 
   @@unique([orgId, operationKey])
   @@unique([orgId, scheduleId])
+  @@unique([orgId, id])
   @@index([orgId, enrollmentId, startAt], map: "tutoring_extra_lessons_enrollment_idx")
   @@map("tutoring_extra_lessons")
+}
+
+/// ADR-032: extra lessons a tutor proposes; the family accepts (and pays) first.
+model TutoringLessonProposal {
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId               String    @map("org_id") @db.Uuid
+  enrollmentId        String    @map("enrollment_id") @db.Uuid
+  tutorProfileId      String    @map("tutor_profile_id") @db.Uuid
+  proposedByAccountId String    @map("proposed_by_account_id") @db.Uuid
+  note                String?
+  status              String
+  settings            Json      @default("{}")
+  expiresAt           DateTime  @map("expires_at") @db.Timestamptz(6)
+  reviewedByAccountId String?   @map("reviewed_by_account_id") @db.Uuid
+  reviewedAt          DateTime? @map("reviewed_at") @db.Timestamptz(6)
+  decidedByAccountId  String?   @map("decided_by_account_id") @db.Uuid
+  decidedAt           DateTime? @map("decided_at") @db.Timestamptz(6)
+  declineReason       String?   @map("decline_reason")
+  paymentId           String?   @map("payment_id") @db.Uuid
+  operationKey        String    @map("operation_key")
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  resolvedAt          DateTime? @map("resolved_at") @db.Timestamptz(6)
+
+  times TutoringLessonProposalTime[]
+
+  @@unique([orgId, operationKey])
+  @@unique([orgId, id])
+  @@index([orgId, enrollmentId, createdAt(sort: Desc)], map: "tutoring_lesson_proposals_enrollment_idx")
+  @@map("tutoring_lesson_proposals")
+}
+
+/// Each proposed time; its claim is written with raw SQL (tstzrange).
+model TutoringLessonProposalTime {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId         String   @map("org_id") @db.Uuid
+  proposalId    String   @map("proposal_id") @db.Uuid
+  startAt       DateTime @map("start_at") @db.Timestamptz(6)
+  endAt         DateTime @map("end_at") @db.Timestamptz(6)
+  status        String   @default("proposed")
+  priceMinor    BigInt?  @map("price_minor")
+  extraLessonId String?  @map("extra_lesson_id") @db.Uuid
+
+  proposal TutoringLessonProposal @relation(fields: [orgId, proposalId], references: [orgId, id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([orgId, proposalId, startAt])
+  @@unique([orgId, id])
+  @@map("tutoring_lesson_proposal_times")
 }
 
 /// ADR-023: how several automatic offers combine on one lesson; append-only.

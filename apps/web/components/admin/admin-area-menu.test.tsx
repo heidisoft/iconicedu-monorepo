@@ -47,7 +47,7 @@ it('lists every billing operations section once, grouped by category', () => {
     sections.map(({ id }) => id),
   );
   expect(new Set(ids).size).toBe(ids.length);
-  expect(ids).toHaveLength(16);
+  expect(ids).toHaveLength(17);
   expect(resolveBillingSection('tutor-rates')).toBe('tutor-rates');
   expect(resolveBillingSection('nope')).toBe('overview');
   expect(billingSectionHref('i', 'overview')).toBe('/i/admin/billing');
@@ -73,13 +73,13 @@ it('lists only the billing sections the person may use', () => {
     ['Daily', ['overview', 'exceptions', 'past-due']],
     ['Families', ['families', 'documents', 'payments']],
     ['Month end', ['payouts', 'reports']],
-    ['Tutors', ['tutor-earnings']],
+    ['Tutors', ['tutor-earnings', 'proposals']],
   ]);
   expect(sections(['billing.view', 'billing.refund', 'billing.close'])).toEqual([
     ['Daily', ['overview', 'exceptions', 'past-due']],
     ['Families', ['families', 'documents', 'payments', 'refunds']],
     ['Month end', ['review', 'payouts', 'reports']],
-    ['Tutors', ['tutor-rates', 'tutor-earnings']],
+    ['Tutors', ['tutor-rates', 'tutor-earnings', 'proposals']],
   ]);
   const can = adminPermissionCheck(['billing.view']);
   // A section the caller may not use opens the overview instead.

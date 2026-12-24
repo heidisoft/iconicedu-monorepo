@@ -65,7 +65,12 @@ export type BillingNoticeCopyInput = {
   bookedBy: 'family' | 'staff' | null;
   /** Tutor cancellation terms, in words. */
   cancellationTerms: string | null;
+  /** A tutor's proposal (ADR-032): how many lessons. */
+  lessonCount: number | null;
 };
+
+const lessons = (n: BillingNoticeCopyInput) =>
+  n.lessonCount === 1 ? '1 extra lesson' : `${n.lessonCount ?? 'Some'} extra lessons`;
 
 const due = (notice: BillingNoticeCopyInput) =>
   notice.dueDate ? ` by ${notice.dueDate}` : '';
@@ -228,6 +233,65 @@ export const BILLING_NOTICE_SPECS: Record<BillingNoticeVerbVM, BillingNoticeSpec
           : `Your credit doesn’t cover it yet, so we’ll ask you to add ${n.amount} before the lesson.`
       }`,
     action: 'View calendar',
+  },
+  'billing.lesson_proposal.received': {
+    mandatory: false,
+    tone: 'info',
+    importance: 'important',
+    headline: (n) =>
+      `${n.tutorName ?? 'Your tutor'} proposed extra lessons for ${n.classroomTitle ?? 'your class'}`,
+    summary: (n) =>
+      `${lessons(n)} from ${n.lessonAt ?? 'the date shown'}. See the price and accept all, some or none${
+        n.dueDate ? ` by ${n.dueDate}` : ''
+      }. Nothing is booked until you accept.`,
+    action: 'Review lessons',
+  },
+  'billing.lesson_proposal.approval_needed': {
+    mandatory: false,
+    tone: 'info',
+    importance: 'important',
+    headline: (n) => `${n.tutorName ?? 'A tutor'} proposed extra lessons`,
+    summary: (n) =>
+      `${lessons(n)} for ${n.classroomTitle ?? 'a class'}. The family is asked once you approve.`,
+    action: 'Review proposal',
+  },
+  'billing.lesson_proposal.accepted': {
+    mandatory: false,
+    tone: 'success',
+    importance: 'important',
+    headline: (n) => `Extra lessons accepted for ${n.classroomTitle ?? 'your class'}`,
+    summary: (n) =>
+      `${lessons(n)} from ${n.lessonAt ?? 'the date shown'} are booked and on your calendar. They’re paid like your weekly lessons.`,
+    action: 'View calendar',
+  },
+  'billing.lesson_proposal.declined': {
+    mandatory: false,
+    tone: 'warning',
+    importance: 'normal',
+    headline: (n) =>
+      `Extra lessons for ${n.classroomTitle ?? 'your class'} weren’t accepted`,
+    summary: (n) =>
+      `The times are free again.${n.declineReason ? ` Reason: ${n.declineReason}` : ''}`,
+    action: 'View proposals',
+  },
+  'billing.lesson_proposal.expired': {
+    mandatory: false,
+    tone: 'warning',
+    importance: 'normal',
+    headline: (n) => `Your proposal for ${n.classroomTitle ?? 'your class'} expired`,
+    summary: () =>
+      'The family didn’t answer in time, so nothing was booked and the times are free again.',
+    action: 'View proposals',
+  },
+  'billing.lesson_proposal.withdrawn': {
+    mandatory: false,
+    tone: 'info',
+    importance: 'normal',
+    headline: (n) =>
+      `Proposed lessons for ${n.classroomTitle ?? 'your class'} were withdrawn`,
+    summary: () =>
+      'Nothing was booked or charged. Any payment you made stays as your credit.',
+    action: 'View billing',
   },
   'billing.offer.ending': {
     mandatory: false,
@@ -472,6 +536,7 @@ export function billingNoticeCopy(
       payload.bookedBy === 'staff' || payload.bookedBy === 'family'
         ? payload.bookedBy
         : null,
+    lessonCount: typeof payload.lessonCount === 'number' ? payload.lessonCount : null,
   };
 }
 
@@ -494,8 +559,16 @@ const CANCELLATION_TERMS_PATHS: Record<string, string> = {
   declined: 'teaching?tab=cancellations',
 };
 
+/** A tutor's proposal (ADR-032): each reader opens where they act on it. */
+const LESSON_PROPOSAL_PATHS: Record<string, string> = {
+  tutor: 'teaching?tab=extra',
+  staff: 'admin/billing/proposals',
+};
+
 function billingHref(payload: Record<string, unknown>) {
   const orgSlug = asText(payload.orgSlug);
+  const proposalPath = LESSON_PROPOSAL_PATHS[asText(payload.proposalFor) ?? ''];
+  if (proposalPath) return `${orgSlug ? `/${orgSlug}` : '..'}/${proposalPath}`;
   const tutorPath =
     TUTOR_RATE_PATHS[asText(payload.tutorRate) ?? ''] ??
     CANCELLATION_TERMS_PATHS[asText(payload.cancellationTerms) ?? ''];

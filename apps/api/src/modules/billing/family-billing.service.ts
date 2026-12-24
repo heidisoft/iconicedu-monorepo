@@ -404,6 +404,98 @@ export class FamilyBillingService implements OnModuleInit {
   }
 
   /**
+   * ADR-032: a credit payment another flow owns (a tutor's proposal the family is
+   * accepting), created in that flow's transaction so the two commit together. When
+   * it is paid, settlement adds it to the family's credit as any top-up.
+   */
+  async createLinkedCreditPayment(
+    tx: Tx,
+    input: {
+      orgId: string;
+      familyId: string;
+      currency: string;
+      payerAccountId: string;
+      amountMinor: number;
+      /** Ties the payment to what it pays for, so a repeat finds the same one. */
+      purpose: string;
+    },
+  ) {
+    const stripeAccountId = await this.payments.requireStripeCheckoutAccount(input.orgId);
+    if (!this.stripe.gateway || !webOrigin())
+      throw new ServiceUnavailableException('Online payment is unavailable.');
+    // A pay-after family may have no account yet: the payment opens one (ADR-032).
+    const { id: billingAccountId } = await ensureBillingAccount(tx, {
+      orgId: input.orgId,
+      familyId: input.familyId,
+      currency: input.currency.toUpperCase(),
+    });
+    const account = await tx.familyBillingAccount.findUniqueOrThrow({
+      where: { id: billingAccountId },
+    });
+    await this.lockAccount(tx, account);
+    const created = await tx.familyPayment.create({
+      data: {
+        orgId: input.orgId,
+        billingAccountId: account.id,
+        currency: account.currency,
+        payerAccountId: input.payerAccountId,
+        provider: 'stripe',
+        origin: 'checkout',
+        quoteVersion: sha256(`${input.purpose}:${account.id}:${input.amountMinor}`),
+        amountMinor: BigInt(input.amountMinor),
+        stripeAccountId,
+      },
+    });
+    await this.createCreditItem(tx, created.id, input.orgId, input.amountMinor);
+    return { paymentId: created.id };
+  }
+
+  /**
+   * Opens (or reopens) the payment page for a payment `createLinkedCreditPayment`
+   * made. Null when the payment is no longer open: it was paid, or its page expired.
+   */
+  async openLinkedPayment(
+    paymentId: string,
+    input: { returnPath: string; ui?: CheckoutUi; description: string },
+  ): Promise<CheckoutStartVM | null> {
+    const payment = await this.prisma.familyPayment.findUnique({
+      where: { id: paymentId },
+    });
+    if (!payment || payment.status !== 'open' || !payment.stripeAccountId) return null;
+    const origin = webOrigin();
+    const returnUrl = origin ? webReturnUrl(origin, input.returnPath) : null;
+    if (!returnUrl)
+      throw new BadRequestException('Return path must be a path on the web app');
+    const account = await this.prisma.familyBillingAccount.findUniqueOrThrow({
+      where: { id: payment.billingAccountId },
+    });
+    const amountMinor = Number(payment.amountMinor);
+    return this.openCheckout(
+      payment.stripeSessionId
+        ? {
+            reuse: { id: payment.id, stripeSessionId: payment.stripeSessionId },
+            created: null,
+          }
+        : { reuse: null, created: { id: payment.id, amountMinor: payment.amountMinor } },
+      {
+        stripeAccountId: payment.stripeAccountId,
+        account,
+        returnUrl,
+        ui: input.ui,
+        description: input.description,
+        lines: [{ name: input.description, amountMinor }],
+        // A page that can't be reopened leaves the payment expired; the caller starts again.
+        retry: async () => {
+          throw new ConflictException({
+            code: 'checkout_closed',
+            message: 'This payment page has closed. Accept the lessons again.',
+          });
+        },
+      },
+    );
+  }
+
+  /**
    * Reopens an open Checkout page, or creates one for a new payment. A page made
    * for the other UI (ADR-030) is closed and the payment made again.
    */

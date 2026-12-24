@@ -10,14 +10,20 @@ one subject ([ADR-032](../decisions/032-tutor-self-service-switched-on-by-scope.
 Phases 1 and 3 of the [plan](../../plan/feature-tutor-self-service-1.md) are built. They cover three
 options:
 
-| Option          | Standard setting | What it allows                                                                                       |
-| --------------- | ---------------- | ---------------------------------------------------------------------------------------------------- |
-| Move lessons    | On               | A tutor moves one lesson to another of their free times.                                             |
-| Cancel lessons  | On               | A tutor cancels one lesson.                                                                          |
-| Invite families | Off              | A tutor shares their own link ([Tutor Invitation Links](tutor-invitation-links.md)). Not by subject. |
+| Option                | Standard setting | What it allows                                                                                                      |
+| --------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Move lessons          | On               | A tutor moves one lesson to another of their free times.                                                            |
+| Cancel lessons        | On               | A tutor cancels one lesson.                                                                                         |
+| Invite families       | Off              | A tutor shares their own link ([Tutor Invitation Links](tutor-invitation-links.md)). Not by subject.                |
+| Propose extra lessons | Off              | A tutor offers one-off lessons a family accepts and pays for ([Extra Lesson Proposals](extra-lesson-proposals.md)). |
 
 The standard setting applies when no scope has a rule, so every academy, including new ones, behaves
-as before until someone changes it. Extra lessons come in a later phase and are off by standard.
+as before until someone changes it.
+
+**Propose extra lessons** also has settings (weekly limit, look-ahead, staff approval, pay-after
+payment on acceptance), edited under the grid and explained in
+[Extra Lesson Proposals](extra-lesson-proposals.md#turning-it-on). Saving settings keeps the switch, and
+switching keeps the settings.
 
 **Invite families** is set for every tutor or one tutor only: a link brings a family to a tutor, not
 to one subject, so its subject cells show "—" and the API refuses a subject rule for it.

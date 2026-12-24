@@ -10,7 +10,13 @@
  */
 
 export interface LessonTallyCountsVM {
-  planned: { regular: number; extraByFamily: number; extraByStaff: number };
+  planned: {
+    regular: number;
+    extraByFamily: number;
+    extraByStaff: number;
+    /** Proposed by the tutor and accepted by the family (ADR-032 §3). */
+    extraByTutor: number;
+  };
   moved: { byTutor: number; byFamilyOrStaff: number; late: number };
   cancelled: {
     familyOnTime: number;
@@ -73,7 +79,7 @@ export interface LessonTallyVM {
 
 export function emptyLessonTallyCounts(): LessonTallyCountsVM {
   return {
-    planned: { regular: 0, extraByFamily: 0, extraByStaff: 0 },
+    planned: { regular: 0, extraByFamily: 0, extraByStaff: 0, extraByTutor: 0 },
     moved: { byTutor: 0, byFamilyOrStaff: 0, late: 0 },
     cancelled: { familyOnTime: 0, familyLateCharged: 0, familyLateFree: 0, tutor: 0 },
     madeUp: { makeUps: 0, coverUps: 0 },
@@ -124,6 +130,7 @@ export const LESSON_TALLY_COPY = {
     'planned.regular': 'Weekly lessons',
     'planned.extraByFamily': 'Extra, booked by the family',
     'planned.extraByStaff': 'Extra, booked by the academy',
+    'planned.extraByTutor': 'Extra, proposed by the tutor',
     'moved.byTutor': 'Moved by the tutor',
     'moved.byFamilyOrStaff': 'Moved by the family or academy',
     'moved.late': 'Moved late',

@@ -149,6 +149,16 @@ agrees, because each one costs money.
 - **After booking, nothing is special.** Moves, cancellations, late-cancel allowance, completion,
   tutor pay and the monthly-lessons saving treat these lessons as ADR-025 extra lessons.
 
+**As built (Phase 4).** A proposed time holds the tutor and learner with a booking occurrence claim,
+the row holds already use, so every occupancy check and the database's no-overlap constraints apply
+without new code. The option's settings (weekly limit, look-ahead, staff approval, DEC-03) are stored
+on its rules; each setting comes from the most specific rule that sets it. The shortfall is an ordinary
+family credit payment; the payment observer settles it and books in one transaction, with the dispatch
+sweep as backstop. Three parts are narrower than above: times come from published hours only, the
+tutor proposes from **Teaching → Extra lessons** rather than the classroom, and the family answers in
+Billing only. There is no reminder before expiry. See
+[Extra Lesson Proposals](../operations/extra-lesson-proposals.md).
+
 ### 4. One lesson count, read the same way everywhere
 
 A single API reader, **lesson tally**, counts a classroom, learner, family or tutor over a period
@@ -210,7 +220,7 @@ Decided 2026-12-24, as recommended.
 | 1     | `tutor_option_rules`, the shared scope resolver, the `tutors.options` permission, the settings screens, and checks on tutor move and cancel routes (on by default) | —          |
 | 2     | Lesson tally: the reader, then Teaching, Billing and the sessions report on web and mobile                                                                         | —          |
 | 3     | Invitations: tutor-issued codes, `/t/<code>`, sign-up into Book a class, sharing, attribution (built 2026-12-24)                                                   | 1          |
-| 4     | Extra-lesson proposals: propose, hold, accept or decline, payment on acceptance, staff approval, notices                                                           | 1          |
+| 4     | Extra-lesson proposals: propose, hold, accept or decline, payment on acceptance, staff approval, notices (built 2026-12-24)                                        | 1          |
 
 Phase 2 changes no behaviour and can ship first.
 

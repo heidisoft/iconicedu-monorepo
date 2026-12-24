@@ -188,7 +188,7 @@ export class LessonTallyService {
           Array<{
             enrollmentId: string;
             scheduleId: string;
-            bookedBy: 'family' | 'staff';
+            bookedBy: 'family' | 'staff' | 'tutor';
           }>
         >`
           select enrollment_id as "enrollmentId", schedule_id as "scheduleId",
