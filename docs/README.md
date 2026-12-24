@@ -56,6 +56,7 @@ Internal engineers, operators, and AI assistants.
 - [Channel Audiences And Announcements](operations/channel-audiences.md)
 - [Support Queue](operations/support-queue.md)
 - [Dedicated Staff](operations/dedicated-staff.md)
+- [Tutor Options](operations/tutor-options.md)
 - [Message Reports And Moderation](operations/message-reports.md)
 - [Community Channels](operations/community-channels.md)
 - [Local Event Pipeline Testing](operations/local-event-pipeline-testing.md)

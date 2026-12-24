@@ -30,6 +30,7 @@ export const ADMIN_PATH_PERMISSIONS: ReadonlyArray<{
   { path: 'tools', permission: 'settings.tools' },
   { path: 'settings/general', permission: 'settings.general' },
   { path: 'settings/subjects', permission: 'settings.subjects' },
+  { path: 'settings/tutor-options', permission: 'tutors.options' },
   { path: 'settings/classrooms', permission: 'settings.general' },
   { path: 'settings/messaging', permission: 'settings.messaging' },
   { path: 'settings/signup', permission: 'settings.signup' },
@@ -48,6 +49,7 @@ const LANDING_ORDER = [
   'assessments',
   'settings/general',
   'settings/subjects',
+  'settings/tutor-options',
   'settings/classrooms',
   'settings/messaging',
   'settings/roles',
@@ -68,6 +70,7 @@ export const MEMBER_POLICY_PATHS: ReadonlySet<string> = new Set([
 export const SETTINGS_LANDING_ORDER = [
   'settings/general',
   'settings/subjects',
+  'settings/tutor-options',
   'settings/classrooms',
   'settings/messaging',
   'settings/signup',
@@ -159,6 +162,8 @@ export type AdminActionPermissions = {
   channels: ChannelActionPermissions;
   assessments: AssessmentActionPermissions;
   billing: BillingActionPermissions;
+  /** Choosing what tutors may do themselves (ADR-032). */
+  tutors: { options: boolean };
 };
 
 export function adminActionPermissions(
@@ -192,6 +197,9 @@ export function adminActionPermissions(
       refund: can('billing.refund'),
       close: can('billing.close'),
       settings: can('billing.settings'),
+    },
+    tutors: {
+      options: can('tutors.options'),
     },
   };
 }

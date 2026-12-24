@@ -107,6 +107,9 @@ export function MyLessonMenu({
 }) {
   const [mode, setMode] = React.useState<LessonChangeMode | null>(null);
   const tutorMoved = lesson.role === 'family' && !!lesson.freeAfterTutorMove;
+  // Changes the academy hasn't turned on for this tutor are left out (ADR-032).
+  const showMove = !lesson.academyHandles?.includes('move');
+  const showCancel = !lesson.academyHandles?.includes('cancel');
   return (
     <>
       <MenuShell
@@ -115,26 +118,35 @@ export function MyLessonMenu({
         editScheduleHref={editScheduleHref}
         changes={
           <>
-            <DropdownMenuItem
-              disabled={!lesson.canReschedule}
-              onSelect={() => setMode('reschedule')}
-            >
-              <CalendarClock className={ICON} />
-              <span className="flex flex-col">
-                {tutorMoved ? 'Pick another time' : 'Reschedule'}
-                {lesson.canReschedule ? null : (
-                  <span className="text-xs">{LESSON_CHANGE_COPY.movedOnce}</span>
-                )}
-              </span>
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              variant="destructive"
-              disabled={!lesson.canCancel}
-              onSelect={() => setMode('cancel')}
-            >
-              <XCircle className={ICON} />
-              {tutorMoved ? 'Cancel free' : 'Cancel lesson'}
-            </DropdownMenuItem>
+            {showMove ? (
+              <DropdownMenuItem
+                disabled={!lesson.canReschedule}
+                onSelect={() => setMode('reschedule')}
+              >
+                <CalendarClock className={ICON} />
+                <span className="flex flex-col">
+                  {tutorMoved ? 'Pick another time' : 'Reschedule'}
+                  {lesson.canReschedule ? null : (
+                    <span className="text-xs">{LESSON_CHANGE_COPY.movedOnce}</span>
+                  )}
+                </span>
+              </DropdownMenuItem>
+            ) : null}
+            {showCancel ? (
+              <DropdownMenuItem
+                variant="destructive"
+                disabled={!lesson.canCancel}
+                onSelect={() => setMode('cancel')}
+              >
+                <XCircle className={ICON} />
+                {tutorMoved ? 'Cancel free' : 'Cancel lesson'}
+              </DropdownMenuItem>
+            ) : null}
+            {showMove && showCancel ? null : (
+              <p className="px-2 py-1.5 text-xs text-muted-foreground">
+                {LESSON_CHANGE_COPY.academyHandles(showMove, showCancel)}
+              </p>
+            )}
           </>
         }
       />

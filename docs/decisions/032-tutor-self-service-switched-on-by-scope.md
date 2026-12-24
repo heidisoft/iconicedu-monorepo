@@ -56,9 +56,12 @@ Each self-service feature is a **tutor option**. Staff publish rows in a new
 - **The academy sets the default.** The `organization` row is what every tutor inherits. A subject
   row changes it for everyone teaching that subject, a tutor row for one person, and a
   `tutor_subject` row for one person in one subject.
-- **New options are off until an academy turns them on.** Options that describe what tutors can
-  already do (moving and cancelling lessons) are written with an `organization` row that is **on**,
-  so nothing changes for anyone until staff change it.
+- **New options are off until an academy turns them on.** Each option has a standard setting in
+  code, used when no scope has a rule. Options that describe what tutors can already do (moving and
+  cancelling lessons) are on by standard, so nothing changes for anyone, including academies created
+  later, until staff change it.
+- **A scope can be cleared.** A rule with no value hands the decision back to the next wider scope,
+  so staff can undo an override without inventing a value for it.
 - **The API checks the option on every route** that uses it, for the subject of the classroom
   involved. Screens only hide what the API would refuse.
 - **Who edits them:** staff with a new permission, `tutors.options`, held by Owner and Admin by

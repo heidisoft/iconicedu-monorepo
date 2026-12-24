@@ -158,6 +158,15 @@ describe('MyLessonActionsProvider', () => {
     ).toHaveAttribute('aria-disabled', 'true');
   });
 
+  it('leaves out what the academy handles for a tutor, and says who to ask', async () => {
+    renderTiles([mine({ role: 'tutor', canCancel: false, academyHandles: ['cancel'] })]);
+    await openMenu('More for Algebra with Sam');
+    expect(await itemNames()).toEqual(['Reschedule', 'Open in calendar']);
+    expect(
+      screen.getByText('Your academy cancels these lessons. Message them to cancel one.'),
+    ).toBeInTheDocument();
+  });
+
   it('gives staff a menu on every session, with the schedule editor', async () => {
     const api = renderTiles([], { canManageSessions: true });
     const [, second] = await screen.findAllByRole('button', {

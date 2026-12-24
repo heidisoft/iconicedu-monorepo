@@ -1,6 +1,8 @@
 import {
   ORG_ROLE_DETAILS,
   POSTING_PAUSE_OPTIONS,
+  TUTOR_OPTIONS,
+  isTutorOptionKey,
   type AuditChangeVM,
   type RoleKey,
 } from '@iconicedu/shared-types';
@@ -184,6 +186,25 @@ export function describeAuditEvent(
     }
     case 'classroom_defaults.updated':
       return 'Changed the classroom defaults';
+    case 'tutor_options.updated': {
+      const option = String(details.option);
+      const label = isTutorOptionKey(option)
+        ? TUTOR_OPTIONS[option].label.toLowerCase()
+        : 'a tutor option';
+      const subjectName =
+        typeof details.subjectName === 'string' ? details.subjectName : null;
+      const where =
+        typeof details.tutorName === 'string'
+          ? ` for ${details.tutorName}${subjectName ? ` in ${subjectName}` : ''}`
+          : subjectName
+            ? ` for ${subjectName}`
+            : ' for every tutor';
+      const enabled = (row.after_values as { enabled?: unknown } | null | undefined)
+        ?.enabled;
+      if (enabled === true) return `Turned on ${label}${where}`;
+      if (enabled === false) return `Turned off ${label}${where}`;
+      return `Set ${label}${where} to follow the wider setting`;
+    }
     case 'staff_assignments.updated':
       if (details.automatic === true) {
         return `Gave ${nameIn(details.name)} the lead for new families`;

@@ -337,12 +337,18 @@ describe('tutor lesson changes and my lessons', () => {
 
   function setup() {
     const query = jest.fn();
+    // ADR-032 tutor options are read on their own, so the ordered answers below stay
+    // about the booking. None means the standard setting: tutors may move and cancel.
+    const optionRules = jest.fn().mockResolvedValue([]);
+    const isOptionRead = (sql: unknown) =>
+      Array.isArray(sql) && sql.join('').includes('tutor_option_rules');
     const execute = jest.fn().mockResolvedValue(1);
     const audit = jest.fn();
     const captureForUser = jest.fn();
     const evaluate = jest.fn().mockResolvedValue({ status: 'not_billable' });
     const tx = {
-      $queryRaw: query,
+      $queryRaw: (sql: unknown, ...values: unknown[]) =>
+        isOptionRead(sql) ? optionRules(sql, ...values) : query(sql, ...values),
       $executeRaw: execute,
       tutoringLessonChange: {
         findUnique: jest.fn().mockResolvedValue(null),
@@ -378,6 +384,7 @@ describe('tutor lesson changes and my lessons', () => {
     return {
       service,
       query,
+      optionRules,
       execute,
       audit,
       captureForUser,
@@ -410,6 +417,62 @@ describe('tutor lesson changes and my lessons', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(query).toHaveBeenCalledTimes(1);
     expect(execute).toHaveBeenCalledTimes(1); // Only the lesson lock.
+  });
+
+  const optionOff = (option: string) => ({
+    id: `${option}-off`,
+    option,
+    scope: 'organization',
+    subjectId: null,
+    tutorProfileId: null,
+    enabled: false,
+    effectiveFrom: new Date('2027-01-01T00:00:00.000Z'),
+  });
+
+  it('refuses a tutor whose academy turned cancelling off, before reading the booking', async () => {
+    const { service, query, optionRules, changes } = setup();
+    query.mockResolvedValueOnce([
+      { accountId: 'tutor-account', tutorProfileId: 'tutor-profile', subjectId: 'maths' },
+    ]);
+    optionRules.mockResolvedValueOnce([optionOff('cancel_lessons')]);
+    await expect(
+      service.confirmTutorCancel('user', 'org', 'lesson', {
+        occurrenceKey: key,
+        reason: 'Unwell',
+        operationKey: 'tutor-cancel-off',
+      }),
+    ).rejects.toThrow('hasn’t turned on cancelling lessons');
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(changes.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses to offer or check a move when moving is off', async () => {
+    const { service, query, optionRules } = setup();
+    const tutor = [
+      { accountId: 'tutor-account', tutorProfileId: 'tutor-profile', subjectId: 'maths' },
+    ];
+    query.mockResolvedValue(tutor);
+    optionRules.mockResolvedValue([optionOff('move_lessons')]);
+    await expect(
+      service.listTutorRescheduleOptions('user', 'org', 'lesson', key),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.checkTutorReschedule(
+        'user',
+        'org',
+        'lesson',
+        key,
+        '2027-01-12T15:00:00.000Z',
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.confirmTutorReschedule('user', 'org', 'lesson', {
+        occurrenceKey: key,
+        startAt: '2027-01-12T15:00:00.000Z',
+        reason: 'Clash',
+        operationKey: 'tutor-move-off',
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('asks the tutor to say why', async () => {
@@ -799,6 +862,8 @@ describe('tutor lesson changes and my lessons', () => {
           subject: 'Math',
           learnerName: 'Kayla',
           tutorName: 'Ada',
+          tutorProfileId: 'tutor-profile',
+          subjectId: 'maths',
         },
       ])
       .mockResolvedValueOnce([context])
@@ -820,5 +885,48 @@ describe('tutor lesson changes and my lessons', () => {
         canCancel: true,
       }),
     ]);
+  });
+
+  it('hides what the academy turned off for a tutor, and never for a family', async () => {
+    const { service, query, optionRules } = setup();
+    const row = {
+      enrollmentId: 'lesson',
+      familyId: 'family',
+      status: 'active',
+      subject: 'Math',
+      learnerName: 'Kayla',
+      tutorName: 'Ada',
+      tutorProfileId: 'tutor-profile',
+      subjectId: 'maths',
+    };
+    query
+      .mockResolvedValueOnce([
+        { ...row, role: 'tutor' },
+        { ...row, enrollmentId: 'mine', role: 'family' },
+      ])
+      .mockResolvedValue([context]);
+    optionRules.mockResolvedValueOnce([
+      { ...optionOff('move_lessons'), scope: 'subject', subjectId: 'maths' },
+      optionOff('cancel_lessons'),
+    ]);
+    service.listOccurrences = jest.fn().mockResolvedValue([
+      {
+        scheduleId: 'schedule',
+        occurrenceKey: new Date(key),
+        startAt: new Date(key),
+        endAt: new Date('2027-01-10T16:00:00.000Z'),
+      },
+    ]);
+    const mine = await service.listMyLessons('user', 'org');
+    const byRole = Object.fromEntries(
+      mine.lessons.map((lesson) => [lesson.role, lesson]),
+    );
+    expect(byRole.tutor).toMatchObject({
+      canReschedule: false,
+      canCancel: false,
+      academyHandles: ['move', 'cancel'],
+    });
+    expect(byRole.family!.academyHandles).toBeUndefined();
+    expect(byRole.family).toMatchObject({ canCancel: true });
   });
 });

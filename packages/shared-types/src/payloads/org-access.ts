@@ -19,6 +19,7 @@ export const ORG_PERMISSION_KEYS = [
   'users.update',
   'users.remove',
   'staff.assign',
+  'tutors.options',
   'classrooms.view',
   'classrooms.create',
   'classrooms.update',
@@ -93,6 +94,11 @@ export const ORG_PERMISSION_DETAILS: Record<
     label: 'Assign dedicated staff',
     description:
       'Choose who looks after each family and classroom they can open. Being chosen gives no permission.',
+  },
+  'tutors.options': {
+    label: 'Choose what tutors do themselves',
+    description:
+      'Turn tutor self-service on or off for everyone, a subject, a tutor or a tutor in one subject.',
   },
   'classrooms.view': {
     label: 'View classrooms',
@@ -312,6 +318,9 @@ export const ORG_PERMISSION_AREAS = [
   // Stands alone: it covers families and classrooms, each with its own view, and Staff
   // hold everything in those two areas but not this.
   { id: 'staffing', label: 'Dedicated staff', permissions: ['staff.assign'] },
+  // Stands alone like staffing: it is about tutors across subjects and classrooms, and
+  // Staff hold the users area without it.
+  { id: 'tutor_options', label: 'Tutor options', permissions: ['tutors.options'] },
   {
     id: 'classrooms',
     label: 'Classrooms',
@@ -429,7 +438,12 @@ export const ORG_PERMISSION_SECTIONS: ReadonlyArray<{
   {
     id: 'users',
     label: 'Users & families',
-    permissions: [...areaPermissions('users'), 'staff.assign', 'roles.manage'],
+    permissions: [
+      ...areaPermissions('users'),
+      'staff.assign',
+      'tutors.options',
+      'roles.manage',
+    ],
   },
   {
     id: 'classrooms',

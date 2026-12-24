@@ -24,6 +24,7 @@ import type {
   ScheduleMakeUpPayload,
   TutorCancelLessonPayload,
   TutorRescheduleCheckVM,
+  TutorOptionKey,
   TutorRescheduleLessonPayload,
 } from '@iconicedu/shared-types';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
@@ -77,6 +78,11 @@ import {
   resolutionOfCorrection,
 } from './lesson-change-policy';
 import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
+import {
+  readTutorOptionRows,
+  requireTutorOption,
+  resolveTutorOption,
+} from '@iconicedu/api/lib/tutor-options/tutor-options';
 
 type Tx = Prisma.TransactionClient;
 type ChangeActor = { kind: 'guardian' | 'staff' | 'tutor'; id: string };
@@ -1246,6 +1252,8 @@ export class LessonChangesService {
         subject: string | null;
         learnerName: string | null;
         tutorName: string | null;
+        tutorProfileId: string;
+        subjectId: string | null;
       }>
     >`
       with me as (
@@ -1278,7 +1286,9 @@ export class LessonChangesService {
              case when enrollment.tutor_profile_id in (select id from my_tutor_profiles)
                   then 'tutor' else 'family' end as role,
              enrollment.status, space.subject,
-             learner.display_name as "learnerName", tutor.display_name as "tutorName"
+             learner.display_name as "learnerName", tutor.display_name as "tutorName",
+             enrollment.tutor_profile_id as "tutorProfileId",
+             enrollment.subject_id as "subjectId"
         from public.tutoring_enrollments enrollment
         left join public.learning_spaces space
           on space.org_id = enrollment.org_id and space.id = enrollment.classroom_id
@@ -1292,9 +1302,22 @@ export class LessonChangesService {
          and (enrollment.billing_family_id in (select family_id from my_families)
               or enrollment.tutor_profile_id in (select id from my_tutor_profiles))
     `;
+    // What the academy lets each tutor do themselves (ADR-032); families aren't affected.
+    const optionRows = rows.some((row) => row.role === 'tutor')
+      ? await readTutorOptionRows(this.prisma, orgId)
+      : [];
+    const tutorMay = (row: (typeof rows)[number], option: TutorOptionKey) =>
+      resolveTutorOption(
+        optionRows,
+        option,
+        { tutorProfileId: row.tutorProfileId, subjectId: row.subjectId },
+        now,
+      ).enabled;
     const lessons = (
       await Promise.all(
         rows.map(async (row) => {
+          const mayMove = row.role === 'family' || tutorMay(row, 'move_lessons');
+          const mayCancel = row.role === 'family' || tutorMay(row, 'cancel_lessons');
           const context = await readClassroomContext(
             this.prisma,
             orgId,
@@ -1333,11 +1356,20 @@ export class LessonChangesService {
                   !!move || lesson.startAt.getTime() !== lesson.occurrenceKey.getTime(),
                 canReschedule:
                   row.status === 'active' &&
+                  mayMove &&
                   (row.role === 'family' ? familyCanMove(move, lesson.startAt) : !move),
-                canCancel: true,
+                canCancel: mayCancel,
                 ...(isWhereTutorMovedIt(move, lesson.startAt)
                   ? { freeAfterTutorMove: true }
                   : {}),
+                ...(mayMove && mayCancel
+                  ? {}
+                  : {
+                      academyHandles: [
+                        ...(mayMove ? [] : ['move' as const]),
+                        ...(mayCancel ? [] : ['cancel' as const]),
+                      ],
+                    }),
               };
             });
         }),
@@ -1356,7 +1388,14 @@ export class LessonChangesService {
     occurrence: string,
   ) {
     const key = parseInstant(occurrence, 'occurrenceKey');
-    await requireTutorForEnrollment(this.prisma, authUserId, orgId, enrollmentId);
+    await requireTutorForEnrollment(
+      this.prisma,
+      authUserId,
+      orgId,
+      enrollmentId,
+      'move_lessons',
+      this.now(),
+    );
     const context = await readClassroomContext(this.prisma, orgId, enrollmentId);
     if (context.status !== 'active') return [];
     const moved = await this.prisma.tutoringLessonChange.findFirst({
@@ -1379,7 +1418,14 @@ export class LessonChangesService {
   ): Promise<TutorRescheduleCheckVM> {
     const key = parseInstant(occurrence, 'occurrenceKey');
     const startAt = parseInstant(start, 'startAt');
-    await requireTutorForEnrollment(this.prisma, authUserId, orgId, enrollmentId);
+    await requireTutorForEnrollment(
+      this.prisma,
+      authUserId,
+      orgId,
+      enrollmentId,
+      'move_lessons',
+      this.now(),
+    );
     const context = await readClassroomContext(this.prisma, orgId, enrollmentId);
     if (context.status !== 'active')
       throw new NotFoundException('Recurring classroom booking not found');
@@ -1407,7 +1453,14 @@ export class LessonChangesService {
     const reason = tutorReason(input.reason);
     const { row, context, recorded } = await this.prisma.$transaction(async (tx) => {
       await lockLesson(tx, orgId, enrollmentId, key);
-      const actor = await requireTutorForEnrollment(tx, authUserId, orgId, enrollmentId);
+      const actor = await requireTutorForEnrollment(
+        tx,
+        authUserId,
+        orgId,
+        enrollmentId,
+        'cancel_lessons',
+        this.now(),
+      );
       const context = await readClassroomContext(tx, orgId, enrollmentId);
       const replay = await tx.tutoringLessonChange.findUnique({
         where: { orgId_operationKey: { orgId, operationKey: input.operationKey } },
@@ -1503,7 +1556,14 @@ export class LessonChangesService {
     const reason = tutorReason(input.reason);
     const { row, context, recorded } = await this.prisma.$transaction(async (tx) => {
       await lockLesson(tx, orgId, enrollmentId, key);
-      const actor = await requireTutorForEnrollment(tx, authUserId, orgId, enrollmentId);
+      const actor = await requireTutorForEnrollment(
+        tx,
+        authUserId,
+        orgId,
+        enrollmentId,
+        'move_lessons',
+        this.now(),
+      );
       const context = await readClassroomContext(tx, orgId, enrollmentId);
       const replay = await tx.tutoringLessonChange.findUnique({
         where: { orgId_operationKey: { orgId, operationKey: input.operationKey } },
@@ -2019,16 +2079,22 @@ function tutorReason(value: string) {
 
 /**
  * Resolves the caller as the booked classroom's own tutor (active account,
- * educator profile), before anything about the booking is read.
+ * educator profile), before anything about the booking is read, and refuses when
+ * the academy has turned the option off for them in this subject (ADR-032).
  */
 async function requireTutorForEnrollment(
   db: Pick<Tx, '$queryRaw'>,
   authUserId: string,
   orgId: string,
   enrollmentId: string,
+  option: TutorOptionKey,
+  now: Date,
 ) {
-  const [tutor] = await db.$queryRaw<Array<{ accountId: string }>>`
-    select account.id as "accountId"
+  const [tutor] = await db.$queryRaw<
+    Array<{ accountId: string; tutorProfileId: string; subjectId: string | null }>
+  >`
+    select account.id as "accountId", profile.id as "tutorProfileId",
+           enrollment.subject_id as "subjectId"
       from public.tutoring_enrollments enrollment
       join public.profiles profile
         on profile.org_id = enrollment.org_id and profile.id = enrollment.tutor_profile_id
@@ -2042,6 +2108,13 @@ async function requireTutorForEnrollment(
   `;
   if (!tutor)
     throw new ForbiddenException('Only the classroom’s tutor can change this lesson');
+  await requireTutorOption(
+    db,
+    orgId,
+    { tutorProfileId: tutor.tutorProfileId, subjectId: tutor.subjectId },
+    option,
+    now,
+  );
   return tutor.accountId;
 }
 

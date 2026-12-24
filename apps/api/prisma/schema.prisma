@@ -991,6 +991,25 @@ model TutoringAutomaticOffer {
   @@map("tutoring_automatic_offers")
 }
 
+/// ADR-032: what tutors may do themselves, by option and scope; append-only.
+/// `enabled` null clears a scope, so the next wider one decides.
+model TutorOptionRule {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId              String   @map("org_id") @db.Uuid
+  option             String
+  scope              String
+  subjectId          String?  @map("subject_id") @db.Uuid
+  tutorProfileId     String?  @map("tutor_profile_id") @db.Uuid
+  enabled            Boolean?
+  settings           Json     @default("{}")
+  effectiveFrom      DateTime @default(now()) @map("effective_from") @db.Timestamptz(6)
+  createdByAccountId String?  @map("created_by_account_id") @db.Uuid
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([orgId, option, effectiveFrom], map: "tutor_option_rules_org_idx")
+  @@map("tutor_option_rules")
+}
+
 /// ADR-024: monthly-lessons savings paid as credit; never reversed.
 model TutoringOfferSettlement {
   id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid

@@ -20,12 +20,12 @@ all on `feat/tutoring-enrollment-billing` and not yet in `main`. Start each phas
 
 **Progress**
 
-| Phase                     | State   |
-| ------------------------- | ------- |
-| 1. Tutor options          | Planned |
-| 2. Lesson counts          | Planned |
-| 3. Invitations            | Planned |
-| 4. Extra-lesson proposals | Planned |
+| Phase                     | State            |
+| ------------------------- | ---------------- |
+| 1. Tutor options          | Built 2026-12-24 |
+| 2. Lesson counts          | Planned          |
+| 3. Invitations            | Planned          |
+| 4. Extra-lesson proposals | Planned          |
 
 ## 1. What works today
 
@@ -70,8 +70,9 @@ all on `feat/tutoring-enrollment-billing` and not yet in `main`. Start each phas
   `org_id`, `option` (`invite_families`, `extra_lessons`, `move_lessons`, `cancel_lessons`), `scope`
   (`organization`, `subject`, `tutor`, `tutor_subject`), `subject_id`, `tutor_profile_id`, `enabled`,
   `settings jsonb` (checked per option), `effective_from`, `created_by_account_id`. Composite org
-  foreign keys; a check that each scope has exactly its ids. The migration inserts an `organization`
-  row that is **on** for `move_lessons` and `cancel_lessons` in every existing organization.
+  foreign keys; a check that each scope has exactly its ids. `enabled` null clears a scope. With no
+  rule, each option's standard setting in shared-types applies: on for `move_lessons` and
+  `cancel_lessons`, off for the rest.
 - `tutor_booking_codes`: add `issued_by` (`staff` or `tutor`) and a partial unique index for one
   active tutor-issued code per tutor.
 - `booking_holds` and `tutoring_enrollments`: add `tutor_code_id`, nullable, for attribution.
@@ -125,22 +126,35 @@ with the update for organizations' own Admin sets that `staff.assign` used.
 
 ## 4. Implementation
 
-### Phase 1: tutor options
+### Phase 1: tutor options (built 2026-12-24)
 
 GOAL: an academy can decide, by subject and tutor, what tutors may do themselves, and nothing changes
 until it does.
 
-| Task     | Work                                                                                                                                                                                |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| TASK-001 | Migration: `tutor_option_rules`, the "on" rows for `move_lessons` and `cancel_lessons` in every organization, and pgTAP tests for scope checks, org isolation and no client access. |
-| TASK-002 | Move `governingOfferRule` to `lib/scope-rules`, keep offers' tests passing unchanged, and add tests for tutor options (off row overrides, tutor in subject beats tutor).            |
-| TASK-003 | Contracts in `packages/shared-types/src/payloads/tutor-options.ts` (option keys, per-option settings, defaults), the `tutors.options` permission and role defaults.                 |
-| TASK-004 | `tutor-options` module: staff read and publish, tutor's own resolved options, `require()`. Audit each change (ADR-031).                                                             |
-| TASK-005 | Call `require()` on tutor move and cancel routes in `lesson-changes.controller.ts`. Hide the buttons on web and mobile when off.                                                    |
-| TASK-006 | Web: Settings → **Tutor options** (academy and subjects) and a **Self-service** tab on the tutor's admin page (tutor and tutor in subject), each showing where a value comes from.  |
+| Task     | Work                                                                                                                                                                                             |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| TASK-001 | Migration: `tutor_option_rules` and pgTAP tests for scope checks, org isolation and no client access. Tutors keep moving and cancelling through each option's standard setting, not seeded rows. |
+| TASK-002 | Move `governingOfferRule` to `lib/scope-rules`, keep offers' tests passing unchanged, and add tests for tutor options (off row overrides, tutor in subject beats tutor).                         |
+| TASK-003 | Contracts in `packages/shared-types/src/payloads/tutor-options.ts` (option keys, per-option settings, defaults), the `tutors.options` permission and role defaults.                              |
+| TASK-004 | `tutor-options` module: staff read and publish, tutor's own resolved options, `require()`. Audit each change (ADR-031).                                                                          |
+| TASK-005 | Call `require()` on tutor move and cancel routes in `lesson-changes.controller.ts`. Hide the buttons on web and mobile when off.                                                                 |
+| TASK-006 | Web: Settings → **Tutor options** (academy and subjects) and a **Self-service** tab on the tutor's admin page (tutor and tutor in subject), each showing where a value comes from.               |
 
 **Done when** an existing academy behaves exactly as before, turning `move_lessons` off for one tutor
 in one subject makes the API refuse that move, and someone without `tutors.options` can't change a rule.
+
+**How it was built.** `20261227110000_tutor_option_rules.sql` adds the table, gives `tutors.options`
+to organizations' own Admin sets where they hold `users.update`, and declares the audit action
+`tutor_options.updated`. The "narrowest scope wins" rule moved to
+`apps/api/src/lib/scope-rules/most-specific-rule.ts`, which automatic offers now use too.
+`apps/api/src/lib/tutor-options/` reads and resolves rules; `requireTutorForEnrollment` in
+`lesson-changes.service.ts` checks the option on all four tutor move and cancel routes, and my-lessons
+sends `academyHandles`, so the web lesson menu leaves those items out and says who to ask. Mobile has
+no tutor move or cancel screen, so nothing changed there. The module is `apps/api/src/modules/tutor-options`
+(`GET /tutor-options`, `GET /tutor-options/tutors/:id`, `POST /tutor-options/rules`). Staff with
+`users.view` can look; changing needs `tutors.options`. Web: Settings → **Tutor options** and the
+**Self-service** tab on a tutor's page share `components/admin/tutor-options-grid.tsx`. Operations:
+[tutor-options.md](../docs/operations/tutor-options.md).
 
 ### Phase 2: lesson counts
 
@@ -224,8 +238,8 @@ held time.
 
 ## 8. Risks
 
-- **Phase 1 could refuse a move or cancellation a tutor made yesterday.** The migration writes the
-  "on" rows in the same transaction that adds the table; tests prove existing academies are unchanged.
+- **Phase 1 could refuse a move or cancellation a tutor made yesterday.** With no rules, both options
+  follow their standard setting, which is on; tests prove a tutor with no rules is unchanged.
 - **Payment and booking out of step.** Booking happens only in the settlement transaction, and a
   failure leaves the money as visible credit (REQ-026), never a silent loss.
 - **Counts that disagree with reports.** TASK-011 compares totals before and after the switch.

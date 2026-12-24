@@ -17,10 +17,11 @@ import {
   MessageSquare,
   Rss,
   School,
+  SlidersHorizontal,
   Send,
   Settings,
   ShieldCheck,
-  SlidersHorizontal,
+  UserCog,
   Sparkles,
   UserPlus,
   Wrench,
@@ -152,6 +153,16 @@ export function buildAdminAreaGroups(
                 label: 'Subjects',
                 href: `${admin}/settings/subjects`,
                 icon: BookOpen,
+              },
+            ]
+          : []),
+        ...(can('tutors.options')
+          ? [
+              {
+                id: 'tutor-options',
+                label: 'Tutor options',
+                href: `${admin}/settings/tutor-options`,
+                icon: UserCog,
               },
             ]
           : []),

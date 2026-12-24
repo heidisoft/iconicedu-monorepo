@@ -1,0 +1,119 @@
+import { expect, it } from 'vitest';
+import {
+  BUILTIN_ROLE_PERMISSIONS,
+  CUSTOM_ROLE_PERMISSION_KEYS,
+  LEGACY_PERMISSION_ALIASES,
+} from './org-access';
+import {
+  TUTOR_OPTIONS,
+  TUTOR_OPTION_KEYS,
+  describeTutorOptionSource,
+  inheritedTutorOption,
+  isTutorOptionKey,
+  isTutorOptionScope,
+  tutorOptionRuleAt,
+  type TutorOptionRuleVM,
+} from './tutor-options';
+
+it('lets Owner and Admin choose tutor options by default, and any role an organization chooses', () => {
+  expect(BUILTIN_ROLE_PERMISSIONS.owner).toContain('tutors.options');
+  expect(BUILTIN_ROLE_PERMISSIONS.admin).toContain('tutors.options');
+  expect(BUILTIN_ROLE_PERMISSIONS.staff).not.toContain('tutors.options');
+  expect(BUILTIN_ROLE_PERMISSIONS.educator).not.toContain('tutors.options');
+  expect(CUSTOM_ROLE_PERMISSION_KEYS).toContain('tutors.options');
+  expect(LEGACY_PERMISSION_ALIASES['users.manage']).not.toContain('tutors.options');
+});
+
+it('keeps what tutors could already do on until an academy turns it off', () => {
+  for (const key of TUTOR_OPTION_KEYS)
+    expect(TUTOR_OPTIONS[key].defaultEnabled).toBe(true);
+});
+
+it('recognises options and scopes', () => {
+  expect(isTutorOptionKey('move_lessons')).toBe(true);
+  expect(isTutorOptionKey('invite_families')).toBe(false);
+  expect(isTutorOptionScope('tutor_subject')).toBe(true);
+  expect(isTutorOptionScope('classroom')).toBe(false);
+});
+
+it('says where a value comes from', () => {
+  const name = (id: string) => (id === 's1' ? 'Maths' : undefined);
+  expect(describeTutorOptionSource({ kind: 'default' })).toBe('Standard setting');
+  expect(
+    describeTutorOptionSource({ kind: 'rule', scope: 'subject', subjectId: 's1' }, name),
+  ).toBe('From Maths');
+  expect(
+    describeTutorOptionSource(
+      { kind: 'rule', scope: 'tutor_subject', subjectId: 's1' },
+      name,
+    ),
+  ).toBe('Set for this tutor in Maths');
+  expect(
+    describeTutorOptionSource({ kind: 'rule', scope: 'organization', subjectId: null }),
+  ).toBe('Academy default');
+});
+
+it('finds the rule at an exact scope only', () => {
+  const rule = (
+    scope: TutorOptionRuleVM['scope'],
+    subjectId: string | null,
+    tutorProfileId: string | null,
+  ): TutorOptionRuleVM => ({
+    id: `${scope}-${subjectId}-${tutorProfileId}`,
+    option: 'move_lessons',
+    scope,
+    subjectId,
+    tutorProfileId,
+    enabled: false,
+    effectiveFrom: '2026-12-24T00:00:00.000Z',
+  });
+  const rules = [rule('subject', 's1', null), rule('tutor_subject', 's1', 't1')];
+  expect(
+    tutorOptionRuleAt(rules, 'move_lessons', 'subject', { subjectId: 's1' })?.id,
+  ).toBe('subject-s1-null');
+  expect(
+    tutorOptionRuleAt(rules, 'move_lessons', 'subject', { subjectId: 's2' }),
+  ).toBeUndefined();
+  expect(
+    tutorOptionRuleAt(rules, 'move_lessons', 'tutor', { tutorProfileId: 't1' }),
+  ).toBeUndefined();
+  expect(
+    tutorOptionRuleAt(rules, 'cancel_lessons', 'subject', { subjectId: 's1' }),
+  ).toBeUndefined();
+});
+
+it('says what a scope inherits from the wider ones', () => {
+  const at = (
+    scope: TutorOptionRuleVM['scope'],
+    enabled: boolean,
+    ids: { subjectId?: string; tutorProfileId?: string } = {},
+  ): TutorOptionRuleVM => ({
+    id: scope,
+    option: 'cancel_lessons',
+    scope,
+    subjectId: ids.subjectId ?? null,
+    tutorProfileId: ids.tutorProfileId ?? null,
+    enabled,
+    effectiveFrom: '2026-12-24T00:00:00.000Z',
+  });
+  const ids = { subjectId: 's1', tutorProfileId: 't1' };
+  expect(inheritedTutorOption([], 'cancel_lessons', 'organization')).toEqual({
+    enabled: true,
+    source: { kind: 'default' },
+  });
+  const rules = [at('organization', false), at('subject', true, { subjectId: 's1' })];
+  expect(inheritedTutorOption(rules, 'cancel_lessons', 'subject', ids).enabled).toBe(
+    false,
+  );
+  expect(inheritedTutorOption(rules, 'cancel_lessons', 'tutor_subject', ids)).toEqual({
+    enabled: true,
+    source: { kind: 'rule', scope: 'subject', subjectId: 's1' },
+  });
+  const withTutor = [...rules, at('tutor', false, { tutorProfileId: 't1' })];
+  expect(
+    inheritedTutorOption(withTutor, 'cancel_lessons', 'tutor_subject', ids).source,
+  ).toEqual({ kind: 'rule', scope: 'tutor', subjectId: null });
+  expect(inheritedTutorOption(withTutor, 'cancel_lessons', 'tutor', ids).enabled).toBe(
+    false,
+  );
+});

@@ -230,6 +230,11 @@ export interface MyLessonVM {
   canCancel: boolean;
   /** It is where the tutor moved it: the family may pick another time once, or cancel free until it starts. */
   freeAfterTutorMove?: boolean;
+  /**
+   * For the tutor: changes the academy hasn't turned on for them (ADR-032), so screens
+   * leave them out instead of offering something the API refuses.
+   */
+  academyHandles?: Array<'move' | 'cancel'>;
 }
 
 export interface MyLessonsVM {
@@ -267,6 +272,13 @@ export interface TutorRescheduleCheckVM {
 
 /** Wording for lesson changes, shared by web and mobile. */
 export const LESSON_CHANGE_COPY = {
+  /** A tutor whose academy handles some changes to their lessons (ADR-032). */
+  academyHandles: (mayMove: boolean, mayCancel: boolean) =>
+    !mayMove && !mayCancel
+      ? 'Your academy moves and cancels these lessons. Message them to change one.'
+      : !mayMove
+        ? 'Your academy moves these lessons. Message them to change the time.'
+        : 'Your academy cancels these lessons. Message them to cancel one.',
   tutorCancelTerms:
     'The family isn’t charged for a lesson you cancel, and any credit set aside for it goes back to them. Everyone in the classroom is told.',
   tutorMoveTerms:

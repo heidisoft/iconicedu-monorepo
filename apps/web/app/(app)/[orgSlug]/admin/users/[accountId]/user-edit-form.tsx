@@ -59,6 +59,7 @@ import {
   ShieldCheck,
   UserRound,
   Users,
+  Wand2,
   X,
   type LucideIcon,
   UserCheck,
@@ -173,6 +174,7 @@ export type UserEditTabId =
   | 'tutor'
   | 'availability'
   | 'rates'
+  | 'self-service'
   | 'staff'
   | 'assignments'
   | 'history';
@@ -197,6 +199,7 @@ export function getRoleTabs(
     hasStaffProfile = false,
     hasTutorRates = false,
     hasAssignments = false,
+    hasSelfService = false,
   } = {},
 ): TabDef[] {
   switch (kind) {
@@ -224,6 +227,9 @@ export function getRoleTabs(
             { id: 'availability', label: 'Availability', icon: CalendarDays },
             ...(hasTutorRates
               ? [{ id: 'rates' as const, label: 'Rates', icon: Coins }]
+              : []),
+            ...(hasSelfService
+              ? [{ id: 'self-service' as const, label: 'Self-service', icon: Wand2 }]
               : []),
           ]
         : [];
@@ -567,6 +573,7 @@ export function UserEditForm({
   tutorRatesEditable = true,
   readOnly = false,
   assignmentsPanel,
+  selfServicePanel,
   historyPanel,
 }: {
   orgSlug: string;
@@ -580,6 +587,8 @@ export function UserEditForm({
   readOnly?: boolean;
   /** The families and classrooms this staff member looks after. */
   assignmentsPanel?: React.ReactNode;
+  /** What this tutor may do themselves (ADR-032). */
+  selfServicePanel?: React.ReactNode;
   /** What was done to this person and their family (ADR-031). */
   historyPanel?: React.ReactNode;
 }) {
@@ -597,8 +606,17 @@ export function UserEditForm({
         hasStaffProfile: Boolean(staffProfile),
         hasTutorRates: tutorRatesEnabled && Boolean(initialData.profileId),
         hasAssignments,
+        hasSelfService: Boolean(selfServicePanel),
       }),
-    [kind, tutor, staffProfile, tutorRatesEnabled, initialData.profileId, hasAssignments],
+    [
+      kind,
+      tutor,
+      staffProfile,
+      tutorRatesEnabled,
+      initialData.profileId,
+      hasAssignments,
+      selfServicePanel,
+    ],
   );
   const historyTabs = React.useMemo<TabDef[]>(
     () => (historyPanel ? [{ id: 'history', label: 'History', icon: History }] : []),
@@ -1519,6 +1537,17 @@ export function UserEditForm({
               </AdminEditorPanel>
             </TabsContent>
           )}
+
+          {kind === 'educator' && selfServicePanel ? (
+            <TabsContent value="self-service">
+              <AdminEditorPanel
+                title="Self-service"
+                description="What this tutor may do themselves. Each choice is saved at once; “same as” follows the subject or academy setting."
+              >
+                {selfServicePanel}
+              </AdminEditorPanel>
+            </TabsContent>
+          ) : null}
 
           {kind === 'staff' && assignmentsPanel ? (
             <TabsContent value="assignments">

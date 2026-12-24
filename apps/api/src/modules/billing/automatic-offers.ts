@@ -5,6 +5,10 @@ import type {
   NextOfferVM,
   OfferCombinationMode,
 } from '@iconicedu/shared-types';
+import {
+  latestRuleOn,
+  mostSpecificRule,
+} from '@iconicedu/api/lib/scope-rules/most-specific-rule';
 import type { LessonDiscountRule } from './lesson-price';
 
 /**
@@ -64,45 +68,7 @@ export interface OfferCounts {
   siblingAtFirstClass?: boolean;
 }
 
-/** Most specific first (ADR-023). */
-const SCOPE_ORDER: readonly AutomaticOfferScope[] = [
-  'classroom',
-  'tutor_subject',
-  'tutor',
-  'subject',
-  'organization',
-];
-
 const DEFAULT_COMBINATION = { mode: 'best_single' as const, capBasisPoints: 2000 };
-
-function matchesScope(row: OfferRuleRow, lesson: OfferLessonScope) {
-  switch (row.scope) {
-    case 'organization':
-      return true;
-    case 'subject':
-      return row.subjectId === lesson.subjectId;
-    case 'tutor':
-      return row.tutorProfileId === lesson.tutorProfileId;
-    case 'tutor_subject':
-      return (
-        row.tutorProfileId === lesson.tutorProfileId && row.subjectId === lesson.subjectId
-      );
-    case 'classroom':
-      return !!lesson.classroomId && row.classroomId === lesson.classroomId;
-  }
-}
-
-function latestOn<R extends { effectiveFrom: string }>(rows: readonly R[], date: string) {
-  let selected: R | null = null;
-  for (const row of rows) {
-    if (
-      row.effectiveFrom <= date &&
-      (!selected || row.effectiveFrom > selected.effectiveFrom)
-    )
-      selected = row;
-  }
-  return selected;
-}
 
 /**
  * The rule of one type that governs a lesson on a date: the most specific scope
@@ -114,19 +80,11 @@ export function governingOfferRule(
   lesson: OfferLessonScope,
   date: string,
 ): OfferRuleRow | null {
-  for (const scope of SCOPE_ORDER) {
-    const row = latestOn(
-      rows.filter(
-        (candidate) =>
-          candidate.offerType === offerType &&
-          candidate.scope === scope &&
-          matchesScope(candidate, lesson),
-      ),
-      date,
-    );
-    if (row) return row;
-  }
-  return null;
+  return mostSpecificRule(
+    rows.filter((candidate) => candidate.offerType === offerType),
+    lesson,
+    date,
+  );
 }
 
 function addDays(date: string, days: number) {
@@ -228,7 +186,7 @@ export function resolveOffers(
     },
   );
   if (!qualifying.length) return { rules: [], applied: [] };
-  const combination = latestOn(combinations, date) ?? DEFAULT_COMBINATION;
+  const combination = latestRuleOn(combinations, date) ?? DEFAULT_COMBINATION;
   // Largest first; on a tie the family offer, so the order is stable.
   const ordered = [...qualifying].sort((a, b) => b.basisPoints - a.basisPoints);
   let chosen: typeof qualifying;

@@ -55,6 +55,31 @@ describe('describeAuditEvent', () => {
   });
 });
 
+describe('tutor option changes', () => {
+  const event = (details: Record<string, unknown>, enabled: unknown) =>
+    describeAuditEvent(
+      {
+        action: 'tutor_options.updated',
+        target_type: 'tutor',
+        target_id: 't',
+        details: { option: 'move_lessons', ...details },
+        after_values: { enabled },
+      },
+      new Map(),
+    );
+
+  it('says what was turned on or off, and for whom', () => {
+    expect(event({ tutorName: 'Tia', subjectName: 'Maths' }, false)).toBe(
+      'Turned off move lessons for Tia in Maths',
+    );
+    expect(event({ subjectName: 'Art' }, true)).toBe('Turned on move lessons for Art');
+    expect(event({}, true)).toBe('Turned on move lessons for every tutor');
+    expect(event({ tutorName: 'Tia' }, null)).toBe(
+      'Set move lessons for Tia to follow the wider setting',
+    );
+  });
+});
+
 describe('describing other events', () => {
   const describeOne = (action: string, details: Record<string, unknown> = {}) =>
     describeAuditEvent(

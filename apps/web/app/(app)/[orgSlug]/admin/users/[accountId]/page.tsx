@@ -12,6 +12,8 @@ import {
 import type { AdminUserFamilyResponse } from '@iconicedu/shared-types';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { staffAssignmentsApi } from '@iconicedu/web/lib/api/staff-assignments';
+import { tutorOptionsApi } from '@iconicedu/web/lib/api/tutor-options';
+import { TutorOptionsGrid } from '@iconicedu/web/components/admin/tutor-options-grid';
 import { enableActivityHistory, enableDedicatedStaff } from '@iconicedu/web/flags';
 import { AuditEventList } from '@iconicedu/web/components/audit/audit-event-list';
 import { AssignedWorkLists } from '@iconicedu/web/components/admin/assigned-work-lists';
@@ -114,6 +116,13 @@ export default async function EditUserPage({
       .catch(() => null);
   };
   const assignedWork = kind === 'staff' ? await loadAssignedWork() : undefined;
+  // What this tutor may do themselves (ADR-032); null when it couldn't be read.
+  const tutorOptions =
+    kind === 'educator' && profileId
+      ? await tutorOptionsApi
+          .tutor(createApiClient(sessionClient), orgId, profileId)
+          .catch(() => null)
+      : undefined;
   const historyEnabled = await enableActivityHistory.run({
     identify: {
       profileId: (await getDashboardProfileContext(sessionClient, dashboardAccount.id))
@@ -271,6 +280,36 @@ export default async function EditUserPage({
         tutorRatesEnabled={tutorRatesEnabled}
         tutorRatesEditable={actions.billing.settings}
         readOnly={!actions.users.update}
+        selfServicePanel={
+          tutorOptions === undefined ? undefined : tutorOptions ? (
+            <TutorOptionsGrid
+              orgId={orgId}
+              caption="What this tutor may do themselves"
+              subjects={tutorOptions.subjects}
+              initialRules={tutorOptions.rules}
+              canEdit={tutorOptions.canEdit}
+              rows={[
+                {
+                  key: 'tutor',
+                  label: 'All their subjects',
+                  scope: 'tutor',
+                  tutorProfileId: tutorOptions.tutorProfileId,
+                },
+                ...tutorOptions.subjects.map((subject) => ({
+                  key: `tutor-subject:${subject.id}`,
+                  label: subject.name,
+                  scope: 'tutor_subject' as const,
+                  subjectId: subject.id,
+                  tutorProfileId: tutorOptions.tutorProfileId,
+                })),
+              ]}
+            />
+          ) : (
+            <p role="status" className="text-sm text-muted-foreground">
+              This could not be loaded. Reload the page to try again.
+            </p>
+          )
+        }
         historyPanel={
           historyEnabled ? (
             <AuditEventList
