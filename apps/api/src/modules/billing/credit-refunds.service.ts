@@ -53,6 +53,39 @@ async function refundTargetDays(tx: Tx, orgId: string, now: Date) {
   return setting?.refundTargetBusinessDays ?? REFUND_SEND_BUSINESS_DAYS;
 }
 
+/**
+ * The online payment that bought a credit purchase posting: a booking checkout,
+ * or a family payment (Add credit, auto-reload, autopay). Null when neither
+ * paid it through Stripe, so the refund is paid out manually.
+ */
+async function findCreditPayment(
+  tx: Tx,
+  orgId: string,
+  purchasePostingId: string,
+): Promise<{ stripeAccountId: string; stripePaymentIntentId: string | null } | null> {
+  const attempt = await tx.bookingCheckoutAttempt.findFirst({
+    where: { orgId, purchasePostingId },
+    select: { stripeAccountId: true, stripePaymentIntentId: true },
+  });
+  if (attempt?.stripePaymentIntentId) return attempt;
+  const family = await tx.familyPayment.findFirst({
+    where: {
+      orgId,
+      purchasePostingId,
+      provider: 'stripe',
+      stripeAccountId: { not: null },
+      stripePaymentIntentId: { not: null },
+    },
+    select: { stripeAccountId: true, stripePaymentIntentId: true },
+  });
+  if (family?.stripeAccountId && family.stripePaymentIntentId)
+    return {
+      stripeAccountId: family.stripeAccountId,
+      stripePaymentIntentId: family.stripePaymentIntentId,
+    };
+  return attempt;
+}
+
 function errorMessage(error: unknown) {
   return (error instanceof Error ? error.message : String(error)).slice(0, 500);
 }
@@ -604,10 +637,7 @@ export class CreditRefundsService implements OnModuleInit {
           onlyFrom,
         );
         for (const portion of portions) {
-          const payment = await tx.bookingCheckoutAttempt.findFirst({
-            where: { orgId, purchasePostingId: portion.sourcePostingId },
-            select: { stripeAccountId: true, stripePaymentIntentId: true },
-          });
+          const payment = await findCreditPayment(tx, orgId, portion.sourcePostingId);
           const posted = await postLedgerOperation(tx, {
             orgId,
             billingAccountId: request.billingAccountId,

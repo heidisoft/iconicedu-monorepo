@@ -76,6 +76,7 @@ import {
   readCreditVM,
 } from './family-credit.repository';
 import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
+import { inBatches, SWEEP_BATCH } from './sweep-batches';
 
 type Tx = Prisma.TransactionClient;
 type Db = Pick<Tx, '$queryRaw'>;
@@ -1535,13 +1536,19 @@ export class FamilyBillingService implements OnModuleInit {
   async runAutopay(now = new Date()) {
     const gateway = this.stripe.gateway;
     if (!gateway) return { autopayCharged: 0, autopayFailed: 0 };
-    const methods = await this.prisma.familyPaymentMethod.findMany({
-      where: { status: 'active', autopayConsentedAt: { not: null } },
-      take: 200,
-    });
     let charged = 0;
     let failed = 0;
-    for (const method of methods) {
+    // Every consenting account, a batch at a time, so none is left behind.
+    for await (const method of inBatches(
+      (after) =>
+        this.prisma.familyPaymentMethod.findMany({
+          where: { status: 'active', autopayConsentedAt: { not: null } },
+          orderBy: { id: 'asc' },
+          take: SWEEP_BATCH,
+          ...(after ? { cursor: { id: after }, skip: 1 } : {}),
+        }),
+      (row) => row.id,
+    )) {
       try {
         const result = await this.autopayOne(method, now);
         if (result === 'charged') charged += 1;
@@ -1561,14 +1568,6 @@ export class FamilyBillingService implements OnModuleInit {
   ) {
     if (await this.autopayPaused(method.billingAccountId, method.autopayConsentedAt!))
       return null;
-    const recent = await this.prisma.familyPayment.count({
-      where: {
-        billingAccountId: method.billingAccountId,
-        origin: 'autopay',
-        createdAt: { gt: new Date(now.getTime() - AUTOPAY_SPACING_MS) },
-      },
-    });
-    if (recent) return null;
     const account = await this.prisma.familyBillingAccount.findUniqueOrThrow({
       where: { id: method.billingAccountId },
     });
@@ -1584,6 +1583,16 @@ export class FamilyBillingService implements OnModuleInit {
       now.toISOString().slice(0, 10);
     const created = await this.prisma.$transaction(async (tx) => {
       await this.lockAccount(tx, account);
+      // Under the account lock: an overlapping sweep that already created this
+      // account's payment has committed it, so it is seen here and not charged twice.
+      const recent = await tx.familyPayment.count({
+        where: {
+          billingAccountId: account.id,
+          origin: 'autopay',
+          createdAt: { gt: new Date(now.getTime() - AUTOPAY_SPACING_MS) },
+        },
+      });
+      if (recent) return null;
       const due = (await readOpenItems(tx, account)).filter(
         (item) => item.dueDate <= today,
       );
@@ -1703,14 +1712,20 @@ export class FamilyBillingService implements OnModuleInit {
    */
   async runAutoReload(now = new Date()) {
     if (!this.stripe.gateway) return { autoReloadCharged: 0, autoReloadFailed: 0 };
-    const settings = await this.prisma.familyAutoReloadSetting.findMany({
-      where: { enabled: true },
-      orderBy: { updatedAt: 'asc' },
-      take: 200,
-    });
     let charged = 0;
     let failed = 0;
-    for (const setting of settings) {
+    // Every enabled setting, a batch at a time: processing doesn't change a
+    // setting, so a fixed first batch would starve the rest.
+    for await (const setting of inBatches(
+      (after) =>
+        this.prisma.familyAutoReloadSetting.findMany({
+          where: { enabled: true },
+          orderBy: { billingAccountId: 'asc' },
+          take: SWEEP_BATCH,
+          ...(after ? { cursor: { billingAccountId: after }, skip: 1 } : {}),
+        }),
+      (row) => row.billingAccountId,
+    )) {
       try {
         const result = await this.autoReloadOne(setting.billingAccountId, now);
         if (result === 'charged') charged += 1;

@@ -167,6 +167,66 @@ describeDb('credit refunds (database)', () => {
       ]);
     }));
 
+  it('refunds credit bought by a family payment (Add credit, auto-reload) to its card', () =>
+    inRollback(async (service, tx, ids) => {
+      const account = await ensureBillingAccount(tx, {
+        orgId: ids.org,
+        familyId: ids.family,
+        currency: 'USD',
+      });
+      const posted = await postLedgerOperation(tx, {
+        orgId: ids.org,
+        billingAccountId: account.id,
+        operationKey: 'purchase:pi_reload',
+        operation: { type: 'purchase', amountMinor: 3000 },
+        actor: { kind: 'stripe', id: null },
+        externalReference: 'pi_reload',
+      });
+      await tx.familyPayment.create({
+        data: {
+          orgId: ids.org,
+          billingAccountId: account.id,
+          currency: 'USD',
+          provider: 'stripe',
+          origin: 'auto_reload',
+          status: 'paid',
+          quoteVersion: 'b'.repeat(64),
+          amountMinor: 3000n,
+          stripeAccountId: 'acct_org',
+          stripePaymentIntentId: 'pi_reload',
+          paidAt: new Date('2027-01-03T10:00:00Z'),
+          settledAt: new Date('2027-01-03T10:00:00Z'),
+          purchasePostingId: posted.postingId,
+        },
+      });
+      gateway.createRefund.mockResolvedValue({
+        id: 're_reload',
+        status: 'pending',
+        failureReason: null,
+      });
+
+      const refund = await service.refundByStaff('auth', ids.org, {
+        familyId: ids.family,
+        currency: 'USD',
+        amountMinor: 1200,
+        reason: 'Family withdrew',
+      });
+      expect(refund.portions).toEqual([
+        expect.objectContaining({
+          method: 'stripe',
+          amountMinor: 1200,
+          status: 'pending',
+        }),
+      ]);
+      expect(gateway.createRefund).toHaveBeenCalledWith(
+        expect.objectContaining({
+          accountId: 'acct_org',
+          paymentIntentId: 'pi_reload',
+          amountMinor: 1200,
+        }),
+      );
+    }));
+
   it('refunds a payment kept as credit once it has gone unused for 7 days, against that payment only', () =>
     inRollback(async (service, tx, ids) => {
       const settledAt = new Date('2027-01-02T10:00:00Z');
