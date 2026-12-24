@@ -118,7 +118,7 @@ describe('link-preview helpers', () => {
       'next.example': ['93.184.216.35', '93.184.216.36'],
     };
     const fetchFrom = vi.fn(async (url: string, _address: string) =>
-      url.startsWith('https://start.example')
+      new URL(url).hostname === 'start.example'
         ? mockResponse({
             status: 302,
             headers: { location: 'https://next.example/page' },
