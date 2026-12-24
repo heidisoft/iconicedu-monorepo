@@ -11,6 +11,7 @@ import {
   LESSON_CREDIT_SAFETY_COPY,
   OFFER_COPY,
   optionsForCountry,
+  isTutorLinkCode,
   type BookingHoldVM,
   type BookingOptionsVM,
   type WeeklySlotSearchVM,
@@ -65,9 +66,15 @@ function messageOf(error: unknown, fallback: string) {
 export default function BookScreen() {
   const router = useRouter();
   // Explore Classes on Home sends a guardian here with the subject they chose.
-  const { from, subject: requestedSubjectId } = useLocalSearchParams<{
+  // A tutor's invitation link (ADR-032) sends a code that narrows the search to them.
+  const {
+    from,
+    subject: requestedSubjectId,
+    tutor: requestedTutorCode,
+  } = useLocalSearchParams<{
     from?: string;
     subject?: string;
+    tutor?: string;
   }>();
   const fromSignup = from === 'signup';
   const queryClient = useQueryClient();
@@ -95,6 +102,10 @@ export default function BookScreen() {
     ? selectedSubjectId
     : undefined;
   const [chosenTutorId, setChosenTutorId] = useState<string>();
+  const [linkCode, setLinkCode] = useState<string | undefined>(() => {
+    const code = requestedTutorCode?.toUpperCase();
+    return isTutorLinkCode(code) ? code : undefined;
+  });
   // The first of the 7 days searched: today, then a week later for each step on.
   const [weekStart, setWeekStart] = useState(() => searchStartOf(new Date()));
   const [slots, setSlots] = useState<WeeklySlotSearchVM>();
@@ -195,12 +206,17 @@ export default function BookScreen() {
 
   // A search can take several requests; its result is dropped once the family
   // has chosen another learner, subject or teacher.
-  const selection = `${learnerId}:${subjectId}:${chosenTutorId}`;
+  const selection = `${learnerId}:${subjectId}:${chosenTutorId}:${linkCode}`;
   const currentSelection = useRef(selection);
   currentSelection.current = selection;
 
   /** One week's times, reading past tutors who have none. */
-  const readWeek = async (week: string, learnerProfileId: string, subject: string) => {
+  const readWeek = async (
+    week: string,
+    learnerProfileId: string,
+    subject: string,
+    tutorCode: string | undefined,
+  ) => {
     let afterTutorProfileId: string | undefined;
     for (;;) {
       const result = await searchBookingSlots(orgId, {
@@ -208,7 +224,7 @@ export default function BookScreen() {
         subjectId: subject,
         weekStart: week,
         displayTimezone,
-        tutorProfileId: chosenTutorId,
+        ...(tutorCode ? { tutorCode } : { tutorProfileId: chosenTutorId }),
         afterTutorProfileId,
       });
       if (result.status !== 'ready' || result.slots.length || !result.nextTutorCursor)
@@ -222,16 +238,30 @@ export default function BookScreen() {
     setWeekStart(week);
     setSkippedWeek(undefined);
     setLookAhead(undefined);
-    const result = await readWeek(week, learnerId, subjectId);
-    if (currentSelection.current !== selection) return;
+    let code = linkCode;
+    let expected = selection;
+    let result: WeeklySlotSearchVM;
+    try {
+      result = await readWeek(week, learnerId, subjectId, code);
+    } catch (error) {
+      // A link that no longer works: show every tutor instead.
+      if (!code || !(error instanceof ApiError) || error.status >= 500) throw error;
+      code = undefined;
+      expected = `${learnerId}:${subjectId}:${chosenTutorId}:undefined`;
+      setLinkCode(undefined);
+      // Before the re-render, so this search isn't taken for a stale one.
+      currentSelection.current = expected;
+      result = await readWeek(week, learnerId, subjectId, code);
+    }
+    if (currentSelection.current !== expected) return;
     setSlots(result);
     if (!skipEmptyWeek || result.status !== 'ready' || result.slots.length) return;
     setLookAhead('searching');
     try {
       for (let offset = 1; offset <= WEEKS_AHEAD; offset += 1) {
         const later = addWeeks(week, offset);
-        const future = await readWeek(later, learnerId, subjectId);
-        if (currentSelection.current !== selection) return;
+        const future = await readWeek(later, learnerId, subjectId, code);
+        if (currentSelection.current !== expected) return;
         if (future.status !== 'ready') return;
         if (future.slots.length) {
           setWeekStart(later);
@@ -312,6 +342,7 @@ export default function BookScreen() {
             learnerProfileId: learnerId,
             subjectId,
             tutorProfileId: slot.tutor.profileId,
+            ...(linkCode ? { tutorCode: linkCode } : {}),
             firstLessonAt: slot.lessons[0].startAt,
             quoteVersion: slot.quoteVersion,
             recurrenceWeekday: slot.recurrenceWeekday,
@@ -888,6 +919,7 @@ export default function BookScreen() {
                         }}
                         onPress={() => {
                           setChosenTutorId(choice.tutorProfileId);
+                          setLinkCode(undefined);
                           setSlots(undefined);
                         }}
                         style={[

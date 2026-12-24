@@ -58,7 +58,7 @@ all on `feat/tutoring-enrollment-billing` and not yet in `main`. Start each phas
 | The tutor is turned off after proposing                                   | A waiting proposal is withdrawn and the family is told. Lessons already booked stay.                                                                               |
 | A tutor shares their invite with a parent who already has an account      | The link opens Book a class with the tutor applied. No new account, no referral reward.                                                                            |
 | A parent from another academy opens the link                              | They are told the link is for that academy and can sign up there.                                                                                                  |
-| A tutor's code is leaked                                                  | The tutor or staff revoke it; the link stops at once. Lookups stay rate-limited.                                                                                   |
+| A tutor's code is leaked                                                  | The tutor or staff revoke it; the link stops at once. Codes are 12 characters, so they can't be guessed.                                                           |
 | A child account opens the link                                            | Learners never book (SEC-003). They're told to ask a parent.                                                                                                       |
 | A group class                                                             | No **Add lessons**, as extra lessons are one-to-one only (ADR-025).                                                                                                |
 
@@ -76,8 +76,6 @@ all on `feat/tutoring-enrollment-billing` and not yet in `main`. Start each phas
 - `tutor_booking_codes`: add `issued_by` (`staff` or `tutor`) and a partial unique index for one
   active tutor-issued code per tutor.
 - `booking_holds` and `tutoring_enrollments`: add `tutor_code_id`, nullable, for attribution.
-- `tutor_invitations`: one row per email sent (tutor, address hash, sent at), for the weekly limit.
-  No address is kept in plain text after sending.
 - `tutoring_lesson_proposals` and `tutoring_lesson_proposal_times`: enrollment, tutor, note, status
   (`awaiting_staff`, `awaiting_family`, `accepted`, `declined`, `expired`, `withdrawn`), expiry,
   payment link; one row per time with its status and, once booked, its `tutoring_extra_lessons` id.
@@ -90,13 +88,13 @@ all on `feat/tutoring-enrollment-billing` and not yet in `main`. Start each phas
 - `apps/api/src/modules/tutor-options/`: `GET`/`POST` rules for staff, and
   `GET booking/:orgId/tutor/options` for a tutor's own resolved options per subject.
   `TutorOptionsService.require(tutor, subject, option)` throws 403 and is called by every route below.
-- Tutor routes: `POST/DELETE booking/:orgId/tutor/code`, `POST booking/:orgId/tutor/invitations`,
+- Tutor routes: `GET/POST/DELETE booking/:orgId/tutor/invite`; staff `GET/DELETE booking/:orgId/admin/tutors/:tutorProfileId/invite`,
   `GET booking/:orgId/tutor/enrollments/:id/extra-lessons/options`,
   `POST booking/:orgId/tutor/enrollments/:id/lesson-proposals`, `DELETE …/lesson-proposals/:id`.
 - Family routes: `GET booking/:orgId/families/:familyId/lesson-proposals`,
   `POST …/lesson-proposals/:id/accept` (`{ timeIds, operationKey }`) and `…/decline`.
 - Staff routes: `GET booking/:orgId/admin/lesson-proposals`, `POST …/:id/approve` and `…/decline`.
-- Public: `GET booking/public/tutor-links/:code` (tutor name, subjects, academy slug), rate-limited.
+- Public: `GET booking/public/tutor-links/:code` (tutor name, subjects, academy name and slug).
 - `GET booking/:orgId/lesson-tally?scope=…&from=…&to=…` returning `LessonTallyVM`.
 
 ### Payment on acceptance
@@ -192,7 +190,7 @@ Two changes from the tasks above:
 - **Closures aren't counted.** An academy closure only blocks new bookings; no lesson records it, so
   there is nothing to count without inventing data.
 
-### Phase 3: invitations
+### Phase 3: invitations (built 2026-12-24, except TASK-017)
 
 GOAL: a tutor sends a link that ends in a booked class with them.
 
@@ -208,6 +206,30 @@ GOAL: a tutor sends a link that ends in a booked class with them.
 
 **Done when** a new parent can go from a tutor's link to a confirmed, paid weekly class, and a revoked
 code stops the link at once.
+
+**How it was built.** Migration `20261227120000_tutor_invitation_links.sql` adds `issued_by`, the
+indexes for one active tutor code and unique tutor codes, `tutor_code_id` on holds and enrollments,
+and the `tutor_link.issued` and `tutor_link.revoked` audit actions. `TutorInvitesService`
+(`apps/api/src/modules/booking/tutor-invites.service.ts`) serves the tutor, staff and public routes
+in §3; `tutor-codes.ts` refuses a tutor-issued code once `invite_families` is off for that tutor.
+The contract is `packages/shared-types/src/payloads/tutor-invites.ts`. Web: `/t/[code]` and its
+continue route, which keeps the code in a cookie through sign-up so the first Book a class opens with
+it; Book a class reads `?tutor=`; **Teaching → Invite**; the link on the tutor's admin page
+(Self-service tab). Mobile: **Teaching → Invite** with the share sheet, and Book a class reads a
+`tutor` parameter. `t` is now a reserved workspace address. Operations:
+[tutor-invitation-links.md](../docs/operations/tutor-invitation-links.md).
+
+Changes from the tasks above:
+
+- **No email and no QR code** (TASK-013, TASK-016). The notification email only reaches existing
+  profiles and doesn't send yet (issue #184); a QR code needs a new library. Tutors share the link
+  themselves, so there is no `tutor_invitations` table and no weekly limit.
+- **The option is set for the academy or a tutor only.** A link brings a family to a tutor, not to
+  one subject.
+- **TASK-017 waits** for app links from pull request #310. Until then a link opens the website,
+  which works on phones too.
+- **TASK-018 is the count on the tutor's Invite tab and admin page.** A report across all tutors is
+  later work.
 
 ### Phase 4: extra-lesson proposals
 
@@ -264,7 +286,8 @@ held time.
 - **Payment and booking out of step.** Booking happens only in the settlement transaction, and a
   failure leaves the money as visible credit (REQ-026), never a silent loss.
 - **Counts that disagree with reports.** TASK-011 compares totals before and after the switch.
-- **Invitation abuse.** Weekly limit, code rate limits, revocation, and no stored addresses.
+- **Invitation abuse.** The app sends nothing itself; links are long, revocable, and switched off
+  with the option.
 
 ## 9. Files most affected
 

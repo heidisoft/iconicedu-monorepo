@@ -80,6 +80,26 @@ describe('tutor option changes', () => {
   });
 });
 
+describe('tutor invitation links', () => {
+  const event = (action: string, details: Record<string, unknown>) =>
+    describeAuditEvent(
+      { action, target_type: 'tutor', target_id: 't', details, after_values: null },
+      new Map(),
+    );
+
+  it('says whose link was created, replaced or turned off', () => {
+    expect(event('tutor_link.issued', { tutorName: 'Tia', replacedCodeId: null })).toBe(
+      'Created Tia’s invitation link',
+    );
+    expect(event('tutor_link.issued', { tutorName: 'Tia', replacedCodeId: 'c' })).toBe(
+      'Replaced Tia’s invitation link',
+    );
+    expect(event('tutor_link.revoked', { tutorName: 'Tia' })).toBe(
+      'Turned off Tia’s invitation link',
+    );
+  });
+});
+
 describe('describing other events', () => {
   const describeOne = (action: string, details: Record<string, unknown> = {}) =>
     describeAuditEvent(

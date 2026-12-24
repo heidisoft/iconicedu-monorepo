@@ -98,6 +98,7 @@ describeLive('tutor options (live)', () => {
     expect(view.overall).toEqual([
       { option: 'move_lessons', enabled: true, source: { kind: 'default' } },
       { option: 'cancel_lessons', enabled: true, source: { kind: 'default' } },
+      { option: 'invite_families', enabled: false, source: { kind: 'default' } },
     ]);
     expect(view.canEdit).toBe(true);
   });
@@ -128,6 +129,11 @@ describeLive('tutor options (live)', () => {
     await expect(
       set(admin, { scope: 'subject', subjectId: farSubject }),
     ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      set(admin, { option: 'invite_families', scope: 'subject', subjectId: maths }),
+    ).rejects.toThrow(
+      'Invite families is set for the academy or a tutor, not a subject.',
+    );
     await expect(set(admin, { option: 'extra_lessons' })).rejects.toBeInstanceOf(
       BadRequestException,
     );

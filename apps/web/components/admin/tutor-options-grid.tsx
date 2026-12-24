@@ -4,6 +4,7 @@ import * as React from 'react';
 import {
   TUTOR_OPTIONS,
   TUTOR_OPTION_KEYS,
+  tutorOptionTakesScope,
   describeTutorOptionSource,
   inheritedTutorOption,
   tutorOptionRuleAt,
@@ -144,6 +145,14 @@ export function TutorOptionsGrid({
                     const inheritedText = `${onOff(inherited.enabled)} · ${describeTutorOptionSource(inherited.source, subjectName)}`;
                     const cell = `${row.key}:${option}`;
                     const label = `${TUTOR_OPTIONS[option].label} for ${row.label}`;
+                    if (!tutorOptionTakesScope(option, row.scope))
+                      return (
+                        <td key={option} className="pr-4 text-muted-foreground">
+                          <span aria-label={`${label}: set for the academy or the tutor`}>
+                            —
+                          </span>
+                        </td>
+                      );
                     return (
                       <td key={option} className="pr-4">
                         {canEdit ? (

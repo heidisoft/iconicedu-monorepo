@@ -50,6 +50,7 @@ import { switchFamilyViewAction } from '@iconicedu/web/app/actions/switch-family
 import { determineOnboardingStep } from '@iconicedu/web/lib/onboarding/determineOnboardingStep';
 import { BookingDialog } from '@iconicedu/web/components/booking/booking-dialog';
 import { openBookingDialog } from '@iconicedu/web/lib/booking/booking-dialog-url';
+import { takeTutorLinkCode } from '@iconicedu/web/lib/booking/tutor-link-cookie';
 import { onboardingCompletionNext } from '@iconicedu/web/lib/onboarding/completion-destination';
 import {
   markDirectMessageChannelRead,
@@ -393,7 +394,9 @@ export function SidebarShell({
         bookingEnabledForGuardian,
       ) === 'booking';
     // Sign-up continues in the same place: the booking dialog replaces this one.
-    if (toBooking) openBookingDialog({ fromSignup: true });
+    // A tutor's invitation link (ADR-032) carries its code through sign-up.
+    const tutorCode = takeTutorLinkCode();
+    if (toBooking) openBookingDialog({ fromSignup: true, tutorCode });
     else router.push(dashboardBasePath);
     // The page underneath was loaded before there was a name or a child.
     router.refresh();

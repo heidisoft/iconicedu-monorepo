@@ -41,6 +41,8 @@ import { RateRow, RateSection } from '@iconicedu/web/components/rates/rate-list'
 import { CurrencyEstimateNote } from '@iconicedu/web/components/billing/currency-estimate';
 import { AvailabilityScheduler } from '@iconicedu/ui-web/components/shared/availability-scheduler';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { tutorInvitesApi } from '@iconicedu/web/lib/api/tutor-invites';
+import { InvitePanel, type TutorInvitePanelApi } from './invite-panel';
 import {
   formatMinor,
   parseMajorToMinor,
@@ -772,19 +774,29 @@ export function RatesPanel({ api }: { api: TutorBookingApi }) {
   );
 }
 
-const TEACHING_TABS = ['availability', 'away', 'rates', 'cancellations', 'lessons'];
+const TEACHING_TABS = [
+  'availability',
+  'away',
+  'rates',
+  'cancellations',
+  'lessons',
+  'invite',
+];
 
 /** The tutor's booking readiness: availability with busy time, away times and rates. */
 export function TeachingScreen({
   orgId,
   api,
   loadTally,
+  inviteApi,
   initialTab,
 }: {
   orgId: string;
   api?: TutorBookingApi;
   /** Test seam: the lesson counts. */
   loadTally?: (period: { from: string; to: string }) => Promise<LessonTallyVM>;
+  /** Test seam: the tutor's invitation link. */
+  inviteApi?: TutorInvitePanelApi;
   /** From `?tab=`, so a rate notice opens Rates. */
   initialTab?: string;
 }) {
@@ -803,6 +815,15 @@ export function TeachingScreen({
         )),
     [loadTally, orgId],
   );
+  const invites = useMemo<TutorInvitePanelApi>(() => {
+    if (inviteApi) return inviteApi;
+    const http = () => createApiClient(createSupabaseBrowserClient());
+    return {
+      mine: () => tutorInvitesApi.mine(http(), orgId),
+      issue: () => tutorInvitesApi.issue(http(), orgId),
+      revoke: () => tutorInvitesApi.revoke(http(), orgId),
+    };
+  }, [inviteApi, orgId]);
   return (
     <Tabs
       defaultValue={
@@ -816,6 +837,7 @@ export function TeachingScreen({
         <TabsTrigger value="rates">Rates</TabsTrigger>
         <TabsTrigger value="cancellations">Cancellations</TabsTrigger>
         <TabsTrigger value="lessons">Lessons</TabsTrigger>
+        <TabsTrigger value="invite">Invite</TabsTrigger>
       </TabsList>
       <TabsContent value="availability">
         <AvailabilityPanel api={client} />
@@ -837,6 +859,9 @@ export function TeachingScreen({
           include={(classroom) => classroom.role === 'tutor'}
           empty="No lessons in this month."
         />
+      </TabsContent>
+      <TabsContent value="invite">
+        <InvitePanel api={invites} />
       </TabsContent>
     </Tabs>
   );

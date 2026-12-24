@@ -197,6 +197,53 @@ describe('BookingFlow', () => {
     window.history.replaceState(null, '', '/');
   });
 
+  it('starts with the tutor from their link, and records it on the hold (ADR-032)', async () => {
+    searchParams.value = new URLSearchParams({ tutor: 'abcdefghjkmn' });
+    const api = fakeApi({
+      lookupTutorCode: vi
+        .fn()
+        .mockResolvedValue({ tutorProfileId: 'tutor-1', displayName: 'Sam' }),
+    });
+    await chooseTime(api);
+    expect(api.lookupTutorCode).toHaveBeenCalledWith({
+      learnerProfileId: 'maya',
+      code: 'ABCDEFGHJKMN',
+    });
+    expect(api.searchSlots).toHaveBeenCalledWith(
+      expect.objectContaining({ tutorCode: 'ABCDEFGHJKMN' }),
+    );
+    await waitFor(() =>
+      expect(api.createHold).toHaveBeenCalledWith(
+        expect.objectContaining({ tutorCode: 'ABCDEFGHJKMN' }),
+      ),
+    );
+  });
+
+  it('searches every tutor when the link no longer works', async () => {
+    searchParams.value = new URLSearchParams({ tutor: 'ABCDEFGHJKMN' });
+    const api = fakeApi({
+      lookupTutorCode: vi
+        .fn()
+        .mockRejectedValue(new Error('That tutor code is not valid.')),
+    });
+    render(
+      <BookingFlow
+        orgId="org-1"
+        orgSlug="iconic"
+        api={api}
+        navigate={vi.fn()}
+        timezone="UTC"
+      />,
+    );
+    await selectSubject('Algebra');
+    await waitFor(() =>
+      expect(api.searchSlots).toHaveBeenCalledWith(
+        expect.objectContaining({ tutorCode: '' }),
+      ),
+    );
+    expect(screen.getByLabelText('Tutor invitation code')).toHaveValue('ABCDEFGHJKMN');
+  });
+
   it('explains a free first week on a pay-after booking', async () => {
     const api = fakeApi({
       createHold: vi.fn().mockResolvedValue({

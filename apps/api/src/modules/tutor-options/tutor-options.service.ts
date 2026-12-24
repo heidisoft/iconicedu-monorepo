@@ -6,7 +6,9 @@ import {
 } from '@nestjs/common';
 import {
   TUTOR_OPTION_KEYS,
+  TUTOR_OPTIONS,
   isTutorOptionKey,
+  tutorOptionTakesScope,
   isTutorOptionScope,
   type SetTutorOptionRulePayload,
   type TutorOptionSubjectVM,
@@ -17,6 +19,7 @@ import {
 import { loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
 import {
   readTutorOptionRows,
+  readTutorSubjects,
   resolveTutorOption,
   rulesInEffect,
 } from '@iconicedu/api/lib/tutor-options/tutor-options';
@@ -58,31 +61,6 @@ export class TutorOptionsService {
         from public.org_subject_catalog subject
        where subject.org_id = ${orgId}::uuid and subject.deleted_at is null
          and subject.is_active
-       order by subject.sort_order, subject.subject
-    `;
-  }
-
-  /** Subjects a tutor teaches: their rates, their classes, and their profile's subjects. */
-  private async tutorSubjects(orgId: string, tutorProfileId: string) {
-    return this.prisma.$queryRaw<TutorOptionSubjectVM[]>`
-      select subject.id, subject.subject as name
-        from public.org_subject_catalog subject
-       where subject.org_id = ${orgId}::uuid and subject.deleted_at is null
-         and (
-           exists (select 1 from public.tutoring_pricing_settings rate
-                    where rate.org_id = subject.org_id and rate.subject_id = subject.id
-                      and rate.kind = 'tutor_rate'
-                      and rate.tutor_profile_id = ${tutorProfileId}::uuid)
-           or exists (select 1 from public.tutoring_enrollments enrollment
-                       where enrollment.org_id = subject.org_id
-                         and enrollment.subject_id = subject.id
-                         and enrollment.tutor_profile_id = ${tutorProfileId}::uuid)
-           or exists (select 1 from public.educator_profile_subjects taught
-                       where taught.org_id = subject.org_id
-                         and taught.profile_id = ${tutorProfileId}::uuid
-                         and taught.deleted_at is null
-                         and lower(btrim(taught.subject)) = lower(btrim(subject.subject)))
-         )
        order by subject.sort_order, subject.subject
     `;
   }
@@ -134,7 +112,7 @@ export class TutorOptionsService {
     await this.requireTutor(orgId, tutorProfileId);
     const now = this.now();
     const [subjects, rows] = await Promise.all([
-      this.tutorSubjects(orgId, tutorProfileId),
+      readTutorSubjects(this.prisma, orgId, tutorProfileId),
       readTutorOptionRows(this.prisma, orgId, tutorProfileId),
     ]);
     const values = (subjectId: string | null): TutorOptionValueVM[] =>
@@ -162,6 +140,10 @@ export class TutorOptionsService {
     const orgId = uuidOf(input?.orgId, 'orgId');
     if (!isTutorOptionKey(input.option)) throw new BadRequestException('Unknown option');
     if (!isTutorOptionScope(input.scope)) throw new BadRequestException('Unknown scope');
+    if (!tutorOptionTakesScope(input.option, input.scope))
+      throw new BadRequestException(
+        `${TUTOR_OPTIONS[input.option].label} is set for the academy or a tutor, not a subject.`,
+      );
     if (input.enabled !== null && typeof input.enabled !== 'boolean')
       throw new BadRequestException('Choose on, off, or as above');
     const needsSubject = input.scope === 'subject' || input.scope === 'tutor_subject';

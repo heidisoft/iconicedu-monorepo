@@ -7,6 +7,7 @@ import {
   type TutorOptionKey,
   type TutorOptionRuleVM,
   type TutorOptionScope,
+  type TutorOptionSubjectVM,
   type TutorOptionValueVM,
 } from '@iconicedu/shared-types';
 import {
@@ -161,6 +162,8 @@ export const TUTOR_OPTION_REFUSALS: Record<TutorOptionKey, string> = {
     'Your academy hasn’t turned on moving lessons for you. Ask the academy to move it.',
   cancel_lessons:
     'Your academy hasn’t turned on cancelling lessons for you. Ask the academy to cancel it.',
+  invite_families:
+    'Your academy hasn’t turned on invitations for you. Ask them if you’d like to invite families yourself.',
 };
 
 /** Refuses with 403 when the option is off for this tutor in this subject. */
@@ -174,4 +177,29 @@ export async function requireTutorOption(
   const rows = await readTutorOptionRows(db, orgId, target.tutorProfileId);
   if (!resolveTutorOption(rows, option, target, now).enabled)
     throw new ForbiddenException(TUTOR_OPTION_REFUSALS[option]);
+}
+
+/** Subjects a tutor teaches: their rates, their classes, and their profile's subjects. */
+export function readTutorSubjects(db: RawDb, orgId: string, tutorProfileId: string) {
+  return db.$queryRaw<TutorOptionSubjectVM[]>`
+    select subject.id, subject.subject as name
+      from public.org_subject_catalog subject
+     where subject.org_id = ${orgId}::uuid and subject.deleted_at is null
+       and (
+         exists (select 1 from public.tutoring_pricing_settings rate
+                  where rate.org_id = subject.org_id and rate.subject_id = subject.id
+                    and rate.kind = 'tutor_rate'
+                    and rate.tutor_profile_id = ${tutorProfileId}::uuid)
+         or exists (select 1 from public.tutoring_enrollments enrollment
+                     where enrollment.org_id = subject.org_id
+                       and enrollment.subject_id = subject.id
+                       and enrollment.tutor_profile_id = ${tutorProfileId}::uuid)
+         or exists (select 1 from public.educator_profile_subjects taught
+                     where taught.org_id = subject.org_id
+                       and taught.profile_id = ${tutorProfileId}::uuid
+                       and taught.deleted_at is null
+                       and lower(btrim(taught.subject)) = lower(btrim(subject.subject)))
+       )
+     order by subject.sort_order, subject.subject
+  `;
 }

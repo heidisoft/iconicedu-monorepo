@@ -64,6 +64,8 @@ export const API_AUDIT_ACTIONS = [
   'community.unpublished',
   'classroom_defaults.updated',
   'tutor_options.updated',
+  'tutor_link.issued',
+  'tutor_link.revoked',
   'channel.created',
   'channel.updated',
   'channel.archived',

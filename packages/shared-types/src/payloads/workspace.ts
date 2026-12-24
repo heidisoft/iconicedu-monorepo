@@ -50,6 +50,7 @@ export const RESERVED_WORKSPACE_SLUGS: readonly string[] = [
   'regions',
   'stripe-connect',
   'subjects',
+  't',
   'terms',
   'visual-test',
 ];

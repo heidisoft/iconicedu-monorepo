@@ -5,10 +5,14 @@
  */
 
 /**
- * Options in use. The database also accepts `invite_families` and `extra_lessons`,
- * which are added here when their phases are built.
+ * Options in use. The database also accepts `extra_lessons`, which is added here
+ * when its phase is built.
  */
-export const TUTOR_OPTION_KEYS = ['move_lessons', 'cancel_lessons'] as const;
+export const TUTOR_OPTION_KEYS = [
+  'move_lessons',
+  'cancel_lessons',
+  'invite_families',
+] as const;
 export type TutorOptionKey = (typeof TUTOR_OPTION_KEYS)[number];
 
 /** Most specific first. */
@@ -22,7 +26,13 @@ export type TutorOptionScope = (typeof TUTOR_OPTION_SCOPES)[number];
 
 export const TUTOR_OPTIONS: Record<
   TutorOptionKey,
-  { label: string; description: string; defaultEnabled: boolean }
+  {
+    label: string;
+    description: string;
+    defaultEnabled: boolean;
+    /** False when the option is about the tutor, not a subject: only academy and tutor rules apply. */
+    bySubject: boolean;
+  }
 > = {
   // Tutors could always move and cancel their lessons, so both stay on until an
   // academy says otherwise.
@@ -31,14 +41,30 @@ export const TUTOR_OPTIONS: Record<
     description:
       'Move one lesson to another time. The family is told and can cancel free or pick another time.',
     defaultEnabled: true,
+    bySubject: true,
   },
   cancel_lessons: {
     label: 'Cancel lessons',
     description:
       'Cancel one lesson. The family isn’t charged and the tutor isn’t paid for it.',
     defaultEnabled: true,
+    bySubject: true,
+  },
+  // New: off until an academy turns it on. An invitation is to the tutor, whatever
+  // the subject, so it is set for the academy or a tutor only.
+  invite_families: {
+    label: 'Invite families',
+    description:
+      'Share their own link. A new family signs up and books a weekly time with this tutor.',
+    defaultEnabled: false,
+    bySubject: false,
   },
 };
+
+/** Whether an option can have a rule at a scope. */
+export function tutorOptionTakesScope(option: TutorOptionKey, scope: TutorOptionScope) {
+  return TUTOR_OPTIONS[option].bySubject || scope === 'organization' || scope === 'tutor';
+}
 
 export const TUTOR_OPTION_SCOPE_LABELS: Record<TutorOptionScope, string> = {
   organization: 'Academy default',

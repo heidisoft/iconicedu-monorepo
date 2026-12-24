@@ -251,7 +251,7 @@ export class BookingSlotsService {
       throw new NotFoundException(
         'That tutor code is not valid. Check it or find a weekly time instead.',
       );
-    return tutor;
+    return { tutorProfileId: tutor.tutorProfileId, displayName: tutor.displayName };
   }
 
   async search(

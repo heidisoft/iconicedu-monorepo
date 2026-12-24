@@ -97,6 +97,7 @@ import {
   type LessonPricingProvenance,
 } from './weekly-slot-pricing';
 import { readTutorPay } from '@iconicedu/api/modules/billing/tutor-pay-fx';
+import { resolveTutorCode } from './tutor-codes';
 import {
   billingAction,
   recordBillingAudit,
@@ -116,6 +117,8 @@ export interface CreateHoldInput {
   recurrenceTimezone: string;
   billingFamilyId?: string;
   firstPurchase?: FirstCreditPurchaseOption;
+  /** The tutor code the family searched with, recorded on the hold for attribution (ADR-032). */
+  tutorCode?: string;
 }
 
 type HoldRow = Prisma.BookingHoldGetPayload<object>;
@@ -316,6 +319,16 @@ export class BookingHoldsService {
       where: { orgId_operationKey: { orgId, operationKey: input.operationKey } },
     });
     if (replay) return this.replayed(replay, learner.guardianAccountId);
+    // Attribution only: a code for another tutor records nothing.
+    const viaCode = input.tutorCode
+      ? await resolveTutorCode(this.prisma, {
+          orgId,
+          accountId: learner.guardianAccountId,
+          rawCode: input.tutorCode,
+        })
+      : null;
+    const tutorCodeId =
+      viaCode && viaCode.tutorProfileId === input.tutorProfileId ? viaCode.codeId : null;
 
     const now = new Date();
     const config = await readBookingConfiguration(this.prisma, {
@@ -613,6 +626,7 @@ export class BookingHoldsService {
               recurrenceTimezone: input.recurrenceTimezone,
               currency: settings.currency,
               quoteVersion: quoteVersionOf(quote),
+              tutorCodeId,
               quote: quote as unknown as Prisma.InputJsonValue,
               expiresAt: new Date(
                 now.getTime() +
@@ -893,6 +907,7 @@ export class BookingHoldsService {
             billingFamilyId: hold.billingFamilyId,
             learnerProfileId: hold.learnerProfileId,
             tutorProfileId: hold.tutorProfileId,
+            tutorCodeId: hold.tutorCodeId,
             subjectId: hold.subjectId,
             offeringId: hold.offeringId,
             paymentOption: 'lesson_credit',
@@ -1356,6 +1371,7 @@ export class BookingHoldsService {
           billingFamilyId: hold.billingFamilyId,
           learnerProfileId: hold.learnerProfileId,
           tutorProfileId: hold.tutorProfileId,
+          tutorCodeId: hold.tutorCodeId,
           subjectId: hold.subjectId,
           offeringId: hold.offeringId,
           paymentOption: hold.paymentOption,

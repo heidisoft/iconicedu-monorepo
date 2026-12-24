@@ -82,6 +82,7 @@ class CreateHoldDto implements CreateHoldInput {
   @IsOptional()
   @IsIn(['first_lesson', 'rest_of_month', 'this_and_next_month', 'lesson_count'])
   firstPurchase?: FirstCreditPurchaseOption;
+  @IsOptional() @IsString() @Length(4, 20) tutorCode?: string;
 }
 
 class StaffCreateHoldDto extends CreateHoldDto {

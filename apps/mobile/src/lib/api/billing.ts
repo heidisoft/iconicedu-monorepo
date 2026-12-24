@@ -257,6 +257,8 @@ export const searchBookingSlots = (
     weekStart: string;
     displayTimezone: string;
     tutorProfileId?: string;
+    /** A tutor's code (ADR-032): only their times. */
+    tutorCode?: string;
     afterTutorProfileId?: string;
   },
 ) => apiGet<WeeklySlotSearchVM>(`${booking(orgId)}/slots`, query);
@@ -274,6 +276,8 @@ export const createBookingHold = (
     learnerProfileId: string;
     subjectId: string;
     tutorProfileId: string;
+    /** The tutor's code the family came with, recorded on the booking (ADR-032). */
+    tutorCode?: string;
     firstLessonAt: string;
     quoteVersion: string;
     recurrenceWeekday: WeeklySlotVM['recurrenceWeekday'];

@@ -13,6 +13,7 @@ import {
   isTutorOptionScope,
   tutorOptionRuleAt,
   type TutorOptionRuleVM,
+  tutorOptionTakesScope,
 } from './tutor-options';
 
 it('lets Owner and Admin choose tutor options by default, and any role an organization chooses', () => {
@@ -24,14 +25,25 @@ it('lets Owner and Admin choose tutor options by default, and any role an organi
   expect(LEGACY_PERMISSION_ALIASES['users.manage']).not.toContain('tutors.options');
 });
 
-it('keeps what tutors could already do on until an academy turns it off', () => {
-  for (const key of TUTOR_OPTION_KEYS)
-    expect(TUTOR_OPTIONS[key].defaultEnabled).toBe(true);
+it('keeps what tutors could already do on, and new options off, until an academy changes them', () => {
+  expect(TUTOR_OPTIONS.move_lessons.defaultEnabled).toBe(true);
+  expect(TUTOR_OPTIONS.cancel_lessons.defaultEnabled).toBe(true);
+  expect(TUTOR_OPTIONS.invite_families.defaultEnabled).toBe(false);
+  expect(TUTOR_OPTION_KEYS).toHaveLength(3);
+});
+
+it('sets invitations for the academy or a tutor, never a subject', () => {
+  expect(tutorOptionTakesScope('invite_families', 'organization')).toBe(true);
+  expect(tutorOptionTakesScope('invite_families', 'tutor')).toBe(true);
+  expect(tutorOptionTakesScope('invite_families', 'subject')).toBe(false);
+  expect(tutorOptionTakesScope('invite_families', 'tutor_subject')).toBe(false);
+  expect(tutorOptionTakesScope('move_lessons', 'tutor_subject')).toBe(true);
 });
 
 it('recognises options and scopes', () => {
   expect(isTutorOptionKey('move_lessons')).toBe(true);
-  expect(isTutorOptionKey('invite_families')).toBe(false);
+  expect(isTutorOptionKey('invite_families')).toBe(true);
+  expect(isTutorOptionKey('extra_lessons')).toBe(false);
   expect(isTutorOptionScope('tutor_subject')).toBe(true);
   expect(isTutorOptionScope('classroom')).toBe(false);
 });

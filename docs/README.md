@@ -58,6 +58,7 @@ Internal engineers, operators, and AI assistants.
 - [Dedicated Staff](operations/dedicated-staff.md)
 - [Tutor Options](operations/tutor-options.md)
 - [Lesson Counts](operations/lesson-counts.md)
+- [Tutor Invitation Links](operations/tutor-invitation-links.md)
 - [Message Reports And Moderation](operations/message-reports.md)
 - [Community Channels](operations/community-channels.md)
 - [Local Event Pipeline Testing](operations/local-event-pipeline-testing.md)

@@ -21,6 +21,16 @@ const mockTally = jest.fn(async (_org: string, period: { from: string; to: strin
   classrooms: [] as unknown[],
   total: emptyLessonTallyCounts(),
 }));
+const mockInvite = {
+  fetchMyTutorInvite: jest.fn(),
+  issueMyTutorInvite: jest.fn(),
+  revokeMyTutorInvite: jest.fn(),
+};
+jest.mock('@/lib/api/tutor-invites', () => ({
+  fetchMyTutorInvite: (...args: unknown[]) => mockInvite.fetchMyTutorInvite(...args),
+  issueMyTutorInvite: (...args: unknown[]) => mockInvite.issueMyTutorInvite(...args),
+  revokeMyTutorInvite: (...args: unknown[]) => mockInvite.revokeMyTutorInvite(...args),
+}));
 jest.mock('@/lib/api/lesson-tally', () => ({
   fetchMyLessonTally: (...args: unknown[]) => mockTally(...args),
 }));
@@ -461,4 +471,48 @@ it('sends the tutor’s cancellation terms to the academy (ADR-020)', async () =
     lateMovesCount: true,
   });
   expect(screen.getByText(/Waiting for the academy: One late cancellation/)).toBeTruthy();
+});
+
+it('creates and shares the tutor’s invitation link (ADR-032)', async () => {
+  const { Share } = jest.requireActual<typeof import('react-native')>('react-native');
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+  const link = {
+    codeId: 'code-1',
+    code: 'ABCDEFGHJKMN',
+    issuedAt: '2026-12-20T10:00:00Z',
+  };
+  mockInvite.fetchMyTutorInvite.mockResolvedValueOnce({
+    allowed: true,
+    link: null,
+    familiesBooked: 0,
+  });
+  mockInvite.issueMyTutorInvite.mockResolvedValueOnce({
+    allowed: true,
+    link,
+    familiesBooked: 1,
+  });
+  mockParams = { tab: 'invite' };
+  renderScreen();
+  fireEvent.press(await screen.findByLabelText('Create link'));
+  expect(await screen.findByText(/\/t\/ABCDEFGHJKMN$/)).toBeTruthy();
+  expect(screen.getByText('1 family booked through your link.')).toBeTruthy();
+  fireEvent.press(screen.getByLabelText('Share link'));
+  expect(share).toHaveBeenCalledWith(
+    expect.objectContaining({ url: expect.stringMatching(/\/t\/ABCDEFGHJKMN$/) }),
+  );
+  share.mockRestore();
+  mockParams = {};
+});
+
+it('tells a tutor when the academy hasn’t turned invitations on', async () => {
+  mockInvite.fetchMyTutorInvite.mockResolvedValueOnce({
+    allowed: false,
+    link: null,
+    familiesBooked: 0,
+  });
+  mockParams = { tab: 'invite' };
+  renderScreen();
+  expect(await screen.findByText(/hasn’t turned on invitations for you/)).toBeTruthy();
+  expect(screen.queryByLabelText('Create link')).toBeNull();
+  mockParams = {};
 });

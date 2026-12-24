@@ -17,6 +17,7 @@ import {
 import {
   AUTOPAY_CONSENT_TEXT,
   classRequestSubjectFields,
+  isTutorLinkCode,
   LATE_CANCEL_ALLOWANCE_COPY,
   LESSON_CREDIT_SAFETY_COPY,
 } from '@iconicedu/shared-types';
@@ -139,6 +140,10 @@ export function BookingFlow({
   const fromSignup = searchParams.get('from') === 'signup';
   // Explore Classes sends a guardian here with the subject they chose.
   const requestedSubjectId = searchParams.get('subject');
+  // A tutor's own link (ADR-032) arrives with their code: search narrows to them.
+  const rawLinkCode = searchParams.get('tutor')?.trim().toUpperCase() ?? '';
+  const linkCode = isTutorLinkCode(rawLinkCode) ? rawLinkCode : null;
+  const linkTriedFor = React.useRef<string | null>(null);
   const api = React.useMemo(
     () =>
       injectedApi ?? bookingApi(createApiClient(createSupabaseBrowserClient()), orgId),
@@ -166,7 +171,7 @@ export function BookingFlow({
     searchStartOf(new Date(), timezone),
   );
   const [codeOpen, setCodeOpen] = React.useState(false);
-  const [code, setCode] = React.useState('');
+  const [code, setCode] = React.useState(() => linkCode ?? '');
   const [tutor, setTutor] = React.useState<TutorCodeLookupVM | null>(null);
   const [search, setSearch] = React.useState<WeeklySlotSearchVM | null>(null);
   const [slots, setSlots] = React.useState<WeeklySlotVM[]>([]);
@@ -506,6 +511,18 @@ export function BookingFlow({
     const key = `${learnerId}:${subjectId}:${tutor?.tutorProfileId ?? 'any'}`;
     if (automaticSearchKey.current === key) return;
     automaticSearchKey.current = key;
+    // The link's code is tried once per student; if it no longer works, the family
+    // sees why and searches every tutor instead.
+    if (linkCode && !tutor && linkTriedFor.current !== learnerId) {
+      linkTriedFor.current = learnerId;
+      void applyCode(linkCode).then((applied) => {
+        if (!applied) {
+          setCodeOpen(true);
+          void find({ tutorCode: '', skipEmptyWeek: true });
+        }
+      });
+      return;
+    }
     void find({ skipEmptyWeek: true });
     // The current inputs are represented by key; this effect intentionally owns search.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -526,16 +543,20 @@ export function BookingFlow({
     });
   }, [search, slots]);
 
-  const applyCode = () =>
-    run('code', async () => {
+  /** Resolves true once the code narrowed the search to its tutor. */
+  const applyCode = (value = code.trim()) => {
+    let applied = false;
+    return run('code', async () => {
       const found = await api.lookupTutorCode({
         learnerProfileId: learnerId,
-        code: code.trim(),
+        code: value,
       });
       automaticSearchKey.current = `${learnerId}:${subjectId}:${found.tutorProfileId}`;
       setTutor(found);
-      await find({ tutorCode: code.trim(), skipEmptyWeek: true });
-    });
+      applied = true;
+      await find({ tutorCode: value, skipEmptyWeek: true });
+    }).then(() => applied);
+  };
 
   const holdSlot = (slot: WeeklySlotVM, firstPurchase?: FirstCreditPurchaseOption) =>
     run(
@@ -554,6 +575,7 @@ export function BookingFlow({
           recurrenceLocalTime: slot.recurrenceLocalTime,
           recurrenceTimezone: slot.recurrenceTimezone,
           firstPurchase,
+          ...(tutor && code.trim() ? { tutorCode: code.trim() } : {}),
         });
         // Refreshing, or going Back from Stripe, reopens this held time. Without it
         // the family starts over and finds their own time taken by their hold.

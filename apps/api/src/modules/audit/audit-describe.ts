@@ -205,6 +205,18 @@ export function describeAuditEvent(
       if (enabled === false) return `Turned off ${label}${where}`;
       return `Set ${label}${where} to follow the wider setting`;
     }
+    case 'tutor_link.issued': {
+      const whose =
+        typeof details.tutorName === 'string' ? `${details.tutorName}’s` : 'a';
+      return details.replacedCodeId
+        ? `Replaced ${whose} invitation link`
+        : `Created ${whose} invitation link`;
+    }
+    case 'tutor_link.revoked': {
+      const whose =
+        typeof details.tutorName === 'string' ? `${details.tutorName}’s` : 'a';
+      return `Turned off ${whose} invitation link`;
+    }
     case 'staff_assignments.updated':
       if (details.automatic === true) {
         return `Gave ${nameIn(details.name)} the lead for new families`;

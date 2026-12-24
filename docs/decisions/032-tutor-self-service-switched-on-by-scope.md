@@ -72,21 +72,26 @@ Each self-service feature is a **tutor option**. Staff publish rows in a new
 
 Options in this ADR:
 
-| Option            | What it allows                                  | Settings                                                                                                                                                          | Starts as |
-| ----------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
-| `invite_families` | Issue their own tutor code and send invitations | Most invitations a week (default 20)                                                                                                                              | Off       |
-| `extra_lessons`   | Propose extra lessons to a family               | Most extra lessons a week per learner (default 5), how far ahead (default 60 days), outside published hours allowed (default no), staff must approve (default no) | Off       |
-| `move_lessons`    | Move a lesson (ADR-021)                         | None; notice and limits stay on the class offering                                                                                                                | On        |
-| `cancel_lessons`  | Cancel a lesson as the tutor                    | None; the tutor still isn't paid for it                                                                                                                           | On        |
+| Option            | What it allows                    | Settings                                                                                                                                                          | Starts as |
+| ----------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| `invite_families` | Issue their own invitation link   | None. Set for the academy or a tutor, not by subject: a link brings a family to the tutor, not to one subject                                                     | Off       |
+| `extra_lessons`   | Propose extra lessons to a family | Most extra lessons a week per learner (default 5), how far ahead (default 60 days), outside published hours allowed (default no), staff must approve (default no) | Off       |
+| `move_lessons`    | Move a lesson (ADR-021)           | None; notice and limits stay on the class offering                                                                                                                | On        |
+| `cancel_lessons`  | Cancel a lesson as the tutor      | None; the tutor still isn't paid for it                                                                                                                           | On        |
 
 ### 2. An invitation is a tutor code sent as a link, and it ends in the normal booking flow
 
 There is no new sign-up or booking workflow.
 
 - **The tutor's own code.** With `invite_families` on, a tutor can issue and revoke **their own**
-  tutor code from Teaching (web) or their profile (mobile). It is the same `tutor_booking_codes` row
-  staff issue today, so it keeps its scoping, rate limits and revocation. One active code per tutor;
-  issuing a new one revokes the old one.
+  tutor code from **Teaching → Invite** (web and mobile). It is the same `tutor_booking_codes` row
+  staff issue today, marked `issued_by = 'tutor'`, so it keeps its scoping and revocation. One active
+  code per tutor; issuing a new one revokes the old one. The link names no academy, so tutor codes are
+  12 characters and unique across academies, which also makes guessing one impractical.
+- **Turning the option off** stops the link at once without revoking it; turning it on again brings
+  it back. A tutor may always turn off their own link, even with the option off. Staff with
+  `tutors.options` see and turn off a tutor's link on the tutor's admin page; staff with `users.view`
+  see it.
 - **The link.** Each code has a link, `/t/<code>`, built like the parent invitation page:
   - a **new parent** sees the tutor's name and subjects, signs up through `get-started`, and lands in
     **Book a class** with the code already applied;
@@ -96,11 +101,18 @@ There is no new sign-up or booking workflow.
   Book a class already narrows results to the tutor and applies grade, subject and availability
   checks, then holds, quotes and takes payment as usual.
 
-- **Sending it.** The tutor shares the link with the phone's share sheet (mobile), copies it or shows
-  a QR code (web), or enters an email address and the app sends a short invitation through the
-  existing notification email. Sending by email counts toward the weekly limit.
-- **Attribution.** The booking hold and enrollment record the code they came through, so reports can
-  count families each tutor brought in. Tutor invitations don't earn the parent referral reward.
+- **Sending it.** The tutor copies the link or uses the browser's share (web), or the phone's share
+  sheet (mobile). The app sends no email and draws no QR code:
+  - the notification email can only reach people who already have a profile, and doesn't send yet
+    (issue #184); creating an account for any typed address would be wrong;
+  - a QR code needs a new library, and a phone's share sheet already offers one on most devices.
+
+  So there is no `tutor_invitations` table and no weekly sending limit.
+
+- **Attribution.** The booking hold and enrollment record the code they came through, only when the
+  code belongs to the tutor being booked, so reports can count families each tutor brought in. Tutor
+  invitations don't earn the parent referral reward. The tutor's Invite tab and the admin page show
+  how many families booked through the tutor's links; a report across tutors is later work.
 
 ### 3. A tutor proposes extra lessons; the family accepts and pays
 
@@ -197,7 +209,7 @@ Decided 2026-12-24, as recommended.
 | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
 | 1     | `tutor_option_rules`, the shared scope resolver, the `tutors.options` permission, the settings screens, and checks on tutor move and cancel routes (on by default) | —          |
 | 2     | Lesson tally: the reader, then Teaching, Billing and the sessions report on web and mobile                                                                         | —          |
-| 3     | Invitations: tutor-issued codes, `/t/<code>`, sign-up into Book a class, share and email, attribution                                                              | 1          |
+| 3     | Invitations: tutor-issued codes, `/t/<code>`, sign-up into Book a class, sharing, attribution (built 2026-12-24)                                                   | 1          |
 | 4     | Extra-lesson proposals: propose, hold, accept or decline, payment on acceptance, staff approval, notices                                                           | 1          |
 
 Phase 2 changes no behaviour and can ship first.
@@ -234,7 +246,8 @@ Phase 2 changes no behaviour and can ship first.
 
 - **Tutors overloading families.** The weekly limit per learner and the family's acceptance cap this,
   and staff approval is available.
-- **Invitations sent at scale.** The weekly limit, code rate limits and revocation contain it.
+- **Invitations sent at scale.** The app sends nothing itself; a link only leads to the normal
+  booking checks. Revocation and the option stop a link at once.
 - **Lessons the family accepted but didn't pay for.** DEC-02 removes this for lesson credit; join
   coverage still applies to anything left uncovered.
 

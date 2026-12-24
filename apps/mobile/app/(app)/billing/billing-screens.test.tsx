@@ -19,6 +19,7 @@ jest.mock('@/lib/api/queries', () => ({
 let mockParams: {
   from?: string;
   subject?: string;
+  tutor?: string;
   family?: string;
   items?: string;
   classroom?: string;
@@ -1144,6 +1145,96 @@ it('starts on the subject chosen in Explore Classes', async () => {
       expect.objectContaining({ subjectId: 'subject-1' }),
     ),
   );
+});
+
+describe('arriving with a tutor’s invitation code (ADR-032)', () => {
+  const lesson = {
+    startAt: '2026-12-14T17:00:00Z',
+    endAt: '2026-12-14T18:00:00Z',
+    billingDate: '2026-12-14',
+    priceMinor: 4500,
+  };
+  const week = {
+    status: 'ready',
+    weekStart: '2026-12-14',
+    displayTimezone: 'UTC',
+    nextTutorCursor: null,
+    slots: [
+      {
+        tutor: { profileId: 'tutor-1', displayName: 'Sam' },
+        weekday: 'MO',
+        tutorLocalTime: '17:00',
+        tutorTimezone: 'UTC',
+        displayWeekday: 'MO',
+        displayLocalTime: '17:00',
+        recurrenceWeekday: 'MO',
+        recurrenceLocalTime: '17:00',
+        recurrenceTimezone: 'UTC',
+        displayTimeVaries: false,
+        durationMinutes: 60,
+        currency: 'USD',
+        paymentOption: 'pay_after',
+        firstLessonPriceMinor: 4500,
+        lessons: [lesson],
+        skippedForClosure: [],
+        quoteVersion: 'a'.repeat(64),
+      },
+    ],
+  };
+  beforeEach(() => {
+    mockApi.fetchBookingOptions.mockResolvedValue({
+      currency: 'USD',
+      learners: [
+        { learnerProfileId: 'learner-1', displayName: 'Ana', gradeRequired: false },
+      ],
+      subjects: [{ subjectId: 'subject-1', name: 'Maths', paymentOption: 'pay_after' }],
+    });
+    mockApi.fetchBookableTutors.mockResolvedValue({ status: 'ready', tutors: [] });
+  });
+  afterEach(() => {
+    mockParams = {};
+  });
+
+  it('searches that tutor’s times and records the code on the hold', async () => {
+    mockParams = { tutor: 'abcdefghjkmn' };
+    mockApi.searchBookingSlots.mockResolvedValue(week);
+    mockApi.createBookingHold.mockReturnValue(new Promise(() => undefined));
+    renderWithQuery(<BookScreen />);
+    fireEvent.press(await screen.findByText('Ana'));
+    fireEvent.press(screen.getByText('Maths'));
+    fireEvent.press(screen.getByText('Find times'));
+    fireEvent.press(await screen.findByText('Mondays at 5:00 PM'));
+    expect(mockApi.searchBookingSlots).toHaveBeenCalledWith(
+      'org-1',
+      expect.objectContaining({ tutorCode: 'ABCDEFGHJKMN' }),
+    );
+    await waitFor(() =>
+      expect(mockApi.createBookingHold).toHaveBeenCalledWith(
+        'org-1',
+        expect.objectContaining({ tutorProfileId: 'tutor-1', tutorCode: 'ABCDEFGHJKMN' }),
+      ),
+    );
+  });
+
+  it('shows every tutor when the code no longer works', async () => {
+    const { ApiError } = jest.requireActual('@/lib/api/http-client');
+    mockParams = { tutor: 'ABCDEFGHJKMN' };
+    mockApi.searchBookingSlots
+      .mockRejectedValueOnce(new ApiError('That tutor code is not valid.', 400))
+      .mockResolvedValue(week);
+    mockApi.createBookingHold.mockReturnValue(new Promise(() => undefined));
+    renderWithQuery(<BookScreen />);
+    fireEvent.press(await screen.findByText('Ana'));
+    fireEvent.press(screen.getByText('Maths'));
+    fireEvent.press(screen.getByText('Find times'));
+    fireEvent.press(await screen.findByText('Mondays at 5:00 PM'));
+    expect(mockApi.searchBookingSlots).toHaveBeenLastCalledWith(
+      'org-1',
+      expect.not.objectContaining({ tutorCode: expect.anything() }),
+    );
+    await waitFor(() => expect(mockApi.createBookingHold).toHaveBeenCalled());
+    expect(mockApi.createBookingHold.mock.calls[0][1]).not.toHaveProperty('tutorCode');
+  });
 });
 
 it('offers the updated time and price when the held time was repriced', async () => {

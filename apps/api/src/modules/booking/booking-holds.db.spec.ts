@@ -314,6 +314,9 @@ describeDb('booking holds (database)', () => {
       });
       await prisma.$executeRaw`delete from public.booking_occurrence_claims where org_id = ${org}::uuid`;
       await prisma.$executeRaw`delete from public.booking_holds where org_id = ${org}::uuid`;
+      await prisma.$executeRaw`delete from public.tutor_booking_codes where org_id = ${org}::uuid`;
+      await prisma.$executeRaw`delete from public.tutor_booking_code_attempts where org_id = ${org}::uuid`;
+      await prisma.$executeRaw`delete from public.tutor_option_rules where org_id = ${org}::uuid`;
       await prisma.$executeRaw`delete from public.tutoring_class_offerings where org_id = ${org}::uuid`;
       await prisma.$executeRaw`delete from public.org_billing_settings where org_id = ${org}::uuid`;
       await prisma.$executeRaw`delete from public.tutoring_pricing_settings where org_id = ${org}::uuid`;
@@ -746,6 +749,82 @@ describeDb('booking holds (database)', () => {
            set default_payment_option = 'pay_after',
                allowed_first_purchases = array['first_lesson'],
                first_purchase_lesson_count = null
+         where org_id = ${ids.org}::uuid
+      `;
+    }
+  });
+
+  it('records the tutor’s own link on the hold and the booking (ADR-032)', async () => {
+    await prisma.$executeRaw`
+      update public.tutoring_class_offerings
+         set default_payment_option = 'lesson_credit',
+             allowed_first_purchases = array['first_lesson'],
+             first_purchase_lesson_count = null
+       where org_id = ${ids.org}::uuid
+    `;
+    const code = `L${randomUUID().replace(/-/g, '').slice(0, 11).toUpperCase()}`;
+    try {
+      await prisma.$executeRaw`insert into public.tutor_option_rules
+          (org_id, option, scope, enabled, created_by_account_id)
+        values (${ids.org}::uuid, 'invite_families', 'organization', true, ${ids.staff}::uuid)`;
+      const link = await prisma.tutorBookingCode.create({
+        data: {
+          orgId: ids.org,
+          tutorProfileId: ids.tutor,
+          code,
+          issuedBy: 'tutor',
+          createdByAccountId: ids.tutorAccount,
+        },
+      });
+      await prisma.$transaction(async (tx) => {
+        const account = await ensureBillingAccount(tx, {
+          orgId: ids.org,
+          familyId: ids.families[1]!,
+          currency: 'USD',
+        });
+        await postLedgerOperation(tx, {
+          orgId: ids.org,
+          billingAccountId: account.id,
+          operationKey: `credit-for-link:${account.id}`,
+          operation: { type: 'purchase', amountMinor: 1_000_000 },
+          actor: { kind: 'stripe', id: null },
+        });
+      });
+      const [slot] = await slotFor(1);
+      const hold = await holds.create(ids.guardianUsers[1]!, ids.org, {
+        ...holdInput(1, slot!),
+        firstPurchase: 'first_lesson',
+        tutorCode: code,
+      });
+      expect(
+        (await prisma.bookingHold.findUniqueOrThrow({ where: { id: hold.holdId } }))
+          .tutorCodeId,
+      ).toBe(link.id);
+      const confirmed = await holds.confirmWithCredit(
+        ids.guardianUsers[1]!,
+        ids.org,
+        hold.holdId,
+      );
+      expect(
+        await prisma.tutoringEnrollment.findUniqueOrThrow({
+          where: { id: confirmed.enrollmentId! },
+        }),
+      ).toMatchObject({ tutorCodeId: link.id });
+
+      // Once the academy turns invitations off, the link names no tutor and records nothing.
+      await prisma.$executeRaw`insert into public.tutor_option_rules
+          (org_id, option, scope, enabled, created_by_account_id)
+        values (${ids.org}::uuid, 'invite_families', 'organization', false, ${ids.staff}::uuid)`;
+      await expect(
+        slots.lookupTutorCode(ids.guardianUsers[0]!, ids.org, {
+          learnerProfileId: ids.learners[0]!,
+          code,
+        }),
+      ).rejects.toThrow('That tutor code is not valid');
+    } finally {
+      await prisma.$executeRaw`
+        update public.tutoring_class_offerings
+           set default_payment_option = 'pay_after'
          where org_id = ${ids.org}::uuid
       `;
     }

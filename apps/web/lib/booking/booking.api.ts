@@ -69,6 +69,8 @@ export function bookingApi(api: ApiClient, orgId: string) {
       recurrenceLocalTime: string;
       recurrenceTimezone: string;
       firstPurchase?: FirstCreditPurchaseOption;
+      /** The tutor code searched with, recorded for attribution (ADR-032). */
+      tutorCode?: string;
     }) => api.post<BookingHoldVM>(`${base(orgId)}/holds`, input),
     getHold: (holdId: string) =>
       api.get<BookingHoldVM>(`${base(orgId)}/holds/${encodeURIComponent(holdId)}`),

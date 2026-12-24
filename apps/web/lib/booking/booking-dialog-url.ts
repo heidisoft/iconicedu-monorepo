@@ -2,9 +2,14 @@
  * Booking opens in a dialog over the current page. The address holds its state, so a
  * refresh, the Back button and the return from Stripe all reopen the same booking.
  */
-const KEYS = ['booking', 'from', 'subject', 'hold', 'checkout', 'card'] as const;
+const KEYS = ['booking', 'from', 'subject', 'hold', 'checkout', 'card', 'tutor'] as const;
 
-type BookingEntry = { fromSignup?: boolean; subjectId?: string | null };
+type BookingEntry = {
+  fromSignup?: boolean;
+  subjectId?: string | null;
+  /** A tutor's own link code (ADR-032): Book a class starts narrowed to that tutor. */
+  tutorCode?: string | null;
+};
 
 function relative(url: URL) {
   return `${url.pathname}${url.search}${url.hash}`;
@@ -23,6 +28,7 @@ export function openBookingUrl(href: string, entry: BookingEntry = {}) {
   url.searchParams.set('booking', '1');
   if (entry.fromSignup) url.searchParams.set('from', 'signup');
   if (entry.subjectId) url.searchParams.set('subject', entry.subjectId);
+  if (entry.tutorCode) url.searchParams.set('tutor', entry.tutorCode);
   return relative(url);
 }
 

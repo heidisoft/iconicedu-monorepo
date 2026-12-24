@@ -197,6 +197,7 @@ export async function settleVerifiedCheckout(
             billingFamilyId: hold.billingFamilyId,
             learnerProfileId: hold.learnerProfileId,
             tutorProfileId: hold.tutorProfileId,
+            tutorCodeId: hold.tutorCodeId,
             subjectId: hold.subjectId,
             offeringId: hold.offeringId,
             paymentOption: 'lesson_credit',

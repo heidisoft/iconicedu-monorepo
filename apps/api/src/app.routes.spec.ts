@@ -91,6 +91,7 @@ const PUBLIC_ROUTES: Record<string, string> = {
     "Stripe signature over the raw body, verified with the org's own webhook secret",
   'GET /referrals/offer': 'public referral offer copy',
   'GET /referrals/links/:code': 'resolve a referral code',
+  'GET /booking/public/tutor-links/:code': 'a tutor invitation link page (ADR-032)',
   'GET /assessment-deliveries/by-token/:token': 'assessment share link (token)',
   'POST /assessment-sessions': 'start: delivery token or verified, eligible profile',
   'GET /assessment-sessions/:id': 'requireAssessmentSessionAccess',

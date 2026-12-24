@@ -78,6 +78,7 @@ export * from './payloads/org-access';
 export * from './payloads/support-requests';
 export * from './payloads/staff-assignments';
 export * from './payloads/tutor-options';
+export * from './payloads/tutor-invites';
 export * from './payloads/message-reports';
 export * from './payloads/community';
 export * from './payloads/workspace';

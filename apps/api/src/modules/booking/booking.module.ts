@@ -21,6 +21,12 @@ import { ExtraLessonsService } from './extra-lessons.service';
 import { StaffSessionsService } from './staff-sessions.service';
 import { LessonTallyController } from './lesson-tally.controller';
 import { LessonTallyService } from './lesson-tally.service';
+import {
+  StaffTutorInviteController,
+  TutorInviteController,
+  TutorLinksPublicController,
+} from './tutor-invites.controller';
+import { TutorInvitesService } from './tutor-invites.service';
 import { BookingCheckoutService } from './booking-checkout.service';
 import { BookingAdminService } from './booking-admin.service';
 import { BookingConflictModule } from './booking-conflict.module';
@@ -58,6 +64,9 @@ import { TutorBookingService } from './tutor-booking.service';
     StaffSessionsController,
     TutorLessonChangesController,
     LessonTallyController,
+    TutorInviteController,
+    StaffTutorInviteController,
+    TutorLinksPublicController,
   ],
   providers: [
     BookingFunnel,
@@ -75,6 +84,7 @@ import { TutorBookingService } from './tutor-booking.service';
     PastDueEnforcementService,
     StaffSessionsService,
     LessonTallyService,
+    TutorInvitesService,
   ],
 })
 export class BookingModule {}

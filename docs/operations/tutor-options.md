@@ -7,16 +7,20 @@ one subject ([ADR-032](../decisions/032-tutor-self-service-switched-on-by-scope.
 `20261227110000_tutor_option_rules.sql`. API: `apps/api/src/modules/tutor-options`. Resolver:
 `apps/api/src/lib/tutor-options`.
 
-Phase 1 of the [plan](../../plan/feature-tutor-self-service-1.md) is built. It covers two options:
+Phases 1 and 3 of the [plan](../../plan/feature-tutor-self-service-1.md) are built. They cover three
+options:
 
-| Option         | Standard setting | What it allows                                           |
-| -------------- | ---------------- | -------------------------------------------------------- |
-| Move lessons   | On               | A tutor moves one lesson to another of their free times. |
-| Cancel lessons | On               | A tutor cancels one lesson.                              |
+| Option          | Standard setting | What it allows                                                                                       |
+| --------------- | ---------------- | ---------------------------------------------------------------------------------------------------- |
+| Move lessons    | On               | A tutor moves one lesson to another of their free times.                                             |
+| Cancel lessons  | On               | A tutor cancels one lesson.                                                                          |
+| Invite families | Off              | A tutor shares their own link ([Tutor Invitation Links](tutor-invitation-links.md)). Not by subject. |
 
 The standard setting applies when no scope has a rule, so every academy, including new ones, behaves
-as before until someone changes it. Inviting families and extra lessons come in later phases and are
-off by standard.
+as before until someone changes it. Extra lessons come in a later phase and are off by standard.
+
+**Invite families** is set for every tutor or one tutor only: a link brings a family to a tutor, not
+to one subject, so its subject cells show "—" and the API refuses a subject rule for it.
 
 ## Where To Change It
 

@@ -655,8 +655,11 @@ model TutorBookingCode {
   createdByAccountId String    @map("created_by_account_id") @db.Uuid
   createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   revokedAt          DateTime? @map("revoked_at") @db.Timestamptz(6)
+  /// staff or tutor (ADR-032); a tutor-issued code is unique across academies.
+  issuedBy           String    @default("staff") @map("issued_by")
 
   @@unique([orgId, code])
+  @@unique([orgId, id])
   @@map("tutor_booking_codes")
 }
 
@@ -696,6 +699,8 @@ model BookingHold {
   createdByAccountId  String    @map("created_by_account_id") @db.Uuid
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   resolvedAt          DateTime? @map("resolved_at") @db.Timestamptz(6)
+  /// The tutor code the family booked through (ADR-032).
+  tutorCodeId         String?   @map("tutor_code_id") @db.Uuid
 
   @@unique([orgId, operationKey])
   @@unique([orgId, id])
@@ -748,6 +753,8 @@ model TutoringEnrollment {
   membersSyncLeaseOwner      String?   @map("members_sync_lease_owner")
   membersSyncLeaseExpiresAt  DateTime? @map("members_sync_lease_expires_at") @db.Timestamptz(6)
   createdAt                  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// The tutor code the family booked through, copied from the hold (ADR-032).
+  tutorCodeId                String?   @map("tutor_code_id") @db.Uuid
 
   @@unique([orgId, holdId])
   @@unique([orgId, id])
