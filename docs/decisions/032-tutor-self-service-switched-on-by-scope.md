@@ -26,6 +26,9 @@ Tutors want to run more of their own teaching without asking staff. Three needs 
    exactly as they do, and the family should pay before these lessons when that makes sense.
 3. **See what happened.** Tutors, families and staff need clear counts of regular lessons, extra
    lessons, moves and cancellations, each with who caused it.
+4. **Teach a sibling.** A tutor who already teaches one child is asked to teach a brother or sister,
+   often one who isn't on the app yet. Today the parent has to add the child in settings, find Book
+   a class, find the tutor and pick a time the tutor may have given away meanwhile.
 
 Most of the parts already exist:
 
@@ -72,12 +75,13 @@ Each self-service feature is a **tutor option**. Staff publish rows in a new
 
 Options in this ADR:
 
-| Option            | What it allows                    | Settings                                                                                                                                                          | Starts as |
-| ----------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
-| `invite_families` | Issue their own invitation link   | None. Set for the academy or a tutor, not by subject: a link brings a family to the tutor, not to one subject                                                     | Off       |
-| `extra_lessons`   | Propose extra lessons to a family | Most extra lessons a week per learner (default 5), how far ahead (default 60 days), outside published hours allowed (default no), staff must approve (default no) | Off       |
-| `move_lessons`    | Move a lesson (ADR-021)           | None; notice and limits stay on the class offering                                                                                                                | On        |
-| `cancel_lessons`  | Cancel a lesson as the tutor      | None; the tutor still isn't paid for it                                                                                                                           | On        |
+| Option            | What it allows                                       | Settings                                                                                                                                                          | Starts as |
+| ----------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| `invite_families` | Issue their own invitation link                      | None. Set for the academy or a tutor, not by subject: a link brings a family to the tutor, not to one subject                                                     | Off       |
+| `extra_lessons`   | Propose extra lessons to a family                    | Most extra lessons a week per learner (default 5), how far ahead (default 60 days), outside published hours allowed (default no), staff must approve (default no) | Off       |
+| `move_lessons`    | Move a lesson (ADR-021)                              | None; notice and limits stay on the class offering                                                                                                                | On        |
+| `cancel_lessons`  | Cancel a lesson as the tutor                         | None; the tutor still isn't paid for it                                                                                                                           | On        |
+| `offer_classes`   | Offer a new weekly class to a family they teach (§7) | Staff must approve (default no)                                                                                                                                   | Off       |
 
 ### 2. An invitation is a tutor code sent as a link, and it ends in the normal booking flow
 
@@ -202,6 +206,42 @@ Tutor options are off for every academy until staff turn them on, which does the
 This work falls under the tutoring booking and billing exemption in
 [FEATURE_FLAGS.md](../codebase/FEATURE_FLAGS.md).
 
+### 7. A tutor offers a new class to a family they already teach
+
+For a sibling, the tutor doesn't book anything and never creates the child. They offer **a weekly
+time in a subject**; the family names the child, adding them if they aren't on the app yet, and then
+finishes the ordinary Book a class checkout with everything filled in.
+
+- **Who can be offered.** With `offer_classes` on for the subject, a tutor can offer a class to any
+  family they teach now (an active enrollment with them). New families use the invitation link
+  (§2). One waiting offer per tutor and family.
+- **What the tutor chooses.** On **Teaching → New class**: the family (shown by the learner they
+  teach, "Ana's family"), a subject they teach, the grade the family told them, and a weekly time from
+  the same weekly slot search families use for that subject and grade, with its notice and weekly
+  hours (REQ-027). An optional first name ("for Maya") and note go to the family. The tutor doesn't
+  see the family's other children, their grades or what they pay.
+- **The time is held.** While the offer waits, the tutor's weekly occurrences are claimed the way a
+  booking hold claims them, with no learner yet (DEC-06), so nobody else books that time. The offer
+  expires after the academy's staff hold time.
+- **The family answers in one place.** Billing guardians get a notice and an offer card on Home and
+  Billing: tutor, subject, day and time, the tutor's note. **Choose a child** lists children without
+  a class with this tutor in that subject, and **Add a child** opens the existing add-child form
+  (name, birth year, grade) in place, on web and mobile. **Not now** declines.
+- **Then it is a normal booking.** Choosing the child turns the offer into an ordinary guardian
+  booking hold in one transaction: the offer's claims are released and the hold claims the same
+  occurrences for the tutor and the child, after the usual checks (the tutor teaches the child's real
+  grade, the child is free, notice). The family then sees the usual quote, picks lesson credit or pay
+  after lessons, the first purchase or the pay-after terms, and pays. Nothing about pricing,
+  enrollment, provisioning or the ledger is new.
+- **Same family, same billing.** The class is billed to the family the offer went to, with its credit
+  account. A new-sibling welcome offer (ADR-024), where the academy has one, applies by itself.
+- **Recorded and counted.** The hold and enrollment record the offer, as tutor codes are recorded
+  (§2), so the tutor is told when the class is booked and reports can count classes tutors brought in.
+  Offers, approvals, answers and expiries are in the audit log.
+- **Staff.** With approval on, the family is asked only after billing staff approve. Staff can
+  already hold a time for any family and send a payment link (billing plan TASK-033); that stays the way to book
+  for a child the family has added but the tutor doesn't teach.
+
 ## Decisions taken
 
 Decided 2026-12-24, as recommended.
@@ -212,6 +252,10 @@ Decided 2026-12-24, as recommended.
 | DEC-02 | Lesson credit, not enough credit: must the family pay before the lessons are booked?     | **Decided:** yes. The family pays the uncovered amount when accepting. Booking first and relying on the catch-up top-up risks five unpaid lessons in a week. |
 | DEC-03 | Pay after lessons: can an academy ask for payment when the family accepts extra lessons? | **Decided:** yes, as a setting on the `extra_lessons` option, off by default. When off, the lessons go on the month's bill.                                  |
 | DEC-04 | Should tutors be able to propose a new weekly time too?                                  | **Decided:** later, as its own option, using the existing enrollment-change preview. Not in this ADR.                                                        |
+| DEC-05 | Can a tutor create the sibling's profile?                                                | **Decided:** no. The guardian adds the child inside the offer. Children's profiles and consent stay with guardians, and the tutor never sees other children. |
+| DEC-06 | Should an offer hold the tutor's weekly time before the child exists?                    | **Decided:** yes, for the staff hold time, with claims that name the tutor only. Without it the family can lose the time while adding the child.             |
+| DEC-07 | Who says the grade before the child exists?                                              | **Decided:** the tutor picks it, to search their times and check they teach it. The child's real grade is checked again when the hold is made.               |
+| DEC-08 | Can a tutor offer a class to a family they don't teach?                                  | **Decided:** no. A family they don't teach comes through the invitation link (§2), which needs no data about the family.                                     |
 
 ## Phases
 
@@ -221,19 +265,23 @@ Decided 2026-12-24, as recommended.
 | 2     | Lesson tally: the reader, then Teaching, Billing and the sessions report on web and mobile                                                                         | —          |
 | 3     | Invitations: tutor-issued codes, `/t/<code>`, sign-up into Book a class, sharing, attribution (built 2026-12-24)                                                   | 1          |
 | 4     | Extra-lesson proposals: propose, hold, accept or decline, payment on acceptance, staff approval, notices (built 2026-12-24)                                        | 1          |
+| 5     | New classes for a family the tutor teaches: offers, tutor-only holds, the family's choose-or-add-a-child step, the offer turned into a booking hold, notices       | 1, 3       |
 
 Phase 2 changes no behaviour and can ship first.
 
 ## Alternatives considered
 
-| Option                                                     | Why rejected                                                                                                                              |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Give tutors role permissions                               | The Tutor role has none and can't be edited. A role can't differ by subject, and the academy couldn't set different defaults per subject. |
-| A new "lesson pack" product with its own price and booking | A second way to price and settle lessons. Extra lessons already reach calendars, reminders, joining, completion, charges and the saving.  |
-| Book tutor-added lessons straight away, without the family | Charges a family for lessons they didn't choose, and on lesson credit could leave several unpaid lessons in one week.                     |
-| A separate tutor sign-up link and flow                     | Duplicates sign-up and booking. A tutor code already narrows Book a class to one tutor with every check.                                  |
-| Store counts in a table                                    | Counts would drift from the lessons they describe. Every fact is already recorded once.                                                   |
-| One academy-wide switch per feature                        | Academies want some subjects or some tutors only, which is what scopes give.                                                              |
+| Option                                                     | Why rejected                                                                                                                                 |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Give tutors role permissions                               | The Tutor role has none and can't be edited. A role can't differ by subject, and the academy couldn't set different defaults per subject.    |
+| A new "lesson pack" product with its own price and booking | A second way to price and settle lessons. Extra lessons already reach calendars, reminders, joining, completion, charges and the saving.     |
+| Book tutor-added lessons straight away, without the family | Charges a family for lessons they didn't choose, and on lesson credit could leave several unpaid lessons in one week.                        |
+| A separate tutor sign-up link and flow                     | Duplicates sign-up and booking. A tutor code already narrows Book a class to one tutor with every check.                                     |
+| Store counts in a table                                    | Counts would drift from the lessons they describe. Every fact is already recorded once.                                                      |
+| One academy-wide switch per feature                        | Academies want some subjects or some tutors only, which is what scopes give.                                                                 |
+| The tutor adds the sibling and books the class             | A tutor would create a child's profile and choose for the family. Profiles and consent belong to guardians, and so does the decision to pay. |
+| Only the invitation link for siblings                      | Works today, but holds no time, fills in nothing, and sends the parent through settings first. Still the fallback when the option is off.    |
+| A booking hold with no learner                             | Every hold reader, quote and confirmation assumes a learner and grade. An offer is a separate, smaller thing that becomes a hold.            |
 
 ## Consequences
 
@@ -251,6 +299,7 @@ Phase 2 changes no behaviour and can ship first.
 - A tutor's moves and cancellations become switchable. An academy that turns them off has to handle
   those changes through staff.
 - Extra lessons stay one-to-one only, as in ADR-025.
+- A class offer holds a tutor's weekly time for up to the staff hold time with no learner attached.
 
 ### Risks
 
@@ -260,6 +309,8 @@ Phase 2 changes no behaviour and can ship first.
   booking checks. Revocation and the option stop a link at once.
 - **Lessons the family accepted but didn't pay for.** DEC-02 removes this for lesson credit; join
   coverage still applies to anything left uncovered.
+- **The added child's grade isn't one the tutor teaches.** The hold refuses it with the usual message,
+  the offer stays open, and the family can choose another time or tutor in Book a class.
 
 ## References
 

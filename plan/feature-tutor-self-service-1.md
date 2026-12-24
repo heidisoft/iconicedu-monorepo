@@ -26,6 +26,7 @@ all on `feat/tutoring-enrollment-billing` and not yet in `main`. Start each phas
 | 2. Lesson counts          | Built 2026-12-24 |
 | 3. Invitations            | Built 2026-12-24 |
 | 4. Extra-lesson proposals | Built 2026-12-24 |
+| 5. New classes (siblings) | In progress      |
 
 ## 1. What works today
 
@@ -279,6 +280,25 @@ Changes from the tasks above:
 - **An option turned off leaves waiting proposals** to be answered or expire; new ones are refused.
 - **Proving in Stripe test mode** (§5) is still to do, as for ADR-030.
 
+### Phase 5: new classes for a family the tutor teaches
+
+GOAL: a tutor offers a weekly class for a sibling, and the family adds the child and books it in one
+flow ([ADR-032](../docs/decisions/032-tutor-self-service-switched-on-by-scope.md) §7).
+
+| Task     | Work                                                                                                                                                                                                                  |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TASK-027 | Migration: `tutoring_class_offers` (family, tutor, subject, grade, weekly time, note, name hint, status, expiry, `hold_id`); claims that name the tutor only; `class_offer_id` on holds and enrollments; pgTAP tests. |
+| TASK-028 | The `offer_classes` option, and tutor routes: families they teach, weekly times for a subject and grade (the family slot search), offer, withdraw. Expiry in the proposals cron job.                                  |
+| TASK-029 | Family routes: list offers; choose a child (existing or just added) to turn the offer into a guardian booking hold in one transaction; decline. Staff approve and decline when required.                              |
+| TASK-030 | Notices: family (offer received), tutor (class booked, declined, expired), staff (approval needed).                                                                                                                   |
+| TASK-031 | Web: **Teaching → New class**; the offer card on Home and Billing; Book a class opened from an offer with the tutor, subject and time filled in; staff list beside extra lesson proposals.                            |
+| TASK-032 | Mobile: the same, plus **Add a child** inside Book a class (today mobile asks the parent to add the child in settings first).                                                                                         |
+| TASK-033 | Docs: operations page, tutor options page, and this plan.                                                                                                                                                             |
+
+**Done when** a tutor can offer Tuesdays 17:00 Maths to a family they teach, the parent adds a new
+child from the offer and pays, the class is provisioned like any booking, and an expired or declined
+offer frees the tutor's time.
+
 ## 5. Dependencies
 
 - Phases 1 and 2 have no dependencies and can be built in either order. Phase 2 changes nothing users
@@ -286,6 +306,7 @@ Changes from the tasks above:
 - Phases 3 and 4 need Phase 1.
 - Phase 4 needs in-page payments (ADR-030) proven in Stripe test mode.
 - TASK-017 needs app links, from open pull request #310.
+- Phase 5 needs Phase 1 (the option) and reuses Phase 3's recording of where a booking came from.
 
 ## 6. Decisions
 
@@ -295,6 +316,10 @@ Changes from the tasks above:
 | DEC-02 | Lesson credit: the family pays the uncovered amount when accepting, before the lessons are booked.  |
 | DEC-03 | Pay after lessons: the academy may ask for payment on acceptance, a setting that is off by default. |
 | DEC-04 | Tutors proposing a new weekly time: later, as its own option.                                       |
+| DEC-05 | The guardian adds the sibling inside the offer; tutors never create children.                       |
+| DEC-06 | An offer holds the tutor's weekly time for the staff hold time, before the child exists.            |
+| DEC-07 | The tutor picks the grade; the child's real grade is checked when the hold is made.                 |
+| DEC-08 | Offers go only to families the tutor teaches; others use the invitation link.                       |
 
 ## 7. Testing
 
