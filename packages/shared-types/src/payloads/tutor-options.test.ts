@@ -16,6 +16,9 @@ import {
   tutorOptionTakesScope,
   EXTRA_LESSONS_DEFAULTS,
   parseExtraLessonsSettings,
+  parseOfferClassesSettings,
+  parseTutorOptionSettings,
+  tutorOptionHasSettings,
 } from './tutor-options';
 
 it('lets Owner and Admin choose tutor options by default, and any role an organization chooses', () => {
@@ -32,7 +35,26 @@ it('keeps what tutors could already do on, and new options off, until an academy
   expect(TUTOR_OPTIONS.cancel_lessons.defaultEnabled).toBe(true);
   expect(TUTOR_OPTIONS.invite_families.defaultEnabled).toBe(false);
   expect(TUTOR_OPTIONS.extra_lessons.defaultEnabled).toBe(false);
-  expect(TUTOR_OPTION_KEYS).toHaveLength(4);
+  expect(TUTOR_OPTIONS.offer_classes.defaultEnabled).toBe(false);
+  expect(TUTOR_OPTION_KEYS).toHaveLength(5);
+});
+
+it('parses new class offer settings and refuses unknown ones', () => {
+  expect(parseOfferClassesSettings({ staffApproval: true })).toEqual({
+    settings: { staffApproval: true },
+    error: null,
+  });
+  expect(parseOfferClassesSettings({ staffApproval: 'yes' }).error).toBe(
+    'Choose yes or no.',
+  );
+  expect(parseOfferClassesSettings({ weeklyLimit: 2 }).error).toBe(
+    'Unknown setting: weeklyLimit.',
+  );
+  expect(tutorOptionHasSettings('offer_classes')).toBe(true);
+  expect(tutorOptionHasSettings('move_lessons')).toBe(false);
+  expect(parseTutorOptionSettings('extra_lessons', { weeklyLimit: 2 }).settings).toEqual({
+    weeklyLimit: 2,
+  });
 });
 
 it('sets invitations for the academy or a tutor, never a subject', () => {

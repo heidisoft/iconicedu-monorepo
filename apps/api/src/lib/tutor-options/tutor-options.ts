@@ -2,9 +2,12 @@ import { ForbiddenException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import {
   EXTRA_LESSONS_DEFAULTS,
+  OFFER_CLASSES_DEFAULTS,
   TUTOR_OPTIONS,
   parseExtraLessonsSettings,
+  parseOfferClassesSettings,
   type ExtraLessonsSettings,
+  type OfferClassesSettings,
   isTutorOptionKey,
   isTutorOptionScope,
   type TutorOptionKey,
@@ -192,26 +195,46 @@ export function resolveExtraLessonsSettings(
   target: TutorOptionTarget,
   at: Date,
 ): ExtraLessonsSettings {
-  const resolved: Partial<ExtraLessonsSettings> = {};
+  return {
+    ...EXTRA_LESSONS_DEFAULTS,
+    ...resolveSettings(rows, 'extra_lessons', parseExtraLessonsSettings, target, at),
+  };
+}
+
+/** New class offer settings for a tutor in a subject, resolved like extra lessons. */
+export function resolveOfferClassesSettings(
+  rows: readonly TutorOptionRow[],
+  target: TutorOptionTarget,
+  at: Date,
+): OfferClassesSettings {
+  return {
+    ...OFFER_CLASSES_DEFAULTS,
+    ...resolveSettings(rows, 'offer_classes', parseOfferClassesSettings, target, at),
+  };
+}
+
+function resolveSettings<T extends object>(
+  rows: readonly TutorOptionRow[],
+  option: TutorOptionKey,
+  parse: (value: unknown) => { settings: Partial<T> },
+  target: TutorOptionTarget,
+  at: Date,
+): Partial<T> {
+  const resolved: Record<string, unknown> = {};
   const iso = at.toISOString();
   for (const scope of RULE_SCOPE_ORDER) {
     const rule = latestRuleOn(
       rows.filter(
         (row) =>
-          row.option === 'extra_lessons' &&
-          row.scope === scope &&
-          ruleMatchesTarget(row, target),
+          row.option === option && row.scope === scope && ruleMatchesTarget(row, target),
       ),
       iso,
     );
     if (!rule) continue;
-    const { settings } = parseExtraLessonsSettings(rule.settings);
-    for (const [key, value] of Object.entries(settings) as Array<
-      [keyof ExtraLessonsSettings, ExtraLessonsSettings[keyof ExtraLessonsSettings]]
-    >)
-      if (!(key in resolved)) (resolved as Record<string, unknown>)[key] = value;
+    for (const [key, value] of Object.entries(parse(rule.settings).settings))
+      if (!(key in resolved)) resolved[key] = value;
   }
-  return { ...EXTRA_LESSONS_DEFAULTS, ...resolved };
+  return resolved as Partial<T>;
 }
 
 /** Whether a rule could ever apply to this tutor. */
@@ -228,6 +251,8 @@ export const TUTOR_OPTION_REFUSALS: Record<TutorOptionKey, string> = {
     'Your academy hasn’t turned on invitations for you. Ask them if you’d like to invite families yourself.',
   extra_lessons:
     'Your academy hasn’t turned on extra lessons for this class. Ask them if you’d like to propose some.',
+  offer_classes:
+    'Your academy hasn’t turned on new class offers for this subject. Ask them if you’d like to offer one.',
 };
 
 /** Refuses with 403 when the option is off for this tutor in this subject. */

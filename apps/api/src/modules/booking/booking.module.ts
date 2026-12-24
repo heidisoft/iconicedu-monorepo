@@ -33,6 +33,12 @@ import {
   TutorLessonProposalsController,
 } from './lesson-proposals.controller';
 import { LessonProposalsService } from './lesson-proposals.service';
+import {
+  FamilyClassOffersController,
+  StaffClassOffersController,
+  TutorClassOffersController,
+} from './class-offers.controller';
+import { ClassOffersService } from './class-offers.service';
 import { BookingCheckoutService } from './booking-checkout.service';
 import { BookingAdminService } from './booking-admin.service';
 import { BookingConflictModule } from './booking-conflict.module';
@@ -76,6 +82,9 @@ import { TutorBookingService } from './tutor-booking.service';
     TutorLessonProposalsController,
     FamilyLessonProposalsController,
     StaffLessonProposalsController,
+    TutorClassOffersController,
+    FamilyClassOffersController,
+    StaffClassOffersController,
   ],
   providers: [
     BookingFunnel,
@@ -95,6 +104,7 @@ import { TutorBookingService } from './tutor-booking.service';
     LessonTallyService,
     TutorInvitesService,
     LessonProposalsService,
+    ClassOffersService,
   ],
 })
 export class BookingModule {}

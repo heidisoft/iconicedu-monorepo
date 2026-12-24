@@ -125,7 +125,7 @@ export const BILLING_OPERATION_GROUPS = [
       },
       {
         id: 'proposals',
-        label: 'Extra lesson proposals',
+        label: 'Tutor offers',
         icon: MessageSquarePlus,
         permission: 'billing.view',
       },

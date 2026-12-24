@@ -8,6 +8,7 @@ import {
 import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 import { TutorOptionsGrid } from '@iconicedu/web/components/admin/tutor-options-grid';
 import { ExtraLessonsSettingsForm } from '@iconicedu/web/components/admin/extra-lessons-settings-form';
+import { OfferClassesSettingsForm } from '@iconicedu/web/components/admin/offer-classes-settings-form';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { tutorOptionsApi } from '@iconicedu/web/lib/api/tutor-options';
 import { buildOrgBySlug } from '@iconicedu/web/lib/org/builders/org.builder';
@@ -72,6 +73,26 @@ export default async function AdminTutorOptionsPage({
             <ExtraLessonsSettingsForm
               orgId={org.id}
               initial={view.extraLessons}
+              canEdit={view.canEdit}
+            />
+          </section>
+          <section
+            className="flex flex-col gap-3"
+            aria-labelledby="offer-classes-heading"
+          >
+            <div>
+              <h2 id="offer-classes-heading" className="text-base font-semibold">
+                New classes tutors offer
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                Where Offer new classes is on, a tutor offers a weekly time to a family
+                they teach, for a brother or sister. The family adds or chooses the child
+                and books it at the usual price. This applies across the academy.
+              </p>
+            </div>
+            <OfferClassesSettingsForm
+              orgId={org.id}
+              initial={view.offerClasses}
               canEdit={view.canEdit}
             />
           </section>

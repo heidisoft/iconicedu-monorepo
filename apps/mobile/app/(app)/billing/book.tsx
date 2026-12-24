@@ -18,6 +18,7 @@ import {
   type WeeklySlotVM,
 } from '@iconicedu/shared-types';
 import { asksForCard, BookingCardOffer } from '@/components/billing/booking-card-offer';
+import { AddChildSheet } from '@/components/billing/add-child-sheet';
 import { BookingSkeleton } from '@/components/skeletons';
 import { useBillingFamilies } from '@/hooks/use-billing-families';
 import {
@@ -67,14 +68,17 @@ export default function BookScreen() {
   const router = useRouter();
   // Explore Classes on Home sends a guardian here with the subject they chose.
   // A tutor's invitation link (ADR-032) sends a code that narrows the search to them.
+  // A tutor's class offer (ADR-032 §7) opens on the booking it became.
   const {
     from,
     subject: requestedSubjectId,
     tutor: requestedTutorCode,
+    hold: requestedHoldId,
   } = useLocalSearchParams<{
     from?: string;
     subject?: string;
     tutor?: string;
+    hold?: string;
   }>();
   const fromSignup = from === 'signup';
   const queryClient = useQueryClient();
@@ -113,6 +117,7 @@ export default function BookScreen() {
   const [skippedWeek, setSkippedWeek] = useState<string>();
   const [lookAhead, setLookAhead] = useState<'searching' | 'none'>();
   const [hold, setHold] = useState<BookingHoldVM>();
+  const [addingChild, setAddingChild] = useState(false);
   // The time a hold was made for, and the one that stopped being available
   // (taken, repriced or no longer giving the tutor notice), for TASK-018.
   const [heldSlot, setHeldSlot] = useState<WeeklySlotVM>();
@@ -161,6 +166,21 @@ export default function BookScreen() {
       (hold.status === 'confirmed' && hold.classroom?.status === 'setting_up'))
       ? hold.holdId
       : null;
+  // Opened on a booking made elsewhere (a tutor's class offer): show its checkout.
+  const openedHold = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!requestedHoldId || !orgId || openedHold.current === requestedHoldId) return;
+    openedHold.current = requestedHoldId;
+    fetchBookingHold(orgId, requestedHoldId)
+      .then(setHold)
+      .catch((error: unknown) =>
+        setProblem(
+          error instanceof ApiError && error.message
+            ? error.message
+            : 'Could not load the booking.',
+        ),
+      );
+  }, [orgId, requestedHoldId]);
   useEffect(() => {
     if (!polledHoldId || !orgId) return;
     let active = true;
@@ -796,7 +816,7 @@ export default function BookScreen() {
             <>
               {options.data.learners.length === 0 && (
                 <Text style={s.body}>
-                  Add a learner to your family before booking. Only a guardian who manages
+                  Add a child to book a class for them. Only a guardian who manages
                   billing can book.
                 </Text>
               )}
@@ -860,6 +880,18 @@ export default function BookScreen() {
                 })}
               </View>
               <Text style={s.sectionLabel}>Learner</Text>
+              <AddChildSheet
+                visible={addingChild}
+                onClose={() => setAddingChild(false)}
+                onCreated={(child) => {
+                  setAddingChild(false);
+                  void options.refetch().then(() => {
+                    setLearnerId(child.learnerProfileId);
+                    setChosenTutorId(undefined);
+                    setSlots(undefined);
+                  });
+                }}
+              />
               <View style={s.chips}>
                 {options.data.learners.map((item) => (
                   <TouchableOpacity
@@ -879,6 +911,13 @@ export default function BookScreen() {
                     <Text style={s.chipText}>{item.displayName ?? 'Learner'}</Text>
                   </TouchableOpacity>
                 ))}
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  onPress={() => setAddingChild(true)}
+                  style={s.chip}
+                >
+                  <Text style={s.chipText}>+ Add a child</Text>
+                </TouchableOpacity>
               </View>
               {options.data.familyOffer && (
                 <Text style={s.muted}>{OFFER_COPY.family(options.data.familyOffer)}</Text>

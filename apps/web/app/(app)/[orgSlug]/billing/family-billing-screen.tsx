@@ -49,6 +49,7 @@ import { AddCreditCard } from './family-credit-cards';
 import { MonthlyOffersCard } from './family-offers-card';
 import { FamilyStatementCard } from './family-statement-card';
 import { FamilyUpcomingLessons } from './family-upcoming-lessons';
+import { FamilyClassOffers } from './family-class-offers';
 import { FamilyLessonProposals } from './family-lesson-proposals';
 import { LessonTimeZoneProvider } from '@iconicedu/web/components/lessons/lesson-timezone';
 import { LessonTallyCard } from '@iconicedu/web/components/lessons/lesson-tally-card';
@@ -242,6 +243,14 @@ export function FamilyBillingScreen({
   const manageable = families.filter((family) => family.canManageBilling);
   const upcoming = summary.classrooms.length ? (
     <LessonTimeZoneProvider key={familyId} timeZone={timezone}>
+      {/* ADR-032 §7: a new class a tutor offered, for a brother or sister. */}
+      <FamilyClassOffers
+        api={api}
+        familyId={familyId}
+        openBooking={(holdId) =>
+          navigate(`/${orgSlug}/book?hold=${encodeURIComponent(holdId)}`)
+        }
+      />
       {/* ADR-032: the tutor's proposed extra lessons, above the lessons they'd join. */}
       <FamilyLessonProposals
         api={api}

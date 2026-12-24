@@ -1,5 +1,8 @@
 import type {
   AcceptLessonProposalPayload,
+  ChooseClassOfferChildResultVM,
+  FamilyClassOfferVM,
+  FamilyClassOffersVM,
   AcceptLessonProposalResultVM,
   AddFamilyCreditPayload,
   FamilyLessonProposalVM,
@@ -120,6 +123,25 @@ export function familyBillingApi(api: ApiClient, orgId: string) {
     declineLessonProposal: (familyId: string, proposalId: string, reason?: string) =>
       api.post<FamilyLessonProposalVM>(
         `/booking/${encodeURIComponent(orgId)}/families/${encodeURIComponent(familyId)}/lesson-proposals/${encodeURIComponent(proposalId)}/decline`,
+        reason ? { reason } : {},
+      ),
+    /** ADR-032 §7: new classes a tutor offered the family, for a brother or sister. */
+    classOffers: (familyId: string) =>
+      api.get<FamilyClassOffersVM>(
+        `/booking/${encodeURIComponent(orgId)}/families/${encodeURIComponent(familyId)}/class-offers`,
+      ),
+    chooseClassOfferChild: (
+      familyId: string,
+      offerId: string,
+      learnerProfileId: string,
+    ) =>
+      api.post<ChooseClassOfferChildResultVM>(
+        `/booking/${encodeURIComponent(orgId)}/families/${encodeURIComponent(familyId)}/class-offers/${encodeURIComponent(offerId)}/choose`,
+        { learnerProfileId },
+      ),
+    declineClassOffer: (familyId: string, offerId: string, reason?: string) =>
+      api.post<FamilyClassOfferVM>(
+        `/booking/${encodeURIComponent(orgId)}/families/${encodeURIComponent(familyId)}/class-offers/${encodeURIComponent(offerId)}/decline`,
         reason ? { reason } : {},
       ),
     upcomingLessons: (familyId: string, enrollmentId: string) =>

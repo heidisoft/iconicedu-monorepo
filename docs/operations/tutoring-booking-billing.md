@@ -120,7 +120,7 @@ Billing staff can book one for the family from **Admin → Billing → lesson ch
 
 Booking adds a one-lesson `class_session` schedule to the classroom (copied from the weekly schedule, with its participants) and a `tutoring_extra_lessons` row. With lesson credit, the lesson's price is reserved when credit covers it (`reservedMinor`); otherwise `toPayMinor` is the price and the daily catch-up top-up asks for it. Pay-after lessons are billed with the month. The lesson counts toward the monthly-lessons saving, and the tutor gets a `billing.extra_lesson.booked` notice. Skips and moves work as for weekly lessons.
 
-A tutor can also propose extra lessons for the family to accept (`booked_by = 'tutor'`): see [Extra Lesson Proposals](extra-lesson-proposals.md).
+A tutor can also propose extra lessons for the family to accept (`booked_by = 'tutor'`): see [Extra Lesson Proposals](extra-lesson-proposals.md). A tutor can offer a new weekly class to a family they teach, which the family turns into an ordinary booking hold for a child they choose or add: see [New Class Offers](new-class-offers.md).
 
 ### Tutor notice and weekly hours
 
@@ -686,7 +686,7 @@ Family events are attributed to the signed-in user, which lets the pilot compare
 
 ## Invariants The Database Enforces
 
-- **No double booking between holds:** `booking_occurrence_claims` has GiST exclusion constraints on tutor and learner time ranges for active claims. Hold writers also take per-tutor and per-learner advisory locks and recheck schedules, so a conflicting request fails cleanly instead of on the constraint.
+- **No double booking between holds:** `booking_occurrence_claims` has GiST exclusion constraints on tutor and learner time ranges for active claims. A claim belongs to exactly one of a hold, an extra-lesson proposal time or a class offer; a class offer's claims have no learner yet, so only the tutor constraint applies to them. Hold writers also take per-tutor and per-learner advisory locks and recheck schedules, so a conflicting request fails cleanly instead of on the constraint.
 - **One conflict rule for every writer:** the schedule writers in `schedules.service.ts` (classroom editor save, single and series reschedule, series split) run through `BookingConflictGuard`. It takes the same advisory locks, refuses (`409 booking_conflict`) a schedule whose occurrences overlap an active booking claim, and keeps the locks until the write finishes. A hold being written at the same moment either sees the new schedule or makes the schedule write fail. Cancellations only free time and are not guarded.
 - **Unreadable schedules are never free time:** occupancy reads schedules with the strict builder (`buildClassSchedulesByIds(..., { strict: true })`), which throws on any failed read instead of returning an empty list. It also counts availability blocks owned by the tutor's or learner's account, which have an owner rather than participants.
 - **Prices keep their provenance:** each hold stores, privately, the effective rate and margin settings and pricing hash behind every lesson price, and the enrollment copies it. The slot's `quoteVersion` includes those hashes, so a changed rate or margin is a new quote even when the family price is unchanged.

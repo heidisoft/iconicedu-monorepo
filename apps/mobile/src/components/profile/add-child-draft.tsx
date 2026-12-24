@@ -22,7 +22,16 @@ import { GradeLevelSelect } from '@/components/auth/grade-level-select';
 import { ProfileDetails } from './profile-details';
 import { ProfileTextInput, profileFieldStyles } from './profile-text-input';
 
-export function AddChildDraft() {
+/**
+ * Adds a child to the family. By default it then opens their settings; with
+ * `onCreated` (Book a class, a tutor's class offer) it hands the new child back
+ * instead, so the parent carries on where they were.
+ */
+export function AddChildDraft({
+  onCreated,
+}: {
+  onCreated?: (child: { learnerProfileId: string; displayName: string }) => void;
+} = {}) {
   const { colors } = useTheme();
   const family = useFamilyView();
   const { user } = useAuth();
@@ -102,7 +111,13 @@ export function AddChildDraft() {
       });
       await client.invalidateQueries();
       await family.refresh();
-      router.replace({ pathname: '/(app)/settings/child', params: { id: child.ids.id } });
+      if (onCreated)
+        onCreated({ learnerProfileId: child.ids.id, displayName: values.displayName });
+      else
+        router.replace({
+          pathname: '/(app)/settings/child',
+          params: { id: child.ids.id },
+        });
     } catch (error) {
       Alert.alert(
         'Unable to add child',

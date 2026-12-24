@@ -701,6 +701,8 @@ model BookingHold {
   resolvedAt          DateTime? @map("resolved_at") @db.Timestamptz(6)
   /// The tutor code the family booked through (ADR-032).
   tutorCodeId         String?   @map("tutor_code_id") @db.Uuid
+  /// The tutor's class offer this booking was made from (ADR-032 §7).
+  classOfferId        String?   @map("class_offer_id") @db.Uuid
 
   @@unique([orgId, operationKey])
   @@unique([orgId, id])
@@ -714,8 +716,10 @@ model BookingOccurrenceClaim {
   /// Null for a proposed extra lesson (ADR-032), which claims through `proposalTimeId`.
   holdId           String?                  @map("hold_id") @db.Uuid
   proposalTimeId   String?                  @map("proposal_time_id") @db.Uuid
+  /// A tutor's class offer (ADR-032 §7): no hold and no learner yet.
+  classOfferId     String?                  @map("class_offer_id") @db.Uuid
   tutorProfileId   String                   @map("tutor_profile_id") @db.Uuid
-  learnerProfileId String                   @map("learner_profile_id") @db.Uuid
+  learnerProfileId String?                  @map("learner_profile_id") @db.Uuid
   slot             Unsupported("tstzrange")
   active           Boolean                  @default(true)
 
@@ -757,6 +761,8 @@ model TutoringEnrollment {
   createdAt                  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   /// The tutor code the family booked through, copied from the hold (ADR-032).
   tutorCodeId                String?   @map("tutor_code_id") @db.Uuid
+  /// The tutor's class offer, copied from the hold by a trigger (ADR-032 §7).
+  classOfferId               String?   @map("class_offer_id") @db.Uuid
 
   @@unique([orgId, holdId])
   @@unique([orgId, id])
@@ -1120,6 +1126,43 @@ model TutoringLessonProposalTime {
   @@unique([orgId, proposalId, startAt])
   @@unique([orgId, id])
   @@map("tutoring_lesson_proposal_times")
+}
+
+/// ADR-032 §7: a weekly class a tutor offers a family they teach.
+model TutoringClassOffer {
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId               String    @map("org_id") @db.Uuid
+  familyId            String    @map("family_id") @db.Uuid
+  tutorProfileId      String    @map("tutor_profile_id") @db.Uuid
+  subjectId           String    @map("subject_id") @db.Uuid
+  gradeId             String    @map("grade_id")
+  firstLessonAt       DateTime  @map("first_lesson_at") @db.Timestamptz(6)
+  durationMinutes     Int       @map("duration_minutes")
+  recurrenceWeekday   String    @map("recurrence_weekday")
+  recurrenceLocalTime String    @map("recurrence_local_time")
+  recurrenceTimezone  String    @map("recurrence_timezone")
+  childNameHint       String?   @map("child_name_hint")
+  note                String?
+  status              String
+  settings            Json      @default("{}")
+  expiresAt           DateTime  @map("expires_at") @db.Timestamptz(6)
+  proposedByAccountId String    @map("proposed_by_account_id") @db.Uuid
+  reviewedByAccountId String?   @map("reviewed_by_account_id") @db.Uuid
+  reviewedAt          DateTime? @map("reviewed_at") @db.Timestamptz(6)
+  decidedByAccountId  String?   @map("decided_by_account_id") @db.Uuid
+  decidedAt           DateTime? @map("decided_at") @db.Timestamptz(6)
+  declineReason       String?   @map("decline_reason")
+  learnerProfileId    String?   @map("learner_profile_id") @db.Uuid
+  holdId              String?   @map("hold_id") @db.Uuid
+  operationKey        String    @map("operation_key")
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  resolvedAt          DateTime? @map("resolved_at") @db.Timestamptz(6)
+
+  @@unique([orgId, operationKey])
+  @@unique([orgId, id])
+  @@index([orgId, familyId, createdAt(sort: Desc)], map: "tutoring_class_offers_family_idx")
+  @@index([orgId, tutorProfileId, createdAt(sort: Desc)], map: "tutoring_class_offers_tutor_idx")
+  @@map("tutoring_class_offers")
 }
 
 /// ADR-023: how several automatic offers combine on one lesson; append-only.

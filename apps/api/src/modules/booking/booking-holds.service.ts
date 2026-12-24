@@ -123,6 +123,17 @@ export interface CreateHoldInput {
 
 type HoldRow = Prisma.BookingHoldGetPayload<object>;
 
+/**
+ * ADR-032 §7: a hold made from a tutor's class offer. The offer's claims are released
+ * in the hold's transaction, so the usual checks see the tutor's time as free, and the
+ * hold lasts as long as the offer would have, so choosing a child never loses the time.
+ */
+export interface ClassOfferHold {
+  offerId: string;
+  familyId: string;
+  expiresAt: Date;
+}
+
 interface HoldQuote {
   lessons: BookingHoldVM['lessons'];
   introductoryOffer: BookingHoldVM['introductoryOffer'];
@@ -270,11 +281,30 @@ export class BookingHoldsService {
     }
   }
 
+  /** ADR-032 §7: the family chose a child for a tutor's class offer. */
+  async createFromClassOffer(
+    authUserId: string,
+    orgId: string,
+    input: CreateHoldInput,
+    offer: ClassOfferHold,
+  ): Promise<BookingHoldVM> {
+    const hold = await this.createHold(authUserId, orgId, input, undefined, offer);
+    this.funnel?.forUser(authUserId, BOOKING_FUNNEL_EVENTS.holdCreated, {
+      orgId,
+      holdId: hold.holdId,
+      paymentOption: hold.paymentOption,
+      firstPurchase: hold.selectedFirstPurchase,
+      lessonCount: hold.lessons.length,
+    });
+    return this.withCardOffer(orgId, hold);
+  }
+
   private async createHold(
     authUserId: string,
     orgId: string,
     input: CreateHoldInput,
     staffAccountId?: string,
+    fromOffer?: ClassOfferHold,
   ): Promise<BookingHoldVM> {
     // TASK-033: staff book on a family's behalf; the hold is theirs and lasts
     // the staff hold time so the family can pay from the request link.
@@ -455,6 +485,7 @@ export class BookingHoldsService {
             }),
           );
           await tx.$queryRaw`select public.expire_booking_holds(${orgId}::uuid)`;
+          if (fromOffer) await this.releaseClassOffer(tx, orgId, fromOffer, now);
 
           const occupancy = await readBookingOccupancy(
             tx,
@@ -573,7 +604,8 @@ export class BookingHoldsService {
             lessons,
             pricing,
           });
-          if (currentSlotVersion !== input.quoteVersion) {
+          // An offer has no quote yet: the family reviews this one before paying.
+          if (!fromOffer && currentSlotVersion !== input.quoteVersion) {
             throw new ConflictException({
               code: 'stale_quote',
               message: 'The dates or price changed. Review the updated booking.',
@@ -627,12 +659,16 @@ export class BookingHoldsService {
               currency: settings.currency,
               quoteVersion: quoteVersionOf(quote),
               tutorCodeId,
+              classOfferId: fromOffer?.offerId ?? null,
               quote: quote as unknown as Prisma.InputJsonValue,
               expiresAt: new Date(
-                now.getTime() +
-                  (staffAccountId
-                    ? settings.staffHoldHours * 60 * 60_000
-                    : settings.selfHoldMinutes * 60_000),
+                Math.max(
+                  now.getTime() +
+                    (staffAccountId
+                      ? settings.staffHoldHours * 60 * 60_000
+                      : settings.selfHoldMinutes * 60_000),
+                  fromOffer?.expiresAt.getTime() ?? 0,
+                ),
               ),
               createdByKind: staffAccountId ? 'staff' : 'guardian',
               createdByAccountId: learner.guardianAccountId,
@@ -646,6 +682,34 @@ export class BookingHoldsService {
               from unnest(${lessons.map((lesson) => lesson.startAt)}::timestamptz[],
                           ${lessons.map((lesson) => lesson.endAt)}::timestamptz[]) as lesson(start_at, end_at)
           `;
+          if (fromOffer)
+            await tx.tutoringClassOffer.update({
+              where: { id: fromOffer.offerId },
+              data: {
+                status: 'chosen',
+                learnerProfileId: input.learnerProfileId,
+                holdId: created.id,
+                decidedByAccountId: learner.guardianAccountId,
+                decidedAt: now,
+              },
+            });
+          if (fromOffer)
+            await recordBillingAudit(tx, {
+              orgId,
+              actorKind: 'guardian',
+              actorId: learner.guardianAccountId,
+              action: 'class_offer_chosen',
+              targetId: fromOffer.familyId,
+              reason: 'The family chose a child for the tutor’s class offer',
+              requestSource: 'class-offers',
+              beforeValues: { status: 'awaiting_family' },
+              afterValues: {
+                offerId: fromOffer.offerId,
+                status: 'chosen',
+                holdId: created.id,
+                learnerProfileId: input.learnerProfileId,
+              },
+            });
           return created;
         },
         { timeout: 15_000 },
@@ -666,6 +730,37 @@ export class BookingHoldsService {
       }
       throw error;
     }
+  }
+
+  /** Locks a waiting offer and frees its time for the hold being made from it. */
+  private async releaseClassOffer(
+    tx: Prisma.TransactionClient,
+    orgId: string,
+    offer: ClassOfferHold,
+    now: Date,
+  ) {
+    const [row] = await tx.$queryRaw<
+      Array<{ status: string; familyId: string; expiresAt: Date }>
+    >`
+      select status, family_id as "familyId", expires_at as "expiresAt"
+        from public.tutoring_class_offers
+       where org_id = ${orgId}::uuid and id = ${offer.offerId}::uuid
+       for update
+    `;
+    if (
+      !row ||
+      row.familyId !== offer.familyId ||
+      row.status !== 'awaiting_family' ||
+      row.expiresAt.getTime() <= now.getTime()
+    )
+      throw new ConflictException({
+        code: 'class_offer_closed',
+        message: 'This offer is no longer open. Ask the tutor for another time.',
+      });
+    await tx.$executeRaw`
+      update public.booking_occurrence_claims set active = false
+       where org_id = ${orgId}::uuid and class_offer_id = ${offer.offerId}::uuid and active
+    `;
   }
 
   /**

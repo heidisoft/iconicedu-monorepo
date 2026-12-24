@@ -67,6 +67,9 @@ export type BillingNoticeCopyInput = {
   cancellationTerms: string | null;
   /** A tutor's proposal (ADR-032): how many lessons. */
   lessonCount: number | null;
+  /** A tutor's new class offer (ADR-032 §7). */
+  subjectName: string | null;
+  learnerName: string | null;
 };
 
 const lessons = (n: BillingNoticeCopyInput) =>
@@ -291,6 +294,63 @@ export const BILLING_NOTICE_SPECS: Record<BillingNoticeVerbVM, BillingNoticeSpec
       `Proposed lessons for ${n.classroomTitle ?? 'your class'} were withdrawn`,
     summary: () =>
       'Nothing was booked or charged. Any payment you made stays as your credit.',
+    action: 'View billing',
+  },
+  'billing.class_offer.received': {
+    mandatory: false,
+    tone: 'info',
+    importance: 'important',
+    headline: (n) =>
+      `${n.tutorName ?? 'Your tutor'} offered a new ${n.subjectName ?? 'weekly'} class`,
+    summary: (n) =>
+      `Weekly on ${n.lessonAt ?? 'the time shown'}. Choose which child it’s for, or add them, then see the price${
+        n.dueDate ? ` by ${n.dueDate}` : ''
+      }. Nothing is booked until you pay or agree to the terms.`,
+    action: 'Review offer',
+  },
+  'billing.class_offer.approval_needed': {
+    mandatory: false,
+    tone: 'info',
+    importance: 'important',
+    headline: (n) => `${n.tutorName ?? 'A tutor'} offered a new class to a family`,
+    summary: (n) =>
+      `${n.subjectName ?? 'A weekly class'} on ${n.lessonAt ?? 'the time shown'}. The family is asked once you approve.`,
+    action: 'Review offer',
+  },
+  'billing.class_offer.booked': {
+    mandatory: false,
+    tone: 'success',
+    importance: 'important',
+    headline: (n) =>
+      `${n.learnerName ?? 'The family'} booked your ${n.subjectName ?? 'new'} class`,
+    summary: (n) =>
+      `Weekly on ${n.lessonAt ?? 'the time offered'}. The classroom is being set up and the lessons are on your calendar.`,
+    action: 'View offers',
+  },
+  'billing.class_offer.declined': {
+    mandatory: false,
+    tone: 'warning',
+    importance: 'normal',
+    headline: (n) => `Your ${n.subjectName ?? 'class'} offer wasn’t taken`,
+    summary: (n) =>
+      `The weekly time is free again.${n.declineReason ? ` Reason: ${n.declineReason}` : ''}`,
+    action: 'View offers',
+  },
+  'billing.class_offer.expired': {
+    mandatory: false,
+    tone: 'warning',
+    importance: 'normal',
+    headline: (n) => `Your ${n.subjectName ?? 'class'} offer expired`,
+    summary: () =>
+      'The family didn’t book in time, so nothing was booked and the weekly time is free again.',
+    action: 'View offers',
+  },
+  'billing.class_offer.withdrawn': {
+    mandatory: false,
+    tone: 'info',
+    importance: 'normal',
+    headline: (n) => `The ${n.subjectName ?? 'new class'} offer was withdrawn`,
+    summary: () => 'Nothing was booked or charged.',
     action: 'View billing',
   },
   'billing.offer.ending': {
@@ -537,6 +597,8 @@ export function billingNoticeCopy(
         ? payload.bookedBy
         : null,
     lessonCount: typeof payload.lessonCount === 'number' ? payload.lessonCount : null,
+    subjectName: asText(payload.subjectName),
+    learnerName: asText(payload.learnerName),
   };
 }
 
@@ -565,9 +627,17 @@ const LESSON_PROPOSAL_PATHS: Record<string, string> = {
   staff: 'admin/billing/proposals',
 };
 
+/** A tutor's new class offer (ADR-032 §7); families open Billing, where the offer is. */
+const CLASS_OFFER_PATHS: Record<string, string> = {
+  tutor: 'teaching?tab=new-class',
+  staff: 'admin/billing/proposals',
+};
+
 function billingHref(payload: Record<string, unknown>) {
   const orgSlug = asText(payload.orgSlug);
-  const proposalPath = LESSON_PROPOSAL_PATHS[asText(payload.proposalFor) ?? ''];
+  const proposalPath =
+    LESSON_PROPOSAL_PATHS[asText(payload.proposalFor) ?? ''] ??
+    CLASS_OFFER_PATHS[asText(payload.classOfferFor) ?? ''];
   if (proposalPath) return `${orgSlug ? `/${orgSlug}` : '..'}/${proposalPath}`;
   const tutorPath =
     TUTOR_RATE_PATHS[asText(payload.tutorRate) ?? ''] ??

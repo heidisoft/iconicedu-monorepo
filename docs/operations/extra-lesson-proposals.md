@@ -84,7 +84,8 @@ that arrives after the proposal ended, or for a payment that was replaced, stays
 
 ## Staff
 
-**Admin → Billing → Extra lesson proposals** (`billing.view`) lists proposals with times, prices and
+**Admin → Billing → Tutor offers** (`billing.view`) lists proposals, below
+[new class offers](new-class-offers.md#staff), with times, prices and
 outcomes. With staff approval on, staff with `billing.operate` **Approve** (the family is then asked)
 or **Decline** with a reason the tutor sees. A proposal can also be declined by staff while the
 family is deciding.

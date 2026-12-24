@@ -39,6 +39,7 @@ import { ApiError } from '@/lib/api/http-client';
 import { LessonTallySection } from '@/components/lessons/lesson-tally-section';
 import { TutorInviteSection } from '@/components/teaching/tutor-invite-section';
 import { ExtraLessonsSection } from '@/components/teaching/extra-lessons-section';
+import { NewClassSection } from '@/components/teaching/new-class-section';
 import {
   createTutorAway,
   fetchOwnCancellationTerms,
@@ -67,6 +68,7 @@ type Tab =
   | 'cancellations'
   | 'lessons'
   | 'extra'
+  | 'new-class'
   | 'invite';
 
 const BUSY_LABELS: Record<TutorBusyKind, string> = {
@@ -904,6 +906,7 @@ const TABS: Array<{ value: Tab; label: string }> = [
   { value: 'cancellations', label: 'Cancellations' },
   { value: 'lessons', label: 'Lessons' },
   { value: 'extra', label: 'Extra lessons' },
+  { value: 'new-class', label: 'New class' },
   { value: 'invite', label: 'Invite' },
 ];
 
@@ -964,6 +967,7 @@ export default function TeachingScreen() {
           />
         ) : null}
         {orgId && tab === 'extra' ? <ExtraLessonsSection orgId={orgId} s={s} /> : null}
+        {orgId && tab === 'new-class' ? <NewClassSection orgId={orgId} s={s} /> : null}
         {orgId && tab === 'invite' ? <TutorInviteSection orgId={orgId} s={s} /> : null}
       </ScrollView>
     </SafeAreaView>

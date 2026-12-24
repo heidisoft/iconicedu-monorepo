@@ -68,6 +68,13 @@ export interface BillingNoticeEventV1 {
   lessonCount?: number | null;
   /** Who reads it, for where it links: `tutor`, `staff`, or a family (left out). */
   proposalFor?: 'tutor' | 'staff' | null;
+  /** A tutor's new class offer (ADR-032 §7). */
+  classOfferId?: string | null;
+  /** Who reads it, for where it links: `tutor`, `staff`, or a family (left out). */
+  classOfferFor?: 'tutor' | 'staff' | null;
+  subjectName?: string | null;
+  /** The child the family chose, for the tutor. */
+  learnerName?: string | null;
 }
 
 export type BillingNoticeInput = Omit<

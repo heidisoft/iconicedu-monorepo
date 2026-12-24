@@ -9,6 +9,7 @@ export const TUTOR_OPTION_KEYS = [
   'cancel_lessons',
   'invite_families',
   'extra_lessons',
+  'offer_classes',
 ] as const;
 export type TutorOptionKey = (typeof TUTOR_OPTION_KEYS)[number];
 
@@ -64,7 +65,25 @@ export const TUTOR_OPTIONS: Record<
     defaultEnabled: false,
     bySubject: true,
   },
+  // New: off until an academy turns it on (ADR-032 §7). By subject, like extra lessons.
+  offer_classes: {
+    label: 'Offer new classes',
+    description:
+      'Offer a weekly class to a family they teach, for a brother or sister. The family adds the child and books it.',
+    defaultEnabled: false,
+    bySubject: true,
+  },
 };
+
+/** Options that have settings, besides the switch. */
+export const TUTOR_OPTIONS_WITH_SETTINGS = ['extra_lessons', 'offer_classes'] as const;
+export type TutorOptionWithSettings = (typeof TUTOR_OPTIONS_WITH_SETTINGS)[number];
+
+export function tutorOptionHasSettings(
+  option: TutorOptionKey,
+): option is TutorOptionWithSettings {
+  return (TUTOR_OPTIONS_WITH_SETTINGS as readonly string[]).includes(option);
+}
 
 /**
  * Settings of `extra_lessons` (ADR-032 §3). Each setting comes from the most specific
@@ -137,6 +156,46 @@ export function parseExtraLessonsSettings(value: unknown): {
   return { settings, error: null };
 }
 
+/** Settings of `offer_classes` (ADR-032 §7). */
+export interface OfferClassesSettings {
+  /** Staff approve an offer before the family is asked. */
+  staffApproval: boolean;
+}
+
+export const OFFER_CLASSES_DEFAULTS: OfferClassesSettings = {
+  staffApproval: false,
+};
+
+/** Like `parseExtraLessonsSettings`, for `offer_classes`. */
+export function parseOfferClassesSettings(value: unknown): {
+  settings: Partial<OfferClassesSettings>;
+  error: string | null;
+} {
+  if (value == null) return { settings: {}, error: null };
+  if (typeof value !== 'object' || Array.isArray(value))
+    return { settings: {}, error: 'Settings must be an object.' };
+  const raw = value as Record<string, unknown>;
+  const settings: Partial<OfferClassesSettings> = {};
+  if (raw.staffApproval !== undefined) {
+    if (typeof raw.staffApproval !== 'boolean')
+      return { settings: {}, error: 'Choose yes or no.' };
+    settings.staffApproval = raw.staffApproval;
+  }
+  const unknown = Object.keys(raw).find((key) => !(key in OFFER_CLASSES_DEFAULTS));
+  if (unknown) return { settings: {}, error: `Unknown setting: ${unknown}.` };
+  return { settings, error: null };
+}
+
+/** Parses the settings of any option that has them. */
+export function parseTutorOptionSettings(
+  option: TutorOptionWithSettings,
+  value: unknown,
+): { settings: Record<string, unknown>; error: string | null } {
+  return option === 'extra_lessons'
+    ? parseExtraLessonsSettings(value)
+    : parseOfferClassesSettings(value);
+}
+
 /** Whether an option can have a rule at a scope. */
 export function tutorOptionTakesScope(option: TutorOptionKey, scope: TutorOptionScope) {
   return TUTOR_OPTIONS[option].bySubject || scope === 'organization' || scope === 'tutor';
@@ -197,6 +256,8 @@ export type TutorOptionsOrgVM = {
   rules: TutorOptionRuleVM[];
   /** Extra lessons settings for every tutor: the academy's, else the standard values. */
   extraLessons: ExtraLessonsSettings;
+  /** New class offer settings for every tutor: the academy's, else the standard values. */
+  offerClasses: OfferClassesSettings;
   canEdit: boolean;
 };
 

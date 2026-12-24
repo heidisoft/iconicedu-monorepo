@@ -26,7 +26,7 @@ all on `feat/tutoring-enrollment-billing` and not yet in `main`. Start each phas
 | 2. Lesson counts          | Built 2026-12-24 |
 | 3. Invitations            | Built 2026-12-24 |
 | 4. Extra-lesson proposals | Built 2026-12-24 |
-| 5. New classes (siblings) | In progress      |
+| 5. New classes (siblings) | Built 2026-12-24 |
 
 ## 1. What works today
 
@@ -280,7 +280,7 @@ Changes from the tasks above:
 - **An option turned off leaves waiting proposals** to be answered or expire; new ones are refused.
 - **Proving in Stripe test mode** (§5) is still to do, as for ADR-030.
 
-### Phase 5: new classes for a family the tutor teaches
+### Phase 5: new classes for a family the tutor teaches (built 2026-12-24)
 
 GOAL: a tutor offers a weekly class for a sibling, and the family adds the child and books it in one
 flow ([ADR-032](../docs/decisions/032-tutor-self-service-switched-on-by-scope.md) §7).
@@ -298,6 +298,32 @@ flow ([ADR-032](../docs/decisions/032-tutor-self-service-switched-on-by-scope.md
 **Done when** a tutor can offer Tuesdays 17:00 Maths to a family they teach, the parent adds a new
 child from the offer and pays, the class is provisioned like any booking, and an expired or declined
 offer frees the tutor's time.
+
+**How it was built.** Migration `20261227140000_tutor_class_offers.sql` adds `tutoring_class_offers`
+(one open offer per tutor and family), makes `booking_occurrence_claims.learner_profile_id` optional
+for claims with the new `class_offer_id` (each claim has exactly one source: a hold, a proposal time or
+an offer), and adds `class_offer_id` to `booking_holds` and `tutoring_enrollments`. Triggers copy the
+offer from hold to enrollment, keep statuses moving forward, free an ended offer's claims, and move the
+offer to booked, declined or expired when its hold is confirmed, released or expires, queuing the
+tutor's notice. `ClassOffersService` (`apps/api/src/modules/booking/class-offers.service.ts`) serves the
+tutor, family and staff routes and reuses the family slot search for the tutor's weekly times. Choosing
+a child calls `BookingHoldsService.createFromClassOffer`, which releases the offer's claims and makes
+the guardian hold in the same transaction, after DEC-07's grade recheck. Web: **Teaching → New class**,
+the offer card in Billing, the setting under **Tutor options**, and **Admin → Billing → Tutor offers**
+(renamed from Extra lesson proposals; it lists both). Mobile: **Teaching → New class**, the offer card
+in Billing with **Add a child** in a sheet, and Book a class opened on a hold, with **Add a child** among
+its learners. Operations: [new-class-offers.md](../docs/operations/new-class-offers.md).
+
+Changes from the tasks above:
+
+- **Expiry has its own cron job**, `expire-class-offers`, every minute, rather than the proposals job
+  (TASK-028).
+- **The family answers in Billing only**, not Home, and choosing a child opens Book a class on the
+  hold's checkout instead of a pre-filled search (TASK-031). The time is already held, so there is
+  nothing to search.
+- **Web's Add a child** opens the existing form in user settings and the offer continues when the child
+  is saved; mobile shows the form in a sheet.
+- **No reminder before expiry**, as for proposals.
 
 ## 5. Dependencies
 

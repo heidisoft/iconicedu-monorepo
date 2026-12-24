@@ -19,6 +19,7 @@ import { AutopayCard } from '@/components/billing/autopay-card';
 import { FamilyCreditPanel } from '@/components/billing/family-credit-panel';
 import { MonthlyOffersCard } from '@/components/billing/monthly-offers-card';
 import { FamilyExtraLesson } from '@/components/billing/family-extra-lesson';
+import { FamilyClassOffers } from '@/components/billing/family-class-offers';
 import { FamilyLessonProposals } from '@/components/billing/family-lesson-proposals';
 import { FamilyLessonSkip } from '@/components/billing/family-lesson-skip';
 import { IntroductoryGuarantee } from '@/components/billing/introductory-guarantee';
@@ -459,6 +460,17 @@ export default function BillingScreen() {
             </TouchableOpacity>
           );
         })}
+        {orgId && familyId && selectedFamily?.canManageBilling ? (
+          <FamilyClassOffers
+            key={`class-offers:${familyId}`}
+            orgId={orgId}
+            familyId={familyId}
+            openBooking={(holdId) =>
+              router.push({ pathname: '/(app)/billing/book', params: { hold: holdId } })
+            }
+            s={s}
+          />
+        ) : null}
         {orgId && familyId && orgSlug && selectedFamily?.canManageBilling ? (
           <FamilyLessonProposals
             key={`proposals:${familyId}`}

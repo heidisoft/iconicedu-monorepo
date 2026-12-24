@@ -60,6 +60,7 @@ Internal engineers, operators, and AI assistants.
 - [Lesson Counts](operations/lesson-counts.md)
 - [Tutor Invitation Links](operations/tutor-invitation-links.md)
 - [Extra Lesson Proposals](operations/extra-lesson-proposals.md)
+- [New Class Offers](operations/new-class-offers.md)
 - [Message Reports And Moderation](operations/message-reports.md)
 - [Community Channels](operations/community-channels.md)
 - [Local Event Pipeline Testing](operations/local-event-pipeline-testing.md)

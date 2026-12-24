@@ -80,6 +80,7 @@ export * from './payloads/staff-assignments';
 export * from './payloads/tutor-options';
 export * from './payloads/tutor-invites';
 export * from './payloads/lesson-proposals';
+export * from './payloads/class-offers';
 export * from './payloads/message-reports';
 export * from './payloads/community';
 export * from './payloads/workspace';

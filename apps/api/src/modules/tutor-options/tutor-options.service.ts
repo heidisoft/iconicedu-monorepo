@@ -8,7 +8,8 @@ import {
   TUTOR_OPTION_KEYS,
   TUTOR_OPTIONS,
   isTutorOptionKey,
-  parseExtraLessonsSettings,
+  parseTutorOptionSettings,
+  tutorOptionHasSettings,
   tutorOptionTakesScope,
   isTutorOptionScope,
   type SetTutorOptionRulePayload,
@@ -23,6 +24,7 @@ import {
   readTutorOptionRows,
   readTutorSubjects,
   resolveExtraLessonsSettings,
+  resolveOfferClassesSettings,
   resolveTutorOption,
   rulesInEffect,
 } from '@iconicedu/api/lib/tutor-options/tutor-options';
@@ -105,6 +107,11 @@ export class TutorOptionsService {
         { tutorProfileId: '', subjectId: null },
         this.now(),
       ),
+      offerClasses: resolveOfferClassesSettings(
+        rows.filter((row) => row.scope === 'organization'),
+        { tutorProfileId: '', subjectId: null },
+        this.now(),
+      ),
       canEdit,
     };
   }
@@ -159,14 +166,14 @@ export class TutorOptionsService {
       typeof input.enabled !== 'boolean'
     )
       throw new BadRequestException('Choose on, off, or as above');
-    // Only extra lessons has settings (ADR-032 §3).
+    // Extra lessons (§3) and new class offers (§7) have settings.
     let settings: Record<string, unknown> | undefined;
     if (input.settings !== undefined) {
-      if (input.option !== 'extra_lessons')
+      if (!tutorOptionHasSettings(input.option))
         throw new BadRequestException(
           `${TUTOR_OPTIONS[input.option].label} has no settings.`,
         );
-      const parsed = parseExtraLessonsSettings(input.settings);
+      const parsed = parseTutorOptionSettings(input.option, input.settings);
       if (parsed.error) throw new BadRequestException(parsed.error);
       settings = parsed.settings;
     }
@@ -229,13 +236,13 @@ export class TutorOptionsService {
           subjectAccountIds: tutor?.accountId ? [tutor.accountId] : [],
           before: {
             enabled: current ? current.enabled : null,
-            ...(input.option === 'extra_lessons'
+            ...(tutorOptionHasSettings(input.option)
               ? { settings: current?.settings ?? {} }
               : {}),
           },
           after: {
             enabled,
-            ...(input.option === 'extra_lessons' ? { settings: nextSettings } : {}),
+            ...(tutorOptionHasSettings(input.option) ? { settings: nextSettings } : {}),
           },
           details: {
             option: input.option,

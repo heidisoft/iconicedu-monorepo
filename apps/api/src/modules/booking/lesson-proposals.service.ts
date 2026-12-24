@@ -51,6 +51,7 @@ import { bookingLockKeys, takeBookingLocks } from './booking-conflict-guard';
 import { ExtraLessonsService } from './extra-lessons.service';
 import { readClassroomContext, type ClassroomContext } from './lesson-change-context';
 import { moveNoticeHours } from './lesson-changes.service';
+import { requireTutorAccount } from './tutor-account';
 
 type Tx = Prisma.TransactionClient;
 type Db = Pick<Tx, '$queryRaw'>;
@@ -1213,23 +1214,8 @@ export class LessonProposalsService implements OnModuleInit {
     }
   }
 
-  private async requireTutorSelf(authUserId: string, orgId: string): Promise<Tutor> {
-    uuidOf(orgId, 'orgId');
-    const [tutor] = await this.prisma.$queryRaw<Tutor[]>`
-      select profile.id as "tutorProfileId", account.id as "accountId",
-             profile.display_name as "displayName"
-        from public.accounts account
-        join public.profiles profile on profile.org_id = account.org_id
-         and profile.account_id = account.id and profile.kind = 'educator'
-         and profile.deleted_at is null
-        join public.educator_profiles educator on educator.org_id = profile.org_id
-         and educator.profile_id = profile.id and educator.deleted_at is null
-       where account.org_id = ${orgId}::uuid and account.auth_user_id = ${authUserId}::uuid
-         and account.status = 'active' and account.deleted_at is null
-       limit 1
-    `;
-    if (!tutor) throw new ForbiddenException('Active tutor account required');
-    return tutor;
+  private requireTutorSelf(authUserId: string, orgId: string): Promise<Tutor> {
+    return requireTutorAccount(this.prisma, authUserId, orgId);
   }
 
   private async tutorContext(

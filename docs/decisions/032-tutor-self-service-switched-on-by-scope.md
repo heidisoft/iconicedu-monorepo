@@ -242,6 +242,19 @@ finishes the ordinary Book a class checkout with everything filled in.
   already hold a time for any family and send a payment link (billing plan TASK-033); that stays the way to book
   for a child the family has added but the tutor doesn't teach.
 
+**As built (Phase 5).** An offer's weekly occurrences are held with booking occurrence claims that
+carry `class_offer_id` and no learner; the learner no-overlap constraint ignores a null learner, so
+only the tutor's time is held. Choosing a child runs inside the ordinary hold writer
+(`BookingHoldsService.createFromClassOffer`): it locks the offer, releases its claims, makes the
+guardian hold through the usual checks from the first occurrence still outside the booking notice,
+and marks the offer `chosen`, all in one transaction, so a failed check leaves the offer holding its
+time. The hold lasts until the offer's own expiry when that is later. A trigger on the hold moves the
+offer to booked, declined or expired and queues the tutor's notice; the enrollment copies
+`class_offer_id` from its hold. Offers expire through their own `expire-class-offers` cron job. The
+option's one setting is staff approval. Narrower than above: the family answers in Billing only (not
+Home), and choosing a child opens Book a class on the hold's checkout rather than a pre-filled search.
+There is no reminder before expiry. See [New Class Offers](../operations/new-class-offers.md).
+
 ## Decisions taken
 
 Decided 2026-12-24, as recommended.
@@ -259,13 +272,13 @@ Decided 2026-12-24, as recommended.
 
 ## Phases
 
-| Phase | Builds                                                                                                                                                             | Depends on |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
-| 1     | `tutor_option_rules`, the shared scope resolver, the `tutors.options` permission, the settings screens, and checks on tutor move and cancel routes (on by default) | —          |
-| 2     | Lesson tally: the reader, then Teaching, Billing and the sessions report on web and mobile                                                                         | —          |
-| 3     | Invitations: tutor-issued codes, `/t/<code>`, sign-up into Book a class, sharing, attribution (built 2026-12-24)                                                   | 1          |
-| 4     | Extra-lesson proposals: propose, hold, accept or decline, payment on acceptance, staff approval, notices (built 2026-12-24)                                        | 1          |
-| 5     | New classes for a family the tutor teaches: offers, tutor-only holds, the family's choose-or-add-a-child step, the offer turned into a booking hold, notices       | 1, 3       |
+| Phase | Builds                                                                                                                                                                          | Depends on |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | `tutor_option_rules`, the shared scope resolver, the `tutors.options` permission, the settings screens, and checks on tutor move and cancel routes (on by default)              | —          |
+| 2     | Lesson tally: the reader, then Teaching, Billing and the sessions report on web and mobile                                                                                      | —          |
+| 3     | Invitations: tutor-issued codes, `/t/<code>`, sign-up into Book a class, sharing, attribution (built 2026-12-24)                                                                | 1          |
+| 4     | Extra-lesson proposals: propose, hold, accept or decline, payment on acceptance, staff approval, notices (built 2026-12-24)                                                     | 1          |
+| 5     | New classes for a family the tutor teaches: offers, tutor-only holds, the family's choose-or-add-a-child step, the offer turned into a booking hold, notices (built 2026-12-24) | 1, 3       |
 
 Phase 2 changes no behaviour and can ship first.
 
@@ -319,3 +332,4 @@ Phase 2 changes no behaviour and can ship first.
 - `apps/api/src/modules/reports/activity-reports.ts`
 - `apps/web/app/(marketing)/r/[code]/` (parent invitation pages), `apps/web/app/(app)/[orgSlug]/book/booking-flow.tsx`
 - `supabase/migrations/20261219100000_tutoring_extra_lessons.sql`, `20261207200000_tutoring_lesson_and_enrollment_changes.sql`
+- As built: `apps/api/src/modules/booking/lesson-proposals.service.ts`, `class-offers.service.ts`, `booking-holds.service.ts` (`createFromClassOffer`); `supabase/migrations/20261227130000_tutor_lesson_proposals.sql`, `20261227140000_tutor_class_offers.sql`

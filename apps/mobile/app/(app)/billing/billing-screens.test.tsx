@@ -23,6 +23,7 @@ let mockParams: {
   family?: string;
   items?: string;
   classroom?: string;
+  hold?: string;
 };
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockParams,
@@ -115,6 +116,13 @@ const mockApi = {
   confirmBookingWithCredit: jest.fn(),
   fetchBookableTutors: jest.fn(),
 };
+// The class offer card and the Add a child sheet have tests of their own.
+jest.mock('@/lib/api/class-offers', () => ({
+  fetchFamilyClassOffers: async () => ({ offers: [] }),
+}));
+jest.mock('@/components/billing/add-child-sheet', () => ({
+  AddChildSheet: () => null,
+}));
 jest.mock('@/lib/api/billing', () => ({
   fetchIntroductoryGuarantee: (...args: unknown[]) =>
     mockApi.fetchIntroductoryGuarantee(...args),
@@ -1548,4 +1556,42 @@ it('offers a request when a subject has no free times', async () => {
       expect.objectContaining({ subjects: ['Math'], otherSubject: null }),
     ),
   );
+});
+
+it('opens on a booking a tutor’s class offer became', async () => {
+  mockParams = { hold: 'hold-offer' };
+  mockApi.fetchBookingOptions.mockResolvedValue({
+    currency: 'USD',
+    learners: [
+      { learnerProfileId: 'learner-1', displayName: 'Ana', gradeRequired: false },
+    ],
+    subjects: [{ subjectId: 'subject-1', name: 'Maths', paymentOption: 'pay_after' }],
+  });
+  mockApi.fetchBookingHold.mockResolvedValue({
+    holdId: 'hold-offer',
+    status: 'held',
+    expiresAt: '2026-12-14T12:00:00Z',
+    paymentOption: 'pay_after',
+    currency: 'USD',
+    quoteVersion: 'q'.repeat(64),
+    lessons: [
+      {
+        startAt: '2026-12-14T17:00:00Z',
+        endAt: '2026-12-14T18:00:00Z',
+        billingDate: '2026-12-14',
+        priceMinor: 4500,
+      },
+    ],
+    firstPurchaseOptions: [],
+    selectedFirstPurchase: null,
+    payAfterEstimate: null,
+    payAfterTerms: null,
+    enrollmentId: null,
+    classroom: null,
+  });
+
+  renderWithQuery(<BookScreen />);
+  expect(await screen.findByText('Time held for you')).toBeTruthy();
+  expect(mockApi.fetchBookingHold).toHaveBeenCalledWith('org-1', 'hold-offer');
+  expect(mockApi.createBookingHold).not.toHaveBeenCalled();
 });

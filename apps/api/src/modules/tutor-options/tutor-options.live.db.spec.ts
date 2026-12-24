@@ -100,6 +100,7 @@ describeLive('tutor options (live)', () => {
       { option: 'cancel_lessons', enabled: true, source: { kind: 'default' } },
       { option: 'invite_families', enabled: false, source: { kind: 'default' } },
       { option: 'extra_lessons', enabled: false, source: { kind: 'default' } },
+      { option: 'offer_classes', enabled: false, source: { kind: 'default' } },
     ]);
     expect(view.canEdit).toBe(true);
   });
@@ -241,6 +242,26 @@ describeLive('tutor options (live)', () => {
     );
     await expect(extra({})).rejects.toBeInstanceOf(BadRequestException);
     await expect(set(admin, { settings: { weeklyLimit: 2 } })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+  });
+
+  it('saves new class offer settings, and only its own', async () => {
+    const offers = (input: Record<string, unknown>) =>
+      service.setRule(admin.authUserId, {
+        orgId: world.orgId,
+        option: 'offer_classes',
+        scope: 'organization',
+        ...input,
+      } as never);
+    await expect(service.getOrg(admin.authUserId, world.orgId)).resolves.toMatchObject({
+      offerClasses: { staffApproval: false },
+    });
+    await offers({ enabled: true, settings: { staffApproval: true } });
+    await expect(service.getOrg(admin.authUserId, world.orgId)).resolves.toMatchObject({
+      offerClasses: { staffApproval: true },
+    });
+    await expect(offers({ settings: { weeklyLimit: 2 } })).rejects.toBeInstanceOf(
       BadRequestException,
     );
   });
