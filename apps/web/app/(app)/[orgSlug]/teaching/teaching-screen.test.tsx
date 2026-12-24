@@ -9,7 +9,7 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { TutorCalendarVM } from '@iconicedu/shared-types';
+import { emptyLessonTallyCounts, type TutorCalendarVM } from '@iconicedu/shared-types';
 
 import {
   AvailabilityPanel,
@@ -320,6 +320,44 @@ describe('RatesPanel', () => {
     const api = fakeApi({ rates: vi.fn().mockResolvedValue(pricing) });
     render(<TeachingScreen orgId="org-1" api={api} initialTab="rates" />);
     expect(await screen.findByText('Your rates')).toBeInTheDocument();
+  });
+
+  it('counts only the classrooms the tutor teaches under Lessons', async () => {
+    const counts = emptyLessonTallyCounts();
+    counts.planned.regular = 3;
+    const row = {
+      classroomId: 'c',
+      familyId: 'f',
+      subject: null,
+      learnerName: null,
+      tutorName: null,
+      timezone: 'UTC',
+      counts,
+      lessons: [],
+    };
+    const loadTally = vi.fn(async ({ from, to }: { from: string; to: string }) => ({
+      from,
+      to,
+      total: counts,
+      classrooms: [
+        { ...row, enrollmentId: 'e1', role: 'tutor' as const, title: 'Algebra with Sam' },
+        { ...row, enrollmentId: 'e2', role: 'family' as const, title: 'My own child' },
+      ],
+    }));
+    render(
+      <TeachingScreen
+        orgId="org-1"
+        api={fakeApi()}
+        loadTally={loadTally}
+        initialTab="lessons"
+      />,
+    );
+    expect(
+      await screen.findByRole('region', { name: 'Algebra with Sam' }),
+    ).toHaveTextContent('3Weekly lessons');
+    expect(
+      screen.queryByRole('region', { name: 'My own child' }),
+    ).not.toBeInTheDocument();
   });
 
   it('reports an API refusal', async () => {

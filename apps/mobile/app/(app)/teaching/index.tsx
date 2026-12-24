@@ -36,6 +36,7 @@ import {
   RatesSkeleton,
 } from '@/components/skeletons';
 import { ApiError } from '@/lib/api/http-client';
+import { LessonTallySection } from '@/components/lessons/lesson-tally-section';
 import {
   createTutorAway,
   fetchOwnCancellationTerms,
@@ -57,7 +58,7 @@ import { useFamilyView } from '@/providers/family-view-provider';
 import { useTheme } from '@/providers/theme-provider';
 
 type Styles = ReturnType<typeof makeBillingStyles>;
-type Tab = 'availability' | 'away' | 'rates' | 'cancellations';
+type Tab = 'availability' | 'away' | 'rates' | 'cancellations' | 'lessons';
 
 const BUSY_LABELS: Record<TutorBusyKind, string> = {
   lesson: 'Class',
@@ -892,6 +893,7 @@ const TABS: Array<{ value: Tab; label: string }> = [
   { value: 'away', label: 'Away times' },
   { value: 'rates', label: 'Rates' },
   { value: 'cancellations', label: 'Cancellations' },
+  { value: 'lessons', label: 'Lessons' },
 ];
 
 /** Teaching (TASK-029, TASK-037, TASK-038 on mobile): availability, away times and rates. */
@@ -942,6 +944,13 @@ export default function TeachingScreen() {
         {orgId && tab === 'rates' ? <RatesSection orgId={orgId} s={s} /> : null}
         {orgId && tab === 'cancellations' ? (
           <CancellationTermsSection orgId={orgId} s={s} />
+        ) : null}
+        {orgId && tab === 'lessons' ? (
+          <LessonTallySection
+            orgId={orgId}
+            s={s}
+            include={(classroom) => classroom.role === 'tutor'}
+          />
         ) : null}
       </ScrollView>
     </SafeAreaView>

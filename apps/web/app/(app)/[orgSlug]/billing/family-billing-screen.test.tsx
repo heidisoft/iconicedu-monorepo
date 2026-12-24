@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AUTOPAY_CONSENT_TEXT,
+  emptyLessonTallyCounts,
   type FamilyBillingAccountVM,
   type FamilyBillingSummaryVM,
   type MyLessonVM,
@@ -137,9 +138,22 @@ function lesson(overrides: Partial<MyLessonVM> = {}): MyLessonVM {
   };
 }
 
+const noTally = async ({ from, to }: { from: string; to: string }) => ({
+  from,
+  to,
+  classrooms: [],
+  total: emptyLessonTallyCounts(),
+});
+
 function renderScreen(api: Api, navigate = vi.fn()) {
   render(
-    <FamilyBillingScreen orgId="org-1" orgSlug="iconic" api={api} navigate={navigate} />,
+    <FamilyBillingScreen
+      orgId="org-1"
+      orgSlug="iconic"
+      api={api}
+      navigate={navigate}
+      loadTally={noTally}
+    />,
   );
   return navigate;
 }
@@ -158,7 +172,14 @@ describe('FamilyBillingScreen', () => {
       }),
       useIntroductoryGuarantee,
     });
-    render(<FamilyBillingScreen orgId="org-1" orgSlug="iconic" api={api} />);
+    render(
+      <FamilyBillingScreen
+        orgId="org-1"
+        orgSlug="iconic"
+        api={api}
+        loadTally={noTally}
+      />,
+    );
     await userEvent.click(await screen.findByRole('button', { name: 'End this class' }));
     expect(screen.getByText(/asks the academy to refund \$45\.00/)).toBeInTheDocument();
     expect(useIntroductoryGuarantee).not.toHaveBeenCalled();

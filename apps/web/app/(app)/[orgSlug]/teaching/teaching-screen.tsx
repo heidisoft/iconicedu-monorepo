@@ -14,6 +14,7 @@ import {
   rateStartMessage,
 } from '@iconicedu/shared-types';
 import type {
+  LessonTallyVM,
   DayAvailability,
   TutorAwayPeriodInput,
   TutorAwayPeriodVM,
@@ -50,6 +51,8 @@ import {
 } from '@iconicedu/web/lib/booking/tutor-booking.api';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 import { CancellationTermsPanel } from './cancellation-terms-panel';
+import { LessonTallyCard } from '@iconicedu/web/components/lessons/lesson-tally-card';
+import { lessonTallyApi } from '@iconicedu/web/lib/api/lesson-tally';
 import {
   AvailabilitySkeleton,
   AwayTimesSkeleton,
@@ -769,22 +772,36 @@ export function RatesPanel({ api }: { api: TutorBookingApi }) {
   );
 }
 
-const TEACHING_TABS = ['availability', 'away', 'rates', 'cancellations'];
+const TEACHING_TABS = ['availability', 'away', 'rates', 'cancellations', 'lessons'];
 
 /** The tutor's booking readiness: availability with busy time, away times and rates. */
 export function TeachingScreen({
   orgId,
   api,
+  loadTally,
   initialTab,
 }: {
   orgId: string;
   api?: TutorBookingApi;
+  /** Test seam: the lesson counts. */
+  loadTally?: (period: { from: string; to: string }) => Promise<LessonTallyVM>;
   /** From `?tab=`, so a rate notice opens Rates. */
   initialTab?: string;
 }) {
   const client = useMemo(
     () => api ?? tutorBookingApi(createApiClient(createSupabaseBrowserClient()), orgId),
     [api, orgId],
+  );
+  const readTally = useMemo(
+    () =>
+      loadTally ??
+      ((period: { from: string; to: string }) =>
+        lessonTallyApi.read(
+          createApiClient(createSupabaseBrowserClient()),
+          orgId,
+          period,
+        )),
+    [loadTally, orgId],
   );
   return (
     <Tabs
@@ -798,6 +815,7 @@ export function TeachingScreen({
         <TabsTrigger value="away">Away times</TabsTrigger>
         <TabsTrigger value="rates">Rates</TabsTrigger>
         <TabsTrigger value="cancellations">Cancellations</TabsTrigger>
+        <TabsTrigger value="lessons">Lessons</TabsTrigger>
       </TabsList>
       <TabsContent value="availability">
         <AvailabilityPanel api={client} />
@@ -810,6 +828,15 @@ export function TeachingScreen({
       </TabsContent>
       <TabsContent value="cancellations">
         <CancellationTermsPanel api={client} />
+      </TabsContent>
+      <TabsContent value="lessons">
+        <LessonTallyCard
+          title="Your lessons"
+          description="Each classroom you teach this month. Select a number to see its lessons."
+          load={readTally}
+          include={(classroom) => classroom.role === 'tutor'}
+          empty="No lessons in this month."
+        />
       </TabsContent>
     </Tabs>
   );

@@ -162,8 +162,8 @@ export type AdminActionPermissions = {
   channels: ChannelActionPermissions;
   assessments: AssessmentActionPermissions;
   billing: BillingActionPermissions;
-  /** Choosing what tutors may do themselves (ADR-032). */
-  tutors: { options: boolean };
+  /** Choosing what tutors may do themselves, and seeing their lesson counts (ADR-032). */
+  tutors: { options: boolean; lessons: boolean };
 };
 
 export function adminActionPermissions(
@@ -200,6 +200,8 @@ export function adminActionPermissions(
     },
     tutors: {
       options: can('tutors.options'),
+      // The API counts a tutor's lessons for staff with the tutors report.
+      lessons: can('reports.view') && can('reports.tutors'),
     },
   };
 }

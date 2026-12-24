@@ -23,7 +23,7 @@ all on `feat/tutoring-enrollment-billing` and not yet in `main`. Start each phas
 | Phase                     | State            |
 | ------------------------- | ---------------- |
 | 1. Tutor options          | Built 2026-12-24 |
-| 2. Lesson counts          | Planned          |
+| 2. Lesson counts          | Built 2026-12-24 |
 | 3. Invitations            | Planned          |
 | 4. Extra-lesson proposals | Planned          |
 
@@ -156,7 +156,7 @@ no tutor move or cancel screen, so nothing changed there. The module is `apps/ap
 **Self-service** tab on a tutor's page share `components/admin/tutor-options-grid.tsx`. Operations:
 [tutor-options.md](../docs/operations/tutor-options.md).
 
-### Phase 2: lesson counts
+### Phase 2: lesson counts (built 2026-12-24)
 
 GOAL: tutors, families and staff see the same numbers. No behaviour changes.
 
@@ -170,6 +170,27 @@ GOAL: tutors, families and staff see the same numbers. No behaviour changes.
 
 **Done when** a fixture month with every kind of change gives the same numbers on all three screens
 and in the report.
+
+**How it was built.** `packages/shared-types/src/vm/lesson-tally.ts` holds the counts, their words
+and the counting rules. `apps/api/src/lib/lesson-tally/lesson-tally.ts` counts one booking from facts
+and is unit-tested rule by rule; `LessonTallyService` reads the facts and serves
+`GET booking/:orgId/lesson-tally?from&to[&tutorProfileId|&familyId]`. Without a filter it counts the
+caller's own bookings, the same ones my-lessons shows, each marked `tutor` or `family`; the tutor
+filter needs `reports.view` and `reports.tutors`, the family filter `reports.view` and `reports.people`.
+`lesson-tally.db.spec.ts` checks the guardian, tutor, staff and outsider views against a real booking.
+Web: a **Lessons** tab on Teaching, a **Lessons** card in Billing, and a **Lessons** tab on a tutor's
+admin page, all through `components/lessons/lesson-tally-card.tsx`. Mobile: a **Lessons** tab on
+Teaching and a **Lessons** section in Billing (`src/components/lessons/lesson-tally-section.tsx`).
+Operations: [lesson-counts.md](../docs/operations/lesson-counts.md).
+
+Two changes from the tasks above:
+
+- **The sessions report keeps its own counting.** It counts every finished session in the academy,
+  booked or not, and dates changes by when they were made. Reading the tally would change its totals,
+  which TASK-011 forbids. The tally is shown on the tutor's admin page instead; aligning the report is a
+  separate decision.
+- **Closures aren't counted.** An academy closure only blocks new bookings; no lesson records it, so
+  there is nothing to count without inventing data.
 
 ### Phase 3: invitations
 

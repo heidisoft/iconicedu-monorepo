@@ -2,6 +2,7 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import TeachingScreen, { parseRateToMinor } from './index';
+import { emptyLessonTallyCounts } from '@iconicedu/shared-types';
 
 let mockParams: { tab?: string } = {};
 jest.mock('expo-router', () => ({
@@ -11,7 +12,47 @@ jest.mock('expo-router', () => ({
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
-jest.mock('lucide-react-native', () => ({ ChevronLeft: () => null }));
+jest.mock('lucide-react-native', () => ({
+  ChevronLeft: () => null,
+  ChevronRight: () => null,
+}));
+const mockTally = jest.fn(async (_org: string, period: { from: string; to: string }) => ({
+  ...period,
+  classrooms: [] as unknown[],
+  total: emptyLessonTallyCounts(),
+}));
+jest.mock('@/lib/api/lesson-tally', () => ({
+  fetchMyLessonTally: (...args: unknown[]) => mockTally(...args),
+}));
+
+function tallyRow(overrides: Record<string, unknown>) {
+  const counts = emptyLessonTallyCounts();
+  counts.planned.regular = 4;
+  counts.cancelled.tutor = 1;
+  return {
+    enrollmentId: 'enrollment-1',
+    classroomId: 'classroom-1',
+    role: 'family',
+    familyId: 'family-1',
+    title: 'Algebra with Sam',
+    subject: 'Algebra',
+    learnerName: 'Sam',
+    tutorName: 'Ada',
+    timezone: 'UTC',
+    counts,
+    lessons: [
+      {
+        scheduleId: 's',
+        occurrenceKey: '2026-12-08T15:00:00.000Z',
+        startAt: '2026-12-08T15:00:00.000Z',
+        endAt: '2026-12-08T16:00:00.000Z',
+        buckets: ['cancelled.tutor'],
+      },
+    ],
+    ...overrides,
+  };
+}
+
 jest.mock('@/providers/theme-provider', () => ({
   useTheme: () => ({ colors: new Proxy({}, { get: () => '#000000' }) }),
 }));
@@ -93,6 +134,28 @@ beforeEach(() => {
     ],
     busyHours: [{ date: '2026-12-07', day: 'Mon', hour: 10, kinds: ['lesson'] }],
   });
+});
+
+it('counts only the classrooms the tutor teaches under Lessons', async () => {
+  mockTally.mockImplementationOnce(
+    async (_org: string, period: { from: string; to: string }) => ({
+      ...period,
+      total: emptyLessonTallyCounts(),
+      classrooms: [
+        tallyRow({ role: 'tutor' }),
+        tallyRow({ enrollmentId: 'enrollment-2', role: 'family', title: 'My own child' }),
+      ],
+    }),
+  );
+  renderScreen();
+  fireEvent.press(screen.getByRole('tab', { name: 'Lessons' }));
+  expect(await screen.findByText('Algebra with Sam')).toBeTruthy();
+  expect(screen.queryByText('My own child')).toBeNull();
+  fireEvent.press(screen.getByLabelText('1 Cancelled by the tutor'));
+  expect(screen.getByText(/8 Dec|Dec 8/)).toBeTruthy();
+  fireEvent.press(screen.getByLabelText('Previous month'));
+  await waitFor(() => expect(mockTally).toHaveBeenCalledTimes(2));
+  expect(mockTally.mock.calls[1][1].to).toBe(mockTally.mock.calls[0][1].from);
 });
 
 it('marks busy hours over the availability and saves the grid through the API', async () => {

@@ -60,6 +60,7 @@ import {
   UserRound,
   Users,
   Wand2,
+  ListChecks,
   X,
   type LucideIcon,
   UserCheck,
@@ -175,6 +176,7 @@ export type UserEditTabId =
   | 'availability'
   | 'rates'
   | 'self-service'
+  | 'lessons'
   | 'staff'
   | 'assignments'
   | 'history';
@@ -200,6 +202,7 @@ export function getRoleTabs(
     hasTutorRates = false,
     hasAssignments = false,
     hasSelfService = false,
+    hasLessons = false,
   } = {},
 ): TabDef[] {
   switch (kind) {
@@ -230,6 +233,9 @@ export function getRoleTabs(
               : []),
             ...(hasSelfService
               ? [{ id: 'self-service' as const, label: 'Self-service', icon: Wand2 }]
+              : []),
+            ...(hasLessons
+              ? [{ id: 'lessons' as const, label: 'Lessons', icon: ListChecks }]
               : []),
           ]
         : [];
@@ -574,6 +580,7 @@ export function UserEditForm({
   readOnly = false,
   assignmentsPanel,
   selfServicePanel,
+  lessonsPanel,
   historyPanel,
 }: {
   orgSlug: string;
@@ -589,6 +596,8 @@ export function UserEditForm({
   assignmentsPanel?: React.ReactNode;
   /** What this tutor may do themselves (ADR-032). */
   selfServicePanel?: React.ReactNode;
+  /** This tutor's lesson counts (ADR-032). */
+  lessonsPanel?: React.ReactNode;
   /** What was done to this person and their family (ADR-031). */
   historyPanel?: React.ReactNode;
 }) {
@@ -607,6 +616,7 @@ export function UserEditForm({
         hasTutorRates: tutorRatesEnabled && Boolean(initialData.profileId),
         hasAssignments,
         hasSelfService: Boolean(selfServicePanel),
+        hasLessons: Boolean(lessonsPanel),
       }),
     [
       kind,
@@ -616,6 +626,7 @@ export function UserEditForm({
       initialData.profileId,
       hasAssignments,
       selfServicePanel,
+      lessonsPanel,
     ],
   );
   const historyTabs = React.useMemo<TabDef[]>(
@@ -1547,6 +1558,10 @@ export function UserEditForm({
                 {selfServicePanel}
               </AdminEditorPanel>
             </TabsContent>
+          ) : null}
+
+          {kind === 'educator' && lessonsPanel ? (
+            <TabsContent value="lessons">{lessonsPanel}</TabsContent>
           ) : null}
 
           {kind === 'staff' && assignmentsPanel ? (

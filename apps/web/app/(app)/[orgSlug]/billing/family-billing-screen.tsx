@@ -15,6 +15,7 @@ import {
   type FamilyBillingSummaryVM,
   type FamilyPaymentSelection,
   type FamilyRefundRequestVM,
+  type LessonTallyVM,
   type MyBillingFamilyVM,
   type SetAutoReloadPayload,
 } from '@iconicedu/shared-types';
@@ -49,6 +50,8 @@ import { MonthlyOffersCard } from './family-offers-card';
 import { FamilyStatementCard } from './family-statement-card';
 import { FamilyUpcomingLessons } from './family-upcoming-lessons';
 import { LessonTimeZoneProvider } from '@iconicedu/web/components/lessons/lesson-timezone';
+import { LessonTallyCard } from '@iconicedu/web/components/lessons/lesson-tally-card';
+import { lessonTallyApi } from '@iconicedu/web/lib/api/lesson-tally';
 import { IntroductoryGuarantee } from './introductory-guarantee';
 import {
   DOCUMENT_KIND_LABELS,
@@ -73,6 +76,8 @@ type FamilyBillingScreenProps = {
   api?: FamilyBillingApi;
   /** Leaves the app for Stripe. Replaceable in tests. */
   navigate?: (url: string) => void;
+  /** Lesson counts. Replaceable in tests. */
+  loadTally?: (period: { from: string; to: string }) => Promise<LessonTallyVM>;
 };
 
 type LoadState =
@@ -114,6 +119,7 @@ export function FamilyBillingScreen({
   timezone = null,
   api: injectedApi,
   navigate = (url) => window.location.assign(url),
+  loadTally: injectedTally,
 }: FamilyBillingScreenProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -131,6 +137,17 @@ export function FamilyBillingScreen({
       injectedApi ??
       familyBillingApi(createApiClient(createSupabaseBrowserClient()), orgId),
     [injectedApi, orgId],
+  );
+  const loadTally = React.useMemo(
+    () =>
+      injectedTally ??
+      ((period: { from: string; to: string }) =>
+        lessonTallyApi.read(
+          createApiClient(createSupabaseBrowserClient()),
+          orgId,
+          period,
+        )),
+    [injectedTally, orgId],
   );
   const billingPath = `/${orgSlug}/billing`;
   const [state, setState] = React.useState<LoadState>({ kind: 'loading' });
@@ -413,6 +430,18 @@ export function FamilyBillingScreen({
           }
         />
       ))}
+      {summary.classrooms.length ? (
+        <LessonTimeZoneProvider timeZone={timezone}>
+          <LessonTallyCard
+            title="Lessons"
+            description="Each classroom this month. Select a number to see its lessons."
+            load={loadTally}
+            include={(classroom) =>
+              classroom.role === 'family' && classroom.familyId === familyId
+            }
+          />
+        </LessonTimeZoneProvider>
+      ) : null}
       {summary.accounts.map((account) => (
         <FamilyStatementCard
           key={`statement-${account.currency}`}

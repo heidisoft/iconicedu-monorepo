@@ -142,20 +142,25 @@ agrees, because each one costs money.
 A single API reader, **lesson tally**, counts a classroom, learner, family or tutor over a period
 from the tables that already hold the facts. Nothing new is stored.
 
-| Group     | Counts                                                                                                    |
-| --------- | --------------------------------------------------------------------------------------------------------- |
-| Planned   | Regular (weekly) lessons; extra lessons, split into booked by the family, by the tutor and by staff       |
-| Moved     | By the tutor; by the family or staff; how many were late moves                                            |
-| Cancelled | By the family on time; by the family late (charged, or forgiven by the allowance); by the tutor; closures |
-| Made up   | Make-up lessons and cover-up sessions                                                                     |
-| Outcome   | Took place; learner absent; tutor absent; waiting for confirmation                                        |
+| Group     | Counts                                                                                              |
+| --------- | --------------------------------------------------------------------------------------------------- |
+| Planned   | Regular (weekly) lessons; extra lessons, split into booked by the family, by the tutor and by staff |
+| Moved     | By the tutor; by the family or staff; how many were late moves                                      |
+| Cancelled | By the family on time; by the family late (charged, or forgiven by the allowance); by the tutor     |
+| Made up   | Make-up lessons and cover-up sessions                                                               |
+| Outcome   | Took place; learner absent; tutor absent; didn't happen; being reviewed; waiting for confirmation   |
+
+Planned lessons and outcomes count in the period a lesson now falls in; moves and cancellations
+in the period it was first planned for; make-ups and cover-ups when they take place. Closures only
+block new bookings and leave no per-lesson record, so they are not counted.
 
 Each number opens the lessons behind it. The same reader feeds:
 
-- **Tutors:** a **This month** summary on Teaching (web) and the tutor's schedule (mobile), per
-  classroom, next to the estimated pay they already see;
-- **Families:** a summary per classroom in Billing, with the same words used on their statement;
-- **Staff:** the sessions report (replacing its own counting) and each tutor's admin page.
+- **Tutors:** a **Lessons** tab on Teaching (web and mobile), a month per classroom;
+- **Families:** a **Lessons** summary per classroom in Billing (web and mobile);
+- **Staff:** each tutor's admin page. The sessions report keeps its own counting: it covers every
+  finished session, booked or not, and dates changes by when they were made, so reading the tally
+  would change its totals.
 
 People only see counts for lessons they can already see: tutors their own classrooms, families
 their own children, staff by their report permissions (ADR-022).

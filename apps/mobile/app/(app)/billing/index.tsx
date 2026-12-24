@@ -13,6 +13,7 @@ import {
   type FamilyBillingSummaryVM,
   type SetAutoReloadPayload,
 } from '@iconicedu/shared-types';
+import { LessonTallySection } from '@/components/lessons/lesson-tally-section';
 import { BillingSkeleton } from '@/components/skeletons';
 import { AutopayCard } from '@/components/billing/autopay-card';
 import { FamilyCreditPanel } from '@/components/billing/family-credit-panel';
@@ -530,6 +531,18 @@ export default function BillingScreen() {
             </View>
           );
         })}
+        {orgId && familyId && data && data.classrooms.length > 0 ? (
+          <>
+            <Text style={s.sectionLabel}>Lessons</Text>
+            <LessonTallySection
+              orgId={orgId}
+              s={s}
+              include={(classroom) =>
+                classroom.role === 'family' && classroom.familyId === familyId
+              }
+            />
+          </>
+        ) : null}
         {data && !data.onlinePayments && (
           <Text style={s.muted}>
             Your organization takes payment another way. Check your bill for how to pay.

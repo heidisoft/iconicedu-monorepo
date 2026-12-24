@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import BillingScreen from './index';
 import BookScreen from './book';
-import { AUTOPAY_CONSENT_TEXT } from '@iconicedu/shared-types';
+import { AUTOPAY_CONSENT_TEXT, emptyLessonTallyCounts } from '@iconicedu/shared-types';
 import { addWeeks, searchStartOf, sevenDaysLabel } from '@/lib/billing/billing-format';
 
 const mockOpenBrowser = jest.fn(async (_url: string) => ({ type: 'dismiss' }));
@@ -30,7 +30,47 @@ jest.mock('expo-router', () => ({
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
-jest.mock('lucide-react-native', () => ({ ChevronLeft: () => null }));
+jest.mock('lucide-react-native', () => ({
+  ChevronLeft: () => null,
+  ChevronRight: () => null,
+}));
+const mockTally = jest.fn(async (_org: string, period: { from: string; to: string }) => ({
+  ...period,
+  classrooms: [] as unknown[],
+  total: emptyLessonTallyCounts(),
+}));
+jest.mock('@/lib/api/lesson-tally', () => ({
+  fetchMyLessonTally: (...args: unknown[]) => mockTally(...args),
+}));
+
+function tallyRow(overrides: Record<string, unknown>) {
+  const counts = emptyLessonTallyCounts();
+  counts.planned.regular = 4;
+  counts.cancelled.tutor = 1;
+  return {
+    enrollmentId: 'enrollment-1',
+    classroomId: 'classroom-1',
+    role: 'family',
+    familyId: 'family-1',
+    title: 'Algebra with Sam',
+    subject: 'Algebra',
+    learnerName: 'Sam',
+    tutorName: 'Ada',
+    timezone: 'UTC',
+    counts,
+    lessons: [
+      {
+        scheduleId: 's',
+        occurrenceKey: '2026-12-08T15:00:00.000Z',
+        startAt: '2026-12-08T15:00:00.000Z',
+        endAt: '2026-12-08T16:00:00.000Z',
+        buckets: ['cancelled.tutor'],
+      },
+    ],
+    ...overrides,
+  };
+}
+
 jest.mock('@/providers/theme-provider', () => ({
   useTheme: () => ({ colors: new Proxy({}, { get: () => '#000000' }) }),
 }));
@@ -177,6 +217,47 @@ it('shows credit protections in Billing', async () => {
   expect(mockOpenBrowser).toHaveBeenCalledWith(
     expect.stringContaining('/iconic-academy/billing?family=family-1'),
   );
+});
+
+it('counts lessons for the family shown, not other families or taught classes', async () => {
+  mockApi.fetchMyBillingFamilies.mockResolvedValue({
+    ...families,
+    families: [{ ...families.families[0], canManageBilling: false }],
+  });
+  mockTally.mockImplementationOnce(
+    async (_org: string, period: { from: string; to: string }) => ({
+      ...period,
+      total: emptyLessonTallyCounts(),
+      classrooms: [
+        tallyRow({}),
+        tallyRow({
+          enrollmentId: 'enrollment-2',
+          familyId: 'family-2',
+          title: 'Another family',
+        }),
+        tallyRow({
+          enrollmentId: 'enrollment-3',
+          role: 'tutor',
+          title: 'A class I teach',
+        }),
+      ],
+    }),
+  );
+  mockApi.fetchFamilyBillingSummary.mockResolvedValue({
+    classrooms: [
+      {
+        enrollmentId: 'enrollment-1',
+        classroomTitle: 'Algebra',
+        currency: 'USD',
+        paymentOption: 'lesson_credit',
+      },
+    ],
+    accounts: [],
+  });
+  renderWithQuery(<BillingScreen />);
+  expect(await screen.findByLabelText('4 Weekly lessons')).toBeTruthy();
+  expect(screen.queryByText('Another family')).toBeNull();
+  expect(screen.queryByText('A class I teach')).toBeNull();
 });
 
 it('lets new guardians skip booking and finish at Home', () => {

@@ -13,6 +13,7 @@ import type { AdminUserFamilyResponse } from '@iconicedu/shared-types';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { staffAssignmentsApi } from '@iconicedu/web/lib/api/staff-assignments';
 import { tutorOptionsApi } from '@iconicedu/web/lib/api/tutor-options';
+import { TutorLessonTally } from '@iconicedu/web/components/admin/tutor-lesson-tally';
 import { TutorOptionsGrid } from '@iconicedu/web/components/admin/tutor-options-grid';
 import { enableActivityHistory, enableDedicatedStaff } from '@iconicedu/web/flags';
 import { AuditEventList } from '@iconicedu/web/components/audit/audit-event-list';
@@ -280,6 +281,11 @@ export default async function EditUserPage({
         tutorRatesEnabled={tutorRatesEnabled}
         tutorRatesEditable={actions.billing.settings}
         readOnly={!actions.users.update}
+        lessonsPanel={
+          kind === 'educator' && profileId && actions.tutors.lessons ? (
+            <TutorLessonTally orgId={orgId} tutorProfileId={profileId} />
+          ) : undefined
+        }
         selfServicePanel={
           tutorOptions === undefined ? undefined : tutorOptions ? (
             <TutorOptionsGrid
