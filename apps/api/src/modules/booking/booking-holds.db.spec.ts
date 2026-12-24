@@ -1227,6 +1227,7 @@ describeDb('booking holds (database)', () => {
           new NotificationService(),
           {} as never,
           {} as never,
+          { capture: () => undefined } as never,
         );
         const pushToken = `ExponentPushToken[spec-${randomUUID()}]`;
         await prisma.$executeRaw`
