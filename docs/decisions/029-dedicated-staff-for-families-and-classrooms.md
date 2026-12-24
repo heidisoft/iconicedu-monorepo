@@ -1,7 +1,7 @@
 # ADR-029 — Dedicated staff for families and classrooms
 
 **Date:** 2026-12-21
-**Status:** Proposed
+**Status:** Accepted (all phases built 2026-12-21)
 
 Builds on [ADR-012](012-granular-permissions-and-editable-builtin-roles.md) (permissions),
 [ADR-016](016-review-support-and-hosting-follow-roles.md) (support follows a permission) and

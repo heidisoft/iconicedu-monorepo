@@ -53,7 +53,7 @@ ADRs are written when a decision is made and are **never deleted** — if a deci
 | [026](026-family-price-separate-from-tutor-pay.md)            | Set the family price separately from tutor pay                                                   | Accepted |
 | [027](027-margins-for-tutors-paid-in-another-currency.md)     | Margins for tutors paid in another currency, and a margin per tutor                              | Accepted |
 | [028](028-conversation-types-and-one-access-rule.md)          | Conversation types with fixed rules, and one place that decides access                           | Proposed |
-| [029](029-dedicated-staff-for-families-and-classrooms.md)     | Dedicated staff for families and classrooms: responsibility, never access                        | Proposed |
+| [029](029-dedicated-staff-for-families-and-classrooms.md)     | Dedicated staff for families and classrooms: responsibility, never access                        | Accepted |
 | [030](030-in-page-payments-on-the-academys-own-stripe.md)     | In-page payments on the academy's own Stripe account, with no platform fee or Stripe Connect     | Proposed |
 | [031](031-one-audit-log-for-everyone.md)                      | One audit log for the whole product, shown to admins, staff and everyone else, with pino logs    | Proposed |
 
