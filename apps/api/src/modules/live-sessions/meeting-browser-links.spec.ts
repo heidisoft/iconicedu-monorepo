@@ -50,10 +50,9 @@ describe('meeting-scoped browser capabilities', () => {
     expect(meetingPasscodeMatches(stored, 'synthetic-passcode')).toBe(true);
     expect(meetingPasscodeMatches(stored, 'synthetic-passcodf')).toBe(false);
   });
-  it('salts each passcode hash and keeps links issued before scrypt working', async () => {
+  it('salts each passcode hash and only matches scrypt hashes', async () => {
     expect(hashMeetingPasscode('1234')).not.toBe(hashMeetingPasscode('1234'));
-    expect(meetingPasscodeMatches(hashMeetingLink('1234'), '1234')).toBe(true);
-    expect(meetingPasscodeMatches(hashMeetingLink('1234'), '1235')).toBe(false);
+    expect(meetingPasscodeMatches(hashMeetingLink('1234'), '1234')).toBe(false);
     expect(meetingPasscodeMatches(null, '')).toBe(false);
     expect(meetingPasscodeMatches('scrypt:broken', '1234')).toBe(false);
 

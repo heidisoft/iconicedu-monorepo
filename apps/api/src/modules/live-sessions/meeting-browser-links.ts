@@ -22,11 +22,9 @@ function sameBytes(a: Buffer, b: Buffer) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/** Checks a passcode against its stored hash; links issued before scrypt keep working until they expire. */
+/** Checks a passcode against its stored scrypt hash; any other stored format never matches. */
 export function meetingPasscodeMatches(stored: string | null, passcode: string) {
-  if (!stored) return false;
-  if (!stored.startsWith(PASSCODE_PREFIX))
-    return sameBytes(Buffer.from(stored), Buffer.from(hashMeetingLink(passcode)));
+  if (!stored?.startsWith(PASSCODE_PREFIX)) return false;
   const [salt, key] = stored.slice(PASSCODE_PREFIX.length).split(':');
   if (!salt || !key) return false;
   const expected = Buffer.from(key, 'base64url');
