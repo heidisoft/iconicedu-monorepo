@@ -14,7 +14,6 @@ import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import { ClassroomActivationService } from '@iconicedu/api/modules/booking/classroom-activation.service';
-import type { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { SchedulesService } from '@iconicedu/api/modules/schedules/schedules.service';
 import {
   fixedOccurrences,
