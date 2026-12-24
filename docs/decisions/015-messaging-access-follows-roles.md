@@ -2,6 +2,7 @@
 
 **Date:** 2026-12-12
 **Status:** Proposed
+**Changed by:** [ADR-028](028-conversation-types-and-one-access-rule.md). Reading direct messages needs `messages.audit` instead of `messages.view`, and `messages.moderate` no longer reaches into direct messages.
 
 Builds on [ADR-012](012-granular-permissions-and-editable-builtin-roles.md) and
 [ADR-013](013-member-rules-and-org-audit-log.md).

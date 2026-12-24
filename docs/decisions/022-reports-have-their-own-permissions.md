@@ -1,7 +1,7 @@
 # ADR-022 — Reports have their own role permissions
 
 **Date:** 2026-12-16
-**Status:** Proposed
+**Status:** Accepted (built 2026-12-16)
 
 Extends [ADR-014](014-granular-billing-permissions.md): the finance report follows its
 owner-only rule.

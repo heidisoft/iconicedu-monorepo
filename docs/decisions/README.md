@@ -46,13 +46,13 @@ ADRs are written when a decision is made and are **never deleted** — if a deci
 | [019](019-late-cancel-allowance-with-tutor-share.md)          | Families get a late-cancel allowance, and the tutor is still paid a share                        | Accepted |
 | [020](020-tutor-set-cancellation-terms.md)                    | Tutors set their cancellation terms, and the academy approves them                               | Accepted |
 | [021](021-lesson-moves-need-no-approval.md)                   | Lesson moves need no approval; a family can answer a tutor's move                                | Accepted |
-| [022](022-reports-have-their-own-permissions.md)              | Reports have their own role permissions; only owners grant the finance report                    | Proposed |
+| [022](022-reports-have-their-own-permissions.md)              | Reports have their own role permissions; only owners grant the finance report                    | Accepted |
 | [023](023-configurable-automatic-offers.md)                   | Automatic offers that staff switch on per academy, subject, tutor or classroom                   | Accepted |
 | [024](024-monthly-offers-welcome-and-topup-bonus.md)          | Monthly-lessons savings, a new-child welcome and a top-up bonus                                  | Accepted |
 | [025](025-one-off-extra-lessons.md)                           | Families can book one extra lesson on a weekly class                                             | Accepted |
 | [026](026-family-price-separate-from-tutor-pay.md)            | Set the family price separately from tutor pay                                                   | Accepted |
 | [027](027-margins-for-tutors-paid-in-another-currency.md)     | Margins for tutors paid in another currency, and a margin per tutor                              | Accepted |
-| [028](028-conversation-types-and-one-access-rule.md)          | Conversation types with fixed rules, and one place that decides access                           | Proposed |
+| [028](028-conversation-types-and-one-access-rule.md)          | Conversation types with fixed rules, and one place that decides access                           | Accepted |
 | [029](029-dedicated-staff-for-families-and-classrooms.md)     | Dedicated staff for families and classrooms: responsibility, never access                        | Accepted |
 | [030](030-in-page-payments-on-the-academys-own-stripe.md)     | In-page payments on the academy's own Stripe account, with no platform fee or Stripe Connect     | Proposed |
 | [031](031-one-audit-log-for-everyone.md)                      | One audit log for the whole product, shown to admins, staff and everyone else, with pino logs    | Proposed |

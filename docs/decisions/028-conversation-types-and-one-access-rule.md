@@ -1,11 +1,11 @@
 # ADR-028 — Conversation types with fixed rules, and one place that decides access
 
 **Date:** 2026-12-20
-**Status:** Proposed
+**Status:** Accepted (all phases built 2026-12-21). Before release, the production checks TASK-001 and TASK-017 must be run; the community pilot has not started.
 
 Builds on [ADR-004](004-api-first-frontend-boundary.md), [ADR-006](006-private-message-safeguarding.md),
 [ADR-013](013-member-rules-and-org-audit-log.md), [ADR-015](015-messaging-access-follows-roles.md) and
-[ADR-016](016-review-support-and-hosting-follow-roles.md). If accepted, it changes ADR-015: reading
+[ADR-016](016-review-support-and-hosting-follow-roles.md). It changes ADR-015: reading
 direct messages moves from `messages.view` to a new permission, and `messages.moderate` no longer
 reaches into direct messages by default.
 
