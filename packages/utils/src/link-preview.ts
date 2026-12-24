@@ -13,17 +13,33 @@ const INTERNAL_SUFFIXES = ['.localhost', '.local', '.internal', '.home.arpa', '.
 /** Resolves a host name to its addresses, so a public name pointing inside is refused. */
 export type LinkPreviewHostResolver = (hostname: string) => Promise<string[]>;
 
+/**
+ * Fetches `url` by connecting to `address`, an address that already passed the
+ * public-address check, keeping the URL's host for TLS and the Host header. With
+ * it, a name can't resolve to a public address for the check and a private one
+ * for the request (DNS rebinding). It must not follow redirects.
+ */
+export type LinkPreviewPinnedFetch = (
+  url: string,
+  address: string,
+  init: { signal: AbortSignal; headers: Record<string, string> },
+) => Promise<Response>;
+
 const FETCH_TIMEOUT_MS = 5_000;
 const MAX_RESPONSE_BYTES = 512 * 1024; // 512KB is ample for <head> metadata
 const MAX_REDIRECTS = 3;
 
+const HTML_ENTITIES: Record<string, string> = {
+  '&amp;': '&',
+  '&quot;': '"',
+  '&#39;': "'",
+  '&lt;': '<',
+  '&gt;': '>',
+};
+
+/** One pass, so `&amp;lt;` becomes `&lt;` (the text), never `<`. */
 function decodeHtml(value: string) {
-  return value
-    .replace(/&amp;/g, '&')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>');
+  return value.replace(/&(?:amp|quot|#39|lt|gt);/g, (entity) => HTML_ENTITIES[entity]!);
 }
 
 function extractMetaContent(html: string, property: string) {
@@ -132,15 +148,23 @@ export function isSafeLinkPreviewUrl(url: string): boolean {
   }
 }
 
-async function resolvesPublicly(url: string, resolveHost?: LinkPreviewHostResolver) {
-  if (!resolveHost) return true;
+/**
+ * The addresses a URL's host may be fetched from: every one public, or null to
+ * refuse. Empty when there is no resolver (the URL check alone applies).
+ */
+async function vettedAddresses(
+  url: string,
+  resolveHost?: LinkPreviewHostResolver,
+): Promise<string[] | null> {
+  if (!resolveHost) return [];
   const host = new URL(url).hostname;
-  if (ipv4Octets(host)) return true;
+  // An IPv4 literal already passed isSafeLinkPreviewUrl.
+  if (ipv4Octets(host)) return [host];
   try {
     const addresses = await resolveHost(host);
-    return addresses.length > 0 && addresses.every(isPublicAddress);
+    return addresses.length > 0 && addresses.every(isPublicAddress) ? addresses : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -171,18 +195,21 @@ async function readBoundedText(response: Response, maxBytes: number): Promise<st
 async function fetchFollowingSafeRedirects(
   startUrl: string,
   signal: AbortSignal,
-  resolveHost?: LinkPreviewHostResolver,
+  options: LinkPreviewFetchOptions,
 ): Promise<{ response: Response; finalUrl: string } | null> {
   let currentUrl = startUrl;
+  const headers = { 'user-agent': 'ICONICEDULinkPreviewBot/1.0' };
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
     if (!isSafeLinkPreviewUrl(currentUrl)) return null;
-    if (!(await resolvesPublicly(currentUrl, resolveHost))) return null;
-    const response = await fetch(currentUrl, {
-      redirect: 'manual',
-      signal,
-      headers: { 'user-agent': 'ICONICEDULinkPreviewBot/1.0' },
-    });
+    const addresses = await vettedAddresses(currentUrl, options.resolveHost);
+    if (!addresses) return null;
+    // Pinned to a checked address when the caller can, so a second DNS answer
+    // can't send the request somewhere private.
+    const response =
+      options.fetchFrom && addresses.length
+        ? await options.fetchFrom(currentUrl, addresses[0]!, { signal, headers })
+        : await fetch(currentUrl, { redirect: 'manual', signal, headers });
 
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get('location');
@@ -209,13 +236,19 @@ function fallbackMetadata(url: string): LinkPreviewMetadata {
   };
 }
 
+export type LinkPreviewFetchOptions = {
+  resolveHost?: LinkPreviewHostResolver;
+  fetchFrom?: LinkPreviewPinnedFetch;
+};
+
 /**
  * Server callers pass `resolveHost` (Node's DNS lookup) so a public name that
- * points at a private address is refused before each hop.
+ * points at a private address is refused before each hop, and `fetchFrom` so
+ * the request connects to the address that was checked.
  */
 export async function fetchLinkPreviewMetadata(
   url: string,
-  options: { resolveHost?: LinkPreviewHostResolver } = {},
+  options: LinkPreviewFetchOptions = {},
 ): Promise<LinkPreviewMetadata> {
   if (!isSafeLinkPreviewUrl(url)) {
     throw new Error('Unsafe URL for link preview');
@@ -229,7 +262,7 @@ export async function fetchLinkPreviewMetadata(
     const result = await fetchFollowingSafeRedirects(
       normalizedUrl,
       controller.signal,
-      options.resolveHost,
+      options,
     );
     if (!result || !result.response.ok) {
       return fallbackMetadata(normalizedUrl);

@@ -68,8 +68,10 @@ export {
 export { buildSenderProfile, mapRowToMessageVM } from './message-mappers';
 
 export {
+  type LinkPreviewFetchOptions,
   type LinkPreviewHostResolver,
   type LinkPreviewMetadata,
+  type LinkPreviewPinnedFetch,
   extractFirstUrl,
   fetchLinkPreviewMetadata,
   isPublicAddress,

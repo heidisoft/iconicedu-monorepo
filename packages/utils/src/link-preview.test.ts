@@ -110,6 +110,46 @@ describe('link-preview helpers', () => {
     expect(metadata.title).toBe('rebind.example');
   });
 
+  it('connects to the checked address on every hop, never a second DNS answer', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const answers: Record<string, string[]> = {
+      'start.example': ['93.184.216.34'],
+      'next.example': ['93.184.216.35', '93.184.216.36'],
+    };
+    const fetchFrom = vi.fn(async (url: string, _address: string) =>
+      url.startsWith('https://start.example')
+        ? mockResponse({
+            status: 302,
+            headers: { location: 'https://next.example/page' },
+          })
+        : mockResponse({ text: '<title>Pinned</title>' }),
+    );
+    const metadata = await fetchLinkPreviewMetadata('https://start.example/x', {
+      resolveHost: async (host) => answers[host] ?? [],
+      fetchFrom: fetchFrom as never,
+    });
+    expect(metadata.title).toBe('Pinned');
+    expect(fetchFrom.mock.calls.map(([url, address]) => [url, address])).toEqual([
+      ['https://start.example/x', '93.184.216.34'],
+      ['https://next.example/page', '93.184.216.35'],
+    ]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('decodes each entity once, so an escaped entity stays text', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        mockResponse({
+          text: '<title>Tom &amp; Jerry &amp;lt;b&amp;gt; &quot;x&quot;</title>',
+        }),
+      ),
+    );
+    const metadata = await fetchLinkPreviewMetadata('https://example.com/entities');
+    expect(metadata.title).toBe('Tom & Jerry &lt;b&gt; "x"');
+  });
+
   it('fetches og metadata and resolves relative asset urls', async () => {
     vi.stubGlobal(
       'fetch',

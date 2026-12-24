@@ -1,14 +1,13 @@
-import { lookup } from 'node:dns/promises';
 import { NextResponse } from 'next/server';
 
 import {
   fetchLinkPreviewMetadata,
   isSafeLinkPreviewUrl,
 } from '@iconicedu/web/lib/messages/link-preview';
-
-/** Refuses a public name that resolves to a private address. */
-const resolveHost = async (hostname: string) =>
-  (await lookup(hostname, { all: true, verbatim: true })).map((entry) => entry.address);
+import {
+  fetchLinkPreviewFrom,
+  resolveLinkPreviewHost,
+} from '@iconicedu/web/lib/messages/link-preview-server';
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -29,7 +28,12 @@ export async function GET(request: Request) {
   }
 
   try {
-    const metadata = await fetchLinkPreviewMetadata(url, { resolveHost });
+    // Refuses a public name that resolves to a private address, and connects to
+    // the address that was checked (no second DNS answer).
+    const metadata = await fetchLinkPreviewMetadata(url, {
+      resolveHost: resolveLinkPreviewHost,
+      fetchFrom: fetchLinkPreviewFrom,
+    });
     return NextResponse.json({ success: true, data: metadata });
   } catch (error) {
     return NextResponse.json(

@@ -1,8 +1,44 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { ForbiddenException, InternalServerErrorException } from '@nestjs/common';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
+/** For high-entropy secrets (random tokens), where a fast hash is enough. */
 export const hashMeetingLink = (value: string) =>
   createHash('sha256').update(value).digest('hex');
+
+const PASSCODE_PREFIX = 'scrypt:';
+const PASSCODE_KEY_BYTES = 32;
+
+/**
+ * A meeting passcode is short and guessable, so it gets a salted, slow hash:
+ * a copy of the table doesn't give the passcodes away to a quick search.
+ */
+export function hashMeetingPasscode(passcode: string) {
+  const salt = randomBytes(16);
+  const key = scryptSync(passcode, salt, PASSCODE_KEY_BYTES);
+  return `${PASSCODE_PREFIX}${salt.toString('base64url')}:${key.toString('base64url')}`;
+}
+
+function sameBytes(a: Buffer, b: Buffer) {
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/** Checks a passcode against its stored hash; links issued before scrypt keep working until they expire. */
+export function meetingPasscodeMatches(stored: string | null, passcode: string) {
+  if (!stored) return false;
+  if (!stored.startsWith(PASSCODE_PREFIX))
+    return sameBytes(Buffer.from(stored), Buffer.from(hashMeetingLink(passcode)));
+  const [salt, key] = stored.slice(PASSCODE_PREFIX.length).split(':');
+  if (!salt || !key) return false;
+  const expected = Buffer.from(key, 'base64url');
+  return sameBytes(
+    scryptSync(
+      passcode,
+      Buffer.from(salt, 'base64url'),
+      expected.length || PASSCODE_KEY_BYTES,
+    ),
+    expected,
+  );
+}
 type MeetingLink = {
   live_session_id: string;
   purpose: 'invite' | 'handoff' | 'access';
@@ -25,7 +61,7 @@ export async function issueMeetingLink(
       live_session_id: sessionId,
       purpose,
       auth_user_id: authUserId,
-      passcode_hash: purpose === 'invite' ? hashMeetingLink(passcode ?? '') : null,
+      passcode_hash: purpose === 'invite' ? hashMeetingPasscode(passcode ?? '') : null,
       expires_at: new Date(Date.now() + ttl * 1000).toISOString(),
     });
   if (result.error)
@@ -52,7 +88,8 @@ export async function resolveMeetingLink(
   if (
     !link ||
     link.purpose === 'handoff' ||
-    (link.purpose === 'invite' && link.passcode_hash !== hashMeetingLink(passcode ?? ''))
+    (link.purpose === 'invite' &&
+      !meetingPasscodeMatches(link.passcode_hash, passcode ?? ''))
   )
     throw new ForbiddenException('Invalid or expired meeting link');
   return link;
