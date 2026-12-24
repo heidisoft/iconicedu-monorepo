@@ -1,0 +1,245 @@
+---
+goal: Let academies give tutors self-service invites and extra lessons, by subject or tutor, and show everyone clear lesson counts
+version: '1.0'
+date_created: 2026-12-24
+last_updated: 2026-12-24
+owner: ICONIC Academy Engineering
+status: 'Planned'
+tags: [feature, tutors, booking, billing, web, mobile, api]
+---
+
+# Introduction
+
+![Status: Planned](https://img.shields.io/badge/status-Planned-blue)
+
+The design and its reasons are in [ADR-032](../docs/decisions/032-tutor-self-service-switched-on-by-scope.md).
+This plan tests the design against real situations and lists the work.
+
+**Depends on** tutoring booking and billing, extra lessons (ADR-025) and in-page payments (ADR-030),
+all on `feat/tutoring-enrollment-billing` and not yet in `main`. Start each phase's branch from there.
+
+**Progress**
+
+| Phase                     | State   |
+| ------------------------- | ------- |
+| 1. Tutor options          | Planned |
+| 2. Lesson counts          | Planned |
+| 3. Invitations            | Planned |
+| 4. Extra-lesson proposals | Planned |
+
+## 1. What works today
+
+| Area                     | Today                                                                                           | Gap                                                    |
+| ------------------------ | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| Tutor codes              | Staff issue and revoke them (`POST booking/:orgId/admin/tutors/:id/codes`)                      | A tutor can't issue their own, and there's no link     |
+| Parent invitation link   | `/r/[code]` → `get-started`, for new parents only, parent to parent                             | Not tied to a tutor; signed-in parents are turned away |
+| Book a class with a code | `booking-flow.tsx` applies a code and narrows to that tutor                                     | Only by typing the code                                |
+| Extra lessons            | Family (Billing) and staff (Admin → Billing) book one at a time; `booked_by` is family or staff | Tutors can't add any                                   |
+| Moving and cancelling    | Tutors can always do both                                                                       | An academy can't turn them off                         |
+| Pay before joining       | Join coverage (REQ-021) on every join route                                                     | None                                                   |
+| Lesson counts            | Reports count tutor cancellations and no-shows; earnings count lessons by pay status            | No single count of regular, extra, moved, cancelled    |
+| Settings by scope        | Automatic offers: academy, subject, tutor, tutor in subject, classroom                          | Only for offers                                        |
+
+## 2. Real situations
+
+| Situation                                                                 | What should happen                                                                                                                                                 |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The academy turns `extra_lessons` on for Maths only                       | Tutors see **Add lessons** in Maths classrooms only. A tutor teaching Maths and Physics sees it in the Maths ones.                                                 |
+| Academy on, but one tutor's row is off                                    | That tutor doesn't see it anywhere, and the API refuses it.                                                                                                        |
+| A tutor proposes 5 lessons in exam week; the family has credit for 2      | The family sees 5 lessons, the total, and "Pay $X today". Paying books all 5 and reserves credit for each.                                                         |
+| The family accepts 3 of the 5                                             | Only those 3 are priced, paid and booked. The other 2 times are freed at once.                                                                                     |
+| The family doesn't answer                                                 | The proposal expires after the staff hold time. The tutor is told and the times are freed.                                                                         |
+| The family starts paying, and the proposal expires before payment settles | Payment settled after expiry becomes credit and is shown to the family, the same rule as a late booking checkout (REQ-026).                                        |
+| One of the times was taken by another booking while the family was paying | Can't happen: the proposal holds its times. If a hold was lost anyway, booking re-plans in the transaction and refuses that time; the paid amount stays as credit. |
+| Pay-after classroom, academy setting off                                  | The family accepts with nothing to pay. The lessons are on that month's bill.                                                                                      |
+| Pay-after classroom, academy asks for payment                             | The family pays when accepting; it becomes credit, which the month's bill uses first.                                                                              |
+| A lesson-credit extra lesson is still unpaid on the day                   | Join coverage applies as to any lesson: allowed within the allowance, blocked after it, with **Add credit to join**.                                               |
+| The academy requires staff approval                                       | Staff with billing permission approve or decline first. The family is asked only after approval.                                                                   |
+| The tutor is turned off after proposing                                   | A waiting proposal is withdrawn and the family is told. Lessons already booked stay.                                                                               |
+| A tutor shares their invite with a parent who already has an account      | The link opens Book a class with the tutor applied. No new account, no referral reward.                                                                            |
+| A parent from another academy opens the link                              | They are told the link is for that academy and can sign up there.                                                                                                  |
+| A tutor's code is leaked                                                  | The tutor or staff revoke it; the link stops at once. Lookups stay rate-limited.                                                                                   |
+| A child account opens the link                                            | Learners never book (SEC-003). They're told to ask a parent.                                                                                                       |
+| A group class                                                             | No **Add lessons**, as extra lessons are one-to-one only (ADR-025).                                                                                                |
+
+## 3. Design
+
+### Data
+
+- `tutor_option_rules` (migration, append-only, effective-dated, API-only, like `tutoring_automatic_offers`):
+  `org_id`, `option` (`invite_families`, `extra_lessons`, `move_lessons`, `cancel_lessons`), `scope`
+  (`organization`, `subject`, `tutor`, `tutor_subject`), `subject_id`, `tutor_profile_id`, `enabled`,
+  `settings jsonb` (checked per option), `effective_from`, `created_by_account_id`. Composite org
+  foreign keys; a check that each scope has exactly its ids. The migration inserts an `organization`
+  row that is **on** for `move_lessons` and `cancel_lessons` in every existing organization.
+- `tutor_booking_codes`: add `issued_by` (`staff` or `tutor`) and a partial unique index for one
+  active tutor-issued code per tutor.
+- `booking_holds` and `tutoring_enrollments`: add `tutor_code_id`, nullable, for attribution.
+- `tutor_invitations`: one row per email sent (tutor, address hash, sent at), for the weekly limit.
+  No address is kept in plain text after sending.
+- `tutoring_lesson_proposals` and `tutoring_lesson_proposal_times`: enrollment, tutor, note, status
+  (`awaiting_staff`, `awaiting_family`, `accepted`, `declined`, `expired`, `withdrawn`), expiry,
+  payment link; one row per time with its status and, once booked, its `tutoring_extra_lessons` id.
+- `tutoring_extra_lessons.booked_by`: allow `tutor`.
+
+### API
+
+- `apps/api/src/lib/scope-rules/` : the most-specific-scope resolver moved out of
+  `billing/automatic-offers.ts` (`governingOfferRule`), used by offers and tutor options.
+- `apps/api/src/modules/tutor-options/`: `GET`/`POST` rules for staff, and
+  `GET booking/:orgId/tutor/options` for a tutor's own resolved options per subject.
+  `TutorOptionsService.require(tutor, subject, option)` throws 403 and is called by every route below.
+- Tutor routes: `POST/DELETE booking/:orgId/tutor/code`, `POST booking/:orgId/tutor/invitations`,
+  `GET booking/:orgId/tutor/enrollments/:id/extra-lessons/options`,
+  `POST booking/:orgId/tutor/enrollments/:id/lesson-proposals`, `DELETE …/lesson-proposals/:id`.
+- Family routes: `GET booking/:orgId/families/:familyId/lesson-proposals`,
+  `POST …/lesson-proposals/:id/accept` (`{ timeIds, operationKey }`) and `…/decline`.
+- Staff routes: `GET booking/:orgId/admin/lesson-proposals`, `POST …/:id/approve` and `…/decline`.
+- Public: `GET booking/public/tutor-links/:code` (tutor name, subjects, academy slug), rate-limited.
+- `GET booking/:orgId/lesson-tally?scope=…&from=…&to=…` returning `LessonTallyVM`.
+
+### Payment on acceptance
+
+Acceptance reuses the booking-checkout pattern (`holds/:holdId/checkout` and
+`booking-checkout-settlement.ts`): the proposal is the thing being paid for.
+
+1. Price each chosen time with the classroom's price and offers (`readUpcomingCreditLessons`).
+2. **Lesson credit:** uncovered = total − available credit. Zero → book now and reserve. Otherwise
+   open an in-page payment (ADR-030) for the uncovered amount as a credit purchase linked to the
+   proposal; on settlement, credit it, book the times and reserve credit, in one transaction.
+3. **Pay after lessons:** book now, unless the option's `pay_after_upfront` setting is on, in which
+   case take the payment first as above and book on settlement.
+4. Booking each time calls the ADR-025 booking path (`ExtraLessonsService`, a new `tutorBook` beside
+   `staffBook`) inside the same transaction, which re-plans and refuses a time no longer offered.
+
+### Permission
+
+`tutors.options` in shared-types, a **Tutors** area on the roles screen, Owner and Admin by default,
+with the update for organizations' own Admin sets that `staff.assign` used.
+
+### Not in this plan
+
+- Tutors proposing a new weekly time (DEC-04).
+- Extra lessons in group classes.
+- SMS or WhatsApp invitations.
+
+## 4. Implementation
+
+### Phase 1: tutor options
+
+GOAL: an academy can decide, by subject and tutor, what tutors may do themselves, and nothing changes
+until it does.
+
+| Task     | Work                                                                                                                                                                                |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TASK-001 | Migration: `tutor_option_rules`, the "on" rows for `move_lessons` and `cancel_lessons` in every organization, and pgTAP tests for scope checks, org isolation and no client access. |
+| TASK-002 | Move `governingOfferRule` to `lib/scope-rules`, keep offers' tests passing unchanged, and add tests for tutor options (off row overrides, tutor in subject beats tutor).            |
+| TASK-003 | Contracts in `packages/shared-types/src/payloads/tutor-options.ts` (option keys, per-option settings, defaults), the `tutors.options` permission and role defaults.                 |
+| TASK-004 | `tutor-options` module: staff read and publish, tutor's own resolved options, `require()`. Audit each change (ADR-031).                                                             |
+| TASK-005 | Call `require()` on tutor move and cancel routes in `lesson-changes.controller.ts`. Hide the buttons on web and mobile when off.                                                    |
+| TASK-006 | Web: Settings → **Tutor options** (academy and subjects) and a **Self-service** tab on the tutor's admin page (tutor and tutor in subject), each showing where a value comes from.  |
+
+**Done when** an existing academy behaves exactly as before, turning `move_lessons` off for one tutor
+in one subject makes the API refuse that move, and someone without `tutors.options` can't change a rule.
+
+### Phase 2: lesson counts
+
+GOAL: tutors, families and staff see the same numbers. No behaviour changes.
+
+| Task     | Work                                                                                                                                                                                                 |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TASK-007 | `LessonTallyVM` in shared-types and a `lesson-tally` reader over `class_schedules`, `tutoring_extra_lessons`, `tutoring_lesson_changes` and session completions, with database tests for each count. |
+| TASK-008 | Access: tutors their own classrooms, guardians their own children, staff by report permissions (ADR-022). Live tests for each.                                                                       |
+| TASK-009 | Web: **This month** on Teaching per classroom; a summary per classroom in Billing; each number opens its lessons.                                                                                    |
+| TASK-010 | Mobile: the same on the tutor's teaching screen and in Billing.                                                                                                                                      |
+| TASK-011 | Staff: the sessions report reads the tally instead of counting on its own; the tutor's admin page shows it. Report totals must match before and after.                                               |
+
+**Done when** a fixture month with every kind of change gives the same numbers on all three screens
+and in the report.
+
+### Phase 3: invitations
+
+GOAL: a tutor sends a link that ends in a booked class with them.
+
+| Task     | Work                                                                                                                                                                                                                                  |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TASK-012 | Migration: `issued_by` and the one-active index on `tutor_booking_codes`, `tutor_code_id` on holds and enrollments, `tutor_invitations`.                                                                                              |
+| TASK-013 | Tutor routes to issue, revoke and email, behind `invite_families`, with the weekly limit. The email uses the existing notification email.                                                                                             |
+| TASK-014 | Public link lookup and `/t/[code]` on web, built from the `/r/[code]` page and continue route: new parent → `get-started` → Book a class with the code; signed-in parent → Book a class; others → explanation.                        |
+| TASK-015 | Book a class reads the code from the link (web and mobile), and the hold and enrollment record it.                                                                                                                                    |
+| TASK-016 | Tutor screens: **Invite a family** on Teaching (copy, QR, email) and on mobile (share sheet, email). Staff see a tutor's code and can revoke it.                                                                                      |
+| TASK-017 | Mobile app links: `/t/<code>` opens the app when installed. App links aren't set up yet: open pull request #310 (`feature/native-referral-app-links`) adds them for referral links, so build on it or leave this task until it lands. |
+| TASK-018 | Reports: families booked through each tutor's invitations.                                                                                                                                                                            |
+
+**Done when** a new parent can go from a tutor's link to a confirmed, paid weekly class, and a revoked
+code stops the link at once.
+
+### Phase 4: extra-lesson proposals
+
+GOAL: a tutor can propose extra lessons; the family accepts and pays before they're booked.
+
+| Task     | Work                                                                                                                                                                                   |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TASK-019 | Migration: proposal tables, `booked_by = 'tutor'`, and proposals counted as taken time in the occupancy reader, with pgTAP tests.                                                      |
+| TASK-020 | Tutor options for times: ADR-025's planner with the option's per-week limit, look-ahead, and "outside published hours".                                                                |
+| TASK-021 | Propose and withdraw (tutor), approve and decline (staff, when required), with expiry by the staff hold time and a job that expires and frees times.                                   |
+| TASK-022 | Accept and decline (family): pricing, payment on acceptance as in §3, settlement that books and reserves in one transaction, and late-payment handling as REQ-026.                     |
+| TASK-023 | Notices: family (new proposal, reminder before expiry), tutor (accepted, declined, expired), staff (approval needed). Activity definitions and push copy.                              |
+| TASK-024 | Web: **Add lessons** in the tutor's classroom; the proposal card in Billing and the classroom with accept, choose, decline and pay; staff list under Admin → Billing → lesson changes. |
+| TASK-025 | Mobile: the same for tutors and families, using the in-page payment page.                                                                                                              |
+| TASK-026 | Docs: an operations page for tutor options and proposals, and the billing plan's REQ list updated.                                                                                     |
+
+**Done when** a tutor's 5-lesson proposal can be accepted in part, paid in-page, booked with credit
+reserved, joined, completed and charged like any lesson, and an expired or declined proposal leaves no
+held time.
+
+## 5. Dependencies
+
+- Phases 1 and 2 have no dependencies and can be built in either order. Phase 2 changes nothing users
+  rely on, so it can ship first.
+- Phases 3 and 4 need Phase 1.
+- Phase 4 needs in-page payments (ADR-030) proven in Stripe test mode.
+- TASK-017 needs app links, from open pull request #310.
+
+## 6. Decisions
+
+| ID     | Decision (2026-12-24)                                                                               |
+| ------ | --------------------------------------------------------------------------------------------------- |
+| DEC-01 | A new `tutors.options` permission, Owner and Admin by default.                                      |
+| DEC-02 | Lesson credit: the family pays the uncovered amount when accepting, before the lessons are booked.  |
+| DEC-03 | Pay after lessons: the academy may ask for payment on acceptance, a setting that is off by default. |
+| DEC-04 | Tutors proposing a new weekly time: later, as its own option.                                       |
+
+## 7. Testing
+
+- **pgTAP:** scope checks, one active tutor code, proposal status rules, no client access, org isolation.
+- **Unit:** the scope resolver (offers unchanged), option settings validation, acceptance pricing for
+  each payment option, the tally's counting rules.
+- **Database and live specs:** a tutor refused when an option is off; acceptance with and without
+  enough credit; settlement after expiry; a time taken during payment; join coverage on an unpaid extra
+  lesson; tally access for tutor, guardian and staff.
+- **Web and mobile:** option screens, invitation sharing, the `/t/` page in each signed-in state,
+  proposal cards, counts.
+- **Regression:** the full billing, booking and lesson-change suites unchanged after Phase 1's migration.
+
+## 8. Risks
+
+- **Phase 1 could refuse a move or cancellation a tutor made yesterday.** The migration writes the
+  "on" rows in the same transaction that adds the table; tests prove existing academies are unchanged.
+- **Payment and booking out of step.** Booking happens only in the settlement transaction, and a
+  failure leaves the money as visible credit (REQ-026), never a silent loss.
+- **Counts that disagree with reports.** TASK-011 compares totals before and after the switch.
+- **Invitation abuse.** Weekly limit, code rate limits, revocation, and no stored addresses.
+
+## 9. Files most affected
+
+- `supabase/migrations/` (new), `supabase/tests/`
+- `packages/shared-types/src/payloads/tutor-options.ts`, `org-access.ts`, `vm/lesson-tally.ts`, `vm/tutoring-booking.ts`
+- `apps/api/src/lib/scope-rules/`, `apps/api/src/modules/tutor-options/`
+- `apps/api/src/modules/booking/`: `extra-lessons.service.ts`, `lesson-changes.controller.ts`, `tutor-codes.ts`,
+  `booking-admin.service.ts`, `booking-occupancy-reader.ts`, `booking-checkout-settlement.ts`
+- `apps/api/src/modules/billing/automatic-offers.ts`, `family-billing.controller.ts`
+- `apps/api/src/modules/reports/activity-reports.ts`
+- Web: `app/(marketing)/t/[code]/`, `app/(app)/[orgSlug]/teaching/`, `billing/`, `book/`,
+  `admin/settings/`, `admin/users/[accountId]/`
+- Mobile: `app/(app)/teaching/`, `app/(app)/billing/`, app links
