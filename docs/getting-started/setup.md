@@ -122,7 +122,7 @@ pnpm env:sync:local
 pnpm build:packages
 ```
 
-`supabase db reset` destroys only the local Supabase database, reapplies every migration, and reloads [`supabase/seed.sql`](../../supabase/seed.sql). Do not point a reset command at a shared or production project.
+`supabase db reset` destroys only the local Supabase database, reapplies every migration, and reloads [`supabase/seed.sql`](../../supabase/seed.sql) followed by every file in [`supabase/seeds/`](../../supabase/seeds/). Do not point a reset command at a shared or production project.
 
 ## 3. Understand The Environment Files
 
@@ -217,6 +217,23 @@ Every `supabase db reset` loads the following local accounts with password `Seed
 | `iconicedudev+educator2@gmail.com` | Educator |
 | `iconicedudev+staff1@gmail.com`    | Staff    |
 | `iconicedudev+guardian2@gmail.com` | Guardian |
+| `iconicedudev+student1@gmail.com`  | Student  |
+
+The student is Noah H, a Grade 5 child in guardian1's (Lura H's) family, with onboarding already complete, so signing in opens the student dashboard.
+
+[`supabase/seeds/basic-scenarios.sql`](../../supabase/seeds/basic-scenarios.sql) adds data for the common flows. Its times are relative to the reset, so upcoming lessons stay upcoming:
+
+| Scenario             | Sign in as                     | What to look for                                                                                                                                               |
+| -------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Student dashboard    | student1                       | One classroom, its weekly lessons and an unread homework note                                                                                                  |
+| Booked classroom     | student1, guardian1, educator2 | **English with Ms Barbara**: weekly Tuesday 4pm (Los Angeles) lessons, paid after each lesson. Last week's lesson is cancelled; next week's moves to Wednesday |
+| Classroom messages   | student1, educator2            | A pinned welcome, a question with a threaded reply, a reaction and a saved message                                                                             |
+| Direct message       | guardian1, educator1           | A two-message conversation between Lura H and Denise R                                                                                                         |
+| Support request      | guardian2, staff1              | An open, high-priority technical request from Jessica K, assigned to Harold B                                                                                  |
+| Pending child invite | guardian2                      | An invitation to `iconicedudev+child2@gmail.com` under Family, expiring in seven days                                                                          |
+| Completed assessment | student1                       | Noah's submitted Grade 4 check-in, scored 7 of 9                                                                                                               |
+
+Add new scenario data to `supabase/seeds/` rather than to the `seed.sql` dump. Use fixed ids and `ON CONFLICT DO NOTHING`, so a file can run twice without errors.
 
 For OTP, magic-link, invite, and password-reset testing:
 

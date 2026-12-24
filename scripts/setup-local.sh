@@ -548,6 +548,7 @@ print_seed_credentials() {
   echo "  iconicedudev+educator2@gmail.com — Educator (Barbara Y)"
   echo "  iconicedudev+staff1@gmail.com    — Staff (Harold B)"
   echo "  iconicedudev+guardian2@gmail.com — Guardian (Jessica K)"
+  echo "  iconicedudev+student1@gmail.com  — Student (Noah H)"
   echo ""
 }
 

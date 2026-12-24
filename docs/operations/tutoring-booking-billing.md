@@ -741,7 +741,9 @@ The database-backed Jest specs skip unless `LEDGER_TEST_DATABASE_URL` is set. Th
 - **People:**
   - Guardians: `iconicedudev+guardian1@gmail.com` and `iconicedudev+guardian2@gmail.com`.
   - Billing staff: `iconicedudev@gmail.com` (owner) and `iconicedudev+staff1@gmail.com`.
+  - Student: `iconicedudev+student1@gmail.com` (Noah H, guardian1's child).
   - Every seed user's password is `Seed123!`.
+- **A booked classroom** (from `supabase/seeds/basic-scenarios.sql`): Noah's weekly pay-after English Language Arts class with Barbara Y, already provisioned. Use it to test classroom, lesson-change and billing views without booking first.
 
 `supabase db reset` reloads the seed and **erases all local data**.
 

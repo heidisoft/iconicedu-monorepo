@@ -296,7 +296,7 @@ Production configuration and deployment behavior are documented in the [deployme
 
 ## Seed And Preview Accounts
 
-Local accounts come from [`supabase/seed.sql`](../../supabase/seed.sql) and use password `Seed123!`. The owner login is `iconicedudev@gmail.com`; role aliases are listed in the [setup guide](setup.md#6-sign-in-with-seed-data).
+Local accounts come from [`supabase/seed.sql`](../../supabase/seed.sql) and [`supabase/seeds/`](../../supabase/seeds/) and use password `Seed123!`. The owner login is `iconicedudev@gmail.com`; role aliases are listed in the [setup guide](setup.md#6-sign-in-with-seed-data).
 
 Hosted preview credentials may differ. Read the generated PR preview comment and do not copy shared credentials into public issues, logs, screenshots, or documentation.
 
