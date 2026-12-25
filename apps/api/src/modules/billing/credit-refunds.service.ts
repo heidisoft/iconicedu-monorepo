@@ -62,12 +62,19 @@ async function findCreditPayment(
   tx: Tx,
   orgId: string,
   purchasePostingId: string,
-): Promise<{ stripeAccountId: string; stripePaymentIntentId: string | null } | null> {
+): Promise<CreditPayment | null> {
+  const select = {
+    stripeAccountId: true,
+    stripePaymentIntentId: true,
+    amountMinor: true,
+    cardFeeMinor: true,
+    cardFeeTaxMinor: true,
+  } as const;
   const attempt = await tx.bookingCheckoutAttempt.findFirst({
     where: { orgId, purchasePostingId },
-    select: { stripeAccountId: true, stripePaymentIntentId: true },
+    select,
   });
-  if (attempt?.stripePaymentIntentId) return attempt;
+  if (attempt?.stripePaymentIntentId) return creditPaymentOf(attempt);
   const family = await tx.familyPayment.findFirst({
     where: {
       orgId,
@@ -76,14 +83,48 @@ async function findCreditPayment(
       stripeAccountId: { not: null },
       stripePaymentIntentId: { not: null },
     },
-    select: { stripeAccountId: true, stripePaymentIntentId: true },
+    select,
   });
   if (family?.stripeAccountId && family.stripePaymentIntentId)
-    return {
-      stripeAccountId: family.stripeAccountId,
-      stripePaymentIntentId: family.stripePaymentIntentId,
-    };
-  return attempt;
+    return creditPaymentOf({ ...family, stripeAccountId: family.stripeAccountId });
+  return attempt ? creditPaymentOf(attempt) : null;
+}
+
+type CreditPayment = {
+  stripeAccountId: string;
+  stripePaymentIntentId: string | null;
+  /** What the payment bought, without its card fee. */
+  amountMinor: number;
+  /** ADR-035: the card fee and its tax the payment was charged. */
+  cardFeeChargedMinor: number;
+};
+
+function creditPaymentOf(row: {
+  stripeAccountId: string;
+  stripePaymentIntentId: string | null;
+  amountMinor: bigint;
+  cardFeeMinor: bigint;
+  cardFeeTaxMinor: bigint;
+}): CreditPayment {
+  return {
+    stripeAccountId: row.stripeAccountId,
+    stripePaymentIntentId: row.stripePaymentIntentId,
+    amountMinor: Number(row.amountMinor),
+    cardFeeChargedMinor: Number(row.cardFeeMinor) + Number(row.cardFeeTaxMinor),
+  };
+}
+
+/**
+ * ADR-035: a refund that returns everything a card payment bought returns its
+ * card fee and tax too, unless staff chose to keep it. A part refund keeps it.
+ */
+export function cardFeeRefundFor(
+  payment: Pick<CreditPayment, 'amountMinor' | 'cardFeeChargedMinor'> | null,
+  portionMinor: number,
+  includeCardFee: boolean,
+) {
+  if (!payment || !includeCardFee || payment.cardFeeChargedMinor <= 0) return 0;
+  return portionMinor >= payment.amountMinor ? payment.cardFeeChargedMinor : 0;
 }
 
 function errorMessage(error: unknown) {
@@ -143,7 +184,14 @@ export class CreditRefundsService implements OnModuleInit {
   async refundByStaff(
     authUserId: string,
     orgId: string,
-    input: { familyId: string; currency: string; amountMinor: number; reason: string },
+    input: {
+      familyId: string;
+      currency: string;
+      amountMinor: number;
+      reason: string;
+      /** ADR-035: return the card fee with a whole payment's refund (default true). */
+      includeCardFee?: boolean;
+    },
   ) {
     const staffId = await requireBillingStaff(authUserId, orgId, 'billing.refund');
     const request = await this.createRequest(orgId, input.familyId, input, {
@@ -516,7 +564,12 @@ export class CreditRefundsService implements OnModuleInit {
   private async createRequest(
     orgId: string,
     familyId: string,
-    input: { currency: string; amountMinor: number; reason?: string },
+    input: {
+      currency: string;
+      amountMinor: number;
+      reason?: string;
+      includeCardFee?: boolean;
+    },
     by: {
       origin: 'family' | 'staff' | 'unplaced_checkout';
       requestedByKind: 'guardian' | 'staff' | 'system';
@@ -552,6 +605,7 @@ export class CreditRefundsService implements OnModuleInit {
           requestedByKind: by.requestedByKind,
           requestedByAccountId: by.requestedByAccountId,
           requestReason: input.reason?.trim() || null,
+          includeCardFee: input.includeCardFee ?? true,
           bookingCheckoutAttemptId: by.bookingCheckoutAttemptId ?? null,
         },
       });
@@ -577,10 +631,12 @@ export class CreditRefundsService implements OnModuleInit {
         status: string;
         billingAccountId: string;
         amountMinor: bigint;
+        includeCardFee: boolean;
         bookingCheckoutAttemptId: string | null;
       }>
     >`
       select id, status, billing_account_id as "billingAccountId", amount_minor as "amountMinor",
+             include_card_fee as "includeCardFee",
              booking_checkout_attempt_id as "bookingCheckoutAttemptId"
         from public.credit_refund_requests
        where org_id = ${orgId}::uuid and id = ${requestId}::uuid
@@ -650,6 +706,9 @@ export class CreditRefundsService implements OnModuleInit {
             requestSource: 'billing-api',
           });
           const online = Boolean(payment?.stripePaymentIntentId);
+          const cardFeeRefundMinor = online
+            ? cardFeeRefundFor(payment, portion.amount, request.includeCardFee)
+            : 0;
           await tx.creditRefundPortion.create({
             data: {
               orgId,
@@ -658,6 +717,7 @@ export class CreditRefundsService implements OnModuleInit {
               sourcePostingId: portion.sourcePostingId,
               ledgerPostingId: posted.postingId,
               amountMinor: BigInt(portion.amount),
+              cardFeeRefundMinor: BigInt(cardFeeRefundMinor),
               method: online ? 'stripe' : 'manual',
               stripeAccountId: online ? payment!.stripeAccountId : null,
               paymentIntentId: online ? payment!.stripePaymentIntentId : null,
@@ -698,6 +758,7 @@ export class CreditRefundsService implements OnModuleInit {
               sourcePostingId: portion.sourcePostingId,
               amountMinor: portion.amount,
             })),
+            includeCardFee: request.includeCardFee,
           },
         });
       },
@@ -728,7 +789,8 @@ export class CreditRefundsService implements OnModuleInit {
       const refund = await gateway.createRefund({
         accountId: portion.stripeAccountId!,
         paymentIntentId: portion.paymentIntentId!,
-        amountMinor: Number(portion.amountMinor),
+        // ADR-035: the card fee and tax go back with a whole payment's refund.
+        amountMinor: Number(portion.amountMinor) + Number(portion.cardFeeRefundMinor),
         idempotencyKey: `credit-refund-portion:${portion.id}`,
         metadata: { org_id: portion.orgId, credit_refund_portion_id: portion.id },
       });
@@ -763,7 +825,7 @@ export class CreditRefundsService implements OnModuleInit {
       if (request.status !== 'approved') return;
       const portions = await tx.creditRefundPortion.findMany({
         where: { orgId, requestId },
-        select: { status: true },
+        select: { status: true, cardFeeRefundMinor: true },
       });
       if (!refundComplete(portions)) return;
       await tx.creditRefundRequest.update({
@@ -792,7 +854,12 @@ export class CreditRefundsService implements OnModuleInit {
           familyId: account.familyId,
           verb: 'billing.refund.sent',
           dedupeKey: `billing_notice:refund:${requestId}:sent`,
-          amountMinor: Number(request.amountMinor),
+          amountMinor:
+            Number(request.amountMinor) +
+            portions.reduce(
+              (total, portion) => total + Number(portion.cardFeeRefundMinor),
+              0,
+            ),
           currency: account.currency,
           refundId: requestId,
         });
@@ -833,6 +900,7 @@ export class CreditRefundsService implements OnModuleInit {
               manualReference: portion.manualReference,
             }),
         amountMinor: Number(portion.amountMinor),
+        cardFeeRefundMinor: Number(portion.cardFeeRefundMinor),
         status: portion.status as StaffRefundPortionVM['status'],
         sentAt:
           portion.status === 'succeeded'

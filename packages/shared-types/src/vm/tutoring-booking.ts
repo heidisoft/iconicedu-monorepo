@@ -1,4 +1,5 @@
 import type { WeekdayVM } from './class-schedule';
+import type { CardFeePolicyVM } from './card-fee';
 
 export const TUTORING_PAYMENT_OPTIONS = ['lesson_credit', 'pay_after'] as const;
 export type TutoringPaymentOption = (typeof TUTORING_PAYMENT_OPTIONS)[number];
@@ -215,6 +216,11 @@ export interface BookingHoldVM {
   classroom: BookingClassroomVM | null;
   /** Only when a guardian creates or opens the hold: whether to ask for a card or offer autopay. */
   cardOffer?: BookingCardOfferVM | null;
+  /**
+   * ADR-035: the card processing fee added to today's card payment, with its
+   * tax; absent when the academy passes no fee on or the booking pays later.
+   */
+  cardFee?: CardFeePolicyVM | null;
 }
 
 /** What a guardian can book (TASK-003): learners, and subjects open for booking. */

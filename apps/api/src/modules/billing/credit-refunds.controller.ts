@@ -11,6 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import {
+  IsBoolean,
   IsIn,
   IsInt,
   IsOptional,
@@ -33,6 +34,8 @@ class RequestRefundDto {
 
 class StaffRefundDto extends RequestRefundDto {
   @IsUUID() familyId!: string;
+  /** ADR-035: return the card fee with a whole payment's refund (default true). */
+  @IsOptional() @IsBoolean() includeCardFee?: boolean;
   @IsString() @MinLength(3) @MaxLength(1000) declare reason: string;
 }
 

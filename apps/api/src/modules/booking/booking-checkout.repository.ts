@@ -1,5 +1,7 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import type { Prisma, PrismaClient } from '@prisma/client';
+import type { CardFeePolicyVM } from '@iconicedu/shared-types';
+import { cardFeeOn } from '@iconicedu/api/modules/billing/card-fee';
 import { toHoldVM } from './booking-holds.service';
 import { requireGuardianForFamily } from './booking-access';
 
@@ -57,18 +59,25 @@ type CheckoutAttempt = {
   stripeSessionId: string | null;
 };
 
-/** Record a single provider attempt before making any charge-capable request to Stripe. */
+/**
+ * Record a single provider attempt before making any charge-capable request to
+ * Stripe. ADR-035 phase 2: the card fee in force is fixed on the attempt, so a
+ * repeated click reopens the same total.
+ */
 export function prepareBookingCheckout(
   prisma: Pick<PrismaClient, '$transaction'>,
-  scope: CheckoutScope & { stripeAccountId: string },
+  scope: CheckoutScope & { stripeAccountId: string; cardFee?: CardFeePolicyVM | null },
 ) {
   return prisma.$transaction(async (tx) => {
     const quote = await readCheckoutQuote(tx, scope);
+    const fee = cardFeeOn(quote.amountMinor, scope.cardFee ?? null);
     const [created] = await tx.$queryRaw<CheckoutAttempt[]>`
       insert into public.booking_checkout_attempts
-        (org_id, hold_id, payer_account_id, quote_version, currency, amount_minor, stripe_account_id)
+        (org_id, hold_id, payer_account_id, quote_version, currency, amount_minor, stripe_account_id,
+         card_fee_minor, card_fee_tax_minor)
       values (${scope.orgId}::uuid, ${scope.holdId}::uuid, ${quote.payer}::uuid,
-        ${scope.quoteVersion}, ${quote.currency}, ${quote.amountMinor}::bigint, ${scope.stripeAccountId})
+        ${scope.quoteVersion}, ${quote.currency}, ${quote.amountMinor}::bigint, ${scope.stripeAccountId},
+        ${fee.feeMinor}::bigint, ${fee.taxMinor}::bigint)
       on conflict (org_id, hold_id) do nothing
       returning id, stripe_session_id as "stripeSessionId"
     `;

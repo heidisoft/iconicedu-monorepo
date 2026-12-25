@@ -59,10 +59,13 @@ import {
 } from '@iconicedu/ui-web';
 import {
   AdminField,
+  AdminNativeCheckbox,
   AdminNativeSelect,
   AdminSubmitButton,
+  AdminToggleField,
   adminFieldRowClass,
 } from '@iconicedu/web/components/admin/admin-form';
+import { useAdminMenuOptions } from '@iconicedu/web/components/admin/admin-area-menu';
 import { operationKey } from '@iconicedu/web/lib/billing/billing-operations.api';
 import {
   downloadFile,
@@ -183,15 +186,24 @@ function RefundForm({
 }) {
   const fid = useId();
   const { busy, error, notice, run } = useStaffAction();
+  // ADR-035: only while card fees are on is there a fee to return or keep.
+  const cardFees = Boolean(useAdminMenuOptions()?.familyCardFee);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const amountMinor = parseMajorToMinor(String(data.get('amount') ?? ''), currency);
     const reason = String(data.get('reason') ?? '').trim();
+    const includeCardFee = cardFees ? data.get('includeCardFee') === 'true' : undefined;
     const result = await run(
       async () => {
         if (!amountMinor) throw new Error('invalid');
-        return ops.refundCredit({ familyId, currency, amountMinor, reason });
+        return ops.refundCredit({
+          familyId,
+          currency,
+          amountMinor,
+          reason,
+          ...(includeCardFee === undefined ? {} : { includeCardFee }),
+        });
       },
       {
         fallback:
@@ -219,6 +231,20 @@ function RefundForm({
           maxLength={1000}
         />
       </AdminField>
+      {cardFees ? (
+        <AdminToggleField
+          id={`${fid}-card-fee`}
+          label="Return the card fee"
+          description="When the refund returns everything a card payment bought, its card processing fee and tax go back too."
+        >
+          <AdminNativeCheckbox
+            id={`${fid}-card-fee`}
+            name="includeCardFee"
+            value="true"
+            defaultChecked
+          />
+        </AdminToggleField>
+      ) : null}
       <AdminSubmitButton pending={busy} size="sm">
         Refund
       </AdminSubmitButton>

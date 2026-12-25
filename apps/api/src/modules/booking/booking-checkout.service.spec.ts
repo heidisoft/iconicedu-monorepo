@@ -21,6 +21,10 @@ jest.mock('./booking-checkout.repository', () => ({
 jest.mock('@iconicedu/api/modules/billing/credit-ledger.repository', () => ({
   ensureBillingAccount: jest.fn().mockResolvedValue({ id: 'account-1', currency: 'USD' }),
 }));
+jest.mock('@iconicedu/api/modules/billing/card-fee', () => ({
+  ...jest.requireActual('@iconicedu/api/modules/billing/card-fee'),
+  readCardFeePolicy: jest.fn().mockResolvedValue(null),
+}));
 jest.mock('./booking-checkout-settlement', () => ({
   ...jest.requireActual('./booking-checkout-settlement'),
   settleVerifiedCheckout: jest.fn(),
@@ -29,6 +33,9 @@ jest.mock('./booking-checkout-settlement', () => ({
 const repository = require('./booking-checkout.repository') as {
   prepareBookingCheckout: jest.Mock;
   attachBookingCheckoutSession: jest.Mock;
+};
+const cardFees = require('@iconicedu/api/modules/billing/card-fee') as {
+  readCardFeePolicy: jest.Mock;
 };
 const settlement = require('./booking-checkout-settlement') as {
   settleVerifiedCheckout: jest.Mock;
@@ -94,7 +101,10 @@ describe('BookingCheckoutService', () => {
       findMany: jest.fn(),
       update: jest.fn(),
     },
-    bookingHold: { findUniqueOrThrow: jest.fn() },
+    bookingHold: {
+      findUniqueOrThrow: jest.fn(),
+      findFirst: jest.fn().mockResolvedValue({ currency: 'USD' }),
+    },
     orgPaymentProvider: { findUnique: jest.fn() },
     orgBillingSetting: { findFirst: jest.fn().mockResolvedValue(null) },
     familyBillingAccount: { findUnique: jest.fn() },
@@ -235,6 +245,51 @@ describe('BookingCheckoutService', () => {
     expect(repository.attachBookingCheckoutSession).toHaveBeenCalledWith(
       prisma,
       expect.objectContaining({ attemptId: 'attempt-1', stripeSessionId: 'cs_1' }),
+    );
+  });
+
+  it('fixes the card fee on the attempt and shows it with its tax (ADR-035)', async () => {
+    const policy = {
+      currency: 'USD',
+      rateBasisPoints: 290,
+      fixedMinor: 30,
+      taxBasisPoints: 1000,
+      taxInclusive: false,
+      taxLabel: 'GST',
+    };
+    cardFees.readCardFeePolicy.mockResolvedValueOnce(policy);
+    repository.prepareBookingCheckout.mockResolvedValue({
+      id: 'attempt-1',
+      stripeSessionId: null,
+    });
+    prisma.bookingCheckoutAttempt.findUniqueOrThrow.mockResolvedValueOnce({
+      id: 'attempt-1',
+      payerAccountId: 'guardian-1',
+      amountMinor: 4500n,
+      cardFeeMinor: 161n,
+      cardFeeTaxMinor: 16n,
+      currency: 'USD',
+    });
+    gateway.createBookingCheckoutSession.mockResolvedValue({
+      id: 'cs_1',
+      url: 'https://x',
+    });
+
+    await service().start('user-1', 'org-1', 'hold-1', input);
+
+    expect(cardFees.readCardFeePolicy).toHaveBeenCalledWith(prisma, 'org-1', 'USD');
+    expect(repository.prepareBookingCheckout).toHaveBeenCalledWith(
+      prisma,
+      expect.objectContaining({ cardFee: policy }),
+    );
+    expect(gateway.createBookingCheckoutSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        amountMinor: 4500,
+        cardFeeLines: [
+          { name: 'Card processing fee', amountMinor: 161 },
+          { name: 'GST on card processing fee', amountMinor: 16 },
+        ],
+      }),
     );
   });
 

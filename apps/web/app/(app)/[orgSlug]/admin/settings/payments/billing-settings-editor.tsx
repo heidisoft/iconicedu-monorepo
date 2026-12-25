@@ -2,6 +2,11 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import {
+  MAX_CARD_FEE_RATE_BASIS_POINTS,
+  type CardFeeSettingRowVM,
+  type PublishCardFeeSettingPayload,
+} from '@iconicedu/shared-types';
 import type {
   BillingSettingsRowVM,
   DiscountRowVM,
@@ -49,6 +54,7 @@ import {
   Select,
   text,
   toBasisPoints,
+  toMinor,
 } from './effective-settings';
 import { ManualFxRatesCard } from './manual-fx-rates-card';
 import { PayFxRatesCard } from './pay-fx-rates-card';
@@ -165,6 +171,15 @@ function SubjectsWithTheirOwn({
       Set one on the subject’s page in Settings → Subjects.
     </p>
   );
+}
+
+/** "2.9% + USD 0.30", "2.9%" or "USD 0.30". */
+function cardFeeLabel(rateBasisPoints: number, fixedMinor: number, currency: string) {
+  const parts = [
+    rateBasisPoints > 0 ? percentLabel(rateBasisPoints) : null,
+    fixedMinor > 0 ? `${currency} ${(fixedMinor / 100).toFixed(2)}` : null,
+  ].filter(Boolean);
+  return parts.join(' + ');
 }
 
 export function BillingSettingsEditor({
@@ -632,6 +647,69 @@ export function BillingSettingsEditor({
                 label="Prices include tax"
                 name="inclusive"
                 defaultChecked={seed?.inclusive ?? false}
+              />
+            </>
+          )}
+        </Section>
+      )}
+
+      {section === 'card-fees' && (
+        <Section<CardFeeSettingRowVM>
+          title="Card fees"
+          description={`Passes your card processing cost on to families: a percentage of each card payment plus a fixed amount, taxed at your tax rate. Families see it before they pay, on its own line, and it never becomes credit. A refund of a whole payment returns it unless staff choose to keep it. Check that card surcharges are allowed where you and your families are before you switch this on. The rate can be at most ${MAX_CARD_FEE_RATE_BASIS_POINTS / 100}%.`}
+          addLabel="New card fee"
+          changeTitle="Change card fee"
+          submitLabel="Publish card fee"
+          today={data.today}
+          rows={(data.cardFees ?? []).filter((row) => row.currency === currency)}
+          rowName={(row) => `Card fee from ${row.effectiveFrom}`}
+          empty="No card fee. Families pay what they owe and nothing more."
+          columns={[
+            {
+              header: 'Card fee',
+              cell: (row) =>
+                row.enabled ? (
+                  <span className="font-medium">
+                    {cardFeeLabel(row.rateBasisPoints, row.fixedMinor, currency)}
+                  </span>
+                ) : (
+                  muted('Off')
+                ),
+            },
+          ]}
+          onSubmit={(fields) => {
+            const body: PublishCardFeeSettingPayload = {
+              ...dated(fields),
+              currency,
+              enabled: text(fields, 'enabled') === 'true',
+              rateBasisPoints: toBasisPoints(text(fields, 'rate') || '0'),
+              fixedMinor: toMinor(text(fields, 'fixed') || '0'),
+            };
+            return publish('/pricing/card-fee', { ...body });
+          }}
+        >
+          {(seed) => (
+            <>
+              <Check
+                label="Charge families a card fee"
+                name="enabled"
+                defaultChecked={seed?.enabled ?? true}
+              />
+              <Field
+                label="Rate (%)"
+                name="rate"
+                type="number"
+                step="0.01"
+                min="0"
+                defaultValue={seed ? String(seed.rateBasisPoints / 100) : undefined}
+              />
+              <Field
+                label={`Fixed amount per payment (${currency})`}
+                name="fixed"
+                type="number"
+                step="0.01"
+                min="0"
+                defaultValue={seed ? (seed.fixedMinor / 100).toFixed(2) : undefined}
               />
             </>
           )}

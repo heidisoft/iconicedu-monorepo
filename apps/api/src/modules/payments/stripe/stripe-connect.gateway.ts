@@ -137,6 +137,11 @@ export interface BookingCheckoutSessionInput {
   /** Fills in a first-time payer's email, so they don't type it again. */
   customerEmail?: string;
   amountMinor: number;
+  /**
+   * ADR-035 phase 2: the card processing fee and its tax, each its own line
+   * after the lessons. Stripe charges the lessons plus these.
+   */
+  cardFeeLines?: Array<{ name: string; amountMinor: number }>;
   currency: string;
   /** Where Stripe's hosted page sends the family after paying. */
   successUrl: string;
@@ -375,6 +380,11 @@ export interface FamilyCheckoutInput {
    * lines add up to `amountMinor` exactly; otherwise one line shows the total.
    */
   lines?: Array<{ name: string; amountMinor: number }>;
+  /**
+   * ADR-035 phase 2: the card processing fee and its tax, added after the
+   * items. Stripe charges `amountMinor` plus these.
+   */
+  cardFeeLines?: Array<{ name: string; amountMinor: number }>;
   /** Let Stripe show and charge the family's local currency (Adaptive Pricing). */
   adaptivePricing?: boolean;
 }
@@ -390,9 +400,10 @@ export function familyCheckoutLines(input: FamilyCheckoutInput) {
       (line) => Number.isSafeInteger(line.amountMinor) && line.amountMinor > 0,
     ) &&
     lines.reduce((total, line) => total + line.amountMinor, 0) === input.amountMinor;
-  const source = itemized
-    ? lines
-    : [{ name: input.description, amountMinor: input.amountMinor }];
+  const source = [
+    ...(itemized ? lines : [{ name: input.description, amountMinor: input.amountMinor }]),
+    ...(input.cardFeeLines ?? []).filter((line) => line.amountMinor > 0),
+  ];
   return source.map((line) => ({
     quantity: 1,
     price_data: {
@@ -1021,6 +1032,16 @@ export class StripeSdkConnectGateway implements StripeConnectGateway {
               ),
             },
           },
+          ...(input.cardFeeLines ?? [])
+            .filter((line) => line.amountMinor > 0)
+            .map((line) => ({
+              quantity: 1,
+              price_data: {
+                currency: input.currency.toLowerCase(),
+                unit_amount: line.amountMinor,
+                product_data: { name: line.name },
+              },
+            })),
         ],
       },
       {

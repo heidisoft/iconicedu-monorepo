@@ -52,6 +52,11 @@ import { ExtraLessonsService } from './extra-lessons.service';
 import { readClassroomContext, type ClassroomContext } from './lesson-change-context';
 import { moveNoticeHours } from './lesson-changes.service';
 import { requireTutorAccount } from './tutor-account';
+import {
+  cardFeeFlagOn,
+  chargedMinor,
+  readCardFeePolicyIgnoringFlag,
+} from '@iconicedu/api/modules/billing/card-fee';
 
 type Tx = Prisma.TransactionClient;
 type Db = Pick<Tx, '$queryRaw'>;
@@ -443,9 +448,19 @@ export class LessonProposalsService implements OnModuleInit {
       familyId,
     });
 
+    // ADR-035: PostHog is asked before the transaction; the policy is read in it.
+    const cardFeeOn = await cardFeeFlagOn(orgId);
     const attempt = () =>
       this.prisma.$transaction(
-        (tx) => this.acceptInTx(tx, { orgId, familyId, proposalId, timeIds, guardianId }),
+        (tx) =>
+          this.acceptInTx(tx, {
+            orgId,
+            familyId,
+            proposalId,
+            timeIds,
+            guardianId,
+            cardFeeOn,
+          }),
         { timeout: 60_000, maxWait: 10_000 },
       );
     let outcome = await attempt();
@@ -475,12 +490,13 @@ export class LessonProposalsService implements OnModuleInit {
       });
     const payment = await this.prisma.familyPayment.findUniqueOrThrow({
       where: { id: outcome.paymentId },
-      select: { amountMinor: true },
+      select: { amountMinor: true, cardFeeMinor: true, cardFeeTaxMinor: true },
     });
     return {
       outcome: 'payment_required',
       proposal: await this.familyVM(orgId, proposalId),
-      amountMinor: Number(payment.amountMinor),
+      // What the card is charged, card fee and tax included.
+      amountMinor: chargedMinor(payment),
       checkout,
     };
   }
@@ -497,11 +513,12 @@ export class LessonProposalsService implements OnModuleInit {
       proposalId: string;
       timeIds: readonly string[];
       guardianId: string;
+      cardFeeOn: boolean;
     },
   ): Promise<
     { kind: 'pay'; paymentId: string } | { kind: 'booked'; classroomId: string }
   > {
-    const { orgId, familyId, proposalId, timeIds, guardianId } = input;
+    const { orgId, familyId, proposalId, timeIds, guardianId, cardFeeOn } = input;
     const proposal = await this.lockProposal(tx, orgId, proposalId);
     if (proposal.familyId !== familyId) throw new NotFoundException('Proposal not found');
     const now = this.now();
@@ -529,6 +546,7 @@ export class LessonProposalsService implements OnModuleInit {
           chosen.map((time) => [time.timeId, Number(time.priceMinor ?? 0)]),
         ),
         now,
+        cardFeeOn,
       });
     }
     if (proposal.status !== 'awaiting_family')
@@ -559,7 +577,13 @@ export class LessonProposalsService implements OnModuleInit {
       where: { id: proposalId },
       data: { decidedByAccountId: guardianId, decidedAt: now },
     });
-    return this.chargeOrBook(tx, proposal, context, { guardianId, timeIds, prices, now });
+    return this.chargeOrBook(tx, proposal, context, {
+      guardianId,
+      timeIds,
+      prices,
+      now,
+      cardFeeOn,
+    });
   }
 
   /** Books the chosen times when nothing is due today; otherwise asks for the payment. */
@@ -572,6 +596,8 @@ export class LessonProposalsService implements OnModuleInit {
       timeIds: readonly string[];
       prices: ReadonlyMap<string, number>;
       now: Date;
+      /** Whether `enable-family-card-fee` is on, asked before the transaction. */
+      cardFeeOn?: boolean;
     },
   ): Promise<
     { kind: 'pay'; paymentId: string } | { kind: 'booked'; classroomId: string }
@@ -602,6 +628,9 @@ export class LessonProposalsService implements OnModuleInit {
         currency: context.currency,
         payerAccountId: guardianId,
         amountMinor: todayMinor,
+        cardFee: input.cardFeeOn
+          ? await readCardFeePolicyIgnoringFlag(tx, proposal.orgId, context.currency, now)
+          : null,
         // Each payment for the proposal is its own: a replacement follows the last.
         purpose: `lesson-proposal:${proposal.proposalId}:${proposal.paymentId ?? 'first'}`,
       });

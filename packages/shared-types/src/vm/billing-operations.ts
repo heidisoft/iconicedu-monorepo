@@ -20,6 +20,8 @@ export interface StaffRefundPortionVM {
   failureReason: string | null;
   manualReference: string | null;
   amountMinor: number;
+  /** ADR-035: card fee and tax returned with this part; 0 when kept. */
+  cardFeeRefundMinor?: number;
   status: 'pending' | 'succeeded' | 'manual_payout_required' | 'paid_out';
   sentAt: string | null;
 }

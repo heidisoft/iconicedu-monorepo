@@ -1,4 +1,12 @@
-import { BookOpen, Coins, Palette, Percent, Receipt, Scale } from 'lucide-react';
+import {
+  BookOpen,
+  Coins,
+  CreditCard,
+  Palette,
+  Percent,
+  Receipt,
+  Scale,
+} from 'lucide-react';
 
 export const BILLING_SECTIONS = [
   { id: 'billing', label: 'Billing rules', icon: Scale },
@@ -6,6 +14,8 @@ export const BILLING_SECTIONS = [
   { id: 'rates', label: 'Family pricing', icon: Coins },
   { id: 'discounts', label: 'Discounts', icon: Percent },
   { id: 'tax', label: 'Tax', icon: Receipt },
+  // ADR-035: shown only while `enable-family-card-fee` is on for the organization.
+  { id: 'card-fees', label: 'Card fees', icon: CreditCard },
   { id: 'receipts', label: 'Receipts and branding', icon: Palette },
 ] as const;
 

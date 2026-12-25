@@ -42,6 +42,19 @@ jest.mock('./require-billing-staff', () => ({
 const { requireBillingStaff } = jest.requireMock('./require-billing-staff') as {
   requireBillingStaff: jest.Mock;
 };
+// ADR-035: `enable-family-card-fee` is on only where a test turns it on.
+let mockCardFeeFlag = false;
+jest.mock('@iconicedu/api/lib/flags/feature-flags', () => {
+  const actual = jest.requireActual('@iconicedu/api/lib/flags/feature-flags');
+  return {
+    ...actual,
+    evaluateApiBooleanFlag: jest.fn((input: { flagKey: string }) =>
+      input.flagKey === 'enable-family-card-fee'
+        ? Promise.resolve(mockCardFeeFlag)
+        : actual.evaluateApiBooleanFlag(input),
+    ),
+  };
+});
 
 const databaseUrl = process.env.LEDGER_TEST_DATABASE_URL;
 const describeDb = databaseUrl ? describe : describe.skip;
@@ -71,7 +84,10 @@ describeDb('family billing (database)', () => {
     });
   });
   afterAll(() => prisma.$disconnect());
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockCardFeeFlag = false;
+  });
 
   async function inRollback(
     paymentOption: 'lesson_credit' | 'pay_after',
@@ -1170,6 +1186,107 @@ describeDb('family billing (database)', () => {
       expect(summary.accounts[0]!.creditLimits).toMatchObject({
         topUpMinMinor: 1_000,
         topUpMaxMinor: 100_000,
+      });
+    }));
+
+  it('adds the card fee and its tax to a card payment, outside the credit it buys (ADR-035)', () =>
+    inRollback('lesson_credit', async ({ billing }, tx, ids) => {
+      const account = await ensureBillingAccount(tx, {
+        orgId: ids.org,
+        familyId: ids.family,
+        currency: 'USD',
+      });
+      await tx.familyCardFeeSetting.create({
+        data: {
+          orgId: ids.org,
+          currency: 'USD',
+          enabled: true,
+          rateBasisPoints: 290,
+          fixedMinor: 30n,
+          effectiveFrom: new Date('2026-01-01'),
+          createdByAccountId: ids.staff,
+        },
+      });
+      await tx.tutoringPricingSetting.create({
+        data: {
+          orgId: ids.org,
+          kind: 'tax_rate',
+          currency: 'USD',
+          effectiveFrom: new Date('2026-01-01'),
+          amount: 1000,
+          label: 'GST',
+          taxInclusive: false,
+        },
+      });
+      gateway.createFamilyCheckoutSession
+        .mockResolvedValueOnce({ id: 'cs_plain', url: 'https://checkout.example/plain' })
+        .mockResolvedValueOnce({ id: 'cs_fee', url: 'https://checkout.example/fee' });
+      const addCredit = () =>
+        billing.addCredit(ids.guardianAuth, ids.org, ids.family, {
+          currency: 'USD',
+          amountMinor: 3_000,
+          returnPath: '/i/billing',
+        });
+
+      // Flag off: the setting is ignored and the family pays the amount alone.
+      await addCredit();
+      const plain = await tx.familyPayment.findFirstOrThrow({
+        where: { billingAccountId: account.id },
+      });
+      expect(plain).toMatchObject({ cardFeeMinor: 0n, cardFeeTaxMinor: 0n });
+      await tx.familyPayment.update({
+        where: { id: plain.id },
+        data: { status: 'expired' },
+      });
+
+      // Flag on: 2.9% of 30.00 is 0.87, plus 0.30, and 10% GST on that fee.
+      mockCardFeeFlag = true;
+      await addCredit();
+      const charged = await tx.familyPayment.findFirstOrThrow({
+        where: { billingAccountId: account.id, status: 'open' },
+      });
+      expect(charged).toMatchObject({
+        amountMinor: 3_000n,
+        cardFeeMinor: 117n,
+        cardFeeTaxMinor: 12n,
+      });
+      expect(gateway.createFamilyCheckoutSession).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          amountMinor: 3_000,
+          cardFeeLines: [
+            { name: 'Card processing fee', amountMinor: 117 },
+            { name: 'GST on card processing fee', amountMinor: 12 },
+          ],
+        }),
+      );
+      const summary = await billing.summary(ids.guardianAuth, ids.org, ids.family);
+      expect(summary.cardFees?.USD).toMatchObject({
+        rateBasisPoints: 290,
+        fixedMinor: 30,
+      });
+
+      // Stripe must report the charged total; the credit bought is the amount alone.
+      await expect(
+        recordFamilyPaymentResult(tx, 'acct_org', {
+          outcome: 'paid',
+          paymentId: charged.id,
+          paymentIntentId: 'pi_fee',
+          amountMinor: 3_000,
+          currency: 'USD',
+          customerId: 'cus_1',
+        }),
+      ).rejects.toThrow(/does not match/);
+      await recordFamilyPaymentResult(tx, 'acct_org', {
+        outcome: 'paid',
+        paymentId: charged.id,
+        paymentIntentId: 'pi_fee',
+        amountMinor: 3_129,
+        currency: 'USD',
+        customerId: 'cus_1',
+      });
+      await billing.settle(charged.id);
+      await expect(readBalances(tx, account.id)).resolves.toMatchObject({
+        paid_available: 3_000,
       });
     }));
 

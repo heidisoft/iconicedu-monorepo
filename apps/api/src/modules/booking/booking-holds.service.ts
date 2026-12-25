@@ -102,6 +102,7 @@ import {
   billingAction,
   recordBillingAudit,
 } from '@iconicedu/api/modules/audit/billing-audit';
+import { readCardFeePolicy } from '@iconicedu/api/modules/billing/card-fee';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -1113,7 +1114,17 @@ export class BookingHoldsService {
         return null;
       },
     );
-    return { ...vm, cardOffer };
+    // ADR-035: a lesson-credit booking paid by card shows the card fee at review.
+    const cardFee =
+      vm.paymentOption === 'lesson_credit'
+        ? await readCardFeePolicy(this.prisma, orgId, vm.currency).catch(
+            (error: unknown) => {
+              this.logger.warn(`Reading the card fee failed: ${String(error)}`);
+              return null;
+            },
+          )
+        : null;
+    return { ...vm, cardOffer, ...(cardFee ? { cardFee } : {}) };
   }
 
   async release(

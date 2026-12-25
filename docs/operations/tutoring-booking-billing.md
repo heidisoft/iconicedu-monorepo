@@ -300,6 +300,49 @@ The mobile app asks for `in_page` for booking payment, the card offered after bo
 
 Guardians ask for a refund of unused paid credit at `billing/:orgId/families/:familyId/refund-requests`, and billing staff approve or reject at `billing/:orgId/refunds`. Approval posts the ledger refund at once, so the credit can't be spent twice. Each original purchase drawn on (newest first) gets a Stripe refund against its payment, or a manual payout that staff record (`POST /billing/:orgId/refunds/portions/:portionId/manual-payout`) when Stripe can't refund it. Refund status follows the webhook and a polling sweep. A checkout payment kept as credit because its booking lapsed, and still unused after 7 days, is refunded automatically (`refunds` in the dispatch response).
 
+## Card Processing Fee (ADR-035 Phase 2)
+
+An organization can pass its card processing cost on to families. It is off by default and
+behind `enable-family-card-fee`, which is evaluated per organization (distinct id
+`org:<orgId>`). While the flag is off, no fee is charged, the **Card fees** page is hidden, and
+`POST /billing/:orgId/pricing/card-fee` is refused.
+
+- **Setting.** Settings → Payments → **Card fees** publishes a dated `family_card_fee_settings`
+  row per currency: on or off, a rate (at most 10%) and a fixed amount per payment. It is
+  audited as `billing.card_fee_published`. The page reminds staff to check local surcharging
+  rules first.
+- **Which payments.** Every card payment carries the fee:
+  - booking checkout;
+  - bill payments;
+  - Add credit;
+  - tutor-proposal payments;
+  - autopay;
+  - auto-reload.
+
+  Manually recorded payments don't.
+
+- **How it is worked out.** `round(amount × rate) + fixed`, on the payment total including its
+  tax. The fee is then taxed at the organization's tax rate. With inclusive tax, the tax is
+  split out of the fee. `cardFeeFor` in `packages/shared-types/src/vm/card-fee.ts` is the one
+  implementation.
+- **Where it is stored.**
+  - Each payment and checkout attempt keeps `card_fee_minor` and `card_fee_tax_minor`, fixed
+    when it is created.
+  - Stripe is charged `amount + fee + fee tax`, and Checkout shows the fee and its tax as their
+    own lines.
+  - The fee never enters the credit ledger. Credit, settlement, offers, margin and tutor pay
+    use `amount_minor` only.
+  - Webhook verification and provider reconciliation compare Stripe's amount with the full
+    charge.
+- **What families see.**
+  - Billing, Add credit, Automatic payments and booking review name the fee and the total.
+  - Receipts and failure notices give the charged total.
+  - Turning on autopay accepts the fee in its consent text.
+- **Refunds.** A refund portion that returns everything a card payment bought also returns its
+  fee and tax (`card_fee_refund_minor`), unless staff untick **Return the card fee**
+  (`include_card_fee` on `POST /billing/:orgId/refunds`). Guardian requests always include it.
+  Partial refunds keep the fee.
+
 ## Lesson-Credit Checkout
 
 ### Introductory offers

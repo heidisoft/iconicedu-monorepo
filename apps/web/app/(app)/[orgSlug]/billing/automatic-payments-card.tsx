@@ -8,6 +8,7 @@ import {
   nextAutopayCharge,
   type AutoReloadHoldReason,
   type AutoReloadVM,
+  type CardFeePolicyVM,
   type CreditLimitsVM,
   type FamilyBillingAccountVM,
   type SetAutoReloadPayload,
@@ -30,6 +31,7 @@ import {
   formatMinor,
   parseMajorToMinor,
 } from '@iconicedu/web/lib/billing/family-billing.api';
+import { CardFeeNote } from './card-fee-note';
 
 const HOLD_LABELS: Record<AutoReloadHoldReason, string> = {
   paused: 'Paused after failed charges. Turn it on again, or save a new card.',
@@ -64,6 +66,7 @@ export function AutomaticPaymentsCard({
   onRemoveCard,
   onAutopay,
   onAutoReload,
+  cardFee = null,
 }: {
   account: FamilyBillingAccountVM;
   busy: string | null;
@@ -71,6 +74,8 @@ export function AutomaticPaymentsCard({
   onRemoveCard: (methodId: string) => void;
   onAutopay: (enabled: boolean) => void;
   onAutoReload: (input: SetAutoReloadPayload) => void;
+  /** ADR-035: the card fee each automatic charge adds. */
+  cardFee?: CardFeePolicyVM | null;
 }) {
   const card = account.savedCard;
   const isOn = Boolean(card?.autopay || account.autoReload?.enabled);
@@ -82,6 +87,7 @@ export function AutomaticPaymentsCard({
           Never miss a payment or run out of credit. You get a receipt for every charge
           and can turn these off at any time.
         </CardDescription>
+        <CardFeeNote policy={cardFee} what="Each automatic charge" />
       </CardHeader>
       <CardContent className="flex flex-col gap-4 text-sm">
         <div className="grid items-start gap-4 lg:grid-cols-2">

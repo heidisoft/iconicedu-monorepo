@@ -853,6 +853,31 @@ describe('BookingFlow', () => {
     ).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('names the card fee in what is charged today (ADR-035)', async () => {
+    const api = fakeApi({
+      createHold: vi.fn().mockResolvedValue(
+        creditHold({
+          cardFee: {
+            currency: 'USD',
+            rateBasisPoints: 290,
+            fixedMinor: 30,
+            taxBasisPoints: 0,
+            taxInclusive: false,
+            taxLabel: null,
+          },
+        }),
+      ),
+    });
+    await chooseTime(api);
+    await screen.findByRole('button', { name: 'Add $45.00 credit and book' });
+    // 2.9% of $45.00 is $1.31 (rounded), plus $0.30.
+    expect(
+      screen.getByText(
+        'Charged today: $46.61, including a $1.61 card processing fee. $45.00 becomes credit.',
+      ),
+    ).toBeTruthy();
+  });
+
   it('hides the teacher choice when only one teacher teaches the subject', async () => {
     const api = fakeApi();
     await chooseTime(api);

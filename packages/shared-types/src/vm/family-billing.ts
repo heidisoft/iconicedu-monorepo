@@ -1,5 +1,6 @@
 import type { CheckoutUi } from './payment-providers';
 import type { BillingDocumentIssuerVM } from './billing-settings';
+import type { CardFeePolicyVM, CardFeeVM } from './card-fee';
 /**
  * Family billing contracts (TASK-009, TASK-011, TASK-013, TASK-020):
  * monthly top-ups and bills, what a family owes, family payments, and the
@@ -72,6 +73,11 @@ export interface FamilyPaymentQuoteVM {
   totalMinor: number;
   /** Echo it when paying; a changed total is refused as `stale_quote`. */
   quoteVersion: string;
+  /**
+   * ADR-035 phase 2: the card processing fee and its tax added when paying by
+   * card. Absent or zero when the organization doesn't pass the fee on.
+   */
+  cardFee?: CardFeeVM | null;
 }
 
 export type FamilyPaymentSelection = { payAll: true } | { itemIds: string[] };
@@ -91,6 +97,9 @@ export interface FamilyPaymentVM {
   status: 'open' | 'paid' | 'failed' | 'expired';
   currency: string;
   amountMinor: number;
+  /** ADR-035 phase 2: the card fee and its tax charged with this payment, if any. */
+  cardFeeMinor?: number;
+  cardFeeTaxMinor?: number;
   unappliedMinor: number;
   failureReason: string | null;
   createdAt: string;
@@ -197,6 +206,11 @@ export interface FamilyBillingSummaryVM {
   onlinePayments: boolean;
   /** Automatic offers the family can work toward (ADR-024); absent when none are on. */
   offers?: FamilyOffersVM;
+  /**
+   * ADR-035 phase 2: the card fee in each account's currency, keyed by
+   * currency, shown before a family pays by card. Absent when none applies.
+   */
+  cardFees?: Record<string, CardFeePolicyVM>;
 }
 
 /** A child's progress toward this month's monthly-lessons saving (ADR-024). */
@@ -275,7 +289,7 @@ export function autoReloadConsentText(input: {
 }
 
 export const AUTOPAY_CONSENT_TEXT =
-  'I authorize this organization to charge my saved card for top-ups and bills on their due date. I can turn this off at any time.';
+  'I authorize this organization to charge my saved card for top-ups and bills on their due date, plus any card processing fee and its tax shown in Billing. I can turn this off at any time.';
 
 /**
  * Asking for a card when a booking costs nothing today. The card is only saved:

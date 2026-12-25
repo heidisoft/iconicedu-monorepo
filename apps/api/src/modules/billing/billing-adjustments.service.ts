@@ -1,5 +1,14 @@
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+} from '@nestjs/common';
 import { Prisma, type PrismaClient } from '@prisma/client';
+import {
+  MAX_CARD_FEE_RATE_BASIS_POINTS,
+  type PublishCardFeeSettingPayload,
+} from '@iconicedu/shared-types';
 import type {
   BillingDocumentIssuerVM,
   BillingSettingsOverviewVM,
@@ -12,6 +21,7 @@ import { requireBillingStaff } from './require-billing-staff';
 import { bookableTutorExistsSql, subjectSetupGaps } from './subject-setup';
 import { parsePricingDate } from './tutoring-pricing-reader';
 import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
+import { cardFeeFlagOn } from './card-fee';
 
 export interface DiscountSubmission {
   scope: DiscountScopeVM;
@@ -236,6 +246,66 @@ export class BillingAdjustmentsService {
     }
   }
 
+  /**
+   * ADR-035 phase 2: the card processing fee passed on to families in a
+   * currency, from a date. A rate above 10% is refused: the fee only recovers
+   * what the processor charges.
+   */
+  async publishCardFee(
+    authUserId: string,
+    orgId: string,
+    input: PublishCardFeeSettingPayload,
+  ) {
+    const actorId = await requireBillingStaff(authUserId, orgId, 'billing.settings');
+    // ADR-035: refused while `enable-family-card-fee` is off, as the page is hidden.
+    if (!(await cardFeeFlagOn(orgId)))
+      throw new ForbiddenException('Card fees are not available for this organization');
+    const effectiveFrom = requireDate(input.effectiveFrom);
+    if (
+      input.rateBasisPoints < 0 ||
+      input.rateBasisPoints > MAX_CARD_FEE_RATE_BASIS_POINTS
+    )
+      throw new BadRequestException('The card fee rate must be between 0% and 10%');
+    if (input.fixedMinor < 0 || input.fixedMinor > 100_000)
+      throw new BadRequestException('The fixed card fee is out of range');
+    if (input.enabled && input.rateBasisPoints === 0 && input.fixedMinor === 0)
+      throw new BadRequestException(
+        'Set a rate or a fixed amount, or switch the fee off',
+      );
+    return this.prisma.$transaction(async (tx) => {
+      const setting = await tx.familyCardFeeSetting.create({
+        data: {
+          orgId,
+          currency: input.currency.toUpperCase(),
+          enabled: input.enabled,
+          rateBasisPoints: input.rateBasisPoints,
+          fixedMinor: BigInt(input.fixedMinor),
+          effectiveFrom,
+          createdByAccountId: actorId,
+        },
+        select: { id: true },
+      });
+      await recordBillingAudit(tx, {
+        orgId,
+        actorId,
+        actorKind: 'staff',
+        action: 'card_fee_published',
+        targetId: setting.id,
+        reason: input.reason.trim(),
+        requestSource: 'billing-api',
+        beforeValues: {},
+        afterValues: {
+          currency: input.currency,
+          enabled: input.enabled,
+          rateBasisPoints: input.rateBasisPoints,
+          fixedMinor: input.fixedMinor,
+          effectiveFrom: input.effectiveFrom,
+        },
+      });
+      return setting;
+    });
+  }
+
   async publishReceiptIdentity(
     authUserId: string,
     orgId: string,
@@ -293,6 +363,7 @@ export class BillingAdjustmentsService {
       families,
       issuerDefaults,
       classroomDefaults,
+      cardFees,
     ] = await Promise.all([
       this.prisma.orgBillingSetting.findMany({ where: { orgId } }),
       this.prisma.tutoringClassOffering.findMany({ where: { orgId } }),
@@ -344,6 +415,10 @@ export class BillingAdjustmentsService {
         where: { orgId },
         select: { meetingProvider: true },
       }),
+      // ADR-035 phase 2: shown only while `enable-family-card-fee` is on.
+      cardFeeFlagOn(orgId).then((on) =>
+        on ? this.prisma.familyCardFeeSetting.findMany({ where: { orgId } }) : null,
+      ),
     ]);
     const settingRows = currentAndScheduled(
       settings.map((row) => ({
@@ -482,6 +557,24 @@ export class BillingAdjustmentsService {
         (row) => row.currency,
         today,
       ),
+      ...(cardFees
+        ? {
+            cardFees: currentAndScheduled(
+              cardFees
+                .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+                .map((row) => ({
+                  id: row.id,
+                  effectiveFrom: isoDate(row.effectiveFrom),
+                  currency: row.currency,
+                  enabled: row.enabled,
+                  rateBasisPoints: row.rateBasisPoints,
+                  fixedMinor: Number(row.fixedMinor),
+                })),
+              (row) => row.currency,
+              today,
+            ),
+          }
+        : {}),
       receiptDefaults: issuerDefaults[0] ?? null,
       receiptIdentities: currentAndScheduled(
         identities.map((row) => ({

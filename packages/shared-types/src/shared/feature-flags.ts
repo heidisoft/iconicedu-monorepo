@@ -38,6 +38,7 @@ export const platformFeatureFlagKeys = {
   enableMobileAppTour: 'enable-mobile-app-tour',
   enableWorkspaceCreation: 'enable-workspace-creation',
   enableTutorGifts: 'enable-tutor-gifts',
+  enableFamilyCardFee: 'enable-family-card-fee',
   enableMessageTypeComposer: 'enable-message-type-composer',
   enableAssessments: 'assessments-enabled',
   enableAdminJobStorage: 'admin-job-storage',

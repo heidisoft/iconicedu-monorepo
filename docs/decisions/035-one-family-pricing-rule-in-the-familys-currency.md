@@ -1,7 +1,7 @@
 # ADR-035 — One family pricing rule, families billed in their own currency, and the card fee on the bill
 
 **Date:** 2026-12-24
-**Status:** Accepted (phase 1 built 2026-12-24; phases 2 and 3 not started)
+**Status:** Accepted (phase 1 built 2026-12-24; phase 2 built 2026-12-24 behind `enable-family-card-fee`; phase 3 not started)
 
 This supersedes:
 
@@ -242,6 +242,53 @@ Each phase ships on its own:
 Tutoring billing isn't live in production yet, so phase 1 ships without a flag (the standing
 exemption for tutoring billing). Phases 2 and 3 move money in new ways, so each goes behind its
 own default-off flag: `enable-family-card-fee` and `enable-family-currencies`.
+
+**Phase 2 as built (2026-12-24), behind `enable-family-card-fee`:**
+
+- **Setting.** `family_card_fee_settings` holds a dated row per currency: on or off, a rate in
+  basis points (at most 10%) and a fixed amount. Staff publish it from Settings → Payments →
+  **Card fees** (`POST .../pricing/card-fee`, audited as `billing.card_fee_published`). The page
+  and the route exist only while the flag is on. The flag is evaluated per organization, with
+  distinct id `org:<orgId>`.
+- **Scope.** It applies to every card payment:
+  - booking checkout;
+  - bill payments;
+  - credit top-ups;
+  - tutor-proposal payments;
+  - autopay;
+  - auto-reload.
+
+  Manual and external payments never carry the fee.
+
+- **Formula and tax.** The fee is `round(amount × rate) + fixed`, where the amount is the
+  payment's total with its tax. The fee is always taxed at the organization's `tax_rate`
+  setting, with no per-organization switch. Where prices include tax, the fee includes its tax
+  too, and the tax is split out of it.
+- **Where the fee lives.**
+  - The fee and its tax are stored on the payment (`family_payments` and
+    `booking_checkout_attempts`, as `card_fee_minor` and `card_fee_tax_minor`).
+  - **They never enter the credit ledger.** This is not the `card_fee` ledger kind §4.4
+    proposed: the ledger's buckets are database-enforced, and credit must equal what the
+    family bought. Settlement, offers, margin and tutor pay read only `amount_minor`.
+  - The fee is fixed when the payment or checkout attempt is created. A fee change changes
+    the quote version, so an open page with the old fee is never reused.
+- **What families see.**
+  - Stripe Checkout shows **Card processing fee** and **<tax name> on card processing fee**
+    as their own lines.
+  - The Billing page, Add credit, Automatic payments and booking review name the fee and the
+    total before payment.
+  - The autopay consent text mentions the fee.
+  - The receipt and payment-failed notices give the charged total.
+- **Verification and reconciliation** compare Stripe's amount with
+  `amount + fee + fee tax`. Refunds compare the portion plus `card_fee_refund_minor`.
+- **Refunds.** A refund portion that returns everything a card payment bought also returns
+  that payment's fee and tax, unless staff untick **Return the card fee** (`include_card_fee`).
+  Partial refunds keep the fee.
+- **Not built.** Bills are issued before anyone knows how the family will pay, so the fee is on
+  the payment, never a line on the bill document.
+
+Questions 2 and 5 below were decided for phase 2. Top-ups carry the fee like every other card
+payment, and the fee is always taxed.
 
 ## Alternatives considered
 

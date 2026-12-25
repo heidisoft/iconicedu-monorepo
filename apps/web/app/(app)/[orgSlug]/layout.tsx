@@ -37,6 +37,7 @@ import {
   enableCommunityChannels,
   enableConversationAudit,
   enableTutorGifts,
+  enableFamilyCardFee,
   enableDedicatedStaff,
   enableActivityHistory,
   enableWorkspaceCreation,
@@ -235,6 +236,10 @@ export default async function Layout({
     basePath: `/${orgSlug}`,
     payments: paymentsEnabled,
     billingOperations: billingOperationsEnabled,
+    familyCardFee:
+      billingOperationsEnabled &&
+      adminCan('billing.settings') &&
+      (await enableFamilyCardFee.run({ identify: { orgId: account.org_id } })),
     memberPolicies: memberPoliciesEnabled,
     conversationAudit: conversationAuditEnabled,
     supportQueue: supportQueueEnabled,

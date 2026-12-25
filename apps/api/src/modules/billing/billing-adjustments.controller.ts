@@ -32,7 +32,9 @@ import {
   AUTOMATIC_OFFER_SCOPES,
   AUTOMATIC_OFFER_TYPES,
   OFFER_COMBINATION_MODES,
+  MAX_CARD_FEE_RATE_BASIS_POINTS,
   type AutomaticOfferPayload,
+  type PublishCardFeeSettingPayload,
   type OfferCombinationPayload,
 } from '@iconicedu/shared-types';
 import { AutomaticOffersService } from './automatic-offers.service';
@@ -70,6 +72,13 @@ class PublishTaxRateDto extends EffectiveDto implements TaxRateSubmission {
   @IsInt() @Min(0) @Max(10_000) basisPoints!: number;
   @IsBoolean() inclusive!: boolean;
   @IsString() @Length(1, 60) @Matches(/\S/) label!: string;
+}
+
+class PublishCardFeeDto extends EffectiveDto implements PublishCardFeeSettingPayload {
+  @Matches(/^[A-Z]{3}$/) currency!: string;
+  @IsBoolean() enabled!: boolean;
+  @IsInt() @Min(0) @Max(MAX_CARD_FEE_RATE_BASIS_POINTS) rateBasisPoints!: number;
+  @IsInt() @Min(0) @Max(100_000) fixedMinor!: number;
 }
 
 class SyncStripeTaxDto extends EffectiveDto implements StripeTaxSyncSubmission {
@@ -184,6 +193,17 @@ export class BillingAdjustmentsController {
     @Body() body: PublishTaxRateDto,
   ) {
     return this.adjustments.publishTaxRate(req.user.id, orgId, body);
+  }
+
+  /** ADR-035 phase 2: the card processing fee passed on to families. */
+  @Post('pricing/card-fee')
+  @Header('Cache-Control', 'no-store')
+  publishCardFee(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Body() body: PublishCardFeeDto,
+  ) {
+    return this.adjustments.publishCardFee(req.user.id, orgId, body);
   }
 
   /** ADR-009: publishes the tax rate Stripe Tax calculates for the organization. */

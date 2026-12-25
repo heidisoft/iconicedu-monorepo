@@ -367,3 +367,39 @@ it('changes only the academy family pricing rule, and links to subjects that hav
     amount: 1500,
   });
 });
+
+it('lists the card fee in force and publishes a new one (ADR-035)', async () => {
+  const user = userEvent.setup();
+  get.mockResolvedValue({
+    ...overview,
+    cardFees: [
+      {
+        id: 'fee-a',
+        effectiveFrom: '2026-12-01',
+        current: true,
+        currency: 'AUD',
+        enabled: true,
+        rateBasisPoints: 175,
+        fixedMinor: 30,
+      },
+    ],
+  } satisfies BillingSettingsOverviewVM);
+  render(<BillingSettingsEditor orgId="org-a" section="card-fees" />);
+  expect(await screen.findByText('1.75% + AUD 0.30')).toBeInTheDocument();
+  expect(screen.getByText(/card surcharges are allowed/)).toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'New card fee' }));
+  const form = within(await screen.findByRole('form', { name: 'New card fee' }));
+  await user.type(form.getByLabelText('Rate (%)'), '2.9');
+  await user.type(form.getByLabelText('Fixed amount per payment (AUD)'), '0.3');
+  await user.type(form.getByLabelText('Reason for the change'), 'Pass on card costs');
+  await user.click(form.getByRole('button', { name: 'Publish card fee' }));
+  expect(post).toHaveBeenLastCalledWith('/billing/org-a/pricing/card-fee', {
+    effectiveFrom: '2026-12-07',
+    reason: 'Pass on card costs',
+    currency: 'AUD',
+    enabled: true,
+    rateBasisPoints: 290,
+    fixedMinor: 30,
+  });
+});

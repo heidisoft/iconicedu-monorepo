@@ -29,7 +29,8 @@ export async function recordFamilyPaymentResult(
        where payment.id = ${event.paymentId}::uuid and payment.stripe_account_id = ${accountId}
          and payment.status = 'open' and account.id = payment.billing_account_id
       returning payment.org_id as "orgId", account.family_id as "familyId",
-                payment.amount_minor as "amountMinor", payment.currency
+                payment.amount_minor + payment.card_fee_minor + payment.card_fee_tax_minor
+                  as "amountMinor", payment.currency
     `;
     // TASK-025: only the first failure notifies; a repeat finds no open payment.
     if (failed)
@@ -42,6 +43,7 @@ export async function recordFamilyPaymentResult(
       });
     return;
   }
+  // ADR-035 phase 2: the card is charged the payment's amount plus its card fee and tax.
   const recorded = await prisma.$executeRaw`
     update public.family_payments
        set status = 'paid', paid_at = coalesce(paid_at, now()), failure_reason = null,
@@ -49,7 +51,7 @@ export async function recordFamilyPaymentResult(
            stripe_customer_id = coalesce(stripe_customer_id, ${event.customerId})
      where id = ${event.paymentId}::uuid
        and stripe_account_id = ${accountId}
-       and amount_minor = ${event.amountMinor}::bigint
+       and amount_minor + card_fee_minor + card_fee_tax_minor = ${event.amountMinor}::bigint
        and currency = ${event.currency}
        and status in ('open', 'failed', 'expired', 'paid')
        and (stripe_payment_intent_id is null or stripe_payment_intent_id = ${event.paymentIntentId})

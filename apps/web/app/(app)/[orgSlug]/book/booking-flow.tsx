@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import {
   AUTOPAY_CONSENT_TEXT,
+  cardFeeFor,
   classRequestSubjectFields,
   isTutorLinkCode,
   LATE_CANCEL_ALLOWANCE_COPY,
@@ -2211,7 +2212,7 @@ function HoldStep({
               <span className="text-xs text-muted-foreground">
                 {selected.chargeTodayMinor === 0
                   ? `Nothing to pay today: ${money(selected.availableCreditAppliedMinor)} of your credit covers these lessons.`
-                  : `Charged today: ${money(selected.chargeTodayMinor)}`}
+                  : chargedTodayLabel(selected.chargeTodayMinor, hold.cardFee, money)}
               </span>
             </div>
           ) : null}
@@ -2418,4 +2419,19 @@ function NextOfferPrompt({
       {action}
     </div>
   );
+}
+
+/**
+ * ADR-035: what the card is charged today, with the card processing fee the
+ * academy passes on named, so the total matches the payment page.
+ */
+function chargedTodayLabel(
+  amountMinor: number,
+  policy: BookingHoldVM['cardFee'],
+  money: (minor: number) => string,
+) {
+  const fee = policy ? cardFeeFor(amountMinor, policy) : null;
+  if (!fee?.chargeMinor) return `Charged today: ${money(amountMinor)}`;
+  const tax = fee.taxMinor > 0 ? ' and its tax' : '';
+  return `Charged today: ${money(amountMinor + fee.chargeMinor)}, including a ${money(fee.chargeMinor)} card processing fee${tax}. ${money(amountMinor)} becomes credit.`;
 }

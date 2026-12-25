@@ -1,3 +1,4 @@
+import { cardFeeLines, readCardFeePolicy } from '@iconicedu/api/modules/billing/card-fee';
 import type {
   BookingCheckoutExceptionsVM,
   CheckoutStartVM,
@@ -205,12 +206,21 @@ export class BookingCheckoutService implements OnModuleInit {
     if (!returnUrl)
       throw new BadRequestException('Return path must be a path on the web app');
 
+    // ADR-035 phase 2: read before the transaction, since it may ask PostHog.
+    const heldIn = await this.prisma.bookingHold.findFirst({
+      where: { orgId, id: holdId },
+      select: { currency: true },
+    });
+    const cardFee = heldIn
+      ? await readCardFeePolicy(this.prisma, orgId, heldIn.currency)
+      : null;
     const attempt = await prepareBookingCheckout(this.prisma, {
       orgId,
       holdId,
       authUserId,
       quoteVersion: input.quoteVersion,
       stripeAccountId,
+      cardFee,
     });
     const client = await this.payments.checkoutClient(orgId, stripeAccountId);
     const ui = checkoutUiFor(input.ui, client);
@@ -295,6 +305,7 @@ export class BookingCheckoutService implements OnModuleInit {
       attemptId: row.id,
       accountId: stripeAccountId,
       amountMinor: Number(row.amountMinor),
+      cardFeeLines: cardFeeLines(row, cardFee?.taxLabel ?? null),
       currency: row.currency,
       successUrl: withQuery(returnUrl, { checkout: 'success', hold: holdId }),
       cancelUrl: withQuery(returnUrl, { checkout: 'cancelled', hold: holdId }),

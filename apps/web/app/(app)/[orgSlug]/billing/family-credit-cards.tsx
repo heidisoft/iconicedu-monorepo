@@ -3,6 +3,7 @@
 import * as React from 'react';
 import {
   OFFER_COPY,
+  type CardFeePolicyVM,
   type FamilyBillingAccountVM,
   type FamilyOffersVM,
 } from '@iconicedu/shared-types';
@@ -21,6 +22,7 @@ import {
   formatMinor,
   parseMajorToMinor,
 } from '@iconicedu/web/lib/billing/family-billing.api';
+import { CardFeeNote } from './card-fee-note';
 
 const toMajor = (minor: number) => String(minor / 100);
 
@@ -34,12 +36,15 @@ export function AddCreditCard({
   busy,
   onAddCredit,
   bonus,
+  cardFee = null,
 }: {
   account: FamilyBillingAccountVM;
   busy: string | null;
   onAddCredit: (amountMinor: number) => void;
   /** ADR-024: extra credit on a large enough top-up, once a month. */
   bonus?: FamilyOffersVM['topUpBonus'];
+  /** ADR-035: the card fee added to the payment, never to the credit. */
+  cardFee?: CardFeePolicyVM | null;
 }) {
   const limits = account.creditLimits;
   const [custom, setCustom] = React.useState('');
@@ -105,6 +110,10 @@ export function AddCreditCard({
             )}
           </p>
         ) : null}
+        <CardFeeNote
+          policy={cardFee}
+          amountMinor={amount !== null && !outOfRange ? amount : null}
+        />
         <Button
           className="self-start"
           disabled={busy !== null || amount === null || outOfRange}

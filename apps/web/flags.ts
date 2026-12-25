@@ -553,6 +553,29 @@ export const enableTutorGifts = flag<boolean, { profileId?: string | null }>({
   },
 });
 
+/**
+ * ADR-035: the card processing fee families pay. Decided per organization, as
+ * the API does (`org:<id>`), so the settings page and the charge agree.
+ */
+export const enableFamilyCardFee = flag<boolean, { orgId?: string | null }>({
+  key: platformFeatureFlagKeys.enableFamilyCardFee,
+  description:
+    'Adds the academy’s card processing fee, with tax, to card payments families make, and shows the Card fees settings page (ADR-035). Off charges no fee.',
+  options: [
+    { label: 'Off', value: false },
+    { label: 'On', value: true },
+  ],
+  defaultValue: false,
+  async decide({ entities }) {
+    const orgId = entities?.orgId?.trim();
+    if (!orgId) return false;
+    return evaluateWebBooleanFlag({
+      flagKey: platformFeatureFlagKeys.enableFamilyCardFee,
+      profileId: `org:${orgId}`,
+    });
+  },
+});
+
 export const webFlags = {
   enableAdminJobStorage,
   enableClassroomWhiteboard,
@@ -585,6 +608,7 @@ export const webFlags = {
   enableThreadReplyFocus,
   enableWorkspaceCreation,
   enableTutorGifts,
+  enableFamilyCardFee,
 } as const;
 
 export type WebFlagKey = keyof typeof webFlags;

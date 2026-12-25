@@ -78,6 +78,8 @@ export function billingStaffAreaApi(api: ApiClient, orgId: string) {
       currency: string;
       amountMinor: number;
       reason: string;
+      /** ADR-035: return a whole payment's card fee (the API defaults to true). */
+      includeCardFee?: boolean;
     }) => api.post<StaffRefundRequestVM>(`${billing}/refunds`, input),
   };
 }

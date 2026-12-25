@@ -14,7 +14,7 @@ export async function recordVerifiedBookingPayment(
      where id = ${payment.attemptId}::uuid
        and stripe_account_id = ${accountId}
        and stripe_session_id = ${payment.sessionId}
-       and amount_minor = ${payment.amountMinor}::bigint
+       and amount_minor + card_fee_minor + card_fee_tax_minor = ${payment.amountMinor}::bigint
        and currency = ${payment.currency}
        and (stripe_payment_intent_id is null
          or stripe_payment_intent_id = ${payment.paymentIntentId})
