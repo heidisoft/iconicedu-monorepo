@@ -138,6 +138,47 @@ function relevant(permissions: readonly OrgPermissionKey[]): OrgPermissionKey[] 
   return RELEVANT_PERMISSIONS.filter((key) => permissions.includes(key));
 }
 
+/**
+ * Active staff teams with how many people are on each, by name: these ones, or every one
+ * when `ids` is null.
+ */
+export async function staffTeamSummaries(
+  supabase: SupabaseServiceClient,
+  orgId: string,
+  ids: readonly string[] | null,
+): Promise<ClassroomStaffTeamVM[]> {
+  if (ids && !ids.length) return [];
+  let query = supabase
+    .from('staff_teams')
+    .select('id, name')
+    .eq('org_id', orgId)
+    .is('archived_at', null);
+  if (ids) query = query.in('id', [...ids]);
+  const teams = rowsOf(await query.returns<Array<{ id: string; name: string }>>());
+  if (!teams.length) return [];
+  const members = rowsOf(
+    await supabase
+      .from('staff_team_members')
+      .select('team_id')
+      .eq('org_id', orgId)
+      .in(
+        'team_id',
+        teams.map((team) => team.id),
+      )
+      .is('ended_at', null)
+      .returns<Array<{ team_id: string }>>(),
+  );
+  const counts = new Map<string, number>();
+  for (const { team_id: id } of members) counts.set(id, (counts.get(id) ?? 0) + 1);
+  return teams
+    .map((team) => ({
+      id: team.id,
+      name: team.name,
+      memberCount: counts.get(team.id) ?? 0,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
 /** Who looks after each family and classroom (ADR-029). */
 @Injectable()
 export class StaffAssignmentsService {
@@ -367,33 +408,11 @@ export class StaffAssignmentsService {
         .returns<Array<{ team_id: string }>>(),
     );
     if (!links.length) return [];
-    const ids = links.map((row) => row.team_id);
-    const [teams, members] = await Promise.all([
-      supabase
-        .from('staff_teams')
-        .select('id, name')
-        .eq('org_id', orgId)
-        .in('id', ids)
-        .is('archived_at', null)
-        .returns<Array<{ id: string; name: string }>>(),
-      supabase
-        .from('staff_team_members')
-        .select('team_id')
-        .eq('org_id', orgId)
-        .in('team_id', ids)
-        .is('ended_at', null)
-        .returns<Array<{ team_id: string }>>(),
-    ]);
-    const counts = new Map<string, number>();
-    for (const { team_id: id } of rowsOf(members))
-      counts.set(id, (counts.get(id) ?? 0) + 1);
-    return rowsOf(teams)
-      .map((team) => ({
-        id: team.id,
-        name: team.name,
-        memberCount: counts.get(team.id) ?? 0,
-      }))
-      .sort((a, b) => a.name.localeCompare(b.name));
+    return staffTeamSummaries(
+      supabase,
+      orgId,
+      links.map((row) => row.team_id),
+    );
   }
 
   /** Another organization's family or classroom is "not found", like a deleted one. */
@@ -469,6 +488,11 @@ export class StaffAssignmentsService {
       canAssign: access.permissions.includes('staff.assign'),
       ...(await this.contactRules(supabase, orgId, target)),
       teams: await this.teams(supabase, orgId, target),
+      // A classroom's own screen chooses its teams (ADR-036 §2); a family's doesn't.
+      teamOptions:
+        target.learningSpaceId && access.permissions.includes('staff.assign')
+          ? await staffTeamSummaries(supabase, orgId, null)
+          : null,
     };
   }
 }

@@ -52,6 +52,7 @@ beforeEach(() => {
     contactRule: null,
     organizationContactRule: 'support',
     teams: [],
+    teamOptions: null,
   };
   get.mockImplementation(async (path: string) =>
     path === '/staff-assignments' ? current : [ada, olive, sam],
@@ -237,4 +238,74 @@ it('shows no teams for a family', async () => {
   render(<DedicatedStaffEditor orgId="org" target={{ familyId: 'fam' }} />);
   await screen.findByLabelText('Lead');
   expect(screen.queryByText('Teams')).toBeNull();
+});
+
+const classroom = () =>
+  render(
+    <DedicatedStaffEditor
+      orgId="org"
+      target={{ learningSpaceId: 'room' }}
+      teamsHref="/i/admin/users/teams"
+    />,
+  );
+
+it('chooses a classroom’s teams here, with no picker for people', async () => {
+  const user = userEvent.setup();
+  current.teams = [{ id: 't1', name: 'Maths support', memberCount: 3 }];
+  current.teamOptions = [
+    { id: 't1', name: 'Maths support', memberCount: 3 },
+    { id: 't2', name: 'Weekend desk', memberCount: 1 },
+  ];
+  put.mockResolvedValue([
+    { id: 't1', name: 'Maths support', memberCount: 3 },
+    { id: 't2', name: 'Weekend desk', memberCount: 1 },
+  ]);
+  classroom();
+  const maths = await screen.findByLabelText('Maths support · 3 people');
+  expect(maths).toBeChecked();
+  expect(screen.queryByLabelText('Team')).toBeNull();
+  expect(screen.queryByText('Added directly')).toBeNull();
+  await user.click(screen.getByLabelText('Weekend desk · 1 person'));
+  await user.click(screen.getByRole('button', { name: 'Save staff' }));
+  await waitFor(() =>
+    expect(put).toHaveBeenCalledWith('/staff-teams/classrooms/room', {
+      orgId: 'org',
+      teamIds: ['t1', 't2'],
+      expectedTeamIds: ['t1'],
+    }),
+  );
+  // The lead didn't change, so the people aren't saved again.
+  expect(put).toHaveBeenCalledTimes(1);
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Save staff' })).toBeDisabled(),
+  );
+});
+
+it('lists people added to a classroom directly before, so they can be removed', async () => {
+  const user = userEvent.setup();
+  current.staff.push(assigned(olive, 'team'));
+  current.teamOptions = [];
+  put.mockResolvedValue({ ...current, staff: [assigned(sam, 'lead')] });
+  classroom();
+  expect(await screen.findByText('Added directly')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Remove Olive from the team' }));
+  expect(screen.queryByText('Added directly')).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Save staff' }));
+  await waitFor(() =>
+    expect(put).toHaveBeenCalledWith('/staff-assignments', {
+      orgId: 'org',
+      learningSpaceId: 'room',
+      leadProfileId: 'sam',
+      teamProfileIds: [],
+      version: 'v1',
+    }),
+  );
+});
+
+it('shows a classroom’s teams to someone who can’t change them', async () => {
+  current.canAssign = false;
+  current.teams = [{ id: 't1', name: 'Maths support', memberCount: 3 }];
+  classroom();
+  expect(await screen.findByText('Maths support · 3 people')).toBeInTheDocument();
+  expect(screen.queryByRole('checkbox')).toBeNull();
 });

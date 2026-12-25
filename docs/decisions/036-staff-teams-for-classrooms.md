@@ -35,6 +35,13 @@ A team is given any number of classrooms, and a classroom can belong to any numb
 classroom keeps its own **lead** (ADR-029): one person who answers first. Its teams add the group
 responsible when help is needed.
 
+A classroom's team comes from its teams, not from people picked one by one. Its **Dedicated staff**
+tab chooses the lead and the teams (`PUT /staff-teams/classrooms/:learningSpaceId`), with the same
+permissions as giving a team classrooms (§5). It offers no picker for people. Anyone added to a
+classroom's team directly before stays listed under **Added directly**, so they can be removed.
+The API still keeps direct classroom team members, because a handover (ADR-029) moves them. Families
+keep their own picker.
+
 ### 3. A team's members are the classroom's team, worked out when asked
 
 Team members are never copied onto classrooms. `dedicated_staff()`, the one place that says who looks
@@ -44,7 +51,8 @@ classroom's lead and its directly assigned team, and leaves out anyone already l
 - someone who joins a team looks after every classroom it has, at once, and someone who leaves stops;
 - notices, the Mine lists, staff Home, cover while the lead is away and a parent's contacts all follow
   without their own changes; and
-- the classroom's **Dedicated staff** tab lists its teams, with a link to edit them.
+- the classroom's **Dedicated staff** tab lists its teams and lets someone with `staff.assign`
+  choose them (§2).
 
 Families keep their direct assignments, and can also have home teams (§7).
 

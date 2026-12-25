@@ -15,6 +15,7 @@ import {
   STAFF_TEAM_NAME_MAX,
   STAFF_TEAM_TUTORS_MAX,
   SUPPORT_ROUTABLE_CATEGORIES,
+  type ClassroomStaffTeamVM,
   type OrgAccessVM,
   type OrgPermissionKey,
   type SupportCategoryRouteVM,
@@ -34,7 +35,10 @@ import { listOrgAdminMembers } from '@iconicedu/api/lib/org/permission-holders';
 import { assertDedicatedStaffEnabled } from '@iconicedu/api/lib/staff-assignments/dedicated-staff-flag';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { participantDisplayName } from '@iconicedu/api/modules/channels/admin-channels.service';
-import { uuidOf } from '@iconicedu/api/modules/staff-assignments/staff-assignments.service';
+import {
+  staffTeamSummaries,
+  uuidOf,
+} from '@iconicedu/api/modules/staff-assignments/staff-assignments.service';
 import { avatarOf } from '@iconicedu/api/modules/support/support.service';
 import { getRequestContext } from '@iconicedu/api/observability/request-context';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
@@ -232,6 +236,99 @@ export class StaffTeamsService {
         this.readRouting(orgId),
       ]);
     return { teams, canManage, classroomOptions, familyOptions, tutorOptions, routing };
+  }
+
+  /**
+   * The teams that look after one classroom, chosen on the classroom's own screen (§2). Each
+   * team changed gets a new version, so a team saved from an older view is refused, and an
+   * audit entry. Needs `staff.assign` and `classrooms.view`, as giving a team classrooms does.
+   */
+  async saveClassroomTeams(
+    authUserId: string,
+    learningSpaceIdInput: unknown,
+    body: unknown,
+  ): Promise<ClassroomStaffTeamVM[]> {
+    const learningSpaceId = uuidOf(learningSpaceIdInput, 'learningSpaceId');
+    const input = (body ?? {}) as Record<string, unknown>;
+    const orgId = uuidOf(input.orgId, 'orgId');
+    const teamIds = idList(input.teamIds, 'teamIds', 100);
+    const expected = idList(input.expectedTeamIds, 'expectedTeamIds', 100);
+    const access = await this.authorize(authUserId, orgId, 'staff.assign');
+    this.assertMayChangeClassrooms(access, [learningSpaceId], []);
+    await this.assertClassrooms(orgId, [learningSpaceId], []);
+    if (teamIds.length) {
+      const [{ count }] = await this.prisma.$queryRaw<Array<{ count: number }>>`
+        select count(*)::int as count from public.staff_teams
+         where org_id = ${orgId}::uuid and id = any(${teamIds}::uuid[])
+           and archived_at is null`;
+      if (count !== teamIds.length) throw new NotFoundException('Team not found');
+    }
+    await this.prisma.$transaction(async (tx) => {
+      // The same lock the team's own save takes, so the two take turns.
+      await tx.$queryRaw`
+        select id from public.staff_teams
+         where org_id = ${orgId}::uuid
+           and id = any(${[...new Set([...teamIds, ...expected])]}::uuid[])
+         order by id
+           for update`;
+      const current = (
+        await tx.$queryRaw<Array<{ team_id: string }>>`
+          select c.team_id from public.staff_team_classrooms c
+            join public.staff_teams t on t.id = c.team_id and t.archived_at is null
+           where c.org_id = ${orgId}::uuid and c.learning_space_id = ${learningSpaceId}::uuid
+             and c.ended_at is null`
+      ).map((row) => row.team_id);
+      const same = (a: string[], b: string[]) =>
+        a.length === b.length && a.every((id) => b.includes(id));
+      if (!same(current, expected)) {
+        throw new ConflictException(
+          'Someone else changed this classroom’s teams. Reload it and try again.',
+        );
+      }
+      const added = teamIds.filter((id) => !current.includes(id));
+      const removed = current.filter((id) => !teamIds.includes(id));
+      const now = new Date();
+      if (removed.length) {
+        await tx.staffTeamClassroom.updateMany({
+          where: {
+            orgId,
+            learningSpaceId,
+            endedAt: null,
+            teamId: { in: removed },
+          },
+          data: { endedAt: now, endedBy: access.accountId },
+        });
+      }
+      if (added.length) {
+        await tx.staffTeamClassroom.createMany({
+          data: added.map((teamId) => ({
+            orgId,
+            teamId,
+            learningSpaceId,
+            createdBy: access.accountId,
+          })),
+        });
+      }
+      for (const teamId of [...added, ...removed]) {
+        const [team] = await tx.$queryRaw<Array<{ name: string }>>`
+          update public.staff_teams set updated_at = now()
+           where id = ${teamId}::uuid returning name`;
+        await this.audit(tx, access, 'staff_team.updated', teamId, {
+          name: team?.name ?? '',
+          classroomsAdded: added.includes(teamId) ? 1 : 0,
+          classroomsRemoved: removed.includes(teamId) ? 1 : 0,
+        });
+      }
+    });
+    const links = await this.prisma.staffTeamClassroom.findMany({
+      where: { orgId, learningSpaceId, endedAt: null },
+      select: { teamId: true },
+    });
+    return staffTeamSummaries(
+      createSupabaseServiceClient(),
+      orgId,
+      links.map((row) => row.teamId),
+    );
   }
 
   /** Sends support categories to teams (§9). Needs `staff.assign`, like the teams. */

@@ -8,6 +8,7 @@ import {
   STAFF_ASSIGNMENT_TEAM_MAX,
   missingStaffPermissions,
   suggestFamilyLead,
+  type ClassroomStaffTeamVM,
   type StaffAssignmentTarget,
   type StaffAssignmentVM,
   type StaffAssignmentsResponse,
@@ -20,12 +21,15 @@ import {
   AdminField,
   AdminFieldGroup,
   AdminFormActions,
+  AdminNativeCheckbox,
   AdminNativeSelect,
   AdminSubmitButton,
+  AdminToggleField,
 } from '@iconicedu/web/components/admin/admin-form';
 import { FamilyContactSetting } from '@iconicedu/web/components/admin/family-contact-setting';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { staffAssignmentsApi } from '@iconicedu/web/lib/api/staff-assignments';
+import { staffTeamsApi } from '@iconicedu/web/lib/api/staff-teams';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 
 type Person = Omit<StaffCandidateVM, 'accountId' | 'familiesLed' | 'awayUntil'> & {
@@ -43,6 +47,12 @@ function isConflict(error: unknown) {
 
 const roleOf = (staff: StaffAssignmentVM[], role: StaffAssignmentVM['role']) =>
   staff.filter((person) => person.role === role).map((person) => person.profileId);
+
+const sameIds = (a: readonly string[], b: readonly string[]) =>
+  [...a].sort().join() === [...b].sort().join();
+
+const teamLabel = (team: ClassroomStaffTeamVM) =>
+  `${team.name} · ${team.memberCount} ${team.memberCount === 1 ? 'person' : 'people'}`;
 
 function AwayNote({ person }: { person: Person }) {
   return person.active && person.awayUntil ? (
@@ -80,6 +90,9 @@ export function PersonWarning({
 /**
  * The lead and team of one family or classroom (ADR-029). It loads and saves on its own.
  * People without `staff.assign` see who is assigned; the API refuses their changes.
+ *
+ * A classroom's team comes from staff teams, chosen here (ADR-036 §2): it has no picker
+ * for people. Anyone added to it directly before stays listed, so they can be removed.
  */
 export function DedicatedStaffEditor({
   orgId,
@@ -101,6 +114,7 @@ export function DedicatedStaffEditor({
   const [candidates, setCandidates] = React.useState<StaffCandidateVM[]>([]);
   const [lead, setLead] = React.useState('');
   const [team, setTeam] = React.useState<string[]>([]);
+  const [teamIds, setTeamIds] = React.useState<string[]>([]);
   const [error, setError] = React.useState<string | null>(null);
   const [stale, setStale] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
@@ -109,6 +123,7 @@ export function DedicatedStaffEditor({
     setCurrent(next);
     setLead(roleOf(next.staff, 'lead')[0] ?? '');
     setTeam(roleOf(next.staff, 'team'));
+    setTeamIds(next.teams.map((staffTeam) => staffTeam.id));
     setStale(false);
     setError(null);
   }, []);
@@ -188,24 +203,37 @@ export function DedicatedStaffEditor({
   const addable = candidates.filter(
     ({ profileId }) => profileId !== lead && !team.includes(profileId),
   );
-  const changed =
+  const staffChanged =
     lead !== (roleOf(current.staff, 'lead')[0] ?? '') ||
-    [...team].sort().join() !== roleOf(current.staff, 'team').sort().join();
+    !sameIds(team, roleOf(current.staff, 'team'));
+  const savedTeamIds = current.teams.map((staffTeam) => staffTeam.id);
+  const teamsChanged = !sameIds(teamIds, savedTeamIds);
+  const changed = staffChanged || teamsChanged;
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
     setSaving(true);
     setError(null);
     try {
-      show(
-        await staffAssignmentsApi.save(api, {
+      let next = current;
+      if (staffChanged) {
+        next = await staffAssignmentsApi.save(api, {
           orgId,
           ...target,
           leadProfileId: lead || null,
           teamProfileIds: team,
           version: current.version,
-        }),
-      );
+        });
+      }
+      if (teamsChanged && learningSpaceId) {
+        const teams = await staffTeamsApi.saveClassroomTeams(api, learningSpaceId, {
+          orgId,
+          teamIds,
+          expectedTeamIds: savedTeamIds,
+        });
+        next = { ...next, teams };
+      }
+      show(next);
       toast.success('Dedicated staff saved.');
       onSaved?.();
     } catch (cause) {
@@ -234,6 +262,100 @@ export function DedicatedStaffEditor({
     />
   );
 
+  const directTeam = team.length ? (
+    <ul className="flex flex-col gap-2">
+      {team.map((id) => {
+        const person = people.get(id);
+        if (!person) return null;
+        return (
+          <li key={id} className="rounded-xl border px-3 py-2">
+            <div className="flex items-center justify-between gap-2 text-sm">
+              <span className="min-w-0 truncate">{person.displayName}</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                disabled={saving}
+                aria-label={`Remove ${person.displayName} from the team`}
+                onClick={() => setTeam((ids) => ids.filter((other) => other !== id))}
+              >
+                <X className="size-4" aria-hidden />
+              </Button>
+            </div>
+            <PersonWarning person={person} kind={kind} />
+            <AwayNote person={person} />
+          </li>
+        );
+      })}
+    </ul>
+  ) : null;
+
+  const teamChoices = current.teamOptions ?? [];
+  // A team archived since it was given stays listed, so it can be taken off.
+  const shownTeams = [
+    ...teamChoices,
+    ...current.teams.filter(
+      (staffTeam) => !teamChoices.some((option) => option.id === staffTeam.id),
+    ),
+  ];
+  const teamsSection = (
+    <section aria-labelledby={`${fieldId}-teams`} className="space-y-2">
+      <h3 id={`${fieldId}-teams`} className="text-sm font-medium">
+        Teams
+      </h3>
+      <p className="text-xs text-muted-foreground">
+        Everyone on these teams is this classroom’s team: they see it in their lists and
+        hear about it after the lead.
+      </p>
+      {current.teamOptions ? (
+        shownTeams.length ? (
+          <div className="grid gap-2 sm:grid-cols-2">
+            {shownTeams.map((staffTeam) => {
+              const id = `${fieldId}-team-${staffTeam.id}`;
+              return (
+                <AdminToggleField key={staffTeam.id} id={id} label={teamLabel(staffTeam)}>
+                  <AdminNativeCheckbox
+                    id={id}
+                    checked={teamIds.includes(staffTeam.id)}
+                    disabled={saving}
+                    onChange={(event) =>
+                      setTeamIds((ids) =>
+                        event.target.checked
+                          ? [...ids, staffTeam.id]
+                          : ids.filter((other) => other !== staffTeam.id),
+                      )
+                    }
+                  />
+                </AdminToggleField>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">No teams yet.</p>
+        )
+      ) : current.teams.length ? (
+        <ul className="flex flex-wrap gap-2">
+          {current.teams.map((staffTeam) => (
+            <li key={staffTeam.id}>
+              <Badge variant="secondary">{teamLabel(staffTeam)}</Badge>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          No team looks after this classroom.
+        </p>
+      )}
+      {teamsHref ? (
+        <p className="text-xs">
+          <Link href={teamsHref} className="underline underline-offset-2">
+            Manage teams
+          </Link>
+        </p>
+      ) : null}
+    </section>
+  );
+
   if (!current.canAssign) {
     return (
       <div className="flex flex-col gap-4">
@@ -254,6 +376,7 @@ export function DedicatedStaffEditor({
         ) : (
           <p className="text-sm">Nobody is assigned yet.</p>
         )}
+        {kind === 'classroom' ? teamsSection : null}
         {contactSetting}
       </div>
     );
@@ -309,94 +432,48 @@ export function DedicatedStaffEditor({
             {leadPerson ? <PersonWarning person={leadPerson} kind={kind} /> : null}
             {leadPerson ? <AwayNote person={leadPerson} /> : null}
           </AdminField>
-          <AdminField
-            id={`${fieldId}-team`}
-            label="Team"
-            description="Optional. They help the lead and cover for them."
-          >
-            {team.length ? (
-              <ul className="flex flex-col gap-2">
-                {team.map((id) => {
-                  const person = people.get(id);
-                  if (!person) return null;
-                  return (
-                    <li key={id} className="rounded-xl border px-3 py-2">
-                      <div className="flex items-center justify-between gap-2 text-sm">
-                        <span className="min-w-0 truncate">{person.displayName}</span>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          disabled={saving}
-                          aria-label={`Remove ${person.displayName} from the team`}
-                          onClick={() =>
-                            setTeam((ids) => ids.filter((other) => other !== id))
-                          }
-                        >
-                          <X className="size-4" aria-hidden />
-                        </Button>
-                      </div>
-                      <PersonWarning person={person} kind={kind} />
-                      <AwayNote person={person} />
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : null}
-            <AdminNativeSelect
+          {kind === 'family' ? (
+            <AdminField
               id={`${fieldId}-team`}
-              value=""
-              disabled={
-                saving || !addable.length || team.length >= STAFF_ASSIGNMENT_TEAM_MAX
-              }
-              onChange={(event) => {
-                const added = event.target.value;
-                if (added) setTeam((ids) => [...ids, added]);
-              }}
+              label="Team"
+              description="Optional. They help the lead and cover for them."
             >
-              <option value="">
-                {addable.length ? 'Add someone to the team' : 'Nobody else to add'}
-              </option>
-              {addable.map((person) => (
-                <option key={person.profileId} value={person.profileId}>
-                  {person.displayName}
+              {directTeam}
+              <AdminNativeSelect
+                id={`${fieldId}-team`}
+                value=""
+                disabled={
+                  saving || !addable.length || team.length >= STAFF_ASSIGNMENT_TEAM_MAX
+                }
+                onChange={(event) => {
+                  const added = event.target.value;
+                  if (added) setTeam((ids) => [...ids, added]);
+                }}
+              >
+                <option value="">
+                  {addable.length ? 'Add someone to the team' : 'Nobody else to add'}
                 </option>
-              ))}
-            </AdminNativeSelect>
-          </AdminField>
-        </AdminFieldGroup>
-        {kind === 'classroom' && current ? (
-          <section aria-labelledby={`${fieldId}-teams`} className="space-y-2">
-            <h3 id={`${fieldId}-teams`} className="text-sm font-medium">
-              Teams
-            </h3>
-            {current.teams.length ? (
-              <ul className="flex flex-wrap gap-2">
-                {current.teams.map((staffTeam) => (
-                  <li key={staffTeam.id}>
-                    <Badge variant="secondary">
-                      {staffTeam.name} · {staffTeam.memberCount}{' '}
-                      {staffTeam.memberCount === 1 ? 'person' : 'people'}
-                    </Badge>
-                  </li>
+                {addable.map((person) => (
+                  <option key={person.profileId} value={person.profileId}>
+                    {person.displayName}
+                  </option>
                 ))}
-              </ul>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                No team looks after this classroom.
+              </AdminNativeSelect>
+            </AdminField>
+          ) : team.length ? (
+            <section aria-labelledby={`${fieldId}-direct`} className="space-y-2">
+              <h3 id={`${fieldId}-direct`} className="text-sm font-medium">
+                Added directly
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                Classrooms get their team from the teams below. Remove these people, or
+                put them on a team.
               </p>
-            )}
-            <p className="text-xs text-muted-foreground">
-              Everyone on these teams is also this classroom’s team: they see it in their
-              lists and hear about it after the lead.{' '}
-              {teamsHref ? (
-                <Link href={teamsHref} className="underline underline-offset-2">
-                  Manage teams
-                </Link>
-              ) : null}
-            </p>
-          </section>
-        ) : null}
+              {directTeam}
+            </section>
+          ) : null}
+        </AdminFieldGroup>
+        {kind === 'classroom' ? teamsSection : null}
         {error ? (
           <div role="alert" className="flex flex-wrap items-center gap-3">
             <p className="text-sm text-destructive">{error}</p>

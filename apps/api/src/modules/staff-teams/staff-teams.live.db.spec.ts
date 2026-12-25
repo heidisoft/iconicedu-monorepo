@@ -246,4 +246,62 @@ describeLive('staff teams (live)', () => {
       ForbiddenException,
     );
   });
+
+  it('chooses a classroom’s teams from the classroom, refusing a stale save', async () => {
+    const one = await create([rae], [], 'Room desk');
+    const two = await create([admin], [other.spaceId], 'Second desk');
+    const staff = new StaffAssignmentsService();
+    const before = await staff.list(owner.authUserId, {
+      orgId: world.orgId,
+      learningSpaceId: other.spaceId,
+    });
+    expect(before.teams.map((row) => row.id)).toEqual([two.id]);
+    expect(before.teamOptions?.map((row) => row.name)).toEqual(
+      expect.arrayContaining(['Room desk', 'Second desk']),
+    );
+
+    const saved = await teams.saveClassroomTeams(owner.authUserId, other.spaceId, {
+      orgId: world.orgId,
+      teamIds: [one.id],
+      expectedTeamIds: [two.id],
+    });
+    expect(saved).toEqual([{ id: one.id, name: 'Room desk', memberCount: 1 }]);
+    expect(await dedicated(other.spaceId)).toEqual([[rae.profileId, 'team']]);
+    // Each team changed has a new version and an audit entry.
+    const [stale] = (await teams.list(owner.authUserId, world.orgId)).teams.filter(
+      (row) => row.id === two.id,
+    );
+    expect(stale!.version).not.toBe(two.version);
+    expect(
+      await prisma.auditEvent.count({
+        where: { targetId: one.id, action: 'staff_team.updated' },
+      }),
+    ).toBe(1);
+
+    await expect(
+      teams.saveClassroomTeams(owner.authUserId, other.spaceId, {
+        orgId: world.orgId,
+        teamIds: [],
+        expectedTeamIds: [two.id],
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      teams.saveClassroomTeams(sam.authUserId, other.spaceId, {
+        orgId: world.orgId,
+        teamIds: [],
+        expectedTeamIds: [one.id],
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    // Someone who can't assign sees the teams, but isn't offered any.
+    expect(
+      (
+        await staff.list(rae.authUserId, {
+          orgId: world.orgId,
+          learningSpaceId: other.spaceId,
+        })
+      ).teamOptions,
+    ).toBeNull();
+    await teams.archive(owner.authUserId, one.id, world.orgId);
+    await teams.archive(owner.authUserId, two.id, world.orgId);
+  });
 });

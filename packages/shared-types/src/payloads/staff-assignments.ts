@@ -94,6 +94,11 @@ export type StaffAssignmentsResponse = {
   organizationContactRule: FamilyContactRule;
   /** A classroom's staff teams (ADR-036), whose members are also its team; empty for a family. */
   teams: ClassroomStaffTeamVM[];
+  /**
+   * Every active team, to choose a classroom's teams from on its own screen; null for a
+   * family, or for someone who can't change them (`staff.assign`).
+   */
+  teamOptions: ClassroomStaffTeamVM[] | null;
 };
 
 /** `PUT /staff-assignments/contact-rule`: null goes back to the organization's rule. */

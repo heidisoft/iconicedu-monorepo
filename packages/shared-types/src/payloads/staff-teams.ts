@@ -107,6 +107,17 @@ export type StaffTeamSavePayload = {
   version?: string;
 };
 
+/**
+ * `PUT /staff-teams/classrooms/:learningSpaceId`: the whole new list of teams that look after
+ * one classroom. `expectedTeamIds` is the list it was changed from, so a save made from an
+ * old view is refused.
+ */
+export type ClassroomTeamsSavePayload = {
+  orgId: string;
+  teamIds: string[];
+  expectedTeamIds: string[];
+};
+
 /** A team on a classroom's Dedicated staff tab. */
 export type ClassroomStaffTeamVM = {
   id: string;

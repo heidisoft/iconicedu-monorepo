@@ -40,6 +40,16 @@ export class StaffTeamsController {
     return this.teams.saveRouting(req.user.id, body);
   }
 
+  /** The teams that look after one classroom, from its Dedicated staff tab (ADR-036 §2). */
+  @Put('classrooms/:learningSpaceId')
+  saveClassroomTeams(
+    @Req() req: AuthenticatedRequest,
+    @Param('learningSpaceId') learningSpaceId: string,
+    @Body() body: unknown,
+  ) {
+    return this.teams.saveClassroomTeams(req.user.id, learningSpaceId, body);
+  }
+
   @Put(':teamId')
   update(
     @Req() req: AuthenticatedRequest,

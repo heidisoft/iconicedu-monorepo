@@ -93,6 +93,7 @@ describeLive('dedicated staff (live)', () => {
     expect(empty).toEqual({
       staff: [],
       teams: [],
+      teamOptions: null,
       version: '',
       canAssign: true,
       contactRule: null,

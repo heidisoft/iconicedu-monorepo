@@ -22,7 +22,8 @@ Each family and classroom can have one **lead** and a **team** of up to 20:
 
 - **Family:** Admin → Families, then **Staff** on the family.
 - **Classroom:** Admin → Classrooms, open the classroom, then the **Dedicated staff** tab. It saves
-  on its own, separately from the classroom's **Save changes**.
+  on its own, separately from the classroom's **Save changes**. A classroom's team comes from the
+  [teams](#teams) ticked there, not from people picked one by one.
 
 Anyone active with an Owner, Admin or Staff role can be assigned. Someone who is suspended stays
 assigned, marked as unable to act, because a suspension can end.
@@ -57,8 +58,12 @@ and the classrooms it looks after.
   Nobody is listed twice.
 - **Nothing is copied.** Adding someone to a team gives them every classroom it has at once; removing
   them, or archiving the team, takes them all away.
-- The classroom's **Dedicated staff** tab lists its teams and how many people are on each, with a link
-  to **Manage teams**.
+- **A classroom's team comes from its teams.** Its **Dedicated staff** tab has the lead and a tick
+  box for each team, with how many people are on it. Ticking or unticking one saves with **Save
+  staff** (`PUT /staff-teams/classrooms/:learningSpaceId`, `staff.assign` and `classrooms.view`),
+  gives the team a new version and writes `staff_team.updated`. A save from an old view is refused
+  (409). There is no picker for people on a classroom; anyone added directly before shows under
+  **Added directly** and can be removed. **Manage teams** links to the Teams page.
 - Being on a team gives no access, and sends no notice.
 
 ### Home teams

@@ -1,4 +1,6 @@
 import type {
+  ClassroomStaffTeamVM,
+  ClassroomTeamsSavePayload,
   SupportCategoryRouteVM,
   SupportRoutingSavePayload,
   StaffTeamSavePayload,
@@ -24,6 +26,15 @@ export const staffTeamsApi = {
     teamId: string,
     payload: StaffTeamSavePayload & { version: string },
   ) => api.put<StaffTeamVM>(`/staff-teams/${teamId}`, payload),
+  saveClassroomTeams: (
+    api: ApiClient,
+    learningSpaceId: string,
+    payload: ClassroomTeamsSavePayload,
+  ) =>
+    api.put<ClassroomStaffTeamVM[]>(
+      `/staff-teams/classrooms/${learningSpaceId}`,
+      payload,
+    ),
   saveRouting: (api: ApiClient, payload: SupportRoutingSavePayload) =>
     api.put<SupportCategoryRouteVM[]>('/staff-teams/routing', payload),
   archive: (api: ApiClient, orgId: string, teamId: string) =>
