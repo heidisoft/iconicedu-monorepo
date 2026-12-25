@@ -42,9 +42,9 @@ export const teamsData = (): StaffTeamsResponse => ({
     { profileId: 'tia', displayName: 'Tia', avatarUrl: null, classroomIds: ['algebra'] },
   ],
   routing: [
-    { category: 'general', teamId: null },
-    { category: 'billing', teamId: null },
-    { category: 'tutor_pay', teamId: null },
+    { category: 'general', teamId: null, keptToTeam: false },
+    { category: 'billing', teamId: null, keptToTeam: false },
+    { category: 'tutor_pay', teamId: null, keptToTeam: false },
   ],
   newFamilyTeamId: null,
   newTutorTeamId: null,

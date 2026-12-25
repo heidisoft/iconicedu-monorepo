@@ -22,6 +22,7 @@ import {
   STAFF_TEAM_MEMBERS_MAX,
   STAFF_TEAM_NAME_MAX,
   STAFF_TEAM_TUTORS_MAX,
+  SUPPORT_KEPT_TO_TEAM_BY_DEFAULT,
   SUPPORT_ROUTABLE_CATEGORIES,
   type ClassroomStaffTeamVM,
   type TutorTeamsResponse,
@@ -274,12 +275,19 @@ export function parseSupportRouting(body: unknown): SupportRoutingSavePayload {
       throw new BadRequestException('Each category goes to one team');
     }
     seen.add(route.category);
+    const teamId =
+      route.teamId === null || route.teamId === undefined
+        ? null
+        : uuidOf(route.teamId, 'teamId');
     return {
       category: route.category,
-      teamId:
-        route.teamId === null || route.teamId === undefined
-          ? null
-          : uuidOf(route.teamId, 'teamId'),
+      teamId,
+      // Billing and Tutor pay start kept to their team (ADR-037 §6).
+      keptToTeam:
+        teamId !== null &&
+        (typeof route.keptToTeam === 'boolean'
+          ? route.keptToTeam
+          : SUPPORT_KEPT_TO_TEAM_BY_DEFAULT.includes(route.category)),
     };
   });
   return { orgId: uuidOf(input.orgId, 'orgId'), routes };
@@ -787,7 +795,7 @@ export class StaffTeamsService {
     await this.prisma.$transaction(async (tx) => {
       const before = await tx.supportCategoryTeam.findMany({
         where: { orgId: input.orgId },
-        select: { category: true, teamId: true },
+        select: { category: true, teamId: true, keptToTeam: true },
       });
       await tx.supportCategoryTeam.deleteMany({
         where: {
@@ -802,21 +810,26 @@ export class StaffTeamsService {
             orgId: input.orgId,
             category: route.category,
             teamId: route.teamId,
+            keptToTeam: route.keptToTeam,
             updatedBy: access.accountId,
           },
           update: {
             teamId: route.teamId,
+            keptToTeam: route.keptToTeam,
             updatedAt: new Date(),
             updatedBy: access.accountId,
           },
         });
       }
-      const was = new Map(before.map((row) => [row.category, row.teamId]));
-      const changed = SUPPORT_ROUTABLE_CATEGORIES.filter(
-        (category) =>
-          (was.get(category) ?? null) !==
-          (routes.find((route) => route.category === category)?.teamId ?? null),
+      const was = new Map(
+        before.map((row) => [row.category, `${row.teamId}:${row.keptToTeam}`]),
       );
+      const changed = SUPPORT_ROUTABLE_CATEGORIES.filter((category) => {
+        const now = routes.find((route) => route.category === category);
+        return (
+          (was.get(category) ?? null) !== (now ? `${now.teamId}:${now.keptToTeam}` : null)
+        );
+      });
       if (changed.length) {
         await this.audit(
           tx,
@@ -826,6 +839,10 @@ export class StaffTeamsService {
           {
             categories: changed.join(', '),
             routed: routes.length,
+            keptToTeam: routes
+              .filter((route) => route.keptToTeam)
+              .map((route) => route.category)
+              .join(', '),
           },
           'organization',
         );
@@ -836,15 +853,16 @@ export class StaffTeamsService {
 
   private async readRouting(orgId: string): Promise<SupportCategoryRouteVM[]> {
     const rows = await this.prisma.$queryRaw<
-      Array<{ category: string; team_id: string }>
+      Array<{ category: string; team_id: string; kept_to_team: boolean }>
     >`
-      select c.category, c.team_id from public.support_category_teams c
+      select c.category, c.team_id, c.kept_to_team from public.support_category_teams c
         join public.staff_teams t on t.id = c.team_id and t.archived_at is null
        where c.org_id = ${orgId}::uuid`;
-    const routed = new Map(rows.map((row) => [row.category, row.team_id]));
+    const routed = new Map(rows.map((row) => [row.category, row]));
     return SUPPORT_ROUTABLE_CATEGORIES.map((category) => ({
       category,
-      teamId: routed.get(category) ?? null,
+      teamId: routed.get(category)?.team_id ?? null,
+      keptToTeam: routed.get(category)?.kept_to_team ?? false,
     }));
   }
 

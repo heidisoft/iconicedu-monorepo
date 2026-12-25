@@ -29,10 +29,13 @@ import {
   type SupportStaffVM,
 } from '@iconicedu/shared-types';
 import { resolveActingProfile } from '@iconicedu/api/lib/actor/resolve-acting-profile';
+import { loadOrgAccess, resolveAccountAccess } from '@iconicedu/api/lib/auth/org-access';
 import {
-  requireOrgPermission,
-  resolveAccountAccess,
-} from '@iconicedu/api/lib/auth/org-access';
+  assertMayHoldSomewhere,
+  holdsPermissionOn,
+  mayAnswerSupportRequest,
+  supportRequestsOpenTo,
+} from '@iconicedu/api/lib/auth/team-access';
 import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 import { isDedicatedStaffEnabled } from '@iconicedu/api/lib/staff-assignments/dedicated-staff-flag';
 import {
@@ -91,6 +94,7 @@ type PersonRow = {
 };
 
 type StaffContext = {
+  authUserId: string;
   access: OrgAccessVM;
   profileId: string;
   confidential: boolean;
@@ -222,7 +226,9 @@ export class SupportService {
   private async staffContext(authUserId: string, orgId: string): Promise<StaffContext> {
     if (!orgId) throw new BadRequestException('orgId is required');
     await this.assertEnabled(authUserId);
-    const access = await requireOrgPermission(authUserId, orgId, 'support.answer');
+    // From the role, or a team: each request is then checked (ADR-037 step 3).
+    const access = await loadOrgAccess(authUserId, orgId);
+    assertMayHoldSomewhere(access, 'support.answer');
     const supabase = createSupabaseServiceClient();
     const { data, error } = await supabase
       .from('profiles')
@@ -236,6 +242,7 @@ export class SupportService {
     if (error) throw new InternalServerErrorException(error.message);
     if (!data) throw new ForbiddenException('No profile in this organization');
     return {
+      authUserId,
       access,
       profileId: data.id,
       confidential: access.permissions.includes('support.confidential'),
@@ -264,7 +271,7 @@ export class SupportService {
     requestId: string,
   ): Promise<SupportRequestRow> {
     const row = await this.loadRequest(supabase, orgId, requestId);
-    if (!row || !canHandleCategory(row.category, context.access.permissions)) {
+    if (!row || !(await mayAnswerSupportRequest(context.authUserId, orgId, row.id))) {
       throw new NotFoundException('Support request not found');
     }
     return row;
@@ -482,8 +489,12 @@ export class SupportService {
     if (typeof familyId !== 'string' || !UUID.test(familyId)) {
       throw new BadRequestException('familyId must be an id');
     }
-    if (!context.access.permissions.includes('users.view')) {
-      throw new ForbiddenException('Your role can’t see families');
+    if (
+      !(await holdsPermissionOn(context.authUserId, context.access, 'users.view', {
+        familyId,
+      }))
+    ) {
+      throw new ForbiddenException('You can’t see this family');
     }
     const links = rowsOf(
       await supabase
@@ -518,7 +529,11 @@ export class SupportService {
     authUserId: string,
     orgId: string,
   ): Promise<Set<string>> {
-    if (!context.access.permissions.includes('users.view')) return new Set();
+    if (
+      !context.access.permissions.includes('users.view') &&
+      !context.access.teamPermissions?.includes('users.view')
+    )
+      return new Set();
     if (!(await isDedicatedStaffEnabled(authUserId))) return new Set();
     const { data, error } = await supabase.rpc('assigned_family_profile_ids', {
       _org_id: orgId,
@@ -569,7 +584,15 @@ export class SupportService {
       resolved.returns<SupportRequestRow[]>(),
       this.assignedFamilyProfileIds(supabase, context, authUserId, orgId),
     ]);
-    const rows = [...rowsOf(activeRows), ...rowsOf(resolvedRows)];
+    const fetched = [...rowsOf(activeRows), ...rowsOf(resolvedRows)];
+    // Only the requests this person may answer: by role, routing or the requester's team,
+    // and a kept-to-team category only for its team (ADR-037).
+    const open = await supportRequestsOpenTo(
+      authUserId,
+      orgId,
+      fetched.map((row) => row.id),
+    );
+    const rows = fetched.filter((row) => open.has(row.id));
     const counts = Object.fromEntries(
       SUPPORT_QUEUE_VIEWS.map((key) => [key, 0]),
     ) as Record<SupportQueueView, number>;
@@ -602,9 +625,14 @@ export class SupportService {
     context: StaffContext,
     orgId: string,
     requestId: string,
+    /** Right after this person changed it: shown once even if it is now kept from them. */
+    justChanged = false,
   ): Promise<SupportRequestDetailVM> {
     const supabase = createSupabaseServiceClient();
-    const row = await this.requireHandled(supabase, context, orgId, requestId);
+    const row = justChanged
+      ? await this.loadRequest(supabase, orgId, requestId)
+      : await this.requireHandled(supabase, context, orgId, requestId);
+    if (!row) throw new NotFoundException('Support request not found');
     const [[vm], events, notes, followers] = await Promise.all([
       this.toVMs(supabase, [row], context.profileId),
       supabase
@@ -680,6 +708,35 @@ export class SupportService {
         personOf(people.get(follower.profile_id), follower.profile_id),
       ),
     };
+  }
+
+  /** Whether whoever holds a profile may answer this request (role, routing or team). */
+  private async profileMayAnswer(
+    supabase: SupabaseServiceClient,
+    orgId: string,
+    profileId: string,
+    requestId: string,
+  ): Promise<boolean> {
+    const { data, error } = await supabase
+      .from('profiles')
+      .select(
+        'account:accounts!profiles_account_id_fkey!inner(auth_user_id, status, deleted_at)',
+      )
+      .eq('org_id', orgId)
+      .eq('id', profileId)
+      .is('deleted_at', null)
+      .maybeSingle<{
+        account: {
+          auth_user_id: string | null;
+          status: string;
+          deleted_at: string | null;
+        };
+      }>();
+    if (error) throw new InternalServerErrorException(error.message);
+    const account = data?.account;
+    if (!account?.auth_user_id || account.status !== 'active' || account.deleted_at)
+      return false;
+    return mayAnswerSupportRequest(account.auth_user_id, orgId, requestId);
   }
 
   /** The permissions of whoever holds a profile, or null when it isn't an active member. */
@@ -803,12 +860,25 @@ export class SupportService {
       throw new BadRequestException('Class requests come from the dashboard');
     }
     if (changes.assigneeProfileId) {
-      const permissions = await this.permissionsOfProfile(
-        supabase,
-        orgId,
-        changes.assigneeProfileId,
-      );
-      if (!permissions || !canHandleCategory(category, permissions)) {
+      // The person it goes to must be able to answer it: by role, or, while it stays in
+      // its category, through a team (ADR-037).
+      const mayAnswer =
+        category === row.category
+          ? await this.profileMayAnswer(
+              supabase,
+              orgId,
+              changes.assigneeProfileId,
+              row.id,
+            )
+          : canHandleCategory(
+              category,
+              (await this.permissionsOfProfile(
+                supabase,
+                orgId,
+                changes.assigneeProfileId,
+              )) ?? [],
+            );
+      if (!mayAnswer) {
         throw new BadRequestException(
           category === 'confidential'
             ? 'Assign a confidential request to someone who handles confidential requests'
@@ -823,7 +893,7 @@ export class SupportService {
     });
     if (error) throw new InternalServerErrorException(error.message);
     await this.routeToCategoryTeam(supabase, row, changes, context.profileId);
-    return this.detailFor(context, orgId, row.id);
+    return this.detailFor(context, orgId, row.id, true);
   }
 
   async addNote(

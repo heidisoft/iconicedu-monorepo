@@ -54,9 +54,9 @@ export function isStaffTeamPermissionKey(
 }
 
 /**
- * ADR-037 §8: the team permissions that open an area (the classroom pages, and the Users
- * pages for the people in a team's families and its tutors), whose records the API and the
- * database then filter. messages.view, messages.post, messages.moderate and sessions.host
+ * ADR-037 §8: the team permissions that open an area (the classroom pages, the Users
+ * pages for the people in a team's families and its tutors, and the support queue for the
+ * requests a team answers), whose records the API and the database then filter. messages.view, messages.post, messages.moderate and sessions.host
  * also hold through teams, but inside a classroom's channel, where the database checks
  * them (channel_permission_for_user); they open no area, so the organization-wide
  * moderation queue stays with the role. Others open nothing until their step is built.
@@ -68,6 +68,7 @@ export const STAFF_TEAM_ACTIVE_PERMISSION_KEYS = [
   'classrooms.attendance',
   'users.view',
   'users.update',
+  'support.answer',
 ] as const satisfies readonly StaffTeamPermissionKey[];
 
 /**
@@ -255,7 +256,18 @@ export type SupportCategoryRouteVM = {
   category: SupportRoutableCategory;
   /** Null: the family's own staff, as without routing. */
   teamId: string | null;
+  /**
+   * ADR-037 §6: only the team's members, owners and the requester see these requests; the
+   * family's home team and the role's other holders don't. Billing and Tutor pay start so.
+   */
+  keptToTeam: boolean;
 };
+
+/** The categories kept to their team when routed, unless the organization says otherwise. */
+export const SUPPORT_KEPT_TO_TEAM_BY_DEFAULT: readonly SupportRoutableCategory[] = [
+  'billing',
+  'tutor_pay',
+];
 
 /** `PUT /staff-teams/routing`: the whole new list; a category left out goes nowhere. */
 export type SupportRoutingSavePayload = {

@@ -1,3 +1,4 @@
+import { openingPermissions } from '@iconicedu/shared-types';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { DashboardHeader } from '@iconicedu/ui-web';
@@ -126,10 +127,11 @@ export default async function Page({
       { id: channel.ids.id, kind: channel.basics.kind },
       orgAccess?.permissions ?? [],
     ),
+    // A team that answers support opens the queue too; the API shows its requests (ADR-037).
     ...supportMenuLinks(
       orgSlug,
       { purpose: channel.basics.purpose },
-      orgAccess?.permissions ?? [],
+      orgAccess ? openingPermissions(orgAccess) : [],
       supportQueueEnabled,
     ),
   ];
@@ -175,7 +177,7 @@ export default async function Page({
         offerConfidential={
           supportQueueEnabled &&
           channel.basics.purpose === 'support' &&
-          !orgAccess?.permissions.includes('support.answer')
+          !(orgAccess && openingPermissions(orgAccess).includes('support.answer'))
         }
         setMessageAcknowledgement={setMessageAcknowledgementAction}
         listMessageAcknowledgements={listMessageAcknowledgementsAction}

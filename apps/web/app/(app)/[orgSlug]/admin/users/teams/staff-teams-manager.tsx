@@ -7,6 +7,7 @@ import { Archive, Plus } from 'lucide-react';
 import {
   STAFF_TEAM_KIND_DETAILS,
   SUPPORT_CATEGORY_DETAILS,
+  SUPPORT_KEPT_TO_TEAM_BY_DEFAULT,
   type StaffTeamVM,
   type StaffTeamsResponse,
   type SupportCategoryRouteVM,
@@ -81,7 +82,9 @@ function SupportRouting({
   const ids = React.useId();
   React.useEffect(() => setRoutes(data.routing), [data.routing]);
   const changed = routes.some(
-    (route, index) => route.teamId !== (data.routing[index]?.teamId ?? null),
+    (route, index) =>
+      route.teamId !== (data.routing[index]?.teamId ?? null) ||
+      route.keptToTeam !== (data.routing[index]?.keptToTeam ?? false),
   );
   const teamName = (teamId: string | null) =>
     data.teams.find((team) => team.id === teamId)?.name ?? 'Their own staff';
@@ -103,7 +106,7 @@ function SupportRouting({
   return (
     <AdminEditorCard
       title="Support routing"
-      description="Send a kind of support question to a specialist team, such as payments to a billing team. Its members who answer support follow the question and nobody is picked as owner; whoever owned it until then follows it too. Confidential questions always go to the people trusted with them."
+      description="Send a kind of support question to a specialist team, such as payments to a billing team. Its members who answer support follow the question and nobody is picked as owner; whoever owned it until then follows it too. Kept to the team, only its members, owners and the person asking see it. Confidential questions always go to the people trusted with them."
     >
       <div className="grid gap-3 sm:grid-cols-2">
         {routes.map((route, index) => {
@@ -124,7 +127,18 @@ function SupportRouting({
                       setRoutes(
                         routes.map((other, at) =>
                           at === index
-                            ? { ...other, teamId: event.target.value || null }
+                            ? {
+                                ...other,
+                                teamId: event.target.value || null,
+                                // Billing and Tutor pay start kept to their team (ADR-037 §6).
+                                keptToTeam: event.target.value
+                                  ? other.teamId
+                                    ? other.keptToTeam
+                                    : SUPPORT_KEPT_TO_TEAM_BY_DEFAULT.includes(
+                                        other.category,
+                                      )
+                                  : false,
+                              }
                             : other,
                         ),
                       )
@@ -137,12 +151,32 @@ function SupportRouting({
                       </option>
                     ))}
                   </AdminNativeSelect>
+                  {route.teamId ? (
+                    <label className="flex items-center gap-2 text-sm text-muted-foreground">
+                      <input
+                        type="checkbox"
+                        checked={route.keptToTeam}
+                        disabled={busy}
+                        onChange={(event) =>
+                          setRoutes(
+                            routes.map((other, at) =>
+                              at === index
+                                ? { ...other, keptToTeam: event.target.checked }
+                                : other,
+                            ),
+                          )
+                        }
+                      />
+                      Keep to this team
+                    </label>
+                  ) : null}
                 </>
               ) : (
                 <>
                   <p className="text-sm font-medium">{label}</p>
                   <p className="text-sm text-muted-foreground">
                     {teamName(route.teamId)}
+                    {route.teamId && route.keptToTeam ? ' · kept to the team' : ''}
                   </p>
                 </>
               )}

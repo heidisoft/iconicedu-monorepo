@@ -107,7 +107,7 @@ it('shows teams read-only without teams.manage or staff.assign', async () => {
   data.classroomOptions = null;
   data.familyOptions = null;
   data.tutorOptions = null;
-  data.routing = [{ category: 'billing', teamId: 't1' }];
+  data.routing = [{ category: 'billing', teamId: 't1', keptToTeam: true }];
   renderList();
   const table = await teamsTable();
   expect(table.getByText('Maths support')).toBeInTheDocument();
@@ -116,7 +116,7 @@ it('shows teams read-only without teams.manage or staff.assign', async () => {
   expect(screen.queryByRole('button', { name: 'Edit Maths support' })).toBeNull();
   // Routing is shown, not offered to change.
   expect(screen.getByText('Payments and invoices')).toBeInTheDocument();
-  expect(screen.getAllByText('Maths support')).toHaveLength(2);
+  expect(screen.getByText('Maths support · kept to the team')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Save routing' })).toBeNull();
 });
 
@@ -133,14 +133,20 @@ it('sends a support category to a team', async () => {
   const save = await screen.findByRole('button', { name: 'Save routing' });
   expect(save).toBeDisabled();
   await user.selectOptions(screen.getByLabelText('Tutor pay'), 't1');
+  // Tutor pay starts kept to its team (ADR-037 §6); General doesn't.
+  expect(screen.getByRole('checkbox', { name: 'Keep to this team' })).toBeChecked();
+  await user.selectOptions(screen.getByLabelText('General'), 't1');
+  const [general] = screen.getAllByRole('checkbox', { name: 'Keep to this team' });
+  expect(general).not.toBeChecked();
+  await user.click(general!);
   await user.click(save);
   await waitFor(() =>
     expect(put).toHaveBeenCalledWith('/staff-teams/routing', {
       orgId: 'org',
       routes: [
-        { category: 'general', teamId: null },
-        { category: 'billing', teamId: null },
-        { category: 'tutor_pay', teamId: 't1' },
+        { category: 'general', teamId: 't1', keptToTeam: true },
+        { category: 'billing', teamId: null, keptToTeam: false },
+        { category: 'tutor_pay', teamId: 't1', keptToTeam: true },
       ],
     }),
   );

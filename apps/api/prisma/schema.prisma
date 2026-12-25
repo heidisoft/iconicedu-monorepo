@@ -2002,11 +2002,13 @@ model StaffTeamTutor {
 
 /// ADR-036 §9: the team that answers a support category.
 model SupportCategoryTeam {
-  orgId     String   @map("org_id") @db.Uuid
-  category  String
-  teamId    String   @map("team_id") @db.Uuid
-  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
-  updatedBy String?  @map("updated_by") @db.Uuid
+  orgId      String   @map("org_id") @db.Uuid
+  category   String
+  teamId     String   @map("team_id") @db.Uuid
+  /// ADR-037 §6: only the team's members, owners and the requester see these requests.
+  keptToTeam Boolean  @default(false) @map("kept_to_team")
+  updatedAt  DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy  String?  @map("updated_by") @db.Uuid
 
   @@id([orgId, category])
   @@map("support_category_teams")

@@ -48,6 +48,7 @@ import {
   isMessageAudienceReviewer,
 } from '@iconicedu/api/lib/messages/message-audience-policy';
 import { resolveAccountAccess } from '@iconicedu/api/lib/auth/org-access';
+import { mayAnswerSupportRequest } from '@iconicedu/api/lib/auth/team-access';
 import { recordOrgAuditEvent } from '@iconicedu/api/lib/org/audit-log';
 import {
   assertCommunityEditAllowed,
@@ -266,13 +267,40 @@ function isValidMessageAssetPath(input: {
 
 /**
  * Whether the sender answers support questions (`support.answer`): their replies go in
- * the asker's thread, and they may reply in anyone's.
+ * the asker's thread, and they may reply in anyone's. In a request's thread, the request
+ * decides: the role, a team it is routed to or that looks after the requester, and only
+ * its team when it is kept to the team (ADR-037).
  */
 export async function canAnswerSupport(input: {
   supabase: ReturnType<typeof createSupabaseServiceClient>;
   orgId: string;
   accountId: string;
+  threadParentId?: string | null;
 }): Promise<boolean> {
+  if (input.threadParentId) {
+    const [request, account] = await Promise.all([
+      input.supabase
+        .from('support_requests')
+        .select('id')
+        .eq('org_id', input.orgId)
+        .eq('root_message_id', input.threadParentId)
+        .maybeSingle<{ id: string }>(),
+      input.supabase
+        .from('accounts')
+        .select('auth_user_id')
+        .eq('org_id', input.orgId)
+        .eq('id', input.accountId)
+        .is('deleted_at', null)
+        .maybeSingle<{ auth_user_id: string | null }>(),
+    ]);
+    if (request.error || account.error)
+      throw new Error((request.error ?? account.error)!.message);
+    if (request.data) {
+      return account.data?.auth_user_id
+        ? mayAnswerSupportRequest(account.data.auth_user_id, input.orgId, request.data.id)
+        : false;
+    }
+  }
   const access = await resolveAccountAccess(input.supabase, input.orgId, {
     id: input.accountId,
   });
@@ -1756,6 +1784,7 @@ export class MessagesService {
           supabase: serviceSupabase,
           orgId: input.orgId,
           accountId: actor.accountId,
+          threadParentId: input.threadParentId,
         }));
       const supportQuestionOwnerProfileId =
         isSupportChannel && isSupportThreadReply
@@ -2129,6 +2158,7 @@ export class MessagesService {
           supabase: serviceSupabase,
           orgId: input.orgId,
           accountId: actor.accountId,
+          threadParentId: input.threadParentId,
         }));
       const supportQuestionOwnerProfileId =
         isSupportChannel && isSupportThreadReply
@@ -2390,6 +2420,7 @@ export class MessagesService {
           supabase: serviceSupabase,
           orgId: input.orgId,
           accountId: actor.accountId,
+          threadParentId: input.threadParentId,
         }));
       const supportQuestionOwnerProfileId =
         isSupportChannel && isSupportThreadReply

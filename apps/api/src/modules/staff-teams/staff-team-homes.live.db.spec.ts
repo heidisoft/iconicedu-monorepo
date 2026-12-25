@@ -210,11 +210,13 @@ describeLive('staff team homes and support routing (live)', () => {
     await assignFamilyLead(lee);
     await teams.saveRouting(owner.authUserId, {
       orgId: world.orgId,
-      routes: [{ category: 'billing', teamId: billing.id }],
+      // Billing starts kept to its team (ADR-037 §6); this is the open route.
+      routes: [{ category: 'billing', teamId: billing.id, keptToTeam: false }],
     });
     expect((await teams.list(owner.authUserId, world.orgId)).routing).toContainEqual({
       category: 'billing',
       teamId: billing.id,
+      keptToTeam: false,
     });
 
     const asked = await ask(mum);
@@ -285,11 +287,18 @@ describeLive('staff team homes and support routing (live)', () => {
       orgId: world.orgId,
       routes: [{ category: 'tutor_pay', teamId: billing.id }],
     });
+    // Tutor pay starts kept to its team.
+    expect((await teams.list(owner.authUserId, world.orgId)).routing).toContainEqual({
+      category: 'tutor_pay',
+      teamId: billing.id,
+      keptToTeam: true,
+    });
     // An archived team stops receiving its category.
     await teams.archive(owner.authUserId, billing.id, world.orgId);
     expect((await teams.list(owner.authUserId, world.orgId)).routing).toContainEqual({
       category: 'tutor_pay',
       teamId: null,
+      keptToTeam: false,
     });
     const actions = await prisma.auditEvent.findMany({
       where: { orgId: world.orgId, action: 'support_routing.updated' },

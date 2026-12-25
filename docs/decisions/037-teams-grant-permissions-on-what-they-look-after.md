@@ -1,7 +1,7 @@
 # ADR-037 — Teams grant permissions on what they look after
 
 **Date:** 2026-12-25
-**Status:** Accepted (steps 1 and 2 of §8 and the families and people part of step 3 built 2026-12-25; support, billing and step 4 to come)
+**Status:** Accepted (steps 1 and 2 of §8 and the families, people and support parts of step 3 built 2026-12-25; billing and step 4 to come)
 
 Amends [ADR-012](012-granular-permissions-and-editable-builtin-roles.md) (access comes from roles
 alone) and supersedes §4 and the team-creating part of §5 of
@@ -284,6 +284,29 @@ categories of §6); then billing.
   (`STAFF_TEAM_ACTIVE_PERMISSION_KEYS`). The Teams page stays with `users.view` from the role:
   teams are not records a team looks after.
 
+**Step 3, support, as built.**
+
+- Migration `20261230010000_support_by_team_permission.sql` puts the decision in one database
+  function, `support_request_permission_for_user`, used by the API, by the database's read of
+  support messages (`can_access_support_message`) and by notices. A request is open to someone
+  with the permission from their role, from a team its category is routed to, or from a team that
+  looks after the requester's family or, for a tutor's question, the tutor. Confidential requests
+  keep their rule (role plus `support.confidential`).
+- `support_category_teams.kept_to_team` makes §6 a setting per route, a **Keep to this team** box
+  under Support routing. Billing and Tutor pay start ticked when routed
+  (`SUPPORT_KEPT_TO_TEAM_BY_DEFAULT`), and existing billing and tutor-pay routes were set kept. A
+  kept request is open to owners and to members of its team (with the permission from the team or
+  their role), and to nobody else: not the role and not the family's home team. As built, the home
+  team does not see it in the queue at all, rather than seeing that one exists; whoever owned it
+  before it moved may stay a follower but is no longer told about it.
+- The queue, a request's page, assigning and replies follow the function. A team member's reply in
+  a thread counts as staff's answer only where they may answer that request. Only someone who may
+  answer the request can be assigned it. Choosing an owner when a question is asked
+  (`dedicated_support_owner`) counts a team's `support.answer` on the family, and routing followers
+  (`support_route_request`) count the routed team's own `support.answer`.
+- `support.answer` from a team opens the Support queue on the web (`STAFF_TEAM_ACTIVE_PERMISSION_KEYS`).
+  The support staff picker still lists role holders only.
+
 ## Alternatives considered
 
 | Option                                               | Why rejected                                                                                                                                    |
@@ -341,5 +364,7 @@ categories of §6); then billing.
 - Step 2: migrations `20261229210000_team_permission_checks.sql`,
   `20261229220000_classroom_access_by_permission.sql` and
   `20261229230000_team_permissions_in_channels.sql`; API `apps/api/src/lib/auth/team-access.ts`
-- Step 3: migration `20261230000000_family_access_by_permission.sql`; API
-  `apps/api/src/modules/admin-users/admin-user-directory.service.ts`
+- Step 3: migrations `20261230000000_family_access_by_permission.sql` and
+  `20261230010000_support_by_team_permission.sql`; API
+  `apps/api/src/modules/admin-users/admin-user-directory.service.ts` and
+  `apps/api/src/modules/support/support.service.ts`

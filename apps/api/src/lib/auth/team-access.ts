@@ -260,3 +260,37 @@ export async function accountScope(
 export function inScope(scope: PermissionScope, id: string | null | undefined): boolean {
   return scope.all || (!!id && scope.ids.includes(id));
 }
+
+/**
+ * The support requests of these the person may answer (ADR-037 step 3): from the role, or
+ * a team that the category is routed to or that looks after the requester; a category kept
+ * to its team only for its members and owners. Asked of the database, whose message rules
+ * use the same function.
+ */
+export async function supportRequestsOpenTo(
+  authUserId: string,
+  orgId: string,
+  requestIds: readonly string[],
+): Promise<Set<string>> {
+  if (!requestIds.length) return new Set();
+  const { data, error } = await createSupabaseServiceClient().rpc(
+    'support_requests_open_to_user',
+    {
+      _org_id: orgId,
+      _auth_user_id: authUserId,
+      _permission: 'support.answer',
+      _request_ids: [...requestIds],
+    },
+  );
+  if (error) throw new InternalServerErrorException('Could not check support access');
+  return new Set(((data as string[] | null) ?? []).filter(Boolean));
+}
+
+/** Whether the person may answer this one support request. */
+export async function mayAnswerSupportRequest(
+  authUserId: string,
+  orgId: string,
+  requestId: string,
+): Promise<boolean> {
+  return (await supportRequestsOpenTo(authUserId, orgId, [requestId])).has(requestId);
+}

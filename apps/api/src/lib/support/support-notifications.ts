@@ -1,3 +1,4 @@
+import { mayAnswerSupportRequest } from '@iconicedu/api/lib/auth/team-access';
 import {
   SUPPORT_FIRST_RESPONSE_TARGET_HOURS,
   type SupportRequestCategory,
@@ -141,10 +142,37 @@ export async function resolveSupportMessageRecipients(input: {
     for (const id of [...staff]) if (!handlers!.has(id)) staff.delete(id);
   }
 
-  const recipients = new Set(staff);
+  // Only staff who may open it now: a category kept to its team leaves out the family's
+  // home team and the role's other holders (ADR-037).
+  const recipients = await mayOpenRequest(input.supabase, input.orgId, request.id, staff);
   if (!fromRequester) recipients.add(request.requester_profile_id);
   recipients.delete(input.senderProfileId);
   return { requestId: request.id, recipientIds: [...recipients] };
+}
+
+/** The staff of these who may answer the request (role, routing or team). */
+async function mayOpenRequest(
+  supabase: SupabaseServiceClient,
+  orgId: string,
+  requestId: string,
+  profileIds: ReadonlySet<string>,
+): Promise<Set<string>> {
+  if (!profileIds.size) return new Set();
+  const people = rowsOf(
+    await supabase
+      .from('profiles')
+      .select('id, account:accounts!profiles_account_id_fkey!inner(auth_user_id)')
+      .eq('org_id', orgId)
+      .in('id', [...profileIds])
+      .returns<Array<{ id: string; account: { auth_user_id: string | null } }>>(),
+  );
+  const allowed = new Set<string>();
+  for (const person of people) {
+    const authUserId = person.account?.auth_user_id;
+    if (authUserId && (await mayAnswerSupportRequest(authUserId, orgId, requestId)))
+      allowed.add(person.id);
+  }
+  return allowed;
 }
 
 /** The requester's family's dedicated staff, or with no family their home team as a tutor. */
