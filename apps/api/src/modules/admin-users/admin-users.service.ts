@@ -16,15 +16,16 @@ import {
   type AdminStudentDetailsInput,
   type AdminTutorDetailsInput,
   type AdminFamilyMemberVM,
+  type AdminUserAccessResponse,
   type AdminUserFamilyResponse,
   type AdminUserSettingsInput,
   type GradeLevel,
 } from '@iconicedu/shared-types';
-import { requireAdminAccount } from '@iconicedu/api/lib/auth/require-admin-account';
+import { loadAccountRoles, loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
 import {
-  loadAccountRoles,
-  requireOrgPermission,
-} from '@iconicedu/api/lib/auth/org-access';
+  holdsPermissionOn,
+  requireOrgPermissionOn,
+} from '@iconicedu/api/lib/auth/team-access';
 import type { ParsedAdminAccountUpdate } from './admin-users.dto';
 import {
   createSupabaseServiceClient,
@@ -46,13 +47,45 @@ function defined<T extends Record<string, unknown>>(row: T): Partial<T> {
  */
 @Injectable()
 export class AdminUsersService {
+  /**
+   * What the reader may do to one person (ADR-037): by role everywhere, or through a
+   * team that looks after their family or them as a tutor. The web asks before it shows
+   * the person's page.
+   */
+  async access(
+    authUserId: string,
+    orgId: string,
+    accountId: string,
+  ): Promise<AdminUserAccessResponse> {
+    const access = await loadOrgAccess(authUserId, orgId);
+    const { data, error } = await createSupabaseServiceClient()
+      .from('accounts')
+      .select('id')
+      .eq('org_id', orgId)
+      .eq('id', accountId)
+      .is('deleted_at', null)
+      .maybeSingle<{ id: string }>();
+    if (error) throw new InternalServerErrorException('Unable to load the account');
+    if (!data) return { view: false, update: false, changeRole: false };
+    const target = { accountId };
+    const [view, update] = await Promise.all([
+      holdsPermissionOn(authUserId, access, 'users.view', target),
+      holdsPermissionOn(authUserId, access, 'users.update', target),
+    ]);
+    return {
+      view,
+      update: view && update,
+      changeRole: view && access.permissions.includes('users.update'),
+    };
+  }
+
   /** Parents/guardians and children linked to an account through active family links. */
   async getFamily(
     authUserId: string,
     orgId: string,
     accountId: string,
   ): Promise<AdminUserFamilyResponse> {
-    await requireAdminAccount(authUserId, orgId, 'users.view');
+    await requireOrgPermissionOn(authUserId, orgId, 'users.view', { accountId });
     const supabase = createSupabaseServiceClient();
 
     const { data: links, error } = await supabase
@@ -138,12 +171,16 @@ export class AdminUsersService {
     accountId: string,
     input: ParsedAdminAccountUpdate,
   ): Promise<AdminProfileDetailsResponse> {
-    const actor = await requireOrgPermission(authUserId, orgId, 'users.update');
+    const actor = await requireOrgPermissionOn(authUserId, orgId, 'users.update', {
+      accountId,
+    });
     const supabase = createSupabaseServiceClient();
 
     const { data: account, error: accountError } = await supabase
       .from('accounts')
-      .select('id, auth_user_id, email, phone_e164, whatsapp_e164')
+      .select(
+        'id, auth_user_id, email, phone_e164, whatsapp_e164, primary_role, role_status',
+      )
       .eq('id', accountId)
       .eq('org_id', orgId)
       .is('deleted_at', null)
@@ -153,10 +190,23 @@ export class AdminUsersService {
         email: string | null;
         phone_e164: string | null;
         whatsapp_e164: string | null;
+        primary_role: string | null;
+        role_status: string | null;
       }>();
     if (accountError)
       throw new InternalServerErrorException('Unable to load the account');
     if (!account) throw new NotFoundException('Account not found');
+    // A team may edit its families' and tutors' details; a role or approval is
+    // organization-wide (ADR-037 §3).
+    if (
+      !actor.permissions.includes('users.update') &&
+      ((input.primaryRole ?? null) !== (account.primary_role ?? null) ||
+        (input.roleStatus ?? 'unassigned') !== (account.role_status ?? 'unassigned'))
+    ) {
+      throw new ForbiddenException(
+        'Changing someone’s role or approval needs Edit users from your own role.',
+      );
+    }
 
     if (!input.email && account.auth_user_id)
       throw new BadRequestException({
@@ -286,7 +336,7 @@ export class AdminUsersService {
     accountId: string,
     input: AdminUserSettingsInput,
   ): Promise<AdminProfileDetailsResponse> {
-    await requireAdminAccount(authUserId, orgId, 'users.update');
+    await requireOrgPermissionOn(authUserId, orgId, 'users.update', { accountId });
     const supabase = createSupabaseServiceClient();
 
     if (input.preferredCurrency !== undefined) {
@@ -333,23 +383,27 @@ export class AdminUsersService {
     profileId: string,
     input: AdminProfileDetailsInput,
   ): Promise<AdminProfileDetailsResponse> {
-    const { accountId: actorId } = await requireAdminAccount(
-      authUserId,
-      orgId,
-      'users.update',
-    );
+    const access = await loadOrgAccess(authUserId, orgId);
     const supabase = createSupabaseServiceClient();
 
     const { data: profile, error } = await supabase
       .from('profiles')
-      .select('id, kind')
+      .select('id, kind, account_id')
       .eq('id', profileId)
       .eq('org_id', orgId)
       .is('deleted_at', null)
-      .maybeSingle<{ id: string; kind: string }>();
+      .maybeSingle<{ id: string; kind: string; account_id: string | null }>();
     if (error) throw new InternalServerErrorException('Unable to load profile');
+    const mayUpdate =
+      access.permissions.includes('users.update') ||
+      (!!profile?.account_id &&
+        (await holdsPermissionOn(authUserId, access, 'users.update', {
+          accountId: profile.account_id,
+        })));
+    if (!mayUpdate) throw new ForbiddenException('Edit users permission required');
     if (!profile || profile.kind !== input.kind)
       throw new NotFoundException('Profile unavailable');
+    const actorId = access.accountId;
 
     const audit: Audit = { orgId, profileId, actorId };
     if (input.kind === 'child') await this.saveStudent(supabase, audit, input);

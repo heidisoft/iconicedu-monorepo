@@ -31,6 +31,7 @@ async function getInitialUsersPage(
     const { account } = await getDashboardAccountContext(orgSlug);
     const authContext = await requireAdminOrgContext(account.org_id, {
       permission: 'users.view',
+      teams: true,
     });
     if (!authContext.ok) return null;
     return await getAdminUserRowsPaginated(authContext, {

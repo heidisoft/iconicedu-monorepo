@@ -25,6 +25,7 @@ import {
   requireOrgPermission,
   resolveAccountAccess,
 } from '@iconicedu/api/lib/auth/org-access';
+import { requireOrgPermissionOn } from '@iconicedu/api/lib/auth/team-access';
 import { loadOrgMemberPolicies } from '@iconicedu/api/lib/org/member-policies';
 import { listOrgAdminMembers } from '@iconicedu/api/lib/org/permission-holders';
 import { assertDedicatedStaffEnabled } from '@iconicedu/api/lib/staff-assignments/dedicated-staff-flag';
@@ -197,10 +198,15 @@ export class StaffAssignmentsService {
   ): Promise<StaffAssignmentsResponse> {
     const orgId = uuidOf(query.orgId, 'orgId');
     const target = parseStaffTarget(query);
-    const access = await this.authorize(
+    await assertDedicatedStaffEnabled(authUserId);
+    // A team that looks after the family or classroom sees who else does (ADR-037).
+    const access = await requireOrgPermissionOn(
       authUserId,
       orgId,
       staffTargetViewPermission(target),
+      target.familyId
+        ? { familyId: target.familyId }
+        : { classroomId: target.learningSpaceId! },
     );
     const supabase = createSupabaseServiceClient();
     await this.assertTarget(supabase, orgId, target);

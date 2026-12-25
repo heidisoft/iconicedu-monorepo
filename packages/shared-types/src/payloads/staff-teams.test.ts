@@ -21,6 +21,15 @@ describe('openingPermissions', () => {
     ).toEqual(['classrooms.schedule']);
   });
 
+  it('opens the Users pages from a team that looks after families or tutors', () => {
+    expect(
+      openingPermissions({
+        permissions: [],
+        teamPermissions: ['users.view', 'users.update'],
+      }),
+    ).toEqual(['users.view', 'users.update']);
+  });
+
   it('is the role’s permissions when there are no teams', () => {
     expect(openingPermissions({ permissions: ['users.view'] })).toEqual(['users.view']);
   });

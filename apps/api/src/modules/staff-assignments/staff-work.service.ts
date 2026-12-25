@@ -17,6 +17,7 @@ import {
   type StaffAssignmentSummaryVM,
 } from '@iconicedu/shared-types';
 import { loadOrgAccess, requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
+import { requireOrgPermissionScope } from '@iconicedu/api/lib/auth/team-access';
 import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 import { assertDedicatedStaffEnabled } from '@iconicedu/api/lib/staff-assignments/dedicated-staff-flag';
 import { participantDisplayName } from '@iconicedu/api/modules/channels/admin-channels.service';
@@ -84,11 +85,16 @@ export class StaffWorkService {
     }
     await assertDedicatedStaffEnabled(authUserId);
     const families = query.kind === 'family';
-    const access = await requireOrgPermission(
+    // Only the families or classrooms the reader may see: all from the role, or their
+    // teams' (ADR-037).
+    const { access, scope } = await requireOrgPermissionScope(
       authUserId,
       orgId,
       families ? 'users.view' : 'classrooms.view',
+      families ? 'family' : 'classroom',
     );
+    if (!scope.all && !scope.ids.length) return { targets: [] };
+    const allowed = scope.all ? null : scope.ids;
     const rows = await this.prisma.$queryRaw<SummaryRow[]>`
       with assigned as (
         select coalesce(s.family_id, s.learning_space_id) as target_id, s.role,
@@ -118,7 +124,8 @@ export class StaffWorkService {
              people.away_until
         from assigned a
         join people on people.id = a.staff_profile_id
-       where a.role = 'lead' or a.is_mine`;
+       where (a.role = 'lead' or a.is_mine)
+         and (${allowed}::uuid[] is null or a.target_id = any(${allowed}::uuid[]))`;
     return { targets: summarizeAssignments(rows) };
   }
 

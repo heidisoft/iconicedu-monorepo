@@ -33,8 +33,11 @@ export async function GET(request: Request) {
       );
     }
 
+    // The families' rows are read with the person's session, so the database shows a
+    // team member only the families their teams look after (ADR-037).
     const authContext = await requireAdminOrgContext(org.id, {
       permission: 'users.view',
+      teams: true,
     });
     if (!authContext.ok) {
       return NextResponse.json(

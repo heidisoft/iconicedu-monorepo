@@ -12,8 +12,9 @@ Staff teams ([ADR-036](../decisions/036-staff-teams-for-classrooms.md)): migrati
 `20261229160000_support_routed_followers.sql`, `20261229170000_new_family_team.sql`,
 `20261229180000_new_family_lead_from_team.sql`, `20261229190000_new_tutor_team.sql`,
 `20261229200000_team_permissions.sql`, `20261229210000_team_permission_checks.sql`,
-`20261229220000_classroom_access_by_permission.sql` and
-`20261229230000_team_permissions_in_channels.sql`
+`20261229220000_classroom_access_by_permission.sql`,
+`20261229230000_team_permissions_in_channels.sql` and
+`20261230000000_family_access_by_permission.sql`
 ([ADR-037](../decisions/037-teams-grant-permissions-on-what-they-look-after.md)), API
 `apps/api/src/modules/staff-teams` and `apps/api/src/lib/auth/team-access.ts`.
 
@@ -92,8 +93,12 @@ menu or its page, after a confirmation.
   moderating and hosting the live session; message alerts for the classroom reach them. On mobile the
   Assignments screen and completed sessions open for them. **Admin → Classrooms** lists and opens only
   those classrooms, and the menus show the classroom areas. Anything organization-wide (creating classrooms,
-  settings) still needs the role. Families, people, support, billing and assessments come in later
-  steps of ADR-037.
+  settings) still needs the role.
+- **People and families from a team.** `users.view` and `users.update` from a team hold on the people
+  in the team's families and on its tutors. **Users** lists only them, a person's page opens only for
+  them, and **Families** shows only the team's families. A member may edit their details, but changing
+  someone's role or approval still needs the role, and the **Teams** page stays with `users.view` from
+  the role. Support, billing and assessments come in later steps of ADR-037.
 - **Nobody can hand out what they don't hold.** A permission someone doesn't hold through their role
   is greyed out for them. Adding people to a team, or giving it a classroom, family or tutor (on its
   page, from a classroom, family or tutor, or as the team for new families or tutors), needs every

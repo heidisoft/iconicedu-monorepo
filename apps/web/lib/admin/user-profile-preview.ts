@@ -109,9 +109,11 @@ export async function getAdminUserProfilePreview(
     return null;
   }
 
+  // The page asks apps/api whether the reader may see this person first (ADR-037).
   const authContext = await requireAdminOrgContext(accountRow.org_id, {
     allowStaff: true,
     permission: 'users.view',
+    teams: true,
   });
   if (!authContext.ok) {
     throw new Error(authContext.message);

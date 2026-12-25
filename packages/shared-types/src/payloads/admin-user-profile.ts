@@ -134,6 +134,64 @@ export type AdminFamilyMemberVM = {
 };
 
 /** `GET /admin/users/:orgId/accounts/:accountId/family` */
+/** One person in the admin Users directory. */
+export type AdminUserRowVM = {
+  id: string;
+  orgId: string;
+  email?: string | null;
+  phone?: string | null;
+  status: 'active' | 'invited' | 'archived' | string;
+  createdAt: string;
+  updatedAt: string;
+  lastSeenAt?: string | null;
+  profileId?: string | null;
+  displayName?: string | null;
+  firstName?: string | null;
+  lastName?: string | null;
+  profileKind?: string | null;
+  avatarUrl?: string | null;
+  avatarSource?: string | null;
+  themeKey?: string | null;
+  countryName?: string | null;
+  timezone?: string | null;
+  primaryRole?: string | null;
+  roleStatus?: string | null;
+  linkedChildAccountIds?: string[];
+  linkedGuardianAccountIds?: string[];
+  linkedGuardianNames?: string[];
+};
+
+export type AdminUserDirectoryQuery = {
+  page: number;
+  pageSize: number;
+  search?: string;
+  /** all, active, invited or archived. */
+  status?: string;
+  /** all, or a profile kind. */
+  role?: string;
+  sortBy?: 'recently_active' | 'created';
+};
+
+/**
+ * `GET /admin/users/:orgId/directory`: everyone for `users.view` by role; with it only
+ * through teams, the people in the families and the tutors those teams look after.
+ */
+export type AdminUserDirectoryResponse = {
+  rows: AdminUserRowVM[];
+  total: number;
+  pageCount: number;
+};
+
+/** `GET /admin/users/:orgId/accounts/:accountId/access`: what the reader may do (ADR-037). */
+export type AdminUserAccessResponse = {
+  /** Open the person's page: `users.view` by role, or a team with their family or them. */
+  view: boolean;
+  /** Edit their details: `users.update` the same way. */
+  update: boolean;
+  /** Change their role or approval: `users.update` from the reader's role only. */
+  changeRole: boolean;
+};
+
 export type AdminUserFamilyResponse = {
   guardians: AdminFamilyMemberVM[];
   children: AdminFamilyMemberVM[];

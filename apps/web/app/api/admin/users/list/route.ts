@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { getAdminUserRowsPaginated } from '@iconicedu/web/lib/admin/users';
+import { ApiHttpError } from '@iconicedu/web/lib/api/http-client';
 import {
   AdminOrgContextError,
   requireAdminOrgContext,
@@ -39,8 +40,10 @@ export async function GET(request: Request) {
       );
     }
 
+    // The API shows a team member the people their teams look after (ADR-037).
     const authContext = await requireAdminOrgContext(org.id, {
       permission: 'users.view',
+      teams: true,
     });
     if (!authContext.ok) {
       return NextResponse.json(
@@ -60,6 +63,12 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ success: true, rows, total, pageCount });
   } catch (error) {
+    if (error instanceof ApiHttpError) {
+      return NextResponse.json(
+        { success: false, message: error.message },
+        { status: error.status },
+      );
+    }
     if (error instanceof AdminOrgContextError) {
       return NextResponse.json(
         { success: false, message: error.message },

@@ -3,7 +3,11 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
-import { requireAdminAccount } from '@iconicedu/api/lib/auth/require-admin-account';
+import { loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
+import {
+  holdsPermissionOn,
+  requireOrgPermissionOn,
+} from '@iconicedu/api/lib/auth/team-access';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { parseAdminProfileDetails } from './admin-users.dto';
 import { AdminUsersService } from './admin-users.service';
@@ -11,9 +15,18 @@ import { AdminUsersService } from './admin-users.service';
 jest.mock('@iconicedu/api/lib/supabase/service', () => ({
   createSupabaseServiceClient: jest.fn(),
 }));
-jest.mock('@iconicedu/api/lib/auth/require-admin-account', () => ({
-  requireAdminAccount: jest.fn(),
+jest.mock('@iconicedu/api/lib/auth/org-access', () => ({
+  loadAccountRoles: jest.fn(),
+  loadOrgAccess: jest.fn(),
 }));
+jest.mock('@iconicedu/api/lib/auth/team-access', () => ({
+  holdsPermissionOn: jest.fn(),
+  requireOrgPermissionOn: jest.fn(),
+}));
+const editor = (permissions: string[]) =>
+  jest
+    .mocked(loadOrgAccess)
+    .mockResolvedValue({ accountId: 'admin-account', permissions } as never);
 
 const ORG = '00000000-0000-4000-8000-000000000001';
 const PROFILE = '00000000-0000-4000-8000-000000000002';
@@ -28,7 +41,12 @@ function fakeSupabase(profileKind: string | null) {
     calls.push(call);
     const result = () =>
       table === 'profiles'
-        ? { data: profileKind ? { id: PROFILE, kind: profileKind } : null, error: null }
+        ? {
+            data: profileKind
+              ? { id: PROFILE, kind: profileKind, account_id: 'person-account' }
+              : null,
+            error: null,
+          }
         : table === 'educator_profiles' && call.op === 'select'
           ? { data: { certifications: [{ name: 'TEFL', issuer: 'Board' }] }, error: null }
           : { data: null, error: null };
@@ -59,7 +77,7 @@ describe('AdminUsersService.saveProfileDetails', () => {
 
   beforeEach(() => {
     jest.resetAllMocks();
-    jest.mocked(requireAdminAccount).mockResolvedValue({ accountId: 'admin-account' });
+    editor(['users.update']);
   });
 
   it('saves staff job details, weekly availability and specialties', async () => {
@@ -78,7 +96,7 @@ describe('AdminUsersService.saveProfileDetails', () => {
       }),
     );
 
-    expect(requireAdminAccount).toHaveBeenCalledWith('auth-user', ORG, 'users.update');
+    expect(loadOrgAccess).toHaveBeenCalledWith('auth-user', ORG);
     expect(calls.find((c) => c.table === 'staff_profiles')?.payload).toEqual({
       profile_id: PROFILE,
       org_id: ORG,
@@ -152,11 +170,24 @@ describe('AdminUsersService.saveProfileDetails', () => {
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
-  it('refuses callers without an admin role', async () => {
-    jest.mocked(requireAdminAccount).mockRejectedValue(new ForbiddenException());
+  it('refuses callers who may not edit this person, by role or team', async () => {
+    const { client } = fakeSupabase('staff');
+    jest.mocked(createSupabaseServiceClient).mockReturnValue(client as never);
+    editor([]);
+    jest.mocked(holdsPermissionOn).mockResolvedValue(false);
     await expect(
       service.saveProfileDetails('auth-user', ORG, PROFILE, { kind: 'staff' }),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('lets a team that looks after the person edit them (ADR-037)', async () => {
+    const { client } = fakeSupabase('child');
+    jest.mocked(createSupabaseServiceClient).mockReturnValue(client as never);
+    editor([]);
+    jest.mocked(holdsPermissionOn).mockResolvedValue(true);
+    await expect(
+      service.saveProfileDetails('auth-user', ORG, PROFILE, { kind: 'child' }),
+    ).resolves.toEqual({ success: true });
   });
 });
 
@@ -200,7 +231,9 @@ describe('AdminUsersService.getFamily', () => {
 
   beforeEach(() => {
     jest.resetAllMocks();
-    jest.mocked(requireAdminAccount).mockResolvedValue({ accountId: 'admin-account' });
+    jest.mocked(requireOrgPermissionOn).mockResolvedValue({
+      accountId: 'admin-account',
+    } as never);
   });
 
   it('lists a student’s guardians with names and emails, sorted by name', async () => {
@@ -226,7 +259,9 @@ describe('AdminUsersService.getFamily', () => {
 
     const family = await service.getFamily('auth-user', ORG, CHILD);
 
-    expect(requireAdminAccount).toHaveBeenCalledWith('auth-user', ORG, 'users.view');
+    expect(requireOrgPermissionOn).toHaveBeenCalledWith('auth-user', ORG, 'users.view', {
+      accountId: CHILD,
+    });
     expect(filters.family_links).toEqual(
       expect.arrayContaining([
         ['eq', 'org_id', ORG],
@@ -287,8 +322,8 @@ describe('AdminUsersService.getFamily', () => {
     expect(filters.profiles).toBeUndefined();
   });
 
-  it('refuses callers who are not org admins', async () => {
-    jest.mocked(requireAdminAccount).mockRejectedValue(new ForbiddenException());
+  it('refuses callers who may not view this person', async () => {
+    jest.mocked(requireOrgPermissionOn).mockRejectedValue(new ForbiddenException());
     await expect(service.getFamily('auth-user', ORG, CHILD)).rejects.toBeInstanceOf(
       ForbiddenException,
     );

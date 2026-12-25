@@ -13,6 +13,7 @@ import {
   getDashboardProfileContext,
 } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
 import type {
+  AdminUserAccessResponse,
   AdminUserFamilyResponse,
   OrgMemberAccessResponse,
 } from '@iconicedu/shared-types';
@@ -85,6 +86,17 @@ export default async function EditUserPage({
   const { tab, from } = await searchParams;
   const { supabase: sessionClient, account: dashboardAccount } =
     await getDashboardAccountContext(orgSlug);
+
+  // What the reader may do to this person: by role, or through a team that looks after
+  // their family or them as a tutor (ADR-037). Nothing shows without view.
+  const personAccess = await createApiClient(sessionClient)
+    .get<AdminUserAccessResponse>(
+      `/admin/users/${dashboardAccount.org_id}/accounts/${encodeURIComponent(accountId)}/access`,
+      undefined,
+      { cache: 'no-store' },
+    )
+    .catch(() => null);
+  if (!personAccess?.view) notFound();
 
   // Family links load from apps/api alongside the profile; a failure only
   // affects the Family tab, so it degrades to an error state there.
@@ -299,7 +311,8 @@ export default async function EditUserPage({
         initialTab={typeof tab === 'string' ? tab : undefined}
         tutorRatesEnabled={tutorRatesEnabled}
         tutorRatesEditable={actions.billing.settings}
-        readOnly={!actions.users.update}
+        readOnly={!personAccess.update}
+        roleLocked={!personAccess.changeRole}
         lessonsPanel={
           kind === 'educator' && profileId && actions.tutors.lessons ? (
             <TutorLessonTally orgId={orgId} tutorProfileId={profileId} />

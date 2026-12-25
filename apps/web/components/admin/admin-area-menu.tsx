@@ -97,6 +97,11 @@ export type AdminMenuOptions = {
   assessments?: boolean;
   /** Dedicated staff: the Mine and Needs a lead lists. */
   dedicatedStaff?: boolean;
+  /**
+   * The Teams page: for `users.view` from the role. Someone who sees people only through
+   * their teams (ADR-037) doesn't list every team.
+   */
+  teamsPage?: boolean;
   /** The caller's admin permissions; null or omitted shows every page (the API decides). */
   permissions?: readonly OrgPermissionKey[] | null;
 };
@@ -425,16 +430,17 @@ export function buildAdminAreaGroups(
         {
           label: 'Staffing',
           // Staff teams (ADR-036) are part of dedicated staff.
-          items: options.dedicatedStaff
-            ? [
-                {
-                  id: 'teams',
-                  label: 'Teams',
-                  href: `${admin}/users/teams`,
-                  icon: UsersRound,
-                },
-              ]
-            : [],
+          items:
+            options.dedicatedStaff && options.teamsPage !== false
+              ? [
+                  {
+                    id: 'teams',
+                    label: 'Teams',
+                    href: `${admin}/users/teams`,
+                    icon: UsersRound,
+                  },
+                ]
+              : [],
         },
       ].filter((group) => group.items.length > 0);
     }

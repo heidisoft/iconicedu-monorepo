@@ -535,6 +535,8 @@ export const DATABASE_CHECKED_PERMISSION_KEYS = [
   'sessions.host',
   // ADR-037: who may see a classroom without being in it (can_manage_learning_space).
   'classrooms.view',
+  // ADR-037 step 3: who may read a family they aren't in (families, family_links RLS).
+  'users.view',
 ] as const satisfies readonly OrgPermissionKey[];
 
 export const BILLING_PERMISSION_KEYS = areaPermissions('billing');

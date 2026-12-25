@@ -3,10 +3,8 @@ import {
   ConflictException,
   ForbiddenException,
 } from '@nestjs/common';
-import {
-  loadAccountRoles,
-  requireOrgPermission,
-} from '@iconicedu/api/lib/auth/org-access';
+import { loadAccountRoles } from '@iconicedu/api/lib/auth/org-access';
+import { requireOrgPermissionOn } from '@iconicedu/api/lib/auth/team-access';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { parseAdminAccountUpdate } from './admin-users.dto';
 import { AdminUsersService } from './admin-users.service';
@@ -16,7 +14,11 @@ jest.mock('@iconicedu/api/lib/supabase/service', () => ({
 }));
 jest.mock('@iconicedu/api/lib/auth/org-access', () => ({
   loadAccountRoles: jest.fn(),
-  requireOrgPermission: jest.fn(),
+  loadOrgAccess: jest.fn(),
+}));
+jest.mock('@iconicedu/api/lib/auth/team-access', () => ({
+  holdsPermissionOn: jest.fn(),
+  requireOrgPermissionOn: jest.fn(),
 }));
 
 const ORG = '00000000-0000-4000-8000-000000000001';
@@ -71,6 +73,8 @@ const student = {
   email: null,
   phone_e164: null,
   whatsapp_e164: null,
+  primary_role: null,
+  role_status: 'unassigned',
 };
 const member = { ...student, auth_user_id: 'auth-target', email: 'old@example.com' };
 
@@ -97,9 +101,10 @@ async function rejection(promise: Promise<unknown>) {
 
 beforeEach(() => {
   jest.resetAllMocks();
-  jest.mocked(requireOrgPermission).mockResolvedValue({
+  jest.mocked(requireOrgPermissionOn).mockResolvedValue({
     accountId: 'staff-account',
     roles: ['staff'],
+    permissions: ['users.update'],
   } as never);
   jest.mocked(loadAccountRoles).mockResolvedValue([]);
 });
@@ -110,7 +115,9 @@ it('saves a student who has no email and cannot sign in', async () => {
 
   await service.updateAccount('auth-user', ORG, ACCOUNT, parseAdminAccountUpdate(body()));
 
-  expect(requireOrgPermission).toHaveBeenCalledWith('auth-user', ORG, 'users.update');
+  expect(requireOrgPermissionOn).toHaveBeenCalledWith('auth-user', ORG, 'users.update', {
+    accountId: ACCOUNT,
+  });
   const accountUpdate = calls.find((c) => c.table === 'accounts' && c.op === 'update');
   expect(accountUpdate?.payload).toMatchObject({ email: null });
   // No duplicate check for an empty email, and nobody's sign-in changes.
@@ -205,4 +212,30 @@ it('names the field when an email or number is malformed', () => {
       expect((error as BadRequestException).getResponse()).toMatchObject({ field });
     }
   }
+});
+
+it('lets a team edit details, but not change a role or approval (ADR-037)', async () => {
+  jest.mocked(requireOrgPermissionOn).mockResolvedValue({
+    accountId: 'pod-account',
+    roles: ['staff'],
+    permissions: [],
+  } as never);
+  const { client } = fakeSupabase(student);
+  jest.mocked(createSupabaseServiceClient).mockReturnValue(client as never);
+  await expect(
+    service.updateAccount('auth-user', ORG, ACCOUNT, parseAdminAccountUpdate(body())),
+  ).resolves.toEqual({ success: true });
+
+  const again = fakeSupabase(student);
+  jest.mocked(createSupabaseServiceClient).mockReturnValue(again.client as never);
+  const error = await rejection(
+    service.updateAccount(
+      'auth-user',
+      ORG,
+      ACCOUNT,
+      parseAdminAccountUpdate(body({ primaryRole: 'guardian', roleStatus: 'active' })),
+    ),
+  );
+  expect(error).toBeInstanceOf(ForbiddenException);
+  expect(again.calls.some((c) => c.op === 'update')).toBe(false);
 });

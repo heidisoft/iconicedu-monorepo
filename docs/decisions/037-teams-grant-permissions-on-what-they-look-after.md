@@ -1,7 +1,7 @@
 # ADR-037 — Teams grant permissions on what they look after
 
 **Date:** 2026-12-25
-**Status:** Accepted (steps 1 and 2 of §8 built 2026-12-25; steps 3–4 to come)
+**Status:** Accepted (steps 1 and 2 of §8 and the families and people part of step 3 built 2026-12-25; support, billing and step 4 to come)
 
 Amends [ADR-012](012-granular-permissions-and-editable-builtin-roles.md) (access comes from roles
 alone) and supersedes §4 and the team-creating part of §5 of
@@ -257,6 +257,33 @@ org, key, target)` (§7's target, kept apart from `requireOrgPermission`, which 
   (everywhere) or from which teams, with what each team looks after. A permission the role gives is
   shown as the role's, even when a team gives it too.
 
+**Step 3, families and people, as built.** Step 3 is built in three parts: families and the
+people in them (`users.view`, `users.update`); support (`support.answer` and the kept-to-team
+categories of §6); then billing.
+
+- Migration `20261230000000_family_access_by_permission.sql` closes a gap like step 2's:
+  `families` and `family_links` were readable by every member of the organization, so any parent,
+  child or tutor could list every family and which children belong to whom. Now a family is read by
+  its own members (and whoever made it), owners and admins, and anyone with `users.view` on it
+  (`has_permission_on`), so the built-in role defaults carry `users.view`. Writes stay owners' and
+  admins'.
+- A person is a target too (`{ accountId }`): in scope through the families they are in and, for a
+  tutor, their tutor profile. `accountScope` gives the people a reader may see.
+- The admin Users directory reads through the API (`GET /admin/users/:orgId/directory`), which lists
+  everyone for the role and, for a team member, the people in the team's families and its tutors.
+  The web app's own service-role directory read is gone. The Families list reads with the person's
+  session, so the database scopes it.
+- A person's page asks `GET /admin/users/:orgId/accounts/:accountId/access` first (view, edit,
+  change role) and shows nothing without view. A team may edit its people's details; changing a
+  role or approval still needs `users.update` from the role. Their family links, settings and
+  profile sections check the same.
+- Who looks after a family or classroom (`GET /staff-assignments`) and the leads shown in the
+  Families and Classrooms lists (`GET /staff-assignments/summary`) now follow the same rule, for
+  classrooms too, which step 2 had left to the role.
+- `users.view` and `users.update` from a team open the Users pages
+  (`STAFF_TEAM_ACTIVE_PERMISSION_KEYS`). The Teams page stays with `users.view` from the role:
+  teams are not records a team looks after.
+
 ## Alternatives considered
 
 | Option                                               | Why rejected                                                                                                                                    |
@@ -314,3 +341,5 @@ org, key, target)` (§7's target, kept apart from `requireOrgPermission`, which 
 - Step 2: migrations `20261229210000_team_permission_checks.sql`,
   `20261229220000_classroom_access_by_permission.sql` and
   `20261229230000_team_permissions_in_channels.sql`; API `apps/api/src/lib/auth/team-access.ts`
+- Step 3: migration `20261230000000_family_access_by_permission.sql`; API
+  `apps/api/src/modules/admin-users/admin-user-directory.service.ts`

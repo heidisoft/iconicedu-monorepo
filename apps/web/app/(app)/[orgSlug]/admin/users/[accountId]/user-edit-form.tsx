@@ -586,6 +586,7 @@ export function UserEditForm({
   tutorRatesEnabled = false,
   tutorRatesEditable = true,
   readOnly = false,
+  roleLocked = false,
   assignmentsPanel,
   accessPanel,
   selfServicePanel,
@@ -601,6 +602,11 @@ export function UserEditForm({
   tutorRatesEditable?: boolean;
   /** The caller may see this person but not edit them (`users.update`). */
   readOnly?: boolean;
+  /**
+   * The caller may edit this person through a team but not change their role or approval,
+   * which needs `users.update` from their own role (ADR-037).
+   */
+  roleLocked?: boolean;
   /** The families and classrooms this staff member looks after. */
   assignmentsPanel?: React.ReactNode;
   /** Where this staff member's permissions come from (ADR-037); for `roles.manage`. */
@@ -953,9 +959,16 @@ export function UserEditForm({
                     placeholder="user@example.com"
                   />
                 </AdminField>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <fieldset
+                  disabled={roleLocked}
+                  className="m-0 grid min-w-0 grid-cols-1 gap-4 border-0 p-0 sm:grid-cols-2"
+                >
                   <AdminField id="edit-role" label="Role">
-                    <Select value={values.primaryRole} onValueChange={set('primaryRole')}>
+                    <Select
+                      value={values.primaryRole}
+                      onValueChange={set('primaryRole')}
+                      disabled={roleLocked}
+                    >
                       <SelectTrigger id="edit-role" className="w-full">
                         <SelectValue placeholder="Select role" />
                       </SelectTrigger>
@@ -970,7 +983,11 @@ export function UserEditForm({
                     </Select>
                   </AdminField>
                   <AdminField id="edit-role-status" label="Role status">
-                    <Select value={values.roleStatus} onValueChange={set('roleStatus')}>
+                    <Select
+                      value={values.roleStatus}
+                      onValueChange={set('roleStatus')}
+                      disabled={roleLocked}
+                    >
                       <SelectTrigger id="edit-role-status" className="w-full">
                         <SelectValue placeholder="Select status" />
                       </SelectTrigger>
@@ -983,7 +1000,13 @@ export function UserEditForm({
                       </SelectContent>
                     </Select>
                   </AdminField>
-                </div>
+                  {roleLocked ? (
+                    <p className="text-sm text-muted-foreground sm:col-span-2">
+                      Changing someone’s role or approval needs Edit users from your own
+                      role.
+                    </p>
+                  ) : null}
+                </fieldset>
               </SectionCard>
               <SectionCard
                 title="Contact numbers"

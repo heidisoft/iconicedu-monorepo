@@ -1,5 +1,5 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { requireAdminAccount } from '@iconicedu/api/lib/auth/require-admin-account';
+import { requireOrgPermissionOn } from '@iconicedu/api/lib/auth/team-access';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { parseAdminUserSettings } from './admin-users.dto';
 import { AdminUsersService } from './admin-users.service';
@@ -7,8 +7,8 @@ import { AdminUsersService } from './admin-users.service';
 jest.mock('@iconicedu/api/lib/supabase/service', () => ({
   createSupabaseServiceClient: jest.fn(),
 }));
-jest.mock('@iconicedu/api/lib/auth/require-admin-account', () => ({
-  requireAdminAccount: jest.fn(),
+jest.mock('@iconicedu/api/lib/auth/team-access', () => ({
+  requireOrgPermissionOn: jest.fn(),
 }));
 
 const ORG = '00000000-0000-4000-8000-000000000001';
@@ -47,7 +47,7 @@ const service = new AdminUsersService();
 beforeEach(() => {
   jest.resetAllMocks();
   jest
-    .mocked(requireAdminAccount)
+    .mocked(requireOrgPermissionOn)
     .mockResolvedValue({ accountId: 'admin-account' } as never);
 });
 
@@ -66,7 +66,9 @@ it('saves the currency on the account profile and the contact channels on the ac
     }),
   );
 
-  expect(requireAdminAccount).toHaveBeenCalledWith('auth-user', ORG, 'users.update');
+  expect(requireOrgPermissionOn).toHaveBeenCalledWith('auth-user', ORG, 'users.update', {
+    accountId: ACCOUNT,
+  });
   expect(calls[0]).toMatchObject({
     table: 'profiles',
     payload: expect.objectContaining({ preferred_currency: 'AUD' }),

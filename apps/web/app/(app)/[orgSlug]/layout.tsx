@@ -246,6 +246,7 @@ export default async function Layout({
     community: isStaff && communityEnabled,
     assessments: assessmentsEnabled,
     dedicatedStaff: dedicatedStaffEnabled,
+    teamsPage: !staffAccess || staffAccess.permissions.includes('users.view'),
     permissions: adminPermissions,
   };
 

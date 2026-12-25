@@ -17,12 +17,16 @@ export type PermissionTarget =
   | { scheduleId: string }
   | { channelId: string }
   | { familyId: string }
-  | { tutorProfileId: string };
+  | { tutorProfileId: string }
+  /** A person: in scope through their family, or as a tutor (ADR-037 step 3). */
+  | { accountId: string };
 
 export type TeamTargetKind = 'classroom' | 'family' | 'tutor';
 
 /** Everything (the role grants it), or only these records (through teams). */
 export type PermissionScope = { all: true } | { all: false; ids: string[] };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function denied(permission: OrgPermissionKey): never {
   throw new ForbiddenException(
@@ -34,9 +38,54 @@ function denied(permission: OrgPermissionKey): never {
  * A schedule belongs to the classroom it was made for, a channel to the classroom whose
  * channel it is; others belong to no classroom, so only the role counts.
  */
-async function resolveTarget(
+async function resolveTargets(
   orgId: string,
   target: PermissionTarget,
+): Promise<Array<{ kind: TeamTargetKind; id: string }>> {
+  if ('accountId' in target) return accountRecords(orgId, target.accountId);
+  const one = await resolveTarget(orgId, target);
+  return one ? [one] : [];
+}
+
+/** The families a person is in (as a parent or a child) and their tutor profile. */
+async function accountRecords(
+  orgId: string,
+  accountId: string,
+): Promise<Array<{ kind: TeamTargetKind; id: string }>> {
+  // It goes into a filter string below.
+  if (!UUID.test(accountId)) return [];
+  const supabase = createSupabaseServiceClient();
+  const [links, tutors] = await Promise.all([
+    supabase
+      .from('family_links')
+      .select('family_id')
+      .eq('org_id', orgId)
+      .or(`guardian_account_id.eq.${accountId},child_account_id.eq.${accountId}`)
+      .is('deleted_at', null)
+      .returns<Array<{ family_id: string }>>(),
+    supabase
+      .from('profiles')
+      .select('id')
+      .eq('org_id', orgId)
+      .eq('account_id', accountId)
+      .eq('kind', 'educator')
+      .is('deleted_at', null)
+      .returns<Array<{ id: string }>>(),
+  ]);
+  if (links.error || tutors.error)
+    throw new InternalServerErrorException('Could not load the person');
+  return [
+    ...[...new Set((links.data ?? []).map((row) => row.family_id))].map((id) => ({
+      kind: 'family' as const,
+      id,
+    })),
+    ...(tutors.data ?? []).map((row) => ({ kind: 'tutor' as const, id: row.id })),
+  ];
+}
+
+async function resolveTarget(
+  orgId: string,
+  target: Exclude<PermissionTarget, { accountId: string }>,
 ): Promise<{ kind: TeamTargetKind; id: string } | null> {
   if ('classroomId' in target) return { kind: 'classroom', id: target.classroomId };
   if ('familyId' in target) return { kind: 'family', id: target.familyId };
@@ -74,20 +123,19 @@ export async function holdsPermissionOn(
 ): Promise<boolean> {
   if (access.permissions.includes(permission)) return true;
   if (!access.teamPermissions?.includes(permission)) return false;
-  const resolved = await resolveTarget(access.orgId, target);
-  if (!resolved) return false;
-  const { data, error } = await createSupabaseServiceClient().rpc(
-    'has_permission_on_for_user',
-    {
+  const supabase = createSupabaseServiceClient();
+  for (const resolved of await resolveTargets(access.orgId, target)) {
+    const { data, error } = await supabase.rpc('has_permission_on_for_user', {
       _org_id: access.orgId,
       _auth_user_id: authUserId,
       _permission: permission,
       _target_kind: resolved.kind,
       _target_id: resolved.id,
-    },
-  );
-  if (error) throw new InternalServerErrorException('Could not check team permissions');
-  return data === true;
+    });
+    if (error) throw new InternalServerErrorException('Could not check team permissions');
+    if (data === true) return true;
+  }
+  return false;
 }
 
 /** Throws unless the role or some team grants `permission`: the gate before a lookup. */
@@ -158,6 +206,54 @@ export async function requireOrgPermissionScope(
   const access = await loadOrgAccess(authUserId, orgId);
   assertMayHoldSomewhere(access, permission);
   return { access, scope: await permissionScope(authUserId, access, permission, kind) };
+}
+
+/**
+ * The people the person may use `permission` on: everyone (the role), or those in the
+ * families and the tutors their teams look after.
+ */
+export async function accountScope(
+  authUserId: string,
+  access: OrgAccessVM,
+  permission: OrgPermissionKey,
+): Promise<PermissionScope> {
+  if (access.permissions.includes(permission)) return { all: true };
+  const [families, tutors] = await Promise.all([
+    permissionScope(authUserId, access, permission, 'family'),
+    permissionScope(authUserId, access, permission, 'tutor'),
+  ]);
+  const familyIds = families.all ? [] : families.ids;
+  const tutorIds = tutors.all ? [] : tutors.ids;
+  const supabase = createSupabaseServiceClient();
+  const [links, profiles] = await Promise.all([
+    familyIds.length
+      ? supabase
+          .from('family_links')
+          .select('guardian_account_id, child_account_id')
+          .eq('org_id', access.orgId)
+          .in('family_id', familyIds)
+          .is('deleted_at', null)
+          .returns<Array<{ guardian_account_id: string; child_account_id: string }>>()
+      : { data: [], error: null },
+    tutorIds.length
+      ? supabase
+          .from('profiles')
+          .select('account_id')
+          .eq('org_id', access.orgId)
+          .in('id', tutorIds)
+          .is('deleted_at', null)
+          .returns<Array<{ account_id: string | null }>>()
+      : { data: [], error: null },
+  ]);
+  if (links.error || profiles.error)
+    throw new InternalServerErrorException('Could not load team scope');
+  const ids = new Set<string>();
+  (links.data ?? []).forEach((link) => {
+    ids.add(link.guardian_account_id);
+    ids.add(link.child_account_id);
+  });
+  (profiles.data ?? []).forEach((row) => row.account_id && ids.add(row.account_id));
+  return { all: false, ids: [...ids] };
 }
 
 /** Whether a record is in scope. */
