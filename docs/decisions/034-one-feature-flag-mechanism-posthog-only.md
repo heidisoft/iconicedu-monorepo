@@ -2,6 +2,8 @@
 
 **Date:** 2026-12-24
 **Status:** Proposed
+**Amended:** 2026-12-24 — each environment reads flags from the project its `POSTHOG_KEY` names
+(Development locally, Production in production), not one project everywhere.
 
 Changes how every flag in [Feature Flags](../codebase/FEATURE_FLAGS.md) is resolved. It doesn't change
 which flags exist or what they gate.
@@ -39,8 +41,14 @@ As a result:
 
 ## Decision
 
-1. **PostHog decides every flag, everywhere.** Web, mobile and the API read the same PostHog project
-   (the one `POSTHOG_KEY` already names) in every environment, local included. No environment
+1. **PostHog decides every flag, everywhere.** Each process reads flags from the PostHog project its
+   one `POSTHOG_KEY` names, the same key it already sends analytics to. There is no second, flags-only
+   key. In practice:
+   - **Local and development builds:** the Development project.
+   - **Production and PR previews:** the Production project. Previews take the same `POSTHOG_KEY`
+     secret and are told apart by `app_env = preview`.
+
+   Web, mobile and the API in one environment always share a key, so they always agree. No environment
    variable, local override, build setting or fallback turns a flag on. Removed:
    - the API's local or preview override and `allowLocalOverride`;
    - `POSTHOG_FLAGS_KEY`/`POSTHOG_FLAGS_HOST` and `EXPO_PUBLIC_POSTHOG_FLAGS_KEY`/`HOST`, along with
@@ -48,6 +56,7 @@ As a result:
    - every `EXPO_PUBLIC_ENABLE_*` fallback;
    - `ENABLE_CHANNEL_COMMUNICATIONS`;
    - `ENABLE_ADMIN_JOB_STORAGE` (now the PostHog flag `admin-job-storage`).
+
 2. **Fail closed.** No key, no person, a timeout, an error or an unknown flag all mean off.
 3. **Environments are targeted in PostHog, not in code.** Every evaluation sends the person property
    `app_env`: `local`, `development`, `preview` or `production`.
@@ -55,8 +64,9 @@ As a result:
      `EXPO_PUBLIC_APP_ENV` (mobile).
    - **When unset:** a production build counts as `production` and anything else as `local`, so a
      misconfigured deployment can never match a local-only condition.
-   - **Usage:** to try a flag locally or in previews, add a release condition `app_env = local` (or
-     `preview`) to it in PostHog.
+   - **Usage:** turning a flag on in the Development project is enough to try it locally. In the
+     Production project, add a release condition `app_env = preview` to try it in previews without
+     releasing it. `app_env` also narrows a flag inside a project, for example local only.
 4. **One catalogue, one evaluator.**
    - **Catalogue:** every key lives in `platformFeatureFlagKeys` (`@iconicedu/shared-types`),
      including keys only web reads.
@@ -72,12 +82,13 @@ As a result:
 
 ## Alternatives considered
 
-| Option                                                       | Why rejected                                                                                                                                                                                              |
-| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Keep env overrides, but make them consistent across surfaces | It keeps two sources of truth and still hides the off path locally. Every flag would still need one override per surface.                                                                                 |
-| A separate PostHog project for local and preview flags       | It was already half in place (web and mobile only). Two projects drift: a flag created in one is missing in the other, and staff configure rollouts twice. `app_env` targets environments in one project. |
-| A local flags file (JSON) read by all three surfaces         | It's another source of truth outside review, and mobile can't read a server file. It also doesn't solve "which value is real".                                                                            |
-| Keep OpenFeature as the abstraction                          | Two copies of one provider with only boolean support. A single shared function is smaller, and it can be replaced behind the same call sites if a vendor change ever happens.                             |
+| Option                                                       | Why rejected                                                                                                                                                                  |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Keep env overrides, but make them consistent across surfaces | It keeps two sources of truth and still hides the off path locally. Every flag would still need one override per surface.                                                     |
+| A separate flags-only key next to the analytics key          | That was the old setup (web and mobile only, never the API), so the surfaces could read different projects. One key per environment covers both analytics and flags.          |
+| One PostHog project for every environment                    | Local and development traffic would mix with production analytics. Staff would configure the real rollout and developers' experiments in the same flag.                       |
+| A local flags file (JSON) read by all three surfaces         | It's another source of truth outside review, and mobile can't read a server file. It also doesn't solve "which value is real".                                                |
+| Keep OpenFeature as the abstraction                          | Two copies of one provider with only boolean support. A single shared function is smaller, and it can be replaced behind the same call sites if a vendor change ever happens. |
 
 ## Consequences
 
@@ -85,18 +96,20 @@ As a result:
 
 - Locally, a flag is off until PostHog says otherwise, the same as for a new user in production.
   Developers see the default path first.
-- The three surfaces agree, because they ask the same project with the same rule.
+- The three surfaces agree, because in any environment they ask the same project with the same rule.
 - Turning a flag on for an environment is a reviewed, auditable PostHog change, not a local file
   edit.
 - New flags take fewer steps: a catalogue key, a PostHog flag and the call sites.
 
 ### Negative / trade-offs
 
-- **Local setup:** a developer needs the PostHog key to see any flagged feature locally, and someone
-  must add `app_env` conditions for flags under development. Without a key, every flag is off.
+- **Local setup:** a developer needs the Development project's key to see any flagged feature
+  locally. Without a key, every flag is off.
+- **Two projects:** every catalogue key has to exist in both Development and Production. A flag
+  missing in one project is off there, which fails safe but can confuse.
 - **Offline:** offline local development runs with every flag off.
-- **Shared project:** local and preview evaluations reach the same PostHog project as production.
-  Person properties keep their targeting apart, but evaluation counts include them.
+- **Previews share Production:** preview evaluations reach the Production project. `app_env`
+  keeps their targeting apart, but evaluation counts include them.
 - **Unchanged identity:** distinct ids are still not the same on every surface. Web and most API checks
   use the profile id, mobile identifies by auth user id, and a few flags use `anonymous` or the
   organization. `app_env` targeting works on all of them; per-person targeting across surfaces needs a
@@ -114,7 +127,8 @@ As a result:
 
 - Align distinct ids across surfaces (profile id on mobile too, or a shared `auth_user_id` person
   property) so one person can be targeted everywhere.
-- Add `app_env` release conditions in PostHog for flags under active local development.
+- Add a check that every catalogue key exists in both PostHog projects (`mobile-min-app-version`
+  is in Development but inactive and has no payload yet).
 - Remove now-dead lines from local `.env` files (`EXPO_PUBLIC_ENABLE_*`, `ENABLE_*`,
   `POSTHOG_FLAGS_*`). They are ignored.
 

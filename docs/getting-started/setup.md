@@ -153,7 +153,7 @@ For an Android emulator or physical phone, `localhost` refers to that device. Se
 
 Optional integrations such as Daily, PostHog, Expo Push, and OAuth providers are not required for the basic local stack. Obtain approved development credentials from a maintainer when a feature specifically needs them.
 
-Feature flags come from PostHog only, locally too ([ADR-034](../decisions/034-one-feature-flag-mechanism-posthog-only.md)). Without a PostHog key every flag is off. With one, your requests carry `app_env=local`, so a flag a maintainer has turned on for `app_env = local` in PostHog is on for you. No environment variable turns a flag on. See [Feature Flags](../codebase/FEATURE_FLAGS.md).
+Feature flags come from PostHog only, locally too ([ADR-034](../decisions/034-one-feature-flag-mechanism-posthog-only.md)). Set `POSTHOG_KEY` (and `NEXT_PUBLIC_POSTHOG_KEY`/`EXPO_PUBLIC_POSTHOG_KEY`) to the PostHog **Development** project's key. Never use the Production key locally. Without a key every flag is off. With one, a flag turned on in the Development project is on for you. Your requests also carry `app_env=local` for flags narrowed to local only. No environment variable turns a flag on. See [Feature Flags](../codebase/FEATURE_FLAGS.md).
 
 ## 4. Build And Start The Apps
 

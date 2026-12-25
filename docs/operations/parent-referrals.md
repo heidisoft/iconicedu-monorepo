@@ -113,8 +113,9 @@ The implementation does not request contact access or send invitations itself.
 ## Trying referrals locally
 
 Referrals follow the one flag mechanism ([ADR-034](../decisions/034-one-feature-flag-mechanism-posthog-only.md)):
-web, mobile and the API read `enable-parent-referrals` from the same PostHog project in every
-environment. To try it on your machine, add a release condition `app_env = local` to the flag in
+web, mobile and the API read `enable-parent-referrals` from the PostHog project their `POSTHOG_KEY`
+names. To try it on your machine, turn the flag on in the Development project (or narrow it with
+`app_env = local`) in
 PostHog. The mobile auth end-to-end script (`apps/mobile/scripts/auth-e2e.mjs`) uses a stand-in
 PostHog instead.
 

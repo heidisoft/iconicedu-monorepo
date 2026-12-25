@@ -18,7 +18,9 @@ One mechanism everywhere ([ADR-034](../decisions/034-one-feature-flag-mechanism-
 
 ### Targeting an environment
 
-Every evaluation sends the person property `app_env`: `local`, `development`, `preview` or `production`. It comes from `APP_ENV` (API, then `NEXT_PUBLIC_APP_ENV`), `NEXT_PUBLIC_APP_ENV` (web) or `EXPO_PUBLIC_APP_ENV` (mobile). Without one, a production build counts as `production` and anything else as `local`. To turn a flag on for local development or previews, add a release condition on `app_env` in PostHog. To turn it on for one person, target their profile.
+Each process reads flags from the PostHog project its `POSTHOG_KEY` names (`NEXT_PUBLIC_`/`EXPO_PUBLIC_POSTHOG_KEY` in client code). Locally and in development builds that is the **Development** project. Production and PR previews use the **Production** project. There is no separate flags key.
+
+Every evaluation sends the person property `app_env`: `local`, `development`, `preview` or `production`. It comes from `APP_ENV` (API, then `NEXT_PUBLIC_APP_ENV`), `NEXT_PUBLIC_APP_ENV` (web) or `EXPO_PUBLIC_APP_ENV` (mobile). Without one, a production build counts as `production` and anything else as `local`. To try a flag locally, turn it on in the Development project. To try it in previews, add a release condition `app_env = preview` in the Production project. `app_env` also narrows a flag inside either project. To turn it on for one person, target their profile.
 
 End-to-end scripts point `POSTHOG_KEY`/`POSTHOG_HOST` at a small stand-in PostHog that answers `/decide` with the flags the flow needs (`apps/web/scripts/booking-e2e.mjs`, `message-audience-e2e.mjs`, `apps/mobile/scripts/auth-e2e.mjs`). Unit tests mock the evaluator or the hook.
 
@@ -100,7 +102,7 @@ These gate operations the API must refuse whatever screen calls it. Web and mobi
 ## Adding A Flag
 
 1. Add the key to `platformFeatureFlagKeys`, whichever surface reads it.
-2. Create the flag in PostHog, off. Add an `app_env` release condition to try it locally or in previews.
+2. Create the flag, off, in both PostHog projects (Development and Production). Turn it on in Development to work on it locally.
 3. Define it in `apps/web/flags.ts` for web (default off), read it on mobile with `useMobileFeatureFlag(mobileFeatureFlagKeys.<name>)`, and in the API with `evaluateApiBooleanFlag` where the API must refuse the operation.
 4. Never add an environment variable, local override or fallback that turns it on (ADR-034).
 5. Add a row to this inventory in the same change.
