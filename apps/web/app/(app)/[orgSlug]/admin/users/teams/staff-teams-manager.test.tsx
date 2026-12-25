@@ -44,12 +44,24 @@ beforeEach(() => {
           { profileId: 'sam', displayName: 'Sam', avatarUrl: null, active: true },
         ],
         classrooms: [{ learningSpaceId: 'algebra', title: 'Algebra', subject: 'Math' }],
+        families: [],
+        tutors: [],
         version: 'v1',
       },
     ],
     classroomOptions: [
       { learningSpaceId: 'algebra', title: 'Algebra', subject: 'Math' },
       { learningSpaceId: 'physics', title: 'Physics', subject: null },
+    ],
+    familyOptions: [
+      { familyId: 'okafor', name: 'Okafor family' },
+      { familyId: 'lee', name: 'Lee family' },
+    ],
+    tutorOptions: [{ profileId: 'tia', displayName: 'Tia', avatarUrl: null }],
+    routing: [
+      { category: 'general', teamId: null },
+      { category: 'billing', teamId: null },
+      { category: 'tutor_pay', teamId: null },
     ],
   };
   get.mockImplementation(async (path: string) =>
@@ -92,6 +104,8 @@ it('creates a team with members and classrooms', async () => {
       description: null,
       memberProfileIds: ['ada'],
       learningSpaceIds: ['physics'],
+      familyIds: [],
+      tutorProfileIds: [],
     }),
   );
 });
@@ -113,6 +127,8 @@ it('edits a team, sending the version it was opened at', async () => {
       description: 'Covers maths classes',
       memberProfileIds: ['ada'],
       learningSpaceIds: ['algebra'],
+      familyIds: [],
+      tutorProfileIds: [],
       version: 'v1',
     }),
   );
@@ -145,10 +161,68 @@ it('archives a team only after confirming', async () => {
 it('shows teams read-only without staff.assign', async () => {
   data.canManage = false;
   data.classroomOptions = null;
+  data.familyOptions = null;
+  data.tutorOptions = null;
+  data.routing = [{ category: 'billing', teamId: 't1' }];
   render(<StaffTeamsManager orgId="org" />);
-  expect(await screen.findByText('Maths support')).toBeInTheDocument();
+  const list = within(await screen.findByRole('list', { name: 'Staff teams' }));
+  expect(list.getByText('Maths support')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'New team' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
   // Candidates are only loaded for people who can change teams.
   expect(get).toHaveBeenCalledTimes(1);
+  // Routing is shown, not offered to change.
+  expect(screen.getByText('Payments and invoices')).toBeInTheDocument();
+  expect(screen.getAllByText('Maths support')).toHaveLength(2);
+  expect(screen.queryByRole('button', { name: 'Save routing' })).toBeNull();
+});
+
+it('gives a team the families and tutors it looks after', async () => {
+  const user = userEvent.setup();
+  put.mockResolvedValue({});
+  render(<StaffTeamsManager orgId="org" />);
+  await user.click(await screen.findByRole('button', { name: 'Edit' }));
+  const form = within(screen.getByRole('form', { name: 'Edit Maths support' }));
+  await user.type(form.getByLabelText('Find a family'), 'oka');
+  expect(form.queryByLabelText('Lee family')).toBeNull();
+  await user.click(form.getByLabelText('Okafor family'));
+  await user.click(form.getByLabelText('Tia'));
+  await user.click(form.getByRole('button', { name: 'Save team' }));
+  await waitFor(() =>
+    expect(put).toHaveBeenCalledWith(
+      '/staff-teams/t1',
+      expect.objectContaining({ familyIds: ['okafor'], tutorProfileIds: ['tia'] }),
+    ),
+  );
+});
+
+it('lists the families and tutors a team looks after', async () => {
+  data.teams[0]!.families = [{ familyId: 'okafor', name: 'Okafor family' }];
+  data.teams[0]!.tutors = [{ profileId: 'tia', displayName: 'Tia', avatarUrl: null }];
+  render(<StaffTeamsManager orgId="org" />);
+  const list = within(await screen.findByRole('list', { name: 'Staff teams' }));
+  expect(
+    list.getByText('1 person · 1 classroom · 1 family · 1 tutor'),
+  ).toBeInTheDocument();
+  expect(list.getByText('Looks after Okafor family, Tia')).toBeInTheDocument();
+});
+
+it('sends a support category to a team', async () => {
+  const user = userEvent.setup();
+  put.mockResolvedValue([]);
+  render(<StaffTeamsManager orgId="org" />);
+  const save = await screen.findByRole('button', { name: 'Save routing' });
+  expect(save).toBeDisabled();
+  await user.selectOptions(screen.getByLabelText('Tutor pay'), 't1');
+  await user.click(save);
+  await waitFor(() =>
+    expect(put).toHaveBeenCalledWith('/staff-teams/routing', {
+      orgId: 'org',
+      routes: [
+        { category: 'general', teamId: null },
+        { category: 'billing', teamId: null },
+        { category: 'tutor_pay', teamId: 't1' },
+      ],
+    }),
+  );
 });

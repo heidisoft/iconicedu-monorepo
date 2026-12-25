@@ -7,6 +7,7 @@ import { listPermissionHolders } from '@iconicedu/api/lib/org/permission-holders
 import {
   familyIdsOfProfiles,
   resolveDedicatedRecipients,
+  resolveTutorHomeRecipients,
 } from '@iconicedu/api/lib/staff-assignments/dedicated-recipients';
 import type { SupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 
@@ -62,8 +63,10 @@ async function isAvailableStaff(
 /**
  * Who hears about a support message (ADR-028 §9, TASK-034):
  *
- * - the requester's question: their family's dedicated staff who answer support, and its
- *   owner (ADR-029); with neither, everyone who may handle it;
+ * - the requester's question: their family's dedicated staff who answer support, or a
+ *   tutor's home team (ADR-036 §10), its owner (ADR-029) and its followers, who include
+ *   the team its category goes to (ADR-036 §9); with none of them, everyone who may
+ *   handle it;
  * - the requester's later messages: the assignee and followers. While the assignee is away
  *   or suspended, or when the request has nobody, the same people as for a new question,
  *   so nothing waits for someone who isn't there;
@@ -112,20 +115,13 @@ export async function resolveSupportMessageRecipients(input: {
     (fromRequester && !opens && !request.assignee_profile_id && !followers.length);
   const dedicated =
     (opens || needsCover) && !confidential
-      ? (
-          await resolveDedicatedRecipients({
-            supabase: input.supabase,
-            orgId: input.orgId,
-            permission: 'support.answer',
-            families: () =>
-              familyIdsOfProfiles(input.supabase, input.orgId, [
-                request.requester_profile_id,
-              ]),
-          })
-        ).filter((id) => id !== input.senderProfileId)
+      ? (await requesterStaff(input.supabase, input.orgId, request)).filter(
+          (id) => id !== input.senderProfileId,
+        )
       : [];
   const tellEveryone =
-    ((opens && !request.assignee_profile_id) || needsCover) && !dedicated.length;
+    ((opens && !request.assignee_profile_id && !followers.length) || needsCover) &&
+    !dedicated.length;
 
   const staff = new Set<string>([...followers, ...dedicated]);
   if (request.assignee_profile_id && !ownerAbsent) {
@@ -149,6 +145,32 @@ export async function resolveSupportMessageRecipients(input: {
   if (!fromRequester) recipients.add(request.requester_profile_id);
   recipients.delete(input.senderProfileId);
   return { requestId: request.id, recipientIds: [...recipients] };
+}
+
+/** The requester's family's dedicated staff, or with no family their home team as a tutor. */
+async function requesterStaff(
+  supabase: SupabaseServiceClient,
+  orgId: string,
+  request: RequestRow,
+): Promise<string[]> {
+  const lookup = () =>
+    familyIdsOfProfiles(supabase, orgId, [request.requester_profile_id]);
+  // A failed lookup is left to resolveDedicatedRecipients(), which then tells everyone.
+  const families = await lookup().catch(() => null);
+  if (families && !families.length) {
+    return resolveTutorHomeRecipients({
+      supabase,
+      orgId,
+      tutorProfileId: request.requester_profile_id,
+      permission: 'support.answer',
+    });
+  }
+  return resolveDedicatedRecipients({
+    supabase,
+    orgId,
+    permission: 'support.answer',
+    families: async () => families ?? lookup(),
+  });
 }
 
 /** Publishes a support message to the people above, in place of the channel's audience. */

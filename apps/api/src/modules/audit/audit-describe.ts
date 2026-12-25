@@ -221,6 +221,9 @@ export function describeAuditEvent(
       if (details.automatic === true) {
         return `Gave ${nameIn(details.name)} the lead for new families`;
       }
+      if (details.fromBooking === true) {
+        return `Gave the booked classroom ${nameIn(details.name)} its family’s lead`;
+      }
       return `Changed the dedicated staff of ${typeof details.name === 'string' ? details.name : 'a family or classroom'}`;
     case 'staff_assignments.default_lead':
       return details.profileId
@@ -236,6 +239,8 @@ export function describeAuditEvent(
         : `Changed the staff team ${nameIn(details.name)}`;
     case 'staff_team.archived':
       return `Archived the staff team ${nameIn(details.name)}`;
+    case 'support_routing.updated':
+      return 'Changed which teams answer support topics';
     case 'staff_away.added':
       return `Set ${nameIn(details.name)} as away from ${String(details.from)} to ${String(details.to)}`;
     case 'staff_away.removed':

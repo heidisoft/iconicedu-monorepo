@@ -1,7 +1,7 @@
 # ADR-036 — Staff teams that look after classrooms
 
 **Date:** 2026-12-25
-**Status:** Accepted (built 2026-12-25)
+**Status:** Accepted (built 2026-12-25; home teams and support routing added the same day, §7–§10)
 
 Builds on [ADR-029](029-dedicated-staff-for-families-and-classrooms.md) (a lead and a team for each
 family and classroom) and keeps its rule that an assignment gives no access.
@@ -46,8 +46,7 @@ classroom's lead and its directly assigned team, and leaves out anyone already l
   without their own changes; and
 - the classroom's **Dedicated staff** tab lists its teams, with a link to edit them.
 
-Families keep only direct assignments. Teams for families can follow in their own change if an
-academy asks.
+Families keep their direct assignments, and can also have home teams (§7).
 
 ### 4. Still responsibility, never access
 
@@ -71,7 +70,56 @@ permission a piece of work needs is skipped, as before.
 
 Three tables, read and written only by the API (row-level security on, no client policies):
 `staff_teams`, `staff_team_members` and `staff_team_classrooms`. Each row is checked against its
-organization with composite foreign keys, as `staff_assignments` is.
+organization with composite foreign keys, as `staff_assignments` is. §7 and §9 add
+`staff_team_families`, `staff_team_tutors` and `support_category_teams`, stored the same way.
+
+### 7. Home teams: a team can also look after families and tutors
+
+A family has several tutors, and a tutor teaches many families, so a team that should connect them
+can't belong to only one side. A team can therefore also be given **families** and **tutors**. That
+team is their **home team** (a "pod"): the people who know them.
+
+- A family's home-team members count as the family's team in `dedicated_staff()`, after the
+  family's own lead and directly assigned team, so they hear about the family's questions as
+  directly assigned team members do.
+- A home team never chooses an owner. `dedicated_support_owner()` still picks only from people
+  assigned to the family directly; a team has no lead, so its members are told and nobody is picked
+  for them.
+- Tutors are not staff and get nothing to do here: being on a team's list of tutors only says
+  which staff look after that tutor (§10).
+
+### 8. A booking adds the new classroom to both home teams
+
+When a booking becomes a classroom, the classroom is added to every active team that has the
+booking's family or its tutor, so the staff who know either side look after the class. If the
+classroom has no lead, the family's lead becomes its lead, so a classroom with teams still has one
+person who answers first (§2). Both happen once, at booking: afterwards the classroom's teams and
+lead are edited like any other, and moving a family to another team doesn't move its existing
+classrooms. A failure here is logged and never stops the classroom being made.
+
+### 9. Specialist teams answer some kinds of question
+
+Some questions need a specialist rather than the people who know the family: payments, or a tutor's
+pay. An academy can map a support category to a team in **Admin → Users → Teams → Support
+routing**. Requests in a mapped category:
+
+- have no automatic owner, as the specialist team decides who takes it; staff can still assign
+  someone;
+- get the team's members who answer support as followers when the request moves into the category,
+  and the person who owned it until then stays on as a follower, so the home team is kept in the
+  loop;
+- are never routed this way when confidential: confidential requests keep their own trusted
+  handlers (ADR-029), and Confidential can't be mapped.
+
+A new category, **Tutor pay** (`tutor_pay`), is for tutors' pay and payout questions, so it can go
+to a payouts team.
+
+### 10. A tutor's question goes to their home team
+
+ADR-029 sends a tutor's support question to everyone who answers support, because a tutor has no
+family. With home teams, it goes to the members of the tutor's teams who answer support, and to
+everyone only when the tutor has no team or none of its members can answer. As with families (§7),
+nobody is picked as owner.
 
 ## Alternatives considered
 
@@ -81,7 +129,11 @@ organization with composite foreign keys, as `staff_assignments` is.
 | One team per classroom                       | Academies want a subject team and a support desk on the same class.                                                            |
 | A team lead instead of the classroom's lead  | The lead belongs to the classroom (ADR-029): one person for that class, who may not lead the whole team.                       |
 | Give team members access to their classrooms | Changes who can see what in every read path. It can come later in its own ADR.                                                 |
-| Open teams to tutors, parents or students    | Teams say who runs the academy's side of a classroom. Tutors are already in their classes.                                     |
+| Make tutors, parents or students members     | Teams say who runs the academy's side of a classroom. Tutors and families are what a team looks after (§7), never members.     |
+| One shared team for a family and its tutors  | A family has several tutors and a tutor many families, so no one team fits both. Classrooms join both home teams (§8).         |
+| Work out a classroom's home teams when asked | Neater, but a classroom's teams would change under it whenever a family moved, with nothing in its history saying why.         |
+| Send money questions to the family's team    | The people who know a family usually can't issue a refund or fix a payout. A specialist team answers; the home team follows.   |
+| A team member as owner of a routed request   | Picking someone because they were added first is arbitrary. The team is told and one of them takes it.                         |
 
 ## Consequences
 
@@ -90,19 +142,29 @@ organization with composite foreign keys, as `staff_assignments` is.
 - One change to a team updates every classroom it looks after.
 - Staff can see which group is responsible for a classroom, beyond its lead.
 - No new routing: everything that already reads `dedicated_staff()` gains teams.
+- A family's tutors and the staff who know the family meet in the classroom, because the booking adds
+  it to both home teams.
+- Payment and tutor-pay questions reach the people who can act on them, with the home team following.
+- A tutor's question no longer goes to everyone.
 
 ### Negative / trade-offs
 
 - A large team on many classrooms means many people hear about each classroom question. The lead
   still owns it, and an academy can keep teams small.
-- Families don't have teams yet.
+- Requests in a mapped category have no owner until someone in the team takes them, so a team that
+  ignores its queue leaves them waiting. The overdue reminder (ADR-028) still fires.
+- Tutor pay is offered to every requester, including parents, because the topic list doesn't know who
+  is asking.
 
 ### Risks
 
 - Someone added to a team isn't sent a notice, unlike a direct assignment. They see the classrooms in
   Mine and on Home.
+- A request that moves into a mapped category sends no notice of the move: the team sees it in the
+  queue under Unassigned and hears its next message.
 
 ## References
 
 - [ADR-029](029-dedicated-staff-for-families-and-classrooms.md)
-- Migration `20261229140000_staff_teams.sql`; API module `apps/api/src/modules/staff-teams`
+- Migrations `20261229140000_staff_teams.sql` and `20261229150000_staff_team_homes.sql`; API module
+  `apps/api/src/modules/staff-teams`

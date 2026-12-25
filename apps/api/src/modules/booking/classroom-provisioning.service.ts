@@ -11,6 +11,7 @@ import {
   type SupabaseServiceClient,
 } from '@iconicedu/api/lib/supabase/service';
 import { requireAdminAccount } from '@iconicedu/api/lib/auth/require-admin-account';
+import { addClassroomToHomeTeams } from '@iconicedu/api/lib/staff-assignments/home-teams';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import type {
   ParticipantRowInput,
@@ -545,6 +546,14 @@ export class ClassroomProvisioningService {
       actorProfileId,
       members,
     };
+
+    // ADR-036 §8: the staff who know the family and the tutor look after the class.
+    await addClassroomToHomeTeams(supabase, {
+      orgId,
+      learningSpaceId,
+      familyId: enrollment.billingFamilyId,
+      tutorProfileId: enrollment.tutorProfileId,
+    });
 
     await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`

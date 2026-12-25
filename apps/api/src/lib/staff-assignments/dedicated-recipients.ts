@@ -37,11 +37,27 @@ async function ableStaff(
   if (assigned.error) throw new Error(assigned.error.message);
   const rows = (assigned.data as AssignedRow[] | null) ?? [];
   if (!rows.length) return [];
+  const able = await ableProfiles(
+    supabase,
+    orgId,
+    rows.map((row) => row.staff_profile_id),
+    permission,
+  );
+  return rows.filter((row) => able.has(row.staff_profile_id));
+}
+
+/** Of these profiles, the ones whose role allows the work now. */
+async function ableProfiles(
+  supabase: SupabaseServiceClient,
+  orgId: string,
+  profileIds: readonly string[],
+  permission: OrgPermissionKey,
+): Promise<Set<string>> {
   const profiles = await supabase
     .from('profiles')
     .select('id, account_id')
     .eq('org_id', orgId)
-    .in('id', [...new Set(rows.map((row) => row.staff_profile_id))])
+    .in('id', [...new Set(profileIds)])
     .returns<Array<{ id: string; account_id: string }>>();
   if (profiles.error) throw new Error(profiles.error.message);
   const able = new Set<string>();
@@ -53,7 +69,39 @@ async function ableStaff(
       if (access.permissions.includes(permission)) able.add(profile.id);
     }),
   );
-  return rows.filter((row) => able.has(row.staff_profile_id));
+  return able;
+}
+
+/**
+ * The members of a tutor's home teams who can do this work (ADR-036 §10). Empty, as above,
+ * means the caller tells everyone, also when the lookup fails.
+ */
+export async function resolveTutorHomeRecipients(input: {
+  supabase: SupabaseServiceClient;
+  orgId: string;
+  tutorProfileId: string;
+  permission: OrgPermissionKey;
+}): Promise<string[]> {
+  try {
+    const { data, error } = await input.supabase.rpc('tutor_home_staff', {
+      _org_id: input.orgId,
+      _tutor_profile_id: input.tutorProfileId,
+    });
+    if (error) throw new Error(error.message);
+    const ids = ((data as Array<{ staff_profile_id: string }> | null) ?? []).map(
+      (row) => row.staff_profile_id,
+    );
+    if (!ids.length) return [];
+    const able = await ableProfiles(input.supabase, input.orgId, ids, input.permission);
+    return ids.filter((id) => able.has(id));
+  } catch (error) {
+    logger.warn(
+      `Could not find the tutor's home team, so everyone is told: ${
+        error instanceof Error ? error.message : 'unknown error'
+      }`,
+    );
+    return [];
+  }
 }
 
 /**

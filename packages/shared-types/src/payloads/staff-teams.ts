@@ -1,13 +1,18 @@
+import type { SupportRequestCategory } from './support-requests';
+
 /**
- * Staff teams (ADR-036): named groups of staff that look after classrooms. A
- * team's members count as each of its classrooms' team; the classroom keeps its
- * own lead (ADR-029). Being on a team gives no access.
+ * Staff teams (ADR-036): named groups of staff that look after classrooms,
+ * families and tutors. A team's members count as each of its classrooms' and
+ * families' team; the classroom and family keep their own lead (ADR-029). A
+ * support category can be sent to a team (§9). Being on a team gives no access.
  */
 
 export const STAFF_TEAM_NAME_MAX = 80;
 export const STAFF_TEAM_DESCRIPTION_MAX = 500;
 export const STAFF_TEAM_MEMBERS_MAX = 50;
 export const STAFF_TEAM_CLASSROOMS_MAX = 200;
+export const STAFF_TEAM_FAMILIES_MAX = 500;
+export const STAFF_TEAM_TUTORS_MAX = 200;
 
 export type StaffTeamMemberVM = {
   profileId: string;
@@ -23,12 +28,27 @@ export type StaffTeamClassroomVM = {
   subject: string | null;
 };
 
+/** A family the team looks after, as its home team (§7). */
+export type StaffTeamFamilyVM = {
+  familyId: string;
+  name: string;
+};
+
+/** A tutor the team looks after, as their home team (§7). Never a member. */
+export type StaffTeamTutorVM = {
+  profileId: string;
+  displayName: string;
+  avatarUrl: string | null;
+};
+
 export type StaffTeamVM = {
   id: string;
   name: string;
   description: string | null;
   members: StaffTeamMemberVM[];
   classrooms: StaffTeamClassroomVM[];
+  families: StaffTeamFamilyVM[];
+  tutors: StaffTeamTutorVM[];
   /** Sent back when saving, so a save made from an old view is refused. */
   version: string;
 };
@@ -41,11 +61,31 @@ export type StaffTeamsResponse = {
   canManage: boolean;
   /** Classrooms a team can be given; null unless the reader can manage teams. */
   classroomOptions: StaffTeamClassroomVM[] | null;
+  /** Families and tutors a team can look after; null unless the reader can manage teams. */
+  familyOptions: StaffTeamFamilyVM[] | null;
+  tutorOptions: StaffTeamTutorVM[] | null;
+  /** The team each support category goes to (§9), for every routable category. */
+  routing: SupportCategoryRouteVM[];
+};
+
+/** Every category but Confidential can be sent to a team (§9). */
+export type SupportRoutableCategory = Exclude<SupportRequestCategory, 'confidential'>;
+
+export type SupportCategoryRouteVM = {
+  category: SupportRoutableCategory;
+  /** Null: the family's own staff, as without routing. */
+  teamId: string | null;
+};
+
+/** `PUT /staff-teams/routing`: the whole new list; a category left out goes nowhere. */
+export type SupportRoutingSavePayload = {
+  orgId: string;
+  routes: SupportCategoryRouteVM[];
 };
 
 /**
- * `POST /staff-teams` (no `version`) and `PUT /staff-teams/:teamId`. Members
- * and classrooms are the whole new lists.
+ * `POST /staff-teams` (no `version`) and `PUT /staff-teams/:teamId`. Members,
+ * classrooms, families and tutors are the whole new lists.
  */
 export type StaffTeamSavePayload = {
   orgId: string;
@@ -53,6 +93,8 @@ export type StaffTeamSavePayload = {
   description: string | null;
   memberProfileIds: string[];
   learningSpaceIds: string[];
+  familyIds: string[];
+  tutorProfileIds: string[];
   version?: string;
 };
 

@@ -39,6 +39,7 @@ export const SUPPORT_REQUEST_CATEGORIES = [
   'scheduling',
   'classes',
   'technical',
+  'tutor_pay',
   'class_request',
   'confidential',
 ] as const;
@@ -73,6 +74,11 @@ export const SUPPORT_CATEGORY_DETAILS: Record<
     description: 'Signing in, live sessions, files or something not working.',
     requesterChoosable: true,
   },
+  tutor_pay: {
+    label: 'Tutor pay',
+    description: 'For tutors: pay, payouts and payout details.',
+    requesterChoosable: true,
+  },
   class_request: {
     label: 'Class request',
     description: 'A request for a new class, made from the dashboard.',
@@ -85,6 +91,12 @@ export const SUPPORT_CATEGORY_DETAILS: Record<
     requesterChoosable: true,
   },
 };
+
+/** Categories an organization can send to a team (ADR-036 §9): all but Confidential. */
+export const SUPPORT_ROUTABLE_CATEGORIES = SUPPORT_REQUEST_CATEGORIES.filter(
+  (category): category is Exclude<SupportRequestCategory, 'confidential'> =>
+    category !== 'confidential',
+);
 
 export const SUPPORT_REQUESTER_CATEGORIES = SUPPORT_REQUEST_CATEGORIES.filter(
   (category) => SUPPORT_CATEGORY_DETAILS[category].requesterChoosable,

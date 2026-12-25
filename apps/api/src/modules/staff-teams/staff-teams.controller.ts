@@ -16,7 +16,7 @@ import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
 import { StaffTeamsService } from './staff-teams.service';
 
-/** Named groups of staff that look after classrooms (ADR-036). */
+/** Named groups of staff that look after classrooms, families and tutors (ADR-036). */
 @Controller('staff-teams')
 @UseGuards(AuthGuard)
 export class StaffTeamsController {
@@ -32,6 +32,12 @@ export class StaffTeamsController {
   @HttpCode(201)
   create(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
     return this.teams.create(req.user.id, body);
+  }
+
+  /** Which team each support category goes to (ADR-036 §9). Before `:teamId`. */
+  @Put('routing')
+  saveRouting(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    return this.teams.saveRouting(req.user.id, body);
   }
 
   @Put(':teamId')

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   SUPPORT_REQUESTER_CATEGORIES,
+  SUPPORT_ROUTABLE_CATEGORIES,
   isSupportRequestOverdue,
   isSupportQueueView,
   shownSupportQueueViews,
@@ -10,6 +11,12 @@ describe('support requests', () => {
   it('lets requesters choose confidential, but not class requests', () => {
     expect(SUPPORT_REQUESTER_CATEGORIES).toContain('confidential');
     expect(SUPPORT_REQUESTER_CATEGORIES).not.toContain('class_request');
+  });
+
+  it('routes every category to a team but Confidential, which keeps its own handlers', () => {
+    expect(SUPPORT_ROUTABLE_CATEGORIES).not.toContain('confidential');
+    expect(SUPPORT_ROUTABLE_CATEGORIES).toContain('tutor_pay');
+    expect(SUPPORT_REQUESTER_CATEGORIES).toContain('tutor_pay');
   });
 
   it('marks a request overdue only while nobody has answered past the target', () => {

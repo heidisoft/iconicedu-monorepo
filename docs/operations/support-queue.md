@@ -82,6 +82,10 @@ channel, on web and mobile. It covers text and files, and is kept if a failed me
 - Later messages from the requester notify the owner and followers. While the owner is
   [away](dedicated-staff.md#time-away) or suspended, others are told instead.
 - Replies from staff notify the requester, the owner and the followers.
+- A new question from a tutor notifies their [home team](dedicated-staff.md#home-teams), and nobody
+  owns it.
+- A question in a category [routed to a team](dedicated-staff.md#support-routing) has no owner; the
+  team follows it, so it hears every later message and nobody else is told everything.
 - Confidential requests notify holders of `support.confidential` only.
 - The sender is never notified.
 

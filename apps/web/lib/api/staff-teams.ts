@@ -1,4 +1,6 @@
 import type {
+  SupportCategoryRouteVM,
+  SupportRoutingSavePayload,
   StaffTeamSavePayload,
   StaffTeamVM,
   StaffTeamsResponse,
@@ -8,7 +10,10 @@ import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 
 type ApiClient = ReturnType<typeof createApiClient>;
 
-/** Named groups of staff that look after classrooms (apps/api `staff-teams`, ADR-036). */
+/**
+ * Named groups of staff that look after classrooms, families and tutors, and the team
+ * each support category goes to (apps/api `staff-teams`, ADR-036).
+ */
 export const staffTeamsApi = {
   list: (api: ApiClient, orgId: string) =>
     api.get<StaffTeamsResponse>('/staff-teams', { orgId }, { cache: 'no-store' }),
@@ -19,6 +24,8 @@ export const staffTeamsApi = {
     teamId: string,
     payload: StaffTeamSavePayload & { version: string },
   ) => api.put<StaffTeamVM>(`/staff-teams/${teamId}`, payload),
+  saveRouting: (api: ApiClient, payload: SupportRoutingSavePayload) =>
+    api.put<SupportCategoryRouteVM[]>('/staff-teams/routing', payload),
   archive: (api: ApiClient, orgId: string, teamId: string) =>
     api.delete<{ archived: true }>(
       `/staff-teams/${teamId}?orgId=${encodeURIComponent(orgId)}`,

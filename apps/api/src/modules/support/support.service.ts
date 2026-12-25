@@ -726,6 +726,24 @@ export class SupportService {
       : { ...changes, assigneeProfileId: null };
   }
 
+  /**
+   * A request moved into a category the organization sends to a team (ADR-036 §9) goes to
+   * that team: no owner, the team following, and its owner until now kept as a follower.
+   * Not when the same change chose who has it.
+   */
+  private async routeToCategoryTeam(
+    supabase: SupabaseServiceClient,
+    row: SupportRequestRow,
+    changes: { category?: SupportRequestCategory; assigneeProfileId?: unknown },
+  ): Promise<void> {
+    if (!changes.category || changes.category === row.category) return;
+    if ('assigneeProfileId' in changes) return;
+    const routed = await supabase.rpc('route_support_request_to_team', {
+      p_request_id: row.id,
+    });
+    if (routed.error) throw new InternalServerErrorException(routed.error.message);
+  }
+
   async update(
     authUserId: string,
     orgId: string,
@@ -770,6 +788,7 @@ export class SupportService {
       p_changes: await this.keepAssigneeFor(supabase, row, category, changes),
     });
     if (error) throw new InternalServerErrorException(error.message);
+    await this.routeToCategoryTeam(supabase, row, changes);
     return this.detailFor(context, orgId, row.id);
   }
 
@@ -988,6 +1007,7 @@ export class SupportService {
       p_changes: await this.keepAssigneeFor(supabase, row, category, { category }),
     });
     if (error) throw new InternalServerErrorException(error.message);
+    await this.routeToCategoryTeam(supabase, row, { category });
     return this.myRequests(authUserId, input);
   }
 }

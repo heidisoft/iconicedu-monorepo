@@ -7,8 +7,9 @@ Migrations: `20261227000000_staff_assignments.sql`,
 `20261227010000_route_to_dedicated_staff.sql`, `20261227030000_staff_cover_and_handover.sql`,
 `20261227040000_family_contacts.sql`, `20261227050000_new_family_leads.sql` and
 `20261227100000_family_contact_shown_by_default.sql`. API: `apps/api/src/modules/staff-assignments`.
-Staff teams ([ADR-036](../decisions/036-staff-teams-for-classrooms.md)): migration
-`20261229140000_staff_teams.sql`, API `apps/api/src/modules/staff-teams`.
+Staff teams ([ADR-036](../decisions/036-staff-teams-for-classrooms.md)): migrations
+`20261229140000_staff_teams.sql` and `20261229150000_staff_team_homes.sql`, API
+`apps/api/src/modules/staff-teams`.
 
 Phases 1 to 5 of the [plan](../../plan/feature-dedicated-staff-1.md) are built: staff can be assigned, can
 see what is theirs, hear about it first, and are covered when they are away or leave. Families can see
@@ -57,11 +58,41 @@ and the classrooms it looks after.
   them, or archiving the team, takes them all away.
 - The classroom's **Dedicated staff** tab lists its teams and how many people are on each, with a link
   to **Manage teams**.
-- Families don't have teams; give a family a lead and team directly.
 - Being on a team gives no access, and sends no notice.
 
+### Home teams
+
+A team can also be given **families** and **tutors** to look after: their home team.
+
+- A family's home team counts as the family's team, after its own lead and team. Its members hear
+  about the family's questions, but **a home team never owns one**: only the family's lead, or
+  someone on the family's own team, is picked as owner.
+- A tutor's support question goes to the members of their home teams who answer support, with no
+  owner. A tutor with no team, or none who can answer, goes to everyone as before.
+- **A booking adds its classroom to both home teams** (the family's and the tutor's), and gives the
+  classroom the family's lead if it has none, telling the lead. This happens once, when the
+  classroom is made (`add_classroom_to_home_teams()`, called from classroom provisioning). Moving a
+  family to another team later doesn't move its existing classrooms. A failure is logged by
+  `HomeTeams` and the classroom is made anyway.
+- Families and tutors are never members and gain no access.
+
+### Support routing
+
+**Support routing**, on the same page, sends a support category to a team, such as Payments and
+invoices to a billing team, or **Tutor pay** to a payouts team. A request in a routed category:
+
+- has **no automatic owner**; staff can still assign one;
+- is followed by the team's members who answer support, when it is asked in that category or moves
+  into it, and whoever owned it until then follows it too;
+- is never routed when confidential, and Confidential can't be routed;
+- stops being routed when its team is archived.
+
+Moving a request into a routed category sends no notice of the move. The team finds it under
+**Unassigned** and hears the next message.
+
 `GET /staff-teams?orgId=` needs `users.view`. `POST /staff-teams`, `PUT /staff-teams/:teamId` and
-`DELETE /staff-teams/:teamId` (archive) need `staff.assign`, and changing a team's classrooms also needs
+`DELETE /staff-teams/:teamId` (archive) need `staff.assign`, as does `PUT /staff-teams/routing`, and
+changing a team's classrooms also needs
 `classrooms.view`. A save carries the version the person opened, so a save from an old view is refused
 (409). Changes write `staff_team.created`, `staff_team.updated` and `staff_team.archived` to the audit
 log. Team names are unique among the organization's active teams; archiving frees the name.
@@ -129,13 +160,14 @@ reassigning a family later doesn't move its old questions.
 
 ## Who Hears First
 
-| What happened                    | Who is told                                                       | Permission needed       |
-| -------------------------------- | ----------------------------------------------------------------- | ----------------------- |
-| A parent or student asks support | Their family's lead and team. The lead owns the request           | `support.answer`        |
-| A lesson is disputed or reported | The classroom's lead and team; if none, the staff of its family   | `classrooms.attendance` |
-| Nobody has opened a message      | The classroom's lead and team; if none, the staff of its families | `messages.view`         |
-| A tutor asks support             | Everyone who answers support                                      | `support.answer`        |
-| A confidential question          | Holders of `support.confidential` only. Assignments are ignored   | `support.confidential`  |
+| What happened                    | Who is told                                                        | Permission needed       |
+| -------------------------------- | ------------------------------------------------------------------ | ----------------------- |
+| A parent or student asks support | Their family's lead and team, then its home team. The lead owns it | `support.answer`        |
+| A lesson is disputed or reported | The classroom's lead and team; if none, the staff of its family    | `classrooms.attendance` |
+| Nobody has opened a message      | The classroom's lead and team; if none, the staff of its families  | `messages.view`         |
+| A tutor asks support             | Their home team; without one, everyone who answers support         | `support.answer`        |
+| A question in a routed category  | The category's team, as followers, and its home staff; no owner    | `support.answer`        |
+| A confidential question          | Holders of `support.confidential` only. Assignments are ignored    | `support.confidential`  |
 
 - Someone who is suspended or [away](#time-away), or whose role lacks the permission, is skipped. If the lead can't answer
   support, the first team member who can owns the question.
@@ -278,8 +310,12 @@ Settings → Roles. The migration adds it to an organization's own Admin set if 
   is also the history. Unique indexes allow one active lead for each target.
 - Clients have no access to the table. The API reads it, and only the function writes it.
 - `dedicated_staff()` returns who can act now: the classroom's staff (its lead, its own team, then
-  the members of its teams), then each family's, the lead first, each person once. The support trigger
-  and the API's notices both use it, so teams need no routing of their own.
+  the members of its teams), then each family's (its lead, its own team, then its home team), each
+  person once. The support trigger and the API's notices both use it, so teams need no routing of
+  their own.
+- `support_route_request()` checks `support_category_teams` first: a routed category gets followers
+  and no owner. The API calls `route_support_request_to_team()` when staff or the requester move a
+  request into one.
 
 Each person given a new part gets one notice (`staff.assignment.added`), except the person who made the
 change. Removing someone sends nothing.

@@ -1965,3 +1965,45 @@ model StaffTeamClassroom {
   @@index([learningSpaceId], map: "staff_team_classrooms_space_idx")
   @@map("staff_team_classrooms")
 }
+
+/// ADR-036 §7: the families a team looks after, as their home team.
+model StaffTeamFamily {
+  id        String    @id @default(dbgenerated("uuid_generate_v7()")) @db.Uuid
+  orgId     String    @map("org_id") @db.Uuid
+  teamId    String    @map("team_id") @db.Uuid
+  familyId  String    @map("family_id") @db.Uuid
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy String?   @map("created_by") @db.Uuid
+  endedAt   DateTime? @map("ended_at") @db.Timestamptz(6)
+  endedBy   String?   @map("ended_by") @db.Uuid
+
+  @@index([familyId], map: "staff_team_families_family_idx")
+  @@map("staff_team_families")
+}
+
+/// ADR-036 §7: the tutors a team looks after, as their home team.
+model StaffTeamTutor {
+  id             String    @id @default(dbgenerated("uuid_generate_v7()")) @db.Uuid
+  orgId          String    @map("org_id") @db.Uuid
+  teamId         String    @map("team_id") @db.Uuid
+  tutorProfileId String    @map("tutor_profile_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy      String?   @map("created_by") @db.Uuid
+  endedAt        DateTime? @map("ended_at") @db.Timestamptz(6)
+  endedBy        String?   @map("ended_by") @db.Uuid
+
+  @@index([tutorProfileId], map: "staff_team_tutors_tutor_idx")
+  @@map("staff_team_tutors")
+}
+
+/// ADR-036 §9: the team that answers a support category.
+model SupportCategoryTeam {
+  orgId     String   @map("org_id") @db.Uuid
+  category  String
+  teamId    String   @map("team_id") @db.Uuid
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy String?  @map("updated_by") @db.Uuid
+
+  @@id([orgId, category])
+  @@map("support_category_teams")
+}

@@ -10,12 +10,20 @@ import {
   ORG_PERMISSION_DETAILS,
   STAFF_TEAM_CLASSROOMS_MAX,
   STAFF_TEAM_DESCRIPTION_MAX,
+  STAFF_TEAM_FAMILIES_MAX,
   STAFF_TEAM_MEMBERS_MAX,
   STAFF_TEAM_NAME_MAX,
+  STAFF_TEAM_TUTORS_MAX,
+  SUPPORT_ROUTABLE_CATEGORIES,
   type OrgAccessVM,
   type OrgPermissionKey,
+  type SupportCategoryRouteVM,
+  type SupportRoutableCategory,
+  type SupportRoutingSavePayload,
   type StaffTeamClassroomVM,
+  type StaffTeamFamilyVM,
   type StaffTeamSavePayload,
+  type StaffTeamTutorVM,
   type StaffTeamVM,
   type StaffTeamsResponse,
 } from '@iconicedu/shared-types';
@@ -52,6 +60,38 @@ type ClassroomRow = {
   title: string;
   subject: string | null;
 };
+type FamilyRow = { team_id: string; id: string; display_name: string };
+type TutorRow = {
+  team_id: string;
+  id: string;
+  display_name: string | null;
+  first_name: string | null;
+  last_name: string | null;
+  avatar_url: string | null;
+};
+
+type TeamSets = {
+  memberProfileIds: string[];
+  learningSpaceIds: string[];
+  familyIds: string[];
+  tutorProfileIds: string[];
+};
+const NO_SETS: TeamSets = {
+  memberProfileIds: [],
+  learningSpaceIds: [],
+  familyIds: [],
+  tutorProfileIds: [],
+};
+
+const familyOf = (row: Omit<FamilyRow, 'team_id'>): StaffTeamFamilyVM => ({
+  familyId: row.id,
+  name: row.display_name,
+});
+const tutorOf = (row: Omit<TutorRow, 'team_id'>): StaffTeamTutorVM => ({
+  profileId: row.id,
+  displayName: participantDisplayName(row),
+  avatarUrl: avatarOf(row.avatar_url),
+});
 
 function idList(value: unknown, name: string, max: number): string[] {
   if (!Array.isArray(value) || value.length > max) {
@@ -100,11 +140,54 @@ export function parseStaffTeamSave(
       'learningSpaceIds',
       STAFF_TEAM_CLASSROOMS_MAX,
     ),
+    familyIds: idList(input.familyIds ?? [], 'familyIds', STAFF_TEAM_FAMILIES_MAX),
+    tutorProfileIds: idList(
+      input.tutorProfileIds ?? [],
+      'tutorProfileIds',
+      STAFF_TEAM_TUTORS_MAX,
+    ),
     ...(options.update ? { version: input.version as string } : {}),
   };
 }
 
 const versionOf = (updatedAt: Date) => updatedAt.toISOString();
+
+const isRoutable = (value: unknown): value is SupportRoutableCategory =>
+  (SUPPORT_ROUTABLE_CATEGORIES as readonly unknown[]).includes(value);
+
+/** `PUT /staff-teams/routing` body, after validation. */
+export function parseSupportRouting(body: unknown): SupportRoutingSavePayload {
+  const input = (body ?? {}) as Record<string, unknown>;
+  if (
+    !Array.isArray(input.routes) ||
+    input.routes.length > SUPPORT_ROUTABLE_CATEGORIES.length
+  ) {
+    throw new BadRequestException('routes must be a list of categories and teams');
+  }
+  const seen = new Set<string>();
+  const routes = input.routes.map((value): SupportCategoryRouteVM => {
+    const route = (value ?? {}) as Record<string, unknown>;
+    if (!isRoutable(route.category)) {
+      throw new BadRequestException(
+        route.category === 'confidential'
+          ? 'Confidential requests keep their own handlers'
+          : 'Unknown category',
+      );
+    }
+    if (seen.has(route.category)) {
+      throw new BadRequestException('Each category goes to one team');
+    }
+    seen.add(route.category);
+    return {
+      category: route.category,
+      teamId:
+        route.teamId === null || route.teamId === undefined
+          ? null
+          : uuidOf(route.teamId, 'teamId'),
+    };
+  });
+  return { orgId: uuidOf(input.orgId, 'orgId'), routes };
+}
 
 function isUniqueViolation(error: unknown): boolean {
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
@@ -116,8 +199,9 @@ function isUniqueViolation(error: unknown): boolean {
 }
 
 /**
- * Staff teams (ADR-036). A team's members count as the team of every classroom it
- * has, through `dedicated_staff()`; nothing is copied onto the classrooms.
+ * Staff teams (ADR-036). A team's members count as the team of every classroom and family
+ * it has, through `dedicated_staff()`; nothing is copied onto them. Teams can also be given
+ * tutors (§10) and support categories (§9).
  */
 @Injectable()
 export class StaffTeamsService {
@@ -137,11 +221,97 @@ export class StaffTeamsService {
     const access = await this.authorize(authUserId, orgId, 'users.view');
     const seesClassrooms = access.permissions.includes('classrooms.view');
     const canManage = access.permissions.includes('staff.assign');
-    const [teams, classroomOptions] = await Promise.all([
-      this.readTeams(this.prisma, orgId, { seesClassrooms }),
-      canManage && seesClassrooms ? this.classroomOptions(orgId) : null,
-    ]);
-    return { teams, canManage, classroomOptions };
+    const [teams, classroomOptions, familyOptions, tutorOptions, routing] =
+      await Promise.all([
+        this.readTeams(this.prisma, orgId, { seesClassrooms }),
+        canManage && seesClassrooms ? this.classroomOptions(orgId) : null,
+        canManage ? this.familyOptions(orgId) : null,
+        canManage ? this.tutorOptions(orgId) : null,
+        this.readRouting(orgId),
+      ]);
+    return { teams, canManage, classroomOptions, familyOptions, tutorOptions, routing };
+  }
+
+  /** Sends support categories to teams (§9). Needs `staff.assign`, like the teams. */
+  async saveRouting(
+    authUserId: string,
+    body: unknown,
+  ): Promise<SupportCategoryRouteVM[]> {
+    const input = parseSupportRouting(body);
+    const access = await this.authorize(authUserId, input.orgId, 'staff.assign');
+    const routes = input.routes.filter(
+      (route): route is SupportCategoryRouteVM & { teamId: string } => !!route.teamId,
+    );
+    const teamIds = [...new Set(routes.map((route) => route.teamId))];
+    if (teamIds.length) {
+      const [{ count }] = await this.prisma.$queryRaw<Array<{ count: number }>>`
+        select count(*)::int as count from public.staff_teams
+         where org_id = ${input.orgId}::uuid and id = any(${teamIds}::uuid[])
+           and archived_at is null`;
+      if (count !== teamIds.length) throw new NotFoundException('Team not found');
+    }
+    await this.prisma.$transaction(async (tx) => {
+      const before = await tx.supportCategoryTeam.findMany({
+        where: { orgId: input.orgId },
+        select: { category: true, teamId: true },
+      });
+      await tx.supportCategoryTeam.deleteMany({
+        where: {
+          orgId: input.orgId,
+          category: { notIn: routes.map((route) => route.category) },
+        },
+      });
+      for (const route of routes) {
+        await tx.supportCategoryTeam.upsert({
+          where: { orgId_category: { orgId: input.orgId, category: route.category } },
+          create: {
+            orgId: input.orgId,
+            category: route.category,
+            teamId: route.teamId,
+            updatedBy: access.accountId,
+          },
+          update: {
+            teamId: route.teamId,
+            updatedAt: new Date(),
+            updatedBy: access.accountId,
+          },
+        });
+      }
+      const was = new Map(before.map((row) => [row.category, row.teamId]));
+      const changed = SUPPORT_ROUTABLE_CATEGORIES.filter(
+        (category) =>
+          (was.get(category) ?? null) !==
+          (routes.find((route) => route.category === category)?.teamId ?? null),
+      );
+      if (changed.length) {
+        await this.audit(
+          tx,
+          access,
+          'support_routing.updated',
+          input.orgId,
+          {
+            categories: changed.join(', '),
+            routed: routes.length,
+          },
+          'organization',
+        );
+      }
+    });
+    return this.readRouting(input.orgId);
+  }
+
+  private async readRouting(orgId: string): Promise<SupportCategoryRouteVM[]> {
+    const rows = await this.prisma.$queryRaw<
+      Array<{ category: string; team_id: string }>
+    >`
+      select c.category, c.team_id from public.support_category_teams c
+        join public.staff_teams t on t.id = c.team_id and t.archived_at is null
+       where c.org_id = ${orgId}::uuid`;
+    const routed = new Map(rows.map((row) => [row.category, row.team_id]));
+    return SUPPORT_ROUTABLE_CATEGORIES.map((category) => ({
+      category,
+      teamId: routed.get(category) ?? null,
+    }));
   }
 
   async create(authUserId: string, body: unknown): Promise<StaffTeamVM> {
@@ -150,6 +320,8 @@ export class StaffTeamsService {
     this.assertMayChangeClassrooms(access, input.learningSpaceIds, []);
     await this.assertMembers(input.orgId, input.memberProfileIds, []);
     await this.assertClassrooms(input.orgId, input.learningSpaceIds, []);
+    await this.assertFamilies(input.orgId, input.familyIds, []);
+    await this.assertTutors(input.orgId, input.tutorProfileIds, []);
     try {
       const teamId = await this.prisma.$transaction(async (tx) => {
         const team = await tx.staffTeam.create({
@@ -166,6 +338,8 @@ export class StaffTeamsService {
           name: input.name,
           members: input.memberProfileIds.length,
           classrooms: input.learningSpaceIds.length,
+          families: input.familyIds.length,
+          tutors: input.tutorProfileIds.length,
         });
         return team.id;
       });
@@ -219,6 +393,12 @@ export class StaffTeamsService {
           input.orgId,
           learningSpaceIds,
           current.learningSpaceIds,
+        );
+        await this.assertFamilies(input.orgId, input.familyIds, current.familyIds);
+        await this.assertTutors(
+          input.orgId,
+          input.tutorProfileIds,
+          current.tutorProfileIds,
         );
         await tx.staffTeam.update({
           where: { id: teamId },
@@ -319,8 +499,36 @@ export class StaffTeamsService {
     if (count !== added.length) throw new NotFoundException('Classroom not found');
   }
 
-  private async currentSets(db: Db, orgId: string, teamId: string) {
-    const [members, classrooms] = await Promise.all([
+  private async assertFamilies(
+    orgId: string,
+    next: readonly string[],
+    current: readonly string[],
+  ) {
+    const added = next.filter((id) => !current.includes(id));
+    if (!added.length) return;
+    const [{ count }] = await this.prisma.$queryRaw<Array<{ count: number }>>`
+      select count(*)::int as count from public.families
+       where org_id = ${orgId}::uuid and id = any(${added}::uuid[]) and deleted_at is null`;
+    if (count !== added.length) throw new NotFoundException('Family not found');
+  }
+
+  /** Tutors are looked after by a team (§7), never members of it. */
+  private async assertTutors(
+    orgId: string,
+    next: readonly string[],
+    current: readonly string[],
+  ) {
+    const added = next.filter((id) => !current.includes(id));
+    if (!added.length) return;
+    const [{ count }] = await this.prisma.$queryRaw<Array<{ count: number }>>`
+      select count(*)::int as count from public.profiles
+       where org_id = ${orgId}::uuid and id = any(${added}::uuid[])
+         and kind = 'educator' and deleted_at is null`;
+    if (count !== added.length) throw new NotFoundException('Tutor not found');
+  }
+
+  private async currentSets(db: Db, orgId: string, teamId: string): Promise<TeamSets> {
+    const [members, classrooms, families, tutors] = await Promise.all([
       db.staffTeamMember.findMany({
         where: { orgId, teamId, endedAt: null },
         select: { staffProfileId: true },
@@ -329,20 +537,30 @@ export class StaffTeamsService {
         where: { orgId, teamId, endedAt: null },
         select: { learningSpaceId: true },
       }),
+      db.staffTeamFamily.findMany({
+        where: { orgId, teamId, endedAt: null },
+        select: { familyId: true },
+      }),
+      db.staffTeamTutor.findMany({
+        where: { orgId, teamId, endedAt: null },
+        select: { tutorProfileId: true },
+      }),
     ]);
     return {
       memberProfileIds: members.map((row) => row.staffProfileId),
       learningSpaceIds: classrooms.map((row) => row.learningSpaceId),
+      familyIds: families.map((row) => row.familyId),
+      tutorProfileIds: tutors.map((row) => row.tutorProfileId),
     };
   }
 
   /** Ends what was removed and adds what is new, so the rows that ended are a history. */
   private async replaceSets(
     tx: Prisma.TransactionClient,
-    input: Pick<StaffTeamSavePayload, 'orgId' | 'memberProfileIds' | 'learningSpaceIds'>,
+    input: Pick<StaffTeamSavePayload, 'orgId'> & TeamSets,
     teamId: string,
     actorAccountId: string,
-    current = { memberProfileIds: [] as string[], learningSpaceIds: [] as string[] },
+    current: TeamSets = NO_SETS,
   ) {
     const now = new Date();
     const diff = (next: readonly string[], before: readonly string[]) => ({
@@ -351,6 +569,38 @@ export class StaffTeamsService {
     });
     const members = diff(input.memberProfileIds, current.memberProfileIds);
     const classrooms = diff(input.learningSpaceIds, current.learningSpaceIds);
+    const families = diff(input.familyIds, current.familyIds);
+    const tutors = diff(input.tutorProfileIds, current.tutorProfileIds);
+    const ended = { endedAt: now, endedBy: actorAccountId };
+    const base = { orgId: input.orgId, teamId, createdBy: actorAccountId };
+    if (families.removed.length)
+      await tx.staffTeamFamily.updateMany({
+        where: {
+          orgId: input.orgId,
+          teamId,
+          endedAt: null,
+          familyId: { in: families.removed },
+        },
+        data: ended,
+      });
+    if (families.added.length)
+      await tx.staffTeamFamily.createMany({
+        data: families.added.map((familyId) => ({ ...base, familyId })),
+      });
+    if (tutors.removed.length)
+      await tx.staffTeamTutor.updateMany({
+        where: {
+          orgId: input.orgId,
+          teamId,
+          endedAt: null,
+          tutorProfileId: { in: tutors.removed },
+        },
+        data: ended,
+      });
+    if (tutors.added.length)
+      await tx.staffTeamTutor.createMany({
+        data: tutors.added.map((tutorProfileId) => ({ ...base, tutorProfileId })),
+      });
     if (members.removed.length)
       await tx.staffTeamMember.updateMany({
         where: {
@@ -394,15 +644,24 @@ export class StaffTeamsService {
       membersRemoved: members.removed.length,
       classroomsAdded: classrooms.added.length,
       classroomsRemoved: classrooms.removed.length,
+      familiesAdded: families.added.length,
+      familiesRemoved: families.removed.length,
+      tutorsAdded: tutors.added.length,
+      tutorsRemoved: tutors.removed.length,
     };
   }
 
   private async audit(
     tx: Prisma.TransactionClient,
     access: OrgAccessVM,
-    action: 'staff_team.created' | 'staff_team.updated' | 'staff_team.archived',
-    teamId: string,
+    action:
+      | 'staff_team.created'
+      | 'staff_team.updated'
+      | 'staff_team.archived'
+      | 'support_routing.updated',
+    targetId: string,
     details: Record<string, string | number>,
+    targetType: 'staff_team' | 'organization' = 'staff_team',
   ) {
     const context = getRequestContext();
     await tx.auditEvent.create({
@@ -411,8 +670,8 @@ export class StaffTeamsService {
         actorKind: 'account',
         actorAccountId: access.accountId,
         action,
-        targetType: 'staff_team',
-        targetId: teamId,
+        targetType,
+        targetId,
         details,
         source: 'api',
         requestId: context?.requestId ?? null,
@@ -445,7 +704,7 @@ export class StaffTeamsService {
        order by lower(name), id`;
     if (!teams.length) return [];
     const ids = teams.map((team) => team.id);
-    const [members, classrooms] = await Promise.all([
+    const [members, classrooms, families, tutors] = await Promise.all([
       db.$queryRaw<MemberRow[]>`
         select m.team_id, p.id, p.display_name, p.first_name, p.last_name, p.avatar_url,
                public.is_active_org_staff(${orgId}::uuid, p.id) as active
@@ -464,6 +723,20 @@ export class StaffTeamsService {
                and l.deleted_at is null and l.status <> 'archived'
              order by lower(l.title), l.id`
         : Promise.resolve([] as ClassroomRow[]),
+      db.$queryRaw<FamilyRow[]>`
+        select tf.team_id, f.id, f.display_name
+          from public.staff_team_families tf
+          join public.families f on f.id = tf.family_id and f.org_id = tf.org_id
+         where tf.org_id = ${orgId}::uuid and tf.ended_at is null
+           and tf.team_id = any(${ids}::uuid[]) and f.deleted_at is null
+         order by lower(f.display_name), f.id`,
+      db.$queryRaw<TutorRow[]>`
+        select tt.team_id, p.id, p.display_name, p.first_name, p.last_name, p.avatar_url
+          from public.staff_team_tutors tt
+          join public.profiles p on p.id = tt.tutor_profile_id and p.org_id = tt.org_id
+         where tt.org_id = ${orgId}::uuid and tt.ended_at is null
+           and tt.team_id = any(${ids}::uuid[]) and p.deleted_at is null
+         order by lower(coalesce(p.display_name, p.first_name, '')), p.id`,
     ]);
     return teams.map((team) => ({
       id: team.id,
@@ -484,6 +757,8 @@ export class StaffTeamsService {
           title: row.title,
           subject: row.subject,
         })),
+      families: families.filter((row) => row.team_id === team.id).map(familyOf),
+      tutors: tutors.filter((row) => row.team_id === team.id).map(tutorOf),
       version: versionOf(team.updated_at),
     }));
   }
@@ -498,5 +773,21 @@ export class StaffTeamsService {
       title: row.title,
       subject: row.subject,
     }));
+  }
+
+  private async familyOptions(orgId: string): Promise<StaffTeamFamilyVM[]> {
+    const rows = await this.prisma.$queryRaw<Omit<FamilyRow, 'team_id'>[]>`
+      select id, display_name from public.families
+       where org_id = ${orgId}::uuid and deleted_at is null
+       order by lower(display_name), id`;
+    return rows.map(familyOf);
+  }
+
+  private async tutorOptions(orgId: string): Promise<StaffTeamTutorVM[]> {
+    const rows = await this.prisma.$queryRaw<Omit<TutorRow, 'team_id'>[]>`
+      select id, display_name, first_name, last_name, avatar_url from public.profiles
+       where org_id = ${orgId}::uuid and kind = 'educator' and deleted_at is null
+       order by lower(coalesce(display_name, first_name, '')), id`;
+    return rows.map(tutorOf);
   }
 }
