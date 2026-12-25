@@ -153,6 +153,47 @@ export async function resolveFamilyCurrency(
   return (await storedFamilyCurrency(db, input.orgId, input.familyId)) ?? countryCurrency;
 }
 
+/**
+ * Sign-up (ADR-035): once a guardian's family exists, record its currency from
+ * the guardian's country when the academy has enabled it. Does nothing when the
+ * organization has no billing settings yet; `resolveFamilyCurrency` tries again
+ * on the family's first read.
+ */
+export async function setFamilyCurrencyAtSignUp(
+  db: ResolveDb & Pick<Prisma.TransactionClient, 'orgBillingSetting'>,
+  input: { orgId: string; familyId: string; now: Date },
+) {
+  const academyCurrency = await academyCurrencyOf(db, input.orgId, input.now);
+  if (!academyCurrency) return null;
+  return resolveFamilyCurrency(db, {
+    orgId: input.orgId,
+    familyId: input.familyId,
+    academyCurrency,
+  });
+}
+
+/**
+ * `setFamilyCurrencyAtSignUp` for the sign-up flows that create a family
+ * (adding a first child, inviting one by email): best effort, so a failure is
+ * logged and never stops sign-up. The family's first read tries again.
+ */
+export async function trySetFamilyCurrencyAtSignUp(
+  db: Parameters<typeof setFamilyCurrencyAtSignUp>[0] | undefined,
+  input: { orgId: string; familyId: string },
+  warn: (message: string) => void,
+) {
+  if (!db) return;
+  try {
+    await setFamilyCurrencyAtSignUp(db, { ...input, now: new Date() });
+  } catch (error) {
+    warn(
+      `Could not set the billing currency for family ${input.familyId}: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
+}
+
 /** The currency a family is quoted and billed in. */
 export async function familyBillingCurrency(
   db: ResolveDb,

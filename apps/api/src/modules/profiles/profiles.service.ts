@@ -6,6 +6,8 @@ import {
   ForbiddenException,
   Injectable,
   InternalServerErrorException,
+  Logger,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import type {
@@ -25,6 +27,8 @@ import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session
 import { assignDefaultFamilyLead } from '@iconicedu/api/lib/staff-assignments/default-family-lead';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { NotificationPreferencesService } from '@iconicedu/api/modules/notification-preferences/notification-preferences.service';
+import { trySetFamilyCurrencyAtSignUp } from '@iconicedu/api/modules/billing/family-currency';
+import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 
 type SupabaseClientLike = ReturnType<typeof createSupabaseServiceClient>;
 
@@ -109,8 +113,11 @@ function formatDisplayName(profileRow: ProfileRow): string {
 
 @Injectable()
 export class ProfilesService {
+  private readonly logger = new Logger(ProfilesService.name);
+
   constructor(
     private readonly notificationPreferencesService: NotificationPreferencesService,
+    @Optional() private readonly prisma?: PrismaService,
   ) {}
 
   async me(accessToken: string) {
@@ -490,6 +497,12 @@ export class ProfilesService {
       }
 
       await assignDefaultFamilyLead(serviceClient, guardianAccount.org_id, familyId);
+      // ADR-035: the new family's billing currency from the guardian's country.
+      await trySetFamilyCurrencyAtSignUp(
+        this.prisma,
+        { orgId: guardianAccount.org_id, familyId },
+        (message) => this.logger.warn(message),
+      );
       return children[0];
     } catch (error) {
       await this.cleanupCreatedRecords(cleanupContext);

@@ -488,7 +488,10 @@ currency; converting stays only as the fallback where it hasn't.
   billing account or booking hold in, so a family that has paid or booked never moves on its
   own; else its first guardian's country currency (`currencyForCountry`) when the academy has
   enabled it, recorded once as a `country` row (migration
-  `20261229120000_family_currency_country_default`); else the academy currency. A guardian
+  `20261229120000_family_currency_country_default`); else the academy currency. It is set
+  at sign-up, when adding the first child or inviting one by email creates the family
+  (`trySetFamilyCurrencyAtSignUp`);
+  a failure there doesn't stop sign-up, and the family's first read tries again. A guardian
   can still change it while nothing is booked or owed, and staff at any time.
 - **Question 1 (classroom prices)** is decided as built in phase 1: existing classroom prices
   finish out, new ones can't be set, and a fixed price for one family is a family discount.

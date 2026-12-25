@@ -5,6 +5,8 @@ import {
   HttpException,
   Injectable,
   InternalServerErrorException,
+  Logger,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import type {
@@ -17,6 +19,8 @@ import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session
 import { assignDefaultFamilyLead } from '@iconicedu/api/lib/staff-assignments/default-family-lead';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { NotificationPreferencesService } from '@iconicedu/api/modules/notification-preferences/notification-preferences.service';
+import { trySetFamilyCurrencyAtSignUp } from '@iconicedu/api/modules/billing/family-currency';
+import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 
 type PreparedInvite = {
   invite: FamilyLinkInviteRow;
@@ -48,7 +52,12 @@ function toVM(row: FamilyLinkInviteRow): FamilyLinkInviteVM {
 
 @Injectable()
 export class FamilyChildInvitesService {
-  constructor(private readonly notifications: NotificationPreferencesService) {}
+  private readonly logger = new Logger(FamilyChildInvitesService.name);
+
+  constructor(
+    private readonly notifications: NotificationPreferencesService,
+    @Optional() private readonly prisma?: PrismaService,
+  ) {}
   private check(error: { code?: string; message?: string } | null) {
     if (!error) return;
     if (error.code === '42501')
@@ -186,6 +195,12 @@ export class FamilyChildInvitesService {
       );
     }
     await assignDefaultFamilyLead(service, account.org_id, prepared.invite.family_id);
+    // ADR-035: a family created for the invite takes the guardian's country currency.
+    await trySetFamilyCurrencyAtSignUp(
+      this.prisma,
+      { orgId: account.org_id, familyId: prepared.invite.family_id },
+      (message) => this.logger.warn(message),
+    );
     return toVM(prepared.invite);
   }
   async revoke(token: string, id: string) {

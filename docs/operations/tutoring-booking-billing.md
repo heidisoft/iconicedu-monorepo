@@ -363,8 +363,10 @@ staff currency card stay hidden.
 - **A new family's currency.** A family with no stored choice and no billing account or
   booking hold yet takes its guardian's country currency (`currencyForCountry`) when the
   academy has enabled it, and the API records it once as a `country` row by the guardian's
-  account, so it stays put if staff change the currencies later. Otherwise it uses the
-  currency it first had an account or hold in, or the academy currency.
+  account, so it stays put if staff change the currencies later. This is set at sign-up, when
+  the family is created: the guardian adds their first child, or invites one by email
+  (profile setup asks for the country first); if it can't be set then, the family's first read tries again. Otherwise it
+  uses the currency it first had an account or hold in, or the academy currency.
 - **A family's currency.** Guardians choose it on Billing, on web and mobile
   (`PUT /billing/:orgId/families/:familyId/currency`; the card shows only when more than one
   currency is enabled, and both apps share its wording, `FAMILY_CURRENCY_COPY`). They are refused

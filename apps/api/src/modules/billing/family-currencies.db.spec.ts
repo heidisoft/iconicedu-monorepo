@@ -13,7 +13,11 @@ import { Prisma, PrismaClient } from '@prisma/client';
 import type { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { ensureBillingAccount } from './credit-ledger.repository';
 import { FamilyCurrenciesService } from './family-currencies.service';
-import { familyBillingCurrency, familyPricingFor } from './family-currency';
+import {
+  familyBillingCurrency,
+  familyPricingFor,
+  setFamilyCurrencyAtSignUp,
+} from './family-currency';
 
 jest.mock('./require-billing-staff', () => ({ requireBillingStaff: jest.fn() }));
 const { requireBillingStaff } = jest.requireMock('./require-billing-staff') as {
@@ -188,6 +192,50 @@ describeDb('family currencies (database)', () => {
       await expect(
         service.forGuardian(ids.guardianAuth, ids.org, ids.family),
       ).resolves.toMatchObject({ currency: 'AUD' });
+    }));
+
+  it('records the country currency when sign-up creates the family', () =>
+    inRollback(async (service, tx, ids) => {
+      await tx.$executeRaw`update public.profiles set country_code = 'AU' where id = ${ids.guardianProfile}::uuid`;
+      await service.publish('auth', ids.org, {
+        currency: 'AUD',
+        enabled: true,
+        roundingStepMinor: null,
+        reason: 'Australian families',
+      });
+      await expect(
+        setFamilyCurrencyAtSignUp(tx, {
+          orgId: ids.org,
+          familyId: ids.family,
+          now: new Date(),
+        }),
+      ).resolves.toBe('AUD');
+      expect(
+        await tx.familyBillingCurrency.findMany({
+          where: { orgId: ids.org, familyId: ids.family },
+          select: { currency: true, changedByKind: true },
+        }),
+      ).toEqual([{ currency: 'AUD', changedByKind: 'country' }]);
+      // Signing up again (a second child) records nothing more.
+      await setFamilyCurrencyAtSignUp(tx, {
+        orgId: ids.org,
+        familyId: ids.family,
+        now: new Date(),
+      });
+      expect(
+        await tx.familyBillingCurrency.count({
+          where: { orgId: ids.org, familyId: ids.family },
+        }),
+      ).toBe(1);
+      // Without billing settings there is no academy currency yet: nothing to do.
+      await tx.$executeRaw`delete from public.org_billing_settings where org_id = ${ids.org}::uuid`;
+      await expect(
+        setFamilyCurrencyAtSignUp(tx, {
+          orgId: ids.org,
+          familyId: ids.family,
+          now: new Date(),
+        }),
+      ).resolves.toBeNull();
     }));
 
   it('keeps a family that already has a billing account in its currency', () =>
