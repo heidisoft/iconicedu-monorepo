@@ -1,177 +1,64 @@
 'use client';
 
 import * as React from 'react';
-import { Plus, TriangleAlert, Users } from 'lucide-react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { Archive, Plus } from 'lucide-react';
 import {
-  STAFF_TEAM_DESCRIPTION_MAX,
-  STAFF_TEAM_NAME_MAX,
   SUPPORT_CATEGORY_DETAILS,
-  type StaffCandidateVM,
   type StaffTeamVM,
   type StaffTeamsResponse,
   type SupportCategoryRouteVM,
 } from '@iconicedu/shared-types';
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
   Badge,
   Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  Input,
-  Textarea,
+  DropdownMenuItem,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
   toast,
 } from '@iconicedu/ui-web';
+import { cn } from '@iconicedu/ui-web/lib/utils';
 
 import { AdminEditorCard } from '@iconicedu/web/components/admin/admin-editor-tabs';
+import { AdminFilterBar } from '@iconicedu/web/components/admin/admin-filter-bar';
 import {
-  AdminField,
-  AdminFieldGroup,
   AdminFormStatus,
-  AdminNativeCheckbox,
   AdminNativeSelect,
-  AdminSubmitButton,
-  AdminToggleField,
 } from '@iconicedu/web/components/admin/admin-form';
+import { AdminPageHeading } from '@iconicedu/web/components/admin/admin-page-layout';
+import { AdminRowActions } from '@iconicedu/web/components/admin/admin-row-actions';
+import { AdminTableRowsSkeleton } from '@iconicedu/web/components/admin/admin-skeletons';
+import {
+  ADMIN_TABLE_CLASS,
+  ADMIN_TABLE_HEAD_CLASS,
+  ADMIN_TABLE_HEADER_CLASS,
+  ADMIN_TABLE_ROW_CLASS,
+} from '@iconicedu/web/components/admin/admin-table';
+import { AdminTableCard } from '@iconicedu/web/components/admin/admin-table-card';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
-import { staffAssignmentsApi } from '@iconicedu/web/lib/api/staff-assignments';
 import { staffTeamsApi } from '@iconicedu/web/lib/api/staff-teams';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
+import {
+  ArchiveTeamDialog,
+  errorText,
+  lookAfterSummary,
+  newTeamHref,
+  teamHref,
+} from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/teams/team-shared';
 
 type Load =
   | { kind: 'loading' }
   | { kind: 'error'; message: string }
-  | { kind: 'ready'; data: StaffTeamsResponse; candidates: StaffCandidateVM[] };
+  | { kind: 'ready'; data: StaffTeamsResponse };
 
-type Draft = {
-  team: StaffTeamVM | null;
-  name: string;
-  description: string;
-  members: string[];
-  classrooms: string[];
-  families: string[];
-  tutors: string[];
-  /** Also give the team the classrooms of families and tutors added now (ADR-036 §8). */
-  withClassrooms: boolean;
-};
-
-type Choice = { id: string; label: string };
-
-/**
- * The classrooms the families and tutors added in this draft are in, that the team doesn't
- * have yet. Empty when the reader can't give a team classrooms.
- */
-function classroomsBroughtBy(draft: Draft, data: StaffTeamsResponse): string[] {
-  if (!data.classroomOptions) return [];
-  const offered = new Set(data.classroomOptions.map((room) => room.learningSpaceId));
-  const had = {
-    families: new Set(draft.team?.families.map((family) => family.familyId) ?? []),
-    tutors: new Set(draft.team?.tutors.map((tutor) => tutor.profileId) ?? []),
-  };
-  const brought = new Set<string>();
-  for (const family of data.familyOptions ?? []) {
-    if (draft.families.includes(family.familyId) && !had.families.has(family.familyId)) {
-      family.classroomIds.forEach((id) => brought.add(id));
-    }
-  }
-  for (const tutor of data.tutorOptions ?? []) {
-    if (draft.tutors.includes(tutor.profileId) && !had.tutors.has(tutor.profileId)) {
-      tutor.classroomIds.forEach((id) => brought.add(id));
-    }
-  }
-  return [...brought].filter((id) => offered.has(id) && !draft.classrooms.includes(id));
-}
-
-const errorText = (error: unknown) =>
-  error instanceof Error && error.message
-    ? error.message
-    : 'Something went wrong. Try again.';
-
-const people = (count: number) => `${count} ${count === 1 ? 'person' : 'people'}`;
-const classes = (count: number) => `${count} ${count === 1 ? 'classroom' : 'classrooms'}`;
-const familiesOf = (count: number) => `${count} ${count === 1 ? 'family' : 'families'}`;
-const tutorsOf = (count: number) => `${count} ${count === 1 ? 'tutor' : 'tutors'}`;
-
-/** What a team looks after, leaving out families and tutors when it has none. */
-const summaryOf = (team: StaffTeamVM) =>
-  [
-    people(team.members.length),
-    classes(team.classrooms.length),
-    team.families.length ? familiesOf(team.families.length) : null,
-    team.tutors.length ? tutorsOf(team.tutors.length) : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
-
-/** A list of checkboxes with a search box, for classrooms, families and tutors. */
-function ChoiceList({
-  legend,
-  findLabel,
-  idPrefix,
-  options,
-  selected,
-  onChange,
-  noneText,
-}: {
-  legend: string;
-  findLabel: string;
-  idPrefix: string;
-  options: Choice[];
-  selected: string[];
-  onChange: (next: string[]) => void;
-  noneText: string;
-}) {
-  const [filter, setFilter] = React.useState('');
-  const query = filter.trim().toLowerCase();
-  const shown = query
-    ? options.filter((option) => option.label.toLowerCase().includes(query))
-    : options;
-  return (
-    <fieldset className="space-y-2">
-      <legend className="text-sm font-medium">
-        {legend} ({selected.length})
-      </legend>
-      <Input
-        aria-label={findLabel}
-        placeholder={findLabel}
-        value={filter}
-        onChange={(event) => setFilter(event.target.value)}
-      />
-      <div className="grid max-h-64 gap-2 overflow-y-auto rounded-lg border p-3 sm:grid-cols-2">
-        {shown.length ? (
-          shown.map((option) => {
-            const id = `${idPrefix}-${option.id}`;
-            return (
-              <AdminToggleField key={option.id} id={id} label={option.label}>
-                <AdminNativeCheckbox
-                  id={id}
-                  checked={selected.includes(option.id)}
-                  onChange={(event) =>
-                    onChange(toggle(selected, option.id, event.target.checked))
-                  }
-                />
-              </AdminToggleField>
-            );
-          })
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            {options.length ? 'Nothing matches.' : noneText}
-          </p>
-        )}
-      </div>
-    </fieldset>
-  );
-}
+const COLUMNS = 4;
+/** Members named in a row before the rest are counted. */
+const MEMBERS_SHOWN = 3;
 
 /**
  * Which team answers each kind of support question (ADR-036 §9). Without one, a
@@ -274,31 +161,57 @@ function SupportRouting({
   );
 }
 
-const toggle = (ids: string[], id: string, on: boolean) =>
-  on ? [...ids, id] : ids.filter((other) => other !== id);
+/** Who is on a team: the first few names, then how many more. */
+function MemberNames({ team }: { team: StaffTeamVM }) {
+  if (!team.members.length) {
+    return <span className="text-muted-foreground">Nobody yet</span>;
+  }
+  const shown = team.members.slice(0, MEMBERS_SHOWN);
+  const more = team.members.length - shown.length;
+  return (
+    <ul className="flex flex-wrap gap-1.5" aria-label={`${team.name} members`}>
+      {shown.map((member) => (
+        <li key={member.profileId}>
+          <Badge variant={member.active ? 'secondary' : 'outline'}>
+            {member.displayName}
+            {member.active ? null : ' (can’t act)'}
+          </Badge>
+        </li>
+      ))}
+      {more > 0 ? (
+        <li>
+          <Badge variant="outline">+{more}</Badge>
+        </li>
+      ) : null}
+    </ul>
+  );
+}
 
 /**
  * Staff teams (ADR-036): named groups of staff that look after classrooms,
  * families and tutors. A classroom or family keeps its own lead; everyone on its
- * teams is also its team. Support categories can go to a team.
+ * teams is also its team. Teams are created and edited on their own pages; support
+ * categories can go to a team.
  */
-export function StaffTeamsManager({ orgId }: { orgId: string }) {
+export function StaffTeamsManager({
+  orgId,
+  orgSlug,
+}: {
+  orgId: string;
+  orgSlug: string;
+}) {
+  const router = useRouter();
   const api = React.useMemo(() => createApiClient(createSupabaseBrowserClient()), []);
   const [load, setLoad] = React.useState<Load>({ kind: 'loading' });
-  const [draft, setDraft] = React.useState<Draft | null>(null);
+  const [search, setSearch] = React.useState('');
   const [archiving, setArchiving] = React.useState<StaffTeamVM | null>(null);
   const [busy, setBusy] = React.useState(false);
-  const [formError, setFormError] = React.useState<string | null>(null);
-  const ids = React.useId();
 
   const refresh = React.useCallback(
     async (isCurrent: () => boolean = () => true) => {
       try {
         const data = await staffTeamsApi.list(api, orgId);
-        const candidates = data.canManage
-          ? await staffAssignmentsApi.candidates(api, orgId)
-          : [];
-        if (isCurrent()) setLoad({ kind: 'ready', data, candidates });
+        if (isCurrent()) setLoad({ kind: 'ready', data });
       } catch (error) {
         if (isCurrent()) setLoad({ kind: 'error', message: errorText(error) });
       }
@@ -313,60 +226,6 @@ export function StaffTeamsManager({ orgId }: { orgId: string }) {
       live = false;
     };
   }, [refresh]);
-
-  const open = (team: StaffTeamVM | null) => {
-    setFormError(null);
-    setDraft({
-      team,
-      name: team?.name ?? '',
-      description: team?.description ?? '',
-      members: team?.members.map((member) => member.profileId) ?? [],
-      classrooms: team?.classrooms.map((room) => room.learningSpaceId) ?? [],
-      families: team?.families.map((family) => family.familyId) ?? [],
-      tutors: team?.tutors.map((tutor) => tutor.profileId) ?? [],
-      withClassrooms: true,
-    });
-  };
-
-  const save = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!draft) return;
-    if (!draft.name.trim()) {
-      setFormError('Give the team a name.');
-      return;
-    }
-    setBusy(true);
-    setFormError(null);
-    const payload = {
-      orgId,
-      name: draft.name.trim(),
-      description: draft.description.trim() || null,
-      memberProfileIds: draft.members,
-      learningSpaceIds:
-        draft.withClassrooms && load.kind === 'ready'
-          ? [...draft.classrooms, ...classroomsBroughtBy(draft, load.data)]
-          : draft.classrooms,
-      familyIds: draft.families,
-      tutorProfileIds: draft.tutors,
-    };
-    try {
-      if (draft.team) {
-        await staffTeamsApi.update(api, draft.team.id, {
-          ...payload,
-          version: draft.team.version,
-        });
-      } else {
-        await staffTeamsApi.create(api, payload);
-      }
-      toast.success(draft.team ? 'Team saved' : 'Team created');
-      setDraft(null);
-      await refresh();
-    } catch (error) {
-      setFormError(errorText(error));
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const archive = async () => {
     if (!archiving) return;
@@ -383,349 +242,176 @@ export function StaffTeamsManager({ orgId }: { orgId: string }) {
     }
   };
 
-  if (load.kind === 'loading') {
-    return (
-      <p role="status" className="text-sm text-muted-foreground">
-        Loading teams…
-      </p>
-    );
-  }
-  if (load.kind === 'error') {
-    return (
-      <p role="alert" className="text-sm text-destructive">
-        {load.message}
-      </p>
-    );
-  }
-
-  const { data, candidates } = load;
-  // What the team already has stays listed even when it is no longer an option.
-  const choicesOf = <T,>(
-    options: T[] | null,
-    current: T[],
-    idOf: (item: T) => string,
-    labelOf: (item: T) => string,
-  ): Choice[] => {
-    const all = [...(options ?? [])];
-    for (const item of current) {
-      if (!all.some((option) => idOf(option) === idOf(item))) all.push(item);
-    }
-    return all.map((item) => ({ id: idOf(item), label: labelOf(item) }));
-  };
-  const classroomChoices = choicesOf(
-    data.classroomOptions,
-    draft?.team?.classrooms ?? [],
-    (room) => room.learningSpaceId,
-    (room) => (room.subject ? `${room.title} · ${room.subject}` : room.title),
+  const data = load.kind === 'ready' ? load.data : null;
+  const canManage = data?.canManage ?? false;
+  const query = search.trim().toLowerCase();
+  const teams = (data?.teams ?? []).filter(
+    (team) =>
+      !query ||
+      team.name.toLowerCase().includes(query) ||
+      (team.description ?? '').toLowerCase().includes(query) ||
+      team.members.some((member) => member.displayName.toLowerCase().includes(query)),
   );
-  const familyChoices = choicesOf(
-    data.familyOptions,
-    draft?.team?.families ?? [],
-    (family) => family.familyId,
-    (family) => family.name,
-  );
-  const brought = draft ? classroomsBroughtBy(draft, data) : [];
-  const removedHomes =
-    !!draft?.team &&
-    (draft.team.families.some((family) => !draft.families.includes(family.familyId)) ||
-      draft.team.tutors.some((tutor) => !draft.tutors.includes(tutor.profileId)));
-  const tutorChoices = choicesOf(
-    data.tutorOptions,
-    draft?.team?.tutors ?? [],
-    (tutor) => tutor.profileId,
-    (tutor) => tutor.displayName,
-  );
-  // Someone already on the team who can no longer be assigned stays listed, so they can be removed.
-  const memberChoices = draft
-    ? [
-        ...candidates.map((person) => ({
-          profileId: person.profileId,
-          displayName: person.displayName,
-          active: true,
-        })),
-        ...(draft.team?.members ?? []).filter(
-          (member) => !candidates.some((person) => person.profileId === member.profileId),
-        ),
-      ]
-    : [];
 
   return (
-    <div className="space-y-4">
-      <AdminEditorCard
+    <div className="flex flex-col gap-4">
+      <AdminPageHeading
         title="Teams"
-        description="A team is a group of staff who look after classrooms, families and tutors together. Each classroom and family keeps its own lead; everyone on its teams is also its team, so they see it in their lists and hear about it after the lead. A booking adds its classroom to the family’s and the tutor’s teams. Being on a team gives no extra access."
+        description="Groups of staff who look after classrooms, families and tutors together. Each classroom and family keeps its own lead; everyone on its teams is also its team. A booking adds its classroom to the family’s and the tutor’s teams. Being on a team gives no extra access."
         actions={
-          data.canManage ? (
-            <Button size="sm" onClick={() => open(null)}>
-              <Plus className="size-4" aria-hidden />
-              New team
+          canManage ? (
+            <Button asChild size="sm">
+              <Link href={newTeamHref(orgSlug)}>
+                <Plus className="size-4" aria-hidden />
+                New team
+              </Link>
             </Button>
           ) : undefined
         }
+      />
+
+      <AdminTableCard
+        loading={load.kind === 'loading'}
+        loadingLabel="Loading teams"
+        toolbar={
+          <>
+            <h2 className="shrink-0 text-sm font-semibold">
+              Teams ({data?.teams.length ?? 0})
+            </h2>
+            <AdminFilterBar
+              embedded
+              layout="toolbar"
+              search={search}
+              onSearchChange={setSearch}
+              searchPlaceholder="Search teams…"
+              onClear={() => setSearch('')}
+              canClear={search.length > 0}
+            />
+          </>
+        }
       >
-        {data.teams.length ? (
-          <ul className="divide-y" aria-label="Staff teams">
-            {data.teams.map((team) => (
-              <li
-                key={team.id}
-                className="flex flex-wrap items-start justify-between gap-3 py-4 first:pt-0 last:pb-0"
-              >
-                <div className="min-w-0 space-y-1">
-                  <p className="font-medium">{team.name}</p>
-                  {team.description ? (
-                    <p className="text-sm text-muted-foreground">{team.description}</p>
-                  ) : null}
-                  <p className="text-sm text-muted-foreground">{summaryOf(team)}</p>
-                  {team.members.length ? (
-                    <ul
-                      className="flex flex-wrap gap-1.5"
-                      aria-label={`${team.name} members`}
-                    >
-                      {team.members.map((member) => (
-                        <li key={member.profileId}>
-                          <Badge variant={member.active ? 'secondary' : 'outline'}>
-                            {member.displayName}
-                            {member.active ? null : ' (can’t act)'}
-                          </Badge>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                  {team.classrooms.length ? (
-                    <p className="text-xs text-muted-foreground">
-                      {team.classrooms.map((room) => room.title).join(', ')}
-                    </p>
-                  ) : null}
-                  {team.families.length || team.tutors.length ? (
-                    <p className="text-xs text-muted-foreground">
-                      Looks after{' '}
-                      {[
-                        ...team.families.map((family) => family.name),
-                        ...team.tutors.map((tutor) => tutor.displayName),
-                      ].join(', ')}
-                    </p>
-                  ) : null}
-                </div>
-                {data.canManage ? (
-                  <div className="flex gap-2">
-                    <Button variant="outline" size="sm" onClick={() => open(team)}>
-                      Edit
-                    </Button>
-                    <Button variant="ghost" size="sm" onClick={() => setArchiving(team)}>
-                      Archive
-                    </Button>
-                  </div>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <div className="rounded-xl border border-dashed px-6 py-10 text-center">
-            <Users className="mx-auto mb-2 size-5 text-muted-foreground" aria-hidden />
-            <p className="text-sm text-muted-foreground">
-              No teams yet.
-              {data.canManage
-                ? ' Create one and give it the classrooms, families and tutors it looks after.'
-                : ''}
-            </p>
-          </div>
-        )}
-      </AdminEditorCard>
-
-      <SupportRouting orgId={orgId} data={data} onSaved={() => refresh()} />
-
-      {draft ? (
-        <Dialog open onOpenChange={(next) => !next && !busy && setDraft(null)}>
-          <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-            <form
-              onSubmit={(event) => void save(event)}
-              className="space-y-4"
-              aria-label={draft.team ? `Edit ${draft.team.name}` : 'New team'}
-            >
-              <DialogHeader>
-                <DialogTitle>
-                  {draft.team ? `Edit ${draft.team.name}` : 'New team'}
-                </DialogTitle>
-                <DialogDescription>
-                  Choose who is on the team and what it looks after. Families and tutors
-                  are looked after, never members, and gain no access.
-                </DialogDescription>
-              </DialogHeader>
-              <AdminFieldGroup>
-                <AdminField id={`${ids}-name`} label="Name" required>
-                  <Input
-                    id={`${ids}-name`}
-                    value={draft.name}
-                    maxLength={STAFF_TEAM_NAME_MAX}
-                    onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-                    placeholder="Maths support"
-                  />
-                </AdminField>
-                <AdminField id={`${ids}-description`} label="Description">
-                  <Textarea
-                    id={`${ids}-description`}
-                    value={draft.description}
-                    maxLength={STAFF_TEAM_DESCRIPTION_MAX}
-                    rows={2}
-                    onChange={(event) =>
-                      setDraft({ ...draft, description: event.target.value })
-                    }
-                  />
-                </AdminField>
-              </AdminFieldGroup>
-
-              <fieldset className="space-y-2">
-                <legend className="text-sm font-medium">
-                  Members ({draft.members.length})
-                </legend>
-                {memberChoices.length ? (
-                  <div className="grid max-h-56 gap-2 overflow-y-auto rounded-lg border p-3 sm:grid-cols-2">
-                    {memberChoices.map((person) => {
-                      const id = `${ids}-member-${person.profileId}`;
-                      return (
-                        <AdminToggleField
-                          key={person.profileId}
-                          id={id}
-                          label={
-                            person.active ? (
-                              person.displayName
-                            ) : (
-                              <span className="inline-flex items-center gap-1">
-                                {person.displayName}
-                                <TriangleAlert
-                                  className="size-3.5 text-warning"
-                                  aria-label="can’t act now"
-                                />
-                              </span>
-                            )
-                          }
+        <Table
+          aria-busy={load.kind === 'loading'}
+          aria-label="Staff teams"
+          className={ADMIN_TABLE_CLASS}
+        >
+          <TableHeader className={ADMIN_TABLE_HEADER_CLASS}>
+            <TableRow>
+              <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pl-6')}>Team</TableHead>
+              <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'hidden md:table-cell')}>
+                Members
+              </TableHead>
+              <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'hidden sm:table-cell')}>
+                Looks after
+              </TableHead>
+              <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pr-6 text-right')}>
+                <span className="sr-only">Actions</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {load.kind === 'error' ? (
+              <TableRow className="hover:bg-transparent">
+                <TableCell
+                  colSpan={COLUMNS}
+                  role="alert"
+                  className="py-10 text-center text-destructive"
+                >
+                  {load.message}
+                </TableCell>
+              </TableRow>
+            ) : load.kind === 'loading' ? (
+              <AdminTableRowsSkeleton columns={COLUMNS} rows={3} label="Loading teams…" />
+            ) : teams.length === 0 ? (
+              <TableRow className="hover:bg-transparent">
+                <TableCell
+                  colSpan={COLUMNS}
+                  className="py-10 text-center text-muted-foreground"
+                >
+                  {query
+                    ? 'No teams match.'
+                    : canManage
+                      ? 'No teams yet. Create one and give it the classrooms, families and tutors it looks after.'
+                      : 'No teams yet.'}
+                </TableCell>
+              </TableRow>
+            ) : (
+              teams.map((team) => (
+                <TableRow
+                  key={team.id}
+                  className={cn(
+                    ADMIN_TABLE_ROW_CLASS,
+                    archiving?.id === team.id && busy && 'opacity-50',
+                  )}
+                >
+                  <TableCell className="py-3 pl-6">
+                    <div className="min-w-0">
+                      {canManage ? (
+                        <Link
+                          href={teamHref(orgSlug, team.id)}
+                          className="font-medium hover:underline"
                         >
-                          <AdminNativeCheckbox
-                            id={id}
-                            checked={draft.members.includes(person.profileId)}
-                            onChange={(event) =>
-                              setDraft({
-                                ...draft,
-                                members: toggle(
-                                  draft.members,
-                                  person.profileId,
-                                  event.target.checked,
-                                ),
-                              })
-                            }
-                          />
-                        </AdminToggleField>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <p className="text-sm text-muted-foreground">
-                    Nobody can be on a team yet: give someone the Owner, Admin or Staff
-                    role.
-                  </p>
-                )}
-              </fieldset>
+                          {team.name}
+                        </Link>
+                      ) : (
+                        <p className="font-medium">{team.name}</p>
+                      )}
+                      {team.description ? (
+                        <p className="max-w-md truncate text-xs text-muted-foreground">
+                          {team.description}
+                        </p>
+                      ) : null}
+                    </div>
+                  </TableCell>
+                  <TableCell className="hidden md:table-cell">
+                    <MemberNames team={team} />
+                  </TableCell>
+                  <TableCell className="hidden text-muted-foreground sm:table-cell">
+                    <p className="text-sm">{lookAfterSummary(team)}</p>
+                    {team.families.length || team.tutors.length ? (
+                      <p className="max-w-xs truncate text-xs">
+                        {[
+                          ...team.families.map((family) => family.name),
+                          ...team.tutors.map((tutor) => tutor.displayName),
+                        ].join(', ')}
+                      </p>
+                    ) : null}
+                  </TableCell>
+                  <TableCell className="pr-6">
+                    {canManage ? (
+                      <AdminRowActions
+                        name={team.name}
+                        editTitle="Edit team"
+                        onEdit={() => router.push(teamHref(orgSlug, team.id))}
+                        disabled={busy}
+                      >
+                        <DropdownMenuItem
+                          variant="destructive"
+                          onSelect={() => setArchiving(team)}
+                        >
+                          <Archive className="size-4" />
+                          Archive
+                        </DropdownMenuItem>
+                      </AdminRowActions>
+                    ) : null}
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </AdminTableCard>
 
-              {data.classroomOptions ? (
-                <ChoiceList
-                  legend="Classrooms"
-                  findLabel="Find a classroom"
-                  idPrefix={`${ids}-room`}
-                  options={classroomChoices}
-                  selected={draft.classrooms}
-                  onChange={(classrooms) => setDraft({ ...draft, classrooms })}
-                  noneText="No classrooms yet."
-                />
-              ) : null}
-              {data.familyOptions ? (
-                <ChoiceList
-                  legend="Families"
-                  findLabel="Find a family"
-                  idPrefix={`${ids}-family`}
-                  options={familyChoices}
-                  selected={draft.families}
-                  onChange={(families) => setDraft({ ...draft, families })}
-                  noneText="No families yet."
-                />
-              ) : null}
-              {data.tutorOptions ? (
-                <ChoiceList
-                  legend="Tutors"
-                  findLabel="Find a tutor"
-                  idPrefix={`${ids}-tutor`}
-                  options={tutorChoices}
-                  selected={draft.tutors}
-                  onChange={(tutors) => setDraft({ ...draft, tutors })}
-                  noneText="No tutors yet."
-                />
-              ) : null}
-
-              {brought.length ? (
-                <AdminToggleField
-                  id={`${ids}-with-classrooms`}
-                  label={`Also look after their ${classes(brought.length)}`}
-                  description="The classrooms the families and tutors you added are in now. New bookings join the team either way."
-                >
-                  <AdminNativeCheckbox
-                    id={`${ids}-with-classrooms`}
-                    checked={draft.withClassrooms}
-                    onChange={(event) =>
-                      setDraft({ ...draft, withClassrooms: event.target.checked })
-                    }
-                  />
-                </AdminToggleField>
-              ) : null}
-              {removedHomes ? (
-                <p className="text-sm text-muted-foreground">
-                  Removing a family or tutor keeps their classrooms on the team. Untick
-                  them under Classrooms if the team shouldn’t look after them.
-                </p>
-              ) : null}
-              <AdminFormStatus error={formError} />
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => setDraft(null)}
-                >
-                  Cancel
-                </Button>
-                <AdminSubmitButton pending={busy} pendingLabel="Saving…">
-                  {draft.team ? 'Save team' : 'Create team'}
-                </AdminSubmitButton>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
+      {data ? (
+        <SupportRouting orgId={orgId} data={data} onSaved={() => refresh()} />
       ) : null}
 
-      <AlertDialog
-        open={archiving !== null}
-        onOpenChange={(next) => !next && !busy && setArchiving(null)}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Archive {archiving?.name}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Its {classes(archiving?.classrooms.length ?? 0)} keep their leads and their
-              own team, but the team’s members stop looking after them.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={busy}
-              onClick={(event) => {
-                event.preventDefault();
-                void archive();
-              }}
-            >
-              Archive team
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ArchiveTeamDialog
+        team={archiving}
+        busy={busy}
+        onCancel={() => setArchiving(null)}
+        onConfirm={() => void archive()}
+      />
     </div>
   );
 }

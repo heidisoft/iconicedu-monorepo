@@ -2,164 +2,100 @@ import React from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
-import type { StaffCandidateVM, StaffTeamsResponse } from '@iconicedu/shared-types';
+import type { StaffTeamsResponse } from '@iconicedu/shared-types';
 
 import { StaffTeamsManager } from './staff-teams-manager';
+import { teamsData } from './staff-teams.test-data';
 
-const { get, post, put, del } = vi.hoisted(() => ({
+const { get, put, del, push } = vi.hoisted(() => ({
   get: vi.fn(),
-  post: vi.fn(),
   put: vi.fn(),
   del: vi.fn(),
+  push: vi.fn(),
 }));
 vi.mock('@iconicedu/web/lib/api/http-client', () => ({
-  createApiClient: () => ({ get, post, put, delete: del }),
+  createApiClient: () => ({ get, put, delete: del }),
 }));
 vi.mock('@iconicedu/web/lib/supabase/client', () => ({
   createSupabaseBrowserClient: () => ({}),
 }));
-
-const candidate = (profileId: string, displayName: string): StaffCandidateVM => ({
-  accountId: `a-${profileId}`,
-  profileId,
-  displayName,
-  avatarUrl: null,
-  permissions: [],
-  familiesLed: 0,
-  awayUntil: null,
-});
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
 
 let data: StaffTeamsResponse;
 
 beforeEach(() => {
   vi.resetAllMocks();
-  data = {
-    canManage: true,
-    teams: [
-      {
-        id: 't1',
-        name: 'Maths support',
-        description: 'Covers maths classes',
-        members: [
-          { profileId: 'sam', displayName: 'Sam', avatarUrl: null, active: true },
-        ],
-        classrooms: [{ learningSpaceId: 'algebra', title: 'Algebra', subject: 'Math' }],
-        families: [],
-        tutors: [],
-        version: 'v1',
-      },
-    ],
-    classroomOptions: [
-      { learningSpaceId: 'algebra', title: 'Algebra', subject: 'Math' },
-      { learningSpaceId: 'physics', title: 'Physics', subject: null },
-    ],
-    familyOptions: [
-      { familyId: 'okafor', name: 'Okafor family', classroomIds: ['physics'] },
-      { familyId: 'lee', name: 'Lee family', classroomIds: [] },
-    ],
-    tutorOptions: [
-      {
-        profileId: 'tia',
-        displayName: 'Tia',
-        avatarUrl: null,
-        classroomIds: ['algebra'],
-      },
-    ],
-    routing: [
-      { category: 'general', teamId: null },
-      { category: 'billing', teamId: null },
-      { category: 'tutor_pay', teamId: null },
-    ],
-  };
-  get.mockImplementation(async (path: string) =>
-    path === '/staff-teams' ? data : [candidate('sam', 'Sam'), candidate('ada', 'Ada')],
+  data = teamsData();
+  get.mockImplementation(async () => data);
+});
+
+const renderList = () => render(<StaffTeamsManager orgId="org" orgSlug="acme" />);
+const teamsTable = async () =>
+  within(await screen.findByRole('table', { name: 'Staff teams' }));
+
+it('lists teams in a table with their members and what they look after', async () => {
+  renderList();
+  const table = await teamsTable();
+  expect(table.getByRole('link', { name: 'Maths support' })).toHaveAttribute(
+    'href',
+    '/acme/admin/users/teams/t1',
+  );
+  expect(table.getByText('Covers maths classes')).toBeInTheDocument();
+  expect(table.getByText('Sam')).toBeInTheDocument();
+  expect(table.getByText('1 classroom')).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Teams (1)' })).toBeInTheDocument();
+  // Candidates are only needed on a team's own page.
+  expect(get).toHaveBeenCalledTimes(1);
+});
+
+it('links New team to its own page', async () => {
+  renderList();
+  expect(await screen.findByRole('link', { name: 'New team' })).toHaveAttribute(
+    'href',
+    '/acme/admin/users/teams/new',
   );
 });
 
-it('lists teams with their members and classrooms', async () => {
-  render(<StaffTeamsManager orgId="org" />);
-  const list = within(await screen.findByRole('list', { name: 'Staff teams' }));
-  expect(list.getByText('Maths support')).toBeInTheDocument();
-  expect(list.getByText('1 person · 1 classroom')).toBeInTheDocument();
-  expect(list.getByText('Sam')).toBeInTheDocument();
-  expect(list.getByText('Algebra')).toBeInTheDocument();
-});
-
-it('creates a team with members and classrooms', async () => {
+it('opens a team’s page from its Edit button', async () => {
   const user = userEvent.setup();
-  post.mockResolvedValue({});
-  render(<StaffTeamsManager orgId="org" />);
-  await user.click(await screen.findByRole('button', { name: 'New team' }));
-  const form = within(screen.getByRole('form', { name: 'New team' }));
-
-  // A name is required, and the form says so instead of sending.
-  await user.click(form.getByRole('button', { name: 'Create team' }));
-  expect(form.getByRole('alert')).toHaveTextContent('Give the team a name.');
-  expect(post).not.toHaveBeenCalled();
-
-  await user.type(form.getByLabelText('Name'), 'Weekend desk');
-  await user.click(form.getByLabelText('Ada'));
-  await user.type(form.getByLabelText('Find a classroom'), 'phys');
-  expect(form.queryByLabelText('Algebra · Math')).toBeNull();
-  await user.click(form.getByLabelText('Physics'));
-  await user.click(form.getByRole('button', { name: 'Create team' }));
-
-  await waitFor(() =>
-    expect(post).toHaveBeenCalledWith('/staff-teams', {
-      orgId: 'org',
-      name: 'Weekend desk',
-      description: null,
-      memberProfileIds: ['ada'],
-      learningSpaceIds: ['physics'],
-      familyIds: [],
-      tutorProfileIds: [],
-    }),
-  );
+  renderList();
+  await user.click(await screen.findByRole('button', { name: 'Edit Maths support' }));
+  expect(push).toHaveBeenCalledWith('/acme/admin/users/teams/t1');
 });
 
-it('edits a team, sending the version it was opened at', async () => {
-  const user = userEvent.setup();
-  put.mockResolvedValue({});
-  render(<StaffTeamsManager orgId="org" />);
-  await user.click(await screen.findByRole('button', { name: 'Edit' }));
-  const form = within(screen.getByRole('form', { name: 'Edit Maths support' }));
-  await user.click(form.getByLabelText('Sam'));
-  await user.click(form.getByLabelText('Ada'));
-  await user.click(form.getByRole('button', { name: 'Save team' }));
-
-  await waitFor(() =>
-    expect(put).toHaveBeenCalledWith('/staff-teams/t1', {
-      orgId: 'org',
-      name: 'Maths support',
-      description: 'Covers maths classes',
-      memberProfileIds: ['ada'],
-      learningSpaceIds: ['algebra'],
-      familyIds: [],
-      tutorProfileIds: [],
-      version: 'v1',
-    }),
-  );
+it('lists the families and tutors a team looks after, and counts extra members', async () => {
+  data.teams[0]!.families = [{ familyId: 'okafor', name: 'Okafor family' }];
+  data.teams[0]!.tutors = [{ profileId: 'tia', displayName: 'Tia', avatarUrl: null }];
+  data.teams[0]!.members = ['Sam', 'Ada', 'Bo', 'Cy'].map((name) => ({
+    profileId: name.toLowerCase(),
+    displayName: name,
+    avatarUrl: null,
+    active: true,
+  }));
+  renderList();
+  const table = await teamsTable();
+  expect(table.getByText('1 classroom · 1 family · 1 tutor')).toBeInTheDocument();
+  expect(table.getByText('Okafor family, Tia')).toBeInTheDocument();
+  expect(table.getByText('+1')).toBeInTheDocument();
+  expect(table.queryByText('Cy')).toBeNull();
 });
 
-it('keeps the form open with the reason when a save is refused', async () => {
+it('finds teams by name', async () => {
   const user = userEvent.setup();
-  put.mockRejectedValue(
-    new Error('Someone else changed this team. Reload it and try again.'),
-  );
-  render(<StaffTeamsManager orgId="org" />);
-  await user.click(await screen.findByRole('button', { name: 'Edit' }));
-  const form = within(screen.getByRole('form', { name: 'Edit Maths support' }));
-  await user.click(form.getByRole('button', { name: 'Save team' }));
-  expect(await form.findByRole('alert')).toHaveTextContent(
-    'Someone else changed this team',
-  );
+  renderList();
+  await teamsTable();
+  await user.type(screen.getByPlaceholderText('Search teams…'), 'billing');
+  expect(screen.getByText('No teams match.')).toBeInTheDocument();
 });
 
 it('archives a team only after confirming', async () => {
   const user = userEvent.setup();
   del.mockResolvedValue({ archived: true });
-  render(<StaffTeamsManager orgId="org" />);
-  await user.click(await screen.findByRole('button', { name: 'Archive' }));
+  renderList();
+  await user.click(
+    await screen.findByRole('button', { name: 'More actions for Maths support' }),
+  );
+  await user.click(await screen.findByRole('menuitem', { name: 'Archive' }));
   expect(del).not.toHaveBeenCalled();
   await user.click(screen.getByRole('button', { name: 'Archive team' }));
   await waitFor(() => expect(del).toHaveBeenCalledWith('/staff-teams/t1?orgId=org'));
@@ -171,53 +107,28 @@ it('shows teams read-only without staff.assign', async () => {
   data.familyOptions = null;
   data.tutorOptions = null;
   data.routing = [{ category: 'billing', teamId: 't1' }];
-  render(<StaffTeamsManager orgId="org" />);
-  const list = within(await screen.findByRole('list', { name: 'Staff teams' }));
-  expect(list.getByText('Maths support')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'New team' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
-  // Candidates are only loaded for people who can change teams.
-  expect(get).toHaveBeenCalledTimes(1);
+  renderList();
+  const table = await teamsTable();
+  expect(table.getByText('Maths support')).toBeInTheDocument();
+  expect(table.queryByRole('link', { name: 'Maths support' })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'New team' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Edit Maths support' })).toBeNull();
   // Routing is shown, not offered to change.
   expect(screen.getByText('Payments and invoices')).toBeInTheDocument();
   expect(screen.getAllByText('Maths support')).toHaveLength(2);
   expect(screen.queryByRole('button', { name: 'Save routing' })).toBeNull();
 });
 
-it('gives a team the families and tutors it looks after', async () => {
-  const user = userEvent.setup();
-  put.mockResolvedValue({});
-  render(<StaffTeamsManager orgId="org" />);
-  await user.click(await screen.findByRole('button', { name: 'Edit' }));
-  const form = within(screen.getByRole('form', { name: 'Edit Maths support' }));
-  await user.type(form.getByLabelText('Find a family'), 'oka');
-  expect(form.queryByLabelText('Lee family')).toBeNull();
-  await user.click(form.getByLabelText('Okafor family'));
-  await user.click(form.getByLabelText('Tia'));
-  await user.click(form.getByRole('button', { name: 'Save team' }));
-  await waitFor(() =>
-    expect(put).toHaveBeenCalledWith(
-      '/staff-teams/t1',
-      expect.objectContaining({ familyIds: ['okafor'], tutorProfileIds: ['tia'] }),
-    ),
-  );
-});
-
-it('lists the families and tutors a team looks after', async () => {
-  data.teams[0]!.families = [{ familyId: 'okafor', name: 'Okafor family' }];
-  data.teams[0]!.tutors = [{ profileId: 'tia', displayName: 'Tia', avatarUrl: null }];
-  render(<StaffTeamsManager orgId="org" />);
-  const list = within(await screen.findByRole('list', { name: 'Staff teams' }));
-  expect(
-    list.getByText('1 person · 1 classroom · 1 family · 1 tutor'),
-  ).toBeInTheDocument();
-  expect(list.getByText('Looks after Okafor family, Tia')).toBeInTheDocument();
+it('says when the teams can’t be loaded', async () => {
+  get.mockRejectedValue(new Error('The API is down.'));
+  renderList();
+  expect(await screen.findByRole('alert')).toHaveTextContent('The API is down.');
 });
 
 it('sends a support category to a team', async () => {
   const user = userEvent.setup();
   put.mockResolvedValue([]);
-  render(<StaffTeamsManager orgId="org" />);
+  renderList();
   const save = await screen.findByRole('button', { name: 'Save routing' });
   expect(save).toBeDisabled();
   await user.selectOptions(screen.getByLabelText('Tutor pay'), 't1');
@@ -232,47 +143,4 @@ it('sends a support category to a team', async () => {
       ],
     }),
   );
-});
-
-it('brings the classrooms of a family it is given, unless told not to', async () => {
-  const user = userEvent.setup();
-  put.mockResolvedValue({});
-  render(<StaffTeamsManager orgId="org" />);
-  await user.click(await screen.findByRole('button', { name: 'Edit' }));
-  const form = within(screen.getByRole('form', { name: 'Edit Maths support' }));
-  // Tia's only classroom is already the team's, so nothing is offered for her.
-  await user.click(form.getByLabelText('Tia'));
-  expect(form.queryByLabelText(/Also look after their/)).toBeNull();
-  await user.click(form.getByLabelText('Okafor family'));
-  const bring = form.getByLabelText('Also look after their 1 classroom');
-  expect(bring).toBeChecked();
-  await user.click(form.getByRole('button', { name: 'Save team' }));
-  await waitFor(() =>
-    expect(put).toHaveBeenLastCalledWith(
-      '/staff-teams/t1',
-      expect.objectContaining({ learningSpaceIds: ['algebra', 'physics'] }),
-    ),
-  );
-
-  await user.click(await screen.findByRole('button', { name: 'Edit' }));
-  const again = within(screen.getByRole('form', { name: 'Edit Maths support' }));
-  await user.click(again.getByLabelText('Okafor family'));
-  await user.click(again.getByLabelText('Also look after their 1 classroom'));
-  await user.click(again.getByRole('button', { name: 'Save team' }));
-  await waitFor(() =>
-    expect(put).toHaveBeenLastCalledWith(
-      '/staff-teams/t1',
-      expect.objectContaining({ familyIds: ['okafor'], learningSpaceIds: ['algebra'] }),
-    ),
-  );
-});
-
-it('says a removed family keeps its classrooms on the team', async () => {
-  const user = userEvent.setup();
-  data.teams[0]!.families = [{ familyId: 'okafor', name: 'Okafor family' }];
-  render(<StaffTeamsManager orgId="org" />);
-  await user.click(await screen.findByRole('button', { name: 'Edit' }));
-  const form = within(screen.getByRole('form', { name: 'Edit Maths support' }));
-  await user.click(form.getByLabelText('Okafor family'));
-  expect(form.getByText(/keeps their classrooms on the team/)).toBeInTheDocument();
 });

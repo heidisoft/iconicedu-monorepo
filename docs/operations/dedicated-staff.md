@@ -49,8 +49,11 @@ as nobody's capacity or working hours are recorded. Classrooms get no suggestion
 
 A **team** is a named group of staff who look after classrooms together, such as a maths support
 group or a weekend desk ([ADR-036](../decisions/036-staff-teams-for-classrooms.md)). Manage them in
-**Admin → Users → Teams**: a name, an optional description, its members (anyone who can be assigned)
-and the classrooms it looks after.
+**Admin → Users → Teams**, a table of the teams with their members and what they look after. **New
+team** and each team's name open the team's own page (`…/users/teams/new`, `…/users/teams/<id>`),
+with tabs for **Details** (a name and an optional description), **Members** (anyone who can be
+assigned) and **Looks after** (classrooms, families and tutors). A team is archived from its row's
+menu or its page, after a confirmation.
 
 - **A classroom can have several teams**, and someone can be on several teams.
 - **The classroom keeps its own lead.** Everyone on its teams is also its team: they see it in Mine
@@ -82,7 +85,7 @@ A team can also be given **families** and **tutors** to look after: their home t
 - **Giving a team a family or tutor offers their existing classrooms too:** "Also look after their N
   classrooms", ticked by default. Use it for classrooms booked before home teams, or when a family
   moves to another team. Taking a family or tutor off keeps their classrooms on the team; untick them
-  under Classrooms if needed. Only a booking gives a classroom the family's lead.
+  under **Looks after → Classrooms** if needed. Only a booking gives a classroom the family's lead.
 - Families and tutors are never members and gain no access.
 
 ### Support routing
