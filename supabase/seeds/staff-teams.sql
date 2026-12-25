@@ -22,6 +22,8 @@
 --   Billing    Priya N             Payments and invoices are routed here.
 --   Payouts    Tomas W             Tutor pay is routed here.
 --
+-- New families join North pod (the team for new families).
+--
 -- Harold B is the Klein family's lead, so Jessica K's open support request
 -- (basic-scenarios.sql) is his. Moving it to Payments and invoices hands it to
 -- Billing: Priya N and Harold B follow it and both are told.
@@ -200,6 +202,12 @@ INSERT INTO public.support_category_teams (org_id, category, team_id, updated_by
    'd8000000-0000-0000-0000-000000000103', 'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c'),
   ('6d121c93-6deb-4130-8fb0-fb449999d21b', 'tutor_pay',
    'd8000000-0000-0000-0000-000000000104', 'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c')
+ON CONFLICT DO NOTHING;
+
+-- New families join North pod (ADR-036 §11): sign up a parent and add a child to see it.
+INSERT INTO public.default_family_teams (org_id, team_id, chosen_by) VALUES
+  ('6d121c93-6deb-4130-8fb0-fb449999d21b', 'd8000000-0000-0000-0000-000000000101',
+   'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c')
 ON CONFLICT DO NOTHING;
 
 -- Harold B leads the Klein family, so Jessica K's questions are his until they

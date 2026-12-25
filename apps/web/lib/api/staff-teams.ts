@@ -3,6 +3,7 @@ import type {
   ClassroomTeamsSavePayload,
   SupportCategoryRouteVM,
   SupportRoutingSavePayload,
+  NewFamilyTeamSavePayload,
   StaffTeamSavePayload,
   StaffTeamVM,
   StaffTeamsResponse,
@@ -37,6 +38,9 @@ export const staffTeamsApi = {
     ),
   saveRouting: (api: ApiClient, payload: SupportRoutingSavePayload) =>
     api.put<SupportCategoryRouteVM[]>('/staff-teams/routing', payload),
+  /** The team new families join (ADR-036 §11); returns the saved choice. */
+  saveNewFamilyTeam: (api: ApiClient, payload: NewFamilyTeamSavePayload) =>
+    api.put<{ teamId: string | null }>('/staff-teams/new-families', payload),
   archive: (api: ApiClient, orgId: string, teamId: string) =>
     api.delete<{ archived: true }>(
       `/staff-teams/${teamId}?orgId=${encodeURIComponent(orgId)}`,

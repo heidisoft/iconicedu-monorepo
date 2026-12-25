@@ -161,6 +161,88 @@ function SupportRouting({
   );
 }
 
+/**
+ * The team every new family joins as its home team (ADR-036 §11), so its first booking's
+ * classroom joins the team too. Families made before keep the teams they have.
+ */
+function NewFamilyTeam({
+  orgId,
+  data,
+  onSaved,
+}: {
+  orgId: string;
+  data: StaffTeamsResponse;
+  onSaved: () => Promise<void>;
+}) {
+  const api = React.useMemo(() => createApiClient(createSupabaseBrowserClient()), []);
+  const [teamId, setTeamId] = React.useState<string | null>(data.newFamilyTeamId);
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const id = React.useId();
+  React.useEffect(() => setTeamId(data.newFamilyTeamId), [data.newFamilyTeamId]);
+  const chosen = data.teams.find((team) => team.id === data.newFamilyTeamId)?.name;
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await staffTeamsApi.saveNewFamilyTeam(api, { orgId, teamId });
+      toast.success(
+        teamId ? 'New families will join this team' : 'New families join no team',
+      );
+      await onSaved();
+    } catch (failure) {
+      setError(errorText(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <AdminEditorCard
+      title="New families"
+      description="Put every new family on a team as soon as it is made, beside its lead for new families, so its first booking’s classroom joins the team too. Families made before keep the teams they have, and a family taken off the team by hand stays off."
+    >
+      {data.canManage ? (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <div className="min-w-0 flex-1 space-y-1 sm:max-w-sm">
+            <label htmlFor={id} className="text-sm font-medium">
+              Team for new families
+            </label>
+            <AdminNativeSelect
+              id={id}
+              value={teamId ?? ''}
+              disabled={busy}
+              onChange={(event) => setTeamId(event.target.value || null)}
+            >
+              <option value="">No team</option>
+              {data.teams.map((team) => (
+                <option key={team.id} value={team.id}>
+                  {team.name}
+                </option>
+              ))}
+            </AdminNativeSelect>
+          </div>
+          <div className="flex items-center gap-3">
+            <AdminFormStatus error={error} />
+            <Button
+              size="sm"
+              disabled={teamId === data.newFamilyTeamId || busy}
+              onClick={() => void save()}
+            >
+              {busy ? 'Saving…' : 'Save'}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          {chosen ? `New families join ${chosen}.` : 'New families join no team.'}
+        </p>
+      )}
+    </AdminEditorCard>
+  );
+}
+
 /** Who is on a team: the first few names, then how many more. */
 function MemberNames({ team }: { team: StaffTeamVM }) {
   if (!team.members.length) {
@@ -403,7 +485,10 @@ export function StaffTeamsManager({
       </AdminTableCard>
 
       {data ? (
-        <SupportRouting orgId={orgId} data={data} onSaved={() => refresh()} />
+        <>
+          <NewFamilyTeam orgId={orgId} data={data} onSaved={() => refresh()} />
+          <SupportRouting orgId={orgId} data={data} onSaved={() => refresh()} />
+        </>
       ) : null}
 
       <ArchiveTeamDialog

@@ -40,6 +40,12 @@ export class StaffTeamsController {
     return this.teams.saveRouting(req.user.id, body);
   }
 
+  /** The team every new family joins (ADR-036 §11). Before `:teamId`. */
+  @Put('new-families')
+  saveNewFamilyTeam(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    return this.teams.saveNewFamilyTeam(req.user.id, body);
+  }
+
   /** The teams that look after one classroom, from its Dedicated staff tab (ADR-036 §2). */
   @Put('classrooms/:learningSpaceId')
   saveClassroomTeams(

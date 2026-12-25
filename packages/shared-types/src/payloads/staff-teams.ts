@@ -75,6 +75,8 @@ export type StaffTeamsResponse = {
   tutorOptions: StaffTeamTutorOptionVM[] | null;
   /** The team each support category goes to (§9), for every routable category. */
   routing: SupportCategoryRouteVM[];
+  /** The team every new family joins as its home team (§11); null when none was chosen. */
+  newFamilyTeamId: string | null;
 };
 
 /** Every category but Confidential can be sent to a team (§9). */
@@ -90,6 +92,12 @@ export type SupportCategoryRouteVM = {
 export type SupportRoutingSavePayload = {
   orgId: string;
   routes: SupportCategoryRouteVM[];
+};
+
+/** `PUT /staff-teams/new-families`: the team new families join (§11), or null for none. */
+export type NewFamilyTeamSavePayload = {
+  orgId: string;
+  teamId: string | null;
 };
 
 /**

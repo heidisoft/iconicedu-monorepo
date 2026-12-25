@@ -20,6 +20,7 @@ import {
   type OrgPermissionKey,
   type SupportCategoryRouteVM,
   type SupportRoutableCategory,
+  type NewFamilyTeamSavePayload,
   type SupportRoutingSavePayload,
   type StaffTeamClassroomVM,
   type StaffTeamFamilyOptionVM,
@@ -195,6 +196,16 @@ export function parseSupportRouting(body: unknown): SupportRoutingSavePayload {
   return { orgId: uuidOf(input.orgId, 'orgId'), routes };
 }
 
+/** `PUT /staff-teams/new-families` body, after validation. */
+export function parseNewFamilyTeam(body: unknown): NewFamilyTeamSavePayload {
+  const input = (body ?? {}) as Record<string, unknown>;
+  return {
+    orgId: uuidOf(input.orgId, 'orgId'),
+    // Asked for by name: leaving it out must not turn the choice off.
+    teamId: input.teamId === null ? null : uuidOf(input.teamId, 'teamId'),
+  };
+}
+
 function isUniqueViolation(error: unknown): boolean {
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
     if (error.code === 'P2002') return true;
@@ -227,15 +238,94 @@ export class StaffTeamsService {
     const access = await this.authorize(authUserId, orgId, 'users.view');
     const seesClassrooms = access.permissions.includes('classrooms.view');
     const canManage = access.permissions.includes('staff.assign');
-    const [teams, classroomOptions, familyOptions, tutorOptions, routing] =
-      await Promise.all([
-        this.readTeams(this.prisma, orgId, { seesClassrooms }),
-        canManage && seesClassrooms ? this.classroomOptions(orgId) : null,
-        canManage ? this.familyOptions(orgId) : null,
-        canManage ? this.tutorOptions(orgId) : null,
-        this.readRouting(orgId),
-      ]);
-    return { teams, canManage, classroomOptions, familyOptions, tutorOptions, routing };
+    const [
+      teams,
+      classroomOptions,
+      familyOptions,
+      tutorOptions,
+      routing,
+      newFamilyTeamId,
+    ] = await Promise.all([
+      this.readTeams(this.prisma, orgId, { seesClassrooms }),
+      canManage && seesClassrooms ? this.classroomOptions(orgId) : null,
+      canManage ? this.familyOptions(orgId) : null,
+      canManage ? this.tutorOptions(orgId) : null,
+      this.readRouting(orgId),
+      this.readNewFamilyTeam(orgId),
+    ]);
+    return {
+      teams,
+      canManage,
+      classroomOptions,
+      familyOptions,
+      tutorOptions,
+      routing,
+      newFamilyTeamId,
+    };
+  }
+
+  /**
+   * Chooses the team every family made from now on joins as its home team (§11), or none.
+   * Families made before keep the teams they have.
+   */
+  async saveNewFamilyTeam(
+    authUserId: string,
+    body: unknown,
+  ): Promise<{ teamId: string | null }> {
+    const input = parseNewFamilyTeam(body);
+    const access = await this.authorize(authUserId, input.orgId, 'staff.assign');
+    await this.prisma.$transaction(async (tx) => {
+      // Two saves take turns, also when nothing was chosen yet.
+      await tx.$queryRaw`
+        select 1 from public.orgs where id = ${input.orgId}::uuid for no key update`;
+      const before = await tx.defaultFamilyTeam.findUnique({
+        where: { orgId: input.orgId },
+        select: { teamId: true },
+      });
+      if ((before?.teamId ?? null) === input.teamId) return;
+      let name: string | null = null;
+      if (input.teamId) {
+        const [team] = await tx.$queryRaw<Array<{ name: string }>>`
+          select name from public.staff_teams
+           where id = ${input.teamId}::uuid and org_id = ${input.orgId}::uuid
+             and archived_at is null
+             for no key update`;
+        if (!team) throw new NotFoundException('Team not found');
+        name = team.name;
+        await tx.defaultFamilyTeam.upsert({
+          where: { orgId: input.orgId },
+          create: {
+            orgId: input.orgId,
+            teamId: input.teamId,
+            chosenBy: access.accountId,
+          },
+          update: {
+            teamId: input.teamId,
+            chosenAt: new Date(),
+            chosenBy: access.accountId,
+          },
+        });
+      } else {
+        await tx.defaultFamilyTeam.deleteMany({ where: { orgId: input.orgId } });
+      }
+      await this.audit(
+        tx,
+        access,
+        'staff_team.new_families',
+        input.orgId,
+        name ? { teamId: input.teamId as string, name } : {},
+        'organization',
+      );
+    });
+    return { teamId: await this.readNewFamilyTeam(input.orgId) };
+  }
+
+  private async readNewFamilyTeam(orgId: string): Promise<string | null> {
+    const [row] = await this.prisma.$queryRaw<Array<{ team_id: string }>>`
+      select d.team_id from public.default_family_teams d
+        join public.staff_teams t on t.id = d.team_id and t.archived_at is null
+       where d.org_id = ${orgId}::uuid`;
+    return row?.team_id ?? null;
   }
 
   /**
@@ -545,7 +635,14 @@ export class StaffTeamsService {
          where id = ${teamId}::uuid and org_id = ${orgId}::uuid and archived_at is null
         returning name`;
       if (!team) throw new NotFoundException('Team not found');
-      await this.audit(tx, access, 'staff_team.archived', teamId, { name: team.name });
+      // New families stop joining it (§11).
+      const stopped = await tx.defaultFamilyTeam.deleteMany({
+        where: { orgId, teamId },
+      });
+      await this.audit(tx, access, 'staff_team.archived', teamId, {
+        name: team.name,
+        ...(stopped.count ? { newFamilies: 'stopped' } : {}),
+      });
     });
     return { archived: true };
   }
@@ -757,7 +854,8 @@ export class StaffTeamsService {
       | 'staff_team.created'
       | 'staff_team.updated'
       | 'staff_team.archived'
-      | 'support_routing.updated',
+      | 'support_routing.updated'
+      | 'staff_team.new_families',
     targetId: string,
     details: Record<string, string | number>,
     targetType: 'staff_team' | 'organization' = 'staff_team',

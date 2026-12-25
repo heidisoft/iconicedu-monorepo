@@ -8,8 +8,8 @@ Migrations: `20261227000000_staff_assignments.sql`,
 `20261227040000_family_contacts.sql`, `20261227050000_new_family_leads.sql` and
 `20261227100000_family_contact_shown_by_default.sql`. API: `apps/api/src/modules/staff-assignments`.
 Staff teams ([ADR-036](../decisions/036-staff-teams-for-classrooms.md)): migrations
-`20261229140000_staff_teams.sql`, `20261229150000_staff_team_homes.sql` and
-`20261229160000_support_routed_followers.sql`, API
+`20261229140000_staff_teams.sql`, `20261229150000_staff_team_homes.sql`,
+`20261229160000_support_routed_followers.sql` and `20261229170000_new_family_team.sql`, API
 `apps/api/src/modules/staff-teams`.
 
 Phases 1 to 5 of the [plan](../../plan/feature-dedicated-staff-1.md) are built: staff can be assigned, can
@@ -86,6 +86,13 @@ A team can also be given **families** and **tutors** to look after: their home t
   classrooms", ticked by default. Use it for classrooms booked before home teams, or when a family
   moves to another team. Taking a family or tutor off keeps their classrooms on the team; untick them
   under **Looks after → Classrooms** if needed. Only a booking gives a classroom the family's lead.
+- **New families can join a team from the start.** **New families** on the Teams page chooses a team
+  that every family made from then on joins as its home team, in the same step that gives it the lead
+  for new families (`PUT /staff-teams/new-families`, `staff.assign`; recorded as
+  `staff_team.new_families`). The family is then on the team before its first booking, so that
+  classroom joins the team too. Families made before the choice, and any family that has had a home
+  team, are left alone, so taking one off by hand lasts. Archiving the team clears the choice. A
+  failure is logged by `DefaultFamilyLead` and the family is made anyway.
 - Families and tutors are never members and gain no access.
 
 ### Support routing
@@ -126,6 +133,8 @@ then needs a lead:
 - Families that existed before the choice, or that have ever had staff, are left alone.
 - If the chosen person is suspended or no longer staff, new families need a lead again and the setting
   says so. A handover does not change this setting.
+- If the Teams page has a **team for new families** ([Home teams](#home-teams)), the family joins it
+  at the same moment.
 - If a child is invited by email, the lead is assigned at once, but the parent sees them only after the
   child accepts, and gets no notice then.
 

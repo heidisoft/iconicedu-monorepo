@@ -144,3 +144,50 @@ it('sends a support category to a team', async () => {
     }),
   );
 });
+
+it('chooses the team new families join', async () => {
+  const user = userEvent.setup();
+  put.mockResolvedValue({ teamId: 't1' });
+  renderList();
+  const select = await screen.findByLabelText('Team for new families');
+  expect(select).toHaveValue('');
+  const card = within(screen.getByRole('region', { name: 'New families' }));
+  expect(card.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await user.selectOptions(select, 't1');
+  await user.click(card.getByRole('button', { name: 'Save' }));
+  await waitFor(() =>
+    expect(put).toHaveBeenCalledWith('/staff-teams/new-families', {
+      orgId: 'org',
+      teamId: 't1',
+    }),
+  );
+});
+
+it('turns the team for new families off', async () => {
+  const user = userEvent.setup();
+  data.newFamilyTeamId = 't1';
+  put.mockResolvedValue({ teamId: null });
+  renderList();
+  const select = await screen.findByLabelText('Team for new families');
+  expect(select).toHaveValue('t1');
+  await user.selectOptions(select, '');
+  await user.click(
+    within(screen.getByRole('region', { name: 'New families' })).getByRole('button', {
+      name: 'Save',
+    }),
+  );
+  await waitFor(() =>
+    expect(put).toHaveBeenCalledWith('/staff-teams/new-families', {
+      orgId: 'org',
+      teamId: null,
+    }),
+  );
+});
+
+it('shows the team for new families read-only without staff.assign', async () => {
+  data.canManage = false;
+  data.newFamilyTeamId = 't1';
+  renderList();
+  expect(await screen.findByText('New families join Maths support.')).toBeInTheDocument();
+  expect(screen.queryByLabelText('Team for new families')).toBeNull();
+});

@@ -42,4 +42,5 @@ export const teamsData = (): StaffTeamsResponse => ({
     { category: 'billing', teamId: null },
     { category: 'tutor_pay', teamId: null },
   ],
+  newFamilyTeamId: null,
 });

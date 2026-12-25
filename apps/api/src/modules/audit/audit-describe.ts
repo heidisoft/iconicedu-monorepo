@@ -234,6 +234,9 @@ export function describeAuditEvent(
     case 'staff_team.created':
       return `Created the staff team ${nameIn(details.name)}`;
     case 'staff_team.updated':
+      if (typeof details.newFamily === 'string') {
+        return `Added the new family ${nameIn(details.newFamily)} to the staff team ${nameIn(details.name)}`;
+      }
       return typeof details.previousName === 'string'
         ? `Renamed the staff team ${nameIn(details.previousName)} to ${nameIn(details.name)}`
         : `Changed the staff team ${nameIn(details.name)}`;
@@ -241,6 +244,10 @@ export function describeAuditEvent(
       return `Archived the staff team ${nameIn(details.name)}`;
     case 'support_routing.updated':
       return 'Changed which teams answer support topics';
+    case 'staff_team.new_families':
+      return details.name
+        ? `Chose ${nameIn(details.name)} as the team for new families`
+        : 'Stopped putting new families on a team';
     case 'staff_away.added':
       return `Set ${nameIn(details.name)} as away from ${String(details.from)} to ${String(details.to)}`;
     case 'staff_away.removed':

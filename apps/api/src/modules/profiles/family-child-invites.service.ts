@@ -16,7 +16,7 @@ import type {
 } from '@iconicedu/shared-types';
 import { isEmailShape } from '@iconicedu/utils';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
-import { assignDefaultFamilyLead } from '@iconicedu/api/lib/staff-assignments/default-family-lead';
+import { setUpNewFamilyStaff } from '@iconicedu/api/lib/staff-assignments/default-family-lead';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { NotificationPreferencesService } from '@iconicedu/api/modules/notification-preferences/notification-preferences.service';
 import { trySetFamilyCurrencyAtSignUp } from '@iconicedu/api/modules/billing/family-currency';
@@ -194,7 +194,7 @@ export class FamilyChildInvitesService {
         'Invitation email could not be sent. Please try again.',
       );
     }
-    await assignDefaultFamilyLead(service, account.org_id, prepared.invite.family_id);
+    await setUpNewFamilyStaff(service, account.org_id, prepared.invite.family_id);
     // ADR-035: a family created for the invite takes the guardian's country currency.
     await trySetFamilyCurrencyAtSignUp(
       this.prisma,

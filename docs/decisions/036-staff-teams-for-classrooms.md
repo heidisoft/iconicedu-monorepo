@@ -1,7 +1,7 @@
 # ADR-036 — Staff teams that look after classrooms
 
 **Date:** 2026-12-25
-**Status:** Accepted (built 2026-12-25; home teams and support routing added the same day, §7–§10)
+**Status:** Accepted (built 2026-12-25; home teams and support routing added the same day, §7–§10; the team for new families added the same day, §11)
 
 Builds on [ADR-029](029-dedicated-staff-for-families-and-classrooms.md) (a lead and a team for each
 family and classroom) and keeps its rule that an assignment gives no access.
@@ -141,6 +141,23 @@ family. With home teams, it goes to the members of the tutor's teams who answer 
 everyone only when the tutor has no team or none of its members can answer. As with families (§7),
 nobody is picked as owner.
 
+### 11. New families join a chosen team
+
+A booking adds its classroom only to the teams its family is on at that moment (§8), and a new family
+was on none until someone added it by hand. A family that booked first never got that classroom on a
+team. An organization can therefore choose a **team for new families**, beside its lead for new
+families (ADR-029), on the Teams page.
+
+- When a family is made (its parent's first child, or a child invite), it joins that team as its home
+  team, in the same step that gives it the lead for new families. So it is on the team before its
+  first booking.
+- Once: never a family made before the choice, and never one that has had a home team, so taking a
+  family off the team by hand lasts. The team gets a new version, so an editor opened before can't
+  quietly drop the family, and its history says the family was added as new.
+- Archiving the team clears the choice. A failure is logged and never stops the family being made.
+- Choosing, changing or clearing it needs `staff.assign` and is recorded as
+  `staff_team.new_families`. It sends no notice, as with any team change (§4).
+
 ## Alternatives considered
 
 | Option                                       | Why rejected                                                                                                                   |
@@ -154,6 +171,7 @@ nobody is picked as owner.
 | Work out a classroom's home teams when asked | Neater, but a classroom's teams would change under it whenever a family moved, with nothing in its history saying why.         |
 | Send money questions to the family's team    | The people who know a family usually can't issue a refund or fix a payout. A specialist team answers; the home team follows.   |
 | A team member as owner of a routed request   | Picking someone because they were added first is arbitrary. The team is told and one of them takes it.                         |
+| New families follow their lead's team        | Guesses when the lead is on several teams, and moves the family whenever its lead changes. A chosen team is one clear rule.    |
 
 ## Consequences
 
@@ -166,6 +184,7 @@ nobody is picked as owner.
   it to both home teams.
 - Payment and tutor-pay questions reach the people who can act on them, with the home team following.
 - A tutor's question no longer goes to everyone.
+- A new family is on a team from the start, so its first classroom has a team too (§11).
 
 ### Negative / trade-offs
 
@@ -184,6 +203,6 @@ nobody is picked as owner.
 ## References
 
 - [ADR-029](029-dedicated-staff-for-families-and-classrooms.md)
-- Migrations `20261229140000_staff_teams.sql`, `20261229150000_staff_team_homes.sql` and
-  `20261229160000_support_routed_followers.sql`; API module
+- Migrations `20261229140000_staff_teams.sql`, `20261229150000_staff_team_homes.sql`,
+  `20261229160000_support_routed_followers.sql` and `20261229170000_new_family_team.sql`; API module
   `apps/api/src/modules/staff-teams`

@@ -2007,3 +2007,13 @@ model SupportCategoryTeam {
   @@id([orgId, category])
   @@map("support_category_teams")
 }
+
+/// ADR-036 §11: the team every family made from chosenAt on joins as its home team.
+model DefaultFamilyTeam {
+  orgId    String   @id @map("org_id") @db.Uuid
+  teamId   String   @map("team_id") @db.Uuid
+  chosenAt DateTime @default(now()) @map("chosen_at") @db.Timestamptz(6)
+  chosenBy String?  @map("chosen_by") @db.Uuid
+
+  @@map("default_family_teams")
+}

@@ -24,7 +24,7 @@ import type {
 import { parseGradeLevel } from '@iconicedu/shared-types';
 import { isValidTimezone, isCurrencyCode } from '@iconicedu/utils';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
-import { assignDefaultFamilyLead } from '@iconicedu/api/lib/staff-assignments/default-family-lead';
+import { setUpNewFamilyStaff } from '@iconicedu/api/lib/staff-assignments/default-family-lead';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { NotificationPreferencesService } from '@iconicedu/api/modules/notification-preferences/notification-preferences.service';
 import { trySetFamilyCurrencyAtSignUp } from '@iconicedu/api/modules/billing/family-currency';
@@ -496,7 +496,7 @@ export class ProfilesService {
         throw new Error('Unable to load child profile');
       }
 
-      await assignDefaultFamilyLead(serviceClient, guardianAccount.org_id, familyId);
+      await setUpNewFamilyStaff(serviceClient, guardianAccount.org_id, familyId);
       // ADR-035: the new family's billing currency from the guardian's country.
       await trySetFamilyCurrencyAtSignUp(
         this.prisma,
