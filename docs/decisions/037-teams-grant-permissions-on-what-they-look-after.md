@@ -1,0 +1,218 @@
+# ADR-037 — Teams grant permissions on what they look after
+
+**Date:** 2026-12-25
+**Status:** Proposed
+
+Amends [ADR-012](012-granular-permissions-and-editable-builtin-roles.md) (access comes from roles
+alone) and supersedes §4 and the team-creating part of §5 of
+[ADR-036](036-staff-teams-for-classrooms.md) (being on a team gives no access). Keeps
+[ADR-029](029-dedicated-staff-for-families-and-classrooms.md) §1: a direct assignment (a lead, or
+someone added by hand) still gives no access. Keeps [ADR-010](010-org-roles-and-permissions.md)'s
+rule that billing is an owner's grant.
+
+---
+
+## Context
+
+Roles are the only source of access, and every permission applies to the whole organization. A
+Staff member with `classrooms.view` sees every classroom; one with `billing.view` sees every
+family's invoices. Teams (ADR-036) say who looks after which classrooms, families and tutors, but
+give nobody access to them.
+
+Academies want access to follow the teams:
+
+- A pod's staff should see only the classrooms and families their team looks after, not the whole
+  academy.
+- What someone may do in a classroom should depend on the team's job. A scheduling team moves
+  lessons; a classroom-support team takes attendance and reads the classroom's messages; neither
+  needs the other's tools.
+- Payment questions and records should reach only people trusted with payments.
+- Creating teams is gated today by `staff.assign`, a permission about choosing a lead. Once teams
+  grant access, creating and staffing one is a way to hand out access, and needs its own control.
+
+The risks of changing this are why ADR-029 and ADR-036 rejected it: every read path has to learn
+about scope, and anyone who can edit a team could give themselves access.
+
+## Decision
+
+### 1. Access is "role, everywhere" or "team, only there"
+
+A person may do something to a record if either:
+
+- their **role** grants the permission, which applies to the whole organization (today's rule,
+  unchanged); or
+- a **team** they are an active member of grants the permission, and the record is one the team
+  **looks after**.
+
+Nothing narrows a role. To keep Staff to their own classrooms, an owner takes `classrooms.view` off
+the Staff role and puts it on the teams. One rule for each source keeps access explainable: "you can
+see this classroom because you are on North pod, which may view the classrooms it looks after".
+
+On release no team grants anything, so nobody's access changes.
+
+### 2. What a team looks after is its scope, and nothing is worked out
+
+A team's scope is exactly its rows in `staff_team_classrooms`, `staff_team_families` and
+`staff_team_tutors`. Records belong to the scope through those:
+
+| Record                                 | In scope when                                                                                  |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| A classroom, its sessions and messages | The classroom is on the team                                                                   |
+| A family, its people and its billing   | The family is on the team                                                                      |
+| A tutor, their profile and their pay   | The tutor is on the team                                                                       |
+| A support request                      | Its family, tutor or classroom is in scope, or its category is routed to the team (ADR-036 §9) |
+
+A family's classrooms are not in scope because the family is: a classroom is in scope only when it
+is on the team. Bookings already add classrooms to both home teams (ADR-036 §8), so this is the
+normal case, and a classroom a child shares with another family doesn't leak to that family's team.
+
+### 3. A team holds a set of permissions, from a list that can be scoped
+
+A team stores the permissions it gives its members on its scope. Only permissions that make sense
+on one record can go on a team:
+
+| Area        | Team-grantable                                                                         |
+| ----------- | -------------------------------------------------------------------------------------- |
+| Classrooms  | `classrooms.view`, `classrooms.update`, `classrooms.schedule`, `classrooms.attendance` |
+| Messages    | `messages.view`, `messages.post`, `messages.moderate`                                  |
+| Support     | `support.answer`                                                                       |
+| Users       | `users.view`, `users.update`                                                           |
+| Assessments | `assessments.view`, `assessments.assign`, `assessments.grade`                          |
+| Sessions    | `sessions.host`                                                                        |
+| Billing     | `billing.view`, `billing.operate`, `billing.refund` (owner-only, §5)                   |
+
+Never on a team: anything that creates or affects the whole organization (`classrooms.create`,
+`classrooms.archive`, `users.invite`, `users.remove`, `channels.*`, `settings.*`, `reports.*`,
+`audit.view`, `roles.manage`, `billing.close`, `billing.settings`, `support.confidential`,
+`staff.assign`, `teams.manage`). Each action still needs its area's `view` (ADR-012), on the same
+team.
+
+### 4. A team's kind is a starting point, not a hard-coded behaviour
+
+Choosing a kind when making a team fills in its permissions; they can be changed after. The kind is
+also shown as a label.
+
+| Kind              | Starts with                                                                  | Looks after      |
+| ----------------- | ---------------------------------------------------------------------------- | ---------------- |
+| Home pod          | `classrooms.view`, `messages.view`, `support.answer`, `users.view`           | Families, tutors |
+| Classroom support | `classrooms.view`, `classrooms.attendance`, `messages.view`, `messages.post` | Classrooms       |
+| Scheduling        | `classrooms.view`, `classrooms.schedule`                                     | Classrooms       |
+| Billing           | `users.view`, `billing.view`, `billing.operate`                              | Families         |
+| Payouts           | `users.view`, `billing.view`                                                 | Tutors           |
+| Custom            | Nothing                                                                      | Anything         |
+
+So "classroom functionality based on the type of team" comes from the permissions the kind gave
+the team. A new kind of team needs no code, and what a team can do is always visible on its page.
+
+### 5. Who may make teams and give them access
+
+- A new permission, **`teams.manage`** (**Manage teams**), creates, edits and archives teams and
+  changes their members and permissions. Owner and Admin hold it by default. The migration adds it
+  to every role that holds `staff.assign` today, so nobody loses what they can do now; an owner can
+  take it off.
+- `staff.assign` keeps choosing leads and what a team looks after (its classrooms, families and
+  tutors), as now.
+- **Nobody can hand out what they don't hold.** Changing a team's permissions, adding someone to a
+  team that grants permissions, or giving such a team a classroom, family or tutor is refused unless
+  the person making the change holds every permission the team grants through their role. So a
+  member of staff with `teams.manage` can't put themselves on the Billing team.
+- **Billing stays an owner's grant (ADR-010).** Only owners may give a team a billing permission,
+  change a billing team's members, or give it families or tutors.
+- Every change to a team's permissions or to the members of a team that grants any is written to
+  the audit log (`staff_team.permissions_changed`, `staff_team.updated` with the access gained),
+  and the person who gains or loses access is told what changed (`staff_team.access_changed`).
+- The Teams page and a person's profile show **where each permission comes from**: the role, or the
+  team and how many records.
+
+### 6. Payment questions stay with the people trusted with payments
+
+A support category routed to a team (ADR-036 §9) can be **kept to its team**. A request in such a
+category is visible only to the team's members, owners and the requester; the family's home team
+is no longer a follower and sees that a request exists but not what it says. Billing and Tutor pay
+start kept to their team when routed. Confidential requests keep their own rule (ADR-029 §6).
+
+### 7. One check, used by the API and the database
+
+- A database function, `has_permission_on(org, auth_user, permission, target_kind, target_id)`,
+  answers "role grants it, or a team the person is on grants it and looks after the target". RLS
+  policies that read permissions today (`has_org_permission_for_user`) call it where they act on
+  one record, so Realtime and storage follow the same rule.
+- A second function, `team_scope(org, auth_user, permission, target_kind)`, returns the ids a
+  person may act on through teams. Lists use it: "everything" when the role grants the permission,
+  otherwise the ids it returns.
+- The API's `requireOrgPermission` gains a target (`requireOrgPermission(user, org, key,
+{ classroomId })`). A check without a target still means "everywhere", so a team grant never
+  opens an organization-wide action by accident.
+- Away (ADR-029) doesn't change access. Leaving a team, being removed from it, the team being
+  archived, or the record leaving the team ends access at once. A handover (ADR-029) moves direct
+  work only; access comes with joining the team.
+- Direct assignments still give nothing. Choosing a lead who can't see the family or classrooms
+  shows the existing warning, now naming the missing team access.
+
+### 8. Rolled out in steps, behind its own flag
+
+The flag `enable-team-permissions` (off by default; needs `enable-dedicated-staff`) turns team
+grants on. While it is off, teams grant nothing and the team permission editor is hidden.
+
+1. `teams.manage`, kinds, the permission editor and the escalation checks (§4–§5). Grants are
+   stored but not yet used.
+2. Classrooms, messages, attendance, scheduling and sessions read and act through
+   `has_permission_on` and `team_scope` (classroom list, detail, schedule, attendance, Realtime).
+3. Families, people, support and billing (§6), including the kept-to-team categories.
+4. Assessments.
+
+Each step's read paths are listed and tested for "sees only their team's" before its grants are
+used, and the frontend table-access baseline is not extended.
+
+## Alternatives considered
+
+| Option                                               | Why rejected                                                                                                                                    |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Scope a role ("Staff: only their teams")             | Two ways to grant the same permission, with rules about which wins. Moving the permission from the role to the teams says the same thing once.  |
+| Hard-coded team kinds with fixed behaviour           | Every new kind needs a release, and what a team can do is hidden in code. Kinds as starting permission sets keep it visible and editable.       |
+| A whole role per team (attach a custom role)         | Roles hold organization-wide keys (settings, reports) that make no sense on a few records, and the escalation check would be harder to explain. |
+| Access through direct assignments too                | ADR-029 keeps assignments as responsibility. A lead given access by being picked would make every lead change an access change, with no review. |
+| Work out scope (a family's team sees its classrooms) | Leaks shared classrooms to other families' teams, and scope would change with no row saying why. Bookings already put classrooms on both teams. |
+| Keep `staff.assign` for creating teams               | Creating and staffing a team now hands out access; that deserves its own permission and the "can't give what you don't hold" rule.              |
+
+## Consequences
+
+### Positive
+
+- An academy can keep each pod to its own families and classrooms, and give each kind of team only
+  the tools its job needs.
+- Payment details reach only people an owner trusted with them.
+- Joining or leaving a team updates access everywhere at once, which matches how staff move between
+  pods.
+- Every grant is visible (its source), audited and told to the person.
+
+### Negative / trade-offs
+
+- Every read path in the steps of §8 must call the new check, including RLS on legacy web reads and
+  Realtime. Until a step is done, its area stays organization-wide.
+- Lists for team-scoped people are a join through `team_scope`, slower than "everything".
+- An owner who wants scoped staff has to move permissions off the Staff role, a deliberate step.
+
+### Risks
+
+- A read path that is missed keeps showing everything to a role holder. That is today's behaviour,
+  not a leak, but a team-only person sees nothing there until it is fixed. Each step lists its read
+  paths and tests them.
+- A permission check with a target in one place and without it in another could give a team member
+  an organization-wide action. `requireOrgPermission` without a target ignores teams, and a test
+  checks that every team-grantable key is only checked with a target where teams apply.
+- Many permission-bearing teams make "why can I see this" harder. The source shown in §5 answers it.
+
+## Open questions
+
+- Should a person's own profile and the parent-facing app ever show which team gives access, or is
+  that only for admins?
+- Should owners be able to keep `teams.manage` holders from making permission-bearing teams at all
+  (only owners), rather than relying on "can't give what you don't hold"?
+
+## References
+
+- [ADR-010](010-org-roles-and-permissions.md), [ADR-012](012-granular-permissions-and-editable-builtin-roles.md),
+  [ADR-029](029-dedicated-staff-for-families-and-classrooms.md), [ADR-036](036-staff-teams-for-classrooms.md)
+- Permission catalogue: `packages/shared-types/src/payloads/org-access.ts`
+- Current check: `has_org_permission_for_user()`; API module `apps/api/src/modules/staff-teams`
