@@ -117,6 +117,9 @@ function Stat({ label, value }: { label: string; value: string }) {
 export function OverviewPanel({ ops }: PanelProps) {
   const [overview, setOverview] = useState<BillingOverviewVM>();
   const { error, notice, run } = useStaffAction();
+  // ADR-035 phase 3b: only while families can be billed in their own currency.
+  const familyCurrencies = Boolean(useAdminMenuOptions()?.familyCurrencies);
+  const lessons = familyCurrencies ? overview?.lessonsInAcademy : undefined;
   useEffect(() => {
     void run(() => ops.overview(), { fallback: 'Could not load the overview.' }).then(
       (result) => result && setOverview(result),
@@ -155,6 +158,33 @@ export function OverviewPanel({ ops }: PanelProps) {
               />
             </div>
           ))}
+          {lessons && (
+            <div>
+              <h3 className="text-sm font-medium">
+                Lessons this month in {lessons.currency}
+              </h3>
+              <p className="text-sm text-muted-foreground">
+                Every currency at its month’s locked exchange rate.
+                {lessons.unconvertedCount
+                  ? ` ${lessons.unconvertedCount} ${lessons.unconvertedCount === 1 ? 'lesson waits' : 'lessons wait'} for its month’s rate and ${lessons.unconvertedCount === 1 ? 'is' : 'are'} not included.`
+                  : ''}
+              </p>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Stat
+                  label="Families paid"
+                  value={formatMinor(lessons.familyPriceMinor, lessons.currency)}
+                />
+                <Stat
+                  label="Academy margin"
+                  value={formatMinor(lessons.marginMinor, lessons.currency)}
+                />
+                <Stat
+                  label="Exchange gain or loss"
+                  value={`${lessons.exchangeMinor > 0 ? '+' : ''}${formatMinor(lessons.exchangeMinor, lessons.currency)}`}
+                />
+              </div>
+            </div>
+          )}
           <div className="grid gap-3 sm:grid-cols-3">
             <Stat label="Open exceptions" value={String(overview.openExceptionCount)} />
             <Stat

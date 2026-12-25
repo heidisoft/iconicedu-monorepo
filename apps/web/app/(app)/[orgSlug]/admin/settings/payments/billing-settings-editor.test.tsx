@@ -368,6 +368,65 @@ it('changes only the academy family pricing rule, and links to subjects that hav
   });
 });
 
+it('prices an enabled family currency on its own while family currencies are on (ADR-035)', async () => {
+  const user = userEvent.setup();
+  const row = { effectiveFrom: '2026-12-01', current: true, currency: 'AUD' };
+  const family = (currency: string, enabled: boolean, academy = false) => ({
+    currency,
+    academy,
+    enabled,
+    roundingStepMinor: 100,
+    roundingStepIsDefault: true,
+    familyCount: 0,
+  });
+  get.mockResolvedValue({
+    ...overview,
+    pricingDefaults: [
+      {
+        ...row,
+        id: 'org',
+        kind: 'organization_margin',
+        subjectId: null,
+        amount: 1200,
+        marginUnit: 'fixed',
+      },
+    ],
+    familyCurrencies: {
+      academyCurrency: 'AUD',
+      currencies: [family('AUD', true, true), family('USD', true), family('GBP', false)],
+    },
+  });
+  render(
+    <AdminMenuProvider
+      value={{ basePath: '/i', payments: true, billingOperations: true }}
+    >
+      <BillingSettingsEditor orgId="org-a" section="rates" />
+    </AdminMenuProvider>,
+  );
+  const picker = await screen.findByLabelText('Pricing currency');
+  expect(
+    within(picker)
+      .getAllByRole('option')
+      .map((option) => option.textContent),
+  ).toEqual(['AUD (academy currency)', 'USD']);
+  await user.selectOptions(picker, 'USD');
+  expect(
+    screen.getByText(/No USD rule yet\. Families billed in USD pay the AUD rule/),
+  ).toBeVisible();
+  expect(screen.getByText(/until a newer AUD rule is published/)).toBeVisible();
+
+  await user.click(screen.getByRole('button', { name: 'Change rule' }));
+  const form = within(screen.getByRole('form', { name: 'Change rule' }));
+  await user.selectOptions(form.getByLabelText('Families pay'), 'fixed_rate');
+  await user.type(form.getByLabelText('Amount'), '60');
+  await user.type(form.getByLabelText('Reason for the change'), 'US families');
+  await user.click(form.getByRole('button', { name: 'Publish rule' }));
+  expect(post).toHaveBeenCalledWith(
+    '/billing/org-a/pricing/family-pricing',
+    expect.objectContaining({ currency: 'USD', method: 'fixed_rate', amount: 6000 }),
+  );
+});
+
 it('lists the card fee in force and publishes a new one (ADR-035)', async () => {
   const user = userEvent.setup();
   get.mockResolvedValue({

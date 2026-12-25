@@ -90,6 +90,38 @@ it('shows this month’s figures on the overview', async () => {
   expect(screen.getByText('2')).toBeInTheDocument();
 });
 
+it('shows the month’s lessons in the academy currency while family currencies are on (ADR-035)', async () => {
+  const overview = {
+    month: '2038-01',
+    billingTimezone: 'UTC',
+    totals: [],
+    refundsPendingCount: 0,
+    openExceptionCount: 0,
+    nextStatementDate: null,
+    nextTopUpDate: null,
+    lessonsInAcademy: {
+      currency: 'USD',
+      familyPriceMinor: 9018,
+      marginMinor: 1017,
+      exchangeMinor: -69,
+      unconvertedCount: 1,
+    },
+  };
+  const ops = fakeOps({ overview: vi.fn().mockResolvedValue(overview) });
+  const { unmount } = render(<OverviewPanel ops={ops} />);
+  expect(await screen.findByText('Next statement')).toBeInTheDocument();
+  expect(screen.queryByText(/Lessons this month in USD/)).not.toBeInTheDocument();
+  unmount();
+  render(
+    <AdminMenuProvider value={{ familyCurrencies: true } as never}>
+      <OverviewPanel ops={ops} />
+    </AdminMenuProvider>,
+  );
+  expect(await screen.findByText('Lessons this month in USD')).toBeInTheDocument();
+  expect(screen.getByText(/1 lesson waits for its month’s rate/)).toBeInTheDocument();
+  expect(screen.getByText('Exchange gain or loss')).toBeInTheDocument();
+});
+
 it('applies the date filter to the payments table', async () => {
   const paymentsReceived = vi.fn().mockResolvedValue({
     from: '2026-12-01',

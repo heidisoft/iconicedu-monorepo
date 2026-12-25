@@ -1,7 +1,7 @@
 # ADR-035 — One family pricing rule, families billed in their own currency, and the card fee on the bill
 
 **Date:** 2026-12-24
-**Status:** Accepted (phase 1 built 2026-12-24; phase 2 built 2026-12-24 behind `enable-family-card-fee`; phase 2b built 2026-12-25; phase 3a and 3a-2 built 2026-12-25 behind `enable-family-currencies`; phase 3b not started)
+**Status:** Accepted (phase 1 built 2026-12-24; phase 2 built 2026-12-24 behind `enable-family-card-fee`; phase 2b built 2026-12-25; phase 3a, 3a-2 and 3b built 2026-12-25 behind `enable-family-currencies`)
 
 This supersedes:
 
@@ -354,8 +354,8 @@ payment, and the fee is always taxed.
   family prices and fixed discounts set in the academy currency are converted at the lesson
   month's locked rate (pair: family currency → academy currency in `tutor_pay_fx_rates`), and a
   converted family price is rounded up. Percentages and tax carry over. A quote that needs a
-  rate nobody can supply fails rather than guessing. Staff screens that edit rules per
-  currency are phase 3b.
+  rate nobody can supply fails rather than guessing. Phase 3b (below) lets staff set the
+  academy rule per currency.
 - **Charges.** Each lesson charge in a family currency also stores `academy_currency`,
   `margin_academy_minor` and `academy_fx_rate_id`. A rate used by a charge can't be replaced.
   The quote snapshot records the rate only when one was used, so existing quote versions are
@@ -404,6 +404,33 @@ payment, and the fee is always taxed.
     family-currency lesson ignored the tutor's academy-currency rate.
   - A rate-change notice gives its amounts in the family's billing currency, not the pricing
     row's.
+
+**Phase 3b as built (2026-12-25), behind `enable-family-currencies`:**
+
+- **Exchange gain or loss.** For a lesson charged in a family currency, it is the family price
+  converted at the month's locked rate minus the same price converted at the quote's rate
+  (the rate in the charge's `pricing.academyFx`), in the academy currency. It is zero when the
+  two rates match or the quote used no rate. The margin in the academy currency is the stored
+  `margin_academy_minor`; it is not recomputed.
+- **Revenue and margin report** (`revenue_margin` CSV). Each row also gives the academy
+  currency, the family price and margin in it, and the exchange gain or loss. A final
+  **Total** row sums those academy-currency columns. A charge in a family currency whose month
+  has no locked rate yet has empty academy columns and is counted in the total's label
+  ("Total (N not yet converted)").
+- **Billing overview.** While the flag is on and the month has lessons in a family currency, a
+  card shows the month's lessons in the academy currency: what families paid, the academy
+  margin and the exchange gain or loss, with the count not yet converted. Months where every
+  lesson is in the academy currency show no card.
+- **Family pricing per currency.** Settings → Payments → Rates has a **Pricing currency**
+  picker: the academy currency and every enabled family currency. A rule published in a family
+  currency prices that currency's families. Within a level the newer rule wins, so a later
+  academy-currency rule applies to them again, converted; the screen says so.
+- **The API checks the currency of every family price and margin.** The academy currency is
+  always accepted. Another currency is accepted only while the flag is on for the organization
+  and the currency is enabled; otherwise the publish is refused (400).
+- **Not built.** Tutor-level family prices and margins, and subject rules, are still set in the
+  academy currency only; the API refuses a tutor override in any other currency. Subject rules
+  in a family currency can be published through the API but have no picker.
 
 ## Alternatives considered
 

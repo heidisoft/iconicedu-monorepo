@@ -86,8 +86,17 @@ export function FamilyPricingSection({
   subjectId,
   publish,
   readOnly,
-}: PricingSectionProps & { subjectId: string | null }) {
+  academyCurrency = currency,
+}: PricingSectionProps & {
+  subjectId: string | null;
+  /**
+   * ADR-035 phase 3b: the academy currency when `currency` is a family
+   * currency. Without a rule of its own there, the academy's rule is converted.
+   */
+  academyCurrency?: string;
+}) {
   const prices = data.pricingDefaults.filter(inCurrency(currency));
+  const converted = currency !== academyCurrency;
   const own = subjectId !== null;
   const rows = prices.filter((row) =>
     own
@@ -126,11 +135,13 @@ export function FamilyPricingSection({
       rowName={(row) => `family pricing from ${row.effectiveFrom}`}
       readOnly={readOnly}
       empty={
-        !own
-          ? 'No family pricing yet. Booking stays closed until you publish a rule.'
-          : academy
-            ? `Uses the academy rule: ${describe(academy)}.`
-            : 'Nothing set for this subject, and nothing for the academy yet.'
+        converted
+          ? `No ${currency} rule yet. Families billed in ${currency} pay the ${academyCurrency} rule, converted at each month’s locked rate and rounded up.`
+          : !own
+            ? 'No family pricing yet. Booking stays closed until you publish a rule.'
+            : academy
+              ? `Uses the academy rule: ${describe(academy)}.`
+              : 'Nothing set for this subject, and nothing for the academy yet.'
       }
       columns={[{ header: 'Families pay', cell: describe }]}
       onSubmit={(fields) => {

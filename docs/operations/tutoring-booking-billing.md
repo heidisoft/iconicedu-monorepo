@@ -345,7 +345,7 @@ behind `enable-family-card-fee`, which is evaluated per organization (distinct i
   requests always include it. Earlier, smaller portions keep the fee. A fee goes back at most
   once per payment (ADR-035 phase 2b).
 
-## Family Currencies (ADR-035 Phase 3a)
+## Family Currencies (ADR-035 Phase 3)
 
 An organization can bill families in currencies other than its own. It is off by default and
 behind `enable-family-currencies`, evaluated per organization (distinct id `org:<orgId>`). While
@@ -386,10 +386,19 @@ already priced in another currency keep it.
   family prices and fixed discounts are converted at the lesson month's locked rate in
   `tutor_pay_fx_rates` (family currency → academy currency). Percentages and tax carry over. If
   no rate is known, the slot can't be quoted.
+- **Setting a rule in a family currency (phase 3b).** Settings → Payments → Rates has a
+  **Pricing currency** picker: the academy currency and each enabled family currency. Within a
+  level the newer rule wins, so publishing a newer academy rule later replaces a family-currency
+  rule for those families (converted). The API refuses a family price or margin in a currency
+  that isn't enabled, or while the flag is off. Tutor overrides stay in the academy currency.
 - **Charges and reports.** Each charge in a family currency also stores the margin in the
   academy currency and the rate used (`margin_academy_minor`, `academy_fx_rate_id`). A rate a
-  charge used can't be replaced. Reports in the academy currency, with an exchange gain or loss
-  column, are phase 3b.
+  charge used can't be replaced.
+- **Reports (phase 3b).** The revenue and margin CSV adds the academy currency, the family price
+  and margin in it, and the **exchange gain or loss**: the price at the month's locked rate
+  minus the price at the quote's rate. A **Total** row sums them; charges whose month has no
+  locked rate yet are left out and counted in its label. The billing overview shows the same
+  figures for the month while any lesson is in a family currency.
 - **Stripe.** Checkout, bills, autopay and refunds use the family account's currency. Adaptive
   Pricing is never used for a checkout in a currency other than the academy's
   (`adaptivePricingEnabled`).

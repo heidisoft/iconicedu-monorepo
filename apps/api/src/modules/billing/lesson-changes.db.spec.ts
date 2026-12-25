@@ -27,6 +27,7 @@ import { StaffSessionsService } from '../booking/staff-sessions.service';
 import { EnrollmentChangesService } from '../booking/enrollment-changes.service';
 import { CreditRefundsService } from './credit-refunds.service';
 import { FamilyCurrenciesService } from './family-currencies.service';
+import { BillingStaffAreaService } from './billing-staff-area.service';
 import * as familyCurrency from './family-currency';
 import { approveTutorRateWithAudit } from './tutor-rate-approval';
 import { priceEnrolledLesson } from './lesson-charge.reader';
@@ -1991,6 +1992,48 @@ describeDb('lesson changes through billing (database)', () => {
           academyCurrency: 'USD',
         },
       ]);
+
+      // Phase 3b: staff read both lessons in USD at the stored rates. The AUD
+      // lesson was priced at January's rate, so the rate gained or lost nothing.
+      const staffArea = new BillingStaffAreaService(scoped, {} as never, {} as never);
+      const report = await staffArea.report(
+        'auth',
+        ids.org,
+        'revenue_margin',
+        { from: '2038-01-01', to: '2038-02-01' },
+        now,
+      );
+      expect(report.columns.slice(-4)).toEqual([
+        'Academy currency',
+        'Family price (academy)',
+        'Margin (academy)',
+        'Exchange gain or loss (academy)',
+      ]);
+      expect(report.rows.map((row) => row.slice(-4))).toEqual([
+        ['USD', 45, 5, 0],
+        // A$69.50 at 0.65; the A$7.96 margin is US$5.17.
+        ['USD', 45.18, 5.17, 0],
+        ['USD', 90.18, 10.17, 0],
+      ]);
+      expect(report.rows.at(-1)![0]).toBe('Total');
+      jest
+        .spyOn(
+          staffArea as never as { buildQueue: () => Promise<unknown[]> },
+          'buildQueue',
+        )
+        .mockResolvedValue([]);
+      const overview = await staffArea.overview(
+        'auth',
+        ids.org,
+        minutesAfter(SECOND, 120),
+      );
+      expect(overview.lessonsInAcademy).toEqual({
+        currency: 'USD',
+        familyPriceMinor: 9018,
+        marginMinor: 1017,
+        exchangeMinor: 0,
+        unconvertedCount: 0,
+      });
 
       // The class's currency changes only through a currency change.
       await tx.$executeRaw`savepoint direct_currency`;

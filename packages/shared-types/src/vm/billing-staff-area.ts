@@ -24,11 +24,26 @@ export interface BillingOverviewTotalsVM {
   refundsPendingMinor: number;
 }
 
+/**
+ * ADR-035 phase 3b: the month's lessons in the academy currency at their
+ * stored rates. Present only when some were billed in another currency.
+ */
+export interface BillingOverviewLessonsInAcademyVM {
+  currency: string;
+  familyPriceMinor: number;
+  marginMinor: number;
+  /** Gain (positive) or loss from rates moving since the lessons were quoted. */
+  exchangeMinor: number;
+  /** Lessons in another currency whose month has no locked rate yet. */
+  unconvertedCount: number;
+}
+
 export interface BillingOverviewVM {
   /** YYYY-MM, in the billing timezone. */
   month: string;
   billingTimezone: string;
   totals: BillingOverviewTotalsVM[];
+  lessonsInAcademy?: BillingOverviewLessonsInAcademyVM;
   refundsPendingCount: number;
   openExceptionCount: number;
   /** YYYY-MM-DD: the next monthly lessons bill run; null without billing settings. */

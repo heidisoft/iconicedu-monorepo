@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { currencyMinorDigits } from '@iconicedu/utils';
 import {
@@ -195,4 +196,30 @@ export async function familyPricingForBooked(
   if (!academyCurrency || academyCurrency === input.currency)
     return { currency: input.currency };
   return familyPricingFor(db, { ...input, academyCurrency });
+}
+
+/**
+ * ADR-035 phase 3b: a family price or margin is set in the academy currency,
+ * or in a currency enabled for families while family currencies are on. It
+ * then wins over the academy amount, converted, for families in that currency.
+ */
+export async function assertFamilyPricingCurrency(
+  db: Pick<Prisma.TransactionClient, 'orgBillingSetting' | 'familyCurrencySetting'>,
+  orgId: string,
+  currency: string,
+  now: Date,
+  options: { academyOnly?: boolean } = {},
+) {
+  const academyCurrency = await academyCurrencyOf(db, orgId, now);
+  if (!academyCurrency || currency === academyCurrency) return;
+  // Tutor-level overrides are still read in the academy currency only.
+  if (options.academyOnly)
+    throw new BadRequestException(`Set tutor pricing in ${academyCurrency}.`);
+  const enabled =
+    (await familyCurrenciesFlagOn(orgId)) &&
+    (await readFamilyCurrencySettings(db, orgId, academyCurrency)).get(currency)?.enabled;
+  if (!enabled)
+    throw new BadRequestException(
+      `Set family pricing in ${academyCurrency}, or enable ${currency} for families first.`,
+    );
 }

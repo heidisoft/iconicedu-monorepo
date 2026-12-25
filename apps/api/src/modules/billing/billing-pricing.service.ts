@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { familyPricingVersions } from '@iconicedu/shared-types';
+import { assertFamilyPricingCurrency } from './family-currency';
 import type {
   ClassroomBillingAuditEventVM,
   ClassroomBillingEnrollmentVM,
@@ -1005,6 +1006,9 @@ export class BillingPricingService {
     const actorId = await this.requireBillingStaff(authUserId, orgId, 'billing.settings');
     const effectiveFrom = requirePricingDate(input.effectiveFrom);
     const { kind } = input;
+    await assertFamilyPricingCurrency(this.prisma, orgId, input.currency, new Date(), {
+      academyOnly: true,
+    });
     try {
       return await this.prisma.$transaction(async (tx) => {
         const [tutor] = await tx.$queryRaw<Array<{ id: string }>>`
@@ -1656,6 +1660,13 @@ export class BillingPricingService {
         isMargin ? 'Each margin requires a unit' : 'Only a margin takes a unit',
       );
     }
+    // ADR-035: family prices and margins in an enabled family currency only.
+    if (
+      isMargin ||
+      kind === 'subject_family_price' ||
+      kind === 'organization_family_price'
+    )
+      await assertFamilyPricingCurrency(this.prisma, orgId, currency, new Date());
 
     try {
       return await this.prisma.$transaction(async (tx) => {

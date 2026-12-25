@@ -44,6 +44,8 @@ import { UNPLACED_CREDIT_REFUND_DAYS } from './credit-refund-plan';
 import { FamilyBillingService } from './family-billing.service';
 import { requireBillingStaff } from './require-billing-staff';
 import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
+import { academyTotals, chargeInAcademy } from './academy-currency-figures';
+import { academyCurrencyOf } from './family-currency';
 
 type Tx = Prisma.TransactionClient;
 type Db = Pick<Tx, '$queryRaw'>;
@@ -161,15 +163,64 @@ export class BillingStaffAreaService {
       totalsFor(row.currency).refundsPendingMinor = num(row.total);
 
     const next = org.configured ? nextBillingDates(org.today, org) : null;
+    const lessonsInAcademy = await this.lessonsInAcademy(orgId, monthRange(month), now);
     return {
       month,
       billingTimezone: org.timezone,
       totals: [...totals.values()].sort((a, b) => a.currency.localeCompare(b.currency)),
+      ...(lessonsInAcademy ? { lessonsInAcademy } : {}),
       refundsPendingCount: refunds.reduce((sum, row) => sum + num(row.count), 0),
       openExceptionCount: queue.length,
       nextStatementDate: next?.nextStatementDate ?? null,
       nextTopUpDate: next?.nextTopUpDate ?? null,
     };
+  }
+
+  /**
+   * ADR-035 phase 3b: the billable lessons of a date range in the academy
+   * currency; undefined when every one was billed in it.
+   */
+  private async lessonsInAcademy(
+    orgId: string,
+    dates: { from: string; to: string },
+    now: Date,
+  ) {
+    const academy = await academyCurrencyOf(this.prisma, orgId, now);
+    if (!academy) return undefined;
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        currency: string;
+        price: bigint;
+        margin: bigint;
+        marginAcademy: bigint | null;
+        monthRate: string | null;
+        quoteRate: string | null;
+      }>
+    >`
+      select charge.currency, charge.family_price_minor as price, charge.margin_minor as margin,
+             charge.margin_academy_minor as "marginAcademy", fx.rate::text as "monthRate",
+             charge.pricing -> 'academyFx' ->> 'rate' as "quoteRate"
+        from (
+          select distinct on (enrollment_id, occurrence_key) *
+            from public.lesson_charges
+           where org_id = ${orgId}::uuid
+             and billing_date >= ${dates.from}::date and billing_date < ${dates.to}::date
+           order by enrollment_id, occurrence_key, version desc
+        ) charge
+        left join public.tutor_pay_fx_rates fx on fx.id = charge.academy_fx_rate_id
+       where charge.outcome = 'billable'`;
+    if (!rows.some((row) => row.currency !== academy)) return undefined;
+    return academyTotals(
+      rows.map((row) => ({
+        currency: row.currency,
+        familyPriceMinor: num(row.price),
+        marginMinor: num(row.margin),
+        marginAcademyMinor: row.marginAcademy === null ? null : num(row.marginAcademy),
+        monthRate: row.monthRate,
+        quoteRate: row.quoteRate,
+      })),
+      academy,
+    );
   }
 
   // --- Payments received ------------------------------------------------------
@@ -1286,6 +1337,9 @@ export class BillingStaffAreaService {
             price: bigint;
             pay: bigint;
             margin: bigint;
+            marginAcademy: bigint | null;
+            monthRate: string | null;
+            quoteRate: string | null;
           }>
         >`
           select charge.billing_date as "billingDate", family.display_name as "familyName",
@@ -1294,7 +1348,8 @@ export class BillingStaffAreaService {
                  coalesce(nullif(tutor.display_name, ''), tutor.first_name) as tutor,
                  charge.payment_option as option, charge.currency, charge.charge_minutes as minutes,
                  charge.family_price_minor as price, charge.tutor_pay_minor as pay,
-                 charge.margin_minor as margin
+                 charge.margin_minor as margin, charge.margin_academy_minor as "marginAcademy",
+                 fx.rate::text as "monthRate", charge.pricing -> 'academyFx' ->> 'rate' as "quoteRate"
             from (
               select distinct on (enrollment_id, occurrence_key) *
                 from public.lesson_charges
@@ -1305,9 +1360,26 @@ export class BillingStaffAreaService {
             left join public.profiles learner on learner.id = charge.learner_profile_id
             left join public.profiles tutor on tutor.id = charge.tutor_profile_id
             left join public.learning_spaces space on space.id = charge.classroom_id
+            left join public.tutor_pay_fx_rates fx on fx.id = charge.academy_fx_rate_id
            where charge.outcome = 'billable'
              and charge.billing_date >= ${dates.from}::date and charge.billing_date < ${dates.to}::date
            order by charge.billing_date`;
+        // ADR-035 phase 3b: every charge in the academy currency at its stored
+        // rate, with what the rate's move since the quote gained or lost.
+        const academy = (await academyCurrencyOf(this.prisma, orgId, now)) ?? null;
+        const charges = rows.map((row) => ({
+          currency: row.currency,
+          familyPriceMinor: num(row.price),
+          marginMinor: num(row.margin),
+          marginAcademyMinor: row.marginAcademy === null ? null : num(row.marginAcademy),
+          monthRate: row.monthRate,
+          quoteRate: row.quoteRate,
+        }));
+        const inAcademy = (index: number) =>
+          academy ? chargeInAcademy(charges[index]!, academy) : null;
+        const academyMoney = (minor: number | undefined) =>
+          minor === undefined || !academy ? null : toMajor(minor, academy);
+        const totals = academy ? academyTotals(charges, academy) : null;
         return {
           ...base,
           columns: [
@@ -1322,20 +1394,56 @@ export class BillingStaffAreaService {
             'Family price',
             'Tutor pay',
             'Margin',
+            'Academy currency',
+            'Family price (academy)',
+            'Margin (academy)',
+            'Exchange gain or loss (academy)',
           ],
-          rows: rows.map((row) => [
-            isoDate(row.billingDate),
-            row.familyName,
-            row.learner,
-            row.classroom,
-            row.tutor,
-            row.option,
-            row.currency,
-            row.minutes,
-            toMajor(num(row.price), row.currency),
-            toMajor(num(row.pay), row.currency),
-            toMajor(num(row.margin), row.currency),
-          ]),
+          rows: [
+            ...rows.map((row, index) => {
+              const converted = inAcademy(index);
+              return [
+                isoDate(row.billingDate),
+                row.familyName,
+                row.learner,
+                row.classroom,
+                row.tutor,
+                row.option,
+                row.currency,
+                row.minutes,
+                toMajor(num(row.price), row.currency),
+                toMajor(num(row.pay), row.currency),
+                toMajor(num(row.margin), row.currency),
+                academy,
+                academyMoney(converted?.familyPriceMinor),
+                academyMoney(converted?.marginMinor),
+                academyMoney(converted?.exchangeMinor),
+              ];
+            }),
+            ...(totals && rows.length
+              ? [
+                  [
+                    totals.unconvertedCount
+                      ? `Total (${totals.unconvertedCount} not yet converted)`
+                      : 'Total',
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    totals.currency,
+                    academyMoney(totals.familyPriceMinor),
+                    academyMoney(totals.marginMinor),
+                    academyMoney(totals.exchangeMinor),
+                  ],
+                ]
+              : []),
+          ],
         };
       }
       default:
