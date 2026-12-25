@@ -1,10 +1,15 @@
 import { BadRequestException } from '@nestjs/common';
+import { isEmailShape } from '@iconicedu/utils';
 import {
+  PROFILE_THEME_KEYS,
   parseGradeLevel,
+  type AccountRoleStatus,
+  type AdminAccountUpdateField,
   type AdminProfileDetailsInput,
   type AdminUserSettingsInput,
   type DayAvailability,
   type EducatorGradeEntry,
+  type RoleKey,
 } from '@iconicedu/shared-types';
 
 const DAY_KEYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
@@ -203,4 +208,121 @@ export function parseAdminUserSettings(input: unknown): AdminUserSettingsInput {
   )
     fail('Nothing to update');
   return result;
+}
+
+const E164_PATTERN = /^\+[1-9]\d{6,14}$/;
+const PRIMARY_ROLES: readonly RoleKey[] = [
+  'owner',
+  'admin',
+  'educator',
+  'guardian',
+  'child',
+  'staff',
+];
+const ROLE_STATUSES: readonly AccountRoleStatus[] = [
+  'unassigned',
+  'active',
+  'pending',
+  'blocked',
+];
+
+/** A 400 about one field, so the form can highlight it. */
+export function fieldError(field: AdminAccountUpdateField, message: string): never {
+  throw new BadRequestException({ message, field });
+}
+
+/** An admin account edit after validation: `undefined` means "leave as is". */
+export type ParsedAdminAccountUpdate = {
+  /** Lower-cased, or null when none was given. */
+  email: string | null;
+  displayName: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  primaryRole: RoleKey | null;
+  roleStatus: AccountRoleStatus;
+  bio?: string | null;
+  timezone?: string | null;
+  countryName?: string | null;
+  countryCode?: string | null;
+  account: { phone_e164?: string | null; whatsapp_e164?: string | null };
+  profile: {
+    locale?: string | null;
+    languages_spoken?: string[];
+    ui_theme_key?: string | null;
+    city?: string | null;
+    region?: string | null;
+    postal_code?: string | null;
+  };
+};
+
+function boundedText(body: Body, key: string, max: number): string | null | undefined {
+  const value = optionalText(body, key);
+  if (typeof value === 'string' && value.length > max) fail(`Invalid ${key}`);
+  return value;
+}
+
+function drop<T extends Record<string, unknown>>(row: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(row).filter(([, value]) => value !== undefined),
+  ) as Partial<T>;
+}
+
+export function parseAdminAccountUpdate(input: unknown): ParsedAdminAccountUpdate {
+  if (!input || typeof input !== 'object' || Array.isArray(input))
+    fail('Invalid request');
+  const body = input as Body;
+
+  const email = boundedText(body, 'email', 254)?.toLowerCase() ?? null;
+  if (email && !isEmailShape(email)) fieldError('email', 'Enter a valid email address.');
+
+  const phone = boundedText(body, 'phoneE164', 20);
+  if (phone && !E164_PATTERN.test(phone))
+    fieldError('phoneE164', 'Use international format, e.g. +14155550123.');
+  const whatsapp = boundedText(body, 'whatsappE164', 20);
+  if (whatsapp && !E164_PATTERN.test(whatsapp))
+    fieldError('whatsappE164', 'Use international format, e.g. +14155550123.');
+
+  const themeKey = boundedText(body, 'themeKey', 20);
+  if (themeKey && !(PROFILE_THEME_KEYS as readonly string[]).includes(themeKey))
+    fail('Unknown accent color');
+
+  const languages = optionalList(body, 'languagesSpoken');
+  if (languages && (languages.length > 20 || languages.some((item) => item.length > 40)))
+    fail('Invalid languagesSpoken');
+
+  const role = optionalText(body, 'primaryRole')?.toLowerCase();
+  const status = optionalText(body, 'roleStatus')?.toLowerCase();
+  const countryCode = optionalText(body, 'countryCode');
+  if (countryCode && !/^[A-Za-z]{2}$/.test(countryCode)) fail('Invalid countryCode');
+
+  return {
+    email,
+    displayName: boundedText(body, 'displayName', 120) ?? null,
+    firstName: boundedText(body, 'firstName', 120) ?? null,
+    lastName: boundedText(body, 'lastName', 120) ?? null,
+    primaryRole:
+      role && (PRIMARY_ROLES as readonly string[]).includes(role)
+        ? (role as RoleKey)
+        : null,
+    roleStatus:
+      status && (ROLE_STATUSES as readonly string[]).includes(status)
+        ? (status as AccountRoleStatus)
+        : 'unassigned',
+    ...drop({
+      bio: optionalText(body, 'bio'),
+      timezone: boundedText(body, 'timezone', 64),
+      countryName: boundedText(body, 'countryName', 120),
+      countryCode:
+        countryCode === undefined ? undefined : (countryCode?.toUpperCase() ?? null),
+    }),
+    account: drop({ phone_e164: phone, whatsapp_e164: whatsapp }),
+    profile: drop({
+      locale: boundedText(body, 'locale', 35),
+      languages_spoken: languages,
+      ui_theme_key: themeKey,
+      city: boundedText(body, 'city', 120),
+      region: boundedText(body, 'region', 120),
+      postal_code: boundedText(body, 'postalCode', 20),
+    }),
+  };
 }

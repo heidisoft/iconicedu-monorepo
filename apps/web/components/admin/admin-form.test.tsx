@@ -36,6 +36,21 @@ describe('admin form kit', () => {
     );
     expect(screen.getByRole('alert')).toHaveTextContent('Title is required.');
     expect(screen.getByRole('group')).toHaveAttribute('data-invalid', 'true');
+    // The control itself is outlined and points at its error.
+    const input = screen.getByLabelText('Title');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(input).toHaveAccessibleDescription('Title is required.');
+  });
+
+  it('leaves the control alone when there is no error', () => {
+    render(
+      <AdminField id="title" label="Title">
+        <input id="title" aria-describedby="hint" />
+      </AdminField>,
+    );
+    const input = screen.getByLabelText('Title');
+    expect(input).not.toHaveAttribute('aria-invalid');
+    expect(input).toHaveAttribute('aria-describedby', 'hint');
   });
 
   it('labels checkboxes and switches beside their control', () => {

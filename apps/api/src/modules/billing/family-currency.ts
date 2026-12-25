@@ -95,9 +95,11 @@ type ResolveDb = Pick<
  * 1. its newest stored choice (a guardian's, staff's or an earlier default);
  * 2. the currency it first had a billing account or booking hold in, so a
  *    family that has paid or booked never moves on its own;
- * 3. for a family with neither, its guardian's country's currency when the
- *    academy has enabled it and it isn't regional, recorded once as a
- *    `country` row so it stays put if staff change the currencies later;
+ * 3. for a family with neither, its first guardian's preferred currency, or
+ *    else their country's currency, when the academy has enabled it and it
+ *    isn't regional. It is recorded once, as a `guardian` row for a preferred
+ *    currency (their own choice) or a `country` row, so it stays put if staff
+ *    change the currencies later;
  * 4. the academy currency.
  */
 export async function resolveFamilyCurrency(
@@ -121,43 +123,54 @@ export async function resolveFamilyCurrency(
   `;
   if (first) return first.currency;
   const [guardian] = await db.$queryRaw<
-    Array<{ accountId: string; countryCode: string }>
+    Array<{
+      accountId: string;
+      preferredCurrency: string | null;
+      countryCode: string | null;
+    }>
   >`
-    select link.guardian_account_id as "accountId", profile.country_code as "countryCode"
+    select link.guardian_account_id as "accountId",
+           profile.preferred_currency as "preferredCurrency",
+           profile.country_code as "countryCode"
       from public.family_links link
       join public.profiles profile on profile.org_id = link.org_id
        and profile.account_id = link.guardian_account_id
        and profile.kind = 'guardian' and profile.deleted_at is null
      where link.org_id = ${input.orgId}::uuid and link.family_id = ${input.familyId}::uuid
        and link.deleted_at is null and link.child_account_id <> link.guardian_account_id
-       and profile.country_code is not null
+       and (profile.preferred_currency is not null or profile.country_code is not null)
      order by link.created_at, link.id
      limit 1
   `;
-  const countryCurrency = currencyForCountry(guardian?.countryCode);
-  if (!guardian || !countryCurrency || countryCurrency === input.academyCurrency)
-    return input.academyCurrency;
+  if (!guardian) return input.academyCurrency;
   const settings = await readFamilyCurrencySettings(
     db,
     input.orgId,
     input.academyCurrency,
   );
-  const setting = settings.get(countryCurrency);
-  // A self-declared country never unlocks regional prices: those need a card.
-  if (!setting?.enabled || setting.regional) return input.academyCurrency;
+  // A self-declared currency or country never unlocks regional prices: those
+  // need a card. An academy-currency preference needs no row.
+  const usable = (currency: string | null | undefined) => {
+    const setting = currency ? settings.get(currency) : undefined;
+    return setting?.enabled && !setting.regional ? currency! : null;
+  };
+  const preferred = usable(guardian.preferredCurrency?.toUpperCase());
+  const defaultCurrency = preferred ?? usable(currencyForCountry(guardian.countryCode));
+  if (!defaultCurrency || defaultCurrency === input.academyCurrency)
+    return input.academyCurrency;
   // Recorded once; a concurrent first read finds the other's row.
   await db.$executeRaw`
     insert into public.family_billing_currencies
       (org_id, family_id, currency, changed_by_kind, created_by_account_id)
-    select ${input.orgId}::uuid, ${input.familyId}::uuid, ${countryCurrency},
-           'country', ${guardian.accountId}::uuid
+    select ${input.orgId}::uuid, ${input.familyId}::uuid, ${defaultCurrency},
+           ${preferred ? 'guardian' : 'country'}, ${guardian.accountId}::uuid
      where not exists (
        select 1 from public.family_billing_currencies existing
         where existing.org_id = ${input.orgId}::uuid
           and existing.family_id = ${input.familyId}::uuid
      )
   `;
-  return (await storedFamilyCurrency(db, input.orgId, input.familyId)) ?? countryCurrency;
+  return (await storedFamilyCurrency(db, input.orgId, input.familyId)) ?? defaultCurrency;
 }
 
 /**

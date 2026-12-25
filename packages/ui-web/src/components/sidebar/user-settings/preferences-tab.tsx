@@ -28,7 +28,7 @@ import {
 import { useSequentialHighlight } from '@iconicedu/ui-web/components/sidebar/user-settings/hooks/use-sequential-highlight';
 import { BorderBeam } from '@iconicedu/ui-web/ui/border-beam';
 
-/** The Select value for "no preferred currency"; Radix Select needs a non-empty value. */
+/** The Select value for "the academy's currency"; Radix Select needs a non-empty value. */
 const NO_CURRENCY = 'none';
 
 export type PreferencesSectionKey = 'accent' | 'timezone' | 'locale' | 'languages';
@@ -52,8 +52,9 @@ type PreferencesTabProps = {
     themeKey?: string | null;
   }) => Promise<void> | void;
   /**
-   * Saves the currency used for "≈" estimates beside a tutor's pay. The
-   * Currency section shows only when this is passed.
+   * Saves the parent's preferred currency, which starts their family's
+   * billing currency (ADR-035). The Currency section shows only when this is
+   * passed.
    */
   onPreferredCurrencySave?: (input: {
     profileId: string;
@@ -476,14 +477,12 @@ export function PreferencesTab({
             <UserSettingsTabSection
               icon={<Coins className="h-5 w-5" />}
               title="Currency"
-              subtitle={prefs.preferredCurrency ?? 'No estimates'}
+              subtitle={prefs.preferredCurrency ?? 'The academy’s currency'}
               disabled={shouldLockSections}
             >
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2 sm:col-span-2">
-                  <Label htmlFor="settings-preferred-currency">
-                    Currency for estimates
-                  </Label>
+                  <Label htmlFor="settings-preferred-currency">Preferred currency</Label>
                   <Select
                     value={currencyValue}
                     onValueChange={(value) => setCurrencyValue(value)}
@@ -492,7 +491,7 @@ export function PreferencesTab({
                       <SelectValue placeholder="Select currency" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value={NO_CURRENCY}>No estimates</SelectItem>
+                      <SelectItem value={NO_CURRENCY}>The academy’s currency</SelectItem>
                       {currencyPickerOptions.map((option) => (
                         <SelectItem key={option.value} value={option.value}>
                           {option.label}
@@ -501,8 +500,8 @@ export function PreferencesTab({
                     </SelectContent>
                   </Select>
                   <p className="text-xs text-muted-foreground">
-                    Your pay stays in the currency you are paid in. We show an estimate in
-                    this currency beside it, from a daily exchange rate.
+                    Your family is billed in this currency when billing starts, if the
+                    academy offers it. You can change it later on the Billing page.
                   </p>
                 </div>
                 <div className="sm:col-span-2 flex justify-end">

@@ -10,7 +10,11 @@ import {
 } from '@nestjs/common';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
 import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
-import { parseAdminProfileDetails, parseAdminUserSettings } from './admin-users.dto';
+import {
+  parseAdminAccountUpdate,
+  parseAdminProfileDetails,
+  parseAdminUserSettings,
+} from './admin-users.dto';
 import { AdminUsersService } from './admin-users.service';
 
 @Controller('admin/users/:orgId')
@@ -26,6 +30,22 @@ export class AdminUsersController {
     @Param('accountId', ParseUUIDPipe) accountId: string,
   ) {
     return this.adminUsers.getFamily(req.user.id, orgId, accountId);
+  }
+
+  /** Admin edit of a user's sign-in email, role, names and contact details. */
+  @Put('accounts/:accountId')
+  updateAccount(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('accountId', ParseUUIDPipe) accountId: string,
+    @Body() body: unknown,
+  ) {
+    return this.adminUsers.updateAccount(
+      req.user.id,
+      orgId,
+      accountId,
+      parseAdminAccountUpdate(body),
+    );
   }
 
   /** Admin edit of a user's preferred currency and notification contact channels. */

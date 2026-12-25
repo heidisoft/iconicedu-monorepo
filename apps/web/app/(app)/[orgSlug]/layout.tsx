@@ -131,9 +131,11 @@ export default async function Layout({
   const classRequestsInBooking =
     Boolean(familyViewResolution.guardianProfile) ||
     familyViewResolution.effectiveProfile.kind === 'child';
-  // "≈" estimates in a preferred currency sit beside a tutor's pay. Families see
-  // only their own billing currency, never a conversion (ADR-035).
-  const currencyEstimatesEnabled = teachingEnabled;
+  // A parent's preferred currency starts their family's billing currency
+  // (ADR-035). Nobody sees a converted amount.
+  const preferredCurrencyEnabled =
+    Boolean(familyViewResolution.guardianProfile) &&
+    !familyViewResolution.isViewingAsChild;
   // ADR-033: gifts to tutors, behind `enable-tutor-gifts` (default off).
   const tutorGiftsEnabled =
     (classRequestsInBooking || teachingEnabled) &&
@@ -270,7 +272,7 @@ export default async function Layout({
         canCreateWorkspace={canCreateWorkspace}
         subjectOptions={subjectOptions}
         teachingEnabled={teachingEnabled}
-        currencyEstimatesEnabled={currencyEstimatesEnabled}
+        preferredCurrencyEnabled={preferredCurrencyEnabled}
         channelDirectoryEnabled={channelDirectoryEnabled}
         activityHistoryEnabled={activityHistoryEnabled}
         familyContacts={familyContacts}

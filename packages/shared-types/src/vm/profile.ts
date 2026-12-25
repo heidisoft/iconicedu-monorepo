@@ -56,7 +56,7 @@ export interface UserProfileBlockVM {
 export interface UserPrefsVM {
   timezone?: string | null;
   locale?: string | null;
-  /** Display-only currency for "≈" estimates beside billing amounts (ISO 4217). */
+  /** A parent's preferred currency (ISO 4217): it starts their family's billing currency (ADR-035). Null means the academy's. */
   preferredCurrency?: string | null;
   languagesSpoken?: string[] | null;
   notificationDefaults?: NotificationDefaultsVM | null;

@@ -27,18 +27,19 @@ function renderTab(onPreferredCurrencySave?: () => void) {
 }
 
 describe('PreferencesTab currency section', () => {
-  it('is hidden when currency estimates are off', () => {
+  it('is hidden for anyone but a parent', () => {
     renderTab();
-    expect(screen.queryByText('Currency for estimates')).toBeNull();
+    expect(screen.queryByText('Preferred currency')).toBeNull();
   });
 
-  it('shows the saved currency and explains that pay stays in its own currency', () => {
+  it('shows the saved currency and that it starts the family’s billing currency', () => {
     renderTab(vi.fn());
     fireEvent.click(screen.getByText('Currency'));
 
-    expect(screen.getByLabelText('Currency for estimates')).toHaveTextContent('AUD');
+    expect(screen.getByLabelText('Preferred currency')).toHaveTextContent('AUD');
     expect(
-      screen.getByText(/Your pay stays in the currency you are paid in/),
+      screen.getByText(/Your family is billed in this currency when billing starts/),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/estimate/i)).toBeNull();
   });
 });

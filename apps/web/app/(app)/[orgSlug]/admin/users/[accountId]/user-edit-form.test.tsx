@@ -14,8 +14,20 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
 
-const apiPut = vi.hoisted(() => vi.fn());
+const { apiPut, ApiHttpError } = vi.hoisted(() => {
+  class ApiHttpError extends Error {
+    constructor(
+      public readonly status: number,
+      message: string,
+      public readonly body?: unknown,
+    ) {
+      super(message);
+    }
+  }
+  return { apiPut: vi.fn(), ApiHttpError };
+});
 vi.mock('@iconicedu/web/lib/api/http-client', () => ({
+  ApiHttpError,
   createApiClient: () => ({ put: apiPut }),
 }));
 vi.mock('@iconicedu/web/lib/supabase/client', () => ({
@@ -377,24 +389,26 @@ describe('UserEditForm', () => {
       );
     });
 
-    it('shows the saved currency for estimates on the Preferences tab', () => {
+    it('shows a parent’s preferred currency on the Preferences tab', () => {
       render(
         <UserEditForm
           orgSlug="i"
-          initialData={{ ...initialData, preferredCurrency: 'AUD' }}
+          initialData={{ ...initialData, kind: 'guardian', preferredCurrency: 'AUD' }}
           initialTab="preferences"
         />,
       );
-      expect(screen.getByLabelText('Currency for estimates')).toHaveTextContent('AUD');
+      expect(screen.getByLabelText('Preferred currency')).toHaveTextContent('AUD');
+    });
+
+    it('shows no currency setting for a tutor, whose pay has its own currency', () => {
+      render(
+        <UserEditForm orgSlug="i" initialData={initialData} initialTab="preferences" />,
+      );
+      expect(screen.queryByLabelText('Preferred currency')).toBeNull();
     });
 
     it('sends preference and address changes to the account endpoint only', async () => {
-      apiPut.mockReset();
-      const fetchMock = vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({ success: true }),
-      });
-      vi.stubGlobal('fetch', fetchMock);
+      apiPut.mockReset().mockResolvedValue({ success: true });
       render(
         <UserEditForm orgSlug="i" initialData={initialData} initialTab="location" />,
       );
@@ -409,23 +423,85 @@ describe('UserEditForm', () => {
       await waitFor(() =>
         expect(screen.getByText('All changes saved')).toBeInTheDocument(),
       );
-      expect(apiPut).not.toHaveBeenCalled();
-      const [url, init] = fetchMock.mock.calls[0];
-      expect(url).toBe('/api/admin/users/update-user');
-      expect(JSON.parse(init.body)).toMatchObject({
+      expect(apiPut).toHaveBeenCalledTimes(1);
+      const [path, body] = apiPut.mock.calls[0];
+      expect(path).toBe('/admin/users/org-1/accounts/account-1');
+      expect(body).toMatchObject({
         city: 'Cambridge',
         languagesSpoken: ['en', 'es'],
         phoneE164: '+14155550123',
       });
     });
 
-    it('rejects phone numbers that are not in international format', () => {
-      const fetchMock = vi.fn();
-      vi.stubGlobal('fetch', fetchMock);
+    it('highlights a phone number that is not in international format', () => {
+      apiPut.mockReset();
       render(<UserEditForm orgSlug="i" initialData={initialData} />);
       fireEvent.change(screen.getByLabelText('Phone'), { target: { value: '555-0123' } });
       fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-      expect(fetchMock).not.toHaveBeenCalled();
+      expect(apiPut).not.toHaveBeenCalled();
+      const phone = screen.getByLabelText('Phone');
+      expect(phone).toHaveAttribute('aria-invalid', 'true');
+      expect(phone).toHaveAccessibleDescription(
+        'Use international format, e.g. +14155550123.',
+      );
+      // Editing the field clears its error.
+      fireEvent.change(phone, { target: { value: '+14155550124' } });
+      expect(phone).not.toHaveAttribute('aria-invalid');
+    });
+
+    it('saves a student who has no email', async () => {
+      apiPut.mockReset().mockResolvedValue({ success: true });
+      render(
+        <UserEditForm
+          orgSlug="i"
+          initialData={{ ...initialData, kind: 'child', email: '' }}
+        />,
+      );
+      expect(screen.getByText('Email')).not.toHaveAttribute('data-required');
+      openTab('Profile');
+      fireEvent.change(screen.getByLabelText('Display name'), {
+        target: { value: 'Nimal P' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+      await waitFor(() =>
+        expect(screen.getByText('All changes saved')).toBeInTheDocument(),
+      );
+      expect(apiPut).toHaveBeenCalledWith(
+        '/admin/users/org-1/accounts/account-1',
+        expect.objectContaining({ email: null, displayName: 'Nimal P' }),
+      );
+    });
+
+    it('highlights a missing email for someone who signs in', () => {
+      apiPut.mockReset();
+      render(<UserEditForm orgSlug="i" initialData={initialData} />);
+      fireEvent.change(screen.getByLabelText('Email'), { target: { value: '' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+      expect(apiPut).not.toHaveBeenCalled();
+      expect(screen.getByLabelText('Email')).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.getByRole('alert')).toHaveTextContent('Enter an email address.');
+    });
+
+    it('shows an email the API refuses on the email field', async () => {
+      apiPut.mockReset().mockRejectedValue(
+        new ApiHttpError(409, 'Another account already uses this email.', {
+          message: 'Another account already uses this email.',
+          field: 'email',
+        }),
+      );
+      render(<UserEditForm orgSlug="i" initialData={initialData} />);
+      fireEvent.change(screen.getByLabelText('Email'), {
+        target: { value: 'taken@example.com' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+      await waitFor(() =>
+        expect(screen.getByLabelText('Email')).toHaveAttribute('aria-invalid', 'true'),
+      );
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Another account already uses this email.',
+      );
     });
   });
 

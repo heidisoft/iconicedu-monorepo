@@ -48,8 +48,10 @@ export const adminFieldRowClass =
 /**
  * One labelled control: label (with a CSS-only marker when `required`, so the
  * label's text stays the field's name), the control,
- * then its description and its error. The control takes the same `id`, and
- * `aria-invalid` when there is an error.
+ * then its description and its error. The control takes the same `id`. When
+ * there is an error, a single control child is given `aria-invalid` (which
+ * draws the ui-web red outline) and `aria-describedby` pointing at the error,
+ * so no form has to wire that up itself.
  */
 export function AdminField({
   id,
@@ -68,6 +70,16 @@ export function AdminField({
   className?: string;
   children: React.ReactNode;
 }) {
+  const errorId = `${id}-error`;
+  const control =
+    error && React.isValidElement<Record<string, unknown>>(children)
+      ? React.cloneElement(children, {
+          'aria-invalid': children.props['aria-invalid'] ?? true,
+          'aria-describedby':
+            [children.props['aria-describedby'], errorId].filter(Boolean).join(' ') ||
+            undefined,
+        })
+      : children;
   return (
     <Field data-invalid={error ? true : undefined} className={cn('gap-2', className)}>
       <FieldLabel
@@ -77,9 +89,9 @@ export function AdminField({
       >
         {label}
       </FieldLabel>
-      {children}
+      {control}
       {description ? <FieldDescription>{description}</FieldDescription> : null}
-      {error ? <FieldError>{error}</FieldError> : null}
+      {error ? <FieldError id={errorId}>{error}</FieldError> : null}
     </Field>
   );
 }

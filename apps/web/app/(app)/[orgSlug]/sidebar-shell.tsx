@@ -31,10 +31,6 @@ import { tutorPayRequestsApi } from '@iconicedu/web/lib/booking/tutor-booking.ap
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 import { tutorBookingApi } from '@iconicedu/web/lib/booking/tutor-booking.api';
 import { RatesPanel } from '@iconicedu/web/app/(app)/[orgSlug]/teaching/teaching-screen';
-import {
-  CurrencyEstimateProvider,
-  fxRatesLoader,
-} from '@iconicedu/web/components/billing/currency-estimate';
 import { initPostHog, posthog } from '@iconicedu/web/lib/analytics/posthog-browser';
 import {
   revokeFamilyInviteAction,
@@ -188,7 +184,7 @@ export function SidebarShell({
   canCreateWorkspace = false,
   subjectOptions,
   teachingEnabled = false,
-  currencyEstimatesEnabled = false,
+  preferredCurrencyEnabled = false,
   channelDirectoryEnabled = false,
   activityHistoryEnabled = false,
   familyContacts = [],
@@ -209,8 +205,11 @@ export function SidebarShell({
   subjectOptions?: string[];
   /** A tutor with booking on: their settings get a Rates tab (TASK-029). */
   teachingEnabled?: boolean;
-  /** Teaching is on: show the currency picker and "≈" estimates of pay (ADR-035: never for families). */
-  currencyEstimatesEnabled?: boolean;
+  /**
+   * A parent is signed in: show the preferred currency picker, which starts
+   * their family's billing currency (ADR-035). Nobody sees a converted amount.
+   */
+  preferredCurrencyEnabled?: boolean;
   /** Browse channels in the sidebar (enable-channel-directory). */
   channelDirectoryEnabled?: boolean;
   /** Your activity in settings (enable-activity-history, ADR-031). */
@@ -2703,8 +2702,8 @@ export function SidebarShell({
 
         showSuccessToast(
           preferredCurrency
-            ? `Estimates will show in ${preferredCurrency}`
-            : 'Currency estimates turned off',
+            ? `Preferred currency set to ${preferredCurrency}`
+            : 'Preferred currency set to the academy’s',
         );
       } catch (error) {
         showErrorToast('Unable to save your currency', error);
@@ -2715,10 +2714,6 @@ export function SidebarShell({
   );
 
   const sidebarOrgId = sidebarData.user.profile.ids.orgId;
-  const loadFxRates = React.useMemo(
-    () => fxRatesLoader(createApiClient(supabase), sidebarOrgId),
-    [supabase, sidebarOrgId],
-  );
   const educatorRatesContent = React.useMemo(
     () =>
       teachingEnabled && sidebarOrgId ? (
@@ -2757,79 +2752,72 @@ export function SidebarShell({
       enabled={classRequestsInBooking}
       bookPath={`${dashboardBasePath.replace(/\/$/, '')}/book`}
     >
-      {/* Wraps the sidebar too: the settings dialog's Rates tab shows estimates. */}
-      <CurrencyEstimateProvider
-        enabled={currencyEstimatesEnabled}
-        preferredCurrency={sidebarData.user.profile.prefs.preferredCurrency}
-        loadRates={loadFxRates}
-      >
-        <SidebarLeft
-          data={sidebarData}
-          subjectOptions={subjectOptions}
-          activePath={pathname}
-          onLogout={handleLogout}
-          onboardingStatus={onboardingStatus}
-          onOnboardingComplete={handleOnboardingComplete}
-          onProfileSave={handleProfileSave}
-          onChildProfileSave={handleChildProfileSave}
-          onAccountUpdate={handleAccountUpdate}
-          onPrefsSave={handlePrefsUpdate}
-          onLocationSave={handleLocationUpdate}
-          onAvatarUpload={handleAvatarUpload}
-          onAvatarRemove={handleAvatarRemove}
-          onNotificationPreferenceSave={handleNotificationPreferenceSave}
-          onNotificationPreferenceScopeDelete={handleNotificationPreferenceScopeDelete}
-          onFamilyInviteCreate={handleFamilyInviteCreate}
-          onFamilyInviteRemove={handleFamilyInviteRemove}
-          onChildThemeSave={handleChildThemeSave}
-          onChildProfileCreate={handleChildProfileCreate}
-          onFamilyMemberRemove={handleFamilyMemberRemove}
-          onEducatorProfileSave={handleEducatorProfileSave}
-          onEducatorAvailabilitySave={handleEducatorAvailabilitySave}
-          educatorRatesContent={educatorRatesContent}
-          activityContent={activityContent}
-          onPreferredCurrencySave={
-            currencyEstimatesEnabled ? handlePreferredCurrencySave : undefined
-          }
-          onStaffProfileSave={handleStaffProfileSave}
-          onStatusOverrideSave={handleStatusOverrideSave}
-          onPersonaSwitch={handlePersonaSwitch}
-          onFamilyViewSwitch={handleFamilyViewSwitch}
-          onPersonaAdd={handlePersonaAdd}
-          isPersonaSwitchEnabled={Boolean(isPersonaSwitchEnabled)}
-          isPersonaAddEnabled={Boolean(isPersonaAddEnabled)}
-          workspace={workspace}
-          channelDirectoryHref={
-            channelDirectoryEnabled
-              ? `${dashboardBasePath.replace(/\/$/, '')}/channels`
-              : null
-          }
-          footerContent={
-            familyContacts.length ? (
-              <FamilyContactChip
-                contacts={familyContacts}
-                orgId={sidebarData.user.profile.ids.orgId}
-                orgSlug={dashboardBasePath.replace(/^\/|\/$/g, '')}
-                profileId={sidebarData.user.profile.ids.id}
-              />
-            ) : null
-          }
-        />
-        <BookingDialog
-          orgId={sidebarOrgId}
-          orgSlug={dashboardBasePath.replace(/^\/|\/$/g, '')}
-          enabled={bookingEnabledForGuardian && !computedOnboardingStep}
-          learner={firstLearner}
-        />
-        <SidebarInset>
-          <LiveSessionJoinProvider
-            orgId={sidebarData.user.profile.ids.orgId}
-            profileId={sidebarData.user.profile.ids.id}
-          >
-            {children}
-          </LiveSessionJoinProvider>
-        </SidebarInset>
-      </CurrencyEstimateProvider>
+      <SidebarLeft
+        data={sidebarData}
+        subjectOptions={subjectOptions}
+        activePath={pathname}
+        onLogout={handleLogout}
+        onboardingStatus={onboardingStatus}
+        onOnboardingComplete={handleOnboardingComplete}
+        onProfileSave={handleProfileSave}
+        onChildProfileSave={handleChildProfileSave}
+        onAccountUpdate={handleAccountUpdate}
+        onPrefsSave={handlePrefsUpdate}
+        onLocationSave={handleLocationUpdate}
+        onAvatarUpload={handleAvatarUpload}
+        onAvatarRemove={handleAvatarRemove}
+        onNotificationPreferenceSave={handleNotificationPreferenceSave}
+        onNotificationPreferenceScopeDelete={handleNotificationPreferenceScopeDelete}
+        onFamilyInviteCreate={handleFamilyInviteCreate}
+        onFamilyInviteRemove={handleFamilyInviteRemove}
+        onChildThemeSave={handleChildThemeSave}
+        onChildProfileCreate={handleChildProfileCreate}
+        onFamilyMemberRemove={handleFamilyMemberRemove}
+        onEducatorProfileSave={handleEducatorProfileSave}
+        onEducatorAvailabilitySave={handleEducatorAvailabilitySave}
+        educatorRatesContent={educatorRatesContent}
+        activityContent={activityContent}
+        onPreferredCurrencySave={
+          preferredCurrencyEnabled ? handlePreferredCurrencySave : undefined
+        }
+        onStaffProfileSave={handleStaffProfileSave}
+        onStatusOverrideSave={handleStatusOverrideSave}
+        onPersonaSwitch={handlePersonaSwitch}
+        onFamilyViewSwitch={handleFamilyViewSwitch}
+        onPersonaAdd={handlePersonaAdd}
+        isPersonaSwitchEnabled={Boolean(isPersonaSwitchEnabled)}
+        isPersonaAddEnabled={Boolean(isPersonaAddEnabled)}
+        workspace={workspace}
+        channelDirectoryHref={
+          channelDirectoryEnabled
+            ? `${dashboardBasePath.replace(/\/$/, '')}/channels`
+            : null
+        }
+        footerContent={
+          familyContacts.length ? (
+            <FamilyContactChip
+              contacts={familyContacts}
+              orgId={sidebarData.user.profile.ids.orgId}
+              orgSlug={dashboardBasePath.replace(/^\/|\/$/g, '')}
+              profileId={sidebarData.user.profile.ids.id}
+            />
+          ) : null
+        }
+      />
+      <BookingDialog
+        orgId={sidebarOrgId}
+        orgSlug={dashboardBasePath.replace(/^\/|\/$/g, '')}
+        enabled={bookingEnabledForGuardian && !computedOnboardingStep}
+        learner={firstLearner}
+      />
+      <SidebarInset>
+        <LiveSessionJoinProvider
+          orgId={sidebarData.user.profile.ids.orgId}
+          profileId={sidebarData.user.profile.ids.id}
+        >
+          {children}
+        </LiveSessionJoinProvider>
+      </SidebarInset>
     </ClassRequestBookingBoundary>
   );
 }

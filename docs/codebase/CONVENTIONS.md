@@ -204,8 +204,12 @@ Every page under `apps/web/app/(app)/[orgSlug]/admin` uses the components in
   - mark required fields with `required`, which draws the marker in CSS so the
     label text stays the field's name. Do not write "(optional)" or
     "(required)" in labels;
-  - an error about one field goes to that field's `error`; an error about the
-    whole form, or a confirmation, goes to `AdminFormStatus` above the buttons;
+  - an error about one field goes to that field's `error`, which outlines the
+    control in red (`AdminField` gives it `aria-invalid` and points
+    `aria-describedby` at the error, so forms don't wire that up). An API
+    error about one field says which in its body (`{ message, field }`), and
+    the form shows it on that field. An error about the whole form, or a
+    confirmation, goes to `AdminFormStatus` above the buttons;
   - submit with a real `<form onSubmit>` so Enter works. The primary button is
     `AdminSubmitButton` (`pending`, `pendingLabel`), never a hand-made spinner.
     Buttons end the form in `AdminFormActions`, right-aligned, with an outline

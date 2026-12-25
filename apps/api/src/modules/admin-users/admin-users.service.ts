@@ -1,5 +1,7 @@
 import {
   BadRequestException,
+  ConflictException,
+  ForbiddenException,
   Injectable,
   InternalServerErrorException,
   NotFoundException,
@@ -19,6 +21,11 @@ import {
   type GradeLevel,
 } from '@iconicedu/shared-types';
 import { requireAdminAccount } from '@iconicedu/api/lib/auth/require-admin-account';
+import {
+  loadAccountRoles,
+  requireOrgPermission,
+} from '@iconicedu/api/lib/auth/org-access';
+import type { ParsedAdminAccountUpdate } from './admin-users.dto';
 import {
   createSupabaseServiceClient,
   type SupabaseServiceClient,
@@ -118,6 +125,158 @@ export class AdminUsersService {
       guardians: toMembers(guardianRelations),
       children: toMembers(childRelations),
     };
+  }
+
+  /**
+   * Sign-in email, role, names and contact details of one account. Owners and
+   * admins are made in Settings → Roles & permissions, and only someone of
+   * their tier may edit them. An account that cannot sign in may have no email.
+   */
+  async updateAccount(
+    authUserId: string,
+    orgId: string,
+    accountId: string,
+    input: ParsedAdminAccountUpdate,
+  ): Promise<AdminProfileDetailsResponse> {
+    const actor = await requireOrgPermission(authUserId, orgId, 'users.update');
+    const supabase = createSupabaseServiceClient();
+
+    const { data: account, error: accountError } = await supabase
+      .from('accounts')
+      .select('id, auth_user_id, email, phone_e164, whatsapp_e164')
+      .eq('id', accountId)
+      .eq('org_id', orgId)
+      .is('deleted_at', null)
+      .maybeSingle<{
+        id: string;
+        auth_user_id: string | null;
+        email: string | null;
+        phone_e164: string | null;
+        whatsapp_e164: string | null;
+      }>();
+    if (accountError)
+      throw new InternalServerErrorException('Unable to load the account');
+    if (!account) throw new NotFoundException('Account not found');
+
+    if (!input.email && account.auth_user_id)
+      throw new BadRequestException({
+        message: 'Email is required: this person signs in with it.',
+        field: 'email',
+      });
+
+    const targetRoles = new Set(await loadAccountRoles(supabase, orgId, account.id));
+    if (
+      (input.primaryRole === 'owner' || input.primaryRole === 'admin') &&
+      !targetRoles.has(input.primaryRole)
+    )
+      throw new ForbiddenException(
+        'Make someone an owner or admin in Settings → Roles & permissions.',
+      );
+    if (targetRoles.has('owner') || targetRoles.has('admin')) {
+      const allowed =
+        actor.accountId === account.id ||
+        actor.roles.includes('owner') ||
+        (!targetRoles.has('owner') && actor.roles.includes('admin'));
+      if (!allowed)
+        throw new ForbiddenException(
+          targetRoles.has('owner')
+            ? "Only owners can edit an owner's details."
+            : "Only owners and admins can edit an admin's details.",
+        );
+    }
+
+    if (input.email) {
+      const { data: conflict, error: conflictError } = await supabase
+        .from('accounts')
+        .select('id')
+        .eq('org_id', orgId)
+        .ilike('email', input.email)
+        .neq('id', account.id)
+        .is('deleted_at', null)
+        .limit(1)
+        .maybeSingle<{ id: string }>();
+      if (conflictError)
+        throw new InternalServerErrorException('Unable to check the email');
+      if (conflict)
+        throw new ConflictException({
+          message: 'Another account already uses this email.',
+          field: 'email',
+        });
+    }
+
+    const now = new Date().toISOString();
+    const { error: updateError } = await supabase
+      .from('accounts')
+      .update({
+        email: input.email,
+        primary_role: input.primaryRole,
+        role_status: input.roleStatus,
+        ...input.account,
+        // A changed number has not been verified by the user.
+        ...('phone_e164' in input.account &&
+        input.account.phone_e164 !== account.phone_e164
+          ? { phone_verified: false, phone_verified_at: null }
+          : {}),
+        ...('whatsapp_e164' in input.account &&
+        input.account.whatsapp_e164 !== account.whatsapp_e164
+          ? { whatsapp_verified: false, whatsapp_verified_at: null }
+          : {}),
+        updated_at: now,
+      })
+      .eq('id', account.id)
+      .eq('org_id', orgId);
+    if (updateError) throw new InternalServerErrorException('Unable to save the account');
+
+    if (
+      account.auth_user_id &&
+      input.email &&
+      account.email?.toLowerCase() !== input.email
+    ) {
+      const { error } = await supabase.auth.admin.updateUserById(account.auth_user_id, {
+        email: input.email,
+      });
+      if (error)
+        throw new InternalServerErrorException('Unable to change the sign-in email');
+    }
+
+    const { error: profileError } = await supabase
+      .from('profiles')
+      .update(
+        defined({
+          display_name: input.displayName,
+          first_name: input.firstName,
+          last_name: input.lastName,
+          bio: input.bio,
+          timezone: input.timezone,
+          country_name: input.countryName,
+          country_code: input.countryCode,
+          ...input.profile,
+          updated_at: now,
+        }),
+      )
+      .eq('account_id', account.id)
+      .eq('org_id', orgId)
+      .is('deleted_at', null);
+    if (profileError)
+      throw new InternalServerErrorException('Unable to save the profile');
+
+    if (input.primaryRole && input.roleStatus === 'active') {
+      const { error } = await supabase.from('user_roles').upsert(
+        {
+          org_id: orgId,
+          account_id: account.id,
+          role_key: input.primaryRole,
+          assigned_by: account.auth_user_id,
+          assigned_at: now,
+          deleted_at: null,
+          deleted_by: null,
+        },
+        { onConflict: 'org_id,account_id,role_key' },
+      );
+      if (error) throw new InternalServerErrorException('Unable to save the role');
+    }
+
+    return { success: true };
   }
 
   /** Preferred currency (profile) and notification contact channels (account). */

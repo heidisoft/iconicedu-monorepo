@@ -13,7 +13,7 @@ import {
   AdminEditorPanel,
   AdminEditorTabList,
 } from '@iconicedu/web/components/admin/admin-editor-tabs';
-import { createApiClient } from '@iconicedu/web/lib/api/http-client';
+import { ApiHttpError, createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { createSupabaseBrowserClient } from '@iconicedu/web/lib/supabase/client';
 import { cn } from '@iconicedu/ui-web/lib/utils';
 import {
@@ -65,12 +65,14 @@ import {
   type LucideIcon,
   UserCheck,
 } from 'lucide-react';
-import { currencyOptionsWith, getTimezoneOptions } from '@iconicedu/utils';
+import { currencyOptionsWith, getTimezoneOptions, isEmailShape } from '@iconicedu/utils';
 import {
   EMPTY_DAY_AVAILABILITY,
   normalizeCountryCode,
   optionsForCountry,
   gradeLabel,
+  type AdminAccountUpdateField,
+  type AdminAccountUpdateInput,
   type AdminFamilyMemberVM,
   type AdminProfileDetailsInput,
   type AdminProfileDetailsResponse,
@@ -105,7 +107,7 @@ export type UserEditInitialData = {
   locale: string;
   languagesSpoken: string[];
   themeKey: string;
-  /** ISO 4217 code for "≈" estimates, or '' for none. */
+  /** A parent's preferred currency (ISO 4217), or '' for the academy's. */
   preferredCurrency: string;
   /** Contact channels that receive notifications. */
   preferredContactChannels: ContactChannelVM[];
@@ -644,12 +646,25 @@ export function UserEditForm({
   const [values, setValues] = React.useState(() => toFormValues(initialData));
   const [baseline, setBaseline] = React.useState(values);
   const [saving, setSaving] = React.useState(false);
+  /** Errors shown on the account fields; a field's error clears as it is edited. */
+  const [fieldErrors, setFieldErrors] = React.useState<
+    Partial<Record<AdminAccountUpdateField, string>>
+  >({});
   const set = React.useCallback(
     <K extends keyof FormValues>(key: K) =>
-      (value: FormValues[K]) =>
-        setValues((prev) => ({ ...prev, [key]: value })),
+      (value: FormValues[K]) => {
+        setValues((prev) => ({ ...prev, [key]: value }));
+        setFieldErrors((prev) => {
+          if (!(key in prev)) return prev;
+          const next = { ...prev };
+          delete next[key as AdminAccountUpdateField];
+          return next;
+        });
+      },
     [],
   );
+  // Students added by a parent sign in through them, so they may have no email.
+  const emailRequired = kind !== 'child';
 
   const dirty = React.useMemo(() => changedFields(values, baseline), [values, baseline]);
   const dirtyTabs = React.useMemo(
@@ -707,18 +722,25 @@ export function UserEditForm({
     );
   };
 
+  const showFieldErrors = (errors: Partial<Record<AdminAccountUpdateField, string>>) => {
+    setFieldErrors(errors);
+    changeTab('account');
+    toast.error('Check the highlighted fields.');
+  };
+
   const handleSave = async () => {
-    if (!values.email.trim()) {
-      changeTab('account');
-      toast.error('Email is required');
-      return;
+    const errors: Partial<Record<AdminAccountUpdateField, string>> = {};
+    const email = values.email.trim();
+    if (!email) {
+      if (emailRequired) errors.email = 'Enter an email address.';
+    } else if (!isEmailShape(email)) errors.email = 'Enter a valid email address.';
+    for (const key of ['phoneE164', 'whatsappE164'] as const) {
+      const number = values[key].trim();
+      if (number && !E164_PATTERN.test(number))
+        errors[key] = 'Use international format, e.g. +14155550123.';
     }
-    const phoneError = [values.phoneE164, values.whatsappE164]
-      .map((value) => value.trim())
-      .some((value) => value && !E164_PATTERN.test(value));
-    if (phoneError) {
-      changeTab('account');
-      toast.error('Phone numbers must use international format, e.g. +14155550123');
+    if (Object.keys(errors).length) {
+      showFieldErrors(errors);
       return;
     }
     const accountChanged = dirty.some((key) => ACCOUNT_FIELDS.has(key));
@@ -732,41 +754,38 @@ export function UserEditForm({
     setSaving(true);
     try {
       if (accountChanged) {
-        const response = await fetch('/api/admin/users/update-user', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            accountId: initialData.accountId,
-            email: values.email.trim(),
-            displayName: values.displayName.trim(),
-            firstName: values.firstName.trim(),
-            lastName: values.lastName.trim(),
-            ...(kind !== 'child' ? { bio: values.bio.trim() } : {}),
-            phoneE164: values.phoneE164.trim(),
-            whatsappE164: values.whatsappE164.trim(),
-            timezone: values.timezone.trim(),
-            locale: values.locale,
-            languagesSpoken: values.languagesSpoken,
-            themeKey: values.themeKey,
-            countryName: values.countryName.trim(),
-            ...(values.countryName !== baseline.countryName
-              ? {
-                  countryCode:
-                    countries.find(({ name }) => name === values.countryName)?.isoCode ??
-                    '',
-                }
-              : {}),
-            region: values.region.trim(),
-            city: values.city.trim(),
-            postalCode: values.postalCode.trim(),
-            primaryRole: values.primaryRole,
-            roleStatus: values.roleStatus,
-          }),
-        });
-        const result = await response.json();
-        if (!response.ok || !result.success) {
-          throw new Error(result.message ?? 'Failed to update account');
-        }
+        const accountUpdate: AdminAccountUpdateInput = {
+          email: values.email.trim() || null,
+          displayName: values.displayName.trim(),
+          firstName: values.firstName.trim(),
+          lastName: values.lastName.trim(),
+          ...(kind !== 'child' ? { bio: values.bio.trim() } : {}),
+          phoneE164: values.phoneE164.trim(),
+          whatsappE164: values.whatsappE164.trim(),
+          timezone: values.timezone.trim(),
+          locale: values.locale,
+          languagesSpoken: values.languagesSpoken,
+          themeKey: values.themeKey,
+          countryName: values.countryName.trim(),
+          ...(values.countryName !== baseline.countryName
+            ? {
+                countryCode:
+                  countries.find(({ name }) => name === values.countryName)?.isoCode ??
+                  '',
+              }
+            : {}),
+          region: values.region.trim(),
+          city: values.city.trim(),
+          postalCode: values.postalCode.trim(),
+          primaryRole: values.primaryRole,
+          roleStatus: values.roleStatus,
+        };
+        await createApiClient(
+          createSupabaseBrowserClient(),
+        ).put<AdminProfileDetailsResponse>(
+          `/admin/users/${initialData.orgId}/accounts/${initialData.accountId}`,
+          accountUpdate,
+        );
       }
 
       if (settingsChanged) {
@@ -812,7 +831,13 @@ export function UserEditForm({
       toast.success('Changes saved');
       router.refresh();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to save');
+      const field =
+        error instanceof ApiHttpError
+          ? (error.body as { field?: AdminAccountUpdateField } | undefined)?.field
+          : undefined;
+      if (field)
+        showFieldErrors({ [field]: error instanceof Error ? error.message : '' });
+      else toast.error(error instanceof Error ? error.message : 'Failed to save');
     } finally {
       setSaving(false);
     }
@@ -898,7 +923,17 @@ export function UserEditForm({
               description="Sign-in email, role and approval status."
             >
               <SectionCard className="space-y-4">
-                <AdminField id="edit-email" label="Email" description="Used to sign in.">
+                <AdminField
+                  id="edit-email"
+                  label="Email"
+                  required={emailRequired}
+                  description={
+                    emailRequired
+                      ? 'Used to sign in.'
+                      : 'Optional. A student without one is managed by their parent.'
+                  }
+                  error={fieldErrors.email}
+                >
                   <Input
                     id="edit-email"
                     type="email"
@@ -944,7 +979,7 @@ export function UserEditForm({
                 description="International format, e.g. +14155550123. Changing a number clears its verification."
                 bodyClassName="grid grid-cols-1 gap-4 sm:grid-cols-2"
               >
-                <AdminField id="edit-phone" label="Phone">
+                <AdminField id="edit-phone" label="Phone" error={fieldErrors.phoneE164}>
                   <Input
                     id="edit-phone"
                     type="tel"
@@ -955,7 +990,11 @@ export function UserEditForm({
                     placeholder="+14155550123"
                   />
                 </AdminField>
-                <AdminField id="edit-whatsapp" label="WhatsApp">
+                <AdminField
+                  id="edit-whatsapp"
+                  label="WhatsApp"
+                  error={fieldErrors.whatsappE164}
+                >
                   <Input
                     id="edit-whatsapp"
                     type="tel"
@@ -1159,12 +1198,12 @@ export function UserEditForm({
                   </Select>
                 </AdminField>
               </SectionCard>
-              {initialData.profileId ? (
+              {initialData.profileId && kind === 'guardian' ? (
                 <SectionCard title="Currency">
                   <AdminField
                     id="edit-preferred-currency"
-                    label="Currency for estimates"
-                    description="Shows “≈” estimates beside a tutor's pay. Families see only their billing currency."
+                    label="Preferred currency"
+                    description="Their family is billed in this currency when billing starts, if the academy offers it. Change a family's billing currency on its billing page."
                     className="sm:max-w-xs"
                   >
                     <Select
@@ -1177,7 +1216,7 @@ export function UserEditForm({
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent className="max-h-72">
-                        <SelectItem value="unset">No estimates</SelectItem>
+                        <SelectItem value="unset">The academy’s currency</SelectItem>
                         {currencyPickerOptions.map(({ value, label }) => (
                           <SelectItem key={value} value={value}>
                             {label}

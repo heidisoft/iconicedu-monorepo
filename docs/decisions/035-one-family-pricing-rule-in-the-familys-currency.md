@@ -1,7 +1,7 @@
 # ADR-035 — One family pricing rule, families billed in their own currency, and the card fee on the bill
 
 **Date:** 2026-12-24
-**Status:** Accepted (phase 1 built 2026-12-24; phase 2 built 2026-12-24; phase 2b built 2026-12-25; phase 3a, 3a-2 and 3b built 2026-12-25; the phase 2 and 3 flags removed 2026-12-25, so card fees and family currencies are on for every organization; familiar prices in every currency and no "≈" estimates for families, 2026-12-25; open items closed and regional currencies built 2026-12-25)
+**Status:** Accepted (phase 1 built 2026-12-24; phase 2 built 2026-12-24; phase 2b built 2026-12-25; phase 3a, 3a-2 and 3b built 2026-12-25; the phase 2 and 3 flags removed 2026-12-25, so card fees and family currencies are on for every organization; familiar prices in every currency and no "≈" estimates for families, 2026-12-25; open items closed and regional currencies built 2026-12-25; no "≈" estimates for anyone, and a parent's preferred currency starts the family's, 2026-12-25)
 
 This supersedes:
 
@@ -471,10 +471,8 @@ currency; converting stays only as the fallback where it hasn't.
 - **A shortened lesson rounds the same way.** The quote's snapshot keeps `roundingStepMinor`,
   and a lesson charged for fewer minutes is repriced with it. Quotes saved before the step was
   kept are repriced exactly, as booked.
-- **No "≈" estimates for families.** The billing and booking screens no longer show them, and
-  the web layout enables estimates for teaching only, so guardians no longer get the
-  preferred-currency picker. Tutors keep "≈" estimates of their pay, and the manual exchange
-  rates still serve them.
+- **No "≈" estimates for families.** The billing and booking screens no longer show them.
+  Since a later change the same day nobody sees one: see "No estimates at all" below.
 
 **Open items closed (2026-12-25):**
 
@@ -486,8 +484,9 @@ currency; converting stays only as the fallback where it hasn't.
 - **A new family's currency defaults from its guardian's country.** `resolveFamilyCurrency`
   answers in order: the newest stored choice; else the currency the family first had a
   billing account or booking hold in, so a family that has paid or booked never moves on its
-  own; else its first guardian's country currency (`currencyForCountry`) when the academy has
-  enabled it, recorded once as a `country` row (migration
+  own; else its first guardian's preferred currency, or failing that their country's
+  currency (`currencyForCountry`), when the academy has enabled it, recorded once as a
+  `guardian` row for a preference (their own choice) or a `country` row (migration
   `20261229120000_family_currency_country_default`); else the academy currency. It is set
   at sign-up, when adding the first child or inviting one by email creates the family
   (`trySetFamilyCurrencyAtSignUp`);
@@ -539,6 +538,20 @@ currency; converting stays only as the fallback where it hasn't.
     currency, regional currencies first. It is for review; nothing is blocked.
   - **Cards saved before this** have no country, so they don't count until the family saves a
     card again.
+
+**No estimates at all (2026-12-25):**
+
+- Tutors no longer see "≈" estimates of their pay either. A converted amount beside the real
+  one confused more than it helped: pay is in the tutor's pay currency, and families see only
+  their billing currency. The web `CurrencyEstimate` components are gone.
+- **The preferred currency is a parent's.** `profiles.preferred_currency` is now the parent's
+  preferred billing currency: it starts the family's currency (above), and only parents (and
+  staff editing a parent) see the picker, labelled **Preferred currency**, with the academy's
+  currency as the default. A regional preference never applies on its own. Changing it later
+  doesn't move a family that already has a currency; the Billing page does that.
+- Exchange rates are still used: to turn a tutor's pay into the billing currency (ADR-026)
+  and to start a family price staff haven't set. `GET /fx/rates/:base`, which only the
+  estimates called, has no caller left.
 
 ## Alternatives considered
 

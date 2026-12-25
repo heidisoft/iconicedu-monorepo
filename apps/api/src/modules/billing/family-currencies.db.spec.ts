@@ -195,6 +195,53 @@ describeDb('family currencies (database)', () => {
       ).resolves.toMatchObject({ currency: 'AUD' });
     }));
 
+  it('starts a new family in its guardian’s preferred currency before their country’s', () =>
+    inRollback(async (service, tx, ids) => {
+      for (const [currency, regional] of [
+        ['AUD', false],
+        ['GBP', false],
+        ['LKR', true],
+      ] as const)
+        await service.publish('auth', ids.org, {
+          currency,
+          enabled: true,
+          regional,
+          roundingStepMinor: null,
+          reason: 'Families abroad',
+        });
+      const setProfile = (preferred: string | null, country: string) =>
+        tx.$executeRaw`update public.profiles set preferred_currency = ${preferred}, country_code = ${country} where id = ${ids.guardianProfile}::uuid`;
+      const resolve = () =>
+        familyBillingCurrency(tx, {
+          orgId: ids.org,
+          familyId: ids.family,
+          academyCurrency: 'USD',
+        });
+      const rows = () =>
+        tx.familyBillingCurrency.findMany({
+          where: { orgId: ids.org, familyId: ids.family },
+          select: { currency: true, changedByKind: true },
+        });
+
+      // A regional preference never applies on its own: the country decides.
+      await setProfile('LKR', 'AU');
+      await expect(resolve()).resolves.toBe('AUD');
+      expect(await rows()).toEqual([{ currency: 'AUD', changedByKind: 'country' }]);
+
+      await tx.familyBillingCurrency.deleteMany({
+        where: { orgId: ids.org, familyId: ids.family },
+      });
+      // An academy-currency preference beats the country, with nothing to record.
+      await setProfile('USD', 'AU');
+      await expect(resolve()).resolves.toBe('USD');
+      expect(await rows()).toEqual([]);
+
+      // Any other enabled preference is the guardian's own choice.
+      await setProfile('GBP', 'AU');
+      await expect(resolve()).resolves.toBe('GBP');
+      expect(await rows()).toEqual([{ currency: 'GBP', changedByKind: 'guardian' }]);
+    }));
+
   it('records the country currency when sign-up creates the family', () =>
     inRollback(async (service, tx, ids) => {
       await tx.$executeRaw`update public.profiles set country_code = 'AU' where id = ${ids.guardianProfile}::uuid`;

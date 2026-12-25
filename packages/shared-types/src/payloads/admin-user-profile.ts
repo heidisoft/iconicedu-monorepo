@@ -57,16 +57,71 @@ export type AdminProfileDetailsResponse = { success: true };
 
 /**
  * Admin edit of the settings a user otherwise changes only for themselves:
- * the profile's preferred currency for estimates and the account's
- * notification contact channels. Omitted keys are left unchanged.
+ * a parent's preferred currency and the account's notification contact
+ * channels. Omitted keys are left unchanged.
  */
 export type AdminUserSettingsInput = {
   /** The profile the currency belongs to; must be one of the account's profiles. */
   profileId?: string;
-  /** ISO 4217 code, or null for no estimates. */
+  /** ISO 4217 code, or null for the academy's currency. */
   preferredCurrency?: string | null;
   preferredContactChannels?: Array<'email' | 'sms' | 'whatsapp'>;
 };
+
+/** Accent colours a user can pick for their profile. */
+export const PROFILE_THEME_KEYS = [
+  'red',
+  'orange',
+  'amber',
+  'yellow',
+  'lime',
+  'green',
+  'emerald',
+  'teal',
+  'cyan',
+  'sky',
+  'blue',
+  'indigo',
+  'violet',
+  'purple',
+  'fuchsia',
+  'pink',
+  'rose',
+] as const;
+
+/**
+ * Admin edit of an account's sign-in, role, names and contact details
+ * (`PUT /admin/users/:orgId/accounts/:accountId`). Optional keys left out
+ * are not changed; `''` or `null` clears an optional field.
+ */
+export type AdminAccountUpdateInput = {
+  /**
+   * Sign-in email. Required for an account that can sign in; an account that
+   * cannot (such as a student added by a parent) may have none.
+   */
+  email: string | null;
+  displayName: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  primaryRole: string | null;
+  roleStatus: string | null;
+  bio?: string | null;
+  timezone?: string | null;
+  countryName?: string | null;
+  /** ISO 3166-1 alpha-2, or '' to clear. Sent only when the country changes. */
+  countryCode?: string | null;
+  phoneE164?: string | null;
+  whatsappE164?: string | null;
+  locale?: string | null;
+  languagesSpoken?: string[];
+  themeKey?: string | null;
+  city?: string | null;
+  region?: string | null;
+  postalCode?: string | null;
+};
+
+/** Fields of `AdminAccountUpdateInput` a 400 or 409 can point at, as `field` in its body. */
+export type AdminAccountUpdateField = 'email' | 'phoneE164' | 'whatsappE164';
 
 /** A parent/guardian or child linked to the account an admin is viewing. */
 export type AdminFamilyMemberVM = {

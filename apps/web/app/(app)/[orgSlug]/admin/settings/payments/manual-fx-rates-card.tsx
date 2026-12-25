@@ -61,10 +61,11 @@ const errorText = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback;
 
 /**
- * Exchange rates billing staff set by hand for the "≈" estimates tutors see
- * beside their pay (families never see one, ADR-035). They are used when the public rates feed cannot be reached, and
- * for currencies the feed does not quote. Nothing is charged at these rates; a
- * tutor pay month (ADR-026) locks one only when the feed has no rate.
+ * Exchange rates billing staff set by hand. They are used when the public
+ * rates feed cannot be reached, and for currencies the feed does not quote: to
+ * turn a tutor's pay into the billing currency (ADR-026, locked once per pay
+ * month) and to start a family price in a currency staff haven't priced
+ * (ADR-035). Nobody is shown a converted amount.
  */
 export function ManualFxRatesCard({ orgId }: { orgId: string }) {
   const [load, setLoad] = React.useState<Load>({ kind: 'loading' });
@@ -153,7 +154,7 @@ export function ManualFxRatesCard({ orgId }: { orgId: string }) {
   return (
     <AdminEditorPanel
       title="Manual exchange rates"
-      description="Tutors can see “≈” estimates of their pay in their own currency. When the exchange rate service can’t be reached, or doesn’t list a currency, these rates are used instead. Families see only prices in their billing currency; where you have not set a price in that currency, these rates help set it. If the service is down when a tutor pay month locks its rate, your rate for that currency is used."
+      description="When the exchange rate service can’t be reached, or doesn’t list a currency, these rates are used instead. Where you haven’t set a price in a family’s billing currency, they help set it; families see only that price, never a conversion. If the service is down when a tutor pay month locks its rate, your rate for that currency is used."
       actions={
         base ? (
           <Button size="sm" onClick={() => open(null)} disabled={busy !== null}>
@@ -192,7 +193,7 @@ export function ManualFxRatesCard({ orgId }: { orgId: string }) {
               <>
                 <Badge variant="outline">Rates service unavailable</Badge>{' '}
                 <span className="text-muted-foreground">
-                  Estimates use only the rates below until it is back.
+                  Only the rates below are used until it is back.
                 </span>
               </>
             )}

@@ -38,7 +38,6 @@ import {
 } from '@iconicedu/ui-web';
 import { BookOpen, School } from 'lucide-react';
 import { RateRow, RateSection } from '@iconicedu/web/components/rates/rate-list';
-import { CurrencyEstimateNote } from '@iconicedu/web/components/billing/currency-estimate';
 import { AvailabilityScheduler } from '@iconicedu/ui-web/components/shared/availability-scheduler';
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { tutorInvitesApi } from '@iconicedu/web/lib/api/tutor-invites';
@@ -666,7 +665,6 @@ export function RatesPanel({ api }: { api: TutorBookingApi }) {
           {payRequestText}
         </p>
       ) : null}
-      <CurrencyEstimateNote currency={pricing?.currency} />
       {pricing || error ? (
         <RateSection
           icon={BookOpen}
