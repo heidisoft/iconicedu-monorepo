@@ -10,7 +10,8 @@ Migrations: `20261227000000_staff_assignments.sql`,
 Staff teams ([ADR-036](../decisions/036-staff-teams-for-classrooms.md)): migrations
 `20261229140000_staff_teams.sql`, `20261229150000_staff_team_homes.sql`,
 `20261229160000_support_routed_followers.sql`, `20261229170000_new_family_team.sql`,
-`20261229180000_new_family_lead_from_team.sql` and `20261229190000_new_tutor_team.sql`, API
+`20261229180000_new_family_lead_from_team.sql`, `20261229190000_new_tutor_team.sql` and
+`20261229200000_team_permissions.sql` ([ADR-037](../decisions/037-teams-grant-permissions-on-what-they-look-after.md)), API
 `apps/api/src/modules/staff-teams`.
 
 Phases 1 to 5 of the [plan](../../plan/feature-dedicated-staff-1.md) are built: staff can be assigned, can
@@ -71,7 +72,18 @@ menu or its page, after a confirmation.
   gives the team a new version and writes `staff_team.updated`. A save from an old view is refused
   (409). There is no picker for people on a classroom; anyone added directly before shows under
   **Added directly** and can be removed. **Manage teams** links to the Teams page.
-- Being on a team gives no access, and sends no notice.
+- Being on a team gives no access yet, and sends no notice.
+- **Kinds and permissions** ([ADR-037](../decisions/037-teams-grant-permissions-on-what-they-look-after.md),
+  behind `enable-team-permissions`). A team's page has a **What it may do** tab: a **Kind** (Home pod,
+  Classroom support, Scheduling, Billing, Payouts or Custom), which fills in the permissions it starts
+  with, and the permissions its members are to have on what it looks after. Only per-record
+  permissions can be chosen. They are stored but **not used for access yet**; later steps switch each
+  area over. The list shows each team's kind.
+- **Nobody can hand out what they don't hold.** A permission someone doesn't hold through their role
+  is greyed out for them. Adding people to a team, or giving it a classroom, family or tutor (on its
+  page, from a classroom, family or tutor, or as the team for new families or tutors), needs every
+  permission the team gives. Only owners can give billing permissions, or add people to, take people
+  off or archive a team that has them. Changes are recorded as `staff_team.permissions_changed`.
 
 ### Home teams
 
@@ -337,16 +349,19 @@ in the audit log.
 
 ## Who Can Assign
 
-| Action                 | Permission                                                            |
-| ---------------------- | --------------------------------------------------------------------- |
-| See who is assigned    | `users.view` for a family or tutor, `classrooms.view` for a classroom |
-| Change who is assigned | `staff.assign` (**Assign dedicated staff**), as well as the one above |
+| Action                                                                                 | Permission                                                            |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| See who is assigned                                                                    | `users.view` for a family or tutor, `classrooms.view` for a classroom |
+| Change who is assigned                                                                 | `staff.assign` (**Assign dedicated staff**), as well as the one above |
+| Change what a team looks after, support routing, the teams for new families and tutors | `staff.assign`                                                        |
+| Make, rename and archive teams, change their members, kind and permissions             | `teams.manage` (**Manage teams**)                                     |
 
 The classroom editor itself opens only with `classrooms.update`.
 
-Owner and Admin hold `staff.assign` by default. It can be added to Staff or a custom role in
-Settings → Roles. The migration adds it to an organization's own Admin set if that set includes
-`users.update`.
+Owner and Admin hold `staff.assign` and `teams.manage` by default. Both can be added to Staff or a
+custom role in Settings → Roles. The migration adds `staff.assign` to an organization's own Admin set
+if that set includes `users.update`, and `teams.manage` to every role set that holds `staff.assign`.
+Seeing teams needs `users.view`.
 
 ## How It Is Saved
 
@@ -372,6 +387,10 @@ change. Removing someone sends nothing.
 
 `enable-dedicated-staff`, off by default. While it is off the screens (Teams included) are hidden and
 the API refuses `/staff-assignments` and `/staff-teams`. The tables and permission exist either way.
+
+`enable-team-permissions`, off by default, shows teams' kinds and **What it may do**. While it is off
+the API refuses changes to a team's kind or permissions; the checks on who may add people or give a
+team more to look after still apply to what is stored.
 
 Routing does not depend on the flag: it follows any assignments that exist. Turning the flag off after
 assigning people hides the screens but keeps sending work to them. It also leaves contacts set to

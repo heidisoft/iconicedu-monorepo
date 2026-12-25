@@ -58,9 +58,9 @@ Families keep their direct assignments, and can also have home teams (§7).
 
 ### 4. Still responsibility, never access
 
-> [ADR-037](037-teams-grant-permissions-on-what-they-look-after.md) (proposed) would replace this
-> section and the team-creating part of §5: teams could grant permissions on what they look after,
-> and creating teams would need `teams.manage`.
+> Superseded by [ADR-037](037-teams-grant-permissions-on-what-they-look-after.md), with the
+> team-creating part of §5: teams grant permissions on what they look after (stored from step 1,
+> used from step 2), and creating and staffing teams needs `teams.manage`.
 
 As in ADR-029 §1, being on a team gives no permission and shows nothing new. Someone without the
 permission a piece of work needs is skipped, as before.

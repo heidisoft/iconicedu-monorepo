@@ -18,7 +18,12 @@ export default async function StaffTeamPage({
 
   return (
     <AdminPageShell title="Team" menu={<AdminAreaMenu area="users" activeId="teams" />}>
-      <StaffTeamForm orgId={org.id} orgSlug={orgSlug} teamId={teamId} />
+      <StaffTeamForm
+        orgId={org.id}
+        orgSlug={orgSlug}
+        teamId={teamId}
+        teamPermissions={org.teamPermissions}
+      />
     </AdminPageShell>
   );
 }

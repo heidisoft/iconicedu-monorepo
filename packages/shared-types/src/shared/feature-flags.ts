@@ -24,6 +24,7 @@ export const platformFeatureFlagKeys = {
   enableMessageReports: 'enable-message-reports',
   enableCommunityChannels: 'enable-community-channels',
   enableDedicatedStaff: 'enable-dedicated-staff',
+  enableTeamPermissions: 'enable-team-permissions',
   enableActivityHistory: 'enable-activity-history',
   enableMobileLinkPreviews: 'enable-mobile-link-previews',
   enableNotificationConversationControls: 'enable-notification-conversation-controls',

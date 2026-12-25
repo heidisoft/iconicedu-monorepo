@@ -21,7 +21,11 @@ export default async function NewStaffTeamPage({
       title="New Team"
       menu={<AdminAreaMenu area="users" activeId="teams" />}
     >
-      <StaffTeamForm orgId={org.id} orgSlug={orgSlug} />
+      <StaffTeamForm
+        orgId={org.id}
+        orgSlug={orgSlug}
+        teamPermissions={org.teamPermissions}
+      />
     </AdminPageShell>
   );
 }

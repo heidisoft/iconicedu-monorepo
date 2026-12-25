@@ -19,6 +19,7 @@ export const ORG_PERMISSION_KEYS = [
   'users.update',
   'users.remove',
   'staff.assign',
+  'teams.manage',
   'tutors.options',
   'classrooms.view',
   'classrooms.create',
@@ -94,6 +95,11 @@ export const ORG_PERMISSION_DETAILS: Record<
     label: 'Assign dedicated staff',
     description:
       'Choose who looks after each family and classroom they can open. Being chosen gives no permission.',
+  },
+  'teams.manage': {
+    label: 'Manage teams',
+    description:
+      'Create, edit and archive staff teams: their members, kind and what they may do. Nobody can give a team a permission they don’t hold.',
   },
   'tutors.options': {
     label: 'Choose what tutors do themselves',
@@ -317,7 +323,11 @@ export const ORG_PERMISSION_AREAS = [
   },
   // Stands alone: it covers families and classrooms, each with its own view, and Staff
   // hold everything in those two areas but not this.
-  { id: 'staffing', label: 'Dedicated staff', permissions: ['staff.assign'] },
+  {
+    id: 'staffing',
+    label: 'Dedicated staff',
+    permissions: ['staff.assign', 'teams.manage'],
+  },
   // Stands alone like staffing: it is about tutors across subjects and classrooms, and
   // Staff hold the users area without it.
   { id: 'tutor_options', label: 'Tutor options', permissions: ['tutors.options'] },
@@ -441,6 +451,7 @@ export const ORG_PERMISSION_SECTIONS: ReadonlyArray<{
     permissions: [
       ...areaPermissions('users'),
       'staff.assign',
+      'teams.manage',
       'tutors.options',
       'roles.manage',
     ],

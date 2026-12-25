@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Archive, Plus } from 'lucide-react';
 import {
+  STAFF_TEAM_KIND_DETAILS,
   SUPPORT_CATEGORY_DETAILS,
   type StaffTeamVM,
   type StaffTeamsResponse,
@@ -110,7 +111,7 @@ function SupportRouting({
           const label = SUPPORT_CATEGORY_DETAILS[route.category].label;
           return (
             <div key={route.category} className="space-y-1">
-              {data.canManage ? (
+              {data.canAssign ? (
                 <>
                   <label htmlFor={id} className="text-sm font-medium">
                     {label}
@@ -149,7 +150,7 @@ function SupportRouting({
           );
         })}
       </div>
-      {data.canManage ? (
+      {data.canAssign ? (
         <div className="mt-4 flex items-center justify-end gap-3">
           <AdminFormStatus error={error} />
           <Button size="sm" disabled={!changed || busy} onClick={() => void save()}>
@@ -222,7 +223,7 @@ function NewcomerTeam({
 
   return (
     <AdminEditorCard title={copy.title} description={copy.description}>
-      {data.canManage ? (
+      {data.canAssign ? (
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <div className="min-w-0 flex-1 space-y-1 sm:max-w-sm">
             <label htmlFor={id} className="text-sm font-medium">
@@ -297,9 +298,12 @@ function MemberNames({ team }: { team: StaffTeamVM }) {
 export function StaffTeamsManager({
   orgId,
   orgSlug,
+  teamPermissions = false,
 }: {
   orgId: string;
   orgSlug: string;
+  /** enable-team-permissions: show each team's kind (ADR-037). */
+  teamPermissions?: boolean;
 }) {
   const router = useRouter();
   const api = React.useMemo(() => createApiClient(createSupabaseBrowserClient()), []);
@@ -345,6 +349,8 @@ export function StaffTeamsManager({
 
   const data = load.kind === 'ready' ? load.data : null;
   const canManage = data?.canManage ?? false;
+  // Someone who only assigns staff still opens a team to change what it looks after.
+  const canOpen = canManage || (data?.canAssign ?? false);
   const query = search.trim().toLowerCase();
   const teams = (data?.teams ?? []).filter(
     (team) =>
@@ -447,7 +453,7 @@ export function StaffTeamsManager({
                 >
                   <TableCell className="py-3 pl-6">
                     <div className="min-w-0">
-                      {canManage ? (
+                      {canOpen ? (
                         <Link
                           href={teamHref(orgSlug, team.id)}
                           className="font-medium hover:underline"
@@ -457,6 +463,11 @@ export function StaffTeamsManager({
                       ) : (
                         <p className="font-medium">{team.name}</p>
                       )}
+                      {teamPermissions && team.kind !== 'custom' ? (
+                        <Badge variant="outline" className="ml-2 align-middle">
+                          {STAFF_TEAM_KIND_DETAILS[team.kind].label}
+                        </Badge>
+                      ) : null}
                       {team.description ? (
                         <p className="max-w-md truncate text-xs text-muted-foreground">
                           {team.description}
@@ -479,20 +490,22 @@ export function StaffTeamsManager({
                     ) : null}
                   </TableCell>
                   <TableCell className="pr-6">
-                    {canManage ? (
+                    {canOpen ? (
                       <AdminRowActions
                         name={team.name}
                         editTitle="Edit team"
                         onEdit={() => router.push(teamHref(orgSlug, team.id))}
                         disabled={busy}
                       >
-                        <DropdownMenuItem
-                          variant="destructive"
-                          onSelect={() => setArchiving(team)}
-                        >
-                          <Archive className="size-4" />
-                          Archive
-                        </DropdownMenuItem>
+                        {canManage ? (
+                          <DropdownMenuItem
+                            variant="destructive"
+                            onSelect={() => setArchiving(team)}
+                          >
+                            <Archive className="size-4" />
+                            Archive
+                          </DropdownMenuItem>
+                        ) : null}
                       </AdminRowActions>
                     ) : null}
                   </TableCell>

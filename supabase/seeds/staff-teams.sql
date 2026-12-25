@@ -21,6 +21,9 @@
 --              classrooms.
 --   Billing    Priya N             Payments and invoices are routed here.
 --   Payouts    Tomas W             Tutor pay is routed here.
+--   The pods are Home pods, Billing and Payouts their own kinds (ADR-037), each with
+--   the permissions its kind starts with. Billing ones mean only owners can change
+--   who is on those two teams.
 --
 -- New families join North pod (the team for new families), and with no lead for new
 -- families, whichever of Harold B and Grace L leads fewer families becomes their lead.
@@ -144,6 +147,22 @@ INSERT INTO public.staff_teams (id, org_id, name, description, created_by) VALUE
    'Payouts', 'Tutor pay and payout details.',
    'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c')
 ON CONFLICT DO NOTHING;
+
+-- Kinds, with the permissions each kind starts with (ADR-037). Stored only: they give no
+-- access yet. Shown under "What it may do" with enable-team-permissions on.
+UPDATE public.staff_teams AS t
+   SET kind = v.kind, permissions = v.permissions
+  FROM (VALUES
+    ('d8000000-0000-0000-0000-000000000101'::uuid, 'home',
+     ARRAY['classrooms.view', 'messages.view', 'support.answer', 'users.view']),
+    ('d8000000-0000-0000-0000-000000000102'::uuid, 'home',
+     ARRAY['classrooms.view', 'messages.view', 'support.answer', 'users.view']),
+    ('d8000000-0000-0000-0000-000000000103'::uuid, 'billing',
+     ARRAY['users.view', 'billing.view', 'billing.operate']),
+    ('d8000000-0000-0000-0000-000000000104'::uuid, 'payouts',
+     ARRAY['users.view', 'billing.view'])
+  ) AS v (id, kind, permissions)
+ WHERE t.id = v.id;
 
 -- Members. Harold B ca5949ee…, Marc F bc6c30e6…; the new staff from above.
 INSERT INTO public.staff_team_members (id, org_id, team_id, staff_profile_id, created_by)

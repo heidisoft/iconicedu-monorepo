@@ -13,3 +13,11 @@ export async function assertDedicatedStaffEnabled(authUserId: string): Promise<v
   const enabled = await isDedicatedStaffEnabled(authUserId);
   if (!enabled) throw new ForbiddenException('Dedicated staff is not available yet.');
 }
+
+/** ADR-037: teams' kinds and permissions can be changed only while this is on. */
+export function isTeamPermissionsEnabled(authUserId: string): Promise<boolean> {
+  return evaluateApiBooleanFlag({
+    flagKey: platformFeatureFlagKeys.enableTeamPermissions,
+    distinctId: authUserId,
+  });
+}

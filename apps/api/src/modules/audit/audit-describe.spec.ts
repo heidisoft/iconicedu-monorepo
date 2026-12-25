@@ -144,6 +144,31 @@ describe('auditChanges', () => {
     ]);
   });
 
+  it('says what a team was given and what was taken away, by name', () => {
+    const describeTeam = (details: Record<string, unknown>) =>
+      describeAuditEvent(
+        {
+          action: 'staff_team.permissions_changed',
+          target_type: 'staff_team',
+          target_id: 't',
+          details,
+        },
+        new Map(),
+      );
+    expect(
+      describeTeam({
+        name: 'North pod',
+        added: 'classrooms.view, classrooms.attendance',
+        removed: 'classrooms.schedule',
+      }),
+    ).toBe(
+      'Changed what the staff team North pod may do: gave it View classrooms, Attendance; took away Change schedules',
+    );
+    expect(describeTeam({ name: 'North pod', kind: 'home' })).toBe(
+      'Changed the kind of the staff team North pod',
+    );
+  });
+
   it('treats missing snapshots as empty', () => {
     expect(auditChanges(null, undefined)).toEqual([]);
   });

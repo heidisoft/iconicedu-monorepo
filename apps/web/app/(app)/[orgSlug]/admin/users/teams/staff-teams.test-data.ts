@@ -14,6 +14,8 @@ export const candidate = (profileId: string, displayName: string): StaffCandidat
 /** One team, Maths support (Sam; Algebra), and the options a manager is offered. */
 export const teamsData = (): StaffTeamsResponse => ({
   canManage: true,
+  canAssign: true,
+  grantablePermissions: ['classrooms.view', 'classrooms.schedule', 'users.view'],
   teams: [
     {
       id: 't1',
@@ -23,6 +25,8 @@ export const teamsData = (): StaffTeamsResponse => ({
       classrooms: [{ learningSpaceId: 'algebra', title: 'Algebra', subject: 'Math' }],
       families: [],
       tutors: [],
+      kind: 'custom',
+      permissions: [],
       version: 'v1',
     },
   ],

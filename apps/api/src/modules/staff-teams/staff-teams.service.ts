@@ -8,6 +8,13 @@ import {
 import { Prisma } from '@prisma/client';
 import {
   ORG_PERMISSION_DETAILS,
+  STAFF_TEAM_GRANTABLE_PERMISSION_KEYS,
+  isOwnerGrantedPermissionKey,
+  isStaffTeamKind,
+  isStaffTeamPermissionKey,
+  normalizeStaffTeamPermissions,
+  type StaffTeamKind,
+  type StaffTeamPermissionKey,
   STAFF_TEAM_CLASSROOMS_MAX,
   STAFF_TEAM_DESCRIPTION_MAX,
   STAFF_TEAM_FAMILIES_MAX,
@@ -32,9 +39,12 @@ import {
   type StaffTeamVM,
   type StaffTeamsResponse,
 } from '@iconicedu/shared-types';
-import { requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
+import { loadOrgAccess, requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
 import { listOrgAdminMembers } from '@iconicedu/api/lib/org/permission-holders';
-import { assertDedicatedStaffEnabled } from '@iconicedu/api/lib/staff-assignments/dedicated-staff-flag';
+import {
+  assertDedicatedStaffEnabled,
+  isTeamPermissionsEnabled,
+} from '@iconicedu/api/lib/staff-assignments/dedicated-staff-flag';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { participantDisplayName } from '@iconicedu/api/modules/channels/admin-channels.service';
 import {
@@ -51,6 +61,8 @@ type TeamRow = {
   id: string;
   name: string;
   description: string | null;
+  kind: StaffTeamKind;
+  permissions: StaffTeamPermissionKey[];
   updated_at: Date;
 };
 type MemberRow = {
@@ -154,8 +166,81 @@ export function parseStaffTeamSave(
       'tutorProfileIds',
       STAFF_TEAM_TUTORS_MAX,
     ),
+    ...(input.kind === undefined ? {} : { kind: kindOf(input.kind) }),
+    ...(input.permissions === undefined
+      ? {}
+      : { permissions: teamPermissionsOf(input.permissions) }),
     ...(options.update ? { version: input.version as string } : {}),
   };
+}
+
+function kindOf(value: unknown): StaffTeamKind {
+  if (!isStaffTeamKind(value)) throw new BadRequestException('Unknown kind of team');
+  return value;
+}
+
+function teamPermissionsOf(value: unknown): StaffTeamPermissionKey[] {
+  if (
+    !Array.isArray(value) ||
+    value.length > STAFF_TEAM_GRANTABLE_PERMISSION_KEYS.length
+  ) {
+    throw new BadRequestException('permissions must be a list of team permissions');
+  }
+  const bad = value.find((key) => !isStaffTeamPermissionKey(key));
+  if (bad !== undefined) {
+    throw new BadRequestException(
+      `${String(bad)} can’t be given by a team: it applies to the whole organization`,
+    );
+  }
+  // Each action brings its area's view, in the catalogue's order, so stored lists compare
+  // and read the same.
+  return normalizeStaffTeamPermissions(value as StaffTeamPermissionKey[]);
+}
+
+const sameIds = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((id) => b.includes(id));
+
+/**
+ * The team permissions someone may give or take away (ADR-037 §5): those their role holds,
+ * and billing ones only for owners.
+ */
+export function grantableTeamPermissions(access: OrgAccessVM): StaffTeamPermissionKey[] {
+  const owner = access.roles.includes('owner');
+  return STAFF_TEAM_GRANTABLE_PERMISSION_KEYS.filter(
+    (key) =>
+      access.permissions.includes(key) && (owner || !isOwnerGrantedPermissionKey(key)),
+  );
+}
+
+/**
+ * Nobody can hand out what they don't hold (ADR-037 §5). `doing` finishes "You can't …",
+ * such as "add people to this team".
+ */
+export function assertMayGive(
+  access: OrgAccessVM,
+  keys: readonly StaffTeamPermissionKey[],
+  doing: string,
+): void {
+  const may = grantableTeamPermissions(access);
+  const missing = keys.filter((key) => !may.includes(key));
+  if (!missing.length) return;
+  if (!access.roles.includes('owner') && missing.some(isOwnerGrantedPermissionKey)) {
+    throw new ForbiddenException(
+      `Only owners can ${doing} when billing permissions are involved.`,
+    );
+  }
+  const labels = missing.map((key) => ORG_PERMISSION_DETAILS[key].label).join(', ');
+  throw new ForbiddenException(
+    `You can’t ${doing}: it involves ${labels}, which you don’t hold.`,
+  );
+}
+
+function requireHeld(access: OrgAccessVM, permission: OrgPermissionKey) {
+  if (!access.permissions.includes(permission)) {
+    throw new ForbiddenException(
+      `${ORG_PERMISSION_DETAILS[permission].label} permission required`,
+    );
+  }
 }
 
 const versionOf = (updatedAt: Date) => updatedAt.toISOString();
@@ -234,11 +319,19 @@ export class StaffTeamsService {
     return requireOrgPermission(authUserId, orgId, permission);
   }
 
+  /** Kinds and permissions are changed only while enable-team-permissions is on. */
+  private async assertTeamPermissionsEnabled(authUserId: string): Promise<void> {
+    if (!(await isTeamPermissionsEnabled(authUserId))) {
+      throw new ForbiddenException('Team permissions are not available yet.');
+    }
+  }
+
   async list(authUserId: string, orgIdInput: unknown): Promise<StaffTeamsResponse> {
     const orgId = uuidOf(orgIdInput, 'orgId');
     const access = await this.authorize(authUserId, orgId, 'users.view');
     const seesClassrooms = access.permissions.includes('classrooms.view');
-    const canManage = access.permissions.includes('staff.assign');
+    const canManage = access.permissions.includes('teams.manage');
+    const canAssign = access.permissions.includes('staff.assign');
     const [
       teams,
       classroomOptions,
@@ -249,9 +342,9 @@ export class StaffTeamsService {
       newTutorTeamId,
     ] = await Promise.all([
       this.readTeams(this.prisma, orgId, { seesClassrooms }),
-      canManage && seesClassrooms ? this.classroomOptions(orgId) : null,
-      canManage ? this.familyOptions(orgId) : null,
-      canManage ? this.tutorOptions(orgId) : null,
+      canAssign && seesClassrooms ? this.classroomOptions(orgId) : null,
+      canAssign ? this.familyOptions(orgId) : null,
+      canAssign ? this.tutorOptions(orgId) : null,
       this.readRouting(orgId),
       this.readNewcomerTeam(orgId, 'families'),
       this.readNewcomerTeam(orgId, 'tutors'),
@@ -259,6 +352,8 @@ export class StaffTeamsService {
     return {
       teams,
       canManage,
+      canAssign,
+      grantablePermissions: canManage ? grantableTeamPermissions(access) : [],
       classroomOptions,
       familyOptions,
       tutorOptions,
@@ -309,12 +404,20 @@ export class StaffTeamsService {
       if ((before?.teamId ?? null) === input.teamId) return;
       let name: string | null = null;
       if (input.teamId) {
-        const [team] = await tx.$queryRaw<Array<{ name: string }>>`
-          select name from public.staff_teams
+        const [team] = await tx.$queryRaw<
+          Array<{ name: string; permissions: StaffTeamPermissionKey[] }>
+        >`
+          select name, permissions from public.staff_teams
            where id = ${input.teamId}::uuid and org_id = ${input.orgId}::uuid
              and archived_at is null
              for no key update`;
         if (!team) throw new NotFoundException('Team not found');
+        // Every new family or tutor would be given to it (ADR-037 §5).
+        assertMayGive(
+          access,
+          team.permissions,
+          `make ${team.name} the team for new ${who}`,
+        );
         name = team.name;
         await table.upsert({
           where: { orgId: input.orgId },
@@ -488,6 +591,19 @@ export class StaffTeamsService {
       }
       const added = teamIds.filter((id) => !current.includes(id));
       const removed = current.filter((id) => !teamIds.includes(id));
+      if (added.length) {
+        // A team that gives permissions gains this target (ADR-037 §5).
+        const granting = await tx.$queryRaw<
+          Array<{ name: string; permissions: StaffTeamPermissionKey[] }>
+        >`
+          select name, permissions from public.staff_teams
+           where org_id = ${orgId}::uuid and id = any(${added}::uuid[])
+             and cardinality(permissions) > 0
+           order by lower(name)`;
+        for (const team of granting) {
+          assertMayGive(access, team.permissions, `give ${team.name} this ${what}`);
+        }
+      }
       const now = new Date();
       const ended = { endedAt: now, endedBy: access.accountId };
       if (removed.length) {
@@ -712,7 +828,20 @@ export class StaffTeamsService {
 
   async create(authUserId: string, body: unknown): Promise<StaffTeamVM> {
     const input = parseStaffTeamSave(body, { update: false });
-    const access = await this.authorize(authUserId, input.orgId, 'staff.assign');
+    const access = await this.authorize(authUserId, input.orgId, 'teams.manage');
+    if (
+      input.learningSpaceIds.length ||
+      input.familyIds.length ||
+      input.tutorProfileIds.length
+    ) {
+      requireHeld(access, 'staff.assign');
+    }
+    const kind = input.kind ?? 'custom';
+    const permissions = input.permissions ?? [];
+    if (kind !== 'custom' || permissions.length) {
+      await this.assertTeamPermissionsEnabled(authUserId);
+    }
+    assertMayGive(access, permissions, 'give a team these permissions');
     this.assertMayChangeClassrooms(access, input.learningSpaceIds, []);
     await this.assertMembers(input.orgId, input.memberProfileIds, []);
     await this.assertClassrooms(input.orgId, input.learningSpaceIds, []);
@@ -725,6 +854,8 @@ export class StaffTeamsService {
             orgId: input.orgId,
             name: input.name,
             description: input.description,
+            kind,
+            permissions,
             createdBy: access.accountId,
           },
           select: { id: true },
@@ -736,6 +867,8 @@ export class StaffTeamsService {
           classrooms: input.learningSpaceIds.length,
           families: input.familyIds.length,
           tutors: input.tutorProfileIds.length,
+          ...(kind === 'custom' ? {} : { kind }),
+          ...(permissions.length ? { permissions: permissions.join(', ') } : {}),
         });
         return team.id;
       });
@@ -755,12 +888,25 @@ export class StaffTeamsService {
   ): Promise<StaffTeamVM> {
     const teamId = uuidOf(teamIdInput, 'teamId');
     const input = parseStaffTeamSave(body, { update: true });
-    const access = await this.authorize(authUserId, input.orgId, 'staff.assign');
+    await assertDedicatedStaffEnabled(authUserId);
+    const access = await loadOrgAccess(authUserId, input.orgId);
+    // What changed decides what it needs (ADR-037 §5); one of the two to start.
+    if (
+      !access.permissions.includes('teams.manage') &&
+      !access.permissions.includes('staff.assign')
+    ) {
+      requireHeld(access, 'teams.manage');
+    }
     const seesClassrooms = access.permissions.includes('classrooms.view');
+    const flagOn =
+      input.kind !== undefined || input.permissions !== undefined
+        ? await isTeamPermissionsEnabled(authUserId)
+        : false;
     try {
       await this.prisma.$transaction(async (tx) => {
         const [team] = await tx.$queryRaw<TeamRow[]>`
-          select id, name, description, updated_at from public.staff_teams
+          select id, name, description, kind, permissions, updated_at
+            from public.staff_teams
            where id = ${teamId}::uuid and org_id = ${input.orgId}::uuid
              and archived_at is null
            for update`;
@@ -796,14 +942,87 @@ export class StaffTeamsService {
           input.tutorProfileIds,
           current.tutorProfileIds,
         );
+        const kind = input.kind ?? team.kind;
+        const permissions = input.permissions ?? team.permissions;
+        const permissionsAdded = permissions.filter(
+          (key) => !team.permissions.includes(key),
+        );
+        const permissionsRemoved = team.permissions.filter(
+          (key) => !permissions.includes(key),
+        );
+        const grantsChanged =
+          kind !== team.kind ||
+          permissionsAdded.length > 0 ||
+          permissionsRemoved.length > 0;
+        if (grantsChanged && !flagOn) {
+          throw new ForbiddenException('Team permissions are not available yet.');
+        }
+        const membersAdded = input.memberProfileIds.filter(
+          (id) => !current.memberProfileIds.includes(id),
+        );
+        const membersRemoved = current.memberProfileIds.filter(
+          (id) => !input.memberProfileIds.includes(id),
+        );
+        const looksAfterAdded =
+          learningSpaceIds.some((id) => !current.learningSpaceIds.includes(id)) ||
+          input.familyIds.some((id) => !current.familyIds.includes(id)) ||
+          input.tutorProfileIds.some((id) => !current.tutorProfileIds.includes(id));
+        const looksAfterChanged =
+          !sameIds(learningSpaceIds, current.learningSpaceIds) ||
+          !sameIds(input.familyIds, current.familyIds) ||
+          !sameIds(input.tutorProfileIds, current.tutorProfileIds);
+        if (
+          team.name !== input.name ||
+          (team.description ?? null) !== input.description ||
+          membersAdded.length ||
+          membersRemoved.length ||
+          grantsChanged
+        ) {
+          requireHeld(access, 'teams.manage');
+        }
+        if (looksAfterChanged) requireHeld(access, 'staff.assign');
+        // Nobody can hand out what they don't hold (ADR-037 §5).
+        assertMayGive(
+          access,
+          [...permissionsAdded, ...permissionsRemoved],
+          'change what this team may do',
+        );
+        if (membersAdded.length) {
+          assertMayGive(access, permissions, 'add people to this team');
+        }
+        if (membersRemoved.length) {
+          assertMayGive(
+            access,
+            [...new Set([...team.permissions, ...permissions])].filter(
+              isOwnerGrantedPermissionKey,
+            ) as StaffTeamPermissionKey[],
+            'take people off this team',
+          );
+        }
+        if (looksAfterAdded) {
+          assertMayGive(access, permissions, 'give this team more to look after');
+        }
         await tx.staffTeam.update({
           where: { id: teamId },
           data: {
             name: input.name,
             description: input.description,
+            kind,
+            permissions,
             updatedAt: new Date(),
           },
         });
+        if (grantsChanged) {
+          await this.audit(tx, access, 'staff_team.permissions_changed', teamId, {
+            name: input.name,
+            kind,
+            ...(kind !== team.kind ? { previousKind: team.kind } : {}),
+            ...(permissionsAdded.length ? { added: permissionsAdded.join(', ') } : {}),
+            ...(permissionsRemoved.length
+              ? { removed: permissionsRemoved.join(', ') }
+              : {}),
+          });
+        }
         const changes = await this.replaceSets(
           tx,
           { ...input, learningSpaceIds },
@@ -833,8 +1052,20 @@ export class StaffTeamsService {
   ): Promise<{ archived: true }> {
     const teamId = uuidOf(teamIdInput, 'teamId');
     const orgId = uuidOf(orgIdInput, 'orgId');
-    const access = await this.authorize(authUserId, orgId, 'staff.assign');
+    const access = await this.authorize(authUserId, orgId, 'teams.manage');
     await this.prisma.$transaction(async (tx) => {
+      const [granting] = await tx.$queryRaw<
+        Array<{ permissions: StaffTeamPermissionKey[] }>
+      >`
+        select permissions from public.staff_teams
+         where id = ${teamId}::uuid and org_id = ${orgId}::uuid and archived_at is null
+           for update`;
+      // Archiving ends a billing team's access too (ADR-037 §5).
+      assertMayGive(
+        access,
+        (granting?.permissions ?? []).filter(isOwnerGrantedPermissionKey),
+        'archive this team',
+      );
       const [team] = await tx.$queryRaw<Array<{ name: string }>>`
         update public.staff_teams
            set archived_at = now(), archived_by = ${access.accountId}::uuid,
@@ -1067,7 +1298,8 @@ export class StaffTeamsService {
       | 'staff_team.archived'
       | 'support_routing.updated'
       | 'staff_team.new_families'
-      | 'staff_team.new_tutors',
+      | 'staff_team.new_tutors'
+      | 'staff_team.permissions_changed',
     targetId: string,
     details: Record<string, string | number>,
     targetType: 'staff_team' | 'organization' = 'staff_team',
@@ -1107,7 +1339,7 @@ export class StaffTeamsService {
     options: { seesClassrooms: boolean; teamId?: string },
   ): Promise<StaffTeamVM[]> {
     const teams = await db.$queryRaw<TeamRow[]>`
-      select id, name, description, updated_at from public.staff_teams
+      select id, name, description, kind, permissions, updated_at from public.staff_teams
        where org_id = ${orgId}::uuid and archived_at is null
          and (${options.teamId ?? null}::uuid is null or id = ${options.teamId ?? null}::uuid)
        order by lower(name), id`;
@@ -1168,6 +1400,8 @@ export class StaffTeamsService {
         })),
       families: families.filter((row) => row.team_id === team.id).map(familyOf),
       tutors: tutors.filter((row) => row.team_id === team.id).map(tutorOf),
+      kind: team.kind,
+      permissions: team.permissions,
       version: versionOf(team.updated_at),
     }));
   }

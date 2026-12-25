@@ -1,10 +1,12 @@
+import { requiredViewPermission, type OrgPermissionKey } from './org-access';
 import type { SupportRequestCategory } from './support-requests';
 
 /**
  * Staff teams (ADR-036): named groups of staff that look after classrooms,
  * families and tutors. A team's members count as each of its classrooms' and
  * families' team; the classroom and family keep their own lead (ADR-029). A
- * support category can be sent to a team (§9). Being on a team gives no access.
+ * support category can be sent to a team (§9). ADR-037: a team can also hold permissions
+ * that apply only to what it looks after (step 1 stores them; nothing uses them yet).
  */
 
 export const STAFF_TEAM_NAME_MAX = 80;
@@ -13,6 +15,114 @@ export const STAFF_TEAM_MEMBERS_MAX = 50;
 export const STAFF_TEAM_CLASSROOMS_MAX = 200;
 export const STAFF_TEAM_FAMILIES_MAX = 500;
 export const STAFF_TEAM_TUTORS_MAX = 200;
+
+/**
+ * The permissions a team can give its members on what it looks after (ADR-037 §3): only
+ * ones that make sense on one record. The database checks the same list.
+ */
+export const STAFF_TEAM_GRANTABLE_PERMISSION_KEYS = [
+  'classrooms.view',
+  'classrooms.update',
+  'classrooms.schedule',
+  'classrooms.attendance',
+  'messages.view',
+  'messages.post',
+  'messages.moderate',
+  'support.answer',
+  'users.view',
+  'users.update',
+  'assessments.view',
+  'assessments.assign',
+  'assessments.grade',
+  'sessions.host',
+  'billing.view',
+  'billing.operate',
+  'billing.refund',
+] as const satisfies readonly OrgPermissionKey[];
+
+export type StaffTeamPermissionKey =
+  (typeof STAFF_TEAM_GRANTABLE_PERMISSION_KEYS)[number];
+
+export function isStaffTeamPermissionKey(
+  value: unknown,
+): value is StaffTeamPermissionKey {
+  return (STAFF_TEAM_GRANTABLE_PERMISSION_KEYS as readonly unknown[]).includes(value);
+}
+
+/**
+ * A team's permissions as stored: each action with its area's `view` (as in roles,
+ * ADR-012), in the catalogue's order, each once.
+ */
+export function normalizeStaffTeamPermissions(
+  keys: readonly StaffTeamPermissionKey[],
+): StaffTeamPermissionKey[] {
+  const wanted = new Set<string>(keys);
+  for (const key of keys) {
+    const view = requiredViewPermission(key);
+    if (view && isStaffTeamPermissionKey(view)) wanted.add(view);
+  }
+  return STAFF_TEAM_GRANTABLE_PERMISSION_KEYS.filter((key) => wanted.has(key));
+}
+
+export const STAFF_TEAM_KINDS = [
+  'home',
+  'classroom_support',
+  'scheduling',
+  'billing',
+  'payouts',
+  'custom',
+] as const;
+
+export type StaffTeamKind = (typeof STAFF_TEAM_KINDS)[number];
+
+export function isStaffTeamKind(value: unknown): value is StaffTeamKind {
+  return (STAFF_TEAM_KINDS as readonly unknown[]).includes(value);
+}
+
+/**
+ * A kind is a label and the permissions a new team starts with (ADR-037 §4); they can be
+ * changed after. Nothing else depends on the kind.
+ */
+export const STAFF_TEAM_KIND_DETAILS: Record<
+  StaffTeamKind,
+  { label: string; description: string; permissions: readonly StaffTeamPermissionKey[] }
+> = {
+  home: {
+    label: 'Home pod',
+    description: 'Looks after families and tutors, and the classrooms they share.',
+    permissions: ['classrooms.view', 'messages.view', 'support.answer', 'users.view'],
+  },
+  classroom_support: {
+    label: 'Classroom support',
+    description: 'Takes attendance and keeps up with classroom messages.',
+    permissions: [
+      'classrooms.view',
+      'classrooms.attendance',
+      'messages.view',
+      'messages.post',
+    ],
+  },
+  scheduling: {
+    label: 'Scheduling',
+    description: 'Moves, cancels and sets up lessons.',
+    permissions: ['classrooms.view', 'classrooms.schedule'],
+  },
+  billing: {
+    label: 'Billing',
+    description: 'Families’ invoices and payments.',
+    permissions: ['users.view', 'billing.view', 'billing.operate'],
+  },
+  payouts: {
+    label: 'Payouts',
+    description: 'Tutors’ pay.',
+    permissions: ['users.view', 'billing.view'],
+  },
+  custom: {
+    label: 'Custom',
+    description: 'Starts with nothing; choose what it may do.',
+    permissions: [],
+  },
+};
 
 export type StaffTeamMemberVM = {
   profileId: string;
@@ -55,6 +165,9 @@ export type StaffTeamVM = {
   classrooms: StaffTeamClassroomVM[];
   families: StaffTeamFamilyVM[];
   tutors: StaffTeamTutorVM[];
+  kind: StaffTeamKind;
+  /** What members may do on what the team looks after (ADR-037). */
+  permissions: StaffTeamPermissionKey[];
   /** Sent back when saving, so a save made from an old view is refused. */
   version: string;
 };
@@ -66,11 +179,21 @@ export type StaffTeamTutorOptionVM = StaffTeamTutorVM & { classroomIds: string[]
 export type StaffTeamsResponse = {
   /** Active teams, by name. */
   teams: StaffTeamVM[];
-  /** Holds `staff.assign`: may create, change and archive teams. */
+  /** Holds `teams.manage`: may create, rename and archive teams and change their members (ADR-037 §5). */
   canManage: boolean;
-  /** Classrooms a team can be given; null unless the reader can manage teams. */
+  /**
+   * Holds `staff.assign`: may change what teams look after, support routing and the teams
+   * new families and tutors join.
+   */
+  canAssign: boolean;
+  /**
+   * The team permissions the reader may give or take away: those their role holds, and
+   * billing ones only for owners (ADR-037 §5).
+   */
+  grantablePermissions: StaffTeamPermissionKey[];
+  /** Classrooms a team can be given; null unless the reader can assign staff. */
   classroomOptions: StaffTeamClassroomVM[] | null;
-  /** Families and tutors a team can look after; null unless the reader can manage teams. */
+  /** Families and tutors a team can look after; null unless the reader can assign staff. */
   familyOptions: StaffTeamFamilyOptionVM[] | null;
   tutorOptions: StaffTeamTutorOptionVM[] | null;
   /** The team each support category goes to (§9), for every routable category. */
@@ -125,6 +248,10 @@ export type StaffTeamSavePayload = {
   learningSpaceIds: string[];
   familyIds: string[];
   tutorProfileIds: string[];
+  /** Left out: unchanged, or `custom` for a new team (ADR-037). */
+  kind?: StaffTeamKind;
+  /** Left out: unchanged, or none for a new team (ADR-037). */
+  permissions?: StaffTeamPermissionKey[];
   version?: string;
 };
 

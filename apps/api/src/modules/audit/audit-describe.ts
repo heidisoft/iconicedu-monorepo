@@ -1,5 +1,7 @@
 import {
+  ORG_PERMISSION_DETAILS,
   ORG_ROLE_DETAILS,
+  isStaffTeamPermissionKey,
   POSTING_PAUSE_OPTIONS,
   TUTOR_OPTIONS,
   isTutorOptionKey,
@@ -248,6 +250,24 @@ export function describeAuditEvent(
         : `Changed the staff team ${nameIn(details.name)}`;
     case 'staff_team.archived':
       return `Archived the staff team ${nameIn(details.name)}`;
+    case 'staff_team.permissions_changed': {
+      const said = (value: unknown) =>
+        typeof value === 'string' && value
+          ? value
+              .split(', ')
+              .map((key) =>
+                isStaffTeamPermissionKey(key) ? ORG_PERMISSION_DETAILS[key].label : key,
+              )
+              .join(', ')
+          : null;
+      const parts = [
+        said(details.added) ? `gave it ${said(details.added)}` : null,
+        said(details.removed) ? `took away ${said(details.removed)}` : null,
+      ].filter(Boolean);
+      return parts.length
+        ? `Changed what the staff team ${nameIn(details.name)} may do: ${parts.join('; ')}`
+        : `Changed the kind of the staff team ${nameIn(details.name)}`;
+    }
     case 'support_routing.updated':
       return 'Changed which teams answer support topics';
     case 'staff_team.new_tutors':

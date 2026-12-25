@@ -1931,6 +1931,10 @@ model StaffTeam {
   updatedAt   DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
   archivedAt  DateTime? @map("archived_at") @db.Timestamptz(6)
   archivedBy  String?   @map("archived_by") @db.Uuid
+  /// ADR-037: a label, and the permissions the team started with.
+  kind        String    @default("custom")
+  /// ADR-037: what members may do on what the team looks after (step 1: stored only).
+  permissions String[]  @default([])
 
   @@unique([orgId, id])
   @@map("staff_teams")

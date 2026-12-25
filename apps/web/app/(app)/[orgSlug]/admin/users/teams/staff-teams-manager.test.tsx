@@ -101,8 +101,9 @@ it('archives a team only after confirming', async () => {
   await waitFor(() => expect(del).toHaveBeenCalledWith('/staff-teams/t1?orgId=org'));
 });
 
-it('shows teams read-only without staff.assign', async () => {
+it('shows teams read-only without teams.manage or staff.assign', async () => {
   data.canManage = false;
+  data.canAssign = false;
   data.classroomOptions = null;
   data.familyOptions = null;
   data.tutorOptions = null;
@@ -204,7 +205,7 @@ it('chooses the team new tutors join when they sign up', async () => {
 });
 
 it('shows the team for new tutors read-only without staff.assign', async () => {
-  data.canManage = false;
+  data.canAssign = false;
   data.newTutorTeamId = 't1';
   renderList();
   expect(await screen.findByText('New tutors join Maths support.')).toBeInTheDocument();
@@ -212,9 +213,37 @@ it('shows the team for new tutors read-only without staff.assign', async () => {
 });
 
 it('shows the team for new families read-only without staff.assign', async () => {
-  data.canManage = false;
+  data.canAssign = false;
   data.newFamilyTeamId = 't1';
   renderList();
   expect(await screen.findByText('New families join Maths support.')).toBeInTheDocument();
   expect(screen.queryByLabelText('Team for new families')).toBeNull();
+});
+
+it('lets someone who only assigns staff open a team, but not make or archive one', async () => {
+  const user = userEvent.setup();
+  data.canManage = false;
+  renderList();
+  const table = await teamsTable();
+  expect(table.getByRole('link', { name: 'Maths support' })).toHaveAttribute(
+    'href',
+    '/acme/admin/users/teams/t1',
+  );
+  expect(screen.queryByRole('link', { name: 'New team' })).toBeNull();
+  expect(
+    screen.queryByRole('button', { name: 'More actions for Maths support' }),
+  ).toBeNull();
+  // Routing is theirs to change.
+  expect(screen.getByRole('button', { name: 'Save routing' })).toBeInTheDocument();
+  await user.click(table.getByRole('button', { name: 'Edit Maths support' }));
+  expect(push).toHaveBeenCalledWith('/acme/admin/users/teams/t1');
+});
+
+it('shows a team’s kind only with team permissions on', async () => {
+  data.teams[0]!.kind = 'scheduling';
+  const { unmount } = render(<StaffTeamsManager orgId="org" orgSlug="acme" />);
+  expect((await teamsTable()).queryByText('Scheduling')).toBeNull();
+  unmount();
+  render(<StaffTeamsManager orgId="org" orgSlug="acme" teamPermissions />);
+  expect((await teamsTable()).getByText('Scheduling')).toBeInTheDocument();
 });

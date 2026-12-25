@@ -1,7 +1,7 @@
 # ADR-037 — Teams grant permissions on what they look after
 
 **Date:** 2026-12-25
-**Status:** Proposed
+**Status:** Accepted (step 1 of §8 built 2026-12-25; steps 2–4 to come)
 
 Amends [ADR-012](012-granular-permissions-and-editable-builtin-roles.md) (access comes from roles
 alone) and supersedes §4 and the team-creating part of §5 of
@@ -164,6 +164,26 @@ grants on. While it is off, teams grant nothing and the team permission editor i
 Each step's read paths are listed and tested for "sees only their team's" before its grants are
 used, and the frontend table-access baseline is not extended.
 
+**Step 1, as built.**
+
+- `staff_teams` gains `kind` and `permissions`; a check constraint keeps any key outside §3 out,
+  whoever writes the row (migration `20261229200000_team_permissions.sql`). Each action is stored
+  with its area's `view`, as in roles.
+- A team save needs `teams.manage` when it changes the name, description, members, kind or
+  permissions, and `staff.assign` when it changes what the team looks after; someone with only
+  `staff.assign` can open a team's page for that. Creating needs `teams.manage`, and `staff.assign`
+  too if it is given anything to look after. Archiving needs `teams.manage`. Support routing and the
+  teams for new families and tutors stay with `staff.assign`.
+- "Nobody can hand out what they don't hold" runs everywhere a team's access could grow: changing
+  its permissions, adding members, giving it a classroom, family or tutor on its page or from a
+  classroom's, family's or tutor's own teams, and choosing it as the team for new families or
+  tutors. For a billing team, taking people off and archiving it are owner-only too.
+- While `enable-team-permissions` is off the API refuses any change to a kind or permissions, and
+  the checks above still run on what is stored, so turning the flag on later can't release access
+  given in the meantime.
+- Nothing reads the permissions yet, so step 1 sends no notice of access gained or lost and shows
+  no "where this comes from". Both come with step 2, when a grant first means something.
+
 ## Alternatives considered
 
 | Option                                               | Why rejected                                                                                                                                    |
@@ -206,9 +226,10 @@ used, and the frontend table-access baseline is not extended.
 ## Open questions
 
 - Should a person's own profile and the parent-facing app ever show which team gives access, or is
-  that only for admins?
+  that only for admins? Until decided, only admins see it (step 2).
 - Should owners be able to keep `teams.manage` holders from making permission-bearing teams at all
-  (only owners), rather than relying on "can't give what you don't hold"?
+  (only owners), rather than relying on "can't give what you don't hold"? Step 1 relies on the rule;
+  an owner can also take `teams.manage` off a role.
 
 ## References
 
@@ -216,3 +237,4 @@ used, and the frontend table-access baseline is not extended.
   [ADR-029](029-dedicated-staff-for-families-and-classrooms.md), [ADR-036](036-staff-teams-for-classrooms.md)
 - Permission catalogue: `packages/shared-types/src/payloads/org-access.ts`
 - Current check: `has_org_permission_for_user()`; API module `apps/api/src/modules/staff-teams`
+- Step 1: migration `20261229200000_team_permissions.sql`; flag `enable-team-permissions`
