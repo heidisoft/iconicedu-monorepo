@@ -38,6 +38,7 @@ import {
   enableConversationAudit,
   enableTutorGifts,
   enableFamilyCardFee,
+  enableFamilyCurrencies,
   enableDedicatedStaff,
   enableActivityHistory,
   enableWorkspaceCreation,
@@ -240,6 +241,9 @@ export default async function Layout({
       billingOperationsEnabled &&
       adminCan('billing.settings') &&
       (await enableFamilyCardFee.run({ identify: { orgId: account.org_id } })),
+    familyCurrencies:
+      billingOperationsEnabled &&
+      (await enableFamilyCurrencies.run({ identify: { orgId: account.org_id } })),
     memberPolicies: memberPoliciesEnabled,
     conversationAudit: conversationAuditEnabled,
     supportQueue: supportQueueEnabled,

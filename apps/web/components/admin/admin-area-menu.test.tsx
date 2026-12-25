@@ -157,6 +157,17 @@ it('folds payment settings into the Settings menu and follows the flags', () => 
     href: '/i/admin/settings/payments/card-fees',
   });
 
+  // ADR-035 phase 3: the Currencies page only while `enable-family-currencies` is on.
+  expect(payments.some(({ id }) => id === 'currencies')).toBe(false);
+  const withCurrencies = buildAdminAreaGroups('settings', {
+    ...OPTIONS,
+    familyCurrencies: true,
+  });
+  expect(withCurrencies[1]!.items.find(({ id }) => id === 'currencies')).toMatchObject({
+    label: 'Currencies',
+    href: '/i/admin/settings/payments/currencies',
+  });
+
   const withoutPayments = buildAdminAreaGroups('settings', {
     ...OPTIONS,
     payments: false,

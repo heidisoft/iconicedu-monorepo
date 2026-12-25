@@ -294,6 +294,16 @@ export async function applyLessonEvaluation(
                 payFxRateId: billable.price.payFxRateId,
               }
             : {}),
+          // ADR-035: the margin in the academy currency, at the month's locked rate.
+          ...(billable?.price.academyCurrency &&
+          billable.price.academyFxRateId &&
+          billable.price.marginAcademyMinor !== undefined
+            ? {
+                academyCurrency: billable.price.academyCurrency,
+                marginAcademyMinor: BigInt(billable.price.marginAcademyMinor),
+                academyFxRateId: billable.price.academyFxRateId,
+              }
+            : {}),
           pricing: (billable ? evaluation.pricing : {}) as Prisma.InputJsonValue,
           creditUsedMinor: BigInt(settlement.creditUsedMinor),
           owedMinor: BigInt(settlement.owedMinor),

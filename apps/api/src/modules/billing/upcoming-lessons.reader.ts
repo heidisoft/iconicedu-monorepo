@@ -2,6 +2,7 @@ import type { PrismaClient } from '@prisma/client';
 import { getLocalDate } from '@iconicedu/utils';
 import type { TutoringPaymentOption } from '@iconicedu/shared-types';
 import type { UpcomingLesson } from './billing-documents-plan';
+import { familyPricingForBooked } from './family-currency';
 import { paymentOptionOn, readPaymentOptionChanges } from './payment-option-schedule';
 import type { LessonPriceSnapshot } from './lesson-charge-plan';
 import { familyPayableMinor } from './effective-lesson-quote';
@@ -42,6 +43,7 @@ export async function readUpcomingCreditLessons(
     | 'tutoringAutomaticOffer'
     | 'tutoringOfferCombinationRule'
     | 'orgBillingSetting'
+    | 'familyCurrencySetting'
   >,
   scope: {
     orgId: string;
@@ -154,6 +156,13 @@ export async function readUpcomingCreditLessons(
       (occurrence.endAt.getTime() - occurrence.startAt.getTime()) / 60_000,
     );
     const { snapshot } = await priceEnrolledLesson(prisma.tutoringPricingSetting, {
+      // ADR-035: lessons booked in a family currency read academy settings too.
+      familyPricing: await familyPricingForBooked(prisma, {
+        orgId: scope.orgId,
+        currency: scope.currency,
+        lessonDates: [billingDate],
+        now: scope.now,
+      }),
       pay: await payOn(prisma, {
         orgId: scope.orgId,
         tutorProfileId: terms.pricingTutorProfileId,

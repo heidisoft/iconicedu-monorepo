@@ -1,6 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { enqueueBillingNotice } from './billing-notice-event';
+import { familyPricingForBooked } from './family-currency';
 import {
   assertRateChangeCanMove,
   movedStart,
@@ -11,6 +12,11 @@ import {
 } from './classroom-rate-change';
 
 jest.mock('./billing-notice-event');
+jest.mock('./family-currency', () => ({
+  familyPricingForBooked: jest.fn(async (_db: unknown, input: { currency: string }) => ({
+    currency: input.currency,
+  })),
+}));
 
 const NOW = new Date('2026-12-13T15:00:00.000Z');
 const row = (
@@ -102,6 +108,9 @@ describe('readClassroomRateChange', () => {
     between = [];
     queryRaw.mockReset().mockResolvedValueOnce([enrollment]).mockResolvedValue([]);
     findSettings.mockResolvedValue({ rateChangeNoticeDays: 30 });
+    jest
+      .mocked(familyPricingForBooked)
+      .mockImplementation(async (_db, input) => ({ currency: input.currency }));
     // The blocking lookup is the only read that asks for one row.
     findMany.mockImplementation(async (args: { take?: number }) =>
       args.take === 1
@@ -123,6 +132,33 @@ describe('readClassroomRateChange', () => {
       after: { familyMinor: 5500, tutorPayMinor: 5000, marginMinor: 500 },
       blockedBy: null,
     });
+  });
+
+  it('prices a family-currency enrollment with the academy rules, as its charges are (ADR-035)', async () => {
+    const fx = {
+      payCurrency: 'USD',
+      billingCurrency: 'AUD',
+      rate: '0.65',
+      rateId: 'fx-1',
+    };
+    jest.mocked(familyPricingForBooked).mockImplementation(async () => ({
+      currency: 'AUD',
+      academy: { currency: 'USD', fx: new Map([['2026-12-20', fx]]) },
+      roundingStepMinor: 50,
+    }));
+    queryRaw
+      .mockReset()
+      .mockResolvedValueOnce([{ ...enrollment, currency: 'AUD' }])
+      .mockResolvedValue([]);
+    await read({ currency: 'AUD' });
+    expect(familyPricingForBooked).toHaveBeenCalledWith(db, {
+      orgId: 'org',
+      currency: 'AUD',
+      lessonDates: ['2026-12-20'],
+      now: NOW,
+    });
+    const reads = findMany.mock.calls.map(([args]) => args.where?.currency);
+    expect(reads).toContainEqual({ in: ['AUD', 'USD'] });
   });
 
   it('moves a higher staff margin too', async () => {

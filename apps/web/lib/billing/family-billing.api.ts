@@ -32,6 +32,8 @@ import type {
   MyBillingFamiliesVM,
   MyLessonsVM,
   SetAutoReloadPayload,
+  FamilyBillingCurrencyVM,
+  SetFamilyBillingCurrencyPayload,
 } from '@iconicedu/shared-types';
 import { checkoutStatePath } from '@iconicedu/web/lib/payments/checkout.api';
 
@@ -198,6 +200,11 @@ export function familyBillingApi(api: ApiClient, orgId: string) {
     /** Add credit now; returns the payment form or Stripe's page to open. */
     addCredit: (familyId: string, input: AddFamilyCreditPayload) =>
       api.post<CheckoutStartVM>(`${family(familyId)}/billing/credit`, input),
+    /** ADR-035 phase 3: the family's billing currency (only while family currencies are on). */
+    billingCurrency: (familyId: string) =>
+      api.get<FamilyBillingCurrencyVM>(`${family(familyId)}/currency`),
+    setBillingCurrency: (familyId: string, input: SetFamilyBillingCurrencyPayload) =>
+      api.put<FamilyBillingCurrencyVM>(`${family(familyId)}/currency`, input),
     setAutoReload: (familyId: string, input: SetAutoReloadPayload) =>
       api.put<FamilyBillingSummaryVM>(`${family(familyId)}/billing/auto-reload`, input),
     removeCard: (familyId: string, methodId: string) =>

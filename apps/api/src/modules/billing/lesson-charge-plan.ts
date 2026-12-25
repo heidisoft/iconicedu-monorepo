@@ -52,6 +52,10 @@ export interface LessonChargePrice {
   payCurrency?: string;
   /** The locked month rate the pay was converted at. */
   payFxRateId?: string;
+  /** ADR-035 phase 3: the margin in the academy currency, for a family currency's charge. */
+  academyCurrency?: string;
+  marginAcademyMinor?: number;
+  academyFxRateId?: string;
 }
 
 /** The pay-currency fields a charge keeps, from its snapshot (ADR-026). */

@@ -4,6 +4,7 @@ import type {
   BillingOverviewVM,
   BillingReportKind,
   BillingReportVM,
+  FamilyBillingCurrencyVM,
   PayoutsVM,
   ReceivedPaymentMethod,
   ReceivedPaymentsVM,
@@ -33,6 +34,7 @@ type ApiClient = {
     options?: { cache?: RequestCache },
   ): Promise<Blob>;
   post<T>(path: string, body: unknown): Promise<T>;
+  put<T>(path: string, body: unknown): Promise<T>;
 };
 
 const NO_STORE = { cache: 'no-store' as const };
@@ -81,6 +83,18 @@ export function billingStaffAreaApi(api: ApiClient, orgId: string) {
       /** ADR-035: return a whole payment's card fee (the API defaults to true). */
       includeCardFee?: boolean;
     }) => api.post<StaffRefundRequestVM>(`${billing}/refunds`, input),
+    /** ADR-035 phase 3: a family's billing currency; staff change it with a reason. */
+    familyCurrency: (familyId: string) =>
+      api.get<FamilyBillingCurrencyVM>(
+        `${billing}/staff/families/${id(familyId)}/currency`,
+        {},
+        NO_STORE,
+      ),
+    setFamilyCurrency: (familyId: string, input: { currency: string; reason: string }) =>
+      api.put<FamilyBillingCurrencyVM>(
+        `${billing}/staff/families/${id(familyId)}/currency`,
+        input,
+      ),
   };
 }
 

@@ -1,4 +1,5 @@
 import type { CardFeeSettingRowVM } from './card-fee';
+import type { FamilyCurrenciesVM } from './family-currency';
 /** Staff billing settings screen (TASK-027): what is in effect now and what is scheduled. */
 
 export type PriceAdjustmentUnit = 'fixed' | 'percentage';
@@ -255,6 +256,8 @@ export interface BillingSettingsOverviewVM {
   taxRates: TaxRateRowVM[];
   /** ADR-035 phase 2: card fee settings; absent while `enable-family-card-fee` is off. */
   cardFees?: CardFeeSettingRowVM[];
+  /** ADR-035 phase 3: currencies families may pay in; absent while `enable-family-currencies` is off. */
+  familyCurrencies?: FamilyCurrenciesVM;
   receiptIdentities: ReceiptIdentityRowVM[];
   receiptDefaults: {
     legalName: string;

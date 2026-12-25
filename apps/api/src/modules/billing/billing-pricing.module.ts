@@ -53,6 +53,12 @@ import { TutorEarningsService } from './tutor-earnings.service';
 import { TutorCancellationTermsController } from './tutor-cancellation-terms.controller';
 import { TutorCancellationTermsService } from './tutor-cancellation-terms.service';
 import { TutorPayRequestsController } from './tutor-pay-requests.controller';
+import {
+  FamilyCurrencyController,
+  FamilyCurrencySettingsController,
+  StaffFamilyCurrencyController,
+} from './family-currencies.controller';
+import { FamilyCurrenciesService } from './family-currencies.service';
 import { TutorPayRequestsService } from './tutor-pay-requests.service';
 
 @Module({
@@ -83,6 +89,9 @@ import { TutorPayRequestsService } from './tutor-pay-requests.service';
     CheckoutStateController,
     StaffBillingDocumentsController,
     StaffFamilyPaymentsController,
+    FamilyCurrencySettingsController,
+    FamilyCurrencyController,
+    StaffFamilyCurrencyController,
   ],
   providers: [
     AutomaticOffersService,
@@ -104,6 +113,7 @@ import { TutorPayRequestsService } from './tutor-pay-requests.service';
     CreditRefundsService,
     BillingDocumentsService,
     FamilyBillingService,
+    FamilyCurrenciesService,
   ],
   exports: [
     BillingAdjustmentsService,

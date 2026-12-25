@@ -22,6 +22,8 @@ import { bookableTutorExistsSql, subjectSetupGaps } from './subject-setup';
 import { parsePricingDate } from './tutoring-pricing-reader';
 import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 import { cardFeeFlagOn } from './card-fee';
+import { academyCurrencyOf, familyCurrenciesFlagOn } from './family-currency';
+import { readFamilyCurrenciesVM } from './family-currencies.service';
 
 export interface DiscountSubmission {
   scope: DiscountScopeVM;
@@ -364,6 +366,7 @@ export class BillingAdjustmentsService {
       issuerDefaults,
       classroomDefaults,
       cardFees,
+      familyCurrencies,
     ] = await Promise.all([
       this.prisma.orgBillingSetting.findMany({ where: { orgId } }),
       this.prisma.tutoringClassOffering.findMany({ where: { orgId } }),
@@ -419,6 +422,11 @@ export class BillingAdjustmentsService {
       cardFeeFlagOn(orgId).then((on) =>
         on ? this.prisma.familyCardFeeSetting.findMany({ where: { orgId } }) : null,
       ),
+      // ADR-035 phase 3: shown only while `enable-family-currencies` is on.
+      familyCurrenciesFlagOn(orgId).then(async (on) => {
+        const academy = on ? await academyCurrencyOf(this.prisma, orgId, now) : null;
+        return academy ? readFamilyCurrenciesVM(this.prisma, orgId, academy) : null;
+      }),
     ]);
     const settingRows = currentAndScheduled(
       settings.map((row) => ({
@@ -557,6 +565,7 @@ export class BillingAdjustmentsService {
         (row) => row.currency,
         today,
       ),
+      ...(familyCurrencies ? { familyCurrencies } : {}),
       ...(cardFees
         ? {
             cardFees: currentAndScheduled(

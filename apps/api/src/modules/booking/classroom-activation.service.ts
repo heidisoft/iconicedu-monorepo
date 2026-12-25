@@ -1,3 +1,8 @@
+import {
+  familyBillingCurrency,
+  familyCurrenciesFlagOn,
+  familyPricingFor,
+} from '@iconicedu/api/modules/billing/family-currency';
 import { createHash } from 'node:crypto';
 import {
   BadRequestException,
@@ -168,11 +173,26 @@ export class ClassroomActivationService {
     const billingDates = occurrences.map(
       (occurrence) => getLocalDate(occurrence.startAt.toISOString(), timezone)!,
     );
+    // ADR-035 phase 3: priced in the family's currency when one family pays.
+    const currency = await familyBillingCurrency(this.prisma, {
+      orgId,
+      familyId:
+        preview.billingFamilyIds.length === 1 ? preview.billingFamilyIds[0]! : null,
+      academyCurrency: config.settings.currency,
+      flagOn: await familyCurrenciesFlagOn(orgId),
+    });
+    const lessonDates = [...new Set(billingDates)];
     const quotes = await readEffectiveLessonQuotes(
       this.prisma.tutoringPricingSetting,
       {
         orgId,
-        currency: config.settings.currency,
+        ...(await familyPricingFor(this.prisma, {
+          orgId,
+          currency,
+          academyCurrency: config.settings.currency,
+          lessonDates,
+          now,
+        })),
         subjectId: preview.subjectId,
         qualifiedTutorProfileId: preview.tutorProfileId ?? undefined,
         classroomId: learningSpaceId,
@@ -183,8 +203,8 @@ export class ClassroomActivationService {
           ? await readTutorPay(this.prisma, {
               orgId,
               tutorProfileId: preview.tutorProfileId,
-              billingCurrency: config.settings.currency,
-              lessonDates: [...new Set(billingDates)],
+              billingCurrency: currency,
+              lessonDates,
               now,
             })
           : undefined,
@@ -207,7 +227,7 @@ export class ClassroomActivationService {
     return {
       learningSpaceId,
       month: month.slice(0, 7),
-      currency: config.settings.currency,
+      currency,
       paymentOption,
       lessons,
       unpricedLessons: lessons.filter((lesson) => lesson.priceMinor === null).length,
@@ -303,6 +323,14 @@ export class ClassroomActivationService {
     };
     const quoteVersion = createHash('sha256').update(JSON.stringify(quote)).digest('hex');
 
+    // ADR-035 phase 3: the class is billed in the family's currency, and any
+    // opening credit is entered in it.
+    const currency = await familyBillingCurrency(this.prisma, {
+      orgId,
+      familyId: input.billingFamilyId,
+      academyCurrency: settings.currency,
+      flagOn: await familyCurrenciesFlagOn(orgId),
+    });
     try {
       return await this.prisma.$transaction(async (tx) => {
         await tx.$queryRaw`
@@ -340,7 +368,7 @@ export class ClassroomActivationService {
             weekday,
             tutorLocalTime,
             tutorTimezone,
-            currency: settings.currency,
+            currency: currency,
             quoteVersion,
             quote: quote as unknown as Prisma.InputJsonValue,
             status: 'confirmed',
@@ -381,7 +409,7 @@ export class ClassroomActivationService {
           const account = await ensureBillingAccount(tx, {
             orgId,
             familyId: input.billingFamilyId,
-            currency: settings.currency,
+            currency: currency,
           });
           await postLedgerOperation(tx, {
             orgId,
@@ -412,7 +440,7 @@ export class ClassroomActivationService {
             billingFamilyId: input.billingFamilyId,
             paymentOption,
             billingStartDate,
-            currency: settings.currency,
+            currency: currency,
             payingGuardianAccountId: input.payingGuardianAccountId ?? null,
             termsVersion: termsVersion ?? null,
             openingCreditMinor: openingCredit,
@@ -523,6 +551,7 @@ export class ClassroomActivationService {
         `
       : [];
 
+    const currenciesOn = await familyCurrenciesFlagOn(orgId);
     const previews: ClassroomActivationPreview[] = [];
     for (const row of rows) {
       const learnerProfileId =
@@ -546,12 +575,27 @@ export class ClassroomActivationService {
         ? proposedBillingStartDate(now, config.settings.billingTimezone)
         : null;
       let lessonPrice: ClassroomActivationPreview['lessonPrice'] = null;
-      if (config && startDate && row.subjectId) {
+      // ADR-035 phase 3: priced in the family's currency when one family pays.
+      const currency = config
+        ? await familyBillingCurrency(this.prisma, {
+            orgId,
+            familyId: billingFamilyIds.length === 1 ? billingFamilyIds[0]! : null,
+            academyCurrency: config.settings.currency,
+            flagOn: currenciesOn,
+          })
+        : null;
+      if (config && currency && startDate && row.subjectId) {
         const quotes = await readEffectiveLessonQuotes(
           this.prisma.tutoringPricingSetting,
           {
             orgId,
-            currency: config.settings.currency,
+            ...(await familyPricingFor(this.prisma, {
+              orgId,
+              currency,
+              academyCurrency: config.settings.currency,
+              lessonDates: [startDate],
+              now,
+            })),
             subjectId: row.subjectId,
             qualifiedTutorProfileId: tutorProfileId ?? undefined,
             classroomId: row.learningSpaceId,
@@ -562,7 +606,7 @@ export class ClassroomActivationService {
               ? await readTutorPay(this.prisma, {
                   orgId,
                   tutorProfileId,
-                  billingCurrency: config.settings.currency,
+                  billingCurrency: currency,
                   lessonDates: [startDate],
                   now,
                 })
@@ -594,7 +638,7 @@ export class ClassroomActivationService {
         tutorProfileId,
         subjectId: row.subjectId,
         billingFamilyIds,
-        currency: config?.settings.currency ?? null,
+        currency,
         paymentOption:
           (config?.offering.defaultPaymentOption as TutoringPaymentOption) ?? null,
         proposedBillingStartDate: startDate,

@@ -16,7 +16,7 @@ import {
   type PaymentSettingsSection,
 } from './payment-settings-sections';
 import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
-import { enableFamilyCardFee } from '@iconicedu/web/flags';
+import { enableFamilyCardFee, enableFamilyCurrencies } from '@iconicedu/web/flags';
 
 export async function PaymentSettingsPage({
   params,
@@ -40,6 +40,11 @@ export async function PaymentSettingsPage({
   if (
     section === 'card-fees' &&
     !(await enableFamilyCardFee.run({ identify: { orgId: org.id } }))
+  )
+    notFound();
+  if (
+    section === 'currencies' &&
+    !(await enableFamilyCurrencies.run({ identify: { orgId: org.id } }))
   )
     notFound();
 

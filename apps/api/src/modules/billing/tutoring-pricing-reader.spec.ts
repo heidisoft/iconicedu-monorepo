@@ -233,3 +233,141 @@ describe('readEffectiveLessonQuotes', () => {
     expect(findMany).not.toHaveBeenCalled();
   });
 });
+
+describe('readEffectiveLessonQuotes in a family currency (ADR-035 phase 3)', () => {
+  const effectiveFrom = new Date('2026-12-01T00:00:00Z');
+  // The academy bills in USD; this family pays in AUD at 0.65 USD per AUD.
+  const fx = { payCurrency: 'USD', billingCurrency: 'AUD', rate: '0.65', rateId: 'fx-1' };
+  const audRequest = {
+    ...request,
+    currency: 'AUD',
+    pay: new Map([[request.lessonDate, fx]]),
+    academy: { currency: 'USD', fx: new Map([[request.lessonDate, fx]]) },
+    roundingStepMinor: 50,
+  };
+  const tutorRate = {
+    id: 'rate',
+    kind: 'subject_rate',
+    amount: 2000,
+    effectiveFrom,
+    currency: 'USD',
+  };
+  const tax = {
+    id: 'tax',
+    kind: 'tax_rate',
+    amount: 1000,
+    effectiveFrom,
+    currency: 'USD',
+    taxInclusive: false,
+    label: 'GST',
+  };
+
+  it('converts an academy fixed margin at the month rate, rounds up, and keeps the tax rate', async () => {
+    const findMany = jest.fn().mockResolvedValue([
+      tutorRate,
+      tax,
+      {
+        id: 'margin',
+        kind: 'organization_margin',
+        amount: 500,
+        marginUnit: 'fixed',
+        effectiveFrom,
+        currency: 'USD',
+      },
+    ]);
+    const quote = await readEffectiveLessonQuote({ findMany }, audRequest);
+    expect(findMany.mock.calls[0][0].where.currency).toEqual({ in: ['AUD', 'USD'] });
+    // Pay US$20.00 is A$30.77, the margin US$5.00 is A$7.69: A$38.46 rounds up to A$38.50.
+    expect(quote?.snapshot).toMatchObject({
+      tutorPayMinor: 3077,
+      marginMinor: 773,
+      familySubtotalMinor: 3850,
+      taxMinor: 385,
+      familyTotalMinor: 4235,
+      academyFx: fx,
+    });
+  });
+
+  it('lets a setting in the family currency win over the academy one from the same date', async () => {
+    const findMany = jest.fn().mockResolvedValue([
+      tutorRate,
+      {
+        id: 'usd-margin',
+        kind: 'organization_margin',
+        amount: 500,
+        marginUnit: 'fixed',
+        effectiveFrom,
+        currency: 'USD',
+      },
+      {
+        id: 'aud-margin',
+        kind: 'organization_margin',
+        amount: 1000,
+        marginUnit: 'fixed',
+        effectiveFrom,
+        currency: 'AUD',
+      },
+    ]);
+    const quote = await readEffectiveLessonQuote({ findMany }, audRequest);
+    expect(quote?.snapshot).toMatchObject({
+      marginSettingId: 'aud-margin',
+      familySubtotalMinor: 4100,
+    });
+  });
+
+  it('carries a percentage margin over and rounds a converted family price up', async () => {
+    const percentage = jest.fn().mockResolvedValue([
+      tutorRate,
+      {
+        id: 'margin',
+        kind: 'organization_margin',
+        amount: 1500,
+        marginUnit: 'percentage',
+        effectiveFrom,
+        currency: 'USD',
+      },
+    ]);
+    await expect(
+      readEffectiveLessonQuote({ findMany: percentage }, audRequest),
+    ).resolves.toMatchObject({ snapshot: { familySubtotalMinor: 3550 } });
+
+    const familyPrice = jest.fn().mockResolvedValue([
+      tutorRate,
+      {
+        id: 'price',
+        kind: 'organization_family_price',
+        amount: 3000,
+        effectiveFrom,
+        currency: 'USD',
+      },
+    ]);
+    // US$30.00 an hour is A$46.15, rounded up to A$46.50.
+    await expect(
+      readEffectiveLessonQuote({ findMany: familyPrice }, audRequest),
+    ).resolves.toMatchObject({ snapshot: { familySubtotalMinor: 4650 } });
+  });
+
+  it('gives no price when a fixed academy amount needs a rate the month does not have', async () => {
+    const findMany = jest.fn().mockResolvedValue([
+      tutorRate,
+      {
+        id: 'margin',
+        kind: 'organization_margin',
+        amount: 500,
+        marginUnit: 'fixed',
+        effectiveFrom,
+        currency: 'USD',
+      },
+    ]);
+    const noRate = { ...fx, rate: null, rateId: undefined };
+    await expect(
+      readEffectiveLessonQuote(
+        { findMany },
+        {
+          ...audRequest,
+          academy: { currency: 'USD', fx: new Map([[request.lessonDate, noRate]]) },
+        },
+      ),
+    ).resolves.toBeNull();
+  });
+});

@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
 } from '@nestjs/common';
+import { familyPricingForBooked } from '@iconicedu/api/modules/billing/family-currency';
 import type { Prisma } from '@prisma/client';
 import { expandRecurringEvents } from '@iconicedu/live-sessions-core';
 import { toUtcFromLocal } from '@iconicedu/utils';
@@ -663,6 +664,13 @@ export class EnrollmentChangesService {
             repriced: boolean,
           ) =>
             priceEnrolledLesson(db.tutoringPricingSetting, {
+              // ADR-035: lessons booked in a family currency read academy settings too.
+              familyPricing: await familyPricingForBooked(db, {
+                orgId,
+                currency: context.currency,
+                lessonDates: [billingDate],
+                now: this.now(),
+              }),
               pay: await payOn(db, {
                 orgId,
                 tutorProfileId,

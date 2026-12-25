@@ -1,7 +1,7 @@
 # ADR-035 — One family pricing rule, families billed in their own currency, and the card fee on the bill
 
 **Date:** 2026-12-24
-**Status:** Accepted (phase 1 built 2026-12-24; phase 2 built 2026-12-24 behind `enable-family-card-fee`; phase 2b built 2026-12-25; phase 3 not started)
+**Status:** Accepted (phase 1 built 2026-12-24; phase 2 built 2026-12-24 behind `enable-family-card-fee`; phase 2b built 2026-12-25; phase 3a built 2026-12-25 behind `enable-family-currencies`; re-quoting booked classes on a currency change and phase 3b not started)
 
 This supersedes:
 
@@ -327,6 +327,47 @@ payment, and the fee is always taxed.
   returns the fee, minus what earlier portions already returned.
 - No migration was needed.
 
+**Phase 3a as built (2026-12-25), behind `enable-family-currencies`:**
+
+- **Settings.** Enabled currencies live in their own dated table, `family_currency_settings`
+  (currency, on or off, an optional rounding step), not in `org_billing_settings.enabled_currencies`
+  as §3.1 proposed. Every change is a new row, so the history is kept, as for the card fee.
+  Staff publish from Settings → Payments → **Currencies**
+  (`POST .../pricing/family-currencies`, audited as `billing.family_currencies_published`). The
+  academy currency is always enabled and can't be published.
+- **Rounding (question 4).** The default step is half a major unit. A built-in table gives
+  larger steps (`FAMILY_PRICE_ROUNDING_MAJOR` in shared-types: LKR 50, INR 10, JPY 50, and
+  others), and staff can override the step per currency. Margin-priced lessons round **up** and
+  the margin takes the rounding. The step replaces ADR-027's FX rounding step for these quotes.
+- **A family's currency.** `family_billing_currencies` keeps a dated row per change, with who
+  made it (`guardian` or `staff`) and, for staff, a reason. Without a row a family uses the
+  academy currency. Families without a row start in the academy currency; choosing at sign-up
+  and defaulting by country are not built.
+- **Changing it (question 3).** A guardian can change it only while the family has no active
+  class, booking hold or unpaid bill (`currency_change_blocked`, with the reasons). Staff with
+  `billing.operate` can change it at any time, with a reason (audited as
+  `billing.family_currency_changed`). New bookings are then priced in the new currency.
+  **Classes already booked keep billing in the currency they were booked in** (the hold's
+  currency), and their credit stays in that currency's account. Re-quoting them in the new
+  currency is phase 3a-2.
+- **Amounts in rules.** A rule set in the family's currency wins. Otherwise fixed amounts,
+  family prices and fixed discounts set in the academy currency are converted at the lesson
+  month's locked rate (pair: family currency → academy currency in `tutor_pay_fx_rates`), and a
+  converted family price is rounded up. Percentages and tax carry over. A quote that needs a
+  rate nobody can supply fails rather than guessing. Staff screens that edit rules per
+  currency are phase 3b.
+- **Charges.** Each lesson charge in a family currency also stores `academy_currency`,
+  `margin_academy_minor` and `academy_fx_rate_id`. A rate used by a charge can't be replaced.
+  The quote snapshot records the rate only when one was used, so existing quote versions are
+  unchanged.
+- **Ledger and Stripe.** Family billing accounts were already per currency. Checkout, bills,
+  credit, autopay and refunds follow the account's currency, so no ledger change was needed. Adaptive
+  Pricing is turned off for a checkout in any currency other than the academy's.
+- **Classroom rate change notices** price an enrollment billed in another currency the way its
+  charges are, so the notice and the bill agree.
+- **Not changed.** Late-cancel shares, tutor earnings and the staff pricing preview stay in the
+  academy currency.
+
 ## Alternatives considered
 
 | Option                                                                     | Why rejected                                                                                                                                                    |
@@ -381,9 +422,9 @@ payment, and the fee is always taxed.
    do some families need a fixed price that isn't a discount?
 2. **Card fee scope:** should top-ups for future lessons carry the fee, or only bills and booking
    checkout?
-3. **Family currency change:** is "no active class, hold or unpaid bill" strict enough, or should
+3. **Family currency change** (decided in phase 3a: guardians are blocked, staff can force it): is "no active class, hold or unpaid bill" strict enough, or should
    staff be able to move a family and refund or transfer the old credit?
-4. **Rounding steps:** half a major unit by default. Which currencies need a larger step (LKR, INR,
+4. **Rounding steps** (decided in phase 3a: a built-in table, overridable): half a major unit by default. Which currencies need a larger step (LKR, INR,
    JPY)?
 5. **Tax on the card fee:** this ADR taxes it, as the academy asked. In some places card fees
    are exempt. Should there be a per-organization "tax the card fee" switch, defaulting on?

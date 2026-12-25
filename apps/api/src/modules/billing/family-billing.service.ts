@@ -604,7 +604,12 @@ export class FamilyBillingService implements OnModuleInit {
       successUrl: withQuery(input.returnUrl, { payment: 'success' }),
       cancelUrl: withQuery(input.returnUrl, { payment: 'cancelled' }),
       ui,
-      adaptivePricing: await adaptivePricingEnabled(this.prisma, input.account.orgId),
+      adaptivePricing: await adaptivePricingEnabled(
+        this.prisma,
+        input.account.orgId,
+        undefined,
+        input.account.currency,
+      ),
     });
     await this.prisma.familyPayment.update({
       where: { id: payment.created.id },

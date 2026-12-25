@@ -42,6 +42,7 @@ import type {
   BillingReportVM,
   PayoutsVM,
   ReceivedPaymentVM,
+  FamilyBillingCurrencyVM,
   StaffFamilyDetailVM,
   StaffFamilyFilter,
   StaffFamilySearchItemVM,
@@ -573,9 +574,94 @@ export function PayoutsPanel({ ops }: PanelProps) {
   );
 }
 
+/**
+ * ADR-035 phase 3: the family's billing currency. Staff can change it with a
+ * reason even while classes are active; those classes keep billing in the
+ * currency they were booked in, and new bookings, top-ups and bills use the new one.
+ */
+function FamilyCurrencyForm({
+  ops,
+  familyId,
+  onDone,
+}: {
+  ops: BillingStaffOps;
+  familyId: string;
+  onDone: () => void;
+}) {
+  const fid = useId();
+  const [current, setCurrent] = useState<FamilyBillingCurrencyVM>();
+  const { busy, error, notice, run } = useStaffAction();
+  useEffect(() => {
+    void ops
+      .familyCurrency(familyId)
+      .then(setCurrent)
+      .catch(() => setCurrent(undefined));
+  }, [ops, familyId]);
+  if (!current || current.options.length < 2) return null;
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const currency = String(data.get('currency') ?? '');
+    const reason = String(data.get('reason') ?? '').trim();
+    const result = await run(
+      () => ops.setFamilyCurrency(familyId, { currency, reason }),
+      {
+        fallback: 'Could not change the billing currency.',
+        done: `Billed in ${currency} from now on.`,
+      },
+    );
+    if (result) {
+      setCurrent(result);
+      onDone();
+    }
+  }
+  return (
+    <div>
+      <h4 className="font-medium">Billing currency</h4>
+      <p className="text-sm text-muted-foreground">
+        Billed in {current.currency}.
+        {current.blockedBy.length
+          ? ' Classes already booked keep billing in the currency they were booked in.'
+          : ''}
+      </p>
+      <form className={adminFieldRowClass} onSubmit={(event) => void submit(event)}>
+        <AdminField id={`${fid}-currency`} label="Currency" required>
+          <AdminNativeSelect
+            id={`${fid}-currency`}
+            name="currency"
+            required
+            defaultValue={current.currency}
+          >
+            {current.options.map((currency) => (
+              <option key={currency} value={currency}>
+                {currency}
+              </option>
+            ))}
+          </AdminNativeSelect>
+        </AdminField>
+        <AdminField id={`${fid}-currency-reason`} label="Reason" required>
+          <Input
+            id={`${fid}-currency-reason`}
+            name="reason"
+            required
+            minLength={3}
+            maxLength={1000}
+          />
+        </AdminField>
+        <AdminSubmitButton pending={busy} size="sm">
+          Change currency
+        </AdminSubmitButton>
+        <ActionStatus error={error} notice={notice} />
+      </form>
+    </div>
+  );
+}
+
 function FamilyDetail({ ops, familyId }: { ops: BillingStaffOps; familyId: string }) {
   const [detail, setDetail] = useState<StaffFamilyDetailVM>();
   const { error, notice, run } = useStaffAction();
+  // ADR-035 phase 3: only while families can be billed in their own currency.
+  const familyCurrencies = Boolean(useAdminMenuOptions()?.familyCurrencies);
   const load = useCallback(async () => {
     const result = await run(() => ops.familyDetail(familyId), {
       fallback: 'Could not load this family.',
@@ -594,6 +680,9 @@ function FamilyDetail({ ops, familyId }: { ops: BillingStaffOps; familyId: strin
     >
       <h3 className="text-sm font-semibold">{detail.familyName}</h3>
       <ActionStatus error={error} notice={notice} />
+      {familyCurrencies ? (
+        <FamilyCurrencyForm ops={ops} familyId={familyId} onDone={() => void load()} />
+      ) : null}
       {detail.summary.accounts.map((account) => (
         <p key={account.currency} className="text-sm">
           {account.currency}: credit{' '}

@@ -20,7 +20,13 @@ import {
 import { paymentOptionOn, readPaymentOptionChanges } from './payment-option-schedule';
 import { readEffectiveLessonQuotes } from './tutoring-pricing-reader';
 import { withCurrentAdjustments } from './effective-lesson-quote';
-import { readTutorPay, type FxLookup, type PayFx } from './tutor-pay-fx';
+import {
+  billingToPayMinor,
+  readTutorPay,
+  type FxLookup,
+  type PayFx,
+} from './tutor-pay-fx';
+import { familyPricingForBooked, type FamilyPricing } from './family-currency';
 import {
   offerRulesOf,
   readOffersForDates,
@@ -196,6 +202,11 @@ export async function priceEnrolledLesson(
      * null in the billing currency. Charges pass a locked month rate.
      */
     pay: PayFx | null;
+    /**
+     * ADR-035 phase 3: the lesson is billed in a family currency other than the
+     * academy's, from `familyPricingForBooked`.
+     */
+    familyPricing?: FamilyPricing;
   },
 ): Promise<{ snapshot: LessonPriceSnapshot; pricing: Record<string, unknown> }> {
   const quoted = input.quotePricing?.find(
@@ -235,6 +246,12 @@ export async function priceEnrolledLesson(
       baseMinutes: input.baseMinutes ?? input.scheduledMinutes,
       lessonMinutes: input.scheduledMinutes,
       pay: new Map([[input.billingDate, input.pay]]),
+      ...(input.familyPricing?.academy
+        ? {
+            academy: input.familyPricing.academy,
+            roundingStepMinor: input.familyPricing.roundingStepMinor,
+          }
+        : {}),
     },
     [input.billingDate],
   );
@@ -302,6 +319,7 @@ export async function readLessonEvaluation(
     | 'tutorPayFxRate'
     | 'fxRate'
     | 'orgFxRate'
+    | 'familyCurrencySetting'
   >,
   scope: LessonScope,
   now: Date,
@@ -480,7 +498,17 @@ export async function readLessonEvaluation(
       lookup: fxLookup,
       lock: true,
     });
+    // ADR-035: a family currency's charge also locks the month's academy rate.
+    const familyPricing = await familyPricingForBooked(prisma, {
+      orgId: scope.orgId,
+      currency: enrollment.currency,
+      lessonDates: [billingDate],
+      now,
+      lookup: fxLookup,
+      lock: true,
+    });
     const priced = await priceEnrolledLesson(prisma.tutoringPricingSetting, {
+      familyPricing,
       pay: pay.get(billingDate) ?? null,
       orgId: scope.orgId,
       currency: enrollment.currency,
@@ -509,6 +537,7 @@ export async function readLessonEvaluation(
       price = lessTutorShare(price, shareMinor);
       pricing = { ...pricing, lateCancelShareMinor: shareMinor };
     }
+    price = withAcademyMargin(price, enrollment.currency, familyPricing, billingDate);
   }
 
   return {
@@ -522,5 +551,32 @@ export async function readLessonEvaluation(
       outcome.status === 'waiting' && windowEnds.length
         ? new Date(Math.max(...windowEnds))
         : null,
+  };
+}
+
+/**
+ * ADR-035 phase 3: a charge in a family currency keeps its margin in the
+ * academy currency at the lesson month's locked rate, for reports. Unchanged
+ * in the academy currency, or while the month has no locked rate.
+ */
+export function withAcademyMargin(
+  price: LessonChargePrice,
+  currency: string,
+  familyPricing: FamilyPricing,
+  billingDate: string,
+): LessonChargePrice {
+  const academy = familyPricing.academy;
+  const fx = academy?.fx.get(billingDate);
+  if (!academy || !fx?.rate || !fx.rateId) return price;
+  return {
+    ...price,
+    academyCurrency: academy.currency,
+    academyFxRateId: fx.rateId,
+    marginAcademyMinor: billingToPayMinor(
+      price.marginMinor,
+      currency,
+      academy.currency,
+      fx.rate,
+    ),
   };
 }

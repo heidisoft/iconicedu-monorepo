@@ -576,6 +576,25 @@ export const enableFamilyCardFee = flag<boolean, { orgId?: string | null }>({
   },
 });
 
+export const enableFamilyCurrencies = flag<boolean, { orgId?: string | null }>({
+  key: platformFeatureFlagKeys.enableFamilyCurrencies,
+  description:
+    'Bills each family in its own currency, chosen from the ones staff enable, and shows the Currencies settings page (ADR-035 phase 3). Off bills every family in the academy currency.',
+  options: [
+    { label: 'Off', value: false },
+    { label: 'On', value: true },
+  ],
+  defaultValue: false,
+  async decide({ entities }) {
+    const orgId = entities?.orgId?.trim();
+    if (!orgId) return false;
+    return evaluateWebBooleanFlag({
+      flagKey: platformFeatureFlagKeys.enableFamilyCurrencies,
+      profileId: `org:${orgId}`,
+    });
+  },
+});
+
 export const webFlags = {
   enableAdminJobStorage,
   enableClassroomWhiteboard,
@@ -609,6 +628,7 @@ export const webFlags = {
   enableWorkspaceCreation,
   enableTutorGifts,
   enableFamilyCardFee,
+  enableFamilyCurrencies,
 } as const;
 
 export type WebFlagKey = keyof typeof webFlags;

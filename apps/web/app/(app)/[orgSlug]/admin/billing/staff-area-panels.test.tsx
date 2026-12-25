@@ -32,6 +32,7 @@ it('calls the staff-area API routes', async () => {
     getText: vi.fn(),
     getBlob: vi.fn(),
     post: vi.fn(),
+    put: vi.fn(),
   };
   const area = billingStaffAreaApi(api, 'org-1');
   await area.searchFamilies({ q: 'Rivera', filter: 'past_due' });

@@ -25,6 +25,12 @@ export interface LessonPriceInput {
    * out in it, then turned into the billing currency at `rate` for the split.
    */
   payFx?: { payCurrency: string; billingCurrency: string; rate: string };
+  /**
+   * ADR-035 phase 3: the family pays in a currency other than the academy's,
+   * so a margin-priced lesson is rounded up to this step (minor units) even
+   * when the tutor is paid in that currency. Replaces the ADR-027 step.
+   */
+  roundingStepMinor?: number;
 }
 
 /** Where a lesson's margin came from, most specific first. */
@@ -170,12 +176,14 @@ export function calculateLessonPrice(input: LessonPriceInput) {
   // ADR-027: converted pay plus a margin gives amounts like $11.67 that move
   // with the rate, so the price is rounded up to a half unit and the margin
   // takes the rounding. A family price is already a round amount.
+  const step = input.roundingStepMinor
+    ? requireInteger(input.roundingStepMinor, 1, 'rounding step')
+    : input.payFx
+      ? BigInt(fxPriceRoundingMinor(input.payFx.billingCurrency))
+      : null;
   const roundedMargin =
-    input.payFx && input.margin.kind !== 'family_price'
-      ? roundUp(
-          tutorPay + margin,
-          BigInt(fxPriceRoundingMinor(input.payFx.billingCurrency)),
-        ) - tutorPay
+    step && input.margin.kind !== 'family_price'
+      ? roundUp(tutorPay + margin, step) - tutorPay
       : margin;
   const familySubtotal = tutorPay + roundedMargin - discount;
   if (familySubtotal < 0n) {

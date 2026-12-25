@@ -275,11 +275,16 @@ export class BookingCheckoutService implements OnModuleInit {
       replacesSessionId = attempt.stripeSessionId;
     }
 
-    const [row, hold, adaptivePricing] = await Promise.all([
+    const [row, hold] = await Promise.all([
       this.prisma.bookingCheckoutAttempt.findUniqueOrThrow({ where: { id: attempt.id } }),
       this.prisma.bookingHold.findUniqueOrThrow({ where: { id: holdId } }),
-      adaptivePricingEnabled(this.prisma, orgId),
     ]);
+    const adaptivePricing = await adaptivePricingEnabled(
+      this.prisma,
+      orgId,
+      undefined,
+      hold.currency,
+    );
     const savedCustomerId = await this.savedCustomerId({
       orgId,
       familyId: hold.billingFamilyId,

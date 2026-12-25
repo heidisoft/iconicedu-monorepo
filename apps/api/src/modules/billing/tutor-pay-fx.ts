@@ -194,7 +194,25 @@ async function resolveMonth(
     billingCurrency,
   );
   if (payCurrency === billingCurrency) return null;
-  const key = { orgId, month, billingCurrency, payCurrency };
+  return resolvePairMonth(
+    db,
+    { orgId, month, billingCurrency, payCurrency },
+    { started, lock: input.lock, lookup },
+  );
+}
+
+/**
+ * The rate in force for one currency pair and month: the locked row, else
+ * (when `lock` and the month has started) today's rate locked now, else the
+ * latest earlier month's rate or today's as an estimate.
+ */
+async function resolvePairMonth(
+  db: Pick<PrismaClient, 'tutorPayFxRate'>,
+  key: { orgId: string; month: Date; billingCurrency: string; payCurrency: string },
+  options: { started: boolean; lock?: boolean; lookup: FxLookup },
+): Promise<PayFx> {
+  const { orgId, month, billingCurrency, payCurrency } = key;
+  const { started, lookup } = options;
   const inForce = await monthRateInForce(db, key);
   if (inForce) {
     return {
@@ -204,7 +222,7 @@ async function resolveMonth(
       rateId: inForce.id,
     };
   }
-  if (input.lock && started) {
+  if (options.lock && started) {
     const today = await lookup(orgId, billingCurrency, payCurrency);
     if (!today) return { payCurrency, billingCurrency, rate: null };
     const locked = await db.tutorPayFxRate.create({
@@ -268,4 +286,74 @@ export function serviceFxLookup(
       ? { rate, asOf: new Date(manualAt), source: 'manual' }
       : { rate, asOf: new Date(rates.ratesAsOf), source: 'feed' };
   };
+}
+
+/**
+ * ADR-035 phase 3: the month rates that turn academy-currency amounts into a
+ * family's currency, from the same locked table as tutor pay (the family
+ * currency is the billing side, the academy currency the pay side). Null for
+ * every date when the family pays in the academy currency.
+ */
+export async function readAcademyFx(
+  db: Pick<PrismaClient, 'tutorPayFxRate' | 'fxRate' | 'orgFxRate'>,
+  input: {
+    orgId: string;
+    familyCurrency: string;
+    academyCurrency: string;
+    lessonDates: readonly string[];
+    now: Date;
+    lookup?: FxLookup;
+    lock?: boolean;
+  },
+): Promise<Map<string, PayFx | null>> {
+  const result = new Map<string, PayFx | null>();
+  if (input.familyCurrency === input.academyCurrency) {
+    for (const date of input.lessonDates) result.set(date, null);
+    return result;
+  }
+  const lookup = input.lookup ?? cachedFxLookup(db);
+  const currentMonth = monthOf(input.now.toISOString().slice(0, 10));
+  const byMonth = new Map<string, Promise<PayFx>>();
+  for (const date of input.lessonDates) {
+    const month = monthOf(date);
+    const key = month.toISOString().slice(0, 10);
+    let found = byMonth.get(key);
+    if (!found) {
+      found = resolvePairMonth(
+        db,
+        {
+          orgId: input.orgId,
+          month,
+          billingCurrency: input.familyCurrency,
+          payCurrency: input.academyCurrency,
+        },
+        { started: month <= currentMonth, lock: input.lock, lookup },
+      );
+      byMonth.set(key, found);
+    }
+    result.set(date, await found);
+  }
+  return result;
+}
+
+/**
+ * A billing-currency amount in the pay currency's minor units at `rate` (pay
+ * units per billing unit), rounded half up: the reverse of `payToBillingMinor`.
+ * Signed, since a margin can be negative.
+ */
+export function billingToPayMinor(
+  billingMinor: number,
+  billingCurrency: string,
+  payCurrency: string,
+  rate: string,
+) {
+  if (!Number.isSafeInteger(billingMinor)) throw new RangeError('Invalid amount');
+  const negative = billingMinor < 0;
+  const numerator =
+    BigInt(Math.abs(billingMinor)) *
+    10n ** BigInt(currencyMinorDigits(payCurrency)) *
+    scaledRate(rate);
+  const denominator = 10n ** BigInt(currencyMinorDigits(billingCurrency)) * RATE_SCALE;
+  const value = Number((numerator + denominator / 2n) / denominator);
+  return negative ? -value : value;
 }

@@ -1,3 +1,8 @@
+import {
+  familyBillingCurrency,
+  familyCurrenciesFlagOn,
+  familyPricingFor,
+} from '@iconicedu/api/modules/billing/family-currency';
 import { parseGradeLevel, type BookingOptionsVM } from '@iconicedu/shared-types';
 import {
   BadRequestException,
@@ -451,6 +456,13 @@ export class BookingSlotsService {
       ...offerBase,
       lesson: { subjectId: query.subjectId, tutorProfileId: '' },
     });
+    // ADR-035 phase 3: slots are priced in the family's billing currency.
+    const currency = await familyBillingCurrency(this.prisma, {
+      orgId,
+      familyId: offerBase.billingFamilyId,
+      academyCurrency: settings.currency,
+      flagOn: await familyCurrenciesFlagOn(orgId),
+    });
 
     const horizonEnd = bookingHorizonEnd(
       searchEnd.toISOString(),
@@ -536,11 +548,18 @@ export class BookingSlotsService {
         },
         [...dates],
       );
+      const familyPricing = await familyPricingFor(this.prisma, {
+        orgId,
+        currency,
+        academyCurrency: settings.currency,
+        lessonDates: [...dates],
+        now,
+      });
       const quotes = await readEffectiveLessonQuotes(
         this.prisma.tutoringPricingSetting,
         {
           orgId,
-          currency: settings.currency,
+          ...familyPricing,
           subjectId: query.subjectId,
           qualifiedTutorProfileId: tutor.tutorProfileId,
           quotedAt: now,
@@ -550,7 +569,7 @@ export class BookingSlotsService {
           pay: await readTutorPay(this.prisma, {
             orgId,
             tutorProfileId: tutor.tutorProfileId,
-            billingCurrency: settings.currency,
+            billingCurrency: currency,
             lessonDates: [...dates],
             now,
           }),
@@ -596,7 +615,7 @@ export class BookingSlotsService {
               getLocalTime(lesson.startAt, query.displayTimezone) !== firstLocal,
           ),
           durationMinutes: offering.durationMinutes,
-          currency: settings.currency,
+          currency: currency,
           paymentOption,
           introductoryOffer: introductoryOffer?.offer.type ?? 'none',
           firstLessonPriceMinor: lessons[0]!.priceMinor,
@@ -608,7 +627,7 @@ export class BookingSlotsService {
             recurrenceWeekday: candidate.recurrenceWeekday,
             recurrenceLocalTime: candidate.recurrenceLocalTime,
             recurrenceTimezone: candidate.recurrenceTimezone,
-            currency: settings.currency,
+            currency: currency,
             paymentOption,
             introductoryOffer: introductoryOffer?.offer.type ?? 'none',
             durationMinutes: offering.durationMinutes,

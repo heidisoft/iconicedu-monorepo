@@ -345,6 +345,43 @@ behind `enable-family-card-fee`, which is evaluated per organization (distinct i
   requests always include it. Earlier, smaller portions keep the fee. A fee goes back at most
   once per payment (ADR-035 phase 2b).
 
+## Family Currencies (ADR-035 Phase 3a)
+
+An organization can bill families in currencies other than its own. It is off by default and
+behind `enable-family-currencies`, evaluated per organization (distinct id `org:<orgId>`). While
+the flag is off, every family is quoted and billed in the academy currency, the **Currencies**
+page and the family's currency card are hidden, and the routes below refuse changes. Bookings
+already priced in another currency keep it.
+
+- **Enabling a currency.** Settings → Payments → **Currencies** publishes a dated
+  `family_currency_settings` row: on or off, and an optional rounding step
+  (`POST /billing/:orgId/pricing/family-currencies`, audited as
+  `billing.family_currencies_published`). Check the academy's Stripe account can charge the
+  currency first. The academy currency is always on.
+- **Rounding.** Margin-priced lessons round **up** to the step: half a major unit by default,
+  or the built-in step for currencies such as LKR 50, INR 10 and JPY 50
+  (`FAMILY_PRICE_ROUNDING_MAJOR`). The margin takes the rounding.
+- **A family's currency.** Guardians choose it on Billing
+  (`PUT /billing/:orgId/families/:familyId/currency`). They are refused
+  (`currency_change_blocked`) while the family has an active class, a booking hold or an unpaid
+  bill. Staff with `billing.operate` can change it at any time from the staff billing area, with
+  a reason (`PUT /billing/:orgId/staff/families/:familyId/currency`, audited as
+  `billing.family_currency_changed`). Each change is a dated `family_billing_currencies` row.
+- **What a change does.** New bookings are quoted in the new currency. Classes already booked
+  keep billing in the currency they were booked in, and credit stays in its own currency's
+  account, used up there or refunded. It is never converted.
+- **Prices.** Rules set in the family's currency win. Otherwise the academy's fixed amounts,
+  family prices and fixed discounts are converted at the lesson month's locked rate in
+  `tutor_pay_fx_rates` (family currency → academy currency). Percentages and tax carry over. If
+  no rate is known, the slot can't be quoted.
+- **Charges and reports.** Each charge in a family currency also stores the margin in the
+  academy currency and the rate used (`margin_academy_minor`, `academy_fx_rate_id`). A rate a
+  charge used can't be replaced. Reports in the academy currency, with an exchange gain or loss
+  column, are phase 3b.
+- **Stripe.** Checkout, bills, autopay and refunds use the family account's currency. Adaptive
+  Pricing is never used for a checkout in a currency other than the academy's
+  (`adaptivePricingEnabled`).
+
 ## Lesson-Credit Checkout
 
 ### Introductory offers
@@ -706,7 +743,7 @@ Remaining: mobile Billing does not show the statement view yet. Approval request
 
 ## Currency Estimates And Adaptive Pricing
 
-Each organization bills in one currency: the `currency` in its billing settings. Every price, charge, credit, bill, refund and tutor payout is in that currency. Option A in [the multi-currency discovery](../../plan/discovery-multi-currency-1.md) explains why.
+Each organization bills in one currency: the `currency` in its billing settings. Every price, charge, credit, bill, refund and tutor payout is in that currency, unless it enables family currencies (see Family Currencies above). Option A in [the multi-currency discovery](../../plan/discovery-multi-currency-1.md) explains why.
 
 **Estimates (display only).** When the person sees billing (a guardian) or teaching (a tutor), **Settings → Preferences → Currency** lets them pick a preferred currency (`profiles.preferred_currency`, saved through `PUT /profiles/:id/preferred-currency`, which accepts an ISO 4217 code or `null`). Amounts then show a muted "≈ AUD 68.23" beside them on the booking hold, Billing, Earnings and Rates screens, with a footnote giving the rate date and the source.
 

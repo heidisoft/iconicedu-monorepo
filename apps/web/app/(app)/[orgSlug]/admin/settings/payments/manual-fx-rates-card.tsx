@@ -153,7 +153,7 @@ export function ManualFxRatesCard({ orgId }: { orgId: string }) {
   return (
     <AdminEditorPanel
       title="Manual exchange rates"
-      description="Families and tutors can see “≈” estimates in their own currency. When the exchange rate service can’t be reached, or doesn’t list a currency, these rates are used instead. Families are always charged in your billing currency. If the service is down when a tutor pay month locks its rate, your rate for that currency is used."
+      description="Families and tutors can see “≈” estimates in their own currency. When the exchange rate service can’t be reached, or doesn’t list a currency, these rates are used instead. Families are charged in your billing currency unless you enable more currencies for them, which use these rates too. If the service is down when a tutor pay month locks its rate, your rate for that currency is used."
       actions={
         base ? (
           <Button size="sm" onClick={() => open(null)} disabled={busy !== null}>

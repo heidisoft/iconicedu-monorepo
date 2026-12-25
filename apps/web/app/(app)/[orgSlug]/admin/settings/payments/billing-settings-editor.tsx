@@ -59,6 +59,7 @@ import {
 import { ManualFxRatesCard } from './manual-fx-rates-card';
 import { PayFxRatesCard } from './pay-fx-rates-card';
 import type { BillingSection } from './payment-settings-sections';
+import { FamilyCurrenciesSection } from './family-currencies-section';
 import { FamilyPricingSection } from './pricing-sections';
 import { useBillingSettings } from './use-billing-settings';
 
@@ -715,6 +716,15 @@ export function BillingSettingsEditor({
           )}
         </Section>
       )}
+
+      {section === 'currencies' &&
+        (data.familyCurrencies ? (
+          <FamilyCurrenciesSection data={data.familyCurrencies} publish={publish} />
+        ) : (
+          <p role="status" className="text-muted-foreground text-sm">
+            Family currencies are not available for this organization.
+          </p>
+        ))}
 
       {section === 'receipts' && (
         <Section<ReceiptIdentityRowVM>

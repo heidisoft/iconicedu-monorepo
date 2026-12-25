@@ -4,7 +4,12 @@ import {
   rebaseTutorPay,
   type LessonPriceSnapshot,
 } from './lesson-charge-plan';
-import { payToBillingMinor, rateString, readTutorPay } from './tutor-pay-fx';
+import {
+  billingToPayMinor,
+  payToBillingMinor,
+  rateString,
+  readTutorPay,
+} from './tutor-pay-fx';
 
 describe('payToBillingMinor (ADR-026 step 2)', () => {
   it('turns LKR pay into USD exactly at the month rate, rounding half up', () => {
@@ -214,5 +219,14 @@ describe('readTutorPay', () => {
       rate: '298',
     });
     expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe('billingToPayMinor (ADR-035 phase 3)', () => {
+  it('turns a family-currency margin back into the academy currency, signed', () => {
+    // A$7.73 at 0.65 USD per AUD is US$5.02; a loss stays a loss.
+    expect(billingToPayMinor(773, 'AUD', 'USD', '0.65')).toBe(502);
+    expect(billingToPayMinor(-100, 'AUD', 'USD', '0.65')).toBe(-65);
+    expect(billingToPayMinor(0, 'AUD', 'USD', '0.65')).toBe(0);
   });
 });

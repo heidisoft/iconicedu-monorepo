@@ -1,4 +1,9 @@
 import {
+  familyBillingCurrency,
+  familyCurrenciesFlagOn,
+  familyPricingFor,
+} from '@iconicedu/api/modules/billing/family-currency';
+import {
   BadRequestException,
   ConflictException,
   Injectable,
@@ -473,6 +478,8 @@ export class BookingHoldsService {
       });
     }
 
+    // ADR-035 phase 3: asked before the transaction, since it may ask PostHog.
+    const currenciesOn = await familyCurrenciesFlagOn(orgId);
     try {
       const hold = await this.prisma.$transaction(
         async (tx) => {
@@ -554,11 +561,25 @@ export class BookingHoldsService {
           };
           const offerContext = await readOfferContext(tx, offerRequest);
           const offers = offersByDate(offerContext, offerRequest, lessonDates);
+          // ADR-035 phase 3: the hold is priced in the family's billing currency.
+          const currency = await familyBillingCurrency(tx, {
+            orgId,
+            familyId: billingFamilyId,
+            academyCurrency: settings.currency,
+            flagOn: currenciesOn,
+          });
+          const familyPricing = await familyPricingFor(tx, {
+            orgId,
+            currency,
+            academyCurrency: settings.currency,
+            lessonDates,
+            now,
+          });
           const quotes = await readEffectiveLessonQuotes(
             tx.tutoringPricingSetting,
             {
               orgId,
-              currency: settings.currency,
+              ...familyPricing,
               subjectId: input.subjectId,
               qualifiedTutorProfileId: tutor.tutorProfileId,
               quotedAt: now,
@@ -568,7 +589,7 @@ export class BookingHoldsService {
               pay: await readTutorPay(tx, {
                 orgId,
                 tutorProfileId: tutor.tutorProfileId,
-                billingCurrency: settings.currency,
+                billingCurrency: currency,
                 lessonDates,
                 now,
               }),
@@ -598,7 +619,7 @@ export class BookingHoldsService {
             recurrenceWeekday: input.recurrenceWeekday,
             recurrenceLocalTime: input.recurrenceLocalTime,
             recurrenceTimezone: input.recurrenceTimezone,
-            currency: settings.currency,
+            currency: currency,
             paymentOption,
             introductoryOffer: introductory?.offer.type ?? 'none',
             durationMinutes: offering.durationMinutes,
@@ -628,6 +649,7 @@ export class BookingHoldsService {
             nextOffer: nextOfferForBooking(offerContext, offerRequest),
             skippedForClosure: coverage.skippedForClosure,
             slotQuoteVersion: currentSlotVersion,
+            currency,
           });
           if (
             firstPurchase &&
@@ -657,7 +679,7 @@ export class BookingHoldsService {
               recurrenceWeekday: input.recurrenceWeekday,
               recurrenceLocalTime: input.recurrenceLocalTime,
               recurrenceTimezone: input.recurrenceTimezone,
-              currency: settings.currency,
+              currency: currency,
               quoteVersion: quoteVersionOf(quote),
               tutorCodeId,
               classOfferId: fromOffer?.offerId ?? null,
@@ -1563,6 +1585,8 @@ export class BookingHoldsService {
       skippedForClosure: HoldQuote['skippedForClosure'];
       slotQuoteVersion: string;
       cancellationTerms: TutorCancellationTermsValues | null;
+      /** ADR-035: the family's billing currency; the academy currency without one. */
+      currency?: string;
     },
   ): Promise<HoldQuote> {
     const { settings, offering } = input.config;
@@ -1571,7 +1595,7 @@ export class BookingHoldsService {
         orgId_familyId_currency: {
           orgId: input.orgId,
           familyId: input.billingFamilyId,
-          currency: settings.currency,
+          currency: input.currency ?? settings.currency,
         },
       },
       select: { id: true },

@@ -1288,6 +1288,10 @@ model LessonCharge {
   tutorPayCurrency   String?  @map("tutor_pay_currency")
   tutorPayLocalMinor BigInt?  @map("tutor_pay_local_minor")
   payFxRateId        String?  @map("pay_fx_rate_id") @db.Uuid
+  /// ADR-035: the margin in the academy currency, set only when the family pays in another.
+  academyCurrency    String?  @map("academy_currency")
+  marginAcademyMinor BigInt?  @map("margin_academy_minor")
+  academyFxRateId    String?  @map("academy_fx_rate_id") @db.Uuid
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   @@unique([orgId, enrollmentId, occurrenceKey, version])
@@ -1473,6 +1477,35 @@ model FamilyCardFeeSetting {
 
   @@index([orgId, currency, effectiveFrom(sort: Desc), createdAt(sort: Desc)], map: "family_card_fee_settings_effective")
   @@map("family_card_fee_settings")
+}
+
+/// ADR-035: currencies families may pay in and their rounding step. Newest row per currency wins.
+model FamilyCurrencySetting {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId              String   @map("org_id") @db.Uuid
+  currency           String
+  enabled            Boolean
+  roundingStepMinor  BigInt?  @map("rounding_step_minor")
+  createdByAccountId String   @map("created_by_account_id") @db.Uuid
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([orgId, currency, createdAt(sort: Desc)], map: "family_currency_settings_current")
+  @@map("family_currency_settings")
+}
+
+/// ADR-035: the currency a family is billed in. Newest row wins; none means the academy currency.
+model FamilyBillingCurrency {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orgId              String   @map("org_id") @db.Uuid
+  familyId           String   @map("family_id") @db.Uuid
+  currency           String
+  changedByKind      String   @map("changed_by_kind")
+  reason             String?
+  createdByAccountId String   @map("created_by_account_id") @db.Uuid
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([orgId, familyId, createdAt(sort: Desc)], map: "family_billing_currencies_current")
+  @@map("family_billing_currencies")
 }
 
 model FamilyPaymentItem {

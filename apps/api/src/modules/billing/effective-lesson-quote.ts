@@ -75,6 +75,18 @@ export interface QuoteInput {
    * so what families pay never moves with the rate once booked.
    */
   payFx?: PayFx | null;
+  /**
+   * ADR-035 phase 3: the family pays in a currency other than the academy's.
+   * The month rate from the academy currency (`payCurrency` here) into the
+   * family's (`billingCurrency`), kept on the snapshot so a charge can store its
+   * margin in the academy currency. No price without a rate.
+   */
+  academyFx?: PayFx | null;
+  /**
+   * ADR-035: margin-priced lessons in a family currency are rounded up to this
+   * step, in minor units, and the margin takes the rounding.
+   */
+  roundingStepMinor?: number;
 }
 
 export interface DiscountSetting extends EffectiveSetting<LessonMargin> {
@@ -199,6 +211,8 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
   const organizationMargin = effectiveAt(curriculum.organizationMargins, lessonDate);
   const payFx = input.payFx ?? undefined;
   if (payFx && !payFx.rate) return null;
+  const academyFx = input.academyFx ?? undefined;
+  if (academyFx && !academyFx.rate) return null;
   const prices = curriculum.familyPrices;
   const familyPrice = {
     classroom: effectiveAt(prices?.classroom ?? [], lessonDate),
@@ -309,6 +323,7 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
     lessonMinutes: input.lessonMinutes,
     discountMinor: 0,
     payFx: pay,
+    ...(input.roundingStepMinor ? { roundingStepMinor: input.roundingStepMinor } : {}),
   });
   const { discountMinor, discounts } = calculateLessonDiscounts(
     undiscounted.familySubtotalMinor,
@@ -332,6 +347,16 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
     marginSettingId: marginSetting.id,
     ...settings,
     ...(pay ? { payFx: pay } : {}),
+    ...(academyFx
+      ? {
+          academyFx: {
+            payCurrency: academyFx.payCurrency,
+            billingCurrency: academyFx.billingCurrency,
+            rate: academyFx.rate!,
+            ...(academyFx.rateId ? { rateId: academyFx.rateId } : {}),
+          },
+        }
+      : {}),
     ...price,
     ...(discounts.length ? { discounts } : {}),
     ...taxAdjustments(

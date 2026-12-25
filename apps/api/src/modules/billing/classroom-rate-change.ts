@@ -7,10 +7,15 @@ import { familyPayableMinor } from './effective-lesson-quote';
 import { enrollmentTermsOn, readEnrollmentChanges } from './lesson-change-terms';
 import { parsePricingDate, readEffectiveLessonQuotes } from './tutoring-pricing-reader';
 import { payOn, readTutorPay, type PayModels } from './tutor-pay-fx';
+import { familyPricingForBooked } from './family-currency';
 
 type Db = Pick<
   Prisma.TransactionClient,
-  '$queryRaw' | 'tutoringPricingSetting' | 'orgBillingSetting' | PayModels
+  | '$queryRaw'
+  | 'tutoringPricingSetting'
+  | 'orgBillingSetting'
+  | 'familyCurrencySetting'
+  | PayModels
 >;
 
 /** A classroom-level pricing row that is about to take effect. */
@@ -162,6 +167,14 @@ export async function readClassroomRateChange(
 
   const pricesOn = async (date: string, startsOn: string) => {
     const terms = enrollmentTermsOn(enrollment, changes, date);
+    // ADR-035: an enrollment billed in a family currency is priced as its
+    // charges will be, with the academy's rules converted at the month's rate.
+    const familyPricing = await familyPricingForBooked(db, {
+      orgId,
+      currency: enrollment.currency,
+      lessonDates: [date],
+      now,
+    });
     const price = async (
       withCandidate: boolean,
     ): Promise<ClassroomRatePriceVM | null> => {
@@ -197,6 +210,12 @@ export async function readClassroomRateChange(
         {
           orgId,
           currency: enrollment.currency,
+          ...(familyPricing.academy
+            ? {
+                academy: familyPricing.academy,
+                roundingStepMinor: familyPricing.roundingStepMinor,
+              }
+            : {}),
           subjectId: terms.pricingSubjectId,
           qualifiedTutorProfileId: terms.pricingTutorProfileId,
           classroomId,

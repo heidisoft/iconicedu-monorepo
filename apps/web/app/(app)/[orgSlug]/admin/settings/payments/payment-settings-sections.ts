@@ -2,6 +2,7 @@ import {
   BookOpen,
   Coins,
   CreditCard,
+  Globe,
   Palette,
   Percent,
   Receipt,
@@ -16,6 +17,8 @@ export const BILLING_SECTIONS = [
   { id: 'tax', label: 'Tax', icon: Receipt },
   // ADR-035: shown only while `enable-family-card-fee` is on for the organization.
   { id: 'card-fees', label: 'Card fees', icon: CreditCard },
+  // ADR-035 phase 3: shown only while `enable-family-currencies` is on.
+  { id: 'currencies', label: 'Currencies', icon: Globe },
   { id: 'receipts', label: 'Receipts and branding', icon: Palette },
 ] as const;
 
