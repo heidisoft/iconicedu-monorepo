@@ -1,7 +1,7 @@
 # ADR-035 — One family pricing rule, families billed in their own currency, and the card fee on the bill
 
 **Date:** 2026-12-24
-**Status:** Accepted (phase 1 built 2026-12-24; phase 2 built 2026-12-24 behind `enable-family-card-fee`; phase 3 not started)
+**Status:** Accepted (phase 1 built 2026-12-24; phase 2 built 2026-12-24 behind `enable-family-card-fee`; phase 2b and phase 3 not started)
 
 This supersedes:
 
@@ -289,6 +289,27 @@ own default-off flag: `enable-family-card-fee` and `enable-family-currencies`.
 
 Questions 2 and 5 below were decided for phase 2. Top-ups carry the fee like every other card
 payment, and the fee is always taxed.
+
+**Phase 2b: closing phase 2's gaps (before phase 3), still behind `enable-family-card-fee`:**
+
+1. **Mobile names the fee.** Mobile already charges the fee, and Stripe's page shows it, but
+   the app's own screens don't name it. The mobile Billing, Add credit, Automatic payments and
+   booking review screens show the same sentence as web, from the same API fields:
+   - `cardFees` on the billing summary;
+   - `cardFee` on the booking hold;
+   - `cardFeeMinor` and `cardFeeTaxMinor` on payments.
+
+   Mobile gets no new endpoints and no fee math of its own.
+
+2. **Refunds in parts return the fee.** As built, a fee comes back only when one portion
+   refunds everything its payment bought. Refunding a payment in two parts therefore keeps the
+   fee forever. The rule becomes cumulative:
+   - The portion that brings a payment's refunded amount up to its full `amount_minor` also
+     returns the fee and its tax. Earlier, smaller portions keep the fee, as now.
+   - Staff can still untick **Return the card fee** on that last portion.
+   - A fee is returned at most once per payment: what earlier portions already returned is
+     subtracted.
+   - Refunds already sent are not changed.
 
 ## Alternatives considered
 
