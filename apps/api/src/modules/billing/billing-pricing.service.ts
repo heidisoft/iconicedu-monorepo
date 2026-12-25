@@ -19,10 +19,7 @@ import type {
   FamilyPriceVersionsVM,
   FamilyPricingRuleVersionsVM,
   PublishFamilyPricingRulePayload,
-  TutorMarginVersionsVM,
   PendingTutorRateVM,
-  PublishTutorFamilyPricePayload,
-  PublishTutorMarginPayload,
   PayFxRateVM,
   PublishPayFxRatePayload,
   SetTutorPayCurrencyPayload,
@@ -226,6 +223,9 @@ function rethrowPricingConflict(error: unknown): never {
   }
   throw error;
 }
+
+/** A tutor-level family price or margin, as `publishTutorFamilyPricing` stores it (ADR-035). */
+type TutorPricingInput = Omit<PublishFamilyPricingRulePayload, 'method'>;
 
 @Injectable()
 export class BillingPricingService {
@@ -522,26 +522,6 @@ export class BillingPricingService {
         effectiveFrom: true,
       },
     });
-    const rows = allRows.filter((row) => row.currency === currency);
-    // ADR-027: the tutor's own margins, shown beside their family prices.
-    const marginVersions = (
-      kind: string,
-      subjectId: string | null,
-    ): TutorMarginVersionsVM => {
-      const scoped = rows
-        .filter((row) => row.kind === kind && row.subjectId === subjectId)
-        .map((row) => ({
-          unit:
-            row.marginUnit === 'percentage'
-              ? ('percentage' as const)
-              : ('fixed' as const),
-          amount: row.amount,
-          effectiveFrom: row.effectiveFrom.toISOString().slice(0, 10),
-        }));
-      const current = scoped.filter((row) => row.effectiveFrom <= asOf).at(-1) ?? null;
-      const upcoming = scoped.find((row) => row.effectiveFrom > asOf) ?? null;
-      return { current, upcoming };
-    };
     // ADR-035: a tutor level's family price and margin, read as one rule.
     const ruleVersions = (
       subjectId: string | null,
@@ -564,17 +544,6 @@ export class BillingPricingService {
           })),
         asOf,
       );
-    const versions = (kind: string, subjectId: string | null): FamilyPriceVersionsVM => {
-      const scoped = rows
-        .filter((row) => row.kind === kind && row.subjectId === subjectId)
-        .map((row) => ({
-          amountMinor: row.amount,
-          effectiveFrom: row.effectiveFrom.toISOString().slice(0, 10),
-        }));
-      const current = scoped.filter((row) => row.effectiveFrom <= asOf).at(-1) ?? null;
-      const upcoming = scoped.find((row) => row.effectiveFrom > asOf) ?? null;
-      return { current, upcoming };
-    };
     const offerings = await this.prisma.tutoringClassOffering.findMany({
       where: { orgId, effectiveFrom: { lte: date } },
       orderBy: { effectiveFrom: 'desc' },
@@ -641,8 +610,6 @@ export class BillingPricingService {
         }
         return {
           ...subject,
-          familyPrice: versions('tutor_subject_family_price', subject.subjectId),
-          margin: marginVersions('tutor_subject_margin', subject.subjectId),
           familyPricing: ruleVersions(subject.subjectId),
           hourlyPrice,
         };
@@ -683,8 +650,6 @@ export class BillingPricingService {
     };
     return {
       ...pricing,
-      familyPrice: versions('tutor_family_price', null),
-      margin: marginVersions('tutor_margin', null),
       familyPricing: ruleVersions(null),
       ...(familyCurrencies.length
         ? {
@@ -930,11 +895,11 @@ export class BillingPricingService {
    * keep the price they booked at, like any tutor or subject setting (REQ-019).
    * A price below the tutor's pay is allowed: the margin goes negative.
    */
-  async publishTutorFamilyPrice(
+  private async publishTutorFamilyPrice(
     authUserId: string,
     orgId: string,
     tutorProfileId: string,
-    input: PublishTutorFamilyPricePayload,
+    input: TutorPricingInput,
   ) {
     return this.publishTutorPricing(authUserId, orgId, tutorProfileId, {
       ...input,
@@ -950,11 +915,11 @@ export class BillingPricingService {
    * tutor's pay. Like the tutor's family price it prices new bookings from its
    * date, and the newer of the two applies. A family price of 0 ends both.
    */
-  async publishTutorMargin(
+  private async publishTutorMargin(
     authUserId: string,
     orgId: string,
     tutorProfileId: string,
-    input: PublishTutorMarginPayload,
+    input: TutorPricingInput & { marginUnit: 'fixed' | 'percentage' },
   ) {
     return this.publishTutorPricing(authUserId, orgId, tutorProfileId, {
       ...input,

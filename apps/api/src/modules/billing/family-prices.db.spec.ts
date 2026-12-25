@@ -94,8 +94,9 @@ describeDb('family prices set separately from tutor pay (database)', () => {
     amount: number,
     extra: { subjectId?: string; effectiveFrom?: string } = {},
   ) =>
-    pricing.publishTutorFamilyPrice('staff-auth', ids.org, ids.tutor, {
+    pricing.publishTutorFamilyPricing('staff-auth', ids.org, ids.tutor, {
       currency: 'USD',
+      method: amount === 0 ? 'none' : 'fixed_rate',
       amount,
       effectiveFrom: extra.effectiveFrom ?? `${YEAR}-01-01`,
       reason: 'Agreed price for this tutor',
@@ -141,15 +142,20 @@ describeDb('family prices set separately from tutor pay (database)', () => {
         'USD',
         LESSON_DATE,
       );
-      expect(view.familyPrice?.current).toEqual({
-        amountMinor: 6500,
+      expect(view.familyPricing?.current).toEqual({
+        method: 'fixed_rate',
+        amount: 6500,
         effectiveFrom: `${YEAR}-01-01`,
       });
       expect(view.subjects).toEqual([
         expect.objectContaining({
           subjectId: ids.subject,
-          familyPrice: {
-            current: { amountMinor: 6000, effectiveFrom: `${YEAR}-01-01` },
+          familyPricing: {
+            current: {
+              method: 'fixed_rate',
+              amount: 6000,
+              effectiveFrom: `${YEAR}-01-01`,
+            },
             upcoming: null,
           },
           hourlyPrice: {

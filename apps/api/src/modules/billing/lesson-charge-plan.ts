@@ -37,6 +37,11 @@ export interface LessonPriceSnapshot {
    */
   payFx?: { payCurrency: string; billingCurrency: string; rate: string; rateId?: string };
   tutorPayLocalMinor?: number;
+  /**
+   * ADR-035: the step the price was rounded up to, so a shortened lesson
+   * repriced at charge time rounds the same way. Absent on older quotes.
+   */
+  roundingStepMinor?: number;
 }
 
 export interface LessonChargePrice {
@@ -120,6 +125,9 @@ export function priceLessonCharge(
     margin: snapshot.margin,
     discountMinor: 0,
     payFx: snapshot.payFx,
+    ...(snapshot.roundingStepMinor
+      ? { roundingStepMinor: snapshot.roundingStepMinor }
+      : {}),
   });
   // A booked discount (such as an introductory offer) keeps the same share of the
   // price for the minutes charged: a free lesson stays free when shortened.

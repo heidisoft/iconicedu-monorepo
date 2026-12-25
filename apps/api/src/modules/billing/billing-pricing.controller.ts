@@ -28,8 +28,6 @@ import type {
   FamilyPricingMethod,
   PublishFamilyPricingRulePayload,
   PublishPayFxRatePayload,
-  PublishTutorFamilyPricePayload,
-  PublishTutorMarginPayload,
   SetTutorPayCurrencyPayload,
 } from '@iconicedu/shared-types';
 import { AuthGuard } from '@iconicedu/api/modules/auth/auth.guard';
@@ -177,29 +175,6 @@ class PublishClassroomOverrideDto
   @Length(1, 500)
   @Matches(/\S/)
   tutorAgreement?: string;
-}
-
-/** ADR-026: a family price per hour for a tutor, or a tutor in one subject. */
-class PublishTutorFamilyPriceDto
-  extends PricingAmountDto
-  implements PublishTutorFamilyPricePayload
-{
-  @ValidateIf((_, value) => value !== undefined)
-  @IsUUID()
-  subjectId?: string;
-}
-
-/** ADR-027: the academy's margin for a tutor, or a tutor in one subject. */
-class PublishTutorMarginDto
-  extends PricingAmountDto
-  implements PublishTutorMarginPayload
-{
-  @ValidateIf((_, value) => value !== undefined)
-  @IsUUID()
-  subjectId?: string;
-
-  @IsIn(['fixed', 'percentage'])
-  marginUnit!: PublishTutorMarginPayload['marginUnit'];
 }
 
 /** ADR-035: a family pricing rule for the academy, a subject, a tutor or a tutor in one subject. */
@@ -405,28 +380,6 @@ export class BillingPricingController {
       tutorProfileId,
       body,
     );
-  }
-
-  @Post('tutors/:tutorProfileId/family-prices')
-  @Header('Cache-Control', 'no-store')
-  publishTutorFamilyPrice(
-    @Req() req: AuthenticatedRequest,
-    @Param('orgId', ParseUUIDPipe) orgId: string,
-    @Param('tutorProfileId', ParseUUIDPipe) tutorProfileId: string,
-    @Body() body: PublishTutorFamilyPriceDto,
-  ) {
-    return this.pricing.publishTutorFamilyPrice(req.user.id, orgId, tutorProfileId, body);
-  }
-
-  @Post('tutors/:tutorProfileId/margins')
-  @Header('Cache-Control', 'no-store')
-  publishTutorMargin(
-    @Req() req: AuthenticatedRequest,
-    @Param('orgId', ParseUUIDPipe) orgId: string,
-    @Param('tutorProfileId', ParseUUIDPipe) tutorProfileId: string,
-    @Body() body: PublishTutorMarginDto,
-  ) {
-    return this.pricing.publishTutorMargin(req.user.id, orgId, tutorProfileId, body);
   }
 
   @Post('tutors/:tutorProfileId/pay-currency')

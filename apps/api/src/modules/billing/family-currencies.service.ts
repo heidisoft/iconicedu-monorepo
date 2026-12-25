@@ -15,7 +15,7 @@ import { requireBillingStaff } from './require-billing-staff';
 import {
   academyCurrencyOf,
   readFamilyCurrencySettings,
-  storedFamilyCurrency,
+  resolveFamilyCurrency,
 } from './family-currency';
 
 type Db = Pick<
@@ -224,8 +224,11 @@ export class FamilyCurrenciesService {
         select id from public.families
          where org_id = ${orgId}::uuid and id = ${familyId}::uuid for update
       `;
-        const before =
-          (await storedFamilyCurrency(tx, orgId, familyId)) ?? academyCurrency;
+        const before = await resolveFamilyCurrency(tx, {
+          orgId,
+          familyId,
+          academyCurrency,
+        });
         if (before === currency) return;
         if (by.kind === 'guardian') {
           const blockedBy = await this.blockers(tx, orgId, familyId);
@@ -285,12 +288,12 @@ export class FamilyCurrenciesService {
     const academyCurrency = await this.academyCurrency(orgId);
     const [settings, stored, blockedBy] = await Promise.all([
       readFamilyCurrencySettings(this.prisma, orgId, academyCurrency),
-      storedFamilyCurrency(this.prisma, orgId, familyId),
+      resolveFamilyCurrency(this.prisma, { orgId, familyId, academyCurrency }),
       this.blockers(this.prisma, orgId, familyId),
     ]);
     return {
       familyId,
-      currency: stored ?? academyCurrency,
+      currency: stored,
       academyCurrency,
       options: [...settings.values()]
         .filter((state) => state.enabled)

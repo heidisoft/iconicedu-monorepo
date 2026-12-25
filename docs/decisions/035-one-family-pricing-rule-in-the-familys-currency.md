@@ -1,7 +1,7 @@
 # ADR-035 — One family pricing rule, families billed in their own currency, and the card fee on the bill
 
 **Date:** 2026-12-24
-**Status:** Accepted (phase 1 built 2026-12-24; phase 2 built 2026-12-24; phase 2b built 2026-12-25; phase 3a, 3a-2 and 3b built 2026-12-25; the phase 2 and 3 flags removed 2026-12-25, so card fees and family currencies are on for every organization; familiar prices in every currency and no "≈" estimates for families, 2026-12-25)
+**Status:** Accepted (phase 1 built 2026-12-24; phase 2 built 2026-12-24; phase 2b built 2026-12-25; phase 3a, 3a-2 and 3b built 2026-12-25; the phase 2 and 3 flags removed 2026-12-25, so card fees and family currencies are on for every organization; familiar prices in every currency and no "≈" estimates for families, 2026-12-25; open items closed 2026-12-25)
 
 This supersedes:
 
@@ -344,8 +344,8 @@ payment, and the fee is always taxed.
   the margin takes the rounding. The step replaces ADR-027's FX rounding step for these quotes.
 - **A family's currency.** `family_billing_currencies` keeps a dated row per change, with who
   made it (`guardian` or `staff`) and, for staff, a reason. Without a row a family uses the
-  academy currency. Families without a row start in the academy currency; choosing at sign-up
-  and defaulting by country are not built.
+  academy currency. Since 2026-12-25 a family with no row and no billing history defaults from
+  its guardian's country when that currency is enabled (see **Open items closed**).
 - **Changing it (question 3).** A guardian can change it only while the family has no active
   class, booking hold or unpaid bill (`currency_change_blocked`, with the reasons). Staff with
   `billing.operate` can change it at any time, with a reason (audited as
@@ -467,12 +467,31 @@ currency; converting stays only as the fallback where it hasn't.
   currency off. The publish refuses only `enabled: false` for it.
 - **Booked lessons keep their price.** Quotes are locked, so only new quotes round.
 - **Discounts and tax still apply to the rounded price** and may give cents, such as 10% off
-  $42. A shortened lesson repriced at charge time is not rounded unless the tutor is paid in
-  another currency, because the snapshot doesn't keep the step.
+  $42.
+- **A shortened lesson rounds the same way.** The quote's snapshot keeps `roundingStepMinor`,
+  and a lesson charged for fewer minutes is repriced with it. Quotes saved before the step was
+  kept are repriced exactly, as booked.
 - **No "≈" estimates for families.** The billing and booking screens no longer show them, and
   the web layout enables estimates for teaching only, so guardians no longer get the
   preferred-currency picker. Tutors keep "≈" estimates of their pay, and the manual exchange
   rates still serve them.
+
+**Open items closed (2026-12-25):**
+
+- **The old tutor endpoints are gone.** `POST .../pricing/tutors/:tutorProfileId/family-prices`
+  and `.../margins`, their payload types, and the tutor-level `familyPrice` and `margin` fields
+  on the staff rates response were removed. Only the web admin ever called them, and it
+  deploys with the API, so no older client depends on them. `publishTutorFamilyPricing` keeps
+  the two writers as private helpers. A classroom's read-only `familyPrice` stays.
+- **A new family's currency defaults from its guardian's country.** `resolveFamilyCurrency`
+  answers in order: the newest stored choice; else the currency the family first had a
+  billing account or booking hold in, so a family that has paid or booked never moves on its
+  own; else its first guardian's country currency (`currencyForCountry`) when the academy has
+  enabled it, recorded once as a `country` row (migration
+  `20261229120000_family_currency_country_default`); else the academy currency. A guardian
+  can still change it while nothing is booked or owed, and staff at any time.
+- **Question 1 (classroom prices)** is decided as built in phase 1: existing classroom prices
+  finish out, new ones can't be set, and a fixed price for one family is a family discount.
 
 ## Alternatives considered
 
@@ -524,7 +543,7 @@ currency; converting stays only as the fallback where it hasn't.
 
 ## Questions to decide before building
 
-1. **Classroom prices:** is "finish out existing ones, then use family discounts" acceptable, or
+1. **Classroom prices** (decided in phase 1: existing ones finish out, then family discounts): is "finish out existing ones, then use family discounts" acceptable, or
    do some families need a fixed price that isn't a discount?
 2. **Card fee scope** (decided in phase 2: every card payment, top-ups included): should top-ups for future lessons carry the fee, or only bills and booking
    checkout?

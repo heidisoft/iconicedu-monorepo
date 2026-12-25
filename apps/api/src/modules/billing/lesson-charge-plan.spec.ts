@@ -59,7 +59,27 @@ describe('priceLessonCharge', () => {
     });
   });
 
-  it('rounds a shortened lesson for a tutor paid in another currency up to $0.50 (ADR-027)', () => {
+  it('rounds a shortened lesson up to the step its quote was rounded to (ADR-035)', () => {
+    const rounded = {
+      ...snapshot,
+      margin: { kind: 'family_price' as const, hourlyMinor: 5000 },
+      marginMinor: 1000,
+      familySubtotalMinor: 5000,
+      roundingStepMinor: 100,
+    };
+    // 50 minutes of 50.00 an hour is 41.67, so 42.00; the tutor is paid 33.33.
+    expect(priceLessonCharge(rounded, 50)).toEqual({
+      familyPriceMinor: 4200,
+      tutorPayMinor: 3333,
+      marginMinor: 867,
+      discountMinor: 0,
+    });
+    // A quote from before the step was kept is repriced exactly, as it was booked.
+    const older = { ...rounded, roundingStepMinor: undefined };
+    expect(priceLessonCharge(older, 50)).toMatchObject({ familyPriceMinor: 4167 });
+  });
+
+  it('rounds a shortened lesson for a tutor paid in another currency up to the default step (ADR-027)', () => {
     const payFx = {
       payCurrency: 'LKR',
       billingCurrency: 'USD',

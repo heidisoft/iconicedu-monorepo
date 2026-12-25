@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import { currencyMinorDigits } from '@iconicedu/utils';
+import { currencyForCountry, currencyMinorDigits } from '@iconicedu/utils';
 import { defaultFamilyRoundingStepMinor } from '@iconicedu/shared-types';
 import { readAcademyFx, type FxLookup, type PayFx } from './tutor-pay-fx';
 
@@ -9,7 +9,7 @@ import { readAcademyFx, type FxLookup, type PayFx } from './tutor-pay-fx';
  *
  * Staff enable the currencies families may pay in; the academy currency is
  * always enabled. A family's billing currency is its newest
- * `family_billing_currencies` row, or the academy currency without one.
+ * `family_billing_currencies` row; without one, see `resolveFamilyCurrency`.
  */
 
 type Db = Pick<
@@ -79,9 +79,83 @@ export async function storedFamilyCurrency(
   return row?.currency ?? null;
 }
 
+type ResolveDb = Pick<
+  Prisma.TransactionClient,
+  'familyBillingCurrency' | 'familyCurrencySetting' | '$queryRaw' | '$executeRaw'
+>;
+
+/**
+ * A family's billing currency (ADR-035), in this order:
+ *
+ * 1. its newest stored choice (a guardian's, staff's or an earlier default);
+ * 2. the currency it first had a billing account or booking hold in, so a
+ *    family that has paid or booked never moves on its own;
+ * 3. for a family with neither, its guardian's country's currency when the
+ *    academy has enabled it, recorded once as a `country` row so it stays put
+ *    if staff change the currencies later;
+ * 4. the academy currency.
+ */
+export async function resolveFamilyCurrency(
+  db: ResolveDb,
+  input: { orgId: string; familyId: string; academyCurrency: string },
+) {
+  const stored = await storedFamilyCurrency(db, input.orgId, input.familyId);
+  if (stored) return stored;
+  const [first] = await db.$queryRaw<Array<{ currency: string }>>`
+    select currency from (
+      select account.currency, account.created_at
+        from public.family_billing_accounts account
+       where account.org_id = ${input.orgId}::uuid and account.family_id = ${input.familyId}::uuid
+      union all
+      select hold.currency, hold.created_at
+        from public.booking_holds hold
+       where hold.org_id = ${input.orgId}::uuid and hold.billing_family_id = ${input.familyId}::uuid
+    ) history
+    order by created_at
+    limit 1
+  `;
+  if (first) return first.currency;
+  const [guardian] = await db.$queryRaw<
+    Array<{ accountId: string; countryCode: string }>
+  >`
+    select link.guardian_account_id as "accountId", profile.country_code as "countryCode"
+      from public.family_links link
+      join public.profiles profile on profile.org_id = link.org_id
+       and profile.account_id = link.guardian_account_id
+       and profile.kind = 'guardian' and profile.deleted_at is null
+     where link.org_id = ${input.orgId}::uuid and link.family_id = ${input.familyId}::uuid
+       and link.deleted_at is null and link.child_account_id <> link.guardian_account_id
+       and profile.country_code is not null
+     order by link.created_at, link.id
+     limit 1
+  `;
+  const countryCurrency = currencyForCountry(guardian?.countryCode);
+  if (!guardian || !countryCurrency || countryCurrency === input.academyCurrency)
+    return input.academyCurrency;
+  const settings = await readFamilyCurrencySettings(
+    db,
+    input.orgId,
+    input.academyCurrency,
+  );
+  if (!settings.get(countryCurrency)?.enabled) return input.academyCurrency;
+  // Recorded once; a concurrent first read finds the other's row.
+  await db.$executeRaw`
+    insert into public.family_billing_currencies
+      (org_id, family_id, currency, changed_by_kind, created_by_account_id)
+    select ${input.orgId}::uuid, ${input.familyId}::uuid, ${countryCurrency},
+           'country', ${guardian.accountId}::uuid
+     where not exists (
+       select 1 from public.family_billing_currencies existing
+        where existing.org_id = ${input.orgId}::uuid
+          and existing.family_id = ${input.familyId}::uuid
+     )
+  `;
+  return (await storedFamilyCurrency(db, input.orgId, input.familyId)) ?? countryCurrency;
+}
+
 /** The currency a family is quoted and billed in. */
 export async function familyBillingCurrency(
-  db: Pick<Db, 'familyBillingCurrency'>,
+  db: ResolveDb,
   input: {
     orgId: string;
     familyId: string | null;
@@ -89,9 +163,7 @@ export async function familyBillingCurrency(
   },
 ) {
   if (!input.familyId) return input.academyCurrency;
-  return (
-    (await storedFamilyCurrency(db, input.orgId, input.familyId)) ?? input.academyCurrency
-  );
+  return resolveFamilyCurrency(db, { ...input, familyId: input.familyId });
 }
 
 /** What `readEffectiveLessonQuotes` needs to price lessons in a family currency. */

@@ -274,9 +274,9 @@ describeDb('tutors paid in their own currency (database)', () => {
 
   it('lets staff give the tutor their own margin, newer than their family price (ADR-027)', () =>
     inRollback(async ({ pricing }, _tx, ids) => {
-      await pricing.publishTutorMargin('staff-auth', ids.org, ids.tutor, {
+      await pricing.publishTutorFamilyPricing('staff-auth', ids.org, ids.tutor, {
         currency: 'USD',
-        marginUnit: 'percentage',
+        method: 'plus_percent',
         amount: 1000,
         effectiveFrom: '2038-01-01',
         reason: 'Standard 10% for this tutor',
@@ -295,12 +295,12 @@ describeDb('tutors paid in their own currency (database)', () => {
         undefined,
         '2038-01-05',
       );
-      expect(rates.margin).toEqual({
-        current: { unit: 'percentage', amount: 1000, effectiveFrom: '2038-01-01' },
+      expect(rates.familyPricing).toEqual({
+        current: { method: 'plus_percent', amount: 1000, effectiveFrom: '2038-01-01' },
         upcoming: null,
       });
       expect(rates.subjects[0]).toMatchObject({
-        margin: { current: null, upcoming: null },
+        familyPricing: { current: null, upcoming: null },
         hourlyPrice: { familyMinor: 700, source: 'tutor_margin' },
       });
       expect(
@@ -310,8 +310,9 @@ describeDb('tutors paid in their own currency (database)', () => {
       ).toMatchObject({ reason: 'Standard 10% for this tutor' });
 
       // "None": a newer family price of 0 sends the tutor back to the academy margin.
-      await pricing.publishTutorFamilyPrice('staff-auth', ids.org, ids.tutor, {
+      await pricing.publishTutorFamilyPricing('staff-auth', ids.org, ids.tutor, {
         currency: 'USD',
+        method: 'none',
         amount: 0,
         effectiveFrom: '2038-01-02',
         reason: 'Back to academy pricing',
@@ -388,7 +389,7 @@ describeDb('tutors paid in their own currency (database)', () => {
       expect(rates).toMatchObject({
         currency: 'LKR',
         billingCurrency: 'USD',
-        familyPrice: { current: { amountMinor: 1500 } },
+        familyPricing: { current: { method: 'fixed_rate', amount: 1500 } },
       });
       expect(rates.subjects[0]).toMatchObject({
         currentRate: { amountMinor: 200_000 },

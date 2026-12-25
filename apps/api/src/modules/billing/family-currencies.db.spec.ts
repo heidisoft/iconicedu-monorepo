@@ -145,6 +145,75 @@ describeDb('family currencies (database)', () => {
       });
     }));
 
+  it('defaults a new family to its guardian’s country currency once the academy enables it', () =>
+    inRollback(async (service, tx, ids) => {
+      await tx.$executeRaw`update public.profiles set country_code = 'AU' where id = ${ids.guardianProfile}::uuid`;
+      const rows = () =>
+        tx.familyBillingCurrency.findMany({
+          where: { orgId: ids.org, familyId: ids.family },
+          select: { currency: true, changedByKind: true, createdByAccountId: true },
+        });
+      // AUD isn't enabled yet: the academy currency, and nothing is recorded.
+      await expect(
+        service.forGuardian(ids.guardianAuth, ids.org, ids.family),
+      ).resolves.toMatchObject({ currency: 'USD' });
+      expect(await rows()).toEqual([]);
+
+      await service.publish('auth', ids.org, {
+        currency: 'AUD',
+        enabled: true,
+        roundingStepMinor: null,
+        reason: 'Australian families',
+      });
+      await expect(
+        service.forGuardian(ids.guardianAuth, ids.org, ids.family),
+      ).resolves.toMatchObject({ currency: 'AUD' });
+      await expect(
+        familyBillingCurrency(tx, {
+          orgId: ids.org,
+          familyId: ids.family,
+          academyCurrency: 'USD',
+        }),
+      ).resolves.toBe('AUD');
+      // Recorded once, as the guardian's country, so it stays put.
+      expect(await rows()).toEqual([
+        { currency: 'AUD', changedByKind: 'country', createdByAccountId: ids.guardian },
+      ]);
+      await service.publish('auth', ids.org, {
+        currency: 'AUD',
+        enabled: false,
+        roundingStepMinor: null,
+        reason: 'No more new AUD families',
+      });
+      await expect(
+        service.forGuardian(ids.guardianAuth, ids.org, ids.family),
+      ).resolves.toMatchObject({ currency: 'AUD' });
+    }));
+
+  it('keeps a family that already has a billing account in its currency', () =>
+    inRollback(async (service, tx, ids) => {
+      await ensureBillingAccount(tx, {
+        orgId: ids.org,
+        familyId: ids.family,
+        currency: 'USD',
+      });
+      await tx.$executeRaw`update public.profiles set country_code = 'AU' where id = ${ids.guardianProfile}::uuid`;
+      await service.publish('auth', ids.org, {
+        currency: 'AUD',
+        enabled: true,
+        roundingStepMinor: null,
+        reason: 'Australian families',
+      });
+      await expect(
+        service.forGuardian(ids.guardianAuth, ids.org, ids.family),
+      ).resolves.toMatchObject({ currency: 'USD' });
+      expect(
+        await tx.familyBillingCurrency.count({
+          where: { orgId: ids.org, familyId: ids.family },
+        }),
+      ).toBe(0);
+    }));
+
   it('lets a guardian choose an enabled currency only while nothing is priced in the old one', () =>
     inRollback(async (service, tx, ids) => {
       await expect(

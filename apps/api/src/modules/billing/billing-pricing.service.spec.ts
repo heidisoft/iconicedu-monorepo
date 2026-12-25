@@ -810,12 +810,17 @@ describe('BillingPricingService', () => {
     });
 
     it('stores a tutor rule as the kind that prices lessons', async () => {
+      // The two private helpers that store a rule as a family price or a margin.
+      const helpers = service as never as Record<
+        'publishTutorFamilyPrice' | 'publishTutorMargin',
+        (...args: unknown[]) => Promise<unknown>
+      >;
       const price = jest
-        .spyOn(service, 'publishTutorFamilyPrice')
-        .mockResolvedValue({ id: 'price' } as never);
+        .spyOn(helpers, 'publishTutorFamilyPrice')
+        .mockResolvedValue({ id: 'price' });
       const margin = jest
-        .spyOn(service, 'publishTutorMargin')
-        .mockResolvedValue({ id: 'margin' } as never);
+        .spyOn(helpers, 'publishTutorMargin')
+        .mockResolvedValue({ id: 'margin' });
       await service.publishTutorFamilyPricing('auth', 'org-a', 'tutor-a', {
         ...rule,
         method: 'fixed_rate',

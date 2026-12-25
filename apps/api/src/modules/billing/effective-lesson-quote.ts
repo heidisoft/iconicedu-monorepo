@@ -347,6 +347,7 @@ export function buildEffectiveLessonQuote(input: QuoteInput) {
     marginSettingId: marginSetting.id,
     ...settings,
     ...(pay ? { payFx: pay } : {}),
+    ...(input.roundingStepMinor ? { roundingStepMinor: input.roundingStepMinor } : {}),
     ...(academyFx
       ? {
           academyFx: {
