@@ -7,6 +7,7 @@ import type {
   StaffTeamSavePayload,
   StaffTeamVM,
   StaffTeamsResponse,
+  TutorTeamsResponse,
 } from '@iconicedu/shared-types';
 
 import { createApiClient } from '@iconicedu/web/lib/api/http-client';
@@ -27,6 +28,25 @@ export const staffTeamsApi = {
     teamId: string,
     payload: StaffTeamSavePayload & { version: string },
   ) => api.put<StaffTeamVM>(`/staff-teams/${teamId}`, payload),
+  /** A family's home teams, from its Staff dialog (ADR-036 §13). */
+  saveFamilyTeams: (
+    api: ApiClient,
+    familyId: string,
+    payload: ClassroomTeamsSavePayload,
+  ) => api.put<ClassroomStaffTeamVM[]>(`/staff-teams/families/${familyId}`, payload),
+  /** A tutor's home teams and the teams they could have (§13). */
+  tutorTeams: (api: ApiClient, orgId: string, tutorProfileId: string) =>
+    api.get<TutorTeamsResponse>(
+      `/staff-teams/tutors/${tutorProfileId}?orgId=${encodeURIComponent(orgId)}`,
+    ),
+  saveTutorTeams: (
+    api: ApiClient,
+    tutorProfileId: string,
+    payload: ClassroomTeamsSavePayload,
+  ) => api.put<ClassroomStaffTeamVM[]>(`/staff-teams/tutors/${tutorProfileId}`, payload),
+  /** The team new tutors join (§13); returns the saved choice. */
+  saveNewTutorTeam: (api: ApiClient, payload: NewFamilyTeamSavePayload) =>
+    api.put<{ teamId: string | null }>('/staff-teams/new-tutors', payload),
   saveClassroomTeams: (
     api: ApiClient,
     learningSpaceId: string,

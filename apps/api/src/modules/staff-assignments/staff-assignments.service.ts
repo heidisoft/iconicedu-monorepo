@@ -397,15 +397,23 @@ export class StaffAssignmentsService {
     orgId: string,
     target: StaffAssignmentTarget,
   ): Promise<ClassroomStaffTeamVM[]> {
-    if (!target.learningSpaceId) return [];
+    // A classroom's teams (§2), or a family's home teams (§7).
     const links = rowsOf(
-      await supabase
-        .from('staff_team_classrooms')
-        .select('team_id')
-        .eq('org_id', orgId)
-        .eq('learning_space_id', target.learningSpaceId)
-        .is('ended_at', null)
-        .returns<Array<{ team_id: string }>>(),
+      target.learningSpaceId
+        ? await supabase
+            .from('staff_team_classrooms')
+            .select('team_id')
+            .eq('org_id', orgId)
+            .eq('learning_space_id', target.learningSpaceId)
+            .is('ended_at', null)
+            .returns<Array<{ team_id: string }>>()
+        : await supabase
+            .from('staff_team_families')
+            .select('team_id')
+            .eq('org_id', orgId)
+            .eq('family_id', target.familyId!)
+            .is('ended_at', null)
+            .returns<Array<{ team_id: string }>>(),
     );
     if (!links.length) return [];
     return staffTeamSummaries(
@@ -488,11 +496,10 @@ export class StaffAssignmentsService {
       canAssign: access.permissions.includes('staff.assign'),
       ...(await this.contactRules(supabase, orgId, target)),
       teams: await this.teams(supabase, orgId, target),
-      // A classroom's own screen chooses its teams (ADR-036 §2); a family's doesn't.
-      teamOptions:
-        target.learningSpaceId && access.permissions.includes('staff.assign')
-          ? await staffTeamSummaries(supabase, orgId, null)
-          : null,
+      // A classroom's and a family's own screens choose their teams (ADR-036 §2, §13).
+      teamOptions: access.permissions.includes('staff.assign')
+        ? await staffTeamSummaries(supabase, orgId, null)
+        : null,
     };
   }
 }

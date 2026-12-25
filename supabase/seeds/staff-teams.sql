@@ -30,6 +30,10 @@
 --   Ruth E  iconicedudev+newparent3@gmail.com  just added Theo: Grace L leads
 --   Sara K  iconicedudev+newparent4@gmail.com  just added Min: Harold B leads
 --
+-- New tutors join South pod (the team for new tutors, ADR-036 §13): sign up and
+-- finish onboarding as a tutor to see it. A tutor's teams are under Teams in
+-- their row menu on Admin -> Users -> Tutors.
+--
 -- Harold B is the Klein family's lead, so Jessica K's open support request
 -- (basic-scenarios.sql) is his. Moving it to Payments and invoices hands it to
 -- Billing: Priya N and Harold B follow it and both are told.
@@ -213,6 +217,12 @@ ON CONFLICT DO NOTHING;
 -- New families join North pod (ADR-036 §11): sign up a parent and add a child to see it.
 INSERT INTO public.default_family_teams (org_id, team_id, chosen_by) VALUES
   ('6d121c93-6deb-4130-8fb0-fb449999d21b', 'd8000000-0000-0000-0000-000000000101',
+   'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c')
+ON CONFLICT DO NOTHING;
+
+-- New tutors join South pod (ADR-036 §13).
+INSERT INTO public.default_tutor_teams (org_id, team_id, chosen_by) VALUES
+  ('6d121c93-6deb-4130-8fb0-fb449999d21b', 'd8000000-0000-0000-0000-000000000102',
    'ef1fe6ef-4bac-42ac-90a8-7aea69a0e41c')
 ON CONFLICT DO NOTHING;
 

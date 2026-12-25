@@ -184,6 +184,33 @@ it('turns the team for new families off', async () => {
   );
 });
 
+it('chooses the team new tutors join when they sign up', async () => {
+  const user = userEvent.setup();
+  put.mockResolvedValue({ teamId: 't1' });
+  renderList();
+  const select = await screen.findByLabelText('Team for new tutors');
+  expect(select).toHaveValue('');
+  const card = within(screen.getByRole('region', { name: 'New tutors' }));
+  await user.selectOptions(select, 't1');
+  await user.click(card.getByRole('button', { name: 'Save' }));
+  await waitFor(() =>
+    expect(put).toHaveBeenCalledWith('/staff-teams/new-tutors', {
+      orgId: 'org',
+      teamId: 't1',
+    }),
+  );
+  // The family choice is its own.
+  expect(put).not.toHaveBeenCalledWith('/staff-teams/new-families', expect.anything());
+});
+
+it('shows the team for new tutors read-only without staff.assign', async () => {
+  data.canManage = false;
+  data.newTutorTeamId = 't1';
+  renderList();
+  expect(await screen.findByText('New tutors join Maths support.')).toBeInTheDocument();
+  expect(screen.getByText('New families join no team.')).toBeInTheDocument();
+});
+
 it('shows the team for new families read-only without staff.assign', async () => {
   data.canManage = false;
   data.newFamilyTeamId = 't1';

@@ -161,35 +161,57 @@ function SupportRouting({
   );
 }
 
+const NEWCOMERS = {
+  families: {
+    title: 'New families',
+    description:
+      'Put every new family on a team as soon as it is made, so its first booking’s classroom joins the team too. Unless you chose a lead for new families, the team member who leads the fewest families (and can answer support, and isn’t away) becomes its lead, so the parent has someone from the start. Families made before keep their teams and leads, and a family taken off the team by hand stays off.',
+    label: 'Team for new families',
+    chosenOf: (data: StaffTeamsResponse) => data.newFamilyTeamId,
+    save: staffTeamsApi.saveNewFamilyTeam,
+  },
+  tutors: {
+    title: 'New tutors',
+    description:
+      'Put every new tutor on a team as soon as they sign up, so their questions reach someone and their first booking’s classroom joins the team too. Tutors who signed up before keep their teams, and a tutor taken off the team by hand stays off.',
+    label: 'Team for new tutors',
+    chosenOf: (data: StaffTeamsResponse) => data.newTutorTeamId,
+    save: staffTeamsApi.saveNewTutorTeam,
+  },
+} as const;
+
 /**
- * The team every new family joins as its home team (ADR-036 §11), so its first booking's
- * classroom joins the team too. Families made before keep the teams they have.
+ * The team every new family (ADR-036 §11) or new tutor (§13) joins as its home team, so
+ * its first booking's classroom joins the team too. Those made before keep their teams.
  */
-function NewFamilyTeam({
+function NewcomerTeam({
+  who,
   orgId,
   data,
   onSaved,
 }: {
+  who: keyof typeof NEWCOMERS;
   orgId: string;
   data: StaffTeamsResponse;
   onSaved: () => Promise<void>;
 }) {
+  const copy = NEWCOMERS[who];
+  const saved = copy.chosenOf(data);
   const api = React.useMemo(() => createApiClient(createSupabaseBrowserClient()), []);
-  const [teamId, setTeamId] = React.useState<string | null>(data.newFamilyTeamId);
+  const [teamId, setTeamId] = React.useState<string | null>(saved);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const id = React.useId();
-  React.useEffect(() => setTeamId(data.newFamilyTeamId), [data.newFamilyTeamId]);
-  const chosen = data.teams.find((team) => team.id === data.newFamilyTeamId)?.name;
+  React.useEffect(() => setTeamId(saved), [saved]);
+  const chosen = data.teams.find((team) => team.id === saved)?.name;
+  const people = who === 'families' ? 'New families' : 'New tutors';
 
   const save = async () => {
     setBusy(true);
     setError(null);
     try {
-      await staffTeamsApi.saveNewFamilyTeam(api, { orgId, teamId });
-      toast.success(
-        teamId ? 'New families will join this team' : 'New families join no team',
-      );
+      await copy.save(api, { orgId, teamId });
+      toast.success(teamId ? `${people} will join this team` : `${people} join no team`);
       await onSaved();
     } catch (failure) {
       setError(errorText(failure));
@@ -199,15 +221,12 @@ function NewFamilyTeam({
   };
 
   return (
-    <AdminEditorCard
-      title="New families"
-      description="Put every new family on a team as soon as it is made, so its first booking’s classroom joins the team too. Unless you chose a lead for new families, the team member who leads the fewest families (and can answer support, and isn’t away) becomes its lead, so the parent has someone from the start. Families made before keep their teams and leads, and a family taken off the team by hand stays off."
-    >
+    <AdminEditorCard title={copy.title} description={copy.description}>
       {data.canManage ? (
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <div className="min-w-0 flex-1 space-y-1 sm:max-w-sm">
             <label htmlFor={id} className="text-sm font-medium">
-              Team for new families
+              {copy.label}
             </label>
             <AdminNativeSelect
               id={id}
@@ -227,7 +246,7 @@ function NewFamilyTeam({
             <AdminFormStatus error={error} />
             <Button
               size="sm"
-              disabled={teamId === data.newFamilyTeamId || busy}
+              disabled={teamId === saved || busy}
               onClick={() => void save()}
             >
               {busy ? 'Saving…' : 'Save'}
@@ -236,7 +255,7 @@ function NewFamilyTeam({
         </div>
       ) : (
         <p className="text-sm text-muted-foreground">
-          {chosen ? `New families join ${chosen}.` : 'New families join no team.'}
+          {chosen ? `${people} join ${chosen}.` : `${people} join no team.`}
         </p>
       )}
     </AdminEditorCard>
@@ -486,7 +505,18 @@ export function StaffTeamsManager({
 
       {data ? (
         <>
-          <NewFamilyTeam orgId={orgId} data={data} onSaved={() => refresh()} />
+          <NewcomerTeam
+            who="families"
+            orgId={orgId}
+            data={data}
+            onSaved={() => refresh()}
+          />
+          <NewcomerTeam
+            who="tutors"
+            orgId={orgId}
+            data={data}
+            onSaved={() => refresh()}
+          />
           <SupportRouting orgId={orgId} data={data} onSaved={() => refresh()} />
         </>
       ) : null}

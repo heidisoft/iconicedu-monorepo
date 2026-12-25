@@ -190,6 +190,7 @@ export function FamiliesDashboard({
                 key={staffFamily.familyId}
                 orgId={staffOrgId}
                 target={{ familyId: staffFamily.familyId }}
+                teamsHref={`/${orgSlug}/admin/users/teams`}
                 onSaved={() => {
                   setStaffFamily(null);
                   void fetchPage(pageIndex);

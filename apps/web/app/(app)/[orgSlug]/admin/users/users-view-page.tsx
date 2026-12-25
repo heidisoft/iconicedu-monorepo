@@ -1,4 +1,7 @@
-import { getDashboardAccountContext } from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
+import {
+  getDashboardAccountContext,
+  getDashboardProfileContext,
+} from '@iconicedu/web/app/(app)/[orgSlug]/_shared/dashboard-auth';
 import { UsersTable } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/users-table';
 import { USERS_PAGE_SIZE } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/users-table.utils';
 import {
@@ -7,6 +10,7 @@ import {
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/users/user-views';
 import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 import { AdminPageShell } from '@iconicedu/web/components/admin/admin-page-layout';
+import { enableDedicatedStaff } from '@iconicedu/web/flags';
 import {
   ALL_ADMIN_ACTIONS,
   type UserActionPermissions,
@@ -50,10 +54,24 @@ async function getUsersPageActions(orgSlug: string): Promise<UserActionPermissio
   }
 }
 
+/** Whether tutors get the Teams action (ADR-036 §13); off when anything fails. */
+async function getStaffEnabled(orgSlug: string): Promise<boolean> {
+  try {
+    const { supabase, account } = await getDashboardAccountContext(orgSlug);
+    const { profileResponse } = await getDashboardProfileContext(supabase, account.id);
+    return await enableDedicatedStaff.run({
+      identify: { profileId: profileResponse.data?.id },
+    });
+  } catch {
+    return false;
+  }
+}
+
 export async function renderUsersViewPage(orgSlug: string, view: UserViewId) {
-  const [initialPage, actions] = await Promise.all([
+  const [initialPage, actions, staffEnabled] = await Promise.all([
     getInitialUsersPage(orgSlug, view),
     getUsersPageActions(orgSlug),
+    view === 'tutors' ? getStaffEnabled(orgSlug) : false,
   ]);
 
   return (
@@ -66,6 +84,7 @@ export async function renderUsersViewPage(orgSlug: string, view: UserViewId) {
         initialPage={initialPage}
         view={view}
         actions={actions}
+        staffEnabled={staffEnabled}
       />
     </AdminPageShell>
   );

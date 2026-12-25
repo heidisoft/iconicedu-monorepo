@@ -1,7 +1,7 @@
 # ADR-036 — Staff teams that look after classrooms
 
 **Date:** 2026-12-25
-**Status:** Accepted (built 2026-12-25; home teams and support routing added the same day, §7–§10; the team for new families and a lead from it added the same day, §11–§12)
+**Status:** Accepted (built 2026-12-25; home teams and support routing added the same day, §7–§10; the team for new families and a lead from it added the same day, §11–§12; team pickers for families and tutors and the team for new tutors added the same day, §13)
 
 Builds on [ADR-029](029-dedicated-staff-for-families-and-classrooms.md) (a lead and a team for each
 family and classroom) and keeps its rule that an assignment gives no access.
@@ -177,21 +177,48 @@ and none get a lead once that person leaves.
 - New families joining one team take turns (the team row is locked), so two at once don't both go to
   the same person.
 
+### 13. Families and tutors choose their teams, and new tutors join one
+
+Home teams (§7) could be given only from the team's own page, while a family's Staff dialog still
+offered to add people one by one. Adding a person to a family by hand is what teams replace, as the
+classroom's Dedicated staff tab already does (§2), and a tutor had no place to see or change their
+teams at all. A new tutor was on no team, so their first question went to everyone (§10).
+
+- **A family's Staff dialog** (Families page) chooses the family's home teams with checkboxes, like
+  a classroom's tab. There is no picker for people. Anyone added to the family directly before is
+  listed under **Added directly**, so they can be removed. The lead is still chosen there.
+- **A tutor's teams** open from **Teams** in the tutor's row menu on the Tutors list. The same
+  checkboxes choose the tutor's home teams.
+- Adding a team in either place offers **Also look after the classrooms they're in now**, ticked by
+  default, as giving a team a family or tutor on the team's page does (§8). It needs
+  `classrooms.view` and is quietly skipped without it. New bookings join the teams either way.
+  Unlike the team's page, it doesn't show how many classrooms first.
+- Choosing needs `staff.assign`, and a save made from an old view is refused, as with classrooms.
+  People with only `users.view` see the teams read-only. Every changed team gets a new version and a
+  `staff_team.updated` entry, and the family or tutor gains no access.
+- **A team for new tutors**, beside the team for new families (§11) on the Teams page. A tutor joins
+  it when they finish signing up as a tutor. The rules are those of §11: once, never a tutor who
+  signed up before the choice, never one who has had a home team, cleared when the team is
+  archived, recorded as `staff_team.new_tutors`, and a failure never stops the sign-up. No lead is
+  given: tutors have none (§7).
+
 ## Alternatives considered
 
-| Option                                       | Why rejected                                                                                                                       |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Copy team members into `staff_assignments`   | Every join, leave and classroom change would have to rewrite many rows, and a hand-made change would be lost on the next sync.     |
-| One team per classroom                       | Academies want a subject team and a support desk on the same class.                                                                |
-| A team lead instead of the classroom's lead  | The lead belongs to the classroom (ADR-029): one person for that class, who may not lead the whole team.                           |
-| Give team members access to their classrooms | Changes who can see what in every read path. It can come later in its own ADR.                                                     |
-| Make tutors, parents or students members     | Teams say who runs the academy's side of a classroom. Tutors and families are what a team looks after (§7), never members.         |
-| One shared team for a family and its tutors  | A family has several tutors and a tutor many families, so no one team fits both. Classrooms join both home teams (§8).             |
-| Work out a classroom's home teams when asked | Neater, but a classroom's teams would change under it whenever a family moved, with nothing in its history saying why.             |
-| Send money questions to the family's team    | The people who know a family usually can't issue a refund or fix a payout. A specialist team answers; the home team follows.       |
-| A team member as owner of a routed request   | Picking someone because they were added first is arbitrary. The team is told and one of them takes it.                             |
-| New families follow their lead's team        | Guesses when the lead is on several teams, and moves the family whenever its lead changes. A chosen team is one clear rule.        |
-| Round-robin leads from the team              | Ignores how many families each person already has, so someone back from leave or newly added gets none. Fewest families evens out. |
+| Option                                       | Why rejected                                                                                                                         |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Copy team members into `staff_assignments`   | Every join, leave and classroom change would have to rewrite many rows, and a hand-made change would be lost on the next sync.       |
+| One team per classroom                       | Academies want a subject team and a support desk on the same class.                                                                  |
+| A team lead instead of the classroom's lead  | The lead belongs to the classroom (ADR-029): one person for that class, who may not lead the whole team.                             |
+| Give team members access to their classrooms | Changes who can see what in every read path. It can come later in its own ADR.                                                       |
+| Make tutors, parents or students members     | Teams say who runs the academy's side of a classroom. Tutors and families are what a team looks after (§7), never members.           |
+| One shared team for a family and its tutors  | A family has several tutors and a tutor many families, so no one team fits both. Classrooms join both home teams (§8).               |
+| Work out a classroom's home teams when asked | Neater, but a classroom's teams would change under it whenever a family moved, with nothing in its history saying why.               |
+| Send money questions to the family's team    | The people who know a family usually can't issue a refund or fix a payout. A specialist team answers; the home team follows.         |
+| A team member as owner of a routed request   | Picking someone because they were added first is arbitrary. The team is told and one of them takes it.                               |
+| New families follow their lead's team        | Guesses when the lead is on several teams, and moves the family whenever its lead changes. A chosen team is one clear rule.          |
+| Round-robin leads from the team              | Ignores how many families each person already has, so someone back from leave or newly added gets none. Fewest families evens out.   |
+| Keep adding people to a family by hand       | Two ways to say who looks after a family, and the hand-made one never follows a team's changes. Teams replace it, as for classrooms. |
+| A tutor's teams on the tutor's profile page  | The Tutors list is where staff look after tutors, and a row action needs no new page. The profile can link to it later.              |
 
 ## Consequences
 
@@ -206,6 +233,8 @@ and none get a lead once that person leaves.
 - A tutor's question no longer goes to everyone.
 - A new family is on a team from the start, so its first classroom has a team too (§11).
 - Choosing a team alone gives every new family a named person, spread across the team (§12).
+- A family's and a tutor's teams are chosen where staff look at them, and a new tutor's first
+  question reaches their team rather than everyone (§13).
 
 ### Negative / trade-offs
 
@@ -219,12 +248,13 @@ and none get a lead once that person leaves.
 - Someone added to a team isn't sent a notice, unlike a direct assignment. They see the classrooms in
   Mine and on Home.
 - Bringing a family's classrooms along adds every classroom they are in now, including ones a
-  child shares with other families. The dialog shows how many before saving.
+  child shares with other families. The team's page shows how many before saving; the family and
+  tutor dialogs don't (§13), so the box can be unticked.
 
 ## References
 
 - [ADR-029](029-dedicated-staff-for-families-and-classrooms.md)
 - Migrations `20261229140000_staff_teams.sql`, `20261229150000_staff_team_homes.sql`,
-  `20261229160000_support_routed_followers.sql`, `20261229170000_new_family_team.sql` and
-  `20261229180000_new_family_lead_from_team.sql`; API module
+  `20261229160000_support_routed_followers.sql`, `20261229170000_new_family_team.sql`,
+  `20261229180000_new_family_lead_from_team.sql` and `20261229190000_new_tutor_team.sql`; API module
   `apps/api/src/modules/staff-teams`

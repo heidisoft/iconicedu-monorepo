@@ -237,6 +237,9 @@ export function describeAuditEvent(
     case 'staff_team.created':
       return `Created the staff team ${nameIn(details.name)}`;
     case 'staff_team.updated':
+      if (typeof details.newTutor === 'string') {
+        return `Added ${nameIn(details.newTutor)}, who just signed up as a tutor, to the staff team ${nameIn(details.name)}`;
+      }
       if (typeof details.newFamily === 'string') {
         return `Added the new family ${nameIn(details.newFamily)} to the staff team ${nameIn(details.name)}`;
       }
@@ -247,6 +250,10 @@ export function describeAuditEvent(
       return `Archived the staff team ${nameIn(details.name)}`;
     case 'support_routing.updated':
       return 'Changed which teams answer support topics';
+    case 'staff_team.new_tutors':
+      return details.name
+        ? `Chose ${nameIn(details.name)} as the team for new tutors`
+        : 'Stopped putting new tutors on a team';
     case 'staff_team.new_families':
       return details.name
         ? `Chose ${nameIn(details.name)} as the team for new families`

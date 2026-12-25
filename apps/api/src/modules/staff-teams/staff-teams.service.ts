@@ -16,6 +16,7 @@ import {
   STAFF_TEAM_TUTORS_MAX,
   SUPPORT_ROUTABLE_CATEGORIES,
   type ClassroomStaffTeamVM,
+  type TutorTeamsResponse,
   type OrgAccessVM,
   type OrgPermissionKey,
   type SupportCategoryRouteVM,
@@ -245,13 +246,15 @@ export class StaffTeamsService {
       tutorOptions,
       routing,
       newFamilyTeamId,
+      newTutorTeamId,
     ] = await Promise.all([
       this.readTeams(this.prisma, orgId, { seesClassrooms }),
       canManage && seesClassrooms ? this.classroomOptions(orgId) : null,
       canManage ? this.familyOptions(orgId) : null,
       canManage ? this.tutorOptions(orgId) : null,
       this.readRouting(orgId),
-      this.readNewFamilyTeam(orgId),
+      this.readNewcomerTeam(orgId, 'families'),
+      this.readNewcomerTeam(orgId, 'tutors'),
     ]);
     return {
       teams,
@@ -261,6 +264,7 @@ export class StaffTeamsService {
       tutorOptions,
       routing,
       newFamilyTeamId,
+      newTutorTeamId,
     };
   }
 
@@ -268,9 +272,25 @@ export class StaffTeamsService {
    * Chooses the team every family made from now on joins as its home team (§11), or none.
    * Families made before keep the teams they have.
    */
-  async saveNewFamilyTeam(
+  saveNewFamilyTeam(
     authUserId: string,
     body: unknown,
+  ): Promise<{ teamId: string | null }> {
+    return this.saveNewcomerTeam(authUserId, body, 'families');
+  }
+
+  /** The same for tutors who sign up from now on (§13). */
+  saveNewTutorTeam(
+    authUserId: string,
+    body: unknown,
+  ): Promise<{ teamId: string | null }> {
+    return this.saveNewcomerTeam(authUserId, body, 'tutors');
+  }
+
+  private async saveNewcomerTeam(
+    authUserId: string,
+    body: unknown,
+    who: 'families' | 'tutors',
   ): Promise<{ teamId: string | null }> {
     const input = parseNewFamilyTeam(body);
     const access = await this.authorize(authUserId, input.orgId, 'staff.assign');
@@ -278,7 +298,11 @@ export class StaffTeamsService {
       // Two saves take turns, also when nothing was chosen yet.
       await tx.$queryRaw`
         select 1 from public.orgs where id = ${input.orgId}::uuid for no key update`;
-      const before = await tx.defaultFamilyTeam.findUnique({
+      // The two tables have the same shape.
+      const table = (
+        who === 'families' ? tx.defaultFamilyTeam : tx.defaultTutorTeam
+      ) as typeof tx.defaultFamilyTeam;
+      const before = await table.findUnique({
         where: { orgId: input.orgId },
         select: { teamId: true },
       });
@@ -292,7 +316,7 @@ export class StaffTeamsService {
              for no key update`;
         if (!team) throw new NotFoundException('Team not found');
         name = team.name;
-        await tx.defaultFamilyTeam.upsert({
+        await table.upsert({
           where: { orgId: input.orgId },
           create: {
             orgId: input.orgId,
@@ -306,25 +330,35 @@ export class StaffTeamsService {
           },
         });
       } else {
-        await tx.defaultFamilyTeam.deleteMany({ where: { orgId: input.orgId } });
+        await table.deleteMany({ where: { orgId: input.orgId } });
       }
       await this.audit(
         tx,
         access,
-        'staff_team.new_families',
+        who === 'families' ? 'staff_team.new_families' : 'staff_team.new_tutors',
         input.orgId,
         name ? { teamId: input.teamId as string, name } : {},
         'organization',
       );
     });
-    return { teamId: await this.readNewFamilyTeam(input.orgId) };
+    return { teamId: await this.readNewcomerTeam(input.orgId, who) };
   }
 
-  private async readNewFamilyTeam(orgId: string): Promise<string | null> {
-    const [row] = await this.prisma.$queryRaw<Array<{ team_id: string }>>`
-      select d.team_id from public.default_family_teams d
-        join public.staff_teams t on t.id = d.team_id and t.archived_at is null
-       where d.org_id = ${orgId}::uuid`;
+  /** The team new families or tutors join, when it is still active. */
+  private async readNewcomerTeam(
+    orgId: string,
+    who: 'families' | 'tutors',
+  ): Promise<string | null> {
+    const [row] =
+      who === 'families'
+        ? await this.prisma.$queryRaw<Array<{ team_id: string }>>`
+            select d.team_id from public.default_family_teams d
+              join public.staff_teams t on t.id = d.team_id and t.archived_at is null
+             where d.org_id = ${orgId}::uuid`
+        : await this.prisma.$queryRaw<Array<{ team_id: string }>>`
+            select d.team_id from public.default_tutor_teams d
+              join public.staff_teams t on t.id = d.team_id and t.archived_at is null
+             where d.org_id = ${orgId}::uuid`;
     return row?.team_id ?? null;
   }
 
@@ -338,14 +372,95 @@ export class StaffTeamsService {
     learningSpaceIdInput: unknown,
     body: unknown,
   ): Promise<ClassroomStaffTeamVM[]> {
-    const learningSpaceId = uuidOf(learningSpaceIdInput, 'learningSpaceId');
+    return this.saveTargetTeams(
+      authUserId,
+      'classroom',
+      uuidOf(learningSpaceIdInput, 'learningSpaceId'),
+      body,
+    );
+  }
+
+  /** A family's home teams, from its Staff dialog (ADR-036 §13). */
+  async saveFamilyTeams(
+    authUserId: string,
+    familyIdInput: unknown,
+    body: unknown,
+  ): Promise<ClassroomStaffTeamVM[]> {
+    return this.saveTargetTeams(
+      authUserId,
+      'family',
+      uuidOf(familyIdInput, 'familyId'),
+      body,
+    );
+  }
+
+  /** A tutor's home teams, from the Tutors list (ADR-036 §13). */
+  async saveTutorTeams(
+    authUserId: string,
+    tutorProfileIdInput: unknown,
+    body: unknown,
+  ): Promise<ClassroomStaffTeamVM[]> {
+    return this.saveTargetTeams(
+      authUserId,
+      'tutor',
+      uuidOf(tutorProfileIdInput, 'tutorProfileId'),
+      body,
+    );
+  }
+
+  /** A tutor's home teams and the teams they could have (§13). */
+  async tutorTeams(
+    authUserId: string,
+    tutorProfileIdInput: unknown,
+    orgIdInput: unknown,
+  ): Promise<TutorTeamsResponse> {
+    const tutorProfileId = uuidOf(tutorProfileIdInput, 'tutorProfileId');
+    const orgId = uuidOf(orgIdInput, 'orgId');
+    const access = await this.authorize(authUserId, orgId, 'users.view');
+    await this.assertTutors(orgId, [tutorProfileId], []);
+    const canAssign = access.permissions.includes('staff.assign');
+    const supabase = createSupabaseServiceClient();
+    return {
+      teams: await staffTeamSummaries(
+        supabase,
+        orgId,
+        await this.linkedTeamIds(this.prisma, orgId, 'tutor', tutorProfileId),
+      ),
+      teamOptions: canAssign ? await staffTeamSummaries(supabase, orgId, null) : null,
+      canAssign,
+    };
+  }
+
+  /**
+   * Replaces the teams of one classroom, family or tutor. `expectedTeamIds` are the teams
+   * the editor showed: if they changed since, the save is refused (409). Every team that
+   * gains or loses it gets a new version and a `staff_team.updated` entry. With
+   * `withClassrooms`, a family's or tutor's new teams also get the classrooms they are in
+   * now (§8), when the reader may change classrooms.
+   */
+  private async saveTargetTeams(
+    authUserId: string,
+    kind: 'classroom' | 'family' | 'tutor',
+    targetId: string,
+    body: unknown,
+  ): Promise<ClassroomStaffTeamVM[]> {
     const input = (body ?? {}) as Record<string, unknown>;
     const orgId = uuidOf(input.orgId, 'orgId');
     const teamIds = idList(input.teamIds, 'teamIds', 100);
     const expected = idList(input.expectedTeamIds, 'expectedTeamIds', 100);
     const access = await this.authorize(authUserId, orgId, 'staff.assign');
-    this.assertMayChangeClassrooms(access, [learningSpaceId], []);
-    await this.assertClassrooms(orgId, [learningSpaceId], []);
+    if (kind === 'classroom') {
+      this.assertMayChangeClassrooms(access, [targetId], []);
+      await this.assertClassrooms(orgId, [targetId], []);
+    } else if (kind === 'family') {
+      await this.assertFamilies(orgId, [targetId], []);
+    } else {
+      await this.assertTutors(orgId, [targetId], []);
+    }
+    const bringClassrooms =
+      kind !== 'classroom' &&
+      input.withClassrooms === true &&
+      access.permissions.includes('classrooms.view');
     if (teamIds.length) {
       const [{ count }] = await this.prisma.$queryRaw<Array<{ count: number }>>`
         select count(*)::int as count from public.staff_teams
@@ -353,6 +468,8 @@ export class StaffTeamsService {
            and archived_at is null`;
       if (count !== teamIds.length) throw new NotFoundException('Team not found');
     }
+    const what =
+      kind === 'classroom' ? 'classroom' : kind === 'family' ? 'family' : 'tutor';
     await this.prisma.$transaction(async (tx) => {
       // The same lock the team's own save takes, so the two take turns.
       await tx.$queryRaw`
@@ -361,64 +478,154 @@ export class StaffTeamsService {
            and id = any(${[...new Set([...teamIds, ...expected])]}::uuid[])
          order by id
            for update`;
-      const current = (
-        await tx.$queryRaw<Array<{ team_id: string }>>`
-          select c.team_id from public.staff_team_classrooms c
-            join public.staff_teams t on t.id = c.team_id and t.archived_at is null
-           where c.org_id = ${orgId}::uuid and c.learning_space_id = ${learningSpaceId}::uuid
-             and c.ended_at is null`
-      ).map((row) => row.team_id);
+      const current = await this.linkedTeamIds(tx, orgId, kind, targetId);
       const same = (a: string[], b: string[]) =>
         a.length === b.length && a.every((id) => b.includes(id));
       if (!same(current, expected)) {
         throw new ConflictException(
-          'Someone else changed this classroom’s teams. Reload it and try again.',
+          `Someone else changed this ${what}’s teams. Reload it and try again.`,
         );
       }
       const added = teamIds.filter((id) => !current.includes(id));
       const removed = current.filter((id) => !teamIds.includes(id));
       const now = new Date();
+      const ended = { endedAt: now, endedBy: access.accountId };
       if (removed.length) {
-        await tx.staffTeamClassroom.updateMany({
-          where: {
-            orgId,
-            learningSpaceId,
-            endedAt: null,
-            teamId: { in: removed },
-          },
-          data: { endedAt: now, endedBy: access.accountId },
-        });
+        const open = { orgId, endedAt: null, teamId: { in: removed } };
+        if (kind === 'classroom') {
+          await tx.staffTeamClassroom.updateMany({
+            where: { ...open, learningSpaceId: targetId },
+            data: ended,
+          });
+        } else if (kind === 'family') {
+          await tx.staffTeamFamily.updateMany({
+            where: { ...open, familyId: targetId },
+            data: ended,
+          });
+        } else {
+          await tx.staffTeamTutor.updateMany({
+            where: { ...open, tutorProfileId: targetId },
+            data: ended,
+          });
+        }
       }
       if (added.length) {
+        const base = (teamId: string) => ({ orgId, teamId, createdBy: access.accountId });
+        if (kind === 'classroom') {
+          await tx.staffTeamClassroom.createMany({
+            data: added.map((teamId) => ({ ...base(teamId), learningSpaceId: targetId })),
+          });
+        } else if (kind === 'family') {
+          await tx.staffTeamFamily.createMany({
+            data: added.map((teamId) => ({ ...base(teamId), familyId: targetId })),
+          });
+        } else {
+          await tx.staffTeamTutor.createMany({
+            data: added.map((teamId) => ({ ...base(teamId), tutorProfileId: targetId })),
+          });
+        }
+      }
+      const rooms =
+        bringClassrooms && added.length
+          ? await this.classroomsOf(tx, orgId, kind as 'family' | 'tutor', targetId)
+          : [];
+      if (rooms.length) {
         await tx.staffTeamClassroom.createMany({
-          data: added.map((teamId) => ({
-            orgId,
-            teamId,
-            learningSpaceId,
-            createdBy: access.accountId,
-          })),
+          data: added.flatMap((teamId) =>
+            rooms.map((learningSpaceId) => ({
+              orgId,
+              teamId,
+              learningSpaceId,
+              createdBy: access.accountId,
+            })),
+          ),
+          // Already the team's: left as they are.
+          skipDuplicates: true,
         });
       }
+      const counted =
+        kind === 'classroom' ? 'classrooms' : kind === 'family' ? 'families' : 'tutors';
       for (const teamId of [...added, ...removed]) {
         const [team] = await tx.$queryRaw<Array<{ name: string }>>`
           update public.staff_teams set updated_at = now()
            where id = ${teamId}::uuid returning name`;
         await this.audit(tx, access, 'staff_team.updated', teamId, {
           name: team?.name ?? '',
-          classroomsAdded: added.includes(teamId) ? 1 : 0,
-          classroomsRemoved: removed.includes(teamId) ? 1 : 0,
+          [`${counted}Added`]: added.includes(teamId) ? 1 : 0,
+          [`${counted}Removed`]: removed.includes(teamId) ? 1 : 0,
+          ...(rooms.length && added.includes(teamId)
+            ? { classroomsBrought: rooms.length }
+            : {}),
         });
       }
-    });
-    const links = await this.prisma.staffTeamClassroom.findMany({
-      where: { orgId, learningSpaceId, endedAt: null },
-      select: { teamId: true },
     });
     return staffTeamSummaries(
       createSupabaseServiceClient(),
       orgId,
-      links.map((row) => row.teamId),
+      await this.linkedTeamIds(this.prisma, orgId, kind, targetId),
     );
+  }
+
+  /** The active teams one classroom, family or tutor is on. */
+  private async linkedTeamIds(
+    db: Db,
+    orgId: string,
+    kind: 'classroom' | 'family' | 'tutor',
+    targetId: string,
+  ): Promise<string[]> {
+    const rows =
+      kind === 'classroom'
+        ? await db.$queryRaw<Array<{ team_id: string }>>`
+            select c.team_id from public.staff_team_classrooms c
+              join public.staff_teams t on t.id = c.team_id and t.archived_at is null
+             where c.org_id = ${orgId}::uuid and c.learning_space_id = ${targetId}::uuid
+               and c.ended_at is null`
+        : kind === 'family'
+          ? await db.$queryRaw<Array<{ team_id: string }>>`
+              select h.team_id from public.staff_team_families h
+                join public.staff_teams t on t.id = h.team_id and t.archived_at is null
+               where h.org_id = ${orgId}::uuid and h.family_id = ${targetId}::uuid
+                 and h.ended_at is null`
+          : await db.$queryRaw<Array<{ team_id: string }>>`
+              select h.team_id from public.staff_team_tutors h
+                join public.staff_teams t on t.id = h.team_id and t.archived_at is null
+               where h.org_id = ${orgId}::uuid and h.tutor_profile_id = ${targetId}::uuid
+                 and h.ended_at is null`;
+    return rows.map((row) => row.team_id);
+  }
+
+  /** The classrooms a family or tutor is in now (§8), as `familyOptions` counts them. */
+  private async classroomsOf(
+    db: Db,
+    orgId: string,
+    kind: 'family' | 'tutor',
+    targetId: string,
+  ): Promise<string[]> {
+    const rows =
+      kind === 'family'
+        ? await db.$queryRaw<Array<{ id: string }>>`
+            select distinct ls.id
+              from public.family_links l
+              join public.profiles p
+                on p.org_id = l.org_id and p.deleted_at is null
+               and ((p.kind = 'guardian' and p.account_id = l.guardian_account_id)
+                    or (p.kind = 'child' and p.account_id = l.child_account_id))
+              join public.learning_space_participants sp
+                on sp.profile_id = p.id and sp.org_id = l.org_id and sp.deleted_at is null
+              join public.learning_spaces ls
+                on ls.id = sp.learning_space_id and ls.deleted_at is null
+               and ls.status <> 'archived'
+             where l.org_id = ${orgId}::uuid and l.family_id = ${targetId}::uuid
+               and l.deleted_at is null`
+        : await db.$queryRaw<Array<{ id: string }>>`
+            select distinct ls.id
+              from public.learning_space_participants sp
+              join public.learning_spaces ls
+                on ls.id = sp.learning_space_id and ls.deleted_at is null
+               and ls.status <> 'archived'
+             where sp.org_id = ${orgId}::uuid and sp.profile_id = ${targetId}::uuid
+               and sp.deleted_at is null`;
+    return rows.map((row) => row.id);
   }
 
   /** Sends support categories to teams (§9). Needs `staff.assign`, like the teams. */
@@ -635,13 +842,17 @@ export class StaffTeamsService {
          where id = ${teamId}::uuid and org_id = ${orgId}::uuid and archived_at is null
         returning name`;
       if (!team) throw new NotFoundException('Team not found');
-      // New families stop joining it (§11).
+      // New families and tutors stop joining it (§11, §13).
       const stopped = await tx.defaultFamilyTeam.deleteMany({
+        where: { orgId, teamId },
+      });
+      const stoppedTutors = await tx.defaultTutorTeam.deleteMany({
         where: { orgId, teamId },
       });
       await this.audit(tx, access, 'staff_team.archived', teamId, {
         name: team.name,
         ...(stopped.count ? { newFamilies: 'stopped' } : {}),
+        ...(stoppedTutors.count ? { newTutors: 'stopped' } : {}),
       });
     });
     return { archived: true };
@@ -855,7 +1066,8 @@ export class StaffTeamsService {
       | 'staff_team.updated'
       | 'staff_team.archived'
       | 'support_routing.updated'
-      | 'staff_team.new_families',
+      | 'staff_team.new_families'
+      | 'staff_team.new_tutors',
     targetId: string,
     details: Record<string, string | number>,
     targetType: 'staff_team' | 'organization' = 'staff_team',

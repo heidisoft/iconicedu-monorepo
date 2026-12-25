@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { Loader2, TriangleAlert, X } from 'lucide-react';
 import {
   ORG_PERMISSION_DETAILS,
-  STAFF_ASSIGNMENT_TEAM_MAX,
   missingStaffPermissions,
   suggestFamilyLead,
   type ClassroomStaffTeamVM,
@@ -115,6 +114,8 @@ export function DedicatedStaffEditor({
   const [lead, setLead] = React.useState('');
   const [team, setTeam] = React.useState<string[]>([]);
   const [teamIds, setTeamIds] = React.useState<string[]>([]);
+  // A family's new home teams also get the classrooms it is in now (ADR-036 §8, §13).
+  const [withClassrooms, setWithClassrooms] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [stale, setStale] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
@@ -200,14 +201,12 @@ export function DedicatedStaffEditor({
     setLead(next);
     setTeam((ids) => ids.filter((id) => id !== next));
   };
-  const addable = candidates.filter(
-    ({ profileId }) => profileId !== lead && !team.includes(profileId),
-  );
   const staffChanged =
     lead !== (roleOf(current.staff, 'lead')[0] ?? '') ||
     !sameIds(team, roleOf(current.staff, 'team'));
   const savedTeamIds = current.teams.map((staffTeam) => staffTeam.id);
   const teamsChanged = !sameIds(teamIds, savedTeamIds);
+  const teamsAdded = teamIds.some((id) => !savedTeamIds.includes(id));
   const changed = staffChanged || teamsChanged;
 
   const save = async (event: React.FormEvent) => {
@@ -225,12 +224,14 @@ export function DedicatedStaffEditor({
           version: current.version,
         });
       }
-      if (teamsChanged && learningSpaceId) {
-        const teams = await staffTeamsApi.saveClassroomTeams(api, learningSpaceId, {
-          orgId,
-          teamIds,
-          expectedTeamIds: savedTeamIds,
-        });
+      if (teamsChanged) {
+        const payload = { orgId, teamIds, expectedTeamIds: savedTeamIds };
+        const teams = learningSpaceId
+          ? await staffTeamsApi.saveClassroomTeams(api, learningSpaceId, payload)
+          : await staffTeamsApi.saveFamilyTeams(api, familyId!, {
+              ...payload,
+              withClassrooms,
+            });
         next = { ...next, teams };
       }
       show(next);
@@ -304,8 +305,9 @@ export function DedicatedStaffEditor({
         Teams
       </h3>
       <p className="text-xs text-muted-foreground">
-        Everyone on these teams is this classroom’s team: they see it in their lists and
-        hear about it after the lead.
+        {kind === 'classroom'
+          ? 'Everyone on these teams is this classroom’s team: they see it in their lists and hear about it after the lead.'
+          : 'This family’s home teams. Everyone on them is the family’s team, after its lead: they see it in their lists and hear about its questions. A home team never owns a question.'}
       </p>
       {current.teamOptions ? (
         shownTeams.length ? (
@@ -342,10 +344,22 @@ export function DedicatedStaffEditor({
           ))}
         </ul>
       ) : (
-        <p className="text-sm text-muted-foreground">
-          No team looks after this classroom.
-        </p>
+        <p className="text-sm text-muted-foreground">No team looks after this {kind}.</p>
       )}
+      {kind === 'family' && teamsAdded ? (
+        <AdminToggleField
+          id={`${fieldId}-with-classrooms`}
+          label="Also look after the classrooms they’re in now"
+          description="New bookings join the family’s teams either way."
+        >
+          <AdminNativeCheckbox
+            id={`${fieldId}-with-classrooms`}
+            checked={withClassrooms}
+            disabled={saving}
+            onChange={(event) => setWithClassrooms(event.target.checked)}
+          />
+        </AdminToggleField>
+      ) : null}
       {teamsHref ? (
         <p className="text-xs">
           <Link href={teamsHref} className="underline underline-offset-2">
@@ -376,7 +390,7 @@ export function DedicatedStaffEditor({
         ) : (
           <p className="text-sm">Nobody is assigned yet.</p>
         )}
-        {kind === 'classroom' ? teamsSection : null}
+        {teamsSection}
         {contactSetting}
       </div>
     );
@@ -432,48 +446,20 @@ export function DedicatedStaffEditor({
             {leadPerson ? <PersonWarning person={leadPerson} kind={kind} /> : null}
             {leadPerson ? <AwayNote person={leadPerson} /> : null}
           </AdminField>
-          {kind === 'family' ? (
-            <AdminField
-              id={`${fieldId}-team`}
-              label="Team"
-              description="Optional. They help the lead and cover for them."
-            >
-              {directTeam}
-              <AdminNativeSelect
-                id={`${fieldId}-team`}
-                value=""
-                disabled={
-                  saving || !addable.length || team.length >= STAFF_ASSIGNMENT_TEAM_MAX
-                }
-                onChange={(event) => {
-                  const added = event.target.value;
-                  if (added) setTeam((ids) => [...ids, added]);
-                }}
-              >
-                <option value="">
-                  {addable.length ? 'Add someone to the team' : 'Nobody else to add'}
-                </option>
-                {addable.map((person) => (
-                  <option key={person.profileId} value={person.profileId}>
-                    {person.displayName}
-                  </option>
-                ))}
-              </AdminNativeSelect>
-            </AdminField>
-          ) : team.length ? (
+          {team.length ? (
             <section aria-labelledby={`${fieldId}-direct`} className="space-y-2">
               <h3 id={`${fieldId}-direct`} className="text-sm font-medium">
                 Added directly
               </h3>
               <p className="text-xs text-muted-foreground">
-                Classrooms get their team from the teams below. Remove these people, or
-                put them on a team.
+                {kind === 'classroom' ? 'Classrooms' : 'Families'} get their team from the
+                teams below. Remove these people, or put them on a team.
               </p>
               {directTeam}
             </section>
           ) : null}
         </AdminFieldGroup>
-        {kind === 'classroom' ? teamsSection : null}
+        {teamsSection}
         {error ? (
           <div role="alert" className="flex flex-wrap items-center gap-3">
             <p className="text-sm text-destructive">{error}</p>

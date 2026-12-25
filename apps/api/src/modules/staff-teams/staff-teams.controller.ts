@@ -46,6 +46,42 @@ export class StaffTeamsController {
     return this.teams.saveNewFamilyTeam(req.user.id, body);
   }
 
+  /** The team every new tutor joins (ADR-036 §13). Before `:teamId`. */
+  @Put('new-tutors')
+  saveNewTutorTeam(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    return this.teams.saveNewTutorTeam(req.user.id, body);
+  }
+
+  /** A family's home teams, from its Staff dialog (ADR-036 §13). */
+  @Put('families/:familyId')
+  saveFamilyTeams(
+    @Req() req: AuthenticatedRequest,
+    @Param('familyId') familyId: string,
+    @Body() body: unknown,
+  ) {
+    return this.teams.saveFamilyTeams(req.user.id, familyId, body);
+  }
+
+  /** A tutor's home teams (ADR-036 §13). */
+  @Get('tutors/:tutorProfileId')
+  @Header('Cache-Control', 'no-store')
+  tutorTeams(
+    @Req() req: AuthenticatedRequest,
+    @Param('tutorProfileId') tutorProfileId: string,
+    @Query('orgId') orgId: string,
+  ) {
+    return this.teams.tutorTeams(req.user.id, tutorProfileId, orgId);
+  }
+
+  @Put('tutors/:tutorProfileId')
+  saveTutorTeams(
+    @Req() req: AuthenticatedRequest,
+    @Param('tutorProfileId') tutorProfileId: string,
+    @Body() body: unknown,
+  ) {
+    return this.teams.saveTutorTeams(req.user.id, tutorProfileId, body);
+  }
+
   /** The teams that look after one classroom, from its Dedicated staff tab (ADR-036 §2). */
   @Put('classrooms/:learningSpaceId')
   saveClassroomTeams(

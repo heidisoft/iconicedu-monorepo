@@ -1,3 +1,4 @@
+import { assignDefaultTutorTeam } from '@iconicedu/api/lib/staff-teams/default-tutor-team';
 import {
   ReferralsService,
   normalizeReferralInput,
@@ -658,6 +659,10 @@ export class OnboardingService {
     const now = new Date().toISOString();
     const roleStatus = decision.roleStatus;
     const profile = await this.ensureProfile(serviceSupabase, account, profileKind);
+    // ADR-036 §13: a new tutor joins the team chosen for new tutors.
+    if (profileKind === 'educator') {
+      await assignDefaultTutorTeam(serviceSupabase, account.org_id, profile.id);
+    }
 
     await this.notificationPreferencesService.seedDefaults(accessToken, {
       orgId: account.org_id,

@@ -93,7 +93,8 @@ describeLive('dedicated staff (live)', () => {
     expect(empty).toEqual({
       staff: [],
       teams: [],
-      teamOptions: null,
+      // A family's own Staff dialog chooses its teams (ADR-036 §13); this org has none.
+      teamOptions: [],
       version: '',
       canAssign: true,
       contactRule: null,

@@ -9,8 +9,8 @@ Migrations: `20261227000000_staff_assignments.sql`,
 `20261227100000_family_contact_shown_by_default.sql`. API: `apps/api/src/modules/staff-assignments`.
 Staff teams ([ADR-036](../decisions/036-staff-teams-for-classrooms.md)): migrations
 `20261229140000_staff_teams.sql`, `20261229150000_staff_team_homes.sql`,
-`20261229160000_support_routed_followers.sql`, `20261229170000_new_family_team.sql` and
-`20261229180000_new_family_lead_from_team.sql`, API
+`20261229160000_support_routed_followers.sql`, `20261229170000_new_family_team.sql`,
+`20261229180000_new_family_lead_from_team.sql` and `20261229190000_new_tutor_team.sql`, API
 `apps/api/src/modules/staff-teams`.
 
 Phases 1 to 5 of the [plan](../../plan/feature-dedicated-staff-1.md) are built: staff can be assigned, can
@@ -23,8 +23,11 @@ Each family and classroom can have one **lead** and a **team** of up to 20:
 
 - **Family:** Admin → Families, then **Staff** on the family.
 - **Classroom:** Admin → Classrooms, open the classroom, then the **Dedicated staff** tab. It saves
-  on its own, separately from the classroom's **Save changes**. A classroom's team comes from the
-  [teams](#teams) ticked there, not from people picked one by one.
+  on its own, separately from the classroom's **Save changes**.
+
+Both choose the lead there. Their team comes from the [teams](#teams) ticked there (for a family,
+its [home teams](#home-teams)), not from people picked one by one. Anyone added to one directly
+before is listed under **Added directly**, so they can be removed.
 
 Anyone active with an Owner, Admin or Staff role can be assigned. Someone who is suspended stays
 assigned, marked as unable to act, because a suspension can end.
@@ -83,10 +86,16 @@ A team can also be given **families** and **tutors** to look after: their home t
   classroom the family's lead if it has none, telling the lead. This happens once, when the
   classroom is made (`add_classroom_to_home_teams()`, called from classroom provisioning). A failure
   is logged by `HomeTeams` and the classroom is made anyway.
+- **Where to choose them:** a family's **Staff** dialog on the Families page, a tutor's **Teams** in
+  their row menu on the Tutors list (`GET`/`PUT /staff-teams/tutors/:profileId`), or **Looks after**
+  on the team's own page. Choosing needs `staff.assign`; with only `users.view` the teams are shown
+  read-only. A save made from an old view is refused (409).
 - **Giving a team a family or tutor offers their existing classrooms too:** "Also look after their N
   classrooms", ticked by default. Use it for classrooms booked before home teams, or when a family
   moves to another team. Taking a family or tutor off keeps their classrooms on the team; untick them
   under **Looks after → Classrooms** if needed. Only a booking gives a classroom the family's lead.
+  The family and tutor dialogs offer the same as **Also look after the classrooms they're in now**,
+  without a count; it needs `classrooms.view` and is skipped without it.
 - **New families can join a team from the start.** **New families** on the Teams page chooses a team
   that every family made from then on joins as its home team, in the same step that gives it the lead
   for new families (`PUT /staff-teams/new-families`, `staff.assign`; recorded as
@@ -100,6 +109,13 @@ A team can also be given **families** and **tutors** to look after: their home t
   picker suggests. The lead and the parent are told. So a team alone gives every parent a named person,
   and new families are spread across the team. Nobody who fits: the family needs a lead
   (`assign_family_lead_from_team()`).
+- **New tutors can join a team from the start.** **New tutors** on the Teams page chooses a team that
+  every tutor joins as their home team when they finish signing up as a tutor
+  (`PUT /staff-teams/new-tutors`; recorded as `staff_team.new_tutors`;
+  `assign_default_tutor_team()`, called from onboarding). Their first question then reaches the
+  team rather than everyone. The rules are those for new families: never a tutor who signed up
+  before the choice or who has had a home team, cleared when the team is archived, and a failure is
+  logged by `DefaultTutorTeam` and the sign-up goes ahead. Tutors get no lead.
 - Families and tutors are never members and gain no access.
 
 ### Support routing
@@ -323,7 +339,7 @@ in the audit log.
 
 | Action                 | Permission                                                            |
 | ---------------------- | --------------------------------------------------------------------- |
-| See who is assigned    | `users.view` for a family, `classrooms.view` for a classroom          |
+| See who is assigned    | `users.view` for a family or tutor, `classrooms.view` for a classroom |
 | Change who is assigned | `staff.assign` (**Assign dedicated staff**), as well as the one above |
 
 The classroom editor itself opens only with `classrooms.update`.

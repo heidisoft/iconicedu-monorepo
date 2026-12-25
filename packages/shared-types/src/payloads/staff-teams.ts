@@ -77,6 +77,16 @@ export type StaffTeamsResponse = {
   routing: SupportCategoryRouteVM[];
   /** The team every new family joins as its home team (§11); null when none was chosen. */
   newFamilyTeamId: string | null;
+  /** The team every new tutor joins as their home team (§13); null when none was chosen. */
+  newTutorTeamId: string | null;
+};
+
+/** `GET /staff-teams/tutors/:profileId`: a tutor's home teams (§13). */
+export type TutorTeamsResponse = {
+  teams: ClassroomStaffTeamVM[];
+  /** Every active team, for choosing; null unless the reader holds `staff.assign`. */
+  teamOptions: ClassroomStaffTeamVM[] | null;
+  canAssign: boolean;
 };
 
 /** Every category but Confidential can be sent to a team (§9). */
@@ -94,7 +104,10 @@ export type SupportRoutingSavePayload = {
   routes: SupportCategoryRouteVM[];
 };
 
-/** `PUT /staff-teams/new-families`: the team new families join (§11), or null for none. */
+/**
+ * `PUT /staff-teams/new-families` and `PUT /staff-teams/new-tutors`: the team new families
+ * (§11) or new tutors (§13) join, or null for none.
+ */
 export type NewFamilyTeamSavePayload = {
   orgId: string;
   teamId: string | null;
@@ -116,14 +129,20 @@ export type StaffTeamSavePayload = {
 };
 
 /**
- * `PUT /staff-teams/classrooms/:learningSpaceId`: the whole new list of teams that look after
- * one classroom. `expectedTeamIds` is the list it was changed from, so a save made from an
- * old view is refused.
+ * `PUT /staff-teams/classrooms/:learningSpaceId`, `/families/:familyId` and
+ * `/tutors/:profileId`: the whole new list of teams that look after one classroom, family or
+ * tutor. `expectedTeamIds` is the list it was changed from, so a save made from an old view
+ * is refused.
  */
 export type ClassroomTeamsSavePayload = {
   orgId: string;
   teamIds: string[];
   expectedTeamIds: string[];
+  /**
+   * For a family or tutor: also give the added teams the classrooms they are in now
+   * (ADR-036 §13). Needs `classrooms.view`; ignored for a classroom.
+   */
+  withClassrooms?: boolean;
 };
 
 /** A team on a classroom's Dedicated staff tab. */

@@ -21,6 +21,12 @@ vi.mock('@iconicedu/ui-web/components/shared/avatar-with-status', () => ({
   getAvatarLocationLabel: () => null,
 }));
 
+vi.mock('@iconicedu/web/components/admin/tutor-teams-editor', () => ({
+  TutorTeamsEditor: ({ tutorProfileId }: { tutorProfileId: string }) => (
+    <div>Teams of {tutorProfileId}</div>
+  ),
+}));
+
 function buildRow(
   overrides: Partial<AdminUserRow> & Pick<AdminUserRow, 'id' | 'updatedAt'>,
 ): AdminUserRow {
@@ -311,6 +317,56 @@ describe('UsersTable', () => {
     expect(screen.queryByRole('menuitem', { name: 'Resend invite' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: 'Generate login link' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull();
+  });
+
+  it('opens a tutor’s teams from the menu when dedicated staff is on', async () => {
+    vi.stubGlobal('fetch', vi.fn());
+    const rows = (staffEnabled: boolean) => (
+      <UsersTable
+        orgSlug="i"
+        view="tutors"
+        staffEnabled={staffEnabled}
+        initialPage={{
+          rows: [
+            buildRow({
+              id: 'tara',
+              displayName: 'Tara Tutor',
+              profileKind: 'educator',
+              updatedAt: '2026-01-01T00:00:00.000Z',
+            }),
+            buildRow({
+              id: 'sid',
+              displayName: 'Sid Staff',
+              updatedAt: '2026-01-01T00:00:00.000Z',
+            }),
+          ],
+          total: 2,
+          pageCount: 1,
+        }}
+      />
+    );
+    const openMenu = async (name: string) => {
+      const more = screen.getByRole('button', { name: `More actions for ${name}` });
+      more.focus();
+      fireEvent.keyDown(more, { key: 'Enter' });
+      await screen.findByRole('menuitem', { name: 'Send message' });
+    };
+
+    const { rerender } = render(rows(false));
+    await openMenu('Tara Tutor');
+    expect(screen.queryByRole('menuitem', { name: 'Teams' })).toBeNull();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+
+    rerender(rows(true));
+    await openMenu('Sid Staff');
+    // Only tutors have home teams.
+    expect(screen.queryByRole('menuitem', { name: 'Teams' })).toBeNull();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+
+    await openMenu('Tara Tutor');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Teams' }));
+    expect(await screen.findByText('Teams of tara-profile')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Teams' })).toHaveTextContent('Tara Tutor');
   });
 
   it('lets an admin clear a remembered page even with no filters set', async () => {

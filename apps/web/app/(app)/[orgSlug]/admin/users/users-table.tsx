@@ -59,7 +59,8 @@ import {
   User,
   Users,
 } from '@iconicedu/ui-web';
-import { Link2, MailPlus } from 'lucide-react';
+import { Link2, MailPlus, UsersRound } from 'lucide-react';
+import { TutorTeamsEditor } from '@iconicedu/web/components/admin/tutor-teams-editor';
 import { HandoverReminderFor } from '@iconicedu/web/components/admin/handover-reminder';
 import { AdminRowActions } from '@iconicedu/web/components/admin/admin-row-actions';
 
@@ -104,6 +105,8 @@ type UsersTableProps = {
   view?: UserViewId;
   /** The people actions the caller may take; buttons for the rest are hidden. */
   actions?: UserActionPermissions;
+  /** Dedicated staff is on: tutors get a Teams action (ADR-036 §13). */
+  staffEnabled?: boolean;
 };
 
 type SortBy = 'recently_active' | 'created';
@@ -207,6 +210,7 @@ export function UsersTable({
   initialPage,
   view = 'all',
   actions = ALL_ADMIN_ACTIONS.users,
+  staffEnabled = false,
 }: UsersTableProps) {
   const router = useRouter();
   const preset = USER_VIEWS[view];
@@ -232,6 +236,7 @@ export function UsersTable({
   const [linkDialogOpen, setLinkDialogOpen] = React.useState(false);
   const [loginLinkLoading, setLoginLinkLoading] = React.useState(false);
   const [editUser, setEditUser] = React.useState<UserRow | null>(null);
+  const [teamsUser, setTeamsUser] = React.useState<UserRow | null>(null);
   const [editForm, setEditForm] = React.useState({
     email: '',
     displayName: '',
@@ -596,6 +601,12 @@ export function UsersTable({
               <MessageCircle className="size-4" />
               Send message
             </DropdownMenuItem>
+            {staffEnabled && row.profileKind === 'educator' && row.profileId ? (
+              <DropdownMenuItem onSelect={() => setTeamsUser(row)}>
+                <UsersRound className="size-4" />
+                Teams
+              </DropdownMenuItem>
+            ) : null}
             {actions.invite && row.status === 'invited' && (
               <DropdownMenuItem
                 onSelect={() => void handleRowInviteAction(row, 'invite')}
@@ -830,6 +841,28 @@ export function UsersTable({
               </Button>
             </div>
           </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={Boolean(teamsUser)}
+        onOpenChange={(open) => {
+          if (!open) setTeamsUser(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Teams</DialogTitle>
+            <DialogDescription>
+              {teamsUser ? getUserDisplayName(teamsUser) : null}
+            </DialogDescription>
+          </DialogHeader>
+          {teamsUser?.profileId ? (
+            <TutorTeamsEditor
+              orgId={teamsUser.orgId}
+              tutorProfileId={teamsUser.profileId}
+              teamsHref={`/${orgSlug}/admin/users/teams`}
+            />
+          ) : null}
         </DialogContent>
       </Dialog>
       <Dialog

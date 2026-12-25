@@ -2017,3 +2017,13 @@ model DefaultFamilyTeam {
 
   @@map("default_family_teams")
 }
+
+/// ADR-036 §13: the team every tutor who signs up from chosenAt on joins as their home team.
+model DefaultTutorTeam {
+  orgId    String   @id @map("org_id") @db.Uuid
+  teamId   String   @map("team_id") @db.Uuid
+  chosenAt DateTime @default(now()) @map("chosen_at") @db.Timestamptz(6)
+  chosenBy String?  @map("chosen_by") @db.Uuid
+
+  @@map("default_tutor_teams")
+}

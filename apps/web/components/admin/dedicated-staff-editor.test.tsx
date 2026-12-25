@@ -64,20 +64,16 @@ const show = (onSaved?: () => void) =>
     <DedicatedStaffEditor orgId="org" target={{ familyId: 'fam' }} onSaved={onSaved} />,
   );
 
-it('saves a lead and a team, with the version it was loaded with', async () => {
+it('saves a new lead, with the version it was loaded with', async () => {
   const user = userEvent.setup();
   const onSaved = vi.fn();
-  put.mockResolvedValue({
-    ...current,
-    staff: [assigned(olive, 'lead'), assigned(sam, 'team')],
-  });
+  put.mockResolvedValue({ ...current, staff: [assigned(olive, 'lead')] });
   show(onSaved);
 
   const lead = await screen.findByLabelText('Lead');
   expect(lead).toHaveValue('sam');
   expect(screen.getByRole('button', { name: 'Save staff' })).toBeDisabled();
   await user.selectOptions(lead, 'olive');
-  await user.selectOptions(screen.getByLabelText('Team'), 'sam');
   await user.click(screen.getByRole('button', { name: 'Save staff' }));
 
   await waitFor(() => expect(onSaved).toHaveBeenCalled());
@@ -85,18 +81,18 @@ it('saves a lead and a team, with the version it was loaded with', async () => {
     orgId: 'org',
     familyId: 'fam',
     leadProfileId: 'olive',
-    teamProfileIds: ['sam'],
+    teamProfileIds: [],
     version: 'v1',
   });
 });
 
-it('takes a new lead off the team, and offers nobody twice', async () => {
+it('has no picker for a family’s people, and takes a new lead off those added directly', async () => {
   const user = userEvent.setup();
   current.staff.push(assigned(olive, 'team'));
+  current.teamOptions = [];
   show();
-  const team = await screen.findByLabelText('Team');
-  expect(team).not.toHaveTextContent('Olive');
-  expect(team).not.toHaveTextContent('Sam');
+  expect(await screen.findByText('Added directly')).toBeInTheDocument();
+  expect(screen.queryByLabelText('Team')).toBeNull();
   await user.selectOptions(screen.getByLabelText('Lead'), 'olive');
   expect(screen.queryByRole('button', { name: 'Remove Olive from the team' })).toBeNull();
 });
@@ -234,10 +230,58 @@ it('lists the staff teams that look after a classroom, with where to manage them
   );
 });
 
-it('shows no teams for a family', async () => {
-  render(<DedicatedStaffEditor orgId="org" target={{ familyId: 'fam' }} />);
-  await screen.findByLabelText('Lead');
-  expect(screen.queryByText('Teams')).toBeNull();
+const familyTeams = () => {
+  current.teams = [{ id: 't1', name: 'Maths support', memberCount: 3 }];
+  current.teamOptions = [
+    { id: 't1', name: 'Maths support', memberCount: 3 },
+    { id: 't2', name: 'Weekend desk', memberCount: 1 },
+  ];
+  put.mockResolvedValue([
+    { id: 't1', name: 'Maths support', memberCount: 3 },
+    { id: 't2', name: 'Weekend desk', memberCount: 1 },
+  ]);
+};
+
+it('chooses a family’s teams, bringing the classrooms it is in now', async () => {
+  const user = userEvent.setup();
+  familyTeams();
+  show();
+  expect(await screen.findByLabelText('Maths support · 3 people')).toBeChecked();
+  // Only once a team is added is there anything to bring.
+  expect(
+    screen.queryByLabelText('Also look after the classrooms they’re in now'),
+  ).toBeNull();
+  await user.click(screen.getByLabelText('Weekend desk · 1 person'));
+  expect(
+    screen.getByLabelText('Also look after the classrooms they’re in now'),
+  ).toBeChecked();
+  await user.click(screen.getByRole('button', { name: 'Save staff' }));
+  await waitFor(() =>
+    expect(put).toHaveBeenCalledWith('/staff-teams/families/fam', {
+      orgId: 'org',
+      teamIds: ['t1', 't2'],
+      expectedTeamIds: ['t1'],
+      withClassrooms: true,
+    }),
+  );
+  expect(put).toHaveBeenCalledTimes(1);
+});
+
+it('can give a family a team without its classrooms', async () => {
+  const user = userEvent.setup();
+  familyTeams();
+  show();
+  await user.click(await screen.findByLabelText('Weekend desk · 1 person'));
+  await user.click(
+    screen.getByLabelText('Also look after the classrooms they’re in now'),
+  );
+  await user.click(screen.getByRole('button', { name: 'Save staff' }));
+  await waitFor(() =>
+    expect(put).toHaveBeenCalledWith(
+      '/staff-teams/families/fam',
+      expect.objectContaining({ withClassrooms: false }),
+    ),
+  );
 });
 
 const classroom = () =>
