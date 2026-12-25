@@ -106,10 +106,8 @@ export class FamilyCurrenciesService {
     const currency = input.currency.toUpperCase();
     if (!isCurrencyCode(currency)) throw new BadRequestException('Unknown currency');
     const academyCurrency = await this.academyCurrency(orgId);
-    if (currency === academyCurrency)
-      throw new BadRequestException(
-        'The academy currency is always enabled and is never rounded.',
-      );
+    if (currency === academyCurrency && !input.enabled)
+      throw new BadRequestException('The academy currency is always enabled.');
     const step = input.roundingStepMinor;
     if (
       step !== null &&

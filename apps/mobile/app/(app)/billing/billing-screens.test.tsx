@@ -164,6 +164,14 @@ jest.mock('@/lib/api/billing', () => ({
   confirmBookingWithCredit: (...args: unknown[]) =>
     mockApi.confirmBookingWithCredit(...args),
   fetchBookableTutors: (...args: unknown[]) => mockApi.fetchBookableTutors(...args),
+  fetchFamilyBillingCurrency: async (_orgId: string, familyId: string) => ({
+    familyId,
+    currency: 'USD',
+    academyCurrency: 'USD',
+    options: ['USD'],
+    blockedBy: [],
+  }),
+  setFamilyBillingCurrency: jest.fn(),
 }));
 
 const clients: QueryClient[] = [];

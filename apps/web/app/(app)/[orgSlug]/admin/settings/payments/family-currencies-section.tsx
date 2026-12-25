@@ -53,9 +53,9 @@ const errorText = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback;
 
 /**
- * ADR-035 phase 3: the currencies families may pay in. The academy currency is
- * always one of them. Prices in another currency are the tutor's pay converted
- * at the month's locked rate plus your pricing rule, rounded up to the step.
+ * ADR-035: the currencies families may pay in, and the step each currency's
+ * prices round up to. The academy currency is always enabled; staff may change
+ * only its step.
  */
 export function FamilyCurrenciesSection({
   data,
@@ -88,7 +88,7 @@ export function FamilyCurrenciesSection({
       return setFormError('Enter a rounding step above 0, or leave it empty.');
     const body: PublishFamilyCurrencyPayload = {
       currency,
-      enabled: fields.get('enabled') === 'on',
+      enabled: editing?.row?.academy ? true : fields.get('enabled') === 'on',
       roundingStepMinor: step,
       reason: String(fields.get('reason') ?? '').trim(),
     };
@@ -97,9 +97,11 @@ export function FamilyCurrenciesSection({
     try {
       await publish('/pricing/family-currencies', { ...body });
       setNotice(
-        body.enabled
-          ? `Families can now pay in ${currency}.`
-          : `New families can no longer choose ${currency}.`,
+        editing?.row?.academy
+          ? `${currency} prices now round up to the new step.`
+          : body.enabled
+            ? `Families can now pay in ${currency}.`
+            : `New families can no longer choose ${currency}.`,
       );
       setEditing(null);
     } catch (error) {
@@ -113,7 +115,7 @@ export function FamilyCurrenciesSection({
   return (
     <AdminEditorPanel
       title="Currencies"
-      description={`Families pay in one currency, chosen from the ones you enable. ${data.academyCurrency} is your academy currency and is always enabled. In any other currency a price is the tutor's pay converted at the month's locked exchange rate plus your pricing rule, rounded up to the currency's step. Amounts you set only in ${data.academyCurrency} are converted the same way. Choose currencies your Stripe account can charge, ideally ones it pays out in, to avoid converting twice.`}
+      description={`Families pay in one currency, chosen from the ones you enable. ${data.academyCurrency} is your academy currency and is always enabled. Set prices in each currency under Pricing for exact amounts; where you have not, your ${data.academyCurrency} price is used at the month's locked exchange rate. Every price families see rounds up to its currency's step, so they see 12 rather than 11.54. Choose currencies your Stripe account can charge, ideally ones it pays out in.`}
       actions={
         <Button
           size="sm"
@@ -163,31 +165,23 @@ export function FamilyCurrenciesSection({
                   )}
                 </TableCell>
                 <TableCell className="tabular-nums">
-                  {item.academy ? (
-                    <span className="text-muted-foreground">Not rounded</span>
-                  ) : (
-                    <>
-                      {formatMinorMoney(item.roundingStepMinor, item.currency)}
-                      {item.roundingStepIsDefault ? (
-                        <span className="text-muted-foreground"> (default)</span>
-                      ) : null}
-                    </>
-                  )}
+                  {formatMinorMoney(item.roundingStepMinor, item.currency)}
+                  {item.roundingStepIsDefault ? (
+                    <span className="text-muted-foreground"> (default)</span>
+                  ) : null}
                 </TableCell>
                 <TableCell className="tabular-nums">{item.familyCount}</TableCell>
                 <TableCell className="pr-6">
-                  {item.academy ? null : (
-                    <AdminRowActions
-                      name={`the ${item.currency} currency`}
-                      editTitle="Change currency"
-                      pending={false}
-                      disabled={busy}
-                      onEdit={() => {
-                        setFormError(null);
-                        setEditing({ row: item });
-                      }}
-                    />
-                  )}
+                  <AdminRowActions
+                    name={`the ${item.currency} currency`}
+                    editTitle="Change currency"
+                    pending={false}
+                    disabled={busy}
+                    onEdit={() => {
+                      setFormError(null);
+                      setEditing({ row: item });
+                    }}
+                  />
                 </TableCell>
               </TableRow>
             ))}
@@ -208,8 +202,9 @@ export function FamilyCurrenciesSection({
                   {row ? `Change ${row.currency}` : 'Add currency'}
                 </DialogTitle>
                 <DialogDescription>
-                  Turning a currency off stops new families choosing it. Families already
-                  billed in it keep it until they or staff change it.
+                  {row?.academy
+                    ? 'Prices are rounded up to this step when classes are booked. Classes already booked keep their price.'
+                    : 'Turning a currency off stops new families choosing it. Families already billed in it keep it until they or staff change it.'}
                 </DialogDescription>
               </DialogHeader>
               <AdminFieldGroup columns={2}>
@@ -252,15 +247,17 @@ export function FamilyCurrenciesSection({
                   />
                 </AdminField>
               </AdminFieldGroup>
-              <label htmlFor={enabledId} className="flex items-center gap-2 text-sm">
-                <input
-                  id={enabledId}
-                  name="enabled"
-                  type="checkbox"
-                  defaultChecked={row?.enabled ?? true}
-                />
-                Families can choose this currency
-              </label>
+              {row?.academy ? null : (
+                <label htmlFor={enabledId} className="flex items-center gap-2 text-sm">
+                  <input
+                    id={enabledId}
+                    name="enabled"
+                    type="checkbox"
+                    defaultChecked={row?.enabled ?? true}
+                  />
+                  Families can choose this currency
+                </label>
+              )}
               <AdminField id={reasonId} label="Reason" required>
                 <Input id={reasonId} name="reason" required maxLength={1000} />
               </AdminField>

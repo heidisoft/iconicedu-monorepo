@@ -58,9 +58,9 @@ export interface SetFamilyBillingCurrencyPayload {
 }
 
 /**
- * Built-in rounding steps in major units, for currencies where half a unit is
- * too fine to be a sensible price. Every other currency rounds up to half a
- * major unit, or one minor unit when it has no half unit.
+ * Built-in rounding steps in major units, for currencies where one unit is too
+ * fine to be a familiar price. Every other currency rounds up to a whole major
+ * unit: $11.54 is quoted as $12.
  */
 export const FAMILY_PRICE_ROUNDING_MAJOR: Readonly<Record<string, number>> = {
   BDT: 10,
@@ -87,8 +87,7 @@ export const FAMILY_PRICE_ROUNDING_MAJOR: Readonly<Record<string, number>> = {
  */
 export function defaultFamilyRoundingStepMinor(currency: string, minorDigits: number) {
   const major = FAMILY_PRICE_ROUNDING_MAJOR[currency.toUpperCase()];
-  if (major) return major * 10 ** minorDigits;
-  return minorDigits > 0 ? 5 * 10 ** (minorDigits - 1) : 1;
+  return (major ?? 1) * 10 ** minorDigits;
 }
 
 /** Labels for why a family must ask staff to change its currency. */
@@ -99,3 +98,23 @@ export const FAMILY_CURRENCY_BLOCK_COPY: Readonly<
   booking_hold: 'a booking is waiting for payment',
   unpaid_bill: 'a bill is unpaid',
 };
+
+/** "a class is active and a bill is unpaid" */
+export function familyCurrencyBlockedSentence(
+  blockedBy: readonly FamilyCurrencyChangeBlock[],
+) {
+  const parts = blockedBy.map((block) => FAMILY_CURRENCY_BLOCK_COPY[block]);
+  if (parts.length <= 1) return parts[0] ?? '';
+  return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+}
+
+/** What guardians read about their billing currency, on web and mobile. */
+export const FAMILY_CURRENCY_COPY = {
+  title: 'Billing currency',
+  explainer: (currency: string) =>
+    `Prices, bills, credit and card payments are in ${currency}. Credit you hold in another currency stays in that currency until it is used or refunded.`,
+  blocked: (blockedBy: readonly FamilyCurrencyChangeBlock[]) =>
+    `You can change it once no class is active, no booking is waiting for payment and no bill is unpaid. Right now ${familyCurrencyBlockedSentence(blockedBy)}. Ask the academy if you need it changed sooner.`,
+  switchTo: (currency: string) => `Use ${currency}`,
+  failed: 'Could not change the currency.',
+} as const;

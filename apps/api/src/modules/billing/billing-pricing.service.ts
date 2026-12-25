@@ -9,6 +9,7 @@ import { Prisma } from '@prisma/client';
 import { familyPricingVersions } from '@iconicedu/shared-types';
 import {
   assertFamilyPricingCurrency,
+  defaultRoundingStepMinor,
   readFamilyCurrencySettings,
 } from './family-currency';
 import type {
@@ -580,6 +581,10 @@ export class BillingPricingService {
       select: { subjectId: true, baseMinutes: true },
     });
     const now = new Date();
+    // ADR-035: the hourly price families see is rounded like any lesson price.
+    const roundingStepMinor =
+      (await readFamilyCurrencySettings(this.prisma, orgId, currency)).get(currency)
+        ?.roundingStepMinor ?? defaultRoundingStepMinor(currency);
     const subjects = await Promise.all(
       pricing.subjects.map(async (subject) => {
         const offering =
@@ -598,6 +603,7 @@ export class BillingPricingService {
                 quotedAt: now,
                 baseMinutes: offering.baseMinutes,
                 lessonMinutes: 60,
+                roundingStepMinor,
                 pay: await readTutorPay(this.prisma, {
                   orgId,
                   tutorProfileId,

@@ -1,4 +1,5 @@
 import { currencyMinorDigits } from '@iconicedu/utils';
+import { defaultFamilyRoundingStepMinor } from '@iconicedu/shared-types';
 import { payToBillingMinor } from './tutor-pay-fx';
 
 /** A margin or discount amount: a fixed sum or a percentage. */
@@ -26,9 +27,9 @@ export interface LessonPriceInput {
    */
   payFx?: { payCurrency: string; billingCurrency: string; rate: string };
   /**
-   * ADR-035 phase 3: the family pays in a currency other than the academy's,
-   * so a margin-priced lesson is rounded up to this step (minor units) even
-   * when the tutor is paid in that currency. Replaces the ADR-027 step.
+   * ADR-035: the lesson price is rounded up to this step (minor units), in the
+   * academy currency and in a family currency alike, so families see familiar
+   * prices. Replaces the ADR-027 step.
    */
   roundingStepMinor?: number;
 }
@@ -125,13 +126,15 @@ function roundUp(value: bigint, step: bigint): bigint {
 }
 
 /**
- * ADR-027: the step a margin-priced lesson for a tutor paid in another currency
- * is rounded up to: half a unit of the billing currency ($0.50), or one minor
- * unit for a currency without a half unit.
+ * ADR-027: the step a lesson for a tutor paid in another currency is rounded up
+ * to when no step is given: the billing currency's built-in family step (ADR-035),
+ * a whole unit ($1) unless the currency has a larger one.
  */
 export function fxPriceRoundingMinor(billingCurrency: string) {
-  const digits = currencyMinorDigits(billingCurrency);
-  return digits > 0 ? 5 * 10 ** (digits - 1) : 1;
+  return defaultFamilyRoundingStepMinor(
+    billingCurrency,
+    currencyMinorDigits(billingCurrency),
+  );
 }
 
 function toMinorUnits(value: bigint): number {
@@ -173,18 +176,16 @@ export function calculateLessonPrice(input: LessonPriceInput) {
             requireInteger(input.margin.hourlyMinor, 0, 'family price') * minutes,
             60n,
           ) - tutorPay;
-  // ADR-027: converted pay plus a margin gives amounts like $11.67 that move
-  // with the rate, so the price is rounded up to a half unit and the margin
-  // takes the rounding. A family price is already a round amount.
+  // ADR-035: families see familiar prices, so the lesson price is rounded up
+  // to the step ($11.54 becomes $12) and the margin takes the rounding. That
+  // holds for a family price too: $50 an hour for 50 minutes is $42, not $41.67.
   const step = input.roundingStepMinor
     ? requireInteger(input.roundingStepMinor, 1, 'rounding step')
     : input.payFx
       ? BigInt(fxPriceRoundingMinor(input.payFx.billingCurrency))
       : null;
   const roundedMargin =
-    step && input.margin.kind !== 'family_price'
-      ? roundUp(tutorPay + margin, step) - tutorPay
-      : margin;
+    step && tutorPay + margin > 0n ? roundUp(tutorPay + margin, step) - tutorPay : margin;
   const familySubtotal = tutorPay + roundedMargin - discount;
   if (familySubtotal < 0n) {
     throw new RangeError('Discount exceeds the lesson subtotal');

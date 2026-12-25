@@ -329,7 +329,7 @@ describe('a tutor paid in another currency (ADR-026 step 2)', () => {
     };
     const at300 = { ...payFx, rate: '300' };
 
-    it('adds the fixed margin to the converted pay and rounds the price up to $0.50', () => {
+    it('adds the fixed margin to the converted pay and rounds the price up to a whole dollar', () => {
       expect(
         buildEffectiveLessonQuote({ ...input, curriculum: lkrRate, payFx: at300 })
           ?.snapshot,
@@ -358,10 +358,10 @@ describe('a tutor paid in another currency (ADR-026 step 2)', () => {
           },
           payFx: at300,
         })?.snapshot,
-      ).toMatchObject({ tutorPayMinor: 667, marginMinor: 83, familySubtotalMinor: 750 });
+      ).toMatchObject({ tutorPayMinor: 667, marginMinor: 133, familySubtotalMinor: 800 });
     });
 
-    it('leaves a price that is already on a half dollar alone', () => {
+    it('leaves a price that is already a whole dollar alone', () => {
       expect(buildEffectiveLessonQuote({ ...input, payFx })?.snapshot).toMatchObject({
         tutorPayMinor: 1500,
         marginMinor: 500,

@@ -32,13 +32,13 @@ describe('PreferencesTab currency section', () => {
     expect(screen.queryByText('Currency for estimates')).toBeNull();
   });
 
-  it('shows the saved currency and explains that payments stay in the org currency', () => {
+  it('shows the saved currency and explains that pay stays in its own currency', () => {
     renderTab(vi.fn());
     fireEvent.click(screen.getByText('Currency'));
 
     expect(screen.getByLabelText('Currency for estimates')).toHaveTextContent('AUD');
     expect(
-      screen.getByText(/Prices and payments stay in your organization/),
+      screen.getByText(/Your pay stays in the currency you are paid in/),
     ).toBeInTheDocument();
   });
 });

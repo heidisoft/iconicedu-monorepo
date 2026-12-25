@@ -27,6 +27,7 @@ const read = (rows: unknown[] = [booking]) =>
       tutorPayCurrency: { findFirst: jest.fn().mockResolvedValue(null) },
       // No billing settings: no family currency (ADR-035).
       orgBillingSetting: { findFirst: jest.fn().mockResolvedValue(null) },
+      familyCurrencySetting: { findMany: jest.fn().mockResolvedValue([]) },
     } as never,
     {
       orgId: 'org',

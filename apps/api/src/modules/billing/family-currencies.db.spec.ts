@@ -13,7 +13,7 @@ import { Prisma, PrismaClient } from '@prisma/client';
 import type { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { ensureBillingAccount } from './credit-ledger.repository';
 import { FamilyCurrenciesService } from './family-currencies.service';
-import { familyBillingCurrency } from './family-currency';
+import { familyBillingCurrency, familyPricingFor } from './family-currency';
 
 jest.mock('./require-billing-staff', () => ({ requireBillingStaff: jest.fn() }));
 const { requireBillingStaff } = jest.requireMock('./require-billing-staff') as {
@@ -69,7 +69,20 @@ describeDb('family currencies (database)', () => {
   }
 
   it('lists the academy currency and the ones staff enable, with their rounding steps', () =>
-    inRollback(async (service, _tx, ids) => {
+    inRollback(async (service, tx, ids) => {
+      const usdPricing = () =>
+        familyPricingFor(tx, {
+          orgId: ids.org,
+          currency: 'USD',
+          academyCurrency: 'USD',
+          lessonDates: [],
+          now: new Date(),
+        });
+      // Academy-currency prices round up to a whole dollar by default (ADR-035).
+      await expect(usdPricing()).resolves.toEqual({
+        currency: 'USD',
+        roundingStepMinor: 100,
+      });
       await service.publish('auth', ids.org, {
         currency: 'AUD',
         enabled: true,
@@ -88,7 +101,7 @@ describeDb('family currencies (database)', () => {
           expect.objectContaining({ currency: 'USD', academy: true, familyCount: 1 }),
           expect.objectContaining({
             currency: 'AUD',
-            roundingStepMinor: 50,
+            roundingStepMinor: 100,
             familyCount: 0,
           }),
           expect.objectContaining({
@@ -106,6 +119,30 @@ describeDb('family currencies (database)', () => {
           reason: 'No',
         }),
       ).rejects.toThrow('always enabled');
+      // Staff may still set the academy currency's step: USD prices in fives.
+      await service.publish('auth', ids.org, {
+        currency: 'USD',
+        enabled: true,
+        roundingStepMinor: 500,
+        reason: 'Prices in fives',
+      });
+      await expect(service.overview('auth', ids.org)).resolves.toMatchObject({
+        currencies: [
+          {
+            currency: 'USD',
+            academy: true,
+            enabled: true,
+            roundingStepMinor: 500,
+            roundingStepIsDefault: false,
+          },
+          { currency: 'AUD' },
+          { currency: 'LKR' },
+        ],
+      });
+      await expect(usdPricing()).resolves.toEqual({
+        currency: 'USD',
+        roundingStepMinor: 500,
+      });
     }));
 
   it('lets a guardian choose an enabled currency only while nothing is priced in the old one', () =>

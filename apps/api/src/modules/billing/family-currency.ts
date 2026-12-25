@@ -42,25 +42,25 @@ export async function readFamilyCurrencySettings(
   });
   const states = new Map<string, FamilyCurrencySettingState>();
   for (const row of rows) {
-    if (states.has(row.currency) || row.currency === academyCurrency) continue;
+    if (states.has(row.currency)) continue;
     const step = row.roundingStepMinor === null ? null : Number(row.roundingStepMinor);
     states.set(row.currency, {
       currency: row.currency,
-      enabled: row.enabled,
+      // The academy currency is always enabled; staff may only change its step.
+      enabled: row.currency === academyCurrency || row.enabled,
       roundingStepMinor: step ?? defaultRoundingStepMinor(row.currency),
       roundingStepIsDefault: step === null,
     });
   }
+  const academy = states.get(academyCurrency) ?? {
+    currency: academyCurrency,
+    enabled: true,
+    roundingStepMinor: defaultRoundingStepMinor(academyCurrency),
+    roundingStepIsDefault: true,
+  };
+  states.delete(academyCurrency);
   return new Map([
-    [
-      academyCurrency,
-      {
-        currency: academyCurrency,
-        enabled: true,
-        roundingStepMinor: defaultRoundingStepMinor(academyCurrency),
-        roundingStepIsDefault: true,
-      },
-    ],
+    [academyCurrency, academy],
     ...[...states.entries()].sort(([a], [b]) => a.localeCompare(b)),
   ]);
 }
@@ -102,9 +102,9 @@ export interface FamilyPricing {
 }
 
 /**
- * The pricing context for lessons a family pays for in `currency`: nothing
- * extra in the academy currency; otherwise the month rates from the academy
- * currency and the currency's rounding step. `lock` locks a started month's
+ * The pricing context for lessons a family pays for in `currency`: the
+ * currency's rounding step, and outside the academy currency the month rates
+ * from the academy currency. `lock` locks a started month's
  * rate, as charges do.
  */
 export async function familyPricingFor(
@@ -122,7 +122,19 @@ export async function familyPricingFor(
     lookup?: FxLookup;
   },
 ): Promise<FamilyPricing> {
-  if (input.currency === input.academyCurrency) return { currency: input.currency };
+  if (input.currency === input.academyCurrency) {
+    const settings = await readFamilyCurrencySettings(
+      db,
+      input.orgId,
+      input.academyCurrency,
+    );
+    return {
+      currency: input.currency,
+      roundingStepMinor:
+        settings.get(input.currency)?.roundingStepMinor ??
+        defaultRoundingStepMinor(input.currency),
+    };
+  }
   const [settings, fx] = await Promise.all([
     readFamilyCurrencySettings(db, input.orgId, input.academyCurrency),
     readAcademyFx(db, {
@@ -173,9 +185,8 @@ export async function familyPricingForBooked(
   >,
   input: Omit<Parameters<typeof familyPricingFor>[1], 'academyCurrency'>,
 ): Promise<FamilyPricing> {
-  const academyCurrency = await academyCurrencyOf(db, input.orgId, input.now);
-  if (!academyCurrency || academyCurrency === input.currency)
-    return { currency: input.currency };
+  const academyCurrency =
+    (await academyCurrencyOf(db, input.orgId, input.now)) ?? input.currency;
   return familyPricingFor(db, { ...input, academyCurrency });
 }
 

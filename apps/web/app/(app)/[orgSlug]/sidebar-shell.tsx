@@ -209,7 +209,7 @@ export function SidebarShell({
   subjectOptions?: string[];
   /** A tutor with booking on: their settings get a Rates tab (TASK-029). */
   teachingEnabled?: boolean;
-  /** Billing or teaching is on: show the currency picker and "≈" estimates. */
+  /** Teaching is on: show the currency picker and "≈" estimates of pay (ADR-035: never for families). */
   currencyEstimatesEnabled?: boolean;
   /** Browse channels in the sidebar (enable-channel-directory). */
   channelDirectoryEnabled?: boolean;

@@ -2,7 +2,8 @@
 
 import * as React from 'react';
 import {
-  FAMILY_CURRENCY_BLOCK_COPY,
+  FAMILY_CURRENCY_COPY,
+  familyCurrencyBlockedSentence,
   type FamilyBillingCurrencyVM,
   type SetFamilyBillingCurrencyPayload,
 } from '@iconicedu/shared-types';
@@ -27,16 +28,10 @@ export type FamilyCurrencyApi = {
 };
 
 const errorText = (error: unknown) =>
-  error instanceof Error && error.message
-    ? error.message
-    : 'Could not change the currency.';
+  error instanceof Error && error.message ? error.message : FAMILY_CURRENCY_COPY.failed;
 
-/** "a class is active and a bill is unpaid" */
-export function blockedSentence(blockedBy: FamilyBillingCurrencyVM['blockedBy']) {
-  const parts = blockedBy.map((block) => FAMILY_CURRENCY_BLOCK_COPY[block]);
-  if (parts.length <= 1) return parts[0] ?? '';
-  return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
-}
+/** "a class is active and a bill is unpaid" (shared with mobile). */
+export const blockedSentence = familyCurrencyBlockedSentence;
 
 /**
  * ADR-035 phase 3: the currency the family is quoted, billed and charged in.
@@ -95,7 +90,7 @@ export function FamilyCurrencyCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Billing currency</CardTitle>
+        <CardTitle className="text-base">{FAMILY_CURRENCY_COPY.title}</CardTitle>
         <CardDescription>
           Prices, bills, credit and card payments are in {state.currency} (
           {currencyDisplayName(state.currency)}). Credit you hold in another currency
@@ -105,9 +100,7 @@ export function FamilyCurrencyCard({
       <CardContent className="flex flex-col gap-3">
         {blocked ? (
           <p className="text-sm text-muted-foreground">
-            You can change it once no class is active, no booking is waiting for payment
-            and no bill is unpaid. Right now {blockedSentence(state.blockedBy)}. Ask the
-            academy if you need it changed sooner.
+            {FAMILY_CURRENCY_COPY.blocked(state.blockedBy)}
           </p>
         ) : (
           <div className="flex flex-wrap items-end gap-3">
@@ -132,7 +125,7 @@ export function FamilyCurrencyCard({
               disabled={busy || choice === state.currency}
             >
               {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
-              Use {choice}
+              {FAMILY_CURRENCY_COPY.switchTo(choice)}
             </Button>
           </div>
         )}

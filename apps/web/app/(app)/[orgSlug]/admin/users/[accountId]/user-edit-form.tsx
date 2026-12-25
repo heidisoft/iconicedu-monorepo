@@ -1164,7 +1164,7 @@ export function UserEditForm({
                   <AdminField
                     id="edit-preferred-currency"
                     label="Currency for estimates"
-                    description="Shows “≈” estimates beside billing amounts. Prices and payments stay in the organization's currency."
+                    description="Shows “≈” estimates beside a tutor's pay. Families see only their billing currency."
                     className="sm:max-w-xs"
                   >
                     <Select

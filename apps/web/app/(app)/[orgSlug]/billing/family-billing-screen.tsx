@@ -1,10 +1,6 @@
 'use client';
 
 import * as React from 'react';
-import {
-  CurrencyEstimateNote,
-  MoneyEstimate,
-} from '@iconicedu/web/components/billing/currency-estimate';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { CalendarClock, PiggyBank, Receipt } from 'lucide-react';
 import {
@@ -591,10 +587,6 @@ function AccountSection({
               Due now
             </TileLabel>
             <CardTitle className="text-2xl">{money(account.totalDueMinor)}</CardTitle>
-            <MoneyEstimate
-              amountMinor={account.totalDueMinor}
-              currency={account.currency}
-            />
           </CardHeader>
         </Card>
         <Card>
@@ -605,10 +597,6 @@ function AccountSection({
             <CardTitle className="text-2xl">
               {money(account.availableCreditMinor + account.promoCreditMinor)}
             </CardTitle>
-            <MoneyEstimate
-              amountMinor={account.availableCreditMinor + account.promoCreditMinor}
-              currency={account.currency}
-            />
             {account.reservedCreditMinor > 0 ? (
               <p className="text-xs text-muted-foreground">
                 {money(account.reservedCreditMinor)} set aside for booked lessons
@@ -661,7 +649,6 @@ function AccountSection({
           </CardHeader>
         </Card>
       </div>
-      <CurrencyEstimateNote currency={account.currency} />
 
       {summary.onlinePayments ? (
         <AutomaticPaymentsCard

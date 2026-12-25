@@ -52,7 +52,7 @@ type PreferencesTabProps = {
     themeKey?: string | null;
   }) => Promise<void> | void;
   /**
-   * Saves the currency used for "≈" estimates beside billing amounts. The
+   * Saves the currency used for "≈" estimates beside a tutor's pay. The
    * Currency section shows only when this is passed.
    */
   onPreferredCurrencySave?: (input: {
@@ -501,8 +501,8 @@ export function PreferencesTab({
                     </SelectContent>
                   </Select>
                   <p className="text-xs text-muted-foreground">
-                    Prices and payments stay in your organization&apos;s currency. We show
-                    an estimate in this currency beside them, from a daily exchange rate.
+                    Your pay stays in the currency you are paid in. We show an estimate in
+                    this currency beside it, from a daily exchange rate.
                   </p>
                 </div>
                 <div className="sm:col-span-2 flex justify-end">

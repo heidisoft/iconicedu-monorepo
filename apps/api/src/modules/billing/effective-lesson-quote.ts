@@ -83,8 +83,8 @@ export interface QuoteInput {
    */
   academyFx?: PayFx | null;
   /**
-   * ADR-035: margin-priced lessons in a family currency are rounded up to this
-   * step, in minor units, and the margin takes the rounding.
+   * ADR-035: lesson prices are rounded up to this step, in minor units, in
+   * any currency, and the margin takes the rounding.
    */
   roundingStepMinor?: number;
 }

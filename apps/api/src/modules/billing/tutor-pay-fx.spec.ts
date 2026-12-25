@@ -104,10 +104,10 @@ describe('pricing a lesson for a tutor paid in another currency', () => {
       payFxRateId: 'dec-rate',
     });
     expect(priceLessonCharge(locked, 30)).toMatchObject({
-      familyPriceMinor: 750,
+      familyPriceMinor: 800,
       tutorPayLocalMinor: 100_000,
       tutorPayMinor: 333,
-      marginMinor: 417,
+      marginMinor: 467,
       payFxRateId: 'dec-rate',
     });
   });

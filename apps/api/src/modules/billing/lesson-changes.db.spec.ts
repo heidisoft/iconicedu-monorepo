@@ -1981,11 +1981,11 @@ describeDb('lesson changes through billing (database)', () => {
           tutor: 4000,
           academyCurrency: null,
         },
-        // After it: US$40.00 pay is A$61.54, the US$5.00 margin A$7.69, rounded up to A$69.50.
+        // After it: US$40.00 pay is A$61.54, the US$5.00 margin A$7.69, rounded up to A$70.
         {
           currency: 'AUD',
           account: 'other',
-          family: 6950,
+          family: 7000,
           tutor: 6154,
           academyCurrency: 'USD',
         },
@@ -2009,9 +2009,9 @@ describeDb('lesson changes through billing (database)', () => {
       ]);
       expect(report.rows.map((row) => row.slice(-4))).toEqual([
         ['USD', 45, 5, 0],
-        // A$69.50 at 0.65; the A$7.96 margin is US$5.17.
-        ['USD', 45.18, 5.17, 0],
-        ['USD', 90.18, 10.17, 0],
+        // A$70 at 0.65; the A$8.46 margin is US$5.50.
+        ['USD', 45.5, 5.5, 0],
+        ['USD', 90.5, 10.5, 0],
       ]);
       expect(report.rows.at(-1)![0]).toBe('Total');
       jest
@@ -2027,8 +2027,8 @@ describeDb('lesson changes through billing (database)', () => {
       );
       expect(overview.lessonsInAcademy).toEqual({
         currency: 'USD',
-        familyPriceMinor: 9018,
-        marginMinor: 1017,
+        familyPriceMinor: 9050,
+        marginMinor: 1050,
         exchangeMinor: 0,
         unconvertedCount: 0,
       });

@@ -53,10 +53,6 @@ import { cn } from '@iconicedu/ui-web/lib/utils';
 import { ApiHttpError, createApiClient } from '@iconicedu/web/lib/api/http-client';
 import { formatMinor } from '@iconicedu/web/lib/billing/family-billing.api';
 import {
-  CurrencyEstimateNote,
-  MoneyEstimate,
-} from '@iconicedu/web/components/billing/currency-estimate';
-import {
   FIRST_PURCHASE_LABELS,
   addWeeks,
   weekDateLabel,
@@ -2124,7 +2120,6 @@ function HoldStep({
       ) : null}
       {hold.offers?.length ? <AppliedOffersNote offers={hold.offers} /> : null}
       {hold.nextOffer ? <NextOfferPrompt offer={hold.nextOffer} /> : null}
-      <CurrencyEstimateNote currency={hold.currency} />
 
       {hold.paymentOption === 'lesson_credit' ? (
         <>
@@ -2175,11 +2170,7 @@ function HoldStep({
                   <span>
                     {FIRST_PURCHASE_LABELS[option.option]} · {option.lessonCount} lesson
                     {option.lessonCount === 1 ? '' : 's'} ·{' '}
-                    {money(option.chargeTodayMinor)}{' '}
-                    <MoneyEstimate
-                      amountMinor={option.chargeTodayMinor}
-                      currency={hold.currency}
-                    />
+                    {money(option.chargeTodayMinor)}
                   </span>
                   <span className="text-xs font-normal text-muted-foreground">
                     {option.nextLessonOutsidePurchase
@@ -2237,12 +2228,8 @@ function HoldStep({
             ) : (
               <p className="text-muted-foreground">
                 Estimated first bill:{' '}
-                {money(hold.payAfterTerms.estimate.firstBillEstimateMinor)}{' '}
-                <MoneyEstimate
-                  amountMinor={hold.payAfterTerms.estimate.firstBillEstimateMinor}
-                  currency={hold.currency}
-                />{' '}
-                for {hold.payAfterTerms.estimate.firstBillMonth}, sent{' '}
+                {money(hold.payAfterTerms.estimate.firstBillEstimateMinor)} for{' '}
+                {hold.payAfterTerms.estimate.firstBillMonth}, sent{' '}
                 {formatBillDate(hold.payAfterTerms.estimate.firstBillIssueDate)} and due{' '}
                 {formatBillDate(hold.payAfterTerms.estimate.firstBillDueDate)}.
               </p>

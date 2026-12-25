@@ -97,6 +97,41 @@ describe('calculateLessonPrice', () => {
     });
   });
 
+  // ADR-035: families see familiar prices; the margin takes the rounding.
+  it('rounds a margin-priced lesson up to the step, in the academy currency too', () => {
+    expect(
+      calculateLessonPrice({
+        ...standardLesson,
+        tutorRateMinor: 3900,
+        margin: { kind: 'percentage', basisPoints: 1000 },
+        roundingStepMinor: 100,
+      }),
+    ).toMatchObject({ tutorPayMinor: 3900, marginMinor: 400, familySubtotalMinor: 4300 });
+  });
+
+  it('rounds a family price for a shorter lesson up to the step', () => {
+    // $50 an hour for 50 minutes is $41.67, so $42; the tutor's pay is untouched.
+    expect(
+      calculateLessonPrice({
+        ...standardLesson,
+        lessonMinutes: 50,
+        margin: { kind: 'family_price', hourlyMinor: 5000 },
+        roundingStepMinor: 100,
+      }),
+    ).toMatchObject({ tutorPayMinor: 3333, marginMinor: 867, familySubtotalMinor: 4200 });
+  });
+
+  it('leaves a free lesson at zero', () => {
+    expect(
+      calculateLessonPrice({
+        ...standardLesson,
+        tutorRateMinor: 0,
+        margin: { kind: 'fixed', minorUnits: 0 },
+        roundingStepMinor: 100,
+      }),
+    ).toMatchObject({ familySubtotalMinor: 0 });
+  });
+
   it.each<Partial<LessonPriceInput>>([
     { lessonMinutes: 0 },
     { baseMinutes: 0 },

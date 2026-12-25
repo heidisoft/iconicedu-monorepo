@@ -18,6 +18,7 @@ import { LessonTallySection } from '@/components/lessons/lesson-tally-section';
 import { BillingSkeleton } from '@/components/skeletons';
 import { AutopayCard } from '@/components/billing/autopay-card';
 import { CardFeeNote } from '@/components/billing/card-fee-note';
+import { FamilyCurrencyCard } from '@/components/billing/family-currency-card';
 import { FamilyCreditPanel } from '@/components/billing/family-credit-panel';
 import { MonthlyOffersCard } from '@/components/billing/monthly-offers-card';
 import { FamilyExtraLesson } from '@/components/billing/family-extra-lesson';
@@ -481,6 +482,15 @@ export default function BillingScreen() {
             </TouchableOpacity>
           );
         })}
+        {orgId && familyId && selectedFamily?.canManageBilling ? (
+          <FamilyCurrencyCard
+            key={`currency:${familyId}`}
+            orgId={orgId}
+            familyId={familyId}
+            onChanged={refresh}
+            s={s}
+          />
+        ) : null}
         {orgId && familyId && selectedFamily?.canManageBilling ? (
           <FamilyClassOffers
             key={`class-offers:${familyId}`}

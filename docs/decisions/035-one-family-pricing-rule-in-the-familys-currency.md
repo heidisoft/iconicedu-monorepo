@@ -1,7 +1,7 @@
 # ADR-035 — One family pricing rule, families billed in their own currency, and the card fee on the bill
 
 **Date:** 2026-12-24
-**Status:** Accepted (phase 1 built 2026-12-24; phase 2 built 2026-12-24; phase 2b built 2026-12-25; phase 3a, 3a-2 and 3b built 2026-12-25; the phase 2 and 3 flags removed 2026-12-25, so card fees and family currencies are on for every organization)
+**Status:** Accepted (phase 1 built 2026-12-24; phase 2 built 2026-12-24; phase 2b built 2026-12-25; phase 3a, 3a-2 and 3b built 2026-12-25; the phase 2 and 3 flags removed 2026-12-25, so card fees and family currencies are on for every organization; familiar prices in every currency and no "≈" estimates for families, 2026-12-25)
 
 This supersedes:
 
@@ -42,7 +42,8 @@ level wins (ADR-027 §1). The same choice appears again under **Settings → Sub
      currency.
 - Staff can switch any level from one method to another.
 - **Families are billed in their own currency.** Today every family is billed in the academy's
-  one currency and only sees an estimate in theirs (multi-currency discovery, option A).
+  one currency and only sees an estimate in theirs (multi-currency discovery, option A). Since
+  2026-12-25 families see no estimate at all, only their billing currency.
 - **The card processing fee goes on the family's bill, with tax.** Today the academy absorbs it.
 - **Families see only the final rate.** A quote, bill or receipt shows what an hour or a lesson
   costs, never how it was built. There is no "tutor fee" or "academy fee" line, and nothing tells
@@ -163,10 +164,10 @@ This is option C from the multi-currency discovery.
    any currency pair, with the same feed and manual fallback. As today, a booking locks its
    price.
 
-4. **Rounding.** Family prices are rounded **up** to the currency's step. The step defaults to half
-   a major unit ($0.50, A$0.50); staff can set a larger one, such as LKR 50. The rounding goes to
-   the margin, never to tutor pay (as in ADR-027 §2). Prices in the academy currency for tutors
-   paid in it aren't rounded, so today's prices don't change.
+4. **Rounding.** Family prices are rounded **up** to the currency's step. The step was first half
+   a major unit, and only for family currencies; it is now a whole unit in every currency,
+   including the academy's (see **Familiar prices** below). Staff can set a larger one, such as
+   LKR 50. The rounding goes to the margin, never to tutor pay (as in ADR-027 §2).
 5. **Charges.**
    - What the family pays stays as quoted, in their currency.
    - The tutor's pay stays fixed in the tutor's currency.
@@ -335,8 +336,9 @@ payment, and the fee is always taxed.
   as §3.1 proposed. Every change is a new row, so the history is kept, as for the card fee.
   Staff publish from Settings → Payments → **Currencies**
   (`POST .../pricing/family-currencies`, audited as `billing.family_currencies_published`). The
-  academy currency is always enabled and can't be published.
-- **Rounding (question 4).** The default step is half a major unit. A built-in table gives
+  academy currency is always enabled; since 2026-12-25 staff may publish only its step.
+- **Rounding (question 4).** The default step was half a major unit; it is now a whole unit
+  (see **Familiar prices**). A built-in table gives
   larger steps (`FAMILY_PRICE_ROUNDING_MAJOR` in shared-types: LKR 50, INR 10, JPY 50, and
   others), and staff can override the step per currency. Margin-priced lessons round **up** and
   the margin takes the rounding. The step replaces ADR-027's FX rounding step for these quotes.
@@ -450,6 +452,28 @@ The code paths that existed only for a flag that was off went too: the flag chec
 and the refusals they caused, the hidden menu entries and pages, and the
 `familyBillingCurrency` argument that forced the academy currency.
 
+**Familiar prices (2026-12-25):** families should never see a conversion, and every price
+they see should be a familiar number: $12 or $15, not $11.54. The academy sets prices in each
+currency; converting stays only as the fallback where it hasn't.
+
+- **Every currency rounds.** `defaultFamilyRoundingStepMinor` is now a whole major unit ($1,
+  A$1) unless `FAMILY_PRICE_ROUNDING_MAJOR` gives a larger step (LKR 50, JPY 50 and the rest).
+  `familyPricingFor` returns the step for the academy currency too, and the quote rounds every
+  lesson up to it: margin-priced lessons, converted prices and family prices alike ($50 an hour
+  for 50 minutes is $42, not $41.67). The margin takes the rounding; tutor pay never changes.
+  ADR-027's FX step, used when no step is given, is the same whole-unit default. A free lesson
+  stays free.
+- **Staff can change the academy currency's step**, under Currencies, but can't turn the
+  currency off. The publish refuses only `enabled: false` for it.
+- **Booked lessons keep their price.** Quotes are locked, so only new quotes round.
+- **Discounts and tax still apply to the rounded price** and may give cents, such as 10% off
+  $42. A shortened lesson repriced at charge time is not rounded unless the tutor is paid in
+  another currency, because the snapshot doesn't keep the step.
+- **No "≈" estimates for families.** The billing and booking screens no longer show them, and
+  the web layout enables estimates for teaching only, so guardians no longer get the
+  preferred-currency picker. Tutors keep "≈" estimates of their pay, and the manual exchange
+  rates still serve them.
+
 ## Alternatives considered
 
 | Option                                                                     | Why rejected                                                                                                                                                    |
@@ -502,13 +526,13 @@ and the refusals they caused, the hidden menu entries and pages, and the
 
 1. **Classroom prices:** is "finish out existing ones, then use family discounts" acceptable, or
    do some families need a fixed price that isn't a discount?
-2. **Card fee scope:** should top-ups for future lessons carry the fee, or only bills and booking
+2. **Card fee scope** (decided in phase 2: every card payment, top-ups included): should top-ups for future lessons carry the fee, or only bills and booking
    checkout?
 3. **Family currency change** (decided in phase 3a: guardians are blocked, staff can force it): is "no active class, hold or unpaid bill" strict enough, or should
    staff be able to move a family and refund or transfer the old credit?
-4. **Rounding steps** (decided in phase 3a: a built-in table, overridable): half a major unit by default. Which currencies need a larger step (LKR, INR,
+4. **Rounding steps** (decided in phase 3a: a built-in table, overridable; since 2026-12-25 a whole unit by default, in every currency): half a major unit by default. Which currencies need a larger step (LKR, INR,
    JPY)?
-5. **Tax on the card fee:** this ADR taxes it, as the academy asked. In some places card fees
+5. **Tax on the card fee** (decided in phase 2: always taxed, no switch): this ADR taxes it, as the academy asked. In some places card fees
    are exempt. Should there be a per-organization "tax the card fee" switch, defaulting on?
 
 ## References

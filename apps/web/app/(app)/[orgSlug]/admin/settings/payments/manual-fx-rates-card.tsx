@@ -61,8 +61,8 @@ const errorText = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback;
 
 /**
- * Exchange rates billing staff set by hand for the "≈" estimates families and
- * tutors see. They are used when the public rates feed cannot be reached, and
+ * Exchange rates billing staff set by hand for the "≈" estimates tutors see
+ * beside their pay (families never see one, ADR-035). They are used when the public rates feed cannot be reached, and
  * for currencies the feed does not quote. Nothing is charged at these rates; a
  * tutor pay month (ADR-026) locks one only when the feed has no rate.
  */
@@ -153,7 +153,7 @@ export function ManualFxRatesCard({ orgId }: { orgId: string }) {
   return (
     <AdminEditorPanel
       title="Manual exchange rates"
-      description="Families and tutors can see “≈” estimates in their own currency. When the exchange rate service can’t be reached, or doesn’t list a currency, these rates are used instead. Families are charged in your billing currency unless you enable more currencies for them, which use these rates too. If the service is down when a tutor pay month locks its rate, your rate for that currency is used."
+      description="Tutors can see “≈” estimates of their pay in their own currency. When the exchange rate service can’t be reached, or doesn’t list a currency, these rates are used instead. Families see only prices in their billing currency; where you have not set a price in that currency, these rates help set it. If the service is down when a tutor pay month locks its rate, your rate for that currency is used."
       actions={
         base ? (
           <Button size="sm" onClick={() => open(null)} disabled={busy !== null}>

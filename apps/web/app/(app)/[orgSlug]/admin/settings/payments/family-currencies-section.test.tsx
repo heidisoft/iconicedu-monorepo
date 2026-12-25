@@ -11,7 +11,7 @@ const data = {
       currency: 'USD',
       academy: true,
       enabled: true,
-      roundingStepMinor: 50,
+      roundingStepMinor: 100,
       roundingStepIsDefault: true,
       familyCount: 12,
     },
@@ -30,8 +30,30 @@ it('lists the currencies families pay in, with their rounding steps (ADR-035 pha
   render(<FamilyCurrenciesSection data={data} publish={vi.fn()} />);
   const table = screen.getByRole('table', { name: 'Family currencies' });
   expect(within(table).getByText('Academy currency')).toBeTruthy();
-  expect(within(table).getByText('Not rounded')).toBeTruthy();
-  expect(within(table).getByText(/\(default\)/)).toBeTruthy();
+  expect(within(table).getAllByText(/\(default\)/)).toHaveLength(2);
+});
+
+it('changes only the rounding step of the academy currency, which stays enabled', async () => {
+  const publish = vi.fn().mockResolvedValue(undefined);
+  render(<FamilyCurrenciesSection data={data} publish={publish} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Edit the USD currency' }));
+  const dialog = await screen.findByRole('form', { name: 'Change USD' });
+  expect(within(dialog).queryByLabelText(/Families can choose/)).toBeNull();
+  fireEvent.change(within(dialog).getByLabelText(/^Round prices up to/), {
+    target: { value: '5' },
+  });
+  fireEvent.change(within(dialog).getByLabelText(/^Reason/), {
+    target: { value: 'Prices in fives' },
+  });
+  fireEvent.submit(dialog);
+  await waitFor(() =>
+    expect(publish).toHaveBeenCalledWith('/pricing/family-currencies', {
+      currency: 'USD',
+      enabled: true,
+      roundingStepMinor: 500,
+      reason: 'Prices in fives',
+    }),
+  );
 });
 
 it('publishes a new currency with a reason', async () => {

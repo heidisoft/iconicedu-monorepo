@@ -257,17 +257,17 @@ describeDb('tutors paid in their own currency (database)', () => {
     return quotes.get('2038-01-05')?.snapshot;
   };
 
-  it('prices with the academy margin when there is no family price, rounded up to $0.50 (ADR-027)', () =>
+  it('prices with the academy margin when there is no family price, rounded up to a whole dollar (ADR-035)', () =>
     inRollback(async (_services, tx, ids) => {
-      // LKR 2,000 at today's 320 is $6.25; with the $5 margin $11.25, so $11.50.
+      // LKR 2,000 at today's 320 is $6.25; with the $5 margin $11.25, so $12.
       expect(
         await quoteFor(tx, ids, (kind) => kind !== 'tutor_family_price'),
       ).toMatchObject({
         marginSource: 'organization',
         tutorPayLocalMinor: 200_000,
         tutorPayMinor: 625,
-        marginMinor: 525,
-        familySubtotalMinor: 1150,
+        marginMinor: 575,
+        familySubtotalMinor: 1200,
         payFx: { payCurrency: 'LKR', rate: '320' },
       });
     }));
@@ -318,7 +318,7 @@ describeDb('tutors paid in their own currency (database)', () => {
       });
       expect(await quoteFor(_tx, ids)).toMatchObject({
         marginSource: 'organization',
-        familySubtotalMinor: 1150,
+        familySubtotalMinor: 1200,
       });
     }));
 

@@ -9,6 +9,7 @@ import type {
   CheckoutStartVM,
   CheckoutStateVM,
   CheckoutUi,
+  FamilyBillingCurrencyVM,
   FamilyBillingSummaryVM,
   ConfirmFamilySkipPayload,
   ConfirmFamilyReschedulePayload,
@@ -24,6 +25,7 @@ import type {
   FirstCreditPurchaseOption,
   MyBillingFamiliesVM,
   SetAutoReloadPayload,
+  SetFamilyBillingCurrencyPayload,
   WeeklySlotSearchVM,
   WeeklySlotVM,
 } from '@iconicedu/shared-types';
@@ -151,6 +153,22 @@ export const fetchMyBillingFamilies = (orgId: string) =>
 
 export const fetchFamilyBillingSummary = (orgId: string, familyId: string) =>
   apiGet<FamilyBillingSummaryVM>(family(orgId, familyId));
+
+/** ADR-035: the currency the family is billed in, and the ones it may choose. */
+export const fetchFamilyBillingCurrency = (orgId: string, familyId: string) =>
+  apiGet<FamilyBillingCurrencyVM>(
+    `${billing(orgId)}/families/${encodeURIComponent(familyId)}/currency`,
+  );
+
+export const setFamilyBillingCurrency = (
+  orgId: string,
+  familyId: string,
+  input: SetFamilyBillingCurrencyPayload,
+) =>
+  apiPut<FamilyBillingCurrencyVM>(
+    `${billing(orgId)}/families/${encodeURIComponent(familyId)}/currency`,
+    input,
+  );
 
 /** Earlier payment-link payments and which payment paid each lesson (TASK-008, TASK-042). */
 export const fetchFamilyCreditHistory = (orgId: string, familyId: string) =>

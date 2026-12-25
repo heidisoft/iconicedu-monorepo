@@ -40,7 +40,7 @@ interface PricingRequest extends Omit<QuoteInput, 'curriculum' | 'offerRules'> {
    * over one in the academy currency from the same date.
    */
   academy?: { currency: string; fx: ReadonlyMap<string, PayFx | null> };
-  /** ADR-035: the step prices in a family currency are rounded up to, in minor units. */
+  /** ADR-035: the step lesson prices are rounded up to, in minor units, in any currency. */
   roundingStepMinor?: number;
 }
 
@@ -315,7 +315,7 @@ export async function readEffectiveLessonQuotes(
                   },
                 }
               : {}),
-            ...(academy && request.roundingStepMinor
+            ...(request.roundingStepMinor
               ? { roundingStepMinor: request.roundingStepMinor }
               : {}),
           })
