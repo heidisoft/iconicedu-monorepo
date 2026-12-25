@@ -496,6 +496,36 @@ currency; converting stays only as the fallback where it hasn't.
 - **Question 1 (classroom prices)** is decided as built in phase 1: existing classroom prices
   finish out, new ones can't be set, and a fixed price for one family is a family discount.
 
+**Currency choice and regional prices (2026-12-25):**
+
+- **Accepted: discounts and tax can add cents.** A price is rounded before percentage discounts
+  and tax apply, so 10% off $42 is $37.80. Rounding again after them would change what the
+  discount or the tax authority expects.
+- **Accepted: the currency is set once, then it is the family's choice.** The country only
+  suggests the first currency. After that the billing currency and the guardian's country are
+  separate: a guardian changes the currency on Billing (web or mobile) while nothing is
+  booked, waiting for payment or unpaid, and staff can change it at any time. Changing the
+  country in the profile doesn't move it. Expatriate families, and relatives paying from
+  another country, are normal cases.
+- **Is choosing a currency a way to pay less?** Only if prices in a currency are lower than the
+  academy price at the month's rate:
+  - **Converted prices give nothing.** A price the academy hasn't set in a currency is the
+    academy price converted at the month's locked rate and rounded **up**. A family paying
+    with a card in another currency also pays its bank's exchange fee. Choosing another
+    currency then costs the same or more.
+  - **Regional prices do.** If staff set lower prices in a currency for local purchasing power
+    (LKR prices below the USD price converted), a family elsewhere could choose LKR and pay
+    less. The family pays what staff set, so this is a pricing choice, not a billing error.
+- **No location checks for now.** The profile country is self-declared. IP location is wrong
+  for VPN users, travellers and families abroad, and blocks real customers. Neither proves
+  where a family lives. The strongest signal the platform can get is the paying card's issuing
+  country (`payment_method.card.country` from Stripe), which isn't read or stored today.
+- **If an academy sets regional prices** (not built): mark the currency as regional under
+  Currencies. Guardians may choose it only when their saved card's issuing country uses that
+  currency; otherwise staff decide, with the existing reason and audit. A staff report lists
+  families whose billing currency, profile country and card country disagree, to review
+  rather than block. Build this when the first academy sets regional prices, not before.
+
 ## Alternatives considered
 
 | Option                                                                     | Why rejected                                                                                                                                                    |
@@ -540,6 +570,9 @@ currency; converting stays only as the fallback where it hasn't.
   costs fees at each step. Enabling only settlement currencies limits it.
 - **Card surcharging** is illegal or capped in some places. It is off by default and comes with
   the notice in §4.5.
+- **Regional price arbitrage:** a family choosing a currency with lower prices than the academy
+  price converted pays less. It exists only when staff set such prices; see **Currency choice
+  and regional prices** for the card-country check to add when they do.
 - **Migration:** a level holding both a family price and a margin shows only the newer one as its
   rule, exactly as pricing works today. The migration reports every such level so staff can
   confirm it.
