@@ -94,7 +94,7 @@ describeDb("a classroom's billing on its admin page (database)", () => {
     }));
 
   it('shows an agreed classroom rate and its audited change, with who made it', () =>
-    inRollback(async (pricing, _tx, ids) => {
+    inRollback(async (pricing, tx, ids) => {
       await pricing.publishClassroomOverride('staff-auth', ids.org, ids.classroom, {
         kind: 'classroom_rate',
         currency: 'USD',
@@ -103,13 +103,9 @@ describeDb("a classroom's billing on its admin page (database)", () => {
         reason: 'Exam preparation',
         tutorAgreement: 'Agreed by email',
       });
-      await pricing.publishClassroomOverride('staff-auth', ids.org, ids.classroom, {
-        kind: 'classroom_family_price',
-        currency: 'USD',
-        amount: 6500,
-        effectiveFrom: TODAY,
-        reason: 'Price agreed with the family',
-      });
+      // ADR-035: an existing classroom price still shows; new ones can't be set.
+      await tx.$executeRaw`insert into public.tutoring_pricing_settings (org_id, classroom_id, kind, currency, effective_from, amount)
+        values (${ids.org}::uuid, ${ids.classroom}::uuid, 'classroom_family_price', 'USD', ${TODAY}::date, 6500)`;
 
       const view = await pricing.getClassroomBilling(
         'staff-auth',
@@ -123,15 +119,10 @@ describeDb("a classroom's billing on its admin page (database)", () => {
       });
       expect(view.history).toEqual([
         expect.objectContaining({
-          kind: 'classroom_family_price',
-          amountMinor: 6500,
-          actorName: 'Sam Staff',
-          reason: 'Price agreed with the family',
-        }),
-        expect.objectContaining({
           kind: 'classroom_rate',
           amountMinor: 5200,
           tutorAgreement: 'Agreed by email',
+          actorName: 'Sam Staff',
           reason: 'Exam preparation',
         }),
       ]);

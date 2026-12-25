@@ -31,6 +31,7 @@ export * from './vm/availability';
 export * from './vm/live-session';
 export * from './vm/org-subject-catalog';
 export * from './vm/tutor-pricing';
+export * from './vm/family-pricing';
 export * from './vm/tutor-calendar';
 export * from './vm/tutoring-booking';
 export * from './vm/payment-providers';

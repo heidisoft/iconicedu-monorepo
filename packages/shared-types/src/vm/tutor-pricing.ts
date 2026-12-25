@@ -1,3 +1,4 @@
+import type { FamilyPricingRuleVersionsVM } from './family-pricing';
 import type { TutoringIntroductoryOffer } from './tutoring-booking';
 
 export interface TutorRateVersionVM {
@@ -26,6 +27,8 @@ export interface TutorSubjectRateVM {
   familyPrice?: FamilyPriceVersionsVM;
   /** Staff only (ADR-027): the academy's margin for this tutor in the subject. */
   margin?: TutorMarginVersionsVM;
+  /** Staff only (ADR-035): this tutor's family pricing override in the subject. */
+  familyPricing?: FamilyPricingRuleVersionsVM;
   /** Staff only: what a family booking this tutor in this subject pays now, per hour. */
   hourlyPrice?: TutorHourlyPriceVM | null;
 }
@@ -117,7 +120,8 @@ export interface TutorClassroomRateVM {
   declinedRate?: TutorDeclinedRateVM | null;
   /**
    * Staff only (ADR-026): the family price per hour for this one classroom,
-   * which comes before the tutor's and the subject's.
+   * which comes before the tutor's and the subject's. Read-only since ADR-035:
+   * existing ones apply until they end, and new ones can't be set.
    */
   familyPrice?: FamilyPriceVersionsVM;
 }
@@ -149,6 +153,8 @@ export interface TutorPricingWithBoundsVM extends TutorPricingVM {
   familyPrice?: FamilyPriceVersionsVM;
   /** Staff only (ADR-027): the academy's margin for the tutor in all subjects. */
   margin?: TutorMarginVersionsVM;
+  /** Staff only (ADR-035): this tutor's family pricing override for all subjects. */
+  familyPricing?: FamilyPricingRuleVersionsVM;
   /** Staff only (ADR-026 step 2): a pay currency starting from a later month. */
   upcomingPayCurrency?: { currency: string; effectiveMonth: string } | null;
   /** ADR-026 step 2c: the tutor's latest pay request (staff, and the tutor for their own). */

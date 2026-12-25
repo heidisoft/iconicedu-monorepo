@@ -1,7 +1,7 @@
 # ADR-027 — Margins for tutors paid in another currency, and a margin per tutor
 
 **Date:** 2026-12-18
-**Status:** Accepted (built 2026-12-18). Supersedes step 2, item 2 of [ADR-026](026-family-price-separate-from-tutor-pay.md).
+**Status:** Accepted (built 2026-12-18). Supersedes step 2, item 2 of [ADR-026](026-family-price-separate-from-tutor-pay.md). §1 (separate margin levels for a tutor) superseded by [ADR-035](035-one-family-pricing-rule-in-the-familys-currency.md).
 
 ---
 

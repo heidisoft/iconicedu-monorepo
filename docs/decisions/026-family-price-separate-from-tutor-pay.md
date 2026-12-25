@@ -1,7 +1,7 @@
 # ADR-026 — Set the family price separately from tutor pay
 
 **Date:** 2026-12-18
-**Status:** Accepted (step 1 built 2026-12-18; step 2 built 2026-12-18). Step 2, item 2 superseded by [ADR-027](027-margins-for-tutors-paid-in-another-currency.md).
+**Status:** Accepted (step 1 built 2026-12-18; step 2 built 2026-12-18). Step 2, item 2 superseded by [ADR-027](027-margins-for-tutors-paid-in-another-currency.md). Step 1, items 1, 3 and 6 (the five levels and the separate family price screens) superseded by [ADR-035](035-one-family-pricing-rule-in-the-familys-currency.md).
 
 ---
 

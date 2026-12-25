@@ -192,16 +192,59 @@ describeDb('family prices set separately from tutor pay (database)', () => {
       });
     }));
 
-  it('prices one classroom at its own family price, ahead of the tutor’s', () =>
+  it('switches a tutor between rule methods and back to the academy rule (ADR-035)', () =>
+    inRollback(async (pricing, tx, ids) => {
+      const rule = { currency: 'USD', reason: 'Tutor pricing' };
+      await pricing.publishTutorFamilyPricing('staff-auth', ids.org, ids.tutor, {
+        ...rule,
+        method: 'fixed_rate',
+        amount: 6000,
+        effectiveFrom: `${YEAR}-01-01`,
+      });
+      expect(await bookingQuote(tx, ids)).toMatchObject({
+        familySubtotalMinor: 6000,
+        marginSource: 'tutor_family_price',
+      });
+      // 40.00 tutor pay + 25%.
+      await pricing.publishTutorFamilyPricing('staff-auth', ids.org, ids.tutor, {
+        ...rule,
+        method: 'plus_percent',
+        amount: 2500,
+        effectiveFrom: `${YEAR}-01-02`,
+      });
+      expect(await bookingQuote(tx, ids)).toMatchObject({
+        familySubtotalMinor: 5000,
+        marginSource: 'tutor_margin',
+      });
+      const rates = await pricing.listTutorRates(
+        'staff-auth',
+        ids.org,
+        ids.tutor,
+        'USD',
+        LESSON_DATE,
+      );
+      expect(rates.familyPricing).toEqual({
+        current: { method: 'plus_percent', amount: 2500, effectiveFrom: `${YEAR}-01-02` },
+        upcoming: null,
+      });
+      await pricing.publishTutorFamilyPricing('staff-auth', ids.org, ids.tutor, {
+        ...rule,
+        method: 'none',
+        amount: 0,
+        effectiveFrom: `${YEAR}-01-03`,
+      });
+      expect(await bookingQuote(tx, ids)).toMatchObject({
+        familySubtotalMinor: 4500,
+        marginSource: 'organization',
+      });
+    }));
+
+  it('still prices one classroom at an existing family price, ahead of the tutor’s', () =>
     inRollback(async (pricing, tx, ids) => {
       await publish(pricing, ids, 6500);
-      await pricing.publishClassroomOverride('staff-auth', ids.org, ids.classroom, {
-        kind: 'classroom_family_price',
-        currency: 'USD',
-        amount: 7000,
-        effectiveFrom: `${YEAR}-01-01`,
-        reason: 'This family agreed 70.00',
-      });
+      // ADR-035: set before classroom prices stopped; it applies until it ends.
+      await tx.$executeRaw`insert into public.tutoring_pricing_settings (org_id, classroom_id, kind, currency, effective_from, amount)
+        values (${ids.org}::uuid, ${ids.classroom}::uuid, 'classroom_family_price', 'USD', ${`${YEAR}-01-01`}::date, 7000)`;
       const quotes = await readEffectiveLessonQuotes(
         tx.tutoringPricingSetting,
         {
@@ -221,16 +264,56 @@ describeDb('family prices set separately from tutor pay (database)', () => {
         marginMinor: 3000,
         marginSource: 'classroom_family_price',
       });
+    }));
+
+  it('refuses new classroom family prices and margins, and lets staff end an existing one (ADR-035)', () =>
+    inRollback(async (pricing, tx, ids) => {
+      await publish(pricing, ids, 6500);
+      await tx.$executeRaw`insert into public.tutoring_pricing_settings (org_id, classroom_id, kind, currency, effective_from, amount)
+        values (${ids.org}::uuid, ${ids.classroom}::uuid, 'classroom_family_price', 'USD', ${`${YEAR}-01-01`}::date, 7000)`;
       await expect(
         pricing.publishClassroomOverride('staff-auth', ids.org, ids.classroom, {
           kind: 'classroom_family_price',
+          currency: 'USD',
+          amount: 7500,
+          effectiveFrom: `${YEAR}-01-15`,
+          reason: 'A new classroom price',
+        }),
+      ).rejects.toThrow('can no longer be set');
+      await expect(
+        pricing.publishClassroomOverride('staff-auth', ids.org, ids.classroom, {
+          kind: 'classroom_margin',
           marginUnit: 'fixed',
           currency: 'USD',
-          amount: 7000,
-          effectiveFrom: `${YEAR}-02-01`,
-          reason: 'A family price takes no unit',
+          amount: 500,
+          effectiveFrom: `${YEAR}-01-15`,
+          reason: 'A new classroom margin',
         }),
-      ).rejects.toThrow('a family price neither');
+      ).rejects.toThrow('can no longer be set');
+      await pricing.publishClassroomOverride('staff-auth', ids.org, ids.classroom, {
+        kind: 'classroom_family_price',
+        currency: 'USD',
+        amount: 0,
+        effectiveFrom: `${YEAR}-01-15`,
+        reason: 'Back to the tutor’s price',
+      });
+      const quotes = await readEffectiveLessonQuotes(
+        tx.tutoringPricingSetting,
+        {
+          orgId: ids.org,
+          currency: 'USD',
+          subjectId: ids.subject,
+          qualifiedTutorProfileId: ids.tutor,
+          classroomId: ids.classroom,
+          quotedAt: new Date(),
+          baseMinutes: 60,
+          lessonMinutes: 60,
+        },
+        [LESSON_DATE],
+      );
+      expect(quotes.get(LESSON_DATE)?.snapshot).toMatchObject({
+        familySubtotalMinor: 6500,
+      });
     }));
 
   it('lets a subject or academy family price replace the margin, and a newer margin take it back', () =>

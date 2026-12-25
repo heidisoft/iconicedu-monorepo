@@ -1,9 +1,9 @@
 # ADR-035 — One family pricing rule, families billed in their own currency, and the card fee on the bill
 
 **Date:** 2026-12-24
-**Status:** Proposed
+**Status:** Accepted (phase 1 built 2026-12-24; phases 2 and 3 not started)
 
-When accepted, this supersedes:
+This supersedes:
 
 - ADR-026 step 1, items 1, 3 and 6 (five levels, and the separate screens for family prices);
 - ADR-027 §1 (the separate margin levels for a tutor);
@@ -36,8 +36,8 @@ level wins (ADR-027 §1). The same choice appears again under **Settings → Sub
   already works (ADR-026 step 2).
 - **Families pay by one of three methods:**
   1. **A fixed rate per currency**, for example $15, A$22 or LKR 4,500 an hour, whoever teaches.
-  2. **Tutor rate plus a fixed amount per currency**, for example the tutor's rate plus $5. The
-     amount defaults to the academy's currency and can be set per subject.
+  2. **Tutor rate plus a fixed amount per currency**, for example the tutor's rate plus $5 a
+     lesson. The amount defaults to the academy's currency and can be set per subject.
   3. **Tutor rate plus a percentage**, set by the academy per subject, in the family's
      currency.
 - Staff can switch any level from one method to another.
@@ -73,11 +73,11 @@ currency)`).
 A **family pricing rule** says how families are charged for an hour with a tutor. It is one
 effective-dated setting with a **method** and its values:
 
-| Method                        | Values                                                                          | Family pays per hour                                               |
-| ----------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| **Fixed rate**                | An hourly price in the academy currency, and optionally one per family currency | That price, in the family's currency                               |
-| **Tutor rate + fixed amount** | An amount in the academy currency, and optionally one per family currency       | Tutor rate converted to the family's currency, plus the amount     |
-| **Tutor rate + percentage**   | A percentage                                                                    | Tutor rate converted to the family's currency, plus the percentage |
+| Method                        | Values                                                                               | Family pays per hour                                                       |
+| ----------------------------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| **Fixed rate**                | An hourly price in the academy currency, and optionally one per family currency      | That price, in the family's currency                                       |
+| **Tutor rate + fixed amount** | An amount per lesson in the academy currency, and optionally one per family currency | Tutor rate converted to the family's currency, plus the amount each lesson |
+| **Tutor rate + percentage**   | A percentage                                                                         | Tutor rate converted to the family's currency, plus the percentage         |
 
 Where a family currency has no amount of its own, the academy-currency amount is converted at
 the quote's rate and rounded (§3.4). Staff are shown the converted figure, so they can pin a
@@ -224,6 +224,20 @@ Each phase ships on its own:
 2. **Card fee:** setting, checkout, bill and autopay lines, ledger kind, refunds, notices.
 3. **Family currencies:** enabled currencies, family billing currency, conversion and rounding in
    quotes, per-currency amounts in rules, ledger, Stripe, statements and reports.
+
+**Phase 1 as built (2026-12-24):**
+
+- `FamilyPricingRule` shapes and helpers live in `packages/shared-types` (`family-pricing.ts`).
+  The staff rates response adds `familyPricing` for the tutor and each subject.
+- `POST .../pricing/family-pricing` (academy or subject) and
+  `POST .../pricing/tutors/:tutorProfileId/family-pricing` take a `method` and map it to the
+  existing kinds. `none` removes a tutor override and is refused at subject and academy level.
+- Classroom overrides refuse new margins and family prices above 0. Ending an existing price
+  with 0 still works.
+- No data migration was needed: storage is unchanged, and the API already reads a level's
+  newer setting as its rule.
+- The fixed amount is per lesson, as the existing fixed margin always was.
+- The per-currency `currency` column waits for phase 3.
 
 Tutoring billing isn't live in production yet, so phase 1 ships without a flag (the standing
 exemption for tutoring billing). Phases 2 and 3 move money in new ways, so each goes behind its

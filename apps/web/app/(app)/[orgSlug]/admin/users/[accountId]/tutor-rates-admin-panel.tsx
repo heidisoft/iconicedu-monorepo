@@ -30,13 +30,14 @@ import {
   ActionStatus,
   useStaffAction,
 } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/use-staff-action';
-import { BookOpen, Coins, HandCoins, Pencil, Percent, School } from 'lucide-react';
-import { TutorMarginRow, type TutorMarginChoice } from './tutor-margin-row';
+import { BookOpen, Coins, HandCoins, Pencil, School } from 'lucide-react';
+import { FamilyPricingRow, type FamilyPricingChoice } from './family-pricing-row';
 import {
   RateNotice,
   RateRow,
   RateSection,
 } from '@iconicedu/web/components/rates/rate-list';
+import { ClassroomPriceRow } from '@iconicedu/web/components/rates/classroom-price-row';
 
 function today() {
   return new Date().toISOString().slice(0, 10);
@@ -55,20 +56,23 @@ function classroomCurrent(classroom: TutorClassroomRateVM) {
   return { rate: null, label: undefined };
 }
 
-/** Where a subject's price for this tutor comes from, in staff's words (ADR-026). */
+/** Which rule prices a subject for this tutor, in staff's words (ADR-035). */
 const PRICE_SOURCE: Record<
   NonNullable<TutorSubjectRateVM['hourlyPrice']>['source'],
   string
 > = {
-  tutor_subject_family_price: "this tutor's price for the subject",
-  tutor_subject_margin: "this tutor's margin for the subject",
-  tutor_family_price: "this tutor's price",
-  tutor_margin: "this tutor's margin",
-  subject_family_price: "the subject's family price",
-  subject: "the subject's margin",
-  organization_family_price: "the academy's family price",
-  organization: "the academy's margin",
+  tutor_subject_family_price: "this tutor's override for the subject",
+  tutor_subject_margin: "this tutor's override for the subject",
+  tutor_family_price: "this tutor's override",
+  tutor_margin: "this tutor's override",
+  subject_family_price: "the subject's rule",
+  subject: "the subject's rule",
+  organization_family_price: "the academy's rule",
+  organization: "the academy's rule",
 };
+
+/** Sources that mean the tutor's all-subjects override prices a subject. */
+const TUTOR_WIDE_SOURCES = new Set<string>(['tutor_family_price', 'tutor_margin']);
 
 function BookingTermsRow({
   subject,
@@ -402,40 +406,34 @@ export function TutorRatesAdminPanel({
     );
   };
 
-  /** ADR-027: a margin for the tutor, or "none", which ends the level with a family price of 0. */
-  const saveMargin = (choice: TutorMarginChoice, subjectId?: string) => {
+  /** ADR-035: a tutor's family pricing rule, for all subjects or one, or removing it. */
+  const saveFamilyPricing = (
+    choice: FamilyPricingChoice,
+    subjectId: string | undefined,
+    tutorPayMinor: number,
+  ) => {
     setFormError('');
     void save(
       () =>
-        choice.model === 'none'
-          ? client.setFamilyPrice(tutorProfileId, {
-              ...(subjectId ? { subjectId } : {}),
-              currency: billingCurrency,
-              amount: 0,
-              effectiveFrom: choice.effectiveFrom,
-              reason: choice.reason,
-            })
-          : client.setTutorMargin(tutorProfileId, {
-              ...(subjectId ? { subjectId } : {}),
-              currency: billingCurrency,
-              marginUnit: choice.model,
-              amount: choice.amount,
-              effectiveFrom: choice.effectiveFrom,
-              reason: choice.reason,
-            }),
+        client.setFamilyPricing(tutorProfileId, {
+          ...(subjectId ? { subjectId } : {}),
+          currency: billingCurrency,
+          method: choice.method,
+          amount: choice.amount,
+          effectiveFrom: choice.effectiveFrom,
+          reason: choice.reason,
+        }),
       choice.effectiveFrom,
+      choice.method === 'fixed_rate' ? belowPay(choice.amount, tutorPayMinor) : null,
     );
   };
 
-  /** Whether a subject's lessons with this tutor are priced by the tutor's margin now. */
-  const marginDetail = (subject: TutorSubjectRateVM) => {
-    const source = subject.hourlyPrice?.source;
-    if (!source) return null;
-    if (source === 'tutor_subject_margin') return 'Prices this subject now.';
-    return subject.margin?.current
-      ? `Not used now: this subject is priced from ${PRICE_SOURCE[source]}.`
-      : `Priced from ${PRICE_SOURCE[source]}.`;
-  };
+  /** Classroom prices still in force or still to come; they can only be ended. */
+  const classroomPrices = (pricing?.classrooms ?? []).flatMap((classroom) => {
+    const price = livePrice(classroom.familyPrice?.current);
+    const upcoming = livePrice(classroom.familyPrice?.upcoming);
+    return price || upcoming ? [{ classroom, price }] : [];
+  });
 
   const reasonField = (id: string) => (
     <AdminField id={`reason-${id}`} label="Reason" required>
@@ -455,7 +453,7 @@ export function TutorRatesAdminPanel({
         <RateSection
           icon={Coins}
           title="Pay currency"
-          description={`What this tutor is paid in. Families are always billed in ${billingCurrency}. A tutor paid in another currency gets the same amount in it every month and needs their rates in it. With a margin, families pay that pay converted at the month's rate plus the margin, rounded up to the next half ${billingCurrency}; a family price keeps the price fixed whatever the rate. A booked class keeps its price either way.`}
+          description={`What this tutor is paid in. Families are always billed in ${billingCurrency}. A tutor paid in another currency gets the same amount in it every month and needs their rates in it. With a rule built on the tutor's rate, families pay that pay converted at the month's rate plus the amount or percentage, rounded up to the next half ${billingCurrency}; a fixed rate keeps the price fixed whatever the exchange rate. A booked class keeps its price either way.`}
         >
           <li className="space-y-3 px-4 py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -613,187 +611,117 @@ export function TutorRatesAdminPanel({
 
       <RateSection
         icon={HandCoins}
-        title="Family prices"
-        description="What families pay per hour for this tutor, whatever the tutor is paid: the academy keeps the difference. A price for one family's classroom comes first, then one subject, then all subjects. Tutor and subject prices apply to new bookings from their date; a classroom price applies to that family's lessons from its date. Of a price and the tutor's margin below at the same level, the newer applies. Enter 0 to end one."
-        count={
-          pricing ? pricing.subjects.length + 1 + pricing.classrooms.length : undefined
-        }
-      >
-        {pricing ? (
-          <RateRow
-            id="admin-family-price-all"
-            title="All subjects"
-            rates={{
-              currentRate: livePrice(pricing.familyPrice?.current),
-              upcomingRate: pricing.familyPrice?.upcoming ?? null,
-              pendingRate: null,
-            }}
-            fallback={null}
-            fallbackLabel="Academy pricing"
-            currentLabel="Tutor's price"
-            amountLabel={`Families pay per hour (${billingCurrency})`}
-            submitLabel="Save price"
-            detail="Used for every subject without its own price below."
-            extraFields={reasonField('family-price-all')}
-            {...rowProps('family:all', true)}
-            onSubmit={(event) => {
-              const input = readForm(event, null, billingCurrency);
-              if (!input) return;
-              const highestPay = Math.max(
-                0,
-                ...pricing.subjects.map(
-                  (subject) => subject.hourlyPrice?.tutorPayMinor ?? 0,
-                ),
-              );
-              void save(
-                () =>
-                  client.setFamilyPrice(tutorProfileId, {
-                    currency: input.currency,
-                    amount: input.amount,
-                    effectiveFrom: input.effectiveFrom,
-                    reason: input.reason,
-                  }),
-                input.effectiveFrom,
-                belowPay(input.amount, highestPay),
-              );
-            }}
-          />
-        ) : null}
-        {pricing?.subjects.map((subject) => (
-          <RateRow
-            key={`family-${subject.subjectId}`}
-            id={`admin-family-price-${subject.subjectId}`}
-            title={subject.subject}
-            rates={{
-              currentRate: livePrice(subject.familyPrice?.current),
-              upcomingRate: subject.familyPrice?.upcoming ?? null,
-              pendingRate: null,
-            }}
-            fallback={null}
-            fallbackLabel="Academy pricing"
-            currentLabel="Tutor's price"
-            amountLabel={`Families pay per hour (${billingCurrency})`}
-            submitLabel="Save price"
-            detail={hourlyDetail(subject)}
-            extraFields={reasonField(`family-price-${subject.subjectId}`)}
-            {...rowProps(`family:${subject.subjectId}`, true)}
-            onSubmit={(event) => {
-              const input = readForm(event, null, billingCurrency);
-              if (!input) return;
-              void save(
-                () =>
-                  client.setFamilyPrice(tutorProfileId, {
-                    subjectId: subject.subjectId,
-                    currency: input.currency,
-                    amount: input.amount,
-                    effectiveFrom: input.effectiveFrom,
-                    reason: input.reason,
-                  }),
-                input.effectiveFrom,
-                belowPay(input.amount, subject.hourlyPrice?.tutorPayMinor ?? 0),
-              );
-            }}
-          />
-        ))}
-        {pricing?.classrooms.map((classroom) => {
-          const subject = classroom.subjectId
-            ? subjectRates.get(classroom.subjectId)
-            : undefined;
-          return (
-            <RateRow
-              key={`family-classroom-${classroom.classroomId}`}
-              id={`admin-family-price-classroom-${classroom.classroomId}`}
-              title={`${classroom.classroom} (one family)`}
-              rates={{
-                currentRate: livePrice(classroom.familyPrice?.current),
-                upcomingRate: classroom.familyPrice?.upcoming ?? null,
-                pendingRate: null,
-              }}
-              fallback={null}
-              fallbackLabel="Tutor or subject price"
-              currentLabel="Family's price"
-              amountLabel={`This family pays per hour (${billingCurrency})`}
-              submitLabel="Save price"
-              detail={[
-                classroom.learnerDisplayName,
-                classroom.subject,
-                'Comes before the tutor and subject prices. A rise gives the family notice first.',
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-              extraFields={reasonField(`family-price-classroom-${classroom.classroomId}`)}
-              {...rowProps(`family:classroom:${classroom.classroomId}`, true)}
-              onSubmit={(event) => {
-                const input = readForm(event, null, billingCurrency);
-                if (!input) return;
-                void save(
-                  () =>
-                    client.setClassroomFamilyPrice(classroom.classroomId, {
-                      currency: input.currency,
-                      amount: input.amount,
-                      effectiveFrom: input.effectiveFrom,
-                      reason: input.reason,
-                    }),
-                  input.effectiveFrom,
-                  belowPay(input.amount, subject?.hourlyPrice?.tutorPayMinor ?? 0),
-                );
-              }}
-            />
-          );
-        })}
-      </RateSection>
-
-      <RateSection
-        icon={Percent}
-        title="Academy margin for this tutor"
-        description={`Instead of a family price, add the academy's margin to this tutor's pay: a fixed amount a lesson or a percentage. ${paidInOther ? `Their ${pricing?.currency} pay is converted at the month's rate and the price is rounded up to the next half ${billingCurrency}. ` : ''}Of this tutor's margin and family price at the same level, the newer applies. A subject's own setting comes before all subjects. Choose None to go back to the subject or academy pricing. Applies to new bookings from its date.`}
+        title="Family pricing for this tutor"
+        description={`How families are charged for an hour with this tutor. Without an override, the subject's or academy's rule applies (Settings → Payments → Family pricing). Override with a fixed rate per hour, the tutor's rate plus a fixed amount a lesson, or the tutor's rate plus a percentage. ${paidInOther ? `Their ${pricing?.currency} pay is converted at the month's rate and a price built on it is rounded up to the next half ${billingCurrency}. ` : ''}One subject's override comes before all subjects. Applies to new bookings from its date. Families only ever see the final price.`}
         count={pricing ? pricing.subjects.length + 1 : undefined}
       >
         {pricing ? (
-          <TutorMarginRow
-            id="admin-margin-all"
+          <FamilyPricingRow
+            id="admin-family-pricing-all"
             title="All subjects"
             detail={(() => {
-              const using = pricing.subjects.filter(
-                (subject) => subject.hourlyPrice?.source === 'tutor_margin',
+              const using = pricing.subjects.filter((subject) =>
+                TUTOR_WIDE_SOURCES.has(subject.hourlyPrice?.source ?? ''),
               ).length;
               return using
                 ? `Prices ${using} of ${pricing.subjects.length} subjects now.`
-                : 'Used for every subject without its own margin or price.';
+                : 'Used for every subject without its own override.';
             })()}
-            margin={pricing.margin}
+            rule={pricing.familyPricing}
             currency={billingCurrency}
             canEdit={canEdit}
             busy={busy}
-            editing={editing === 'margin:all'}
-            onToggle={() => setEditing(editing === 'margin:all' ? null : 'margin:all')}
+            editing={editing === 'family:all'}
+            onToggle={() => setEditing(editing === 'family:all' ? null : 'family:all')}
             onError={setFormError}
-            onSubmit={(choice) => saveMargin(choice)}
+            onSubmit={(choice) =>
+              saveFamilyPricing(
+                choice,
+                undefined,
+                Math.max(
+                  0,
+                  ...pricing.subjects.map(
+                    (subject) => subject.hourlyPrice?.tutorPayMinor ?? 0,
+                  ),
+                ),
+              )
+            }
           />
         ) : null}
         {pricing?.subjects.map((subject) => (
-          <TutorMarginRow
-            key={`margin-${subject.subjectId}`}
-            id={`admin-margin-${subject.subjectId}`}
+          <FamilyPricingRow
+            key={`family-${subject.subjectId}`}
+            id={`admin-family-pricing-${subject.subjectId}`}
             title={subject.subject}
-            detail={marginDetail(subject)}
-            margin={subject.margin}
+            detail={hourlyDetail(subject)}
+            rule={subject.familyPricing}
             currency={billingCurrency}
+            tutorPayMinor={subject.hourlyPrice?.tutorPayMinor ?? null}
             canEdit={canEdit}
             busy={busy}
-            editing={editing === `margin:${subject.subjectId}`}
+            editing={editing === `family:${subject.subjectId}`}
             onToggle={() =>
               setEditing(
-                editing === `margin:${subject.subjectId}`
+                editing === `family:${subject.subjectId}`
                   ? null
-                  : `margin:${subject.subjectId}`,
+                  : `family:${subject.subjectId}`,
               )
             }
             onError={setFormError}
-            onSubmit={(choice) => saveMargin(choice, subject.subjectId)}
+            onSubmit={(choice) =>
+              saveFamilyPricing(
+                choice,
+                subject.subjectId,
+                subject.hourlyPrice?.tutorPayMinor ?? 0,
+              )
+            }
           />
         ))}
       </RateSection>
+
+      {classroomPrices.length ? (
+        <RateSection
+          icon={HandCoins}
+          title="Classroom family prices"
+          description="Prices agreed for one family before classroom pricing stopped (ADR-035). Each keeps applying to that family's lessons until you end it; new ones can't be set. For a special price, give the family a discount instead."
+          count={classroomPrices.length}
+        >
+          {classroomPrices.map(({ classroom, price }) => (
+            <ClassroomPriceRow
+              key={`family-classroom-${classroom.classroomId}`}
+              id={classroom.classroomId}
+              title={classroom.classroom}
+              detail={[classroom.learnerDisplayName, classroom.subject]
+                .filter(Boolean)
+                .join(' · ')}
+              price={price}
+              upcoming={classroom.familyPrice?.upcoming ?? null}
+              money={billingMoney}
+              canEdit={canEdit}
+              busy={busy}
+              editing={editing === `family:classroom:${classroom.classroomId}`}
+              onToggle={() =>
+                setEditing(
+                  editing === `family:classroom:${classroom.classroomId}`
+                    ? null
+                    : `family:classroom:${classroom.classroomId}`,
+                )
+              }
+              onSubmit={(effectiveFrom, reason) =>
+                void save(
+                  () =>
+                    client.endClassroomFamilyPrice(classroom.classroomId, {
+                      currency: billingCurrency,
+                      effectiveFrom,
+                      reason,
+                    }),
+                  effectiveFrom,
+                )
+              }
+            />
+          ))}
+        </RateSection>
+      ) : null}
 
       <RateSection
         icon={School}

@@ -20,7 +20,7 @@ import { normalizeSubjectKey } from '@iconicedu/web/lib/subjects/utils';
 import { ClassOfferingSection } from '../../payments/class-offering-section';
 import {
   DefaultRateSection,
-  MarginSection,
+  FamilyPricingSection,
   RateRangeSection,
 } from '../../payments/pricing-sections';
 import { useBillingSettings } from '../../payments/use-billing-settings';
@@ -142,7 +142,7 @@ export function SubjectEditor({
             <DefaultRateSection {...pricing} />
             <RateRangeSection {...pricing} />
           </div>
-          <MarginSection {...pricing} />
+          <FamilyPricingSection {...pricing} />
         </>
       )}
       {data && (
@@ -179,7 +179,7 @@ function SetupChecklist({
       href: `${admin}/settings/payments/billing`,
     },
     academy_margin: {
-      label: 'Set the academy margin, even if this subject has its own',
+      label: 'Set the academy’s family pricing, even if this subject has its own',
       href: `${admin}/settings/payments/rates`,
     },
     default_rate: { label: 'Set a default tutor rate', href: '#tutor-pay' },

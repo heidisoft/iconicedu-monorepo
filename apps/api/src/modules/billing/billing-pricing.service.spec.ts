@@ -793,6 +793,198 @@ describe('BillingPricingService', () => {
     });
   });
 
+  describe('family pricing rules (ADR-035)', () => {
+    const rule = {
+      currency: 'USD',
+      effectiveFrom: '2027-01-01',
+      reason: 'New pricing',
+    };
+
+    beforeEach(() => {
+      query.maybeSingle.mockResolvedValue({
+        data: { account_id: 'staff-account' },
+        error: null,
+      });
+    });
+
+    it('stores a tutor rule as the kind that prices lessons', async () => {
+      const price = jest
+        .spyOn(service, 'publishTutorFamilyPrice')
+        .mockResolvedValue({ id: 'price' } as never);
+      const margin = jest
+        .spyOn(service, 'publishTutorMargin')
+        .mockResolvedValue({ id: 'margin' } as never);
+      await service.publishTutorFamilyPricing('auth', 'org-a', 'tutor-a', {
+        ...rule,
+        method: 'fixed_rate',
+        amount: 2500,
+      });
+      await service.publishTutorFamilyPricing('auth', 'org-a', 'tutor-a', {
+        ...rule,
+        subjectId: 'math',
+        method: 'plus_amount',
+        amount: 500,
+      });
+      await service.publishTutorFamilyPricing('auth', 'org-a', 'tutor-a', {
+        ...rule,
+        method: 'plus_percent',
+        amount: 2000,
+      });
+      await service.publishTutorFamilyPricing('auth', 'org-a', 'tutor-a', {
+        ...rule,
+        subjectId: 'math',
+        method: 'none',
+        amount: 0,
+      });
+      expect(price.mock.calls.map((call) => call[3])).toEqual([
+        { ...rule, amount: 2500 },
+        { ...rule, subjectId: 'math', amount: 0 },
+      ]);
+      expect(margin.mock.calls.map((call) => call[3])).toEqual([
+        { ...rule, subjectId: 'math', amount: 500, marginUnit: 'fixed' },
+        { ...rule, amount: 2000, marginUnit: 'percentage' },
+      ]);
+      price.mockRestore();
+      margin.mockRestore();
+    });
+
+    it('refuses a fixed rate of 0 and a removal with an amount', async () => {
+      await expect(
+        service.publishTutorFamilyPricing('auth', 'org-a', 'tutor-a', {
+          ...rule,
+          method: 'fixed_rate',
+          amount: 0,
+        }),
+      ).rejects.toThrow('A fixed rate must be more than 0');
+      await expect(
+        service.publishTutorFamilyPricing('auth', 'org-a', 'tutor-a', {
+          ...rule,
+          method: 'none',
+          amount: 100,
+        }),
+      ).rejects.toThrow('Removing an override takes no amount');
+      expect(tx.tutoringPricingSetting.create).not.toHaveBeenCalled();
+    });
+
+    it('stores an academy or subject rule as a default, and never removes one', async () => {
+      const publish = jest
+        .spyOn(service, 'publishDefault')
+        .mockResolvedValue({ id: 'default' } as never);
+      await service.publishFamilyPricing('auth', 'org-a', {
+        ...rule,
+        method: 'plus_percent',
+        amount: 2000,
+      });
+      await service.publishFamilyPricing('auth', 'org-a', {
+        ...rule,
+        subjectId: 'math',
+        method: 'fixed_rate',
+        amount: 3000,
+      });
+      expect(publish.mock.calls.map((call) => call[2])).toEqual([
+        { ...rule, amount: 2000, kind: 'organization_margin', marginUnit: 'percentage' },
+        { ...rule, subjectId: 'math', amount: 3000, kind: 'subject_family_price' },
+      ]);
+      await expect(
+        service.publishFamilyPricing('auth', 'org-a', {
+          ...rule,
+          method: 'none',
+          amount: 0,
+        }),
+      ).rejects.toThrow('Only a tutor override can be removed');
+      publish.mockRestore();
+    });
+
+    it('refuses new classroom margins and family prices', async () => {
+      for (const input of [
+        { kind: 'classroom_margin' as const, marginUnit: 'fixed' as const, amount: 500 },
+        { kind: 'classroom_family_price' as const, amount: 7000 },
+      ]) {
+        await expect(
+          service.publishClassroomOverride('auth', 'org-a', 'class-a', {
+            ...rule,
+            ...input,
+          }),
+        ).rejects.toThrow('can no longer be set');
+      }
+      expect(tx.tutoringPricingSetting.create).not.toHaveBeenCalled();
+    });
+
+    it("gives staff the tutor's rule: the newer of a family price and a margin", async () => {
+      findMany.mockImplementation(
+        async ({ where }: { where: { kind?: { in?: string[] } } }) =>
+          where.kind?.in?.includes('tutor_margin')
+            ? [
+                {
+                  kind: 'tutor_family_price',
+                  subjectId: null,
+                  amount: 3000,
+                  marginUnit: null,
+                  effectiveFrom: new Date('2026-10-01T00:00:00Z'),
+                },
+                {
+                  kind: 'tutor_margin',
+                  subjectId: null,
+                  amount: 2000,
+                  marginUnit: 'percentage',
+                  effectiveFrom: new Date('2026-11-01T00:00:00Z'),
+                },
+              ]
+            : [],
+      );
+      queryTutor
+        .mockResolvedValueOnce([{ id: 'tutor-a' }])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]);
+      const result = await service.listTutorRates(
+        'auth-user',
+        'org-a',
+        'tutor-a',
+        'USD',
+        '2026-12-06',
+      );
+      expect(result.familyPricing).toEqual({
+        current: { method: 'plus_percent', amount: 2000, effectiveFrom: '2026-11-01' },
+        upcoming: null,
+      });
+    });
+
+    it('never sends a tutor family prices, margins or the hourly split', async () => {
+      findMany.mockResolvedValue([
+        {
+          kind: 'tutor_family_price',
+          subjectId: null,
+          amount: 3000,
+          marginUnit: null,
+          effectiveFrom: new Date('2026-10-01T00:00:00Z'),
+        },
+      ]);
+      queryTutor
+        .mockResolvedValueOnce([{ id: 'signed-in-tutor', account_id: 'tutor-account' }])
+        .mockResolvedValueOnce([
+          {
+            subjectId: 'math',
+            subject: 'Math',
+            defaultRate: null,
+            currentRate: { amountMinor: 2000, effectiveFrom: '2026-01-01' },
+            upcomingRate: null,
+            pendingRate: null,
+          },
+        ])
+        .mockResolvedValueOnce([]);
+      const result = await service.listOwnRates(
+        'auth-tutor',
+        'org-a',
+        'USD',
+        '2026-12-06',
+      );
+      const keys = JSON.stringify(result);
+      for (const field of ['familyPrice', 'familyPricing', 'margin', 'hourlyPrice'])
+        expect(keys).not.toContain(`"${field}"`);
+      expect(result.subjects).toHaveLength(1);
+    });
+  });
+
   describe("staff view of one classroom's billing", () => {
     const classroomRow = {
       classroomId: 'room-a',

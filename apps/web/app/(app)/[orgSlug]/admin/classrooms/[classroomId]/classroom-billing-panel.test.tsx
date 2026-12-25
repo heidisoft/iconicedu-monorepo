@@ -74,7 +74,7 @@ function fakeApi(result: ClassroomBillingVM = billing) {
   return {
     classroomBilling: vi.fn().mockResolvedValue(result),
     setClassroomRate: vi.fn().mockResolvedValue({ id: 'c-1' }),
-    setClassroomFamilyPrice: vi.fn().mockResolvedValue({ id: 'cf-1' }),
+    endClassroomFamilyPrice: vi.fn().mockResolvedValue({ id: 'cf-1' }),
   } as unknown as TutorRatesAdminApi & Record<string, ReturnType<typeof vi.fn>>;
 }
 
@@ -97,7 +97,7 @@ describe('ClassroomBillingPanel', () => {
     expect(api.classroomBilling).toHaveBeenCalledWith('room-a', expect.any(String));
 
     const family = await section('Family price');
-    expect(within(family).getByText('$55.00')).toBeInTheDocument();
+    expect(within(family).getByText('$55.00 an hour')).toBeInTheDocument();
     expect(within(family).getByText(/families pay \$50\.00 an hour/)).toBeInTheDocument();
 
     const pay = await section('Tutor pay');
@@ -110,32 +110,43 @@ describe('ClassroomBillingPanel', () => {
     expect(within(history).getByText(/^Sam · /)).toBeInTheDocument();
   });
 
-  it("changes the family's price through the audited classroom override", async () => {
+  it("can only end the family's existing price (ADR-035)", async () => {
     const api = fakeApi();
     render(
       <ClassroomBillingPanel orgId="org-1" classroomId="room-a" canEdit api={api} />,
     );
     const family = await section('Family price');
-    await userEvent.click(within(family).getByRole('button', { name: 'Change rate' }));
-    await userEvent.type(
-      within(family).getByLabelText('This family pays per hour (USD)'),
-      '60',
+    expect(within(family).queryByRole('button', { name: 'Change rate' })).toBeNull();
+    await userEvent.click(within(family).getByRole('button', { name: 'End price' }));
+    await userEvent.type(within(family).getByLabelText('Reason'), 'Use the tutor rule');
+    await userEvent.click(
+      within(family).getAllByRole('button', { name: 'End price' })[1]!,
     );
-    await userEvent.type(within(family).getByLabelText('Reason'), 'Annual review');
-    await userEvent.click(within(family).getByRole('button', { name: 'Save price' }));
 
     await waitFor(() =>
-      expect(api.setClassroomFamilyPrice).toHaveBeenCalledWith(
+      expect(api.endClassroomFamilyPrice).toHaveBeenCalledWith(
         'room-a',
-        expect.objectContaining({
-          currency: 'USD',
-          amount: 6000,
-          reason: 'Annual review',
-        }),
+        expect.objectContaining({ currency: 'USD', reason: 'Use the tutor rule' }),
       ),
     );
-    // Reloaded so the new price and its history row show.
+    // Reloaded so the ended price and its history row show.
     await waitFor(() => expect(api.classroomBilling).toHaveBeenCalledTimes(2));
+  });
+
+  it('points to family discounts when the classroom has no price of its own', async () => {
+    const api = fakeApi({
+      ...billing,
+      rates: { ...billing.rates!, familyPrice: { current: null, upcoming: null } },
+    });
+    render(
+      <ClassroomBillingPanel orgId="org-1" classroomId="room-a" canEdit api={api} />,
+    );
+    const family = await section('Family price');
+    expect(
+      within(family).getByText('Families pay $50.00 an hour for this tutor now.'),
+    ).toBeInTheDocument();
+    expect(within(family).getByText(/give them a discount instead/)).toBeInTheDocument();
+    expect(within(family).queryByRole('button')).toBeNull();
   });
 
   it("records the tutor's agreement with a classroom rate", async () => {

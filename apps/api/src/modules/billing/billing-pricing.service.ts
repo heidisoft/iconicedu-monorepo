@@ -6,11 +6,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { familyPricingVersions } from '@iconicedu/shared-types';
 import type {
   ClassroomBillingAuditEventVM,
   ClassroomBillingEnrollmentVM,
   ClassroomBillingVM,
   FamilyPriceVersionsVM,
+  FamilyPricingRuleVersionsVM,
+  PublishFamilyPricingRulePayload,
   TutorMarginVersionsVM,
   PendingTutorRateVM,
   PublishTutorFamilyPricePayload,
@@ -174,6 +177,14 @@ export interface ClassroomPriceOverride extends PricingAmountSubmission {
   kind: 'classroom_rate' | 'classroom_margin' | 'classroom_family_price';
   marginUnit?: 'fixed' | 'percentage';
   tutorAgreement?: string;
+}
+
+/** A fixed rate of 0 would read as a removed override; `none` carries no amount. */
+function assertFamilyPricingAmount(input: PublishFamilyPricingRulePayload) {
+  if (input.method === 'fixed_rate' && input.amount === 0)
+    throw new BadRequestException('A fixed rate must be more than 0');
+  if (input.method === 'none' && input.amount !== 0)
+    throw new BadRequestException('Removing an override takes no amount');
 }
 
 /** The most recent pricing changes shown on a classroom's billing tab. */
@@ -516,6 +527,24 @@ export class BillingPricingService {
       const upcoming = scoped.find((row) => row.effectiveFrom > asOf) ?? null;
       return { current, upcoming };
     };
+    // ADR-035: a tutor level's family price and margin, read as one rule.
+    const ruleVersions = (subjectId: string | null): FamilyPricingRuleVersionsVM =>
+      familyPricingVersions(
+        rows
+          .filter(
+            (row) =>
+              row.subjectId === subjectId &&
+              (subjectId
+                ? row.kind === 'tutor_subject_family_price' ||
+                  row.kind === 'tutor_subject_margin'
+                : row.kind === 'tutor_family_price' || row.kind === 'tutor_margin'),
+          )
+          .map((row) => ({
+            ...row,
+            effectiveFrom: row.effectiveFrom.toISOString().slice(0, 10),
+          })),
+        asOf,
+      );
     const versions = (kind: string, subjectId: string | null): FamilyPriceVersionsVM => {
       const scoped = rows
         .filter((row) => row.kind === kind && row.subjectId === subjectId)
@@ -590,6 +619,7 @@ export class BillingPricingService {
           ...subject,
           familyPrice: versions('tutor_subject_family_price', subject.subjectId),
           margin: marginVersions('tutor_subject_margin', subject.subjectId),
+          familyPricing: ruleVersions(subject.subjectId),
           hourlyPrice,
         };
       }),
@@ -631,6 +661,7 @@ export class BillingPricingService {
       ...pricing,
       familyPrice: versions('tutor_family_price', null),
       margin: marginVersions('tutor_margin', null),
+      familyPricing: ruleVersions(null),
       subjects,
       classrooms: pricing.classrooms.map((classroom) => ({
         ...classroom,
@@ -894,6 +925,62 @@ export class BillingPricingService {
       kind: input.subjectId ? 'tutor_subject_margin' : 'tutor_margin',
       action: 'tutor_margin_published',
     });
+  }
+
+  /**
+   * ADR-035: staff set a tutor's family pricing rule, for all subjects or one,
+   * by method. It is stored as the kind that already prices lessons: a fixed
+   * rate as a family price, the others as a margin. `none` removes the
+   * override with a family price of 0, so the subject or academy rule applies.
+   */
+  async publishTutorFamilyPricing(
+    authUserId: string,
+    orgId: string,
+    tutorProfileId: string,
+    input: PublishFamilyPricingRulePayload,
+  ) {
+    const { method, ...rest } = input;
+    assertFamilyPricingAmount(input);
+    if (method === 'fixed_rate' || method === 'none')
+      return this.publishTutorFamilyPrice(authUserId, orgId, tutorProfileId, {
+        ...rest,
+        amount: method === 'none' ? 0 : input.amount,
+      });
+    return this.publishTutorMargin(authUserId, orgId, tutorProfileId, {
+      ...rest,
+      marginUnit: method === 'plus_percent' ? 'percentage' : 'fixed',
+    });
+  }
+
+  /**
+   * ADR-035: the academy's family pricing rule, or one subject's, by method.
+   * These levels can't be removed: the academy needs a rule for families to
+   * book, and a subject's is replaced by publishing another.
+   */
+  async publishFamilyPricing(
+    authUserId: string,
+    orgId: string,
+    input: PublishFamilyPricingRulePayload,
+  ) {
+    const { method, ...rest } = input;
+    if (method === 'none')
+      throw new BadRequestException('Only a tutor override can be removed');
+    assertFamilyPricingAmount(input);
+    const subject = !!input.subjectId;
+    return this.publishDefault(
+      authUserId,
+      orgId,
+      method === 'fixed_rate'
+        ? {
+            ...rest,
+            kind: subject ? 'subject_family_price' : 'organization_family_price',
+          }
+        : {
+            ...rest,
+            kind: subject ? 'subject_margin' : 'organization_margin',
+            marginUnit: method === 'plus_percent' ? 'percentage' : 'fixed',
+          },
+    );
   }
 
   private async publishTutorPricing(
@@ -1786,16 +1873,24 @@ export class BillingPricingService {
     const actorId = await this.requireBillingStaff(authUserId, orgId, 'billing.settings');
     const effectiveFrom = requirePricingDate(input.effectiveFrom);
     const { kind, marginUnit, currency, amount } = input;
+    // ADR-035: one family's classroom is no longer a family pricing level.
+    // Existing classroom prices still apply and may be ended with a price of 0.
+    if (
+      kind === 'classroom_margin' ||
+      (kind === 'classroom_family_price' && amount > 0)
+    ) {
+      throw new BadRequestException(
+        'Classroom family prices and margins can no longer be set; use a family discount',
+      );
+    }
     const tutorAgreement = input.tutorAgreement?.trim();
     if (
       kind === 'classroom_rate'
         ? !tutorAgreement || marginUnit
-        : kind === 'classroom_margin'
-          ? !marginUnit || tutorAgreement
-          : marginUnit || tutorAgreement
+        : marginUnit || tutorAgreement
     ) {
       throw new BadRequestException(
-        'Rate overrides require a tutor agreement, margin overrides a margin unit, and a family price neither',
+        'Rate overrides require a tutor agreement, and ending a family price neither',
       );
     }
 

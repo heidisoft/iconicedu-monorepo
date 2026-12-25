@@ -304,7 +304,7 @@ it('groups billing settings and picks currency and timezone from lists', async (
   );
 });
 
-it('changes only the academy margin, and links to subjects that have their own', async () => {
+it('changes only the academy family pricing rule, and links to subjects that have their own', async () => {
   const user = userEvent.setup();
   const row = { effectiveFrom: '2026-12-01', current: true, currency: 'AUD' };
   get.mockResolvedValue({
@@ -343,27 +343,27 @@ it('changes only the academy margin, and links to subjects that have their own',
       <BillingSettingsEditor orgId="org-a" section="rates" />
     </AdminMenuProvider>,
   );
-  const table = within(await screen.findByRole('table', { name: 'Academy margin' }));
-  expect(table.getByText('AUD 12.00')).toBeVisible();
+  const table = within(await screen.findByRole('table', { name: 'Family pricing' }));
+  expect(table.getByText('Tutor rate + AUD 12.00 a lesson')).toBeVisible();
   expect(table.getAllByRole('row')).toHaveLength(2);
   expect(screen.getByRole('link', { name: 'Maths' })).toHaveAttribute(
     'href',
     '/i/admin/settings/subjects/subject-a',
   );
 
-  await user.click(screen.getByRole('button', { name: 'Change margin' }));
-  const form = within(screen.getByRole('form', { name: 'Change margin' }));
+  await user.click(screen.getByRole('button', { name: 'Change rule' }));
+  const form = within(screen.getByRole('form', { name: 'Change rule' }));
+  expect(form.getByLabelText('Families pay')).toHaveValue('plus_amount');
   await user.clear(form.getByLabelText('Amount'));
   await user.type(form.getByLabelText('Amount'), '15');
   await user.type(form.getByLabelText('Reason for the change'), 'New year');
-  await user.click(form.getByRole('button', { name: 'Publish margin' }));
-  expect(post).toHaveBeenCalledWith('/billing/org-a/pricing/defaults', {
+  await user.click(form.getByRole('button', { name: 'Publish rule' }));
+  expect(post).toHaveBeenCalledWith('/billing/org-a/pricing/family-pricing', {
     effectiveFrom: overview.today,
     reason: 'New year',
     currency: 'AUD',
-    kind: 'organization_margin',
     subjectId: undefined,
-    marginUnit: 'fixed',
+    method: 'plus_amount',
     amount: 1500,
   });
 });

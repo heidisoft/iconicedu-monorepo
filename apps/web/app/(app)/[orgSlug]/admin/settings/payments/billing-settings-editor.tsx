@@ -53,12 +53,12 @@ import {
 import { ManualFxRatesCard } from './manual-fx-rates-card';
 import { PayFxRatesCard } from './pay-fx-rates-card';
 import type { BillingSection } from './payment-settings-sections';
-import { MarginSection } from './pricing-sections';
+import { FamilyPricingSection } from './pricing-sections';
 import { useBillingSettings } from './use-billing-settings';
 
 /**
  * Staff billing settings (TASK-027): tenant billing rules, the all-subjects class
- * offering, the academy margin, discounts, tax and receipt identity. What belongs to
+ * offering, family pricing, discounts, tax and receipt identity. What belongs to
  * one subject is edited on that subject's page. Every change is a new effective-dated
  * version with a reason; the API checks the billing permission and records an audit entry.
  */
@@ -425,16 +425,19 @@ export function BillingSettingsEditor({
 
       {section === 'rates' && (
         <>
-          <MarginSection
+          <FamilyPricingSection
             data={data}
             currency={currency}
             subjectId={null}
             publish={publish}
           />
           <SubjectsWithTheirOwn
-            what="margin"
+            what="family pricing rule"
             subjects={data.subjects}
-            rows={data.pricingDefaults.filter((row) => row.kind === 'subject_margin')}
+            rows={data.pricingDefaults.filter(
+              (row) =>
+                row.kind === 'subject_margin' || row.kind === 'subject_family_price',
+            )}
           />
         </>
       )}

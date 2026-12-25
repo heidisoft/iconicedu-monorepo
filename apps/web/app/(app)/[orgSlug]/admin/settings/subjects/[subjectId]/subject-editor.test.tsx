@@ -152,7 +152,9 @@ it('lists what still stops families booking, with where to fix each', async () =
 it('shows inherited settings as inherited, and does not copy them into a new one', async () => {
   const user = userEvent.setup();
   renderIn(editor);
-  expect(await screen.findByText('Uses the academy margin: AUD 12.00.')).toBeVisible();
+  expect(
+    await screen.findByText('Uses the academy rule: Tutor rate + AUD 12.00 a lesson.'),
+  ).toBeVisible();
   expect(screen.getByText('Uses the academy range: AUD 30.00 to 90.00.')).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'Set range' }));
   const form = within(screen.getByRole('form', { name: 'Set range' }));
@@ -177,30 +179,43 @@ it('publishes the default rate for this subject only', async () => {
   });
 });
 
-it('publishes a fixed family price per hour for this subject (ADR-026)', async () => {
+it('publishes a fixed rate per hour for this subject (ADR-035)', async () => {
   const user = userEvent.setup();
   renderIn(editor);
-  await user.click(await screen.findByRole('button', { name: 'Set its own margin' }));
-  const form = within(screen.getByRole('form', { name: 'Set its own margin' }));
-  await user.selectOptions(
-    form.getByLabelText('How families are priced'),
-    'family_price',
-  );
+  await user.click(await screen.findByRole('button', { name: 'Set its own rule' }));
+  const form = within(screen.getByRole('form', { name: 'Set its own rule' }));
+  await user.selectOptions(form.getByLabelText('Families pay'), 'fixed_rate');
   await user.clear(form.getByLabelText('Amount'));
   await user.type(form.getByLabelText('Amount'), '15');
   await user.type(form.getByLabelText(/Reason for the change/), 'Sri Lanka tutors');
-  await user.click(form.getByRole('button', { name: 'Publish margin' }));
-  expect(post).toHaveBeenCalledExactlyOnceWith('/billing/org-a/pricing/defaults', {
+  await user.click(form.getByRole('button', { name: 'Publish rule' }));
+  expect(post).toHaveBeenCalledExactlyOnceWith('/billing/org-a/pricing/family-pricing', {
     effectiveFrom: '2026-12-14',
     reason: 'Sri Lanka tutors',
     currency: 'AUD',
-    kind: 'subject_family_price',
     subjectId: 'maths',
+    method: 'fixed_rate',
     amount: 1500,
   });
 });
 
-it('shows a subject family price, and the newer of it and a margin in force', async () => {
+it('publishes the tutor’s rate plus a percentage for this subject', async () => {
+  const user = userEvent.setup();
+  renderIn(editor);
+  await user.click(await screen.findByRole('button', { name: 'Set its own rule' }));
+  const form = within(screen.getByRole('form', { name: 'Set its own rule' }));
+  await user.selectOptions(form.getByLabelText('Families pay'), 'plus_percent');
+  await user.clear(form.getByLabelText('Amount'));
+  await user.type(form.getByLabelText('Amount'), '20');
+  await user.type(form.getByLabelText(/Reason for the change/), 'Standard split');
+  await user.click(form.getByRole('button', { name: 'Publish rule' }));
+  expect(post).toHaveBeenCalledExactlyOnceWith(
+    '/billing/org-a/pricing/family-pricing',
+    expect.objectContaining({ method: 'plus_percent', amount: 2000, subjectId: 'maths' }),
+  );
+});
+
+it('shows the subject’s rule: the newer of a fixed rate and a margin', async () => {
   get.mockResolvedValue({
     ...overview,
     pricingDefaults: [
@@ -226,11 +241,11 @@ it('shows a subject family price, and the newer of it and a margin in force', as
   });
   const user = userEvent.setup();
   renderIn(editor);
-  expect(await screen.findByText('Families pay AUD 15.00 an hour')).toBeVisible();
-  expect(screen.getByText('AUD 10.00')).toBeVisible();
-  await user.click(screen.getByRole('button', { name: 'Change margin' }));
-  const form = within(screen.getByRole('form', { name: 'Change margin' }));
-  expect(form.getByLabelText('How families are priced')).toHaveValue('family_price');
+  expect(await screen.findByText('AUD 15.00 an hour')).toBeVisible();
+  expect(screen.getByText('Tutor rate + AUD 10.00 a lesson')).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Change rule' }));
+  const form = within(screen.getByRole('form', { name: 'Change rule' }));
+  expect(form.getByLabelText('Families pay')).toHaveValue('fixed_rate');
   expect(form.getByLabelText('Amount')).toHaveValue(15);
 });
 

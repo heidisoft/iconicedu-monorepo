@@ -29,6 +29,7 @@ import {
   RateRow,
   RateSection,
 } from '@iconicedu/web/components/rates/rate-list';
+import { ClassroomPriceRow } from '@iconicedu/web/components/rates/classroom-price-row';
 
 function today() {
   return new Date().toISOString().slice(0, 10);
@@ -49,7 +50,7 @@ const ENROLLMENT_STATUS_LABEL = {
 const CHANGE_LABEL: Record<string, string> = {
   classroom_family_price: 'Family price',
   classroom_rate: 'Tutor pay (agreement)',
-  classroom_margin: 'Academy margin',
+  classroom_margin: 'Classroom margin',
   tutor_classroom_rate: "Tutor's own rate",
 };
 
@@ -208,6 +209,11 @@ export function ClassroomBillingPanel({
   const enrollment = billing?.enrollment ?? null;
   const price = billing?.hourlyPrice ?? null;
   const tutorRate = currentTutorRate(rates);
+  const familyPrice = livePrice(rates?.familyPrice?.current);
+  const familyUpcoming = livePrice(rates?.familyPrice?.upcoming);
+  const withoutIt = price
+    ? `Without it: families pay ${formatMinor(price.familyMinor, billingCurrency)} an hour · tutor ${formatMinor(price.tutorPayMinor, billingCurrency)} · academy ${formatMinor(price.marginMinor, billingCurrency)}.`
+    : null;
 
   return (
     <section className="space-y-6" aria-label="Classroom billing">
@@ -279,43 +285,44 @@ export function ClassroomBillingPanel({
           <RateSection
             icon={HandCoins}
             title="Family price"
-            description={`What this family pays per hour in ${billingCurrency}. It comes before the tutor’s and the subject’s prices. A rise is moved later so the family gets notice first. Enter 0 to end it.`}
+            description={
+              familyPrice || familyUpcoming
+                ? `This family has its own price, agreed before classroom pricing stopped. It keeps applying to this family's lessons until you end it; it can't be changed. Then the tutor's or subject's family pricing applies. For a special price, give the family a discount instead.`
+                : `What families pay for this tutor comes from the tutor's, subject's or academy's family pricing. For a special price for this family, give them a discount instead.`
+            }
           >
-            <RateRow
-              id={`classroom-family-price-${classroomId}`}
-              title="This family"
-              rates={{
-                currentRate: livePrice(rates.familyPrice?.current),
-                upcomingRate: rates.familyPrice?.upcoming ?? null,
-                pendingRate: null,
-              }}
-              fallback={null}
-              fallbackLabel="Tutor or subject price"
-              currentLabel="Family's price"
-              amountLabel={`This family pays per hour (${billingCurrency})`}
-              submitLabel="Save price"
-              detail={
-                price
-                  ? `Without it: families pay ${formatMinor(price.familyMinor, billingCurrency)} an hour · tutor ${formatMinor(price.tutorPayMinor, billingCurrency)} · academy ${formatMinor(price.marginMinor, billingCurrency)}.`
-                  : null
-              }
-              extraFields={reasonField(`family-price-${classroomId}`)}
-              {...rowProps('family', billingCurrency)}
-              onSubmit={(event) => {
-                const input = readForm(event, billingCurrency);
-                if (!input) return;
-                void save(
-                  () =>
-                    client.setClassroomFamilyPrice(classroomId, {
-                      currency: input.currency,
-                      amount: input.amount,
-                      effectiveFrom: input.effectiveFrom,
-                      reason: input.reason,
-                    }),
-                  input.effectiveFrom,
-                );
-              }}
-            />
+            {familyPrice || familyUpcoming ? (
+              <ClassroomPriceRow
+                id={classroomId}
+                title="This family"
+                detail={withoutIt}
+                price={familyPrice}
+                upcoming={rates.familyPrice?.upcoming ?? null}
+                money={(amount) => formatMinor(amount, billingCurrency)}
+                canEdit={canEdit}
+                busy={busy}
+                editing={editing === 'family'}
+                onToggle={() => setEditing(editing === 'family' ? null : 'family')}
+                onSubmit={(effectiveFrom, reason) => {
+                  setFormError('');
+                  void save(
+                    () =>
+                      client.endClassroomFamilyPrice(classroomId, {
+                        currency: billingCurrency,
+                        effectiveFrom,
+                        reason,
+                      }),
+                    effectiveFrom,
+                  );
+                }}
+              />
+            ) : (
+              <li className="px-4 py-4 text-sm text-muted-foreground sm:px-5">
+                {price
+                  ? `Families pay ${formatMinor(price.familyMinor, billingCurrency)} an hour for this tutor now.`
+                  : 'Not priced yet.'}
+              </li>
+            )}
           </RateSection>
 
           <RateSection

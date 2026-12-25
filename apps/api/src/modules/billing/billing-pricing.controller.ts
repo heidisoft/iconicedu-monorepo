@@ -25,6 +25,8 @@ import {
 } from 'class-validator';
 import type { AuthenticatedRequest } from '@iconicedu/api/lib/http/authenticated-request';
 import type {
+  FamilyPricingMethod,
+  PublishFamilyPricingRulePayload,
   PublishPayFxRatePayload,
   PublishTutorFamilyPricePayload,
   PublishTutorMarginPayload,
@@ -200,6 +202,19 @@ class PublishTutorMarginDto
   marginUnit!: PublishTutorMarginPayload['marginUnit'];
 }
 
+/** ADR-035: a family pricing rule for the academy, a subject, a tutor or a tutor in one subject. */
+class PublishFamilyPricingRuleDto
+  extends PricingAmountDto
+  implements PublishFamilyPricingRulePayload
+{
+  @ValidateIf((_, value) => value !== undefined)
+  @IsUUID()
+  subjectId?: string;
+
+  @IsIn(['fixed_rate', 'plus_amount', 'plus_percent', 'none'])
+  method!: FamilyPricingMethod | 'none';
+}
+
 /** ADR-026 step 2: pay a tutor in another currency from a month. */
 class SetTutorPayCurrencyDto implements SetTutorPayCurrencyPayload {
   @Matches(/^[A-Z]{3}$/)
@@ -363,6 +378,32 @@ export class BillingPricingController {
       tutorProfileId,
       query.currency,
       query.asOf,
+    );
+  }
+
+  @Post('family-pricing')
+  @Header('Cache-Control', 'no-store')
+  publishFamilyPricing(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Body() body: PublishFamilyPricingRuleDto,
+  ) {
+    return this.pricing.publishFamilyPricing(req.user.id, orgId, body);
+  }
+
+  @Post('tutors/:tutorProfileId/family-pricing')
+  @Header('Cache-Control', 'no-store')
+  publishTutorFamilyPricing(
+    @Req() req: AuthenticatedRequest,
+    @Param('orgId', ParseUUIDPipe) orgId: string,
+    @Param('tutorProfileId', ParseUUIDPipe) tutorProfileId: string,
+    @Body() body: PublishFamilyPricingRuleDto,
+  ) {
+    return this.pricing.publishTutorFamilyPricing(
+      req.user.id,
+      orgId,
+      tutorProfileId,
+      body,
     );
   }
 

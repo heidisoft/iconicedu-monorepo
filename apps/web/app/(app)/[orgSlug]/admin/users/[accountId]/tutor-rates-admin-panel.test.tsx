@@ -66,9 +66,8 @@ function fakeApi(): TutorRatesAdminApi & Record<string, ReturnType<typeof vi.fn>
     setSubjectRate: vi.fn().mockResolvedValue({ id: 'r-1' }),
     setBookingTerms: vi.fn().mockResolvedValue({ id: 't-1' }),
     setClassroomRate: vi.fn().mockResolvedValue({ id: 'c-1' }),
-    setFamilyPrice: vi.fn().mockResolvedValue({ id: 'f-1' }),
-    setClassroomFamilyPrice: vi.fn().mockResolvedValue({ id: 'cf-1' }),
-    setTutorMargin: vi.fn().mockResolvedValue({ id: 'm-1' }),
+    setFamilyPricing: vi.fn().mockResolvedValue({ id: 'f-1' }),
+    endClassroomFamilyPrice: vi.fn().mockResolvedValue({ id: 'cf-1' }),
     setPayCurrency: vi.fn().mockResolvedValue({ id: 'p-1' }),
   };
 }
@@ -215,18 +214,19 @@ describe('TutorRatesAdminPanel', () => {
     expect(api.setSubjectRate).not.toHaveBeenCalled();
   });
 
-  describe('family prices (ADR-026)', () => {
+  describe('family pricing for this tutor (ADR-035)', () => {
     const priced = (marginMinor: number): TutorPricingWithBoundsVM => ({
       ...pricing,
-      familyPrice: {
-        current: { amountMinor: 0, effectiveFrom: '2026-02-01' },
-        upcoming: null,
-      },
+      familyPricing: { current: null, upcoming: null },
       subjects: [
         {
           ...pricing.subjects[0]!,
-          familyPrice: {
-            current: { amountMinor: 4500 + marginMinor, effectiveFrom: '2026-11-01' },
+          familyPricing: {
+            current: {
+              method: 'fixed_rate',
+              amount: 4500 + marginMinor,
+              effectiveFrom: '2026-11-01',
+            },
             upcoming: null,
           },
           hourlyPrice: {
@@ -239,149 +239,41 @@ describe('TutorRatesAdminPanel', () => {
       ],
     });
     const familySection = async () =>
-      (await screen.findByText('Family prices')).closest('div.space-y-3') as HTMLElement;
+      (await screen.findByText('Family pricing for this tutor')).closest(
+        'div.space-y-3',
+      ) as HTMLElement;
     const row = (section: HTMLElement, name: string) =>
       within(section)
         .getByText(name, { selector: 'p.font-medium' })
         .closest('li') as HTMLElement;
 
-    it('shows what families pay, the tutor gets and the academy keeps for an hour', async () => {
+    it('shows one rule per level, and what an hour costs families now', async () => {
       const api = fakeApi();
       api.rates.mockResolvedValue(priced(1500));
       render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
       const section = await familySection();
+      expect(screen.queryByText('Academy margin for this tutor')).not.toBeInTheDocument();
+      expect(screen.queryByText('Family prices')).not.toBeInTheDocument();
       const math = row(section, 'Math');
-      expect(within(math).getByText('$60.00')).toBeInTheDocument();
+      expect(within(math).getByText('$60.00 an hour')).toBeInTheDocument();
+      expect(within(math).getByText('Tutor override')).toBeInTheDocument();
       expect(
         within(math).getByText(
-          "Families pay $60.00 an hour · tutor $45.00 · academy $15.00, from this tutor's price for the subject.",
+          "Families pay $60.00 an hour · tutor $45.00 · academy $15.00, from this tutor's override for the subject.",
         ),
       ).toBeInTheDocument();
-      // A price of 0 has ended: the row falls back to academy pricing.
       const all = row(section, 'All subjects');
-      expect(within(all).queryByText('$0.00')).not.toBeInTheDocument();
+      expect(within(all).getByText('No override')).toBeInTheDocument();
+      expect(within(all).getByText('Subject or academy rule')).toBeInTheDocument();
     });
 
-    it('says when an hour loses money', async () => {
-      const api = fakeApi();
-      api.rates.mockResolvedValue(priced(-500));
-      render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
-      const math = row(await familySection(), 'Math');
-      expect(
-        within(math).getByText(
-          /The tutor costs more than the price, so each hour loses \$5\.00\./,
-        ),
-      ).toBeInTheDocument();
-    });
-
-    it('saves a price below the tutor’s pay and warns, without blocking', async () => {
-      const api = fakeApi();
-      api.rates.mockResolvedValue(priced(1500));
-      render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
-      const math = row(await familySection(), 'Math');
-      await userEvent.click(within(math).getByRole('button', { name: 'Change rate' }));
-      await userEvent.type(
-        within(math).getByLabelText('Families pay per hour (USD)'),
-        '40',
-      );
-      await userEvent.type(within(math).getByLabelText('Reason'), 'Sibling class');
-      await userEvent.click(within(math).getByRole('button', { name: 'Save price' }));
-      await waitFor(() =>
-        expect(api.setFamilyPrice).toHaveBeenCalledWith(
-          'tutor-a',
-          expect.objectContaining({
-            subjectId: 'math',
-            currency: 'USD',
-            amount: 4000,
-            reason: 'Sibling class',
-          }),
-        ),
-      );
-      expect(
-        await screen.findByText(
-          /below the tutor's pay of \$45\.00 an hour, so the academy loses \$5\.00 on each hour/,
-        ),
-      ).toBeVisible();
-    });
-
-    it('sets one price for all of the tutor’s subjects', async () => {
-      const api = fakeApi();
-      render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
-      const all = row(await familySection(), 'All subjects');
-      await userEvent.click(within(all).getByRole('button', { name: 'Change rate' }));
-      await userEvent.type(
-        within(all).getByLabelText('Families pay per hour (USD)'),
-        '15',
-      );
-      await userEvent.type(within(all).getByLabelText('Reason'), 'Sri Lanka pricing');
-      await userEvent.click(within(all).getByRole('button', { name: 'Save price' }));
-      await waitFor(() =>
-        expect(api.setFamilyPrice).toHaveBeenCalledWith(
-          'tutor-a',
-          expect.not.objectContaining({ subjectId: expect.anything() }),
-        ),
-      );
-      expect(api.setFamilyPrice.mock.calls[0]![1]).toMatchObject({ amount: 1500 });
-    });
-
-    it('sets a price for one family’s classroom, shown before the tutor and subject prices', async () => {
+    it('shows a rule built on the tutor’s rate, and its next change', async () => {
       const api = fakeApi();
       api.rates.mockResolvedValue({
         ...pricing,
-        classrooms: [
-          {
-            ...pricing.classrooms[0]!,
-            familyPrice: {
-              current: { amountMinor: 1250, effectiveFrom: '2026-11-01' },
-              upcoming: { amountMinor: 1350, effectiveFrom: '2027-03-01' },
-            },
-          },
-        ],
-      });
-      render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
-      const family = row(await familySection(), 'Maya — Algebra (one family)');
-      expect(within(family).getByText('$12.50')).toBeInTheDocument();
-      expect(within(family).getByText("Family's price")).toBeInTheDocument();
-      expect(within(family).getByText(/\$13\.50/)).toBeInTheDocument();
-
-      await userEvent.click(within(family).getByRole('button', { name: 'Change rate' }));
-      await userEvent.type(
-        within(family).getByLabelText('This family pays per hour (USD)'),
-        '15',
-      );
-      await userEvent.type(within(family).getByLabelText('Reason'), 'Middle school');
-      await userEvent.click(within(family).getByRole('button', { name: 'Save price' }));
-      await waitFor(() =>
-        expect(api.setClassroomFamilyPrice).toHaveBeenCalledWith(
-          'class-a',
-          expect.objectContaining({
-            currency: 'USD',
-            amount: 1500,
-            reason: 'Middle school',
-          }),
-        ),
-      );
-      expect(api.setFamilyPrice).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('a margin for this tutor (ADR-027)', () => {
-    const marginSection = async () =>
-      (await screen.findByText('Academy margin for this tutor')).closest(
-        'div.space-y-3',
-      ) as HTMLElement;
-    const marginRow = (section: HTMLElement, name: string) =>
-      within(section)
-        .getByText(name, { selector: 'p.font-medium' })
-        .closest('li') as HTMLElement;
-
-    it('shows the margin and whether it prices the subject now', async () => {
-      const api = fakeApi();
-      api.rates.mockResolvedValue({
-        ...pricing,
-        margin: {
-          current: { unit: 'fixed', amount: 500, effectiveFrom: '2026-12-01' },
-          upcoming: { unit: 'percentage', amount: 2000, effectiveFrom: '2027-02-01' },
+        familyPricing: {
+          current: { method: 'plus_amount', amount: 500, effectiveFrom: '2026-12-01' },
+          upcoming: { method: 'plus_percent', amount: 2000, effectiveFrom: '2027-02-01' },
         },
         subjects: [
           {
@@ -396,36 +288,89 @@ describe('TutorRatesAdminPanel', () => {
         ],
       });
       render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
-      const all = marginRow(await marginSection(), 'All subjects');
-      expect(within(all).getByText('$5.00 a lesson')).toBeInTheDocument();
-      expect(within(all).getByText("Tutor's margin")).toBeInTheDocument();
+      const all = row(await familySection(), 'All subjects');
+      expect(within(all).getByText('Tutor rate + $5.00 a lesson')).toBeInTheDocument();
       expect(within(all).getByText('Prices 1 of 1 subjects now.')).toBeInTheDocument();
       expect(
-        within(all).getByText(/Changes to 20% of the tutor's pay from 2027-02-01/),
-      ).toBeInTheDocument();
-      const math = marginRow(await marginSection(), 'Math');
-      expect(within(math).getByText('None')).toBeInTheDocument();
-      expect(
-        within(math).getByText("Priced from this tutor's margin."),
+        within(all).getByText(/Changes to Tutor rate \+ 20% from 2027-02-01/),
       ).toBeInTheDocument();
     });
 
-    it('saves a percentage margin for one subject', async () => {
+    it('says when an hour loses money', async () => {
       const api = fakeApi();
+      api.rates.mockResolvedValue(priced(-500));
       render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
-      const math = marginRow(await marginSection(), 'Math');
-      await userEvent.click(within(math).getByRole('button', { name: 'Change margin' }));
-      await userEvent.selectOptions(within(math).getByLabelText('Margin'), 'percentage');
-      await userEvent.type(within(math).getByLabelText('Percentage'), '12.5');
-      await userEvent.type(within(math).getByLabelText('Reason'), 'Agreed split');
-      await userEvent.click(within(math).getByRole('button', { name: 'Save margin' }));
+      const math = row(await familySection(), 'Math');
+      expect(
+        within(math).getByText(
+          /The tutor costs more than the price, so each hour loses \$5\.00\./,
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it('saves a fixed rate below the tutor’s pay and warns, without blocking', async () => {
+      const api = fakeApi();
+      api.rates.mockResolvedValue(priced(1500));
+      render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
+      const math = row(await familySection(), 'Math');
+      await userEvent.click(within(math).getByRole('button', { name: 'Change' }));
+      await userEvent.selectOptions(
+        within(math).getByLabelText('Families pay'),
+        'fixed_rate',
+      );
+      await userEvent.type(within(math).getByLabelText('Per hour (USD)'), '40');
+      expect(
+        within(math).getByText(/families pay \$40\.00 for a one-hour lesson/),
+      ).toBeInTheDocument();
+      await userEvent.type(within(math).getByLabelText('Reason'), 'Sibling class');
+      await userEvent.click(
+        within(math).getByRole('button', { name: 'Save family pricing' }),
+      );
       await waitFor(() =>
-        expect(api.setTutorMargin).toHaveBeenCalledWith(
+        expect(api.setFamilyPricing).toHaveBeenCalledWith(
           'tutor-a',
           expect.objectContaining({
             subjectId: 'math',
             currency: 'USD',
-            marginUnit: 'percentage',
+            method: 'fixed_rate',
+            amount: 4000,
+            reason: 'Sibling class',
+          }),
+        ),
+      );
+      expect(
+        await screen.findByText(
+          /below the tutor's pay of \$45\.00 an hour, so the academy loses \$5\.00 on each hour/,
+        ),
+      ).toBeVisible();
+    });
+
+    it('switches one subject to the tutor’s rate plus a percentage, with a worked example', async () => {
+      const api = fakeApi();
+      api.rates.mockResolvedValue(priced(1500));
+      render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
+      const math = row(await familySection(), 'Math');
+      await userEvent.click(within(math).getByRole('button', { name: 'Change' }));
+      await userEvent.selectOptions(
+        within(math).getByLabelText('Families pay'),
+        'plus_percent',
+      );
+      await userEvent.type(within(math).getByLabelText('Percentage'), '12.5');
+      expect(
+        within(math).getByText(
+          'Tutor $45.00 an hour → families pay $50.63 for a one-hour lesson; the academy keeps $5.63.',
+        ),
+      ).toBeInTheDocument();
+      await userEvent.type(within(math).getByLabelText('Reason'), 'Agreed split');
+      await userEvent.click(
+        within(math).getByRole('button', { name: 'Save family pricing' }),
+      );
+      await waitFor(() =>
+        expect(api.setFamilyPricing).toHaveBeenCalledWith(
+          'tutor-a',
+          expect.objectContaining({
+            subjectId: 'math',
+            method: 'plus_percent',
             amount: 1250,
             reason: 'Agreed split',
           }),
@@ -433,41 +378,107 @@ describe('TutorRatesAdminPanel', () => {
       );
     });
 
-    it('goes back to subject or academy pricing with a family price of 0', async () => {
+    it('sets a fixed amount a lesson for all of the tutor’s subjects', async () => {
       const api = fakeApi();
       render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
-      const all = marginRow(await marginSection(), 'All subjects');
-      await userEvent.click(within(all).getByRole('button', { name: 'Change margin' }));
-      await userEvent.selectOptions(within(all).getByLabelText('Margin'), 'none');
-      expect(within(all).queryByLabelText(/Amount/)).not.toBeInTheDocument();
-      await userEvent.type(within(all).getByLabelText('Reason'), 'Use academy margin');
-      await userEvent.click(within(all).getByRole('button', { name: 'Save margin' }));
+      const all = row(await familySection(), 'All subjects');
+      await userEvent.click(within(all).getByRole('button', { name: 'Override' }));
+      expect(within(all).queryByRole('option', { name: /Remove override/ })).toBeNull();
+      await userEvent.selectOptions(
+        within(all).getByLabelText('Families pay'),
+        'plus_amount',
+      );
+      await userEvent.type(within(all).getByLabelText('Per lesson (USD)'), '5');
+      await userEvent.type(within(all).getByLabelText('Reason'), 'Sri Lanka pricing');
+      await userEvent.click(
+        within(all).getByRole('button', { name: 'Save family pricing' }),
+      );
       await waitFor(() =>
-        expect(api.setFamilyPrice).toHaveBeenCalledWith(
+        expect(api.setFamilyPricing).toHaveBeenCalledWith(
           'tutor-a',
-          expect.objectContaining({
-            currency: 'USD',
-            amount: 0,
-            reason: 'Use academy margin',
-          }),
+          expect.objectContaining({ method: 'plus_amount', amount: 500 }),
         ),
       );
-      expect(api.setTutorMargin).not.toHaveBeenCalled();
-      expect(api.setFamilyPrice.mock.calls[0]![1]).not.toHaveProperty('subjectId');
+      expect(api.setFamilyPricing.mock.calls[0]![1]).not.toHaveProperty('subjectId');
+    });
+
+    it('removes an override, so the subject or academy rule applies', async () => {
+      const api = fakeApi();
+      api.rates.mockResolvedValue(priced(1500));
+      render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
+      const math = row(await familySection(), 'Math');
+      await userEvent.click(within(math).getByRole('button', { name: 'Change' }));
+      await userEvent.selectOptions(within(math).getByLabelText('Families pay'), 'none');
+      expect(within(math).queryByLabelText(/Per hour|Per lesson|Percentage/)).toBeNull();
+      await userEvent.type(within(math).getByLabelText('Reason'), 'Use the subject rule');
+      await userEvent.click(
+        within(math).getByRole('button', { name: 'Save family pricing' }),
+      );
+      await waitFor(() =>
+        expect(api.setFamilyPricing).toHaveBeenCalledWith(
+          'tutor-a',
+          expect.objectContaining({ subjectId: 'math', method: 'none', amount: 0 }),
+        ),
+      );
     });
 
     it('asks for an amount it can read', async () => {
       const api = fakeApi();
       render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
-      const all = marginRow(await marginSection(), 'All subjects');
-      await userEvent.click(within(all).getByRole('button', { name: 'Change margin' }));
-      await userEvent.type(within(all).getByLabelText('Amount (USD)'), 'five');
+      const all = row(await familySection(), 'All subjects');
+      await userEvent.click(within(all).getByRole('button', { name: 'Override' }));
+      await userEvent.selectOptions(
+        within(all).getByLabelText('Families pay'),
+        'plus_amount',
+      );
+      await userEvent.type(within(all).getByLabelText('Per lesson (USD)'), 'five');
       await userEvent.type(within(all).getByLabelText('Reason'), 'Typo');
-      await userEvent.click(within(all).getByRole('button', { name: 'Save margin' }));
-      expect(
-        await screen.findByText('Enter the margin as an amount, like 5.00.'),
-      ).toBeVisible();
-      expect(api.setTutorMargin).not.toHaveBeenCalled();
+      await userEvent.click(
+        within(all).getByRole('button', { name: 'Save family pricing' }),
+      );
+      expect(await screen.findByText('Enter the amount, like 5.00.')).toBeVisible();
+      expect(api.setFamilyPricing).not.toHaveBeenCalled();
+    });
+
+    it('lists an existing classroom price read-only, and lets staff end it', async () => {
+      const api = fakeApi();
+      api.rates.mockResolvedValue({
+        ...pricing,
+        classrooms: [
+          {
+            ...pricing.classrooms[0]!,
+            familyPrice: {
+              current: { amountMinor: 1250, effectiveFrom: '2026-11-01' },
+              upcoming: null,
+            },
+          },
+        ],
+      });
+      render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
+      const section = (await screen.findByText('Classroom family prices')).closest(
+        'div.space-y-3',
+      ) as HTMLElement;
+      const family = row(section, 'Maya — Algebra');
+      expect(within(family).getByText('$12.50 an hour')).toBeInTheDocument();
+      expect(within(family).queryByRole('button', { name: 'Change rate' })).toBeNull();
+      await userEvent.click(within(family).getByRole('button', { name: 'End price' }));
+      await userEvent.type(within(family).getByLabelText('Reason'), 'Back to the rule');
+      await userEvent.click(
+        within(family).getAllByRole('button', { name: 'End price' })[1]!,
+      );
+      await waitFor(() =>
+        expect(api.endClassroomFamilyPrice).toHaveBeenCalledWith(
+          'class-a',
+          expect.objectContaining({ currency: 'USD', reason: 'Back to the rule' }),
+        ),
+      );
+    });
+
+    it('has no classroom prices section once none apply', async () => {
+      const api = fakeApi();
+      render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
+      await familySection();
+      expect(screen.queryByText('Classroom family prices')).not.toBeInTheDocument();
     });
   });
 
@@ -476,8 +487,8 @@ describe('TutorRatesAdminPanel', () => {
       ...pricing,
       currency: 'LKR',
       billingCurrency: 'USD',
-      familyPrice: {
-        current: { amountMinor: 1500, effectiveFrom: '2026-12-01' },
+      familyPricing: {
+        current: { method: 'fixed_rate', amount: 1500, effectiveFrom: '2026-12-01' },
         upcoming: null,
       },
       subjects: [
@@ -500,14 +511,14 @@ describe('TutorRatesAdminPanel', () => {
     const section = async (title: string) =>
       (await screen.findByText(title)).closest('div.space-y-3') as HTMLElement;
 
-    it('shows LKR pay with its USD value, and family prices in USD', async () => {
+    it('shows LKR pay with its USD value, and family pricing in USD', async () => {
       const api = fakeApi();
       api.rates.mockResolvedValue(inLkr);
       render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
       const pay = await section('Pay currency');
       expect(within(pay).getByText('Paid in LKR')).toBeInTheDocument();
       expect(within(pay).getByText('Not USD')).toBeInTheDocument();
-      const family = await section('Family prices');
+      const family = await section('Family pricing for this tutor');
       expect(
         within(family).getByText(
           /Families pay \$15\.00 an hour · tutor LKR\s?2,000\.00 \(\$6\.25 at 320 LKR per USD, estimated\) · academy \$8\.75/,
@@ -519,7 +530,8 @@ describe('TutorRatesAdminPanel', () => {
           .closest('li')!
           .querySelector('button')!,
       );
-      expect(within(family).getByLabelText('Families pay per hour (USD)')).toBeVisible();
+      expect(within(family).getByText('$15.00 an hour')).toBeInTheDocument();
+      expect(within(family).getByLabelText('Per hour (USD)')).toBeVisible();
     });
 
     it('pays the tutor in another currency from a month', async () => {

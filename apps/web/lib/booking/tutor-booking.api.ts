@@ -6,8 +6,7 @@ import type {
   TutorPayRequestVM,
   PendingTutorCancellationTermsVM,
   PendingTutorRateVM,
-  PublishTutorFamilyPricePayload,
-  PublishTutorMarginPayload,
+  PublishFamilyPricingRulePayload,
   SetTutorPayCurrencyPayload,
   RateChangeMovedVM,
   TutorAwayPeriodInput,
@@ -130,19 +129,13 @@ export function tutorRatesAdminApi(api: ApiClient, orgId: string) {
         `${pricingBase(orgId)}/tutors/${encodeURIComponent(tutorProfileId)}/booking-terms`,
         input,
       ),
-    /** ADR-026: what families pay per hour for this tutor, or the tutor in one subject. */
-    setFamilyPrice: (tutorProfileId: string, input: PublishTutorFamilyPricePayload) =>
-      api.post<{ id: string }>(
-        `${pricingBase(orgId)}/tutors/${encodeURIComponent(tutorProfileId)}/family-prices`,
-        input,
-      ),
     /**
-     * ADR-027: the academy's margin for this tutor, or the tutor in one subject.
-     * To go back to subject or academy pricing, set a family price of 0 instead.
+     * ADR-035: how families are priced for this tutor, or the tutor in one
+     * subject. `none` removes the override, so the subject or academy rule applies.
      */
-    setTutorMargin: (tutorProfileId: string, input: PublishTutorMarginPayload) =>
+    setFamilyPricing: (tutorProfileId: string, input: PublishFamilyPricingRulePayload) =>
       api.post<{ id: string }>(
-        `${pricingBase(orgId)}/tutors/${encodeURIComponent(tutorProfileId)}/margins`,
+        `${pricingBase(orgId)}/tutors/${encodeURIComponent(tutorProfileId)}/family-pricing`,
         input,
       ),
     /** ADR-026 step 2: pay the tutor in another currency from a month. */
@@ -166,13 +159,16 @@ export function tutorRatesAdminApi(api: ApiClient, orgId: string) {
         { ...input, kind: 'classroom_rate' },
       ),
     /**
-     * ADR-026: one family's price per hour for this classroom, in the billing
-     * currency. A rise is moved later so the family gets its notice.
+     * ADR-035: classroom family prices can't be set any more; staff can end an
+     * existing one, so the tutor's or the subject's rule applies again.
      */
-    setClassroomFamilyPrice: (classroomId: string, input: RateChangeInput) =>
+    endClassroomFamilyPrice: (
+      classroomId: string,
+      input: Omit<RateChangeInput, 'amount'>,
+    ) =>
       api.post<{ id: string } & RateChangeMovedVM>(
         `${pricingBase(orgId)}/classrooms/${encodeURIComponent(classroomId)}/overrides`,
-        { ...input, kind: 'classroom_family_price' },
+        { ...input, amount: 0, kind: 'classroom_family_price' },
       ),
   };
 }

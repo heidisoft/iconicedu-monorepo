@@ -1,7 +1,14 @@
 'use client';
 
+import {
+  describeFamilyPricingRule,
+  FAMILY_PRICING_METHODS,
+  familyPricingMethodLabel,
+  familyPricingRuleOf,
+} from '@iconicedu/shared-types';
 import type {
   BillingSettingsOverviewVM,
+  FamilyPricingMethod,
   PricingDefaultRowVM,
   RateBoundsRowVM,
 } from '@iconicedu/shared-types';
@@ -35,6 +42,21 @@ const inCurrency = (currency: string) => (row: { currency: string }) =>
 const isFamilyPrice = (row: PricingDefaultRowVM) =>
   row.kind === 'subject_family_price' || row.kind === 'organization_family_price';
 
+/** A row's family pricing rule (ADR-035). */
+const ruleOf = (row: PricingDefaultRowVM) =>
+  familyPricingRuleOf({
+    kind: row.kind,
+    amount: row.amount,
+    marginUnit: row.marginUnit,
+    effectiveFrom: row.effectiveFrom,
+  });
+
+/** The method a row's form opens on; an ended price opens on the default. */
+const methodOf = (row: PricingDefaultRowVM): FamilyPricingMethod => {
+  const { method } = ruleOf(row);
+  return method === 'none' ? 'plus_percent' : method;
+};
+
 /**
  * Of a level's current margin and family price, the one pricing lessons: the
  * newer, with a family price winning a tie (ADR-026). A family price of 0 has
@@ -54,11 +76,11 @@ function inForce(rows: readonly PricingDefaultRowVM[]) {
 }
 
 /**
- * The academy's own pricing (`subjectId` null), or one subject's in its place:
- * a margin added to tutor pay, or a fixed family price per hour where the
- * margin is what is left after tutor pay (ADR-026).
+ * The academy's family pricing rule (`subjectId` null), or one subject's in
+ * its place (ADR-035): a fixed rate per hour, the tutor's rate plus a fixed
+ * amount a lesson, or the tutor's rate plus a percentage.
  */
-export function MarginSection({
+export function FamilyPricingSection({
   data,
   currency,
   subjectId,
@@ -79,76 +101,59 @@ export function MarginSection({
         row.kind === 'organization_margin' || row.kind === 'organization_family_price',
     ),
   );
-  const amount = (row: PricingDefaultRowVM) =>
-    isFamilyPrice(row)
-      ? row.amount === 0
-        ? 'Family price ended'
-        : `Families pay ${currency} ${fromMinor(row.amount)} an hour`
-      : adjustment(currency, row.marginUnit, row.amount);
+  const money = (minor: number) => `${currency} ${fromMinor(minor)}`;
+  const describe = (row: PricingDefaultRowVM) => {
+    const rule = ruleOf(row);
+    return rule.method === 'none'
+      ? 'Ended'
+      : describeFamilyPricingRule(rule, currency, money);
+  };
   const seed = inForce(rows);
   return (
     <Section<PricingDefaultRowVM>
-      title={own ? 'Family price' : 'Academy margin'}
+      title="Family pricing"
       description={
         own
-          ? 'What families pay for this subject: a margin added to tutor pay, or a fixed price per hour where the academy keeps what is left after tutor pay. Families pay that, less discounts, then tax. Once a subject has its own, changes to the academy’s no longer reach it. A tutor’s own family price comes before it.'
-          : 'What families pay for every subject without its own: a margin added to tutor pay, or a fixed price per hour where the academy keeps what is left after tutor pay. Families pay that, less discounts, then tax. Of a margin and a family price, the newer applies.'
+          ? 'How families are charged for this subject: a fixed rate per hour whoever teaches, or the tutor’s rate plus a fixed amount a lesson or a percentage. Families see only the final price, less discounts, then tax. Once a subject has its own rule, changes to the academy’s no longer reach it. A tutor’s own override comes before it.'
+          : 'How families are charged for every subject without its own rule: a fixed rate per hour whoever teaches, or the tutor’s rate plus a fixed amount a lesson or a percentage. Families see only the final price, less discounts, then tax. Switching method replaces the rule from its date.'
       }
-      addLabel={rows.length || !own ? 'Change margin' : 'Set its own margin'}
-      changeTitle="Change margin"
-      submitLabel="Publish margin"
+      addLabel={rows.length || !own ? 'Change rule' : 'Set its own rule'}
+      changeTitle="Change family pricing"
+      submitLabel="Publish rule"
       today={data.today}
       rows={rows}
       newSeed={seed}
-      rowName={(row) =>
-        `${isFamilyPrice(row) ? 'family price' : 'margin'} from ${row.effectiveFrom}`
-      }
+      rowName={(row) => `family pricing from ${row.effectiveFrom}`}
       readOnly={readOnly}
       empty={
         !own
-          ? 'No academy margin or family price yet. Booking stays closed until you publish one.'
+          ? 'No family pricing yet. Booking stays closed until you publish a rule.'
           : academy
-            ? `Uses the academy margin: ${amount(academy)}.`
+            ? `Uses the academy rule: ${describe(academy)}.`
             : 'Nothing set for this subject, and nothing for the academy yet.'
       }
-      columns={[{ header: 'Pricing', cell: amount }]}
+      columns={[{ header: 'Families pay', cell: describe }]}
       onSubmit={(fields) => {
-        const unit = text(fields, 'unit');
-        if (unit === 'family_price')
-          return publish('/pricing/defaults', {
-            ...dated(fields),
-            currency,
-            kind: own ? 'subject_family_price' : 'organization_family_price',
-            subjectId: subjectId ?? undefined,
-            amount: toMinor(text(fields, 'amount')),
-          });
-        return publish('/pricing/defaults', {
+        const method = text(fields, 'method') as FamilyPricingMethod;
+        return publish('/pricing/family-pricing', {
           ...dated(fields),
           currency,
-          kind: own ? 'subject_margin' : 'organization_margin',
           subjectId: subjectId ?? undefined,
-          marginUnit: unit,
-          amount: amountOf(fields, unit),
+          method,
+          amount: amountOf(fields, method === 'plus_percent' ? 'percentage' : 'fixed'),
         });
       }}
     >
       {(seed) => (
         <>
           <Select
-            label="How families are priced"
-            name="unit"
-            defaultValue={
-              seed
-                ? isFamilyPrice(seed)
-                  ? 'family_price'
-                  : (seed.marginUnit ?? 'fixed')
-                : 'fixed'
-            }
-            options={[
-              { value: 'fixed', label: `Margin: fixed amount (${currency})` },
-              { value: 'percentage', label: 'Margin: percentage of tutor pay' },
-              { value: 'family_price', label: `Family price per hour (${currency})` },
-            ]}
+            label="Families pay"
+            name="method"
+            defaultValue={seed ? methodOf(seed) : 'plus_percent'}
+            options={FAMILY_PRICING_METHODS.map((method) => ({
+              value: method,
+              label: familyPricingMethodLabel(method, currency),
+            }))}
           />
           <Field
             label="Amount"
