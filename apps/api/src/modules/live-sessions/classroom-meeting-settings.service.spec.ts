@@ -4,13 +4,13 @@ import {
   type RoleKey,
 } from '@iconicedu/shared-types';
 import { resolveAccountAccess } from '@iconicedu/api/lib/auth/org-access';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
+import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { loadAndAuthorizeProfile } from '@iconicedu/api/lib/actor/resolve-actor-profile';
 import { ClassroomMeetingSettingsService } from './classroom-meeting-settings.service';
 
-jest.mock('@iconicedu/api/lib/flags/posthog-openfeature', () => ({
+jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
   evaluateApiBooleanFlag: jest.fn(),
 }));
 jest.mock('@iconicedu/api/lib/supabase/service', () => ({

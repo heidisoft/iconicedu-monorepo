@@ -16,7 +16,7 @@ import { resolveAccountAccess } from '@iconicedu/api/lib/auth/org-access';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { loadAndAuthorizeProfile } from '@iconicedu/api/lib/actor/resolve-actor-profile';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
+import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 import { parseLiveSessionSettings } from './live-session-settings';
 
 type Context = { orgId: string; profileId: string };

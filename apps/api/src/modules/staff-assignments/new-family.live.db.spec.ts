@@ -9,8 +9,8 @@ import {
 } from '../../../test/live-conversations';
 import { DefaultFamilyLeadService } from './default-family-lead.service';
 
-jest.mock('@iconicedu/api/lib/flags/posthog-openfeature', () => ({
-  ...jest.requireActual('@iconicedu/api/lib/flags/posthog-openfeature'),
+jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
+  ...jest.requireActual('@iconicedu/api/lib/flags/feature-flags'),
   evaluateApiBooleanFlag: async () => true,
 }));
 type Published = { eventType: string; scope: { userId?: string } };

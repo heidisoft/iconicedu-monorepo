@@ -1,3 +1,7 @@
+/**
+ * ADR-034: the one catalogue of feature flag keys for web, mobile and the API.
+ * Every flag is decided in PostHog; add a key here before reading it anywhere.
+ */
 export const platformFeatureFlagKeys = {
   enableParentReferrals: 'enable-parent-referrals',
   enableClassroomWhiteboard: 'classroom-whiteboard',
@@ -34,6 +38,9 @@ export const platformFeatureFlagKeys = {
   enableMobileAppTour: 'enable-mobile-app-tour',
   enableWorkspaceCreation: 'enable-workspace-creation',
   enableTutorGifts: 'enable-tutor-gifts',
+  enableMessageTypeComposer: 'enable-message-type-composer',
+  enableAssessments: 'assessments-enabled',
+  enableAdminJobStorage: 'admin-job-storage',
   mobileMinAppVersion: 'mobile-min-app-version',
 } as const;
 

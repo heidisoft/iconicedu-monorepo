@@ -1,9 +1,9 @@
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
+import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 import { parseCreateWorkspaceInput } from './create-workspace.dto';
 import { OnboardingService } from './onboarding.service';
 
-jest.mock('@iconicedu/api/lib/flags/posthog-openfeature', () => ({
-  ...jest.requireActual('@iconicedu/api/lib/flags/posthog-openfeature'),
+jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
+  ...jest.requireActual('@iconicedu/api/lib/flags/feature-flags'),
   evaluateApiBooleanFlag: jest.fn(),
 }));
 const flag = jest.mocked(evaluateApiBooleanFlag);
@@ -166,7 +166,6 @@ it('refuses owners while the feature is off, the same in every environment', asy
   expect(flag).toHaveBeenCalledWith({
     flagKey: 'enable-workspace-creation',
     distinctId: 'auth-1',
-    allowLocalOverride: false,
   });
   expect(write('orgs', 'insert')).toBeUndefined();
 });

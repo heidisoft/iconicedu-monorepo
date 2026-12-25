@@ -17,7 +17,7 @@ import { ReportsService } from './reports.service';
 jest.mock('@iconicedu/api/lib/auth/org-access', () => ({
   requireOrgPermission: jest.fn(),
 }));
-jest.mock('@iconicedu/api/lib/flags/posthog-openfeature', () => ({
+jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
   evaluateApiBooleanFlag: async () => true,
 }));
 

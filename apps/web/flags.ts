@@ -1,5 +1,6 @@
 import { flag, getProviderData as getCodeProviderData } from 'flags/next';
 import { platformFeatureFlagKeys } from '@iconicedu/shared-types';
+import { posthogFlagConfig } from '@iconicedu/web/lib/flags/posthog-config';
 
 function resolveDistinctId(profileId?: string | null) {
   const resolved = profileId?.trim();
@@ -7,28 +8,6 @@ function resolveDistinctId(profileId?: string | null) {
     return resolved;
   }
   return 'anonymous';
-}
-
-function isEnvFlagEnabled(value: string | undefined) {
-  const normalized = value?.trim().toLowerCase();
-  return normalized === 'true' || normalized === '1' || normalized === 'on';
-}
-
-function isProductionDeployment() {
-  return (
-    (process.env.VERCEL_ENV ?? process.env.NEXT_PUBLIC_VERCEL_ENV ?? '')
-      .trim()
-      .toLowerCase() === 'production'
-  );
-}
-
-// Local-only escape hatch so developers can exercise the feature without
-// PostHog targeting. Ignored on production deployments.
-function isChannelCommunicationsForcedOn() {
-  return (
-    !isProductionDeployment() &&
-    isEnvFlagEnabled(process.env.ENABLE_CHANNEL_COMMUNICATIONS)
-  );
 }
 
 async function evaluateWebBooleanFlag(input: {
@@ -53,16 +32,15 @@ export const enableChannelCommunications = flag<boolean, { profileId?: string | 
   ],
   defaultValue: false,
   async decide({ entities }) {
-    if (isChannelCommunicationsForcedOn()) return true;
     return evaluateWebBooleanFlag({
-      flagKey: 'enable-channel-communications',
+      flagKey: platformFeatureFlagKeys.enableChannelCommunications,
       profileId: entities?.profileId,
     });
   },
 });
 
 export const enableMessageTypeComposer = flag<boolean, { profileId?: string | null }>({
-  key: 'enable-message-type-composer',
+  key: platformFeatureFlagKeys.enableMessageTypeComposer,
   description: 'Shows the + create message type composer action in message inputs.',
   options: [
     { label: 'Off', value: false },
@@ -71,7 +49,7 @@ export const enableMessageTypeComposer = flag<boolean, { profileId?: string | nu
   defaultValue: false,
   async decide({ entities }) {
     return evaluateWebBooleanFlag({
-      flagKey: 'enable-message-type-composer',
+      flagKey: platformFeatureFlagKeys.enableMessageTypeComposer,
       profileId: entities?.profileId,
     });
   },
@@ -110,7 +88,7 @@ export const enableMobileAppleSignIn = flag<boolean, { profileId?: string | null
 });
 
 export const enableAssessments = flag<boolean, { profileId?: string | null }>({
-  key: 'assessments-enabled',
+  key: platformFeatureFlagKeys.enableAssessments,
   description:
     'Enables the assessment platform (item bank, tests, deliveries, adaptive engine, reports).',
   options: [
@@ -120,7 +98,7 @@ export const enableAssessments = flag<boolean, { profileId?: string | null }>({
   defaultValue: false,
   async decide({ entities }) {
     return evaluateWebBooleanFlag({
-      flagKey: 'assessments-enabled',
+      flagKey: platformFeatureFlagKeys.enableAssessments,
       profileId: entities?.profileId,
     });
   },
@@ -525,11 +503,20 @@ export const enableSessionCompletionReports = flag<
   },
 });
 
+/** One switch for the whole deployment, so it is evaluated without a person. */
 export const enableAdminJobStorage = flag<boolean>({
-  key: 'admin-job-storage',
+  key: platformFeatureFlagKeys.enableAdminJobStorage,
   description: 'Show workspace job record totals and estimated row storage.',
+  options: [
+    { label: 'Off', value: false },
+    { label: 'On', value: true },
+  ],
   defaultValue: false,
-  decide: () => isEnvFlagEnabled(process.env.ENABLE_ADMIN_JOB_STORAGE),
+  async decide() {
+    return evaluateWebBooleanFlag({
+      flagKey: platformFeatureFlagKeys.enableAdminJobStorage,
+    });
+  },
 });
 
 /** Per login, not per profile: a person has a profile in each of their workspaces. */
@@ -603,21 +590,8 @@ export const webFlags = {
 export type WebFlagKey = keyof typeof webFlags;
 
 export function isVercelFlagsSdkConfigured() {
-  const posthogKey =
-    (process.env.NODE_ENV !== 'production'
-      ? process.env.POSTHOG_FLAGS_KEY?.trim() || undefined
-      : undefined) ??
-    process.env.POSTHOG_KEY?.trim() ??
-    process.env.NEXT_PUBLIC_POSTHOG_KEY?.trim() ??
-    '';
-  const posthogHost =
-    (process.env.NODE_ENV !== 'production'
-      ? process.env.POSTHOG_FLAGS_HOST?.trim() || undefined
-      : undefined) ??
-    process.env.POSTHOG_HOST?.trim() ??
-    process.env.NEXT_PUBLIC_POSTHOG_HOST?.trim() ??
-    '';
-  return posthogKey.length > 0 && posthogHost.length > 0;
+  const { apiKey, host } = posthogFlagConfig();
+  return Boolean(apiKey && host);
 }
 
 export async function getFlagsProviderData() {

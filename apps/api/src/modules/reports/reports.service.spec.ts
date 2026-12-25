@@ -13,7 +13,7 @@ jest.mock('@iconicedu/api/modules/billing/billing-staff-area.service', () => ({
 }));
 jest.mock('./report-data');
 const mockStaffFlag = jest.fn(async () => true);
-jest.mock('@iconicedu/api/lib/flags/posthog-openfeature', () => ({
+jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
   evaluateApiBooleanFlag: () => mockStaffFlag(),
 }));
 

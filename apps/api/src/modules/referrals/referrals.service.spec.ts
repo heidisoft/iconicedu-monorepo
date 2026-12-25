@@ -9,7 +9,7 @@ jest.mock('@iconicedu/api/lib/supabase/service', () => ({
 jest.mock('@iconicedu/api/lib/supabase/session', () => ({
   createSupabaseSessionClient: () => ({ auth: { getUser: mockUser } }),
 }));
-jest.mock('@iconicedu/api/lib/flags/posthog-openfeature', () => ({
+jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
   evaluateApiBooleanFlag: (...args: unknown[]) => mockFlag(...args),
 }));
 const org = 'f1000000-0000-4000-8000-000000000001';
@@ -144,7 +144,7 @@ it.each(['offer', 'resolve', 'record', 'review', 'list'] as const)(
     await expect(operations[action]()).rejects.toMatchObject({ status: 404 });
     expect(mockRpc).not.toHaveBeenCalled();
     expect(mockFlag).toHaveBeenCalledWith(
-      expect.objectContaining({ allowLocalOverride: false }),
+      expect.objectContaining({ flagKey: 'enable-parent-referrals' }),
     );
   },
 );

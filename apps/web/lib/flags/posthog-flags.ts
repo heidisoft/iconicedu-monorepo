@@ -1,170 +1,32 @@
 import 'server-only';
-import { OpenFeature } from '@openfeature/server-sdk';
-import type {
-  EvaluationContext,
-  JsonValue,
-  Logger,
-  Provider,
-  ResolutionDetails,
-} from '@openfeature/server-sdk';
+import {
+  evaluatePosthogBooleanFlag as evaluateWithPosthog,
+  type FeatureFlagPersonProperties,
+} from '@iconicedu/utils';
+import { posthogFlagConfig, webFeatureFlagAppEnv } from './posthog-config';
 
+/**
+ * ADR-034: the web server asks PostHog for every flag, in every environment,
+ * through the evaluator it shares with the API. No environment variable turns a
+ * flag on; target an environment in PostHog with `app_env`, which every
+ * evaluation sends.
+ */
 type EvaluatePosthogBooleanFlagInput = {
   flagKey: string;
   distinctId: string;
-  personProperties?: Record<string, string | number | boolean | null>;
+  personProperties?: FeatureFlagPersonProperties;
   timeoutMs?: number;
 };
-
-const DEFAULT_POSTHOG_HOST = 'https://t.iconicedu.lk';
-const DEFAULT_TIMEOUT_MS = 2500;
-const PROVIDER_NAME = 'iconicedu-posthog-openfeature-provider';
-
-function getPosthogHost() {
-  if (process.env.NODE_ENV !== 'production' && process.env.POSTHOG_FLAGS_HOST?.trim())
-    return process.env.POSTHOG_FLAGS_HOST.trim();
-  return (
-    process.env.POSTHOG_HOST ??
-    process.env.NEXT_PUBLIC_POSTHOG_HOST ??
-    DEFAULT_POSTHOG_HOST
-  ).trim();
-}
-
-function getPosthogKey() {
-  if (process.env.NODE_ENV !== 'production' && process.env.POSTHOG_FLAGS_KEY?.trim())
-    return process.env.POSTHOG_FLAGS_KEY.trim();
-  return (process.env.POSTHOG_KEY ?? process.env.NEXT_PUBLIC_POSTHOG_KEY ?? '').trim();
-}
-
-function getFeatureFlagValue(payload: unknown, flagKey: string) {
-  if (!payload || typeof payload !== 'object') {
-    return undefined;
-  }
-
-  const candidate = payload as {
-    featureFlags?: Record<string, unknown>;
-    feature_flags?: Record<string, unknown>;
-  };
-
-  const featureFlags = candidate.featureFlags ?? candidate.feature_flags;
-  if (!featureFlags || typeof featureFlags !== 'object') {
-    return undefined;
-  }
-
-  return (featureFlags as Record<string, unknown>)[flagKey];
-}
-
-function coerceBooleanFlagValue(value: unknown, defaultValue: boolean) {
-  if (typeof value === 'boolean') return value;
-  if (typeof value === 'string') return value.length > 0;
-  if (typeof value === 'number') return value !== 0;
-  return defaultValue;
-}
-
-class PosthogOpenFeatureProvider implements Provider {
-  readonly metadata = { name: PROVIDER_NAME } as const;
-  readonly runsOn = 'server' as const;
-
-  async resolveBooleanEvaluation(
-    flagKey: string,
-    defaultValue: boolean,
-    context: EvaluationContext,
-  ): Promise<ResolutionDetails<boolean>> {
-    const distinctId = context.targetingKey?.trim();
-    const apiKey = getPosthogKey();
-    const host = getPosthogHost();
-
-    if (!distinctId || !flagKey.trim() || !apiKey || !host) {
-      return { value: defaultValue, reason: 'DEFAULT' };
-    }
-
-    const controller = new AbortController();
-    const timeoutMs =
-      typeof context.timeoutMs === 'number' ? context.timeoutMs : DEFAULT_TIMEOUT_MS;
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
-
-    try {
-      const response = await fetch(`${host.replace(/\/$/, '')}/decide/?v=3`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          api_key: apiKey,
-          distinct_id: distinctId,
-          person_properties:
-            context.personProperties &&
-            typeof context.personProperties === 'object' &&
-            !Array.isArray(context.personProperties)
-              ? context.personProperties
-              : {},
-        }),
-        cache: 'no-store',
-        signal: controller.signal,
-      });
-
-      if (!response.ok) {
-        return { value: defaultValue, reason: 'ERROR' };
-      }
-
-      const payload = (await response.json()) as unknown;
-      const value = getFeatureFlagValue(payload, flagKey);
-      return {
-        value: coerceBooleanFlagValue(value, defaultValue),
-        variant: typeof value === 'string' ? value : undefined,
-        reason: 'TARGETING_MATCH',
-      };
-    } catch {
-      return { value: defaultValue, reason: 'ERROR' };
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
-
-  async resolveStringEvaluation(
-    _flagKey: string,
-    defaultValue: string,
-  ): Promise<ResolutionDetails<string>> {
-    return { value: defaultValue, reason: 'DEFAULT' };
-  }
-
-  async resolveNumberEvaluation(
-    _flagKey: string,
-    defaultValue: number,
-  ): Promise<ResolutionDetails<number>> {
-    return { value: defaultValue, reason: 'DEFAULT' };
-  }
-
-  async resolveObjectEvaluation<T extends JsonValue>(
-    _flagKey: string,
-    defaultValue: T,
-    _context: EvaluationContext,
-    _logger: Logger,
-  ): Promise<ResolutionDetails<T>> {
-    return { value: defaultValue, reason: 'DEFAULT' };
-  }
-}
-
-let providerRegistered = false;
-
-function getOpenFeatureClient() {
-  if (!providerRegistered) {
-    OpenFeature.setProvider(new PosthogOpenFeatureProvider());
-    providerRegistered = true;
-  }
-  return OpenFeature.getClient('posthog');
-}
 
 export async function evaluatePosthogBooleanFlag(
   input: EvaluatePosthogBooleanFlagInput,
 ): Promise<boolean> {
-  const distinctId = input.distinctId.trim();
-  const flagKey = input.flagKey.trim();
-  if (!distinctId || !flagKey) return false;
-
-  const client = getOpenFeatureClient();
-  return client.getBooleanValue(flagKey, false, {
-    targetingKey: distinctId,
-    personProperties: input.personProperties ?? {},
-    timeoutMs: input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+  return evaluateWithPosthog({
+    config: posthogFlagConfig(),
+    flagKey: input.flagKey,
+    distinctId: input.distinctId,
+    appEnv: webFeatureFlagAppEnv(),
+    personProperties: input.personProperties,
+    timeoutMs: input.timeoutMs,
   });
 }

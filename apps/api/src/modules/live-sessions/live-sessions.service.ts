@@ -8,7 +8,7 @@ import {
 import { issueAnnotationAccess } from '../screen-annotations/annotation-access';
 import { issueWhiteboardAccess } from '../whiteboards/whiteboard-access';
 import { platformFeatureFlagKeys } from '@iconicedu/shared-types';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
+import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 import { parseLiveSessionSettings, settingsFromSnapshot } from './live-session-settings';
 import type {
   LiveSessionJoinCredentialsVM,

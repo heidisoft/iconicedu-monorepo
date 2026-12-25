@@ -7,7 +7,7 @@ jest.mock('./meeting-browser-links', () => ({
 jest.mock('../screen-annotations/annotation-access', () => ({
   issueAnnotationAccess: jest.fn(async () => 'synthetic-annotation-token'),
 }));
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
+import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 import { DEFAULT_LIVE_SESSION_SETTINGS } from '@iconicedu/shared-types';
 import {
   BadRequestException,
@@ -25,7 +25,7 @@ import {
 } from '@iconicedu/live-sessions-core';
 import { LiveSessionsService } from '@iconicedu/api/modules/live-sessions/live-sessions.service';
 
-jest.mock('@iconicedu/api/lib/flags/posthog-openfeature', () => ({
+jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
   evaluateApiBooleanFlag: jest.fn(),
 }));
 

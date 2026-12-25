@@ -1,6 +1,6 @@
 import { ForbiddenException } from '@nestjs/common';
 import { platformFeatureFlagKeys } from '@iconicedu/shared-types';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
+import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 
 export function isDedicatedStaffEnabled(authUserId: string): Promise<boolean> {
   return evaluateApiBooleanFlag({

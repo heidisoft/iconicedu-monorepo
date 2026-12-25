@@ -110,19 +110,13 @@ pnpm exec supabase test db supabase/tests/parent_referrals.test.sql
 Device-level sharing and browser-to-app transitions still require real-device QA.
 The implementation does not request contact access or send invitations itself.
 
-## Separate local flag project
+## Trying referrals locally
 
-For local development, set `POSTHOG_FLAGS_KEY` and `POSTHOG_FLAGS_HOST` in
-`apps/api/.env` and `apps/web/.env.local`. Mobile uses
-`EXPO_PUBLIC_POSTHOG_FLAGS_KEY` and `EXPO_PUBLIC_POSTHOG_FLAGS_HOST` in
-`apps/mobile/.env`. Use the same development PostHog project in all three apps.
-These optional settings are ignored in production/release builds and fall back
-to the existing PostHog configuration when absent. Restart `pnpm dev` after editing.
-
-Keep `POSTHOG_KEY` and its public equivalents on the analytics project. The mobile
-flags client uses isolated memory storage and drops captured events; it does not
-record lifecycle events, errors, or session replay. Identity and flag properties
-are still sent for targeting. Web and API evaluate flags without capturing events.
+Referrals follow the one flag mechanism ([ADR-034](../decisions/034-one-feature-flag-mechanism-posthog-only.md)):
+web, mobile and the API read `enable-parent-referrals` from the same PostHog project in every
+environment. To try it on your machine, add a release condition `app_env = local` to the flag in
+PostHog. The mobile auth end-to-end script (`apps/mobile/scripts/auth-e2e.mjs`) uses a stand-in
+PostHog instead.
 
 The web landing page and native invitation screen lead with the new family’s reasons to join: exploring
 classes, managing child profiles and upcoming sessions, and receiving academy

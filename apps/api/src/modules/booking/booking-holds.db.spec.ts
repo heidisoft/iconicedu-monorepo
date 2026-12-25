@@ -45,7 +45,7 @@ import { ClassroomMemberSyncService } from './classroom-member-sync.service';
 import { ClassroomProvisioningService } from './classroom-provisioning.service';
 import { billingAudit } from '../../../test/billing-audit';
 
-jest.mock('@iconicedu/api/lib/flags/posthog-openfeature', () => ({
+jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
   evaluateApiBooleanFlag: jest.fn().mockResolvedValue(true),
 }));
 jest.mock('@iconicedu/api/lib/supabase/service', () => {

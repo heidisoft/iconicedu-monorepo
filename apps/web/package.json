@@ -28,7 +28,6 @@
     "@iconicedu/ui-web": "workspace:*",
     "@iconicedu/utils": "workspace:*",
     "@marsidev/react-turnstile": "^1.6.1",
-    "@openfeature/server-sdk": "^1.21.0",
     "@stripe/react-stripe-js": "^8.0.1",
     "@stripe/stripe-js": "^10.5.1",
     "@supabase/ssr": "^0.5.0",

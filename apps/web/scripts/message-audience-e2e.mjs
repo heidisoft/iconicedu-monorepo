@@ -1,4 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process';
+import { createServer } from 'node:http';
 import { mkdtempSync, openSync, closeSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, dirname } from 'node:path';
@@ -23,8 +24,9 @@ for (const [key, protocol] of [
     throw new Error('Audience E2E refuses hosted services');
 }
 const apiUrl = 'http://127.0.0.1:3101',
-  webUrl = 'http://127.0.0.1:3100';
-for (const url of [apiUrl, webUrl]) {
+  webUrl = 'http://127.0.0.1:3100',
+  flagsUrl = 'http://127.0.0.1:3102';
+for (const url of [apiUrl, webUrl, flagsUrl]) {
   let busy = false;
   try {
     await fetch(url, { signal: AbortSignal.timeout(1000) });
@@ -32,6 +34,14 @@ for (const url of [apiUrl, webUrl]) {
   } catch {}
   if (busy) throw new Error(`Test port already in use: ${new URL(url).port}`);
 }
+// ADR-034: flags come from PostHog only, so a stand-in PostHog turns on the one
+// flag this flow needs, for the API and the web server alike.
+const flags = { 'enable-channel-communications': true };
+const flagServer = createServer((_request, response) => {
+  response.setHeader('Content-Type', 'application/json');
+  response.end(JSON.stringify({ featureFlags: flags, featureFlagPayloads: {} }));
+});
+await new Promise((done) => flagServer.listen(3102, '127.0.0.1', done));
 const artifacts = mkdtempSync(resolve(tmpdir(), 'iconicedu-audiences-'));
 console.log(`Private synthetic test artifacts: ${artifacts}`);
 const env = {
@@ -52,8 +62,8 @@ const env = {
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: local.ANON_KEY,
   NEXT_PUBLIC_API_URL: apiUrl,
   API_URL: apiUrl,
-  ENABLE_CHANNEL_COMMUNICATIONS: 'true',
-  POSTHOG_KEY: '',
+  POSTHOG_KEY: 'phc_local_audience_e2e',
+  POSTHOG_HOST: flagsUrl,
   NEXT_PUBLIC_POSTHOG_KEY: '',
   SENTRY_DSN: '',
   NEXT_PUBLIC_TURNSTILE_SITE_KEY: '',
@@ -164,6 +174,7 @@ try {
   if (code !== 0) process.exitCode = 1;
 } finally {
   stop();
+  flagServer.close();
   process.removeListener('SIGINT', stop);
   process.removeListener('SIGTERM', stop);
 }

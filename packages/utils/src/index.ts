@@ -131,3 +131,15 @@ export {
   findContactDetails,
   type ContactDetailKind,
 } from './contact-details';
+export {
+  DEFAULT_FEATURE_FLAG_TIMEOUT_MS,
+  FEATURE_FLAG_APP_ENV_PROPERTY,
+  FEATURE_FLAG_APP_ENVS,
+  evaluatePosthogBooleanFlag,
+  parseFeatureFlagValue,
+  resolveFeatureFlagAppEnv,
+  type EvaluatePosthogBooleanFlagInput,
+  type FeatureFlagAppEnv,
+  type FeatureFlagPersonProperties,
+  type PosthogFlagConfig,
+} from './feature-flags';

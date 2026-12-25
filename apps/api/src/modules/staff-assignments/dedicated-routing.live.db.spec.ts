@@ -12,8 +12,8 @@ import {
 import { StaffAssignmentsService } from './staff-assignments.service';
 
 const mockFlag = jest.fn(async (_input: { flagKey: string }) => true);
-jest.mock('@iconicedu/api/lib/flags/posthog-openfeature', () => ({
-  ...jest.requireActual('@iconicedu/api/lib/flags/posthog-openfeature'),
+jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
+  ...jest.requireActual('@iconicedu/api/lib/flags/feature-flags'),
   evaluateApiBooleanFlag: (input: { flagKey: string }) => mockFlag(input),
 }));
 type Published = { eventType: string; audienceRules?: Array<{ userIds?: string[] }> };

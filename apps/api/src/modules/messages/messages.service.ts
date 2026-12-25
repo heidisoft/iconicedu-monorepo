@@ -75,7 +75,7 @@ import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session
 import {
   apiFeatureFlagKeys,
   evaluateApiBooleanFlag,
-} from '@iconicedu/api/lib/flags/posthog-openfeature';
+} from '@iconicedu/api/lib/flags/feature-flags';
 
 const BASE_MESSAGE_SELECT = `
   id, org_id, channel_id, sender_profile_id, visibility_type, visibility_user_ids, type, created_at, updated_at, thread_parent_id, is_edited, edited_at, is_urgent, asks_acknowledgement,

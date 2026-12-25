@@ -12,7 +12,7 @@ import {
 } from '@iconicedu/shared-types';
 import type { ActingProfile } from '@iconicedu/api/lib/actor/resolve-acting-profile';
 import { resolveAccountAccess } from '@iconicedu/api/lib/auth/org-access';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
+import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 import { listPermissionHolders } from '@iconicedu/api/lib/org/permission-holders';
 import type { SupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { publishCommunityNotice } from './community-notices';

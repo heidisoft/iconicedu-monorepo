@@ -22,8 +22,8 @@ import { StaffCoverService } from './staff-cover.service';
 import { StaffWorkService } from './staff-work.service';
 
 const mockFlag = jest.fn(async () => true);
-jest.mock('@iconicedu/api/lib/flags/posthog-openfeature', () => ({
-  ...jest.requireActual('@iconicedu/api/lib/flags/posthog-openfeature'),
+jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
+  ...jest.requireActual('@iconicedu/api/lib/flags/feature-flags'),
   evaluateApiBooleanFlag: () => mockFlag(),
 }));
 

@@ -11,8 +11,9 @@ address is ever shared. Migration: `20261227150000_tutor_gifts.sql`. API:
 ## Switching It On
 
 1. Turn on the PostHog flag `enable-tutor-gifts` for the people who should see it. It defaults to off,
-   and the API refuses gift options, new gifts and thank-you notes while it is off. Local and PR-preview
-   API environments treat the flag as on; web still reads PostHog.
+   and the API refuses gift options, new gifts and thank-you notes while it is off. Web, mobile and the
+   API all read PostHog, locally too ([ADR-034](../decisions/034-one-feature-flag-mechanism-posthog-only.md));
+   to try it locally, add an `app_env = local` release condition.
 2. The academy needs online payments set up on its own Stripe account ([ADR-030](../decisions/030-in-page-payments-on-the-academys-own-stripe.md)).
 3. In **Admin → Billing → Tutor earnings → Gifts to tutors**, check the settings (staff with
    `billing.settings`). Gifts are on by default once the flag is on. Before turning them on, check how

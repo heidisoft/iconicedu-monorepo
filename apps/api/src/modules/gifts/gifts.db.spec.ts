@@ -25,11 +25,11 @@ const { requireBillingStaff } = jest.requireMock(
   '@iconicedu/api/modules/billing/require-billing-staff',
 ) as { requireBillingStaff: jest.Mock };
 
-jest.mock('@iconicedu/api/lib/flags/posthog-openfeature', () => ({
+jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
   evaluateApiBooleanFlag: jest.fn(),
 }));
 const { evaluateApiBooleanFlag } = jest.requireMock(
-  '@iconicedu/api/lib/flags/posthog-openfeature',
+  '@iconicedu/api/lib/flags/feature-flags',
 ) as { evaluateApiBooleanFlag: jest.Mock };
 
 const databaseUrl = process.env.LEDGER_TEST_DATABASE_URL;

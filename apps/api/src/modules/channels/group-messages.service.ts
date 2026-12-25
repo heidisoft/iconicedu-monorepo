@@ -17,7 +17,7 @@ import {
   assertConversationAccess,
   resolveConversationAccess,
 } from '@iconicedu/api/lib/conversations/conversation-access';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
+import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 import { loadOrgMemberPolicies } from '@iconicedu/api/lib/org/member-policies';
 import {
   createSupabaseServiceClient,

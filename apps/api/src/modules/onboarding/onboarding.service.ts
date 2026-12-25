@@ -40,7 +40,7 @@ import {
 import {
   apiFeatureFlagKeys,
   evaluateApiBooleanFlag,
-} from '@iconicedu/api/lib/flags/posthog-openfeature';
+} from '@iconicedu/api/lib/flags/feature-flags';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
 import { createSupabaseSessionClient } from '@iconicedu/api/lib/supabase/session';
 import { BillingSettingsService } from '@iconicedu/api/modules/billing/billing-settings.service';
@@ -1090,7 +1090,6 @@ export class OnboardingService {
         const enabled = await evaluateApiBooleanFlag({
           flagKey: apiFeatureFlagKeys.enableWorkspaceCreation,
           distinctId: authUserId,
-          allowLocalOverride: false,
         });
         if (enabled) return;
         throw new ForbiddenException('Creating workspaces is not available yet.');

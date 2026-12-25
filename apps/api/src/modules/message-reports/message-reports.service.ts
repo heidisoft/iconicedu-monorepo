@@ -31,7 +31,7 @@ import {
 import { publishActivityEvent } from '@iconicedu/api/lib/activity-feed/activity-publisher';
 import { resolveActingProfile } from '@iconicedu/api/lib/actor/resolve-acting-profile';
 import { loadAccountRoles, loadOrgAccess } from '@iconicedu/api/lib/auth/org-access';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
+import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 import {
   copyMessages,
   type EvidenceSource,

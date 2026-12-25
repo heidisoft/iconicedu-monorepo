@@ -210,14 +210,13 @@ async function run() {
     EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: local.ANON_KEY,
     EXPO_PUBLIC_APP_ENV: 'development',
     EXPO_PUBLIC_TURNSTILE_SITE_KEY: '',
+    // ADR-034: one PostHog config for flags and events. In referral mode a
+    // stand-in on 3102 turns referrals on; otherwise nothing answers and every
+    // flag is off.
     EXPO_PUBLIC_POSTHOG_KEY: 'phc_local_auth_e2e',
     EXPO_PUBLIC_POSTHOG_HOST: 'http://127.0.0.1:3102',
     POSTHOG_KEY: 'phc_local_auth_e2e',
     POSTHOG_HOST: 'http://127.0.0.1:3102',
-    POSTHOG_FLAGS_KEY: referralMode ? 'phc_local_referral_e2e' : '',
-    POSTHOG_FLAGS_HOST: 'http://127.0.0.1:3102',
-    EXPO_PUBLIC_POSTHOG_FLAGS_KEY: referralMode ? 'phc_local_referral_e2e' : '',
-    EXPO_PUBLIC_POSTHOG_FLAGS_HOST: 'http://127.0.0.1:3102',
     NODE_ENV: 'development',
     SENTRY_DSN: '',
     REACT_NATIVE_PACKAGER_HOSTNAME: '127.0.0.1',
@@ -327,8 +326,6 @@ async function run() {
       'EXPO_PUBLIC_TURNSTILE_SITE_KEY',
       'EXPO_PUBLIC_POSTHOG_KEY',
       'EXPO_PUBLIC_POSTHOG_HOST',
-      'EXPO_PUBLIC_POSTHOG_FLAGS_KEY',
-      'EXPO_PUBLIC_POSTHOG_FLAGS_HOST',
     ];
     const contents =
       publicKeys.map((key) => `${key}=${JSON.stringify(env[key])}`).join('\n') + '\n';

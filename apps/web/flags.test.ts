@@ -7,8 +7,8 @@ vi.mock('@iconicedu/web/lib/flags/posthog-flags', () => ({
 }));
 
 import {
+  enableAdminJobStorage,
   enableChannelCommunications,
-  enableMessageTypeComposer,
   enableMobileAppleSignIn,
   enableMobileGoogleSignIn,
   getFlagsProviderData,
@@ -28,25 +28,10 @@ describe('web flags', () => {
     delete process.env.ENABLE_CHANNEL_COMMUNICATIONS;
   });
 
-  it('forces channel communications on from the local env override', async () => {
+  it('ignores the old ENABLE_* environment overrides: only PostHog decides (ADR-034)', async () => {
     process.env.ENABLE_CHANNEL_COMMUNICATIONS = 'true';
-
-    await expect(
-      (
-        enableChannelCommunications as unknown as {
-          decide: (input: {
-            entities?: { profileId?: string | null };
-          }) => Promise<boolean>;
-        }
-      ).decide({ entities: { profileId: 'profile-1' } }),
-    ).resolves.toBe(true);
-    expect(evaluatePosthogBooleanFlag).not.toHaveBeenCalled();
-  });
-
-  it('ignores the channel communications env override in production', async () => {
-    process.env.ENABLE_CHANNEL_COMMUNICATIONS = 'true';
-    process.env.VERCEL_ENV = 'production';
-    evaluatePosthogBooleanFlag.mockResolvedValueOnce(false);
+    process.env.ENABLE_ADMIN_JOB_STORAGE = 'true';
+    evaluatePosthogBooleanFlag.mockResolvedValue(false);
 
     await expect(
       (
@@ -57,19 +42,14 @@ describe('web flags', () => {
         }
       ).decide({ entities: { profileId: 'profile-1' } }),
     ).resolves.toBe(false);
-    expect(evaluatePosthogBooleanFlag).toHaveBeenCalled();
-  });
-
-  it('declares the channel communications flag with stable metadata', () => {
-    expect(enableChannelCommunications.key).toBe('enable-channel-communications');
-    expect(enableChannelCommunications.defaultValue).toBe(false);
-    expect(webFlags.enableChannelCommunications).toBe(enableChannelCommunications);
-  });
-
-  it('declares the message type composer flag with stable metadata', () => {
-    expect(enableMessageTypeComposer.key).toBe('enable-message-type-composer');
-    expect(enableMessageTypeComposer.defaultValue).toBe(false);
-    expect(webFlags.enableMessageTypeComposer).toBe(enableMessageTypeComposer);
+    await expect(
+      (enableAdminJobStorage as unknown as { decide: () => Promise<boolean> }).decide(),
+    ).resolves.toBe(false);
+    expect(evaluatePosthogBooleanFlag).toHaveBeenCalledWith({
+      flagKey: 'admin-job-storage',
+      distinctId: 'anonymous',
+    });
+    delete process.env.ENABLE_ADMIN_JOB_STORAGE;
   });
 
   it('declares the mobile social sign-in flags with stable metadata', () => {

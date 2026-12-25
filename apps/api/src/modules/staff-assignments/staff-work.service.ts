@@ -17,7 +17,7 @@ import {
   type StaffAssignmentSummaryVM,
 } from '@iconicedu/shared-types';
 import { loadOrgAccess, requireOrgPermission } from '@iconicedu/api/lib/auth/org-access';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
+import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 import { assertDedicatedStaffEnabled } from '@iconicedu/api/lib/staff-assignments/dedicated-staff-flag';
 import { participantDisplayName } from '@iconicedu/api/modules/channels/admin-channels.service';
 import { avatarOf } from '@iconicedu/api/modules/support/support.service';

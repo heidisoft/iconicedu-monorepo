@@ -1,7 +1,7 @@
 import { issueWhiteboardAccess, hashWhiteboardToken } from './whiteboard-access';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
+import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service';
-jest.mock('@iconicedu/api/lib/flags/posthog-openfeature');
+jest.mock('@iconicedu/api/lib/flags/feature-flags');
 jest.mock('@iconicedu/api/lib/supabase/service');
 const session = {
   org_id: 'org',

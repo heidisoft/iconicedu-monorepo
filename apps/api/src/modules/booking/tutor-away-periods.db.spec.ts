@@ -24,7 +24,7 @@ import { ClassroomProvisioningService } from './classroom-provisioning.service';
 import { TutorBookingService } from './tutor-booking.service';
 import { addDays } from './tutor-calendar';
 
-jest.mock('@iconicedu/api/lib/flags/posthog-openfeature', () => ({
+jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
   evaluateApiBooleanFlag: jest.fn().mockResolvedValue(true),
 }));
 jest.mock('@iconicedu/api/lib/supabase/service', () => {

@@ -63,10 +63,10 @@ const env = {
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: local.ANON_KEY,
   NEXT_PUBLIC_API_URL: apiUrl,
   API_URL: apiUrl,
-  POSTHOG_KEY: '',
+  // ADR-034: the one PostHog config points at the stand-in, for flags and events.
+  POSTHOG_KEY: 'phc_local_booking_e2e',
+  POSTHOG_HOST: flagsUrl,
   NEXT_PUBLIC_POSTHOG_KEY: '',
-  POSTHOG_FLAGS_KEY: 'phc_local_booking_e2e',
-  POSTHOG_FLAGS_HOST: flagsUrl,
   SENTRY_DSN: '',
   NEXT_PUBLIC_TURNSTILE_SITE_KEY: '',
   BOOKING_E2E_LOCAL: '1',

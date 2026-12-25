@@ -18,7 +18,7 @@ import { createSupabaseServiceClient } from '@iconicedu/api/lib/supabase/service
 import {
   apiFeatureFlagKeys,
   evaluateApiBooleanFlag,
-} from '@iconicedu/api/lib/flags/posthog-openfeature';
+} from '@iconicedu/api/lib/flags/feature-flags';
 import { OrgAiSettingsService } from '@iconicedu/api/lib/ai/org-ai-settings.service';
 import { checkFactPreservation } from '@iconicedu/api/lib/ai/fact-preservation';
 import {

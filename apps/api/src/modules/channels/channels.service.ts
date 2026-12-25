@@ -20,7 +20,7 @@ import {
   type ChannelDirectoryEntryVM,
 } from '@iconicedu/shared-types';
 import { resolveActingProfile } from '@iconicedu/api/lib/actor/resolve-acting-profile';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
+import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 import { audienceOf } from '@iconicedu/api/modules/channels/admin-channels.service';
 import {
   assertConversationAccess,

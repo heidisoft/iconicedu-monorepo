@@ -29,7 +29,7 @@ import {
   type TutorGiftVM,
   type UpdateGiftSettingsPayload,
 } from '@iconicedu/shared-types';
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
+import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
 import { requireBillingStaff } from '@iconicedu/api/modules/billing/require-billing-staff';

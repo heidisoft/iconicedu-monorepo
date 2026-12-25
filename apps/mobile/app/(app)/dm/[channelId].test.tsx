@@ -15,6 +15,11 @@ const mockQueryClient = {
   refetchQueries: jest.fn(),
 };
 const mockUseOnlineProfileIds = jest.fn(() => new Map());
+// Flags come from PostHog only (ADR-034); tests choose them here.
+const mockEnabledFlags = new Set<string>();
+jest.mock('@/hooks/use-mobile-feature-flag', () => ({
+  useMobileFeatureFlag: (key: string) => mockEnabledFlags.has(key),
+}));
 const mockUseProfilePresenceSummary = jest.fn(() => ({
   status: 'offline',
   lastSeenAt: null,
@@ -250,12 +255,12 @@ describe('DmConversationScreen — supervised read-only mode', () => {
 
   it('says that staff can review the conversation when the flag is on', () => {
     mockUseLocalSearchParams.mockReturnValue({ channelId: 'ch-1', topic: 'Alice' });
-    process.env.EXPO_PUBLIC_ENABLE_CONVERSATION_AUDIT = 'true';
+    mockEnabledFlags.add('enable-conversation-audit');
     try {
       renderScreen();
       expect(screen.getByText(/staff can review this conversation/)).toBeTruthy();
     } finally {
-      delete process.env.EXPO_PUBLIC_ENABLE_CONVERSATION_AUDIT;
+      mockEnabledFlags.delete('enable-conversation-audit');
     }
   });
 

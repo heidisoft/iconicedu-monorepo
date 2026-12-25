@@ -4,8 +4,8 @@ jest.mock('./meeting-browser-links', () => ({
   resolveMeetingLink: jest.fn(),
   redeemMeetingHandoff: jest.fn(),
 }));
-import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/posthog-openfeature';
-jest.mock('@iconicedu/api/lib/flags/posthog-openfeature', () => ({
+import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
+jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
   evaluateApiBooleanFlag: jest.fn(),
 }));
 import { issueWhiteboardAccess } from '../whiteboards/whiteboard-access';
