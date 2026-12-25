@@ -199,6 +199,42 @@ it('publishes a fixed rate per hour for this subject (ADR-035)', async () => {
   });
 });
 
+it('sets this subject’s rule in an enabled family currency (ADR-035 phase 3b)', async () => {
+  const user = userEvent.setup();
+  const family = (currency: string, enabled: boolean) => ({
+    currency,
+    academy: currency === 'AUD',
+    enabled,
+    roundingStepMinor: 100,
+    roundingStepIsDefault: true,
+    familyCount: 0,
+  });
+  get.mockResolvedValue({
+    ...overview,
+    familyCurrencies: {
+      academyCurrency: 'AUD',
+      currencies: [family('AUD', true), family('LKR', true)],
+    },
+  });
+  renderIn(editor);
+  await user.selectOptions(await screen.findByLabelText('Pricing currency'), 'LKR');
+  expect(
+    screen.getByText(
+      /No LKR rule for this subject yet\. Families billed in LKR pay the AUD rule/,
+    ),
+  ).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Set its own rule' }));
+  const form = within(screen.getByRole('form', { name: 'Set its own rule' }));
+  await user.selectOptions(form.getByLabelText('Families pay'), 'fixed_rate');
+  await user.type(form.getByLabelText('Amount'), '5000');
+  await user.type(form.getByLabelText(/Reason for the change/), 'Sri Lanka families');
+  await user.click(form.getByRole('button', { name: 'Publish rule' }));
+  expect(post).toHaveBeenCalledExactlyOnceWith(
+    '/billing/org-a/pricing/family-pricing',
+    expect.objectContaining({ currency: 'LKR', subjectId: 'maths', amount: 500000 }),
+  );
+});
+
 it('publishes the tutor’s rate plus a percentage for this subject', async () => {
   const user = userEvent.setup();
   renderIn(editor);

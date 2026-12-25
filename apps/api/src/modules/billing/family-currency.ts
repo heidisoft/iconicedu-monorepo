@@ -208,13 +208,9 @@ export async function assertFamilyPricingCurrency(
   orgId: string,
   currency: string,
   now: Date,
-  options: { academyOnly?: boolean } = {},
 ) {
   const academyCurrency = await academyCurrencyOf(db, orgId, now);
   if (!academyCurrency || currency === academyCurrency) return;
-  // Tutor-level overrides are still read in the academy currency only.
-  if (options.academyOnly)
-    throw new BadRequestException(`Set tutor pricing in ${academyCurrency}.`);
   const enabled =
     (await familyCurrenciesFlagOn(orgId)) &&
     (await readFamilyCurrencySettings(db, orgId, academyCurrency)).get(currency)?.enabled;

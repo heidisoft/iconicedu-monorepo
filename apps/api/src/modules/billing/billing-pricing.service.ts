@@ -7,7 +7,11 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { familyPricingVersions } from '@iconicedu/shared-types';
-import { assertFamilyPricingCurrency } from './family-currency';
+import {
+  assertFamilyPricingCurrency,
+  familyCurrenciesFlagOn,
+  readFamilyCurrencySettings,
+} from './family-currency';
 import type {
   ClassroomBillingAuditEventVM,
   ClassroomBillingEnrollmentVM,
@@ -485,10 +489,18 @@ export class BillingPricingService {
     // Family prices and the hourly split are in the billing currency.
     const currency = pricing.billingCurrency ?? pricing.currency;
     const date = requirePricingDate(asOf);
-    const rows = await this.prisma.tutoringPricingSetting.findMany({
+    // ADR-035: the tutor's overrides in each enabled family currency too.
+    const familyCurrencies = (await familyCurrenciesFlagOn(orgId))
+      ? [...(await readFamilyCurrencySettings(this.prisma, orgId, currency)).values()]
+          .filter((setting) => setting.enabled && setting.currency !== currency)
+          .map((setting) => setting.currency)
+      : [];
+    const allRows = await this.prisma.tutoringPricingSetting.findMany({
       where: {
         orgId,
-        currency,
+        currency: familyCurrencies.length
+          ? { in: [currency, ...familyCurrencies] }
+          : currency,
         tutorProfileId,
         kind: {
           in: [
@@ -502,6 +514,7 @@ export class BillingPricingService {
       },
       orderBy: [{ effectiveFrom: 'asc' }, { createdAt: 'asc' }],
       select: {
+        currency: true,
         kind: true,
         subjectId: true,
         amount: true,
@@ -509,6 +522,7 @@ export class BillingPricingService {
         effectiveFrom: true,
       },
     });
+    const rows = allRows.filter((row) => row.currency === currency);
     // ADR-027: the tutor's own margins, shown beside their family prices.
     const marginVersions = (
       kind: string,
@@ -529,9 +543,13 @@ export class BillingPricingService {
       return { current, upcoming };
     };
     // ADR-035: a tutor level's family price and margin, read as one rule.
-    const ruleVersions = (subjectId: string | null): FamilyPricingRuleVersionsVM =>
+    const ruleVersions = (
+      subjectId: string | null,
+      inCurrency = currency,
+    ): FamilyPricingRuleVersionsVM =>
       familyPricingVersions(
-        rows
+        allRows
+          .filter((row) => row.currency === inCurrency)
           .filter(
             (row) =>
               row.subjectId === subjectId &&
@@ -663,6 +681,18 @@ export class BillingPricingService {
       familyPrice: versions('tutor_family_price', null),
       margin: marginVersions('tutor_margin', null),
       familyPricing: ruleVersions(null),
+      ...(familyCurrencies.length
+        ? {
+            familyPricingInCurrencies: familyCurrencies.map((code) => ({
+              currency: code,
+              familyPricing: ruleVersions(null, code),
+              subjects: subjects.map(({ subjectId }) => ({
+                subjectId,
+                familyPricing: ruleVersions(subjectId, code),
+              })),
+            })),
+          }
+        : {}),
       subjects,
       classrooms: pricing.classrooms.map((classroom) => ({
         ...classroom,
@@ -1006,9 +1036,7 @@ export class BillingPricingService {
     const actorId = await this.requireBillingStaff(authUserId, orgId, 'billing.settings');
     const effectiveFrom = requirePricingDate(input.effectiveFrom);
     const { kind } = input;
-    await assertFamilyPricingCurrency(this.prisma, orgId, input.currency, new Date(), {
-      academyOnly: true,
-    });
+    await assertFamilyPricingCurrency(this.prisma, orgId, input.currency, new Date());
     try {
       return await this.prisma.$transaction(async (tx) => {
         const [tutor] = await tx.$queryRaw<Array<{ id: string }>>`

@@ -148,6 +148,13 @@ export interface TutorRateBoundsVM {
   requireStaffApproval: boolean;
 }
 
+/** A tutor's family pricing overrides in one family currency (ADR-035 phase 3b). */
+export interface TutorFamilyPricingInCurrencyVM {
+  currency: string;
+  familyPricing: FamilyPricingRuleVersionsVM;
+  subjects: Array<{ subjectId: string; familyPricing: FamilyPricingRuleVersionsVM }>;
+}
+
 export interface TutorPricingWithBoundsVM extends TutorPricingVM {
   /** Staff only (ADR-026): the tutor's family price for all their subjects. */
   familyPrice?: FamilyPriceVersionsVM;
@@ -155,6 +162,11 @@ export interface TutorPricingWithBoundsVM extends TutorPricingVM {
   margin?: TutorMarginVersionsVM;
   /** Staff only (ADR-035): this tutor's family pricing override for all subjects. */
   familyPricing?: FamilyPricingRuleVersionsVM;
+  /**
+   * Staff only (ADR-035 phase 3b): the tutor's overrides set in each enabled
+   * family currency. Absent while `enable-family-currencies` is off.
+   */
+  familyPricingInCurrencies?: TutorFamilyPricingInCurrencyVM[];
   /** Staff only (ADR-026 step 2): a pay currency starting from a later month. */
   upcomingPayCurrency?: { currency: string; effectiveMonth: string } | null;
   /** ADR-026 step 2c: the tutor's latest pay request (staff, and the tutor for their own). */

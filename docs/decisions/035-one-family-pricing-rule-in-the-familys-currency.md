@@ -428,9 +428,12 @@ payment, and the fee is always taxed.
 - **The API checks the currency of every family price and margin.** The academy currency is
   always accepted. Another currency is accepted only while the flag is on for the organization
   and the currency is enabled; otherwise the publish is refused (400).
-- **Not built.** Tutor-level family prices and margins, and subject rules, are still set in the
-  academy currency only; the API refuses a tutor override in any other currency. Subject rules
-  in a family currency can be published through the API but have no picker.
+- **Subject rules and tutor overrides per currency.** The subject page and the tutor's
+  **Family pricing for this tutor** section have the same picker. Staff see the tutor's
+  overrides in each enabled family currency (`familyPricingInCurrencies` on the staff tutor
+  rates response). The worked example of the hourly split is shown only in the academy
+  currency, because the tutor's pay is not in the family currency. The pricing reader already
+  merged family-currency rows at every level, so no pricing change was needed.
 
 ## Alternatives considered
 

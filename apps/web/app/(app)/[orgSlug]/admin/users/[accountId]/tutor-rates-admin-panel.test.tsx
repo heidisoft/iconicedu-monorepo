@@ -402,6 +402,60 @@ describe('TutorRatesAdminPanel', () => {
       expect(api.setFamilyPricing.mock.calls[0]![1]).not.toHaveProperty('subjectId');
     });
 
+    it('sets an override in an enabled family currency (ADR-035 phase 3b)', async () => {
+      const api = fakeApi();
+      api.rates.mockResolvedValue({
+        ...pricing,
+        familyPricingInCurrencies: [
+          {
+            currency: 'LKR',
+            familyPricing: {
+              current: {
+                method: 'fixed_rate',
+                amount: 600000,
+                effectiveFrom: '2026-11-01',
+              },
+              upcoming: null,
+            },
+            subjects: [
+              { subjectId: 'math', familyPricing: { current: null, upcoming: null } },
+            ],
+          },
+        ],
+      });
+      render(<TutorRatesAdminPanel orgId="org-1" tutorProfileId="tutor-a" api={api} />);
+      const section = await familySection();
+      await userEvent.selectOptions(
+        within(section).getByLabelText('Pricing currency'),
+        'LKR',
+      );
+      expect(
+        within(section).getByText(/An override in LKR prices this tutor/),
+      ).toBeVisible();
+      const math = row(section, 'Math');
+      await userEvent.click(within(math).getByRole('button', { name: 'Override' }));
+      await userEvent.selectOptions(
+        within(math).getByLabelText('Families pay'),
+        'fixed_rate',
+      );
+      await userEvent.type(within(math).getByLabelText('Per hour (LKR)'), '5500');
+      await userEvent.type(within(math).getByLabelText('Reason'), 'Sri Lanka families');
+      await userEvent.click(
+        within(math).getByRole('button', { name: 'Save family pricing' }),
+      );
+      await waitFor(() =>
+        expect(api.setFamilyPricing).toHaveBeenCalledWith(
+          'tutor-a',
+          expect.objectContaining({
+            subjectId: 'math',
+            currency: 'LKR',
+            method: 'fixed_rate',
+            amount: 550000,
+          }),
+        ),
+      );
+    });
+
     it('removes an override, so the subject or academy rule applies', async () => {
       const api = fakeApi();
       api.rates.mockResolvedValue(priced(1500));

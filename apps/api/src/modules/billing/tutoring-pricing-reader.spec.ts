@@ -315,6 +315,53 @@ describe('readEffectiveLessonQuotes in a family currency (ADR-035 phase 3)', () 
     });
   });
 
+  it('prices with a tutor override or subject rule set in the family currency (phase 3b)', async () => {
+    const academyMargin = {
+      id: 'usd-margin',
+      kind: 'organization_margin',
+      amount: 500,
+      marginUnit: 'fixed',
+      effectiveFrom,
+      currency: 'USD',
+    };
+    const subject = jest.fn().mockResolvedValue([
+      tutorRate,
+      academyMargin,
+      {
+        id: 'aud-subject',
+        kind: 'subject_family_price',
+        amount: 4500,
+        effectiveFrom,
+        currency: 'AUD',
+      },
+    ]);
+    await expect(
+      readEffectiveLessonQuote({ findMany: subject }, audRequest),
+    ).resolves.toMatchObject({
+      snapshot: { familySubtotalMinor: 4500 },
+    });
+
+    const tutor = jest.fn().mockResolvedValue([
+      tutorRate,
+      academyMargin,
+      {
+        id: 'aud-tutor',
+        kind: 'tutor_family_price',
+        amount: 5200,
+        effectiveFrom,
+        currency: 'AUD',
+      },
+    ]);
+    await expect(
+      readEffectiveLessonQuote(
+        { findMany: tutor },
+        { ...audRequest, qualifiedTutorProfileId: 'tutor-a' },
+      ),
+    ).resolves.toMatchObject({
+      snapshot: { familySubtotalMinor: 5200 },
+    });
+  });
+
   it('carries a percentage margin over and rounds a converted family price up', async () => {
     const percentage = jest.fn().mockResolvedValue([
       tutorRate,

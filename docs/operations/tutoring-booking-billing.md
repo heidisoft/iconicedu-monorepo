@@ -389,8 +389,9 @@ already priced in another currency keep it.
 - **Setting a rule in a family currency (phase 3b).** Settings → Payments → Rates has a
   **Pricing currency** picker: the academy currency and each enabled family currency. Within a
   level the newer rule wins, so publishing a newer academy rule later replaces a family-currency
-  rule for those families (converted). The API refuses a family price or margin in a currency
-  that isn't enabled, or while the flag is off. Tutor overrides stay in the academy currency.
+  rule for those families (converted). A subject's page and a tutor's **Family pricing for
+  this tutor** section have the same picker. The API refuses a family price or margin, at any
+  level, in a currency that isn't enabled, or while the flag is off.
 - **Charges and reports.** Each charge in a family currency also stores the margin in the
   academy currency and the rate used (`margin_academy_minor`, `academy_fx_rate_id`). A rate a
   charge used can't be replaced.

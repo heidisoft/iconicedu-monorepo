@@ -10,6 +10,7 @@ import {
 } from './tutor-rate-approval';
 import { notifyTutorRateSubmitted } from './tutor-rate-notices';
 import { fakeBillingAuditWriter } from '../../../test/billing-audit';
+import { evaluateApiBooleanFlag } from '@iconicedu/api/lib/flags/feature-flags';
 
 jest.mock('@iconicedu/api/lib/auth/org-access');
 jest.mock('@iconicedu/api/lib/supabase/service');
@@ -19,6 +20,9 @@ jest.mock('./tutor-rate-approval', () => ({
   declineTutorRateWithAudit: jest.fn(),
 }));
 jest.mock('./tutor-rate-notices');
+jest.mock('@iconicedu/api/lib/flags/feature-flags', () => ({
+  evaluateApiBooleanFlag: jest.fn().mockResolvedValue(false),
+}));
 
 describe('BillingPricingService', () => {
   const query = {
@@ -54,6 +58,7 @@ describe('BillingPricingService', () => {
       findMany: findRateBounds,
     },
     orgBillingSetting: { findFirst: jest.fn().mockResolvedValue(null) },
+    familyCurrencySetting: { findMany: jest.fn().mockResolvedValue([]) },
     tutorPayRequest: { findFirst: jest.fn().mockResolvedValue(null) },
     tutorBookingTerm: { findMany: findTutorTerms },
     tutoringClassOffering: { findMany: findOfferings },
@@ -917,6 +922,7 @@ describe('BillingPricingService', () => {
           where.kind?.in?.includes('tutor_margin')
             ? [
                 {
+                  currency: 'USD',
                   kind: 'tutor_family_price',
                   subjectId: null,
                   amount: 3000,
@@ -924,6 +930,7 @@ describe('BillingPricingService', () => {
                   effectiveFrom: new Date('2026-10-01T00:00:00Z'),
                 },
                 {
+                  currency: 'USD',
                   kind: 'tutor_margin',
                   subjectId: null,
                   amount: 2000,
@@ -948,6 +955,64 @@ describe('BillingPricingService', () => {
         current: { method: 'plus_percent', amount: 2000, effectiveFrom: '2026-11-01' },
         upcoming: null,
       });
+    });
+
+    it("gives staff the tutor's rules in each enabled family currency (phase 3b)", async () => {
+      jest.mocked(evaluateApiBooleanFlag).mockResolvedValueOnce(true);
+      jest.mocked(prisma.familyCurrencySetting.findMany).mockResolvedValueOnce([
+        { currency: 'AUD', enabled: true, roundingStepMinor: null },
+        { currency: 'GBP', enabled: false, roundingStepMinor: null },
+      ] as never);
+      findMany.mockImplementation(
+        async ({ where }: { where: { kind?: { in?: string[] }; currency?: unknown } }) =>
+          where.kind?.in?.includes('tutor_margin')
+            ? [
+                {
+                  currency: 'USD',
+                  kind: 'tutor_margin',
+                  subjectId: null,
+                  amount: 2000,
+                  marginUnit: 'percentage',
+                  effectiveFrom: new Date('2026-11-01T00:00:00Z'),
+                },
+                {
+                  currency: 'AUD',
+                  kind: 'tutor_family_price',
+                  subjectId: null,
+                  amount: 5200,
+                  marginUnit: null,
+                  effectiveFrom: new Date('2026-11-15T00:00:00Z'),
+                },
+              ]
+            : [],
+      );
+      queryTutor
+        .mockResolvedValueOnce([{ id: 'tutor-a' }])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]);
+      const result = await service.listTutorRates(
+        'auth-user',
+        'org-a',
+        'tutor-a',
+        'USD',
+        '2026-12-06',
+      );
+      expect(findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ currency: { in: ['USD', 'AUD'] } }),
+        }),
+      );
+      expect(result.familyPricing?.current).toMatchObject({ method: 'plus_percent' });
+      expect(result.familyPricingInCurrencies).toEqual([
+        {
+          currency: 'AUD',
+          familyPricing: {
+            current: { method: 'fixed_rate', amount: 5200, effectiveFrom: '2026-11-15' },
+            upcoming: null,
+          },
+          subjects: expect.any(Array),
+        },
+      ]);
     });
 
     it('never sends a tutor family prices, margins or the hourly split', async () => {

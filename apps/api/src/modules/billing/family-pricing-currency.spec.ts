@@ -25,11 +25,6 @@ describe('assertFamilyPricingCurrency (ADR-035 phase 3b)', () => {
     await expect(
       assertFamilyPricingCurrency(db([]) as never, 'org-1', 'USD', now),
     ).resolves.toBeUndefined();
-    await expect(
-      assertFamilyPricingCurrency(db([]) as never, 'org-1', 'USD', now, {
-        academyOnly: true,
-      }),
-    ).resolves.toBeUndefined();
   });
 
   it('accepts an enabled family currency while the flag is on', async () => {
@@ -44,7 +39,7 @@ describe('assertFamilyPricingCurrency (ADR-035 phase 3b)', () => {
     ).resolves.toBeUndefined();
   });
 
-  it('refuses a currency that is off, not enabled, or set on a tutor override', async () => {
+  it('refuses a currency while the flag is off, or one not enabled', async () => {
     flag.mockResolvedValue(false);
     const enabled = db([{ currency: 'AUD', enabled: true }]) as never;
     await expect(
@@ -62,8 +57,5 @@ describe('assertFamilyPricingCurrency (ADR-035 phase 3b)', () => {
     await expect(
       assertFamilyPricingCurrency(db([]) as never, 'org-1', 'GBP', now),
     ).rejects.toThrow(BadRequestException);
-    await expect(
-      assertFamilyPricingCurrency(enabled, 'org-1', 'AUD', now, { academyOnly: true }),
-    ).rejects.toThrow('Set tutor pricing in USD.');
   });
 });

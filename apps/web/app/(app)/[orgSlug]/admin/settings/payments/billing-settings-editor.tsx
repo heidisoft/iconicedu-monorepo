@@ -8,7 +8,6 @@ import {
   type PublishCardFeeSettingPayload,
 } from '@iconicedu/shared-types';
 import type {
-  BillingSettingsOverviewVM,
   BillingSettingsRowVM,
   DiscountRowVM,
   DiscountScopeVM,
@@ -61,8 +60,8 @@ import { ManualFxRatesCard } from './manual-fx-rates-card';
 import { PayFxRatesCard } from './pay-fx-rates-card';
 import type { BillingSection } from './payment-settings-sections';
 import { FamilyCurrenciesSection } from './family-currencies-section';
-import { FamilyPricingSection } from './pricing-sections';
-import { useBillingSettings, type PublishBillingSetting } from './use-billing-settings';
+import { FamilyPricingByCurrency } from './pricing-sections';
+import { useBillingSettings } from './use-billing-settings';
 
 /**
  * Staff billing settings (TASK-027): tenant billing rules, the all-subjects class
@@ -442,7 +441,12 @@ export function BillingSettingsEditor({
 
       {section === 'rates' && (
         <>
-          <AcademyFamilyPricing data={data} currency={currency} publish={publish} />
+          <FamilyPricingByCurrency
+            data={data}
+            currency={currency}
+            subjectId={null}
+            publish={publish}
+          />
           <SubjectsWithTheirOwn
             what="family pricing rule"
             subjects={data.subjects}
@@ -792,65 +796,5 @@ export function BillingSettingsEditor({
         </Section>
       )}
     </div>
-  );
-}
-
-/**
- * The academy's family pricing rule. While family currencies are on (ADR-035
- * phase 3b), staff pick the academy currency or an enabled family currency;
- * a rule in a family currency wins over the converted academy rule.
- */
-function AcademyFamilyPricing({
-  data,
-  currency,
-  publish,
-}: {
-  data: BillingSettingsOverviewVM;
-  currency: string;
-  publish: PublishBillingSetting;
-}) {
-  const id = React.useId();
-  const [selected, setSelected] = React.useState(currency);
-  const currencies = data.familyCurrencies
-    ? [
-        currency,
-        ...data.familyCurrencies.currencies
-          .filter((row) => row.enabled && row.currency !== currency)
-          .map((row) => row.currency),
-      ]
-    : [currency];
-  const shown = currencies.includes(selected) ? selected : currency;
-  return (
-    <>
-      {currencies.length > 1 && (
-        <AdminField id={`${id}-currency`} label="Pricing currency">
-          <AdminNativeSelect
-            id={`${id}-currency`}
-            value={shown}
-            onChange={(event) => setSelected(event.target.value)}
-          >
-            {currencies.map((code) => (
-              <option key={code} value={code}>
-                {code === currency ? `${code} (academy currency)` : code}
-              </option>
-            ))}
-          </AdminNativeSelect>
-        </AdminField>
-      )}
-      {shown !== currency && (
-        <p className="text-sm text-muted-foreground">
-          A {shown} rule prices lessons for families billed in {shown} until a newer{' '}
-          {currency} rule is published: the newer rule wins, converted.
-        </p>
-      )}
-      <FamilyPricingSection
-        key={shown}
-        data={data}
-        currency={shown}
-        academyCurrency={currency}
-        subjectId={null}
-        publish={publish}
-      />
-    </>
   );
 }

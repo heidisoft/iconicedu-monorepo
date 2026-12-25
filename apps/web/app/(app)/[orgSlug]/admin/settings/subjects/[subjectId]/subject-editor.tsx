@@ -20,7 +20,7 @@ import { normalizeSubjectKey } from '@iconicedu/web/lib/subjects/utils';
 import { ClassOfferingSection } from '../../payments/class-offering-section';
 import {
   DefaultRateSection,
-  FamilyPricingSection,
+  FamilyPricingByCurrency,
   RateRangeSection,
 } from '../../payments/pricing-sections';
 import { useBillingSettings } from '../../payments/use-billing-settings';
@@ -142,7 +142,7 @@ export function SubjectEditor({
             <DefaultRateSection {...pricing} />
             <RateRangeSection {...pricing} />
           </div>
-          <FamilyPricingSection {...pricing} />
+          <FamilyPricingByCurrency {...pricing} />
         </>
       )}
       {data && (

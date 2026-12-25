@@ -1,5 +1,6 @@
 'use client';
 
+import { useId, useState } from 'react';
 import {
   describeFamilyPricingRule,
   FAMILY_PRICING_METHODS,
@@ -26,6 +27,10 @@ import {
   text,
   toMinor,
 } from './effective-settings';
+import {
+  AdminField,
+  AdminNativeSelect,
+} from '@iconicedu/web/components/admin/admin-form';
 import type { PublishBillingSetting } from './use-billing-settings';
 
 type PricingSectionProps = {
@@ -136,7 +141,7 @@ export function FamilyPricingSection({
       readOnly={readOnly}
       empty={
         converted
-          ? `No ${currency} rule yet. Families billed in ${currency} pay the ${academyCurrency} rule, converted at each month’s locked rate and rounded up.`
+          ? `No ${currency} rule ${own ? 'for this subject ' : ''}yet. Families billed in ${currency} pay the ${academyCurrency} rule that applies, converted at each month’s locked rate and rounded up.`
           : !own
             ? 'No family pricing yet. Booking stays closed until you publish a rule.'
             : academy
@@ -184,6 +189,58 @@ export function FamilyPricingSection({
         </>
       )}
     </Section>
+  );
+}
+
+/**
+ * Family pricing for the academy or a subject, in the currency staff pick.
+ * While family currencies are on (ADR-035 phase 3b), the academy currency and
+ * every enabled family currency can each have their own rule; a rule in a
+ * family currency prices that currency's families.
+ */
+export function FamilyPricingByCurrency(
+  props: PricingSectionProps & { subjectId: string | null },
+) {
+  const { data, currency } = props;
+  const id = useId();
+  const [selected, setSelected] = useState(currency);
+  const currencies = [
+    currency,
+    ...(data.familyCurrencies?.currencies ?? [])
+      .filter((row) => row.enabled && row.currency !== currency)
+      .map((row) => row.currency),
+  ];
+  const shown = currencies.includes(selected) ? selected : currency;
+  return (
+    <>
+      {currencies.length > 1 && (
+        <AdminField id={`${id}-currency`} label="Pricing currency">
+          <AdminNativeSelect
+            id={`${id}-currency`}
+            value={shown}
+            onChange={(event) => setSelected(event.target.value)}
+          >
+            {currencies.map((code) => (
+              <option key={code} value={code}>
+                {code === currency ? `${code} (academy currency)` : code}
+              </option>
+            ))}
+          </AdminNativeSelect>
+        </AdminField>
+      )}
+      {shown !== currency && (
+        <p className="text-sm text-muted-foreground">
+          A {shown} rule prices lessons for families billed in {shown} until a newer{' '}
+          {currency} rule is published at the same level: the newer rule wins, converted.
+        </p>
+      )}
+      <FamilyPricingSection
+        key={shown}
+        {...props}
+        currency={shown}
+        academyCurrency={currency}
+      />
+    </>
   );
 }
 
