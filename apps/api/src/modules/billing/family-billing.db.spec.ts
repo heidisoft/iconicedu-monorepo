@@ -962,6 +962,7 @@ describeDb('family billing (database)', () => {
         last4: '4242',
         expMonth: 12,
         expYear: 2030,
+        country: 'LK',
       };
       const db = {
         $transaction: (run: (inner: Prisma.TransactionClient) => unknown) => run(tx),
@@ -973,6 +974,10 @@ describeDb('family billing (database)', () => {
       await expect(
         tx.familyPaymentMethod.findUniqueOrThrow({ where: { id: old.id } }),
       ).resolves.toMatchObject({ status: 'removed', autopayConsentedAt: null });
+      // ADR-035: the issuing country is kept for the regional currency check.
+      await expect(
+        tx.familyPaymentMethod.findUniqueOrThrow({ where: { id: pending.id } }),
+      ).resolves.toMatchObject({ status: 'active', cardCountry: 'LK' });
       const summary = await billing.summary(ids.guardianAuth, ids.org, ids.family);
       expect(summary.accounts[0]!.savedCard).toMatchObject({
         last4: '4242',

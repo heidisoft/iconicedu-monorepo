@@ -420,6 +420,8 @@ export interface SavedCard {
   last4: string | null;
   expMonth: number | null;
   expYear: number | null;
+  /** The card's issuing country (ISO 3166-1 alpha-2), when Stripe gives it. */
+  country: string | null;
 }
 
 /** A refund's state as Stripe reports it, mapped to what billing tracks. */
@@ -1467,6 +1469,7 @@ function savedCardOf(intent: {
     last4: method.card?.last4 ?? null,
     expMonth: method.card?.exp_month ?? null,
     expYear: method.card?.exp_year ?? null,
+    country: method.card?.country?.toUpperCase() ?? null,
   };
 }
 

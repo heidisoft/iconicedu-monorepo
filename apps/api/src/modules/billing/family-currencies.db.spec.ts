@@ -114,6 +114,7 @@ describeDb('family currencies (database)', () => {
             roundingStepIsDefault: true,
           }),
         ],
+        review: [],
       });
       await expect(
         service.publish('auth', ids.org, {
@@ -236,6 +237,118 @@ describeDb('family currencies (database)', () => {
           now: new Date(),
         }),
       ).resolves.toBeNull();
+    }));
+
+  it('lets a guardian choose a regional currency only with a card from a country using it', () =>
+    inRollback(async (service, tx, ids) => {
+      await service.publish('auth', ids.org, {
+        currency: 'LKR',
+        enabled: true,
+        roundingStepMinor: null,
+        regional: true,
+        reason: 'Sri Lankan prices',
+      });
+      // The country alone doesn't unlock it, at sign-up or by choice.
+      await tx.$executeRaw`update public.profiles set country_code = 'LK' where id = ${ids.guardianProfile}::uuid`;
+      await expect(
+        service.forGuardian(ids.guardianAuth, ids.org, ids.family),
+      ).resolves.toMatchObject({
+        currency: 'USD',
+        options: ['USD', 'LKR'],
+        cardRequired: ['LKR'],
+      });
+      await expect(
+        service.setByGuardian(ids.guardianAuth, ids.org, ids.family, { currency: 'LKR' }),
+      ).rejects.toMatchObject({
+        response: { code: 'currency_needs_matching_card' },
+      });
+      // A US card doesn't either; a Sri Lankan one does.
+      const account = await ensureBillingAccount(tx, {
+        orgId: ids.org,
+        familyId: ids.family,
+        currency: 'USD',
+      });
+      const card = (country: string) =>
+        tx.familyPaymentMethod.create({
+          data: {
+            orgId: ids.org,
+            billingAccountId: account.id,
+            currency: 'USD',
+            provider: 'stripe',
+            stripeAccountId: 'acct_spec',
+            stripeCustomerId: 'cus_spec',
+            stripePaymentMethodId: `pm_${country}`,
+            status: 'removed',
+            cardCountry: country,
+          },
+        });
+      await card('US');
+      await expect(
+        service.setByGuardian(ids.guardianAuth, ids.org, ids.family, { currency: 'LKR' }),
+      ).rejects.toMatchObject({ response: { code: 'currency_needs_matching_card' } });
+      await card('LK');
+      await expect(
+        service.forGuardian(ids.guardianAuth, ids.org, ids.family),
+      ).resolves.toMatchObject({ cardRequired: [] });
+      await expect(
+        service.setByGuardian(ids.guardianAuth, ids.org, ids.family, { currency: 'LKR' }),
+      ).resolves.toMatchObject({ currency: 'LKR' });
+    }));
+
+  it('lists families billed in a currency their country and cards do not use', () =>
+    inRollback(async (service, tx, ids) => {
+      await service.publish('auth', ids.org, {
+        currency: 'LKR',
+        enabled: true,
+        roundingStepMinor: null,
+        regional: true,
+        reason: 'Sri Lankan prices',
+      });
+      // Publishing again without `regional` keeps it.
+      await service.publish('auth', ids.org, {
+        currency: 'LKR',
+        enabled: true,
+        roundingStepMinor: 10000,
+        reason: 'Round to LKR 100',
+      });
+      await tx.$executeRaw`update public.profiles set country_code = 'US' where id = ${ids.guardianProfile}::uuid`;
+      await service.setByStaff('auth', ids.org, ids.family, {
+        currency: 'LKR',
+        reason: 'Paying for a cousin in Colombo',
+      });
+      const overview = await service.overview('auth', ids.org);
+      expect(overview.currencies).toEqual([
+        expect.objectContaining({ currency: 'USD', regional: false }),
+        expect.objectContaining({
+          currency: 'LKR',
+          regional: true,
+          roundingStepMinor: 10000,
+        }),
+      ]);
+      expect(overview.review).toEqual([
+        {
+          familyId: ids.family,
+          familyName: 'Family',
+          currency: 'LKR',
+          regional: true,
+          profileCountry: 'US',
+          cardCountries: [],
+        },
+      ]);
+      // A guardian in Sri Lanka is no longer listed.
+      await tx.$executeRaw`update public.profiles set country_code = 'LK' where id = ${ids.guardianProfile}::uuid`;
+      await expect(service.overview('auth', ids.org)).resolves.toMatchObject({
+        review: [],
+      });
+      await expect(
+        service.publish('auth', ids.org, {
+          currency: 'USD',
+          enabled: true,
+          roundingStepMinor: null,
+          regional: true,
+          reason: 'No',
+        }),
+      ).rejects.toThrow('cannot be regional');
     }));
 
   it('keeps a family that already has a billing account in its currency', () =>

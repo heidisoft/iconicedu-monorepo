@@ -37,6 +37,7 @@ class PublishFamilyCurrencyDto implements PublishFamilyCurrencyPayload {
   @Min(1)
   @Max(100_000_000)
   roundingStepMinor!: number | null;
+  @IsOptional() @IsBoolean() regional?: boolean;
   @IsString() @Length(1, 1000) @Matches(/\S/) reason!: string;
 }
 

@@ -75,6 +75,7 @@ export function FamilyCurrenciesSection({
   const stepId = React.useId();
   const reasonId = React.useId();
   const enabledId = React.useId();
+  const regionalId = React.useId();
   const taken = new Set(data.currencies.map((row) => row.currency));
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
@@ -89,6 +90,7 @@ export function FamilyCurrenciesSection({
     const body: PublishFamilyCurrencyPayload = {
       currency,
       enabled: editing?.row?.academy ? true : fields.get('enabled') === 'on',
+      ...(editing?.row?.academy ? {} : { regional: fields.get('regional') === 'on' }),
       roundingStepMinor: step,
       reason: String(fields.get('reason') ?? '').trim(),
     };
@@ -163,6 +165,11 @@ export function FamilyCurrenciesSection({
                   ) : (
                     <Badge variant="outline">Off</Badge>
                   )}
+                  {item.regional ? (
+                    <Badge variant="outline" className="ml-1">
+                      Regional prices
+                    </Badge>
+                  ) : null}
                 </TableCell>
                 <TableCell className="tabular-nums">
                   {formatMinorMoney(item.roundingStepMinor, item.currency)}
@@ -188,6 +195,56 @@ export function FamilyCurrenciesSection({
           </TableBody>
         </Table>
       </div>
+
+      {data.review.length ? (
+        <div className="space-y-2">
+          <h3 className="text-sm font-medium">Families to review</h3>
+          <p className="text-xs text-muted-foreground">
+            Billed in a currency that neither their country nor any saved card uses. This
+            may be normal, such as a family living abroad. Change a family&apos;s currency
+            from its billing page if it shouldn&apos;t have it.
+          </p>
+          <div className="overflow-hidden rounded-xl border bg-card">
+            <Table className={ADMIN_TABLE_CLASS} aria-label="Families to review">
+              <TableHeader className={ADMIN_TABLE_HEADER_CLASS}>
+                <TableRow>
+                  <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pl-6')}>
+                    Family
+                  </TableHead>
+                  <TableHead className={ADMIN_TABLE_HEAD_CLASS}>Currency</TableHead>
+                  <TableHead className={ADMIN_TABLE_HEAD_CLASS}>Country</TableHead>
+                  <TableHead className={cn(ADMIN_TABLE_HEAD_CLASS, 'pr-6')}>
+                    Card countries
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data.review.map((family) => (
+                  <TableRow key={family.familyId} className={ADMIN_TABLE_ROW_CLASS}>
+                    <TableCell className="py-3 pl-6 font-medium">
+                      {family.familyName}
+                    </TableCell>
+                    <TableCell>
+                      {family.currency}
+                      {family.regional ? (
+                        <Badge variant="outline" className="ml-1">
+                          Regional
+                        </Badge>
+                      ) : null}
+                    </TableCell>
+                    <TableCell>{family.profileCountry ?? 'Not set'}</TableCell>
+                    <TableCell className="pr-6">
+                      {family.cardCountries.length
+                        ? family.cardCountries.join(', ')
+                        : 'No saved card'}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </div>
+      ) : null}
 
       {editing && (
         <Dialog open onOpenChange={(next) => !next && !busy && setEditing(null)}>
@@ -256,6 +313,25 @@ export function FamilyCurrenciesSection({
                     defaultChecked={row?.enabled ?? true}
                   />
                   Families can choose this currency
+                </label>
+              )}
+              {row?.academy ? null : (
+                <label htmlFor={regionalId} className="flex items-start gap-2 text-sm">
+                  <input
+                    id={regionalId}
+                    name="regional"
+                    type="checkbox"
+                    className="mt-1"
+                    defaultChecked={row?.regional ?? false}
+                  />
+                  <span>
+                    Regional prices
+                    <span className="block text-xs text-muted-foreground">
+                      Prices here are lower than your {data.academyCurrency} prices at the
+                      exchange rate. Families can choose it only with a saved card issued
+                      in a country that uses it; staff can still move a family.
+                    </span>
+                  </span>
                 </label>
               )}
               <AdminField id={reasonId} label="Reason" required>

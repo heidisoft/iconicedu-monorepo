@@ -7,7 +7,7 @@ import type {
   SetFamilyBillingCurrencyPayload,
 } from '@iconicedu/shared-types';
 import type { Prisma } from '@prisma/client';
-import { isCurrencyCode } from '@iconicedu/utils';
+import { currencyForCountry, isCurrencyCode } from '@iconicedu/utils';
 import { PrismaService } from '@iconicedu/api/prisma/prisma.service';
 import { requireGuardianForFamily } from '@iconicedu/api/modules/booking/booking-access';
 import { recordBillingAudit } from '@iconicedu/api/modules/audit/billing-audit';
@@ -15,6 +15,8 @@ import { requireBillingStaff } from './require-billing-staff';
 import {
   academyCurrencyOf,
   readFamilyCurrencySettings,
+  cardMatchesCurrency,
+  familyCardCountries,
   resolveFamilyCurrency,
 } from './family-currency';
 
@@ -31,7 +33,7 @@ export async function readFamilyCurrenciesVM(
   orgId: string,
   academyCurrency: string,
 ): Promise<FamilyCurrenciesVM> {
-  const [settings, counts, [total]] = await Promise.all([
+  const [settings, counts, [total], review] = await Promise.all([
     readFamilyCurrencySettings(db, orgId, academyCurrency),
     db.$queryRaw<Array<{ currency: string; families: bigint }>>`
       select latest.currency, count(*)::bigint as families
@@ -50,6 +52,49 @@ export async function readFamilyCurrenciesVM(
       select count(*)::bigint as families from public.families
        where org_id = ${orgId}::uuid and deleted_at is null
     `,
+    // Families billed outside the academy currency, with their first guardian's
+    // country and their saved cards' countries.
+    db.$queryRaw<
+      Array<{
+        familyId: string;
+        familyName: string;
+        currency: string;
+        profileCountry: string | null;
+        cardCountries: string[];
+      }>
+    >`
+      select latest.family_id as "familyId", family.display_name as "familyName",
+             latest.currency,
+             (select profile.country_code
+                from public.family_links link
+                join public.profiles profile on profile.org_id = link.org_id
+                 and profile.account_id = link.guardian_account_id
+                 and profile.kind = 'guardian' and profile.deleted_at is null
+               where link.org_id = latest.org_id and link.family_id = latest.family_id
+                 and link.deleted_at is null and profile.country_code is not null
+               order by link.created_at, link.id
+               limit 1) as "profileCountry",
+             coalesce(array(
+               select distinct method.card_country
+                 from public.family_payment_methods method
+                 join public.family_billing_accounts account
+                   on account.org_id = method.org_id and account.id = method.billing_account_id
+                where account.org_id = latest.org_id and account.family_id = latest.family_id
+                  and method.card_country is not null and method.status <> 'pending'
+                order by 1
+             ), '{}') as "cardCountries"
+        from (
+          select distinct on (choice.family_id) choice.org_id, choice.family_id, choice.currency
+            from public.family_billing_currencies choice
+           where choice.org_id = ${orgId}::uuid
+           order by choice.family_id, choice.created_at desc, choice.id desc
+        ) latest
+        join public.families family
+          on family.org_id = latest.org_id and family.id = latest.family_id
+         and family.deleted_at is null
+       where latest.currency <> ${academyCurrency}
+       order by family.display_name, latest.family_id
+    `,
   ]);
   const byCurrency = new Map(counts.map((row) => [row.currency, Number(row.families)]));
   const elsewhere = [...byCurrency.entries()]
@@ -63,11 +108,22 @@ export async function readFamilyCurrenciesVM(
       enabled: state.enabled,
       roundingStepMinor: state.roundingStepMinor,
       roundingStepIsDefault: state.roundingStepIsDefault,
+      regional: state.regional,
       familyCount:
         state.currency === academyCurrency
           ? Math.max(Number(total?.families ?? 0) - elsewhere, 0)
           : (byCurrency.get(state.currency) ?? 0),
     })),
+    // ADR-035: a family is listed when neither its guardian's country nor any
+    // saved card uses its currency. Regional currencies come first.
+    review: review
+      .filter(
+        (row) =>
+          currencyForCountry(row.profileCountry) !== row.currency &&
+          !cardMatchesCurrency(row.cardCountries, row.currency),
+      )
+      .map((row) => ({ ...row, regional: settings.get(row.currency)?.regional ?? false }))
+      .sort((a, b) => Number(b.regional) - Number(a.regional)),
   };
 }
 
@@ -108,6 +164,10 @@ export class FamilyCurrenciesService {
     const academyCurrency = await this.academyCurrency(orgId);
     if (currency === academyCurrency && !input.enabled)
       throw new BadRequestException('The academy currency is always enabled.');
+    if (currency === academyCurrency && input.regional)
+      throw new BadRequestException(
+        'The academy currency sets the reference prices and cannot be regional.',
+      );
     const step = input.roundingStepMinor;
     if (
       step !== null &&
@@ -116,6 +176,13 @@ export class FamilyCurrenciesService {
       throw new BadRequestException('The rounding step is out of range');
     const reason = input.reason.trim();
     if (!reason) throw new BadRequestException('A reason is required');
+    // Left out, `regional` keeps the currency's current value.
+    const regional =
+      input.regional ??
+      (await readFamilyCurrencySettings(this.prisma, orgId, academyCurrency)).get(
+        currency,
+      )?.regional ??
+      false;
     return this.prisma.$transaction(async (tx) => {
       const setting = await tx.familyCurrencySetting.create({
         data: {
@@ -123,6 +190,7 @@ export class FamilyCurrenciesService {
           currency,
           enabled: input.enabled,
           roundingStepMinor: step === null ? null : BigInt(step),
+          regional,
           createdByAccountId: actorId,
         },
         select: { id: true },
@@ -136,7 +204,12 @@ export class FamilyCurrenciesService {
         reason,
         requestSource: 'billing-api',
         beforeValues: {},
-        afterValues: { currency, enabled: input.enabled, roundingStepMinor: step },
+        afterValues: {
+          currency,
+          enabled: input.enabled,
+          roundingStepMinor: step,
+          regional,
+        },
       });
       return setting;
     });
@@ -230,6 +303,15 @@ export class FamilyCurrenciesService {
           academyCurrency,
         });
         if (before === currency) return;
+        if (by.kind === 'guardian' && settings.get(currency)?.regional) {
+          // ADR-035: regional prices need a card from a country using the currency.
+          const cards = await familyCardCountries(tx, orgId, familyId);
+          if (!cardMatchesCurrency(cards, currency))
+            throw new ConflictException({
+              code: 'currency_needs_matching_card',
+              message: `To pay in ${currency}, save a card issued in a country that uses ${currency}, or ask the academy.`,
+            });
+        }
         if (by.kind === 'guardian') {
           const blockedBy = await this.blockers(tx, orgId, familyId);
           if (blockedBy.length)
@@ -286,19 +368,27 @@ export class FamilyCurrenciesService {
     familyId: string,
   ): Promise<FamilyBillingCurrencyVM> {
     const academyCurrency = await this.academyCurrency(orgId);
-    const [settings, stored, blockedBy] = await Promise.all([
+    const [settings, stored, blockedBy, cards] = await Promise.all([
       readFamilyCurrencySettings(this.prisma, orgId, academyCurrency),
       resolveFamilyCurrency(this.prisma, { orgId, familyId, academyCurrency }),
       this.blockers(this.prisma, orgId, familyId),
+      familyCardCountries(this.prisma, orgId, familyId),
     ]);
+    const enabled = [...settings.values()].filter((state) => state.enabled);
     return {
       familyId,
       currency: stored,
       academyCurrency,
-      options: [...settings.values()]
-        .filter((state) => state.enabled)
-        .map((state) => state.currency),
+      options: enabled.map((state) => state.currency),
       blockedBy,
+      cardRequired: enabled
+        .filter(
+          (state) =>
+            state.regional &&
+            state.currency !== stored &&
+            !cardMatchesCurrency(cards, state.currency),
+        )
+        .map((state) => state.currency),
     };
   }
 

@@ -170,6 +170,7 @@ jest.mock('@/lib/api/billing', () => ({
     academyCurrency: 'USD',
     options: ['USD'],
     blockedBy: [],
+    cardRequired: [],
   }),
   setFamilyBillingCurrency: jest.fn(),
 }));

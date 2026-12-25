@@ -100,7 +100,8 @@ export async function recordSavedPaymentMethod(
       update public.family_payment_methods
          set status = 'active', stripe_payment_method_id = ${card.paymentMethodId},
              card_brand = ${card.brand}, card_last4 = ${card.last4},
-             card_exp_month = ${card.expMonth}, card_exp_year = ${card.expYear}
+             card_exp_month = ${card.expMonth}, card_exp_year = ${card.expYear},
+             card_country = ${card.country}
        where id = ${event.methodId}::uuid
     `;
     // Consent given with the card takes effect now that the card can be charged.

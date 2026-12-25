@@ -41,6 +41,9 @@ export function FamilyCurrencyCard({
   // Nothing to choose from: only the academy currency is enabled.
   if (!state || state.options.length < 2) return null;
   const blocked = state.blockedBy.length > 0;
+  // ADR-035: a regional currency needs a saved card from a country that uses it.
+  const needsCard = state.cardRequired.includes(choice);
+  const cannotSave = busy || choice === state.currency || needsCard;
 
   const save = async () => {
     setBusy(true);
@@ -86,12 +89,13 @@ export function FamilyCurrencyCard({
               </TouchableOpacity>
             ))}
           </View>
+          {needsCard ? <Text style={s.muted}>{COPY.cardRequired(choice)}</Text> : null}
           <TouchableOpacity
             accessibilityRole="button"
-            accessibilityState={{ disabled: busy || choice === state.currency }}
-            disabled={busy || choice === state.currency}
+            accessibilityState={{ disabled: cannotSave }}
+            disabled={cannotSave}
             onPress={() => void save()}
-            style={[s.button, (busy || choice === state.currency) && s.disabled]}
+            style={[s.button, cannotSave && s.disabled]}
           >
             <Text style={s.buttonText}>{COPY.switchTo(choice)}</Text>
           </TouchableOpacity>

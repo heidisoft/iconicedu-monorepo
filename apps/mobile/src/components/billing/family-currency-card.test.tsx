@@ -26,6 +26,7 @@ const state = (over: Partial<FamilyBillingCurrencyVM> = {}): FamilyBillingCurren
   academyCurrency: 'USD',
   options: ['USD', 'AUD', 'LKR'],
   blockedBy: [],
+  cardRequired: [],
   ...over,
 });
 
@@ -65,6 +66,17 @@ it('switches the family to another enabled currency and reloads Billing', async 
   );
   expect(onChanged).toHaveBeenCalled();
   expect(await screen.findByText(FAMILY_CURRENCY_COPY.explainer('AUD'))).toBeTruthy();
+});
+
+it('asks for a card from that country before a regional currency (ADR-035)', async () => {
+  read.mockResolvedValue(state({ cardRequired: ['LKR'] }));
+  renderCard();
+  fireEvent.press(await screen.findByRole('radio', { name: 'LKR' }));
+  expect(screen.getByText(FAMILY_CURRENCY_COPY.cardRequired('LKR'))).toBeTruthy();
+  const use = screen.getByRole('button', { name: 'Use LKR' });
+  expect(use.props.accessibilityState.disabled).toBe(true);
+  fireEvent.press(use);
+  expect(set).not.toHaveBeenCalled();
 });
 
 it('says why the family must ask the academy, and offers no choice', async () => {

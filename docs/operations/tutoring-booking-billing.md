@@ -367,6 +367,15 @@ staff currency card stay hidden.
   the family is created: the guardian adds their first child, or invites one by email
   (profile setup asks for the country first); if it can't be set then, the family's first read tries again. Otherwise it
   uses the currency it first had an account or hold in, or the academy currency.
+- **Regional prices.** Mark a currency as having **Regional prices** under Currencies when its
+  prices are lower than the academy price at the exchange rate. Guardians can then choose it
+  only with a saved card issued in a country using it (the issuing country Stripe reports is
+  kept on the card); otherwise Billing tells them to save such a card or ask the academy, and
+  the API refuses with `currency_needs_matching_card`. Staff can still move a family. A
+  regional currency is never set from the guardian's country at sign-up. **Families to review**,
+  under Currencies, lists families billed in a currency that neither their country nor any
+  saved card uses, for review only. Cards saved before card countries were kept don't count
+  until the family saves a card again.
 - **A family's currency.** Guardians choose it on Billing, on web and mobile
   (`PUT /billing/:orgId/families/:familyId/currency`; the card shows only when more than one
   currency is enabled, and both apps share its wording, `FAMILY_CURRENCY_COPY`). They are refused

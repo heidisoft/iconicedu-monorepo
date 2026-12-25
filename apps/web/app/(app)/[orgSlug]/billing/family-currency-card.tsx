@@ -72,6 +72,8 @@ export function FamilyCurrencyCard({
   // Nothing to choose from: only the academy currency is enabled.
   if (!state || state.options.length < 2) return null;
   const blocked = state.blockedBy.length > 0;
+  // ADR-035: a regional currency needs a saved card from a country that uses it.
+  const needsCard = state.cardRequired.includes(choice);
 
   async function save() {
     setBusy(true);
@@ -122,13 +124,18 @@ export function FamilyCurrencyCard({
             </div>
             <Button
               onClick={() => void save()}
-              disabled={busy || choice === state.currency}
+              disabled={busy || choice === state.currency || needsCard}
             >
               {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
               {FAMILY_CURRENCY_COPY.switchTo(choice)}
             </Button>
           </div>
         )}
+        {!blocked && needsCard ? (
+          <p className="text-sm text-muted-foreground">
+            {FAMILY_CURRENCY_COPY.cardRequired(choice)}
+          </p>
+        ) : null}
         {error ? (
           <p role="alert" className="text-sm text-destructive">
             {error}

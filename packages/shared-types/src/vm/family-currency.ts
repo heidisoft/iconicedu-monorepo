@@ -9,7 +9,7 @@
 /** A currency families may pay in, as staff see it under Payments. */
 export interface FamilyCurrencyRowVM {
   currency: string;
-  /** The academy currency: always enabled, never rounded, cannot be switched off. */
+  /** The academy currency: always enabled; staff may change only its step. */
   academy: boolean;
   enabled: boolean;
   /** Prices are rounded up to a multiple of this, in minor units. */
@@ -18,12 +18,34 @@ export interface FamilyCurrencyRowVM {
   roundingStepIsDefault: boolean;
   /** Families billed in this currency now. */
   familyCount: number;
+  /**
+   * Regional prices (ADR-035): lower than the academy price at the exchange
+   * rate. Guardians need a saved card from a country using it to choose it.
+   */
+  regional: boolean;
+}
+
+/**
+ * A family billed in a currency other than the academy's that neither its
+ * guardian's country nor any saved card points to: for staff to review.
+ */
+export interface FamilyCurrencyReviewVM {
+  familyId: string;
+  familyName: string;
+  currency: string;
+  regional: boolean;
+  /** The first guardian's profile country, ISO 3166-1 alpha-2. */
+  profileCountry: string | null;
+  /** Issuing countries of the family's saved cards. */
+  cardCountries: string[];
 }
 
 /** The staff Currencies section. */
 export interface FamilyCurrenciesVM {
   academyCurrency: string;
   currencies: FamilyCurrencyRowVM[];
+  /** Families to review, regional currencies first. */
+  review: FamilyCurrencyReviewVM[];
 }
 
 /** Staff enable or disable a currency, or change its rounding step. */
@@ -32,6 +54,8 @@ export interface PublishFamilyCurrencyPayload {
   enabled: boolean;
   /** Minor units; null uses the built-in step. */
   roundingStepMinor: number | null;
+  /** Regional prices; left out keeps the current value. Never for the academy currency. */
+  regional?: boolean;
   reason: string;
 }
 
@@ -47,6 +71,11 @@ export interface FamilyBillingCurrencyVM {
   options: string[];
   /** Empty when the family may change it now. Staff may change it anyway. */
   blockedBy: FamilyCurrencyChangeBlock[];
+  /**
+   * Regional options the family can't choose yet: none of its saved cards is
+   * from a country using them. Staff may change it anyway.
+   */
+  cardRequired: string[];
   /** Staff changes only: booked classes moved to the new currency (ADR-035 phase 3a-2). */
   movedClassCount?: number;
 }
@@ -116,5 +145,7 @@ export const FAMILY_CURRENCY_COPY = {
   blocked: (blockedBy: readonly FamilyCurrencyChangeBlock[]) =>
     `You can change it once no class is active, no booking is waiting for payment and no bill is unpaid. Right now ${familyCurrencyBlockedSentence(blockedBy)}. Ask the academy if you need it changed sooner.`,
   switchTo: (currency: string) => `Use ${currency}`,
+  cardRequired: (currency: string) =>
+    `To pay in ${currency}, save a card issued in a country that uses ${currency}, or ask the academy.`,
   failed: 'Could not change the currency.',
 } as const;

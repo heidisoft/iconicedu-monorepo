@@ -207,6 +207,7 @@ it('sets this subject’s rule in an enabled family currency (ADR-035 phase 3b)'
     enabled,
     roundingStepMinor: 100,
     roundingStepIsDefault: true,
+    regional: false,
     familyCount: 0,
   });
   get.mockResolvedValue({
@@ -214,6 +215,7 @@ it('sets this subject’s rule in an enabled family currency (ADR-035 phase 3b)'
     familyCurrencies: {
       academyCurrency: 'AUD',
       currencies: [family('AUD', true), family('LKR', true)],
+      review: [],
     },
   });
   renderIn(editor);

@@ -13,6 +13,7 @@ const vm = (
   academyCurrency: 'USD',
   options: ['USD', 'AUD'],
   blockedBy: [],
+  cardRequired: [],
   ...overrides,
 });
 
@@ -31,6 +32,33 @@ it('lets a guardian switch to another enabled currency (ADR-035 phase 3)', async
     expect(api.setBillingCurrency).toHaveBeenCalledWith('family-1', { currency: 'AUD' }),
   );
   expect(onChanged).toHaveBeenCalled();
+});
+
+it('asks for a card from that country before a regional currency (ADR-035)', async () => {
+  const api = {
+    billingCurrency: vi
+      .fn()
+      .mockResolvedValue(vm({ options: ['USD', 'AUD', 'LKR'], cardRequired: ['LKR'] })),
+    setBillingCurrency: vi.fn(),
+  };
+  render(<FamilyCurrencyCard api={api} familyId="family-1" onChanged={vi.fn()} />);
+  fireEvent.change(await screen.findByLabelText('Currency'), {
+    target: { value: 'LKR' },
+  });
+  expect(screen.getByRole('button', { name: 'Use LKR' })).toHaveProperty(
+    'disabled',
+    true,
+  );
+  expect(
+    screen.getByText(
+      'To pay in LKR, save a card issued in a country that uses LKR, or ask the academy.',
+    ),
+  ).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Currency'), { target: { value: 'AUD' } });
+  expect(screen.getByRole('button', { name: 'Use AUD' })).toHaveProperty(
+    'disabled',
+    false,
+  );
 });
 
 it('says why the family must ask the academy while something is in flight', async () => {

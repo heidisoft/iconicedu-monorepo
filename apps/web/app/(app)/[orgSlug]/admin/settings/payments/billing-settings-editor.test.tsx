@@ -377,6 +377,7 @@ it('prices an enabled family currency on its own while family currencies are on 
     enabled,
     roundingStepMinor: 100,
     roundingStepIsDefault: true,
+    regional: false,
     familyCount: 0,
   });
   get.mockResolvedValue({
@@ -394,6 +395,7 @@ it('prices an enabled family currency on its own while family currencies are on 
     familyCurrencies: {
       academyCurrency: 'AUD',
       currencies: [family('AUD', true, true), family('USD', true), family('GBP', false)],
+      review: [],
     },
   });
   render(

@@ -1,7 +1,7 @@
 # ADR-035 — One family pricing rule, families billed in their own currency, and the card fee on the bill
 
 **Date:** 2026-12-24
-**Status:** Accepted (phase 1 built 2026-12-24; phase 2 built 2026-12-24; phase 2b built 2026-12-25; phase 3a, 3a-2 and 3b built 2026-12-25; the phase 2 and 3 flags removed 2026-12-25, so card fees and family currencies are on for every organization; familiar prices in every currency and no "≈" estimates for families, 2026-12-25; open items closed 2026-12-25)
+**Status:** Accepted (phase 1 built 2026-12-24; phase 2 built 2026-12-24; phase 2b built 2026-12-25; phase 3a, 3a-2 and 3b built 2026-12-25; the phase 2 and 3 flags removed 2026-12-25, so card fees and family currencies are on for every organization; familiar prices in every currency and no "≈" estimates for families, 2026-12-25; open items closed and regional currencies built 2026-12-25)
 
 This supersedes:
 
@@ -520,11 +520,25 @@ currency; converting stays only as the fallback where it hasn't.
   for VPN users, travellers and families abroad, and blocks real customers. Neither proves
   where a family lives. The strongest signal the platform can get is the paying card's issuing
   country (`payment_method.card.country` from Stripe), which isn't read or stored today.
-- **If an academy sets regional prices** (not built): mark the currency as regional under
-  Currencies. Guardians may choose it only when their saved card's issuing country uses that
-  currency; otherwise staff decide, with the existing reason and audit. A staff report lists
-  families whose billing currency, profile country and card country disagree, to review
-  rather than block. Build this when the first academy sets regional prices, not before.
+- **Regional currencies (built 2026-12-25).** Staff mark a currency as having **Regional
+  prices** under Currencies (`family_currency_settings.regional`, migration
+  `20261229130000_regional_family_currencies`; the academy currency can't be regional, and
+  publishing without `regional` keeps the current value).
+  - **Card country.** A saved card keeps the issuing country Stripe reports
+    (`family_payment_methods.card_country`, from `payment_method.card.country`).
+  - **The guardian gate.** A guardian can choose a regional currency only when one of the
+    family's saved cards, in any currency, was issued in a country using it
+    (`currencyForCountry`: LK → LKR, DE → EUR). Otherwise the change is refused
+    (`currency_needs_matching_card`), and Billing on web and mobile says to save such a card or
+    ask the academy (`cardRequired` on the family's currency). Staff can still move a family,
+    with a reason, as before.
+  - **No country default.** The sign-up and first-read default never picks a regional
+    currency, because a self-declared country would unlock it.
+  - **Families to review.** The staff Currencies section lists families billed outside the
+    academy currency when neither their first guardian's country nor any saved card uses that
+    currency, regional currencies first. It is for review; nothing is blocked.
+  - **Cards saved before this** have no country, so they don't count until the family saves a
+    card again.
 
 ## Alternatives considered
 
@@ -571,8 +585,8 @@ currency; converting stays only as the fallback where it hasn't.
 - **Card surcharging** is illegal or capped in some places. It is off by default and comes with
   the notice in §4.5.
 - **Regional price arbitrage:** a family choosing a currency with lower prices than the academy
-  price converted pays less. It exists only when staff set such prices; see **Currency choice
-  and regional prices** for the card-country check to add when they do.
+  price converted pays less. It exists only when staff set such prices; marking the currency
+  as regional adds the card-country check (see **Currency choice and regional prices**).
 - **Migration:** a level holding both a family price and a margin shows only the newer one as its
   rule, exactly as pricing works today. The migration reports every such level so staff can
   confirm it.

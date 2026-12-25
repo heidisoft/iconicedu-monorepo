@@ -22,6 +22,8 @@ export interface FamilyCurrencySettingState {
   enabled: boolean;
   roundingStepMinor: number;
   roundingStepIsDefault: boolean;
+  /** Regional prices: guardians need a matching saved card to choose it. */
+  regional: boolean;
 }
 
 /** The built-in rounding step for a currency, in its minor units. */
@@ -38,7 +40,7 @@ export async function readFamilyCurrencySettings(
   const rows = await db.familyCurrencySetting.findMany({
     where: { orgId },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    select: { currency: true, enabled: true, roundingStepMinor: true },
+    select: { currency: true, enabled: true, roundingStepMinor: true, regional: true },
   });
   const states = new Map<string, FamilyCurrencySettingState>();
   for (const row of rows) {
@@ -50,6 +52,8 @@ export async function readFamilyCurrencySettings(
       enabled: row.currency === academyCurrency || row.enabled,
       roundingStepMinor: step ?? defaultRoundingStepMinor(row.currency),
       roundingStepIsDefault: step === null,
+      // The academy currency's prices are the reference: never regional.
+      regional: row.currency !== academyCurrency && row.regional,
     });
   }
   const academy = states.get(academyCurrency) ?? {
@@ -57,6 +61,7 @@ export async function readFamilyCurrencySettings(
     enabled: true,
     roundingStepMinor: defaultRoundingStepMinor(academyCurrency),
     roundingStepIsDefault: true,
+    regional: false,
   };
   states.delete(academyCurrency);
   return new Map([
@@ -91,8 +96,8 @@ type ResolveDb = Pick<
  * 2. the currency it first had a billing account or booking hold in, so a
  *    family that has paid or booked never moves on its own;
  * 3. for a family with neither, its guardian's country's currency when the
- *    academy has enabled it, recorded once as a `country` row so it stays put
- *    if staff change the currencies later;
+ *    academy has enabled it and it isn't regional, recorded once as a
+ *    `country` row so it stays put if staff change the currencies later;
  * 4. the academy currency.
  */
 export async function resolveFamilyCurrency(
@@ -137,7 +142,9 @@ export async function resolveFamilyCurrency(
     input.orgId,
     input.academyCurrency,
   );
-  if (!settings.get(countryCurrency)?.enabled) return input.academyCurrency;
+  const setting = settings.get(countryCurrency);
+  // A self-declared country never unlocks regional prices: those need a card.
+  if (!setting?.enabled || setting.regional) return input.academyCurrency;
   // Recorded once; a concurrent first read finds the other's row.
   await db.$executeRaw`
     insert into public.family_billing_currencies
@@ -323,4 +330,30 @@ export async function assertFamilyPricingCurrency(
     throw new BadRequestException(
       `Set family pricing in ${academyCurrency}, or enable ${currency} for families first.`,
     );
+}
+
+/**
+ * ADR-035: the issuing countries of a family's saved cards, in any of its
+ * billing accounts, as Stripe reported them.
+ */
+export async function familyCardCountries(
+  db: Pick<Prisma.TransactionClient, '$queryRaw'>,
+  orgId: string,
+  familyId: string,
+): Promise<string[]> {
+  const rows = await db.$queryRaw<Array<{ country: string }>>`
+    select distinct method.card_country as country
+      from public.family_payment_methods method
+      join public.family_billing_accounts account
+        on account.org_id = method.org_id and account.id = method.billing_account_id
+     where method.org_id = ${orgId}::uuid and account.family_id = ${familyId}::uuid
+       and method.card_country is not null and method.status <> 'pending'
+     order by 1
+  `;
+  return rows.map((row) => row.country);
+}
+
+/** True when one of `cardCountries` uses `currency` (LK → LKR, DE → EUR). */
+export function cardMatchesCurrency(cardCountries: readonly string[], currency: string) {
+  return cardCountries.some((country) => currencyForCountry(country) === currency);
 }
