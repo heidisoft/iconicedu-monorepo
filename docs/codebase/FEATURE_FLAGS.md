@@ -102,10 +102,11 @@ These gate operations the API must refuse whatever screen calls it. Web and mobi
 ## Adding A Flag
 
 1. Add the key to `platformFeatureFlagKeys`, whichever surface reads it.
-2. Create the flag, off, in both PostHog projects (Development and Production). Turn it on in Development to work on it locally.
+2. Create the flag, off, in both PostHog projects (Development and Production), with the inventory text as its description. Turn it on in Development to work on it locally.
 3. Define it in `apps/web/flags.ts` for web (default off), read it on mobile with `useMobileFeatureFlag(mobileFeatureFlagKeys.<name>)`, and in the API with `evaluateApiBooleanFlag` where the API must refuse the operation.
 4. Never add an environment variable, local override or fallback that turns it on (ADR-034).
 5. Add a row to this inventory in the same change.
+6. Run `pnpm check:posthog-flags`. It fails if any catalogue key is missing, or has no description, in either PostHog project. It also lists PostHog flags outside the catalogue, which nothing reads any more and can be deleted. It needs `POSTHOG_PERSONAL_API_KEY`, a personal API key with `feature_flag:read`, either in the environment or in `apps/api/.env`. Set `POSTHOG_FLAG_PROJECTS="Label:id,…"` to check other projects.
 
 ### Tutoring enrollment and billing exemption
 

@@ -127,8 +127,10 @@ As a result:
 
 - Align distinct ids across surfaces (profile id on mobile too, or a shared `auth_user_id` person
   property) so one person can be targeted everywhere.
-- Add a check that every catalogue key exists in both PostHog projects (`mobile-min-app-version`
-  is in Development but inactive and has no payload yet).
+- Run `pnpm check:posthog-flags` (every catalogue key, with a description, in both projects) in
+  CI. That needs a read-only personal API key stored as a repository secret.
+- Give `mobile-min-app-version` a payload in Development. It is inactive there and has none yet.
+- Delete the retired flags the check lists outside the catalogue once PostHog shows no recent calls.
 - Remove now-dead lines from local `.env` files (`EXPO_PUBLIC_ENABLE_*`, `ENABLE_*`,
   `POSTHOG_FLAGS_*`). They are ignored.
 
