@@ -6,6 +6,7 @@ import {
   AdminPageHeading,
   AdminPageShell,
 } from '@iconicedu/web/components/admin/admin-page-layout';
+import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 import {
   getDashboardAccountContext,
   getDashboardProfileContext,
@@ -29,7 +30,7 @@ export default async function SupportQueuePage({
   const { supabase, account } = await getDashboardAccountContext(orgSlug);
   const { profileResponse } = await getDashboardProfileContext(supabase, account.id);
   return (
-    <AdminPageShell title="Support queue">
+    <AdminPageShell title="Support queue" menu={<AdminAreaMenu area="channels" />}>
       <AdminPageHeading
         title="Support queue"
         description="Every question asked in support, with who owns it and where it stands. Notes stay between staff; the requester never sees them."

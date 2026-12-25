@@ -9,12 +9,15 @@ import {
   CircleCheck,
   ClipboardList,
   CreditCard,
+  Eye,
   History,
   ScrollText,
   LayoutDashboard,
   Library,
+  LifeBuoy,
   ListTree,
   MessageSquare,
+  MessagesSquare,
   Rss,
   School,
   SlidersHorizontal,
@@ -28,6 +31,10 @@ import {
 } from 'lucide-react';
 import type { OrgPermissionKey } from '@iconicedu/shared-types';
 import { adminPermissionCheck } from '@iconicedu/web/lib/admin/admin-permissions';
+import {
+  channelsAreaSafetyPages,
+  type ChannelsAreaPageId,
+} from '@iconicedu/web/lib/admin/channels-area';
 import { billingOperationGroups } from '@iconicedu/web/app/(app)/[orgSlug]/admin/billing/billing-sections';
 import {
   CLASSROOM_LIST_VIEW_IDS,
@@ -77,14 +84,27 @@ export type AdminMenuOptions = {
   billingOperations: boolean;
   /** Sign-up rules and the organization audit log. */
   memberPolicies?: boolean;
-  /** The screen for auditing direct messages. */
+  /** The screen for auditing direct messages (in Channels). */
   conversationAudit?: boolean;
+  /** The support queue (in Channels). */
+  supportQueue?: boolean;
+  /** Reported messages (in Channels). */
+  moderation?: boolean;
+  /** Community channel moderation (in Channels). */
+  community?: boolean;
   /** The assessment platform, for its report. */
   assessments?: boolean;
   /** Dedicated staff: the Mine and Needs a lead lists. */
   dedicatedStaff?: boolean;
   /** The caller's admin permissions; null or omitted shows every page (the API decides). */
   permissions?: readonly OrgPermissionKey[] | null;
+};
+
+const SAFETY_PAGE_ICONS: Record<ChannelsAreaPageId, AdminSideMenuItem['icon']> = {
+  support: LifeBuoy,
+  moderation: ShieldCheck,
+  community: MessagesSquare,
+  'conversation-audit': Eye,
 };
 
 const AdminMenuContext = createContext<AdminMenuOptions | null>(null);
@@ -373,16 +393,6 @@ export function buildAdminAreaGroups(
                   },
                 ]
               : []),
-            ...(options.conversationAudit && can('messages.audit')
-              ? [
-                  {
-                    id: 'conversation-audit',
-                    label: 'Audit direct messages',
-                    href: `${admin}/settings/conversation-audit`,
-                    icon: ShieldCheck,
-                  },
-                ]
-              : []),
           ],
         },
       ];
@@ -449,12 +459,26 @@ export function buildAdminAreaGroups(
         href: id === 'all' ? `${admin}/channels` : `${admin}/channels/${id}`,
         icon: CHANNEL_VIEWS[id].icon,
       });
-      return [
-        { label: 'Conversations', items: CHANNEL_LIST_VIEW_IDS.map(view) },
-        { label: 'Type', items: CHANNEL_TYPE_VIEW_IDS.map(view) },
-        { label: 'Purpose', items: CHANNEL_PURPOSE_VIEW_IDS.map(view) },
-        { label: 'Status', items: CHANNEL_STATUS_VIEW_IDS.map(view) },
+      const can = adminPermissionCheck(options.permissions);
+      const lists = can('channels.view');
+      // Support, reports, community and auditing sit beside the channel lists, each behind its
+      // own flag and permission, so a moderator without channels.view still has a menu here.
+      const safety: AdminSideMenuItem[] = channelsAreaSafetyPages(can, options).map(
+        ({ id, label, path }) => ({
+          id,
+          label,
+          href: `${admin}/${path}`,
+          icon: SAFETY_PAGE_ICONS[id],
+        }),
+      );
+      const groups: AdminSideMenuGroup[] = [
+        { label: 'Conversations', items: lists ? CHANNEL_LIST_VIEW_IDS.map(view) : [] },
+        { label: 'Safety & support', items: safety },
+        { label: 'Type', items: lists ? CHANNEL_TYPE_VIEW_IDS.map(view) : [] },
+        { label: 'Purpose', items: lists ? CHANNEL_PURPOSE_VIEW_IDS.map(view) : [] },
+        { label: 'Status', items: lists ? CHANNEL_STATUS_VIEW_IDS.map(view) : [] },
       ];
+      return groups.filter((group) => group.items.length > 0);
     }
   }
 }

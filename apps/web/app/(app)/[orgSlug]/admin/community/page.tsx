@@ -5,6 +5,7 @@ import {
   AdminPageHeading,
   AdminPageShell,
 } from '@iconicedu/web/components/admin/admin-page-layout';
+import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 import { getRequestOrgBySlug } from '@iconicedu/web/lib/org/request-org.server';
 import { CommunityDashboard } from './community-dashboard';
 
@@ -22,7 +23,7 @@ export default async function CommunityPage({
   if (!org) notFound();
   const { publish } = await searchParams;
   return (
-    <AdminPageShell title="Community">
+    <AdminPageShell title="Community" menu={<AdminAreaMenu area="channels" />}>
       <AdminPageHeading
         title="Community"
         description="Posts waiting for you, answers published for everyone to read, and how each topic is going."

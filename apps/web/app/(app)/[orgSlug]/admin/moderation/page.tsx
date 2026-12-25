@@ -5,6 +5,7 @@ import {
   AdminPageHeading,
   AdminPageShell,
 } from '@iconicedu/web/components/admin/admin-page-layout';
+import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 import { getRequestOrgBySlug } from '@iconicedu/web/lib/org/request-org.server';
 import { ModerationQueue } from './moderation-queue';
 
@@ -22,7 +23,7 @@ export default async function ModerationPage({
   if (!org) notFound();
   const { report } = await searchParams;
   return (
-    <AdminPageShell title="Reported messages">
+    <AdminPageShell title="Reported messages" menu={<AdminAreaMenu area="channels" />}>
       <AdminPageHeading
         title="Reported messages"
         description="What people have reported, and what was done about it. Everything you do here is kept in the audit log."

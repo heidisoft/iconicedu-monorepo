@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { SUPPORT_QUEUE_VIEW_LABELS, isSupportQueueView } from '@iconicedu/shared-types';
 
 import { AdminPageShell } from '@iconicedu/web/components/admin/admin-page-layout';
+import { AdminAreaMenu } from '@iconicedu/web/components/admin/admin-area-menu';
 import {
   getDashboardAccountContext,
   getDashboardProfileContext,
@@ -29,7 +30,10 @@ export default async function SupportRequestPage({
   const { supabase, account } = await getDashboardAccountContext(orgSlug);
   const { profileResponse } = await getDashboardProfileContext(supabase, account.id);
   return (
-    <AdminPageShell title="Support request">
+    <AdminPageShell
+      title="Support request"
+      menu={<AdminAreaMenu area="channels" activeId="support" />}
+    >
       <SupportRequestEditor
         orgId={org.id}
         orgSlug={orgSlug}

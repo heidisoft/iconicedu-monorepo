@@ -66,7 +66,7 @@ posts can't be edited at all. They can delete the post and write it again.
 
 ## Moderating
 
-Use **Community** in the admin menu (`/[orgSlug]/admin/community`). It is web only; mobile
+Use **Admin → Channels → Community** (`/[orgSlug]/admin/community`). It is web only; mobile
 moderators get the notification.
 
 - **Waiting posts:** approve, or send back with a reason the author reads.

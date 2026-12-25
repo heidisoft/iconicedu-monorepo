@@ -39,7 +39,7 @@ people with `support.confidential`.
 
 ## Handling A Report
 
-Staff use **Reported messages** in the admin menu (`/[orgSlug]/admin/moderation`). There is no
+Staff use **Admin → Channels → Reported messages** (`/[orgSlug]/admin/moderation`). There is no
 mobile queue: the notification appears in the mobile inbox, and the report is handled on the web.
 
 | Action         | What it does                                                                                     | Also needs     |

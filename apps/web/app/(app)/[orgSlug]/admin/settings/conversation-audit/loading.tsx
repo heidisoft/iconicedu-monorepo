@@ -4,7 +4,7 @@ export default function Loading() {
   return (
     <AdminPageLoading
       title="Audit direct messages"
-      area="system"
+      area="channels"
       variant="filters"
       columns={3}
     />

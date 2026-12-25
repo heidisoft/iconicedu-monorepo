@@ -78,13 +78,15 @@ export const SETTINGS_LANDING_ORDER = [
   'settings/payments',
 ].map((path) => ({ path, permission: permissionForAdminPath(path)! }));
 
-/** System pages in menu order. Two keep their `settings/` address from before the move. */
+/**
+ * System pages in menu order. Two keep their `settings/` address from before the move.
+ * Auditing direct messages is in the Channels area (`channelsAreaSafetyPages`).
+ */
 export const SYSTEM_LANDING_ORDER = [
   'activity',
   'tools',
   'settings/activity',
   'settings/audit',
-  'settings/conversation-audit',
 ].map((path) => ({ path, permission: permissionForAdminPath(path)! }));
 
 export type AdminPermissionCheck = (permission: OrgPermissionKey) => boolean;

@@ -30,42 +30,70 @@ describe('buildAdminMenuSections', () => {
       '/iconic-academy/admin/tools',
       '/iconic-academy/admin/settings/activity',
       '/iconic-academy/admin/settings/audit',
+    ]);
+    // Channels stays lit on support, reports, community and auditing. The audit page's path
+    // is longer than Settings', so the closest match picks Channels there.
+    expect(byTitle('Channels')?.activePaths).toEqual([
+      '/iconic-academy/admin/channels',
+      '/iconic-academy/admin/support',
+      '/iconic-academy/admin/moderation',
+      '/iconic-academy/admin/community',
       '/iconic-academy/admin/settings/conversation-audit',
     ]);
   });
 
-  it('opens System on the audit screen for someone who may only audit', () => {
-    const urls = (includeConversationAudit: boolean) =>
-      buildAdminMenuSections('/iconic-academy', {
-        includeConversationAudit,
-        can: (permission) => permission === 'messages.audit',
-      }).map(({ url }) => url);
-    expect(urls(true)).toEqual(['/iconic-academy/admin/settings/conversation-audit']);
-    expect(urls(false)).toEqual([]);
+  it('keeps support, reports, community and auditing inside Channels, never as areas', () => {
+    const titles = buildAdminMenuSections('/acme', {
+      includeSupportQueue: true,
+      includeModeration: true,
+      includeCommunity: true,
+      includeConversationAudit: true,
+    }).map(({ title }) => title);
+    for (const title of [
+      'Support queue',
+      'Reported messages',
+      'Community',
+      'Audit direct messages',
+    ]) {
+      expect(titles).not.toContain(title);
+    }
+    expect(titles).toContain('Channels');
   });
 
-  it('adds the support queue for those who answer support, when it is on', () => {
-    const titles = (options: Parameters<typeof buildAdminMenuSections>[1]) =>
-      buildAdminMenuSections('/acme', options).map((section) => section.title);
-    expect(titles({ includeModeration: false })).not.toContain('Reported messages');
-    expect(
-      titles({ includeModeration: true, can: adminPermissionCheck(['users.view']) }),
-    ).not.toContain('Reported messages');
-    for (const permission of ['messages.moderate', 'support.confidential'] as const) {
-      expect(
-        titles({ includeModeration: true, can: adminPermissionCheck([permission]) }),
-      ).toContain('Reported messages');
-    }
-    expect(titles({ includeSupportQueue: false })).not.toContain('Support queue');
-    expect(
-      titles({ includeSupportQueue: true, can: adminPermissionCheck(['users.view']) }),
-    ).not.toContain('Support queue');
-    const sections = buildAdminMenuSections('/acme', {
+  it('opens Channels on the first safety page for someone without channel lists', () => {
+    const channels = (
+      permissions: Parameters<typeof adminPermissionCheck>[0],
+      flags: Parameters<typeof buildAdminMenuSections>[1] = {},
+    ) =>
+      buildAdminMenuSections('/acme', {
+        ...flags,
+        can: adminPermissionCheck(permissions),
+      }).map(({ title, url }) => [title, url]);
+    const allOn = {
       includeSupportQueue: true,
-      can: adminPermissionCheck(['support.answer']),
-    });
-    expect(sections).toEqual([
-      { title: 'Support queue', iconKey: 'support', url: '/acme/admin/support' },
+      includeModeration: true,
+      includeCommunity: true,
+      includeConversationAudit: true,
+    };
+    expect(channels(['support.answer'], allOn)).toEqual([
+      ['Channels', '/acme/admin/support'],
+    ]);
+    for (const permission of ['messages.moderate', 'support.confidential'] as const) {
+      expect(channels([permission], allOn)).toEqual([
+        ['Channels', '/acme/admin/moderation'],
+      ]);
+    }
+    expect(channels(['community.moderate'], allOn)).toEqual([
+      ['Channels', '/acme/admin/community'],
+    ]);
+    expect(channels(['messages.audit'], allOn)).toEqual([
+      ['Channels', '/acme/admin/settings/conversation-audit'],
+    ]);
+    // Each page still needs its own flag.
+    expect(channels(['support.answer', 'messages.audit'])).toEqual([]);
+    // With channel lists, Channels always opens on them.
+    expect(channels(['channels.view', 'support.answer'], allOn)).toEqual([
+      ['Channels', '/acme/admin/channels'],
     ]);
   });
 
@@ -79,7 +107,8 @@ describe('buildAdminMenuSections', () => {
       includeAssessments: true,
       includeBillingOperations: true,
     });
-    expect(sections[1]).toMatchObject({
+    // People and teaching come first: Users, Classrooms, then Assessments.
+    expect(sections[2]).toMatchObject({
       title: 'Assessments',
       url: '/iconic-academy/admin/assessments',
     });

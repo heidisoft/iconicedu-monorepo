@@ -196,14 +196,15 @@ it('gathers jobs, tools, activity controls and the admin audit log under System'
   ]);
   expect(ids(['audit.view'])).toEqual([['Records', ['org-audit']]]);
   expect(ids(['audit.view'], false)).toEqual([]);
+  // Auditing direct messages moved to Channels.
   expect(ids(['messages.audit'])).toEqual([]);
   expect(
     buildAdminAreaGroups('system', {
       ...OPTIONS,
       conversationAudit: true,
       permissions: ['messages.audit'],
-    }).map(({ items }) => items.map(({ id }) => id)),
-  ).toEqual([['conversation-audit']]);
+    }),
+  ).toEqual([]);
 });
 
 it('adds sign-up rules only when member rules are on', () => {
@@ -291,6 +292,58 @@ it('lists channel type views and returns the editor to its list', () => {
   expect(channelEditorListView('all', 'dm')).toBe('all');
   expect(channelEditorListView(undefined, 'group_dm')).toBe('group-dms');
   expect(channelEditorListView('toString', 'channel')).toBe('channels');
+});
+
+it('puts support, reports, community and auditing beside the channel lists', () => {
+  const allOn: AdminMenuOptions = {
+    ...OPTIONS,
+    supportQueue: true,
+    moderation: true,
+    community: true,
+    conversationAudit: true,
+  };
+  const groups = buildAdminAreaGroups('channels', allOn);
+  expect(groups.map((g) => g.label)).toEqual([
+    'Conversations',
+    'Safety & support',
+    'Type',
+    'Purpose',
+    'Status',
+  ]);
+  expect(groups[1].items.map(({ label, href }) => [label, href])).toEqual([
+    ['Support queue', '/i/admin/support'],
+    ['Reported messages', '/i/admin/moderation'],
+    ['Community', '/i/admin/community'],
+    ['Audit direct messages', '/i/admin/settings/conversation-audit'],
+  ]);
+});
+
+it('gives a moderator without channel lists only their safety pages', () => {
+  const ids = (permissions: AdminMenuOptions['permissions'], options = {}) =>
+    buildAdminAreaGroups('channels', {
+      ...OPTIONS,
+      supportQueue: true,
+      moderation: true,
+      community: true,
+      conversationAudit: true,
+      ...options,
+      permissions,
+    }).map(({ label, items }) => [label, items.map(({ id }) => id)]);
+  expect(ids(['messages.moderate'])).toEqual([['Safety & support', ['moderation']]]);
+  expect(ids(['support.answer', 'community.moderate'])).toEqual([
+    ['Safety & support', ['support', 'community']],
+  ]);
+  // Each page keeps its flag.
+  expect(ids(['support.answer'], { supportQueue: false })).toEqual([]);
+});
+
+it('marks the support queue on a support request page', () => {
+  pathname.mockReturnValue('/i/admin/support/request-1');
+  renderMenu('channels', { ...OPTIONS, supportQueue: true }, 'support');
+  expect(screen.getByRole('link', { name: 'Support queue' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
 });
 
 it('lists the dedicated staff views only while they are on', () => {

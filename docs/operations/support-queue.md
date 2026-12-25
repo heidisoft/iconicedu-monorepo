@@ -97,7 +97,8 @@ dispatcher.
 
 ## Screens
 
-- **Web staff**: `/[orgSlug]/admin/support`, which needs `support.answer`. A table with Unassigned,
+- **Web staff**: **Admin → Channels → Support queue** (`/[orgSlug]/admin/support`), which needs
+  `support.answer`. A table with Unassigned,
   Mine, My families (for people who look after some), All open, Waiting and Resolved views, showing
   status, priority, owner, age and first-response time. Search and the Topic, Priority and Owner
   filters narrow the view's rows in the browser. A row opens the request on its own page,

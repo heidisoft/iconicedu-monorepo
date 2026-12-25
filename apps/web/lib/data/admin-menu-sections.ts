@@ -1,4 +1,4 @@
-import { MODERATION_PERMISSIONS, type AdminMenuSectionVM } from '@iconicedu/shared-types';
+import type { AdminMenuSectionVM } from '@iconicedu/shared-types';
 
 import {
   adminPermissionCheck,
@@ -7,10 +7,16 @@ import {
   SYSTEM_LANDING_ORDER,
   type AdminPermissionCheck,
 } from '@iconicedu/web/lib/admin/admin-permissions';
+import {
+  CHANNELS_AREA_OTHER_PATHS,
+  channelsAreaSafetyPages,
+} from '@iconicedu/web/lib/admin/channels-area';
 
 /**
- * The admin areas in the Administration menu under the logo. Each area's pages come
- * from `buildAdminAreaGroups`, which also builds its side menu on the page.
+ * The admin areas in the Administration menu under the logo: people and teaching first
+ * (Users, Classrooms, Assessments), then Channels, money, reports, and configuration last.
+ * Support, reported messages, community and auditing direct messages live inside Channels.
+ * Each area's pages come from `buildAdminAreaGroups`, which also builds its side menu.
  */
 export function buildAdminMenuSections(
   basePath: string,
@@ -22,13 +28,13 @@ export function buildAdminMenuSections(
     includePaymentSettings?: boolean;
     /** Sign-up rules and the organization audit log. */
     includeMemberPolicies?: boolean;
-    /** The screen for auditing direct messages. */
+    /** The screen for auditing direct messages (in Channels). */
     includeConversationAudit?: boolean;
-    /** The support queue, for those who answer support. */
+    /** The support queue, for those who answer support (in Channels). */
     includeSupportQueue?: boolean;
-    /** Reported messages, for those who handle them. */
+    /** Reported messages, for those who handle them (in Channels). */
     includeModeration?: boolean;
-    /** Community channels: waiting posts, public pages and how it is going. */
+    /** Community channels: waiting posts, public pages and how it is going (in Channels). */
     includeCommunity?: boolean;
     /** The caller's permissions; areas they lack are left out. Omit to show every area. */
     can?: AdminPermissionCheck;
@@ -42,25 +48,28 @@ export function buildAdminMenuSections(
       ({ path, permission }) =>
         can(permission) &&
         (path !== 'settings/payments' || options.includePaymentSettings) &&
-        (!MEMBER_POLICY_PATHS.has(path) || options.includeMemberPolicies) &&
-        (path !== 'settings/conversation-audit' || options.includeConversationAudit),
+        (!MEMBER_POLICY_PATHS.has(path) || options.includeMemberPolicies),
     );
     return page ? `${admin}/${page.path}` : null;
   };
   const settingsUrl = firstUrl(SETTINGS_LANDING_ORDER);
   const systemUrl = firstUrl(SYSTEM_LANDING_ORDER);
+  // Channels opens on the channel lists, or on the first safety page for someone who may
+  // only answer support, handle reports, moderate community channels or audit.
+  const channelsUrl = can('channels.view')
+    ? `${admin}/channels`
+    : (() => {
+        const [first] = channelsAreaSafetyPages(can, {
+          supportQueue: options.includeSupportQueue,
+          moderation: options.includeModeration,
+          community: options.includeCommunity,
+          conversationAudit: options.includeConversationAudit,
+        });
+        return first ? `${admin}/${first.path}` : null;
+      })();
   const sections: AdminMenuSectionVM[] = [
     ...(can('users.view')
       ? [{ title: 'Users', iconKey: 'users' as const, url: `${admin}/users` }]
-      : []),
-    ...(options.includeAssessments && can('assessments.view')
-      ? [
-          {
-            title: 'Assessments',
-            iconKey: 'assessments' as const,
-            url: `${admin}/assessments`,
-          },
-        ]
       : []),
     ...(can('classrooms.view')
       ? [
@@ -72,23 +81,27 @@ export function buildAdminMenuSections(
           },
         ]
       : []),
-    ...(can('channels.view')
-      ? [{ title: 'Channels', iconKey: 'channels' as const, url: `${admin}/channels` }]
-      : []),
-    ...(options.includeSupportQueue && can('support.answer')
-      ? [{ title: 'Support queue', iconKey: 'support' as const, url: `${admin}/support` }]
-      : []),
-    ...(options.includeModeration && MODERATION_PERMISSIONS.some((key) => can(key))
+    ...(options.includeAssessments && can('assessments.view')
       ? [
           {
-            title: 'Reported messages',
-            iconKey: 'moderation' as const,
-            url: `${admin}/moderation`,
+            title: 'Assessments',
+            iconKey: 'assessments' as const,
+            url: `${admin}/assessments`,
           },
         ]
       : []),
-    ...(options.includeCommunity && can('community.moderate')
-      ? [{ title: 'Community', iconKey: 'community' as const, url: `${admin}/community` }]
+    ...(channelsUrl
+      ? [
+          {
+            title: 'Channels',
+            iconKey: 'channels' as const,
+            url: channelsUrl,
+            activePaths: [
+              `${admin}/channels`,
+              ...CHANNELS_AREA_OTHER_PATHS.map((path) => `${admin}/${path}`),
+            ],
+          },
+        ]
       : []),
     ...(options.includeBillingOperations && can('billing.view')
       ? [

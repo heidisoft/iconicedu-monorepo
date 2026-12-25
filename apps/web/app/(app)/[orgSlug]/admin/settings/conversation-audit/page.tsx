@@ -19,7 +19,10 @@ export default async function ConversationAuditPage({
   const org = await getRequestOrgBySlug((await params).orgSlug);
   if (!org) notFound();
   return (
-    <AdminPageShell title="Audit direct messages" menu={<AdminAreaMenu area="system" />}>
+    <AdminPageShell
+      title="Audit direct messages"
+      menu={<AdminAreaMenu area="channels" />}
+    >
       <AdminPageHeading
         title="Audit direct messages"
         description="Read a private conversation when there is a safeguarding reason. It is read only, the people in it are not alerted, and every audit is kept in the admin audit log."
